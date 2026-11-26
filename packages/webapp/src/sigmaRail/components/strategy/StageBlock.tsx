@@ -789,8 +789,6 @@ export function StageBlock({
                         <SelectItem value="breakout">Swing Breakout</SelectItem>
                         <SelectItem value="vcp_complete">VCP Complete</SelectItem>
                         <SelectItem value="pullback_to_sma">Pullback to SMA</SelectItem>
-                        <SelectItem value="rsi_cross">RSI Cross</SelectItem>
-                        <SelectItem value="macd">MACD Cross</SelectItem>
                         <SelectItem value="ema_cross">EMA Cross</SelectItem>
                       </SelectContent>
                     </Select>
@@ -919,78 +917,6 @@ export function StageBlock({
                             onChange(index, { ...stage, entry_triggers: next });
                           }}
                           className="w-14 rounded border border-line bg-surface px-1 py-0.5 font-mono text-[11px] text-ink"
-                        />
-                      </label>
-                    </>
-                  )}
-                  {trig.type === "rsi_cross" && (
-                    <>
-                      <label className="flex items-center gap-1">
-                        <span className="text-ink-muted">Period:</span>
-                        <Input
-                          type="number"
-                          value={trig.period ?? 14}
-                          onChange={(e) => {
-                            const next = [...(stage.entry_triggers ?? [])];
-                            next[ti] = {
-                              ...trig,
-                              period: parseInt(e.target.value) || 1,
-                            };
-                            onChange(index, { ...stage, entry_triggers: next });
-                          }}
-                          className="w-12 rounded border border-line bg-surface px-1 py-0.5 font-mono text-[11px] text-ink"
-                        />
-                      </label>
-                      <label className="flex items-center gap-1">
-                        <span className="text-ink-muted">Oversold:</span>
-                        <Input
-                          type="number"
-                          value={trig.oversold ?? 30}
-                          onChange={(e) => {
-                            const next = [...(stage.entry_triggers ?? [])];
-                            next[ti] = {
-                              ...trig,
-                              oversold: parseFloat(e.target.value) || 0,
-                            };
-                            onChange(index, { ...stage, entry_triggers: next });
-                          }}
-                          className="w-12 rounded border border-line bg-surface px-1 py-0.5 font-mono text-[11px] text-ink"
-                        />
-                      </label>
-                    </>
-                  )}
-                  {(trig.type === "macd" || trig.type === "ema_cross") && (
-                    <>
-                      <label className="flex items-center gap-1">
-                        <span className="text-ink-muted">Fast:</span>
-                        <Input
-                          type="number"
-                          value={trig.fast_period ?? 12}
-                          onChange={(e) => {
-                            const next = [...(stage.entry_triggers ?? [])];
-                            next[ti] = {
-                              ...trig,
-                              fast_period: parseInt(e.target.value) || 1,
-                            };
-                            onChange(index, { ...stage, entry_triggers: next });
-                          }}
-                          className="w-12 rounded border border-line bg-surface px-1 py-0.5 font-mono text-[11px] text-ink"
-                        />
-                      </label>
-                      <label className="flex items-center gap-1">
-                        <span className="text-ink-muted">Slow:</span>
-                        <Input
-                          type="number"
-                          value={trig.slow_period ?? 26}
-                          onChange={(e) => {
-                            const next = [...(stage.entry_triggers ?? [])];
-                            next[ti] = {
-                              ...trig,
-                              slow_period: parseInt(e.target.value) || 1,
-                            };
-                            onChange(index, { ...stage, entry_triggers: next });
-                          }}
-                          className="w-12 rounded border border-line bg-surface px-1 py-0.5 font-mono text-[11px] text-ink"
                         />
                       </label>
                     </>

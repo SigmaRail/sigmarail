@@ -128,6 +128,13 @@
       "uri": "sigmarail-spec://v1/strategy/authoring"
     },
     {
+      "description": "Shared human and agent guide to slot rule meanings, timing, inputs, effects, and examples.",
+      "id": "strategy.capabilities",
+      "path": "strategy/capabilities.json",
+      "title": "Rules and capabilities for all five strategy slots",
+      "uri": "sigmarail-spec://v1/strategy/capabilities"
+    },
+    {
       "description": "SigmaRailStrategyV1 and LEAN framework execution schemas and slot index.",
       "id": "strategy.execution",
       "path": "strategy/execution.json",
@@ -258,6 +265,7 @@
       "expressions.core",
       "data.fields/{domain}",
       "strategy.authoring",
+      "strategy.capabilities",
       "strategy/slots/{slot}",
       "mcp.tools.strategy_authoring"
     ],

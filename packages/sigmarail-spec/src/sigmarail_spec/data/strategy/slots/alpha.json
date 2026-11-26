@@ -1,8 +1,6 @@
 {
   "capability_types": {
     "SigmaRailScreenerAlphaModel": [
-      "circuit_drawdown_threshold",
-      "circuit_pause_days",
       "entry_triggers",
       "hold_buffer_rank",
       "max_positions",

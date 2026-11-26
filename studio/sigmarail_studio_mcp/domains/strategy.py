@@ -90,7 +90,16 @@ def pipeline_schema() -> dict[str, Any]:
     """
     from sigmarail_spec.strategy import PipelineDocument
 
-    return PipelineDocument.model_json_schema()
+    schema = PipelineDocument.model_json_schema()
+    schema["x-sigmarail-capabilities"] = "sigmarail-spec://v1/strategy/capabilities"
+    return schema
+
+
+def list_capabilities() -> dict[str, Any]:
+    """Return the generated five-slot rule and effect catalog."""
+    from sigmarail_spec import get_document
+
+    return get_document("sigmarail-spec://v1/strategy/capabilities")
 
 
 def validate_pipeline(pipeline_json: str) -> dict[str, Any]:

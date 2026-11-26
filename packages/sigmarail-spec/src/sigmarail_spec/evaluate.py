@@ -10,6 +10,33 @@ from __future__ import annotations
 from typing import Any
 
 
+_OPERAND_PLUGINS: dict[str, Any] = {}
+_BOOL_PLUGINS: dict[str, Any] = {}
+
+
+def register_expression_plugin(node_type: str, *, operand=None, boolean=None) -> None:
+    """Register a bounded expression node evaluator.
+
+    Operand callbacks receive ``(row, node, evaluate_operand)`` and return a
+    number or ``None``. Boolean callbacks receive ``(row, node, evaluate_bool)``
+    and return ``True``, ``False``, or ``None`` for unresolved. Existing node
+    names cannot be replaced, keeping the canonical dialect stable.
+    """
+    key = str(node_type or "").strip()
+    if not key or key in {"lit", "col", "pos", "ref", "formula", "min", "max", "clamp", "abs", "cond", "all", "any", "not", "gt", "gte", "lt", "lte", "eq", "neq", "between", "in_tickers", "col_gte", "col_lte", "col_eq"}:
+        raise ValueError(f"invalid or built-in expression node type: {key!r}")
+    if operand is None and boolean is None:
+        raise ValueError("provide an operand or boolean evaluator")
+    if operand is not None:
+        if key in _OPERAND_PLUGINS or not callable(operand):
+            raise ValueError(f"invalid or duplicate operand evaluator for {key!r}")
+        _OPERAND_PLUGINS[key] = operand
+    if boolean is not None:
+        if key in _BOOL_PLUGINS or not callable(boolean):
+            raise ValueError(f"invalid or duplicate boolean evaluator for {key!r}")
+        _BOOL_PLUGINS[key] = boolean
+
+
 def evaluate_single_trigger(
     row: dict[str, Any],
     trigger: dict[str, Any],
@@ -22,102 +49,19 @@ def evaluate_single_trigger(
     plus injected ``__px``/``__close_px`` context columns — and the legacy
     enum ``{"type": "pivot_breakout", ...}`` dispatch below.
     """
-    expr = trigger.get("expr") if isinstance(trigger, dict) else None
+    if not isinstance(trigger, dict):
+        return False
+    expr = trigger.get("expr")
     if isinstance(expr, dict):
         from .entry_trigger_ast import trigger_eval_row
 
         return evaluate_slot_bool(trigger_eval_row(row, current_price), expr)
-    ttype = str(trigger.get("type") or "").strip().lower()
+    from .entry_trigger_ast import compile_entry_trigger, trigger_eval_row
 
-    if ttype in ("pivot_breakout", "breakout"):
-        lookback = trigger.get("lookback_days")
-        use_short_pivot = False
-        if lookback is not None:
-            try:
-                use_short_pivot = 1 <= int(lookback) <= 10
-            except (TypeError, ValueError):
-                use_short_pivot = False
-        # lookback 1-10 → high_5d; unset or >= 90 → high_90d
-        pivot_raw = row.get("high_5d") if use_short_pivot else row.get("high_90d")
-        high_val = row.get("high")
-        breakout_sig = bool(row.get("breakout_signal"))
-
-        # Price condition
-        if pivot_raw is not None and float(pivot_raw) > 0:
-            pivot = float(pivot_raw)
-            price_cleared = (high_val is not None and float(high_val) >= pivot) or breakout_sig
-            if not price_cleared:
-                return False
-            # Still above pivot, and not chasing more than ~5% through it
-            if current_price is not None and current_price > 0:
-                if current_price < pivot * 0.98:  # more than 2% below breakout level
-                    return False
-                if current_price > pivot * 1.05:
-                    return False
-        elif not breakout_sig:
-            return False
-
-        # Volume condition
-        vol_mult = float(trigger.get("volume_multiplier") or 1.0)
-        vol = row.get("volume")
-        avg_vol = row.get("avg_vol_50d")
-        if avg_vol is not None and float(avg_vol) > 0:
-            if vol is None or float(vol) < float(avg_vol) * vol_mult:
-                return False
-
-        return True
-
-    elif ttype == "vcp_complete":
-        compression = row.get("vcp_atr_compression_5d_90d")
-        dryup = row.get("vcp_volume_dryup_5d_90d")
-        max_compression = float(trigger.get("max_compression") or 0.40)
-        max_dryup = float(trigger.get("max_dryup") or 0.70)
-        if compression is None or float(compression) > max_compression:
-            return False
-        if dryup is None or float(dryup) > max_dryup:
-            return False
-
-        close_px = current_price if current_price is not None else row.get("close")
-        high_90d = row.get("high_90d")
-        proximity = row.get("vcp_proximity_90d")
-        min_prox = float(trigger.get("min_proximity") or 0.90)
-        if proximity is not None:
-            if float(proximity) < min_prox:
-                return False
-        elif close_px is not None and high_90d is not None and float(high_90d) > 0:
-            if float(close_px) < float(high_90d) * min_prox:
-                return False
-
-        return True
-
-    elif ttype == "pullback_to_sma":
-        pullback_ready = bool(row.get("pullback_ready"))
-        pocket_pivot = float(row.get("pocket_pivot_score") or 0.0) >= 30.0
-        if not (pullback_ready or pocket_pivot):
-            return False
-
-        # Check proximity to moving average if present
-        sma_period = trigger.get("sma_period") or 50
-        sma_col = f"sma{int(sma_period)}d"
-        sma_val = row.get(sma_col) or row.get("sma50d")
-        close_px = current_price if current_price is not None else row.get("close")
-        if sma_val is not None and float(sma_val) > 0 and close_px is not None:
-            max_dev = float(trigger.get("max_deviation_pct") or 0.05)
-            # Price must be at or within max_dev below SMA
-            if float(close_px) < float(sma_val) * (1.0 - max_dev):
-                return False
-
-        return True
-
-    elif ttype == "ema_cross":
-        ema_21 = row.get("ema_21d")
-        sma_50 = row.get("sma50d")
-        if ema_21 is not None and sma_50 is not None:
-            return float(ema_21) >= float(sma_50)
-        return True
-
-    # Unknown or unhandled trigger types pass through
-    return True
+    lowered = compile_entry_trigger(trigger)
+    if lowered is None:
+        raise ValueError(f"unsupported entry trigger type: {trigger.get('type')!r}")
+    return evaluate_slot_bool(trigger_eval_row(row, current_price), lowered)
 
 
 def _eval_operand(row: dict[str, Any], operand: Any) -> float | None:
@@ -192,6 +136,10 @@ def _eval_operand(row: dict[str, Any], operand: Any) -> float | None:
         if evaluate_slot_bool(row, operand.get("when")):
             return _eval_operand(row, operand.get("then"))
         return _eval_operand(row, operand.get("otherwise"))
+    plugin = _OPERAND_PLUGINS.get(str(kind))
+    if plugin is not None:
+        value = plugin(row, operand, _eval_operand)
+        return None if value is None else float(value)
     return None
 
 
@@ -311,7 +259,13 @@ def _eval_bool(
             return left != right
         return left == right
     pred = _eval_row_predicate(row, node)
-    return pred if pred is not None else unknown
+    if pred is not None:
+        return pred
+    plugin = _BOOL_PLUGINS.get(str(ntype))
+    if plugin is not None:
+        value = plugin(row, node, lambda child: _eval_bool(row, child, unknown=unknown))
+        return value if value is None else bool(value)
+    return unknown
 
 
 def evaluate_where_ast(row: dict[str, Any], node: dict[str, Any] | None) -> bool:

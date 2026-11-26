@@ -170,8 +170,6 @@ def _resolve_for_spec(type_id: str, spec: "FrameworkSlotSpec") -> BarRequirement
                         extra_cols.update(("close", "pullback_ready", "pocket_pivot_score"))
                         period = trig.get("sma_period")
                         extra_cols.add(f"sma{int(period)}d" if period else "sma50d")
-                    elif ttype in ("rsi_cross", "macd"):
-                        needs_live = True
                     elif ttype == "ema_cross":
                         extra_cols.update(("ema_21d", "sma50d"))
 

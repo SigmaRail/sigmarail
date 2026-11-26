@@ -1,9 +1,9 @@
-"""Enum ``entry_triggers`` ≡ compiled-AST differential (EXPRESSION_SURFACE §11).
+"""Enum ``entry_triggers`` compile to and evaluate through shared BoolExpr AST.
 
 ``compile_entry_trigger`` lowers the enum dialect to bool AST; these tests
 pin semantic equivalence: for every trigger type, over a matrix of row
-shapes (fields present/absent, live price given/withheld), the legacy
-procedural branch and the compiled AST must reach the same verdict.
+shapes (fields present/absent, live price given/withheld), the stored enum
+form and the compiled AST must reach the same verdict.
 
 A divergence here means the searchable surface changed behavior — the AST
 form is what stored specs will carry, so it must be *identical*, not similar.
@@ -16,6 +16,7 @@ import pytest
 from sigmarail_spec.entry_trigger_ast import (
     ENUM_TRIGGER_TYPES,
     compile_entry_trigger,
+    register_entry_trigger,
     trigger_eval_row,
 )
 from sigmarail_spec.evaluate import evaluate_single_trigger, evaluate_slot_bool
@@ -133,6 +134,21 @@ def test_compile_returns_none_for_expr_and_unknown() -> None:
     assert compile_entry_trigger({"expr": {"type": "lit", "value": 1}}) is None
     assert compile_entry_trigger({"type": "not_a_trigger"}) is None
     assert compile_entry_trigger({"type": "unknown_x"}) is None
+
+
+def test_registered_trigger_lowers_to_shared_expression_interpreter() -> None:
+    register_entry_trigger(
+        "test_registered_trigger",
+        lambda _trigger: {"type": "gte", "left": {"type": "col", "name": "score"}, "right": {"type": "lit", "value": 7}},
+    )
+    assert "test_registered_trigger" in ENUM_TRIGGER_TYPES
+    assert evaluate_single_trigger({"score": 8}, {"type": "test_registered_trigger"}) is True
+    assert evaluate_single_trigger({"score": 6}, {"type": "test_registered_trigger"}) is False
+
+
+def test_unknown_enum_trigger_fails_closed() -> None:
+    with pytest.raises(ValueError, match="unsupported entry trigger"):
+        evaluate_single_trigger({}, {"type": "unknown_x"})
 
 
 def test_every_enum_type_compiles() -> None:

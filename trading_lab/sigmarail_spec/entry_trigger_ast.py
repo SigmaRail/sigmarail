@@ -182,7 +182,18 @@ _COMPILERS = {
     "ema_cross": _ema_cross,
 }
 
-ENUM_TRIGGER_TYPES = frozenset(_COMPILERS)
+ENUM_TRIGGER_TYPES = set(_COMPILERS)
+
+
+def register_entry_trigger(trigger_type: str, compiler) -> None:
+    """Register a trigger lowering that returns the shared BoolExpr AST."""
+    key = str(trigger_type or "").strip().lower()
+    if not key or not callable(compiler):
+        raise ValueError("trigger_type and a callable compiler are required")
+    if key in _COMPILERS:
+        raise ValueError(f"entry trigger {key!r} is already registered")
+    _COMPILERS[key] = compiler
+    ENUM_TRIGGER_TYPES.add(key)
 
 
 def compile_entry_trigger(trigger: dict[str, Any]) -> dict | None:
@@ -210,4 +221,4 @@ def trigger_eval_row(row: dict[str, Any], current_price: float | None = None) ->
     return out
 
 
-__all__ = ["ENUM_TRIGGER_TYPES", "compile_entry_trigger", "trigger_eval_row"]
+__all__ = ["ENUM_TRIGGER_TYPES", "compile_entry_trigger", "register_entry_trigger", "trigger_eval_row"]

@@ -130,8 +130,6 @@ class EntryTrigger(BaseModel):
         "pivot_breakout",
         "pullback_to_sma",
         "vcp_complete",
-        "rsi_cross",
-        "macd",
         "ema_cross",
         "breakout",
     ]
@@ -146,15 +144,6 @@ class EntryTrigger(BaseModel):
     max_deviation_pct: float | None = None
     # vcp
     contraction_count: int | None = None
-    # oscillators (rsi / macd / ema)
-    period: int | None = None
-    fast_period: int | None = None
-    slow_period: int | None = None
-    signal_period: int | None = None
-    oversold: float | None = None
-    overbought: float | None = None
-
-
 class StopLossRule(BaseModel):
     """Initial stop-loss placement."""
 
@@ -237,12 +226,39 @@ class RiskRule(BaseModel):
     maximum_sector_exposure: float | None = Field(default=None, gt=0, le=1.0)
 
 
+class CircuitBreakerConfig(BaseModel):
+    """Portfolio drawdown response, evaluated by the Risk slot.
+
+    Version 1 preserves the established screen/composite behavior: reaching the
+    drawdown threshold liquidates invested positions and blocks entries through
+    the end of the pause window. ``apply_to_always_long`` is explicit because
+    the former Alpha implementation returned before evaluating the breaker in
+    always-long mode.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: Literal[1] = Field(default=1, description="Pins circuit-breaker semantics for stored strategies.")
+    drawdown: float = Field(
+        default=0.10, gt=0, le=1.0,
+        description="Portfolio decline from its post-reset high-water mark that opens the breaker.",
+    )
+    pause_days: int = Field(
+        default=20, ge=1,
+        description="Calendar days to block positive targets after liquidation.",
+    )
+    apply_to_always_long: bool = Field(
+        default=False,
+        description="Apply the breaker to always-long Alpha mode; false preserves its former bypass.",
+    )
+
+
 class RiskConfig(BaseModel):
     """Portfolio-level risk controls."""
 
     model_config = ConfigDict(extra="forbid")
 
-    circuit_breaker: dict | None = None
+    circuit_breaker: CircuitBreakerConfig | None = None
     regime_gate: RegimeGateV1 | dict | None = None
     max_positions: int | None = Field(default=None, ge=1)
     max_sector_exposure: float | None = Field(default=None, gt=0, le=1.0)

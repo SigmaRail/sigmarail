@@ -14,7 +14,10 @@ from __future__ import annotations
 
 import pytest
 
-from sigmarail_spec import evaluate_slot_bool, evaluate_slot_number, evaluate_where_ast
+from sigmarail_spec import (
+    evaluate_slot_bool, evaluate_slot_number, evaluate_where_ast,
+    register_expression_plugin,
+)
 
 ROWS = [
     {
@@ -57,6 +60,17 @@ ROWS = [
         "b": 1
     }
 ]
+
+
+def test_expression_plugin_can_extend_operand_evaluation() -> None:
+    register_expression_plugin(
+        "test_double",
+        operand=lambda row, node, evaluate: 2 * evaluate(row, node["arg"]),
+    )
+    assert evaluate_slot_number(
+        {"value": 4},
+        {"type": "test_double", "arg": {"type": "col", "name": "value"}},
+    ) == 8
 
 EXPRS = {
     "gte_col_lit": {

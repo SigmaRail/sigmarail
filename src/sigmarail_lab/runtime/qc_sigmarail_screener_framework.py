@@ -93,6 +93,54 @@ class SigmaRailRiskManagementModel(RiskManagementModel):
         return list(merged.values())
 
 
+class CircuitBreakerRiskManagementModel(RiskManagementModel):
+    """Portfolio drawdown control owned by the fixed Risk slot.
+
+    A threshold breach liquidates invested holdings and blocks positive
+    targets through the configured calendar-day pause. The portfolio peak
+    resets when the pause expires, matching the former screen/composite alpha
+    behavior.
+    """
+
+    def __init__(self, drawdown: float = 0.10, pause_days: int = 20,
+                 apply_to_always_long: bool = False, signal_mode: str = "screen", **_extra):
+        self._drawdown = float(drawdown)
+        self._pause_days = max(1, int(pause_days))
+        self._apply_to_always_long = bool(apply_to_always_long)
+        self._signal_mode = str(signal_mode or "screen").strip().lower()
+        self._peak = None
+        self._until = None
+
+    def ManageRisk(self, algorithm, targets):
+        if self._signal_mode == "always_long" and not self._apply_to_always_long:
+            return []
+        portfolio = getattr(algorithm, "Portfolio", None)
+        value = float(getattr(portfolio, "TotalPortfolioValue", 0) or 0)
+        today = algorithm.Time.date()
+        if self._until is not None and today > self._until:
+            self._until = None
+            self._peak = value
+        if self._peak is None or value > self._peak:
+            self._peak = value
+        active = self._until is not None and today <= self._until
+        if not active and self._peak and self._peak > 0:
+            if (self._peak - value) / self._peak >= self._drawdown:
+                self._until = today + timedelta(days=self._pause_days)
+                active = True
+        if not active:
+            return []
+        overrides = {}
+        for symbol, holding in _portfolio_items(algorithm):
+            if holding and getattr(holding, "Invested", False):
+                overrides[symbol] = PortfolioTarget(symbol, 0)
+        for target in targets or []:
+            symbol = getattr(target, "Symbol", None)
+            quantity = getattr(target, "Quantity", 0)
+            if symbol is not None and float(quantity or 0) > 0:
+                overrides[symbol] = PortfolioTarget(symbol, 0)
+        return list(overrides.values())
+
+
 def _z_scores(values: dict[str, float | None]) -> dict[str, float]:
     """Compute z-scores across a dict of {key: value}. Returns 0.0 for missing/single item."""
     nums = {k: v for k, v in values.items() if v is not None}
@@ -160,8 +208,6 @@ class SigmaRailScreenerAlphaModel(AlphaModel):
         min_hold_days=5,
         stop_loss_pct=0.08,
         stop_cooldown_days=10,
-        circuit_drawdown_threshold=0.10,
-        circuit_pause_days=20,
         hold_buffer_rank=30,
         entry_triggers=None,
         stop_loss=None,
@@ -190,12 +236,7 @@ class SigmaRailScreenerAlphaModel(AlphaModel):
         self._entry_prices = {}
         self._entry_dates = {}
         self._stopped_out = {}
-        self._portfolio_peak = None
         self._last_run_date = None
-        self._last_status_month = None
-        self._circuit_breaker_until = None
-        self._circuit_drawdown_threshold = circuit_drawdown_threshold
-        self._circuit_pause_days = circuit_pause_days
         self.Name = "SigmaRailScreenerAlphaModel"
 
     def _is_bull_market(self, algorithm):
@@ -215,41 +256,6 @@ class SigmaRailScreenerAlphaModel(AlphaModel):
                 px = mtm_price_for_holding(algorithm, symbol, holding)
                 position_value += abs(float(getattr(holding, "Quantity", 0.0))) * px
         return cash + position_value
-
-    def _check_circuit_breaker(self, algorithm):
-        portfolio_value = self._get_settled_portfolio_value(algorithm)
-        today = algorithm.Time.date()
-
-        if self._circuit_breaker_until is not None and today > self._circuit_breaker_until:
-            self._portfolio_peak = portfolio_value
-            self._circuit_breaker_until = None
-
-        if self._portfolio_peak is None or portfolio_value > self._portfolio_peak:
-            self._portfolio_peak = portfolio_value
-
-        if self._circuit_breaker_until is not None and today <= self._circuit_breaker_until:
-            return True
-
-        if self._portfolio_peak > 0:
-            drawdown = (self._portfolio_peak - portfolio_value) / self._portfolio_peak
-            month_key = (today.year, today.month)
-            if self._last_status_month != month_key:
-                self._last_status_month = month_key
-                algorithm.Debug(
-                    f"PORTFOLIO STATUS {today}: value=${portfolio_value:,.0f} "
-                    f"peak=${self._portfolio_peak:,.0f} drawdown={drawdown:.1%}"
-                )
-            if drawdown >= self._circuit_drawdown_threshold:
-                pre_reset_peak = self._portfolio_peak
-                self._circuit_breaker_until = today + timedelta(days=self._circuit_pause_days)
-                algorithm.Debug(
-                    f"CIRCUIT BREAKER: portfolio dropped {drawdown:.1%} from peak "
-                    f"(peak=${pre_reset_peak:,.0f} current=${portfolio_value:,.0f}) "
-                    f"— pausing entries until {self._circuit_breaker_until}"
-                )
-                return True
-
-        return False
 
     def Update(self, algorithm, data):
         today = algorithm.Time.date()
@@ -289,7 +295,6 @@ class SigmaRailScreenerAlphaModel(AlphaModel):
         else:
             bull_market = self._is_bull_market(algorithm)
 
-        circuit_open = self._check_circuit_breaker(algorithm)
         exit_mode = (algorithm.GetParameter("exit-mode") or "topn").strip().lower()
         try:
             det_thr = float(algorithm.GetParameter("deterioration-loss-threshold") or "0.02")
@@ -338,15 +343,6 @@ class SigmaRailScreenerAlphaModel(AlphaModel):
                 insights.append(
                     Insight.Price(symbol, timedelta(days=1), InsightDirection.Flat)
                 )
-
-        if circuit_open:
-            for symbol, holding in _portfolio_items(algorithm):
-                ticker = symbol.Value if hasattr(symbol, "Value") else str(symbol)
-                if holding and getattr(holding, "Invested", False) and ticker not in stop_exits:
-                    insights.append(
-                        Insight.Price(symbol, timedelta(days=1), InsightDirection.Flat)
-                    )
-            return insights
 
         if not bull_market:
             # Regime gate blocks new longs; existing holdings stay on their stops/trailing exits
@@ -443,8 +439,6 @@ class SigmaRailCompositeAlphaModel(AlphaModel):
         min_hold_days=5,
         stop_loss_pct=0.08,
         stop_cooldown_days=10,
-        circuit_drawdown_threshold=0.10,
-        circuit_pause_days=20,
         hold_buffer_rank=30,
         field_weights=None,
         entry_triggers=None,
@@ -470,12 +464,7 @@ class SigmaRailCompositeAlphaModel(AlphaModel):
         self._entry_prices = {}
         self._entry_dates = {}
         self._stopped_out = {}
-        self._portfolio_peak = None
         self._last_run_date = None
-        self._last_status_month = None
-        self._circuit_breaker_until = None
-        self._circuit_drawdown_threshold = circuit_drawdown_threshold
-        self._circuit_pause_days = circuit_pause_days
         self._field_weights = field_weights or {
             "rs_rating": 0.40,
             "valuation_rating": 0.20,
@@ -501,27 +490,6 @@ class SigmaRailCompositeAlphaModel(AlphaModel):
                 px = mtm_price_for_holding(algorithm, symbol, holding)
                 position_value += abs(float(getattr(holding, "Quantity", 0.0))) * px
         return cash + position_value
-
-    def _check_circuit_breaker(self, algorithm):
-        portfolio_value = self._get_settled_portfolio_value(algorithm)
-        today = algorithm.Time.date()
-        if self._circuit_breaker_until is not None and today > self._circuit_breaker_until:
-            self._portfolio_peak = portfolio_value
-            self._circuit_breaker_until = None
-        if self._portfolio_peak is None or portfolio_value > self._portfolio_peak:
-            self._portfolio_peak = portfolio_value
-        if self._circuit_breaker_until is not None and today <= self._circuit_breaker_until:
-            return True
-        if self._portfolio_peak > 0:
-            drawdown = (self._portfolio_peak - portfolio_value) / self._portfolio_peak
-            if drawdown >= self._circuit_drawdown_threshold:
-                self._circuit_breaker_until = today + timedelta(days=self._circuit_pause_days)
-                algorithm.Debug(
-                    f"CIRCUIT BREAKER: drawdown {drawdown:.1%} — pause until "
-                    f"{self._circuit_breaker_until}"
-                )
-                return True
-        return False
 
     # COMPOSITE_ALPHA_MID_1
 
@@ -559,7 +527,6 @@ class SigmaRailCompositeAlphaModel(AlphaModel):
             bull_market = self._store.allows_new_longs_from_regime_signals(as_of)
         else:
             bull_market = self._is_bull_market(algorithm)
-        circuit_open = self._check_circuit_breaker(algorithm)
         exit_mode = (algorithm.GetParameter("exit-mode") or "topn").strip().lower()
         try:
             det_thr = float(algorithm.GetParameter("deterioration-loss-threshold") or "0.02")
@@ -608,7 +575,7 @@ class SigmaRailCompositeAlphaModel(AlphaModel):
         scores = {t: s for t, s in scores.items() if t not in self._stopped_out}
         ranked = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)
         top_n = [t for t, _ in ranked[: self._max_positions]]
-        if not bull_market or circuit_open:
+        if not bull_market:
             for ticker in stop_exits:
                 s = Symbol.Create(ticker, SecurityType.Equity, Market.USA)
                 insights.append(Insight.Price(s, timedelta(days=1), InsightDirection.Flat))

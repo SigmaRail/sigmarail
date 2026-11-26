@@ -7,7 +7,7 @@ Tool count: see `sigmarail_studio_mcp/parity.py`. Canonical mapping: `sigmarail_
 |---|---|
 | catalog | `catalog_list_tables` `catalog_list_columns` `catalog_list_join_paths` `catalog_describe_entity` |
 | screen | `screen_stocks` `screen_probe_layers` `screen_probe_asof` `screen_probe_range` `screen_probe_diff` |
-| strategy | `strategy_list_factors` `strategy_list_presets` `strategy_list_templates` `strategy_get_template` `strategy_list_columns` `strategy_pipeline_schema` `strategy_validate_pipeline` `strategy_compile_pipeline` `strategy_compile_preset` `strategy_fork` `strategy_compile_portfolio` `strategy_fork_portfolio` `strategy_patch_pipeline` |
+| strategy | `strategy_list_factors` `strategy_list_presets` `strategy_list_templates` `strategy_get_template` `strategy_list_columns` `strategy_pipeline_schema` `strategy_list_capabilities` `strategy_validate_pipeline` `strategy_compile_pipeline` `strategy_compile_preset` `strategy_fork` `strategy_compile_portfolio` `strategy_fork_portfolio` `strategy_patch_pipeline` |
 | backtest | `backtest_report` `backtest_compare` `backtest_list_runs_by_ir_id` `backtest_wait` `backtest_list_specs` `backtest_get_spec` `backtest_list_runs` `backtest_get_run` `backtest_list_jobs` `backtest_save_spec` `backtest_save_from_template` `backtest_submit` `backtest_submit_from_template` `backtest_job_status` `backtest_cancel` `backtest_investigate` `backtest_list_pending` |
 | optimize | `optimize_list_runs` `optimize_policy_scorecard` |
 | deploy | `deploy_list_deployments` `deploy_status` `deploy_performance` |

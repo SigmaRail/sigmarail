@@ -1,0 +1,1021 @@
+{
+  "actions": [
+    {
+      "description": "Advance the configured pyramid phase and emit the sized add target.",
+      "example": {
+        "size_scale": 0.5,
+        "type": "add"
+      },
+      "id": "add",
+      "label": "Add to position",
+      "literal_args": [],
+      "operand_args": [
+        "size_scale"
+      ],
+      "slots": [
+        "pcm"
+      ],
+      "state_effect": "order+pyramid",
+      "terminal": true,
+      "timing": "Portfolio Construction pass for an invested candidate",
+      "version": 1
+    },
+    {
+      "description": "Prevent the slot from repeating an eligible action for the configured number of calendar days.",
+      "example": {
+        "days": 10,
+        "type": "arm_cooldown"
+      },
+      "id": "arm_cooldown",
+      "label": "Arm cooldown",
+      "literal_args": [],
+      "operand_args": [
+        "days"
+      ],
+      "slots": [
+        "pcm",
+        "risk"
+      ],
+      "state_effect": "cooldown_state",
+      "terminal": false,
+      "timing": "Immediately after the matching rule action",
+      "version": 1
+    },
+    {
+      "description": "Legacy action retained for replay; new concentration limits belong in Portfolio Construction.",
+      "example": {
+        "to": 0.1,
+        "type": "cap_weight"
+      },
+      "id": "cap_weight",
+      "label": "Cap position weight",
+      "literal_args": [],
+      "operand_args": [
+        "to"
+      ],
+      "slots": [
+        "risk"
+      ],
+      "state_effect": "position_target (deprecated)",
+      "terminal": false,
+      "timing": "Risk rule evaluation; legacy only",
+      "version": 1
+    },
+    {
+      "description": "Free a position slot by exiting a qualifying incumbent that ranks below the current challenger.",
+      "example": {
+        "cooldown_days": 14,
+        "max_incumbent_r": 1.0,
+        "max_per_day": 2,
+        "min_incumbent_days": 5,
+        "type": "displace"
+      },
+      "id": "displace",
+      "label": "Displace weaker holding",
+      "literal_args": [],
+      "operand_args": [
+        "cooldown_days",
+        "immune_rs",
+        "incumbent_score",
+        "max_incumbent_r",
+        "max_per_day",
+        "min_incumbent_days"
+      ],
+      "slots": [
+        "pcm"
+      ],
+      "state_effect": "order+slot+cooldown",
+      "terminal": false,
+      "timing": "Portfolio Construction pass after candidate qualification",
+      "version": 1
+    },
+    {
+      "description": "Emit a new position target using the slot sizing expression multiplied by this scale.",
+      "example": {
+        "size_scale": 1.0,
+        "type": "enter"
+      },
+      "id": "enter",
+      "label": "Enter position",
+      "literal_args": [],
+      "operand_args": [
+        "size_scale"
+      ],
+      "slots": [
+        "pcm"
+      ],
+      "state_effect": "order+slot+pyramid",
+      "terminal": true,
+      "timing": "Portfolio Construction pass for each eligible candidate",
+      "version": 1
+    },
+    {
+      "description": "Sell the configured fraction of a holding; a full exit closes it and stops lower-priority rule evaluation.",
+      "example": {
+        "fraction": 1.0,
+        "type": "exit"
+      },
+      "id": "exit",
+      "label": "Exit",
+      "literal_args": [],
+      "operand_args": [
+        "fraction"
+      ],
+      "slots": [
+        "risk"
+      ],
+      "state_effect": "position_target",
+      "terminal": true,
+      "timing": "Risk rule evaluation for each open position",
+      "version": 1
+    },
+    {
+      "description": "Update the position stop. `max` only tightens it; `set` replaces it.",
+      "example": {
+        "mode": "max",
+        "to": {
+          "name": "sma50d",
+          "type": "col"
+        },
+        "type": "ratchet_stop"
+      },
+      "id": "ratchet_stop",
+      "label": "Move stop",
+      "literal_args": [
+        "mode"
+      ],
+      "operand_args": [
+        "to"
+      ],
+      "slots": [
+        "risk"
+      ],
+      "state_effect": "stop_state",
+      "terminal": false,
+      "timing": "Risk rule evaluation before exit checks",
+      "version": 1
+    },
+    {
+      "description": "Set the symbol's absolute target portfolio weight; zero exits the position.",
+      "example": {
+        "to": 0.1,
+        "type": "resize"
+      },
+      "id": "resize",
+      "label": "Set target weight",
+      "literal_args": [],
+      "operand_args": [
+        "to"
+      ],
+      "slots": [
+        "pcm"
+      ],
+      "state_effect": "order",
+      "terminal": true,
+      "timing": "Portfolio Construction pass for each candidate or holding",
+      "version": 1
+    },
+    {
+      "description": "Store a named per-position flag for later rules to inspect.",
+      "example": {
+        "flag": "runner_active",
+        "type": "set_flag"
+      },
+      "id": "set_flag",
+      "label": "Set position flag",
+      "literal_args": [
+        "flag"
+      ],
+      "operand_args": [],
+      "slots": [
+        "pcm",
+        "risk"
+      ],
+      "state_effect": "flag_state",
+      "terminal": false,
+      "timing": "Immediately after the matching rule action",
+      "version": 1
+    },
+    {
+      "description": "Emit no target for this candidate in the current portfolio construction pass.",
+      "example": {
+        "type": "skip"
+      },
+      "id": "skip",
+      "label": "Skip candidate",
+      "literal_args": [],
+      "operand_args": [],
+      "slots": [
+        "pcm"
+      ],
+      "state_effect": "none",
+      "terminal": true,
+      "timing": "Portfolio Construction pass for each candidate",
+      "version": 1
+    },
+    {
+      "description": "Sell the configured fraction of a holding, retain the remainder, and stop lower-priority rule evaluation for this position.",
+      "example": {
+        "fraction": 0.25,
+        "type": "trim"
+      },
+      "id": "trim",
+      "label": "Trim",
+      "literal_args": [],
+      "operand_args": [
+        "fraction"
+      ],
+      "slots": [
+        "risk"
+      ],
+      "state_effect": "position_target",
+      "terminal": true,
+      "timing": "Risk rule evaluation for each open position",
+      "version": 1
+    }
+  ],
+  "description": "Human and agent reference for the bounded strategy slot rules and their evaluation contract.",
+  "expression_nodes": [
+    {
+      "fields": [
+        "type",
+        "arg"
+      ],
+      "id": "expression.node.abs",
+      "summary": "Absolute value operand.",
+      "type": "abs"
+    },
+    {
+      "fields": [
+        "type",
+        "items",
+        "name"
+      ],
+      "id": "expression.node.all",
+      "summary": "",
+      "type": "all"
+    },
+    {
+      "fields": [
+        "type",
+        "items",
+        "name"
+      ],
+      "id": "expression.node.any",
+      "summary": "",
+      "type": "any"
+    },
+    {
+      "fields": [
+        "type",
+        "column",
+        "min",
+        "max"
+      ],
+      "id": "expression.node.between",
+      "summary": "",
+      "type": "between"
+    },
+    {
+      "fields": [
+        "type",
+        "value",
+        "min",
+        "max"
+      ],
+      "id": "expression.node.clamp",
+      "summary": "``clamp(value, min, max)`` — the quant's bound; ``min(max(value, lo), hi)``.",
+      "type": "clamp"
+    },
+    {
+      "fields": [
+        "type",
+        "name",
+        "offset"
+      ],
+      "id": "expression.node.col",
+      "summary": "",
+      "type": "col"
+    },
+    {
+      "fields": [
+        "type",
+        "column",
+        "value"
+      ],
+      "id": "expression.node.col_eq",
+      "summary": "",
+      "type": "col_eq"
+    },
+    {
+      "fields": [
+        "type",
+        "column",
+        "value"
+      ],
+      "id": "expression.node.col_gte",
+      "summary": "",
+      "type": "col_gte"
+    },
+    {
+      "fields": [
+        "type",
+        "column",
+        "value"
+      ],
+      "id": "expression.node.col_lte",
+      "summary": "",
+      "type": "col_lte"
+    },
+    {
+      "fields": [
+        "type",
+        "when",
+        "then",
+        "otherwise"
+      ],
+      "id": "expression.node.cond",
+      "summary": "Piecewise operand (C-SIGMARAIL-EXPR-V2): ``when`` selects ``then`` or ``otherwise``.",
+      "type": "cond"
+    },
+    {
+      "fields": [
+        "type",
+        "left",
+        "right"
+      ],
+      "id": "expression.node.eq",
+      "summary": "",
+      "type": "eq"
+    },
+    {
+      "fields": [
+        "type",
+        "op",
+        "args"
+      ],
+      "id": "expression.node.formula",
+      "summary": "Binary arithmetic formula operand (C-SIGMARAIL-EXPR); nests via ``args``.",
+      "type": "formula"
+    },
+    {
+      "fields": [
+        "type",
+        "left",
+        "right"
+      ],
+      "id": "expression.node.gt",
+      "summary": "",
+      "type": "gt"
+    },
+    {
+      "fields": [
+        "type",
+        "left",
+        "right"
+      ],
+      "id": "expression.node.gte",
+      "summary": "",
+      "type": "gte"
+    },
+    {
+      "fields": [
+        "type",
+        "tickers"
+      ],
+      "id": "expression.node.in_tickers",
+      "summary": "",
+      "type": "in_tickers"
+    },
+    {
+      "fields": [
+        "type",
+        "value"
+      ],
+      "id": "expression.node.lit",
+      "summary": "",
+      "type": "lit"
+    },
+    {
+      "fields": [
+        "type",
+        "left",
+        "right"
+      ],
+      "id": "expression.node.lt",
+      "summary": "",
+      "type": "lt"
+    },
+    {
+      "fields": [
+        "type",
+        "left",
+        "right"
+      ],
+      "id": "expression.node.lte",
+      "summary": "",
+      "type": "lte"
+    },
+    {
+      "fields": [
+        "type",
+        "args"
+      ],
+      "id": "expression.node.max",
+      "summary": "N-ary maximum operand (C-SIGMARAIL-EXPR); ``args`` may nest.",
+      "type": "max"
+    },
+    {
+      "fields": [
+        "type",
+        "args"
+      ],
+      "id": "expression.node.min",
+      "summary": "N-ary minimum operand (C-SIGMARAIL-EXPR); ``args`` may nest.",
+      "type": "min"
+    },
+    {
+      "fields": [
+        "type",
+        "left",
+        "right"
+      ],
+      "id": "expression.node.neq",
+      "summary": "",
+      "type": "neq"
+    },
+    {
+      "fields": [
+        "type",
+        "item"
+      ],
+      "id": "expression.node.not",
+      "summary": "",
+      "type": "not"
+    },
+    {
+      "fields": [
+        "type",
+        "field"
+      ],
+      "id": "expression.node.pos",
+      "summary": "Runtime position binding (C-SIGMARAIL-EXPR-V2).",
+      "type": "pos"
+    },
+    {
+      "fields": [
+        "type",
+        "ns",
+        "field"
+      ],
+      "id": "expression.node.ref",
+      "summary": "Namespaced runtime binding (C-SIGMARAIL-EXPR-V2).",
+      "type": "ref"
+    },
+    {
+      "fields": [
+        "type",
+        "field",
+        "source",
+        "eq",
+        "gte"
+      ],
+      "id": "expression.node.regime",
+      "summary": "",
+      "type": "regime"
+    },
+    {
+      "fields": [
+        "type",
+        "eq"
+      ],
+      "id": "expression.node.regime_allows_entries",
+      "summary": "Regime-gate admission. SigmaRailTradingLab-only until now; folded in on consolidation.",
+      "type": "regime_allows_entries"
+    },
+    {
+      "fields": [
+        "type",
+        "eq"
+      ],
+      "id": "expression.node.regime_mart_allows_entries",
+      "summary": "",
+      "type": "regime_mart_allows_entries"
+    },
+    {
+      "fields": [
+        "type",
+        "ticker",
+        "column",
+        "gt",
+        "gte",
+        "lt",
+        "lte",
+        "eq"
+      ],
+      "id": "expression.node.signal",
+      "summary": "",
+      "type": "signal"
+    },
+    {
+      "fields": [
+        "type",
+        "ticker",
+        "left",
+        "op",
+        "right"
+      ],
+      "id": "expression.node.signal_compare",
+      "summary": "",
+      "type": "signal_compare"
+    }
+  ],
+  "extension_contract": "Register a bounded node lowering/evaluator or LEAN model builder in code, add its schema and capability metadata, and regenerate this catalog. Stored strategies select only registered names.",
+  "slots": {
+    "Alpha": {
+      "actions": [],
+      "decisions": [
+        {
+          "description": "Emit an Up insight when the selected row satisfies the configured BoolExpr or registered trigger lowering.",
+          "effects": [
+            "Creates or withholds candidate insights for PortfolioConstruction"
+          ],
+          "example": {
+            "expr": {
+              "left": {
+                "name": "rs_rating",
+                "type": "col"
+              },
+              "right": {
+                "type": "lit",
+                "value": 80
+              },
+              "type": "gte"
+            }
+          },
+          "id": "entry_trigger",
+          "inputs": [
+            "selected row fields",
+            "current price when available",
+            "entry_triggers",
+            "setup_expr",
+            "eligibility_expr",
+            "direction_expr",
+            "confidence_expr"
+          ],
+          "label": "Entry trigger",
+          "timing": "Daily Alpha update after universe membership refresh"
+        }
+      ],
+      "entry_trigger_types": [
+        "breakout",
+        "ema_cross",
+        "pivot_breakout",
+        "pullback_to_sma",
+        "vcp_complete"
+      ],
+      "purpose": "Emit insights from selected securities and measures.",
+      "rule_surface": "Entry trigger BoolExpr and fixed Alpha model configuration; evaluates during the daily selection pass."
+    },
+    "Execution": {
+      "actions": [],
+      "decisions": [
+        {
+          "description": "Submit Risk-approved targets using the configured supported fill session and LEAN execution model.",
+          "effects": [
+            "Creates order attempts and determines fill timing"
+          ],
+          "example": {
+            "fill_session": "close"
+          },
+          "id": "order_execution",
+          "inputs": [
+            "portfolio targets",
+            "fill_session"
+          ],
+          "label": "Order execution",
+          "timing": "After RiskManagement returns final targets"
+        }
+      ],
+      "purpose": "Submit target orders using the selected fill session.",
+      "rule_surface": "Structured fill_session configuration; evaluated when targets are submitted for execution."
+    },
+    "PortfolioConstruction": {
+      "actions": [
+        {
+          "description": "Advance the configured pyramid phase and emit the sized add target.",
+          "example": {
+            "size_scale": 0.5,
+            "type": "add"
+          },
+          "id": "add",
+          "label": "Add to position",
+          "literal_args": [],
+          "operand_args": [
+            "size_scale"
+          ],
+          "slots": [
+            "pcm"
+          ],
+          "state_effect": "order+pyramid",
+          "terminal": true,
+          "timing": "Portfolio Construction pass for an invested candidate",
+          "version": 1
+        },
+        {
+          "description": "Prevent the slot from repeating an eligible action for the configured number of calendar days.",
+          "example": {
+            "days": 10,
+            "type": "arm_cooldown"
+          },
+          "id": "arm_cooldown",
+          "label": "Arm cooldown",
+          "literal_args": [],
+          "operand_args": [
+            "days"
+          ],
+          "slots": [
+            "pcm",
+            "risk"
+          ],
+          "state_effect": "cooldown_state",
+          "terminal": false,
+          "timing": "Immediately after the matching rule action",
+          "version": 1
+        },
+        {
+          "description": "Free a position slot by exiting a qualifying incumbent that ranks below the current challenger.",
+          "example": {
+            "cooldown_days": 14,
+            "max_incumbent_r": 1.0,
+            "max_per_day": 2,
+            "min_incumbent_days": 5,
+            "type": "displace"
+          },
+          "id": "displace",
+          "label": "Displace weaker holding",
+          "literal_args": [],
+          "operand_args": [
+            "cooldown_days",
+            "immune_rs",
+            "incumbent_score",
+            "max_incumbent_r",
+            "max_per_day",
+            "min_incumbent_days"
+          ],
+          "slots": [
+            "pcm"
+          ],
+          "state_effect": "order+slot+cooldown",
+          "terminal": false,
+          "timing": "Portfolio Construction pass after candidate qualification",
+          "version": 1
+        },
+        {
+          "description": "Emit a new position target using the slot sizing expression multiplied by this scale.",
+          "example": {
+            "size_scale": 1.0,
+            "type": "enter"
+          },
+          "id": "enter",
+          "label": "Enter position",
+          "literal_args": [],
+          "operand_args": [
+            "size_scale"
+          ],
+          "slots": [
+            "pcm"
+          ],
+          "state_effect": "order+slot+pyramid",
+          "terminal": true,
+          "timing": "Portfolio Construction pass for each eligible candidate",
+          "version": 1
+        },
+        {
+          "description": "Set the symbol's absolute target portfolio weight; zero exits the position.",
+          "example": {
+            "to": 0.1,
+            "type": "resize"
+          },
+          "id": "resize",
+          "label": "Set target weight",
+          "literal_args": [],
+          "operand_args": [
+            "to"
+          ],
+          "slots": [
+            "pcm"
+          ],
+          "state_effect": "order",
+          "terminal": true,
+          "timing": "Portfolio Construction pass for each candidate or holding",
+          "version": 1
+        },
+        {
+          "description": "Store a named per-position flag for later rules to inspect.",
+          "example": {
+            "flag": "runner_active",
+            "type": "set_flag"
+          },
+          "id": "set_flag",
+          "label": "Set position flag",
+          "literal_args": [
+            "flag"
+          ],
+          "operand_args": [],
+          "slots": [
+            "pcm",
+            "risk"
+          ],
+          "state_effect": "flag_state",
+          "terminal": false,
+          "timing": "Immediately after the matching rule action",
+          "version": 1
+        },
+        {
+          "description": "Emit no target for this candidate in the current portfolio construction pass.",
+          "example": {
+            "type": "skip"
+          },
+          "id": "skip",
+          "label": "Skip candidate",
+          "literal_args": [],
+          "operand_args": [],
+          "slots": [
+            "pcm"
+          ],
+          "state_effect": "none",
+          "terminal": true,
+          "timing": "Portfolio Construction pass for each candidate",
+          "version": 1
+        }
+      ],
+      "decisions": [
+        {
+          "description": "Evaluate each rule's when expression in priority order, then apply its slot-eligible actions to the candidate or holding.",
+          "effects": [
+            "Emits, changes, or withholds portfolio targets; updates slot, pyramid, cooldown, and flag state"
+          ],
+          "example": {
+            "name": "enter_qualified_candidate",
+            "priority": 100,
+            "then": [
+              {
+                "type": "enter"
+              }
+            ],
+            "when": {
+              "left": {
+                "field": "score",
+                "ns": "cand",
+                "type": "ref"
+              },
+              "right": {
+                "type": "lit",
+                "value": 80
+              },
+              "type": "gte"
+            }
+          },
+          "id": "allocation_rule",
+          "inputs": [
+            "cand.*",
+            "hold.*",
+            "acct.*",
+            "pyr.*",
+            "regime.*",
+            "T-1 row fields"
+          ],
+          "label": "Allocation rule",
+          "timing": "PortfolioConstruction pass over candidate and holding decision units"
+        }
+      ],
+      "purpose": "Convert insights and holdings into portfolio targets.",
+      "rule_surface": "Ordered rules evaluated for each candidate and holding during portfolio construction."
+    },
+    "RiskManagement": {
+      "actions": [
+        {
+          "description": "Prevent the slot from repeating an eligible action for the configured number of calendar days.",
+          "example": {
+            "days": 10,
+            "type": "arm_cooldown"
+          },
+          "id": "arm_cooldown",
+          "label": "Arm cooldown",
+          "literal_args": [],
+          "operand_args": [
+            "days"
+          ],
+          "slots": [
+            "pcm",
+            "risk"
+          ],
+          "state_effect": "cooldown_state",
+          "terminal": false,
+          "timing": "Immediately after the matching rule action",
+          "version": 1
+        },
+        {
+          "description": "Legacy action retained for replay; new concentration limits belong in Portfolio Construction.",
+          "example": {
+            "to": 0.1,
+            "type": "cap_weight"
+          },
+          "id": "cap_weight",
+          "label": "Cap position weight",
+          "literal_args": [],
+          "operand_args": [
+            "to"
+          ],
+          "slots": [
+            "risk"
+          ],
+          "state_effect": "position_target (deprecated)",
+          "terminal": false,
+          "timing": "Risk rule evaluation; legacy only",
+          "version": 1
+        },
+        {
+          "description": "Sell the configured fraction of a holding; a full exit closes it and stops lower-priority rule evaluation.",
+          "example": {
+            "fraction": 1.0,
+            "type": "exit"
+          },
+          "id": "exit",
+          "label": "Exit",
+          "literal_args": [],
+          "operand_args": [
+            "fraction"
+          ],
+          "slots": [
+            "risk"
+          ],
+          "state_effect": "position_target",
+          "terminal": true,
+          "timing": "Risk rule evaluation for each open position",
+          "version": 1
+        },
+        {
+          "description": "Update the position stop. `max` only tightens it; `set` replaces it.",
+          "example": {
+            "mode": "max",
+            "to": {
+              "name": "sma50d",
+              "type": "col"
+            },
+            "type": "ratchet_stop"
+          },
+          "id": "ratchet_stop",
+          "label": "Move stop",
+          "literal_args": [
+            "mode"
+          ],
+          "operand_args": [
+            "to"
+          ],
+          "slots": [
+            "risk"
+          ],
+          "state_effect": "stop_state",
+          "terminal": false,
+          "timing": "Risk rule evaluation before exit checks",
+          "version": 1
+        },
+        {
+          "description": "Store a named per-position flag for later rules to inspect.",
+          "example": {
+            "flag": "runner_active",
+            "type": "set_flag"
+          },
+          "id": "set_flag",
+          "label": "Set position flag",
+          "literal_args": [
+            "flag"
+          ],
+          "operand_args": [],
+          "slots": [
+            "pcm",
+            "risk"
+          ],
+          "state_effect": "flag_state",
+          "terminal": false,
+          "timing": "Immediately after the matching rule action",
+          "version": 1
+        },
+        {
+          "description": "Sell the configured fraction of a holding, retain the remainder, and stop lower-priority rule evaluation for this position.",
+          "example": {
+            "fraction": 0.25,
+            "type": "trim"
+          },
+          "id": "trim",
+          "label": "Trim",
+          "literal_args": [],
+          "operand_args": [
+            "fraction"
+          ],
+          "slots": [
+            "risk"
+          ],
+          "state_effect": "position_target",
+          "terminal": true,
+          "timing": "Risk rule evaluation for each open position",
+          "version": 1
+        }
+      ],
+      "decisions": [
+        {
+          "description": "Evaluate position-level conditions in priority order and apply the first terminal action while allowing nonterminal state updates to continue.",
+          "effects": [
+            "Exits or trims a position, changes its stop, or updates cooldown and flag state"
+          ],
+          "example": {
+            "name": "protect_open_position",
+            "priority": 100,
+            "then": [
+              {
+                "fraction": 1.0,
+                "type": "exit"
+              }
+            ],
+            "when": {
+              "left": {
+                "field": "drawdown",
+                "ns": "pos",
+                "type": "ref"
+              },
+              "right": {
+                "type": "lit",
+                "value": 0.08
+              },
+              "type": "gte"
+            }
+          },
+          "id": "position_risk_rule",
+          "inputs": [
+            "pos.*",
+            "regime.*",
+            "T-1 row fields"
+          ],
+          "label": "Position risk rule",
+          "timing": "RiskManagement pass for each open position after PortfolioConstruction"
+        }
+      ],
+      "portfolio_controls": [
+        {
+          "description": "On a peak-to-current portfolio drawdown breach, liquidate invested positions and block positive targets until the calendar-day pause expires.",
+          "example": {
+            "apply_to_always_long": false,
+            "drawdown": 0.1,
+            "pause_days": 20
+          },
+          "id": "circuit_breaker",
+          "inputs": [
+            "drawdown",
+            "pause_days",
+            "apply_to_always_long"
+          ],
+          "label": "Portfolio circuit breaker",
+          "timing": "RiskManagement pass; portfolio-level, after position rules"
+        }
+      ],
+      "purpose": "Apply position exits, stops, and risk actions.",
+      "rule_surface": "Ordered rules evaluated for each open position during RiskManagement; circuit breaker is portfolio-wide and runs after position rules."
+    },
+    "UniverseSelection": {
+      "actions": [],
+      "decisions": [
+        {
+          "description": "Select candidate securities from the configured ClickHouse query and exclude rows that fail the where expression.",
+          "effects": [
+            "Determines membership available to the remaining four slots"
+          ],
+          "example": {
+            "left": {
+              "name": "close",
+              "type": "col"
+            },
+            "right": {
+              "type": "lit",
+              "value": 10
+            },
+            "type": "gte"
+          },
+          "id": "universe_filter",
+          "inputs": [
+            "query.select",
+            "query.where",
+            "query.order_by",
+            "query.limit"
+          ],
+          "label": "Universe filter",
+          "timing": "Universe refresh before Alpha evaluates candidates"
+        }
+      ],
+      "purpose": "Select securities from the ClickHouse query AST.",
+      "rule_surface": "Universe.query.where AST; filters each candidate row before it enters the strategy."
+    }
+  },
+  "version": 1
+}

@@ -81,8 +81,6 @@ export type EntryTriggerType =
   | "pivot_breakout"
   | "pullback_to_sma"
   | "vcp_complete"
-  | "rsi_cross"
-  | "macd"
   | "ema_cross"
   | "breakout";
 
@@ -96,12 +94,6 @@ export type EntryTrigger = {
   sma_period?: number;
   max_deviation_pct?: number;
   contraction_count?: number;
-  period?: number;
-  fast_period?: number;
-  slow_period?: number;
-  signal_period?: number;
-  oversold?: number;
-  overbought?: number;
 };
 
 export type StopLossRule = {

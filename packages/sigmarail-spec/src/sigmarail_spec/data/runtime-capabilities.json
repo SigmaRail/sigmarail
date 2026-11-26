@@ -718,6 +718,12 @@
       "port",
       "user"
     ],
+    "CircuitBreakerRiskManagementModel": [
+      "apply_to_always_long",
+      "drawdown",
+      "pause_days",
+      "signal_mode"
+    ],
     "CompositeAlphaModel": null,
     "CompositeRiskManagementModel": null,
     "ConfidenceWeightedPortfolioConstructionModel": null,
@@ -841,8 +847,6 @@
       "query"
     ],
     "SigmaRailCompositeAlphaModel": [
-      "circuit_drawdown_threshold",
-      "circuit_pause_days",
       "entry_triggers",
       "field_weights",
       "hold_buffer_rank",
@@ -907,8 +911,6 @@
       "models"
     ],
     "SigmaRailScreenerAlphaModel": [
-      "circuit_drawdown_threshold",
-      "circuit_pause_days",
       "entry_triggers",
       "hold_buffer_rank",
       "max_positions",

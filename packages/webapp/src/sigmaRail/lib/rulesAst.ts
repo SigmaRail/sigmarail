@@ -1,8 +1,6 @@
-/**
- * Rule/Action AST (Phase 1) — client-side mirror of `sigmarail_lab/ir/rules.py`
- * (C-FW-RULES). Action set: exit, trim, ratchet_stop, cap_weight,
- * arm_cooldown, set_flag. Anything else is a lint error (E205) at save time.
- */
+/** Rule/Action AST for SigmaRail's five fixed strategy slots. */
+
+import strategyCapabilities from "../../../../sigmarail-spec/src/sigmarail_spec/data/strategy/capabilities.json";
 
 export type ActionTypeId =
   | "exit"
@@ -80,108 +78,34 @@ export type ActionMeta = {
   hint: string;
 };
 
-/** Phase 1 catalog — mirrors ACTION_TERMINAL in sigmarail_lab/ir/rules.py. */
-export const ACTION_CATALOG: readonly ActionMeta[] = [
-  {
-    id: "exit",
-    label: "Exit",
-    terminal: true,
-    fields: ["fraction"],
-    hint: "Liquidate the position (fraction 1.0) and stop evaluating rules.",
-  },
-  {
-    id: "trim",
-    label: "Trim",
-    terminal: true,
-    fields: ["fraction"],
-    hint: "Sell `fraction` of the position (keeps the rest) and stop evaluating rules.",
-  },
-  {
-    id: "ratchet_stop",
-    label: "Ratchet Stop",
-    terminal: false,
-    fields: ["to", "mode"],
-    hint: "Move the protective stop to the evaluated level (max = never loosen).",
-  },
-  {
-    id: "cap_weight",
-    label: "Cap Weight (deprecated)",
-    terminal: false,
-    fields: ["to"],
-    hint: "Deprecated — still evaluated for stored specs. New specs cap position weight in PCM (max_position_weight drift scan).",
-  },
-  {
-    id: "arm_cooldown",
-    label: "Arm Cooldown",
-    terminal: false,
-    fields: ["days"],
-    hint: "Block re-entry for N calendar days after this rule fires.",
-  },
-  {
-    id: "set_flag",
-    label: "Set Flag",
-    terminal: false,
-    fields: ["flag"],
-    hint: "Raise a named position flag (e.g. tranche1_taken) that later rules can read as pos.<flag>.",
-  },
-];
+const actionMetadata = strategyCapabilities.actions as Array<{
+  id: string; slots: string[]; label: string; terminal: boolean;
+  operand_args: string[]; literal_args: string[]; description: string;
+}>;
+
+function actionMeta(action: (typeof actionMetadata)[number]): ActionMeta {
+  return {
+    id: action.id as ActionTypeId,
+    label: action.label,
+    terminal: action.terminal,
+    fields: [...action.operand_args, ...action.literal_args],
+    hint: action.description,
+  };
+}
+
+/** Derived from the canonical generated Spec action registry. */
+export const ACTION_CATALOG: readonly ActionMeta[] = actionMetadata
+  .filter((action) => action.slots.includes("risk"))
+  .map(actionMeta);
 
 export const ACTION_META: Record<string, ActionMeta> = Object.fromEntries(
   ACTION_CATALOG.map((a) => [a.id, a]),
 );
 
-/** PCM allocation actions (C-FW-RULES Phase 2) — PortfolioConstruction slot. */
-export const PCM_ACTION_CATALOG: readonly ActionMeta[] = [
-  {
-    id: "enter",
-    label: "Enter",
-    terminal: true,
-    fields: ["size_scale"],
-    hint: "Emit a buy target (size_expr × size_scale) and consume a position slot.",
-  },
-  {
-    id: "add",
-    label: "Add",
-    terminal: true,
-    fields: ["size_scale"],
-    hint: "Pyramid add — advances the phase state, then emits size_expr × size_scale.",
-  },
-  {
-    id: "skip",
-    label: "Skip",
-    terminal: true,
-    fields: [],
-    hint: "Decide this unit with no target — a gate rule.",
-  },
-  {
-    id: "resize",
-    label: "Resize",
-    terminal: true,
-    fields: ["to"],
-    hint: "Emit an absolute weight target for the unit's symbol (0 = flatten).",
-  },
-  {
-    id: "displace",
-    label: "Displace",
-    terminal: false,
-    fields: ["min_incumbent_days", "max_incumbent_r", "immune_rs", "max_per_day"],
-    hint: "Flatten the weakest qualifying incumbent to free a slot — the rule's `when` qualifies the challenger; these args qualify the incumbent.",
-  },
-  {
-    id: "arm_cooldown",
-    label: "Arm Cooldown",
-    terminal: false,
-    fields: ["days"],
-    hint: "Block re-entry for N calendar days after this rule fires.",
-  },
-  {
-    id: "set_flag",
-    label: "Set Flag",
-    terminal: false,
-    fields: ["flag"],
-    hint: "Raise a named flag on the unit's symbol — later rules read it as hold.<flag>.",
-  },
-];
+/** PortfolioConstruction actions, derived from the canonical Spec registry. */
+export const PCM_ACTION_CATALOG: readonly ActionMeta[] = actionMetadata
+  .filter((action) => action.slots.includes("pcm"))
+  .map(actionMeta);
 
 export const PCM_ACTION_META: Record<string, ActionMeta> = Object.fromEntries(
   PCM_ACTION_CATALOG.map((a) => [a.id, a]),

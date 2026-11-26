@@ -261,6 +261,11 @@ def _build() -> FastMCP:
         return strategy.pipeline_schema()
 
     @_tool("strategy")
+    def strategy_list_capabilities() -> dict[str, Any]:
+        """List rule meanings, timing, inputs, effects, and examples for all five slots."""
+        return strategy.list_capabilities()
+
+    @_tool("strategy")
     def strategy_validate_pipeline(pipeline_json: str) -> dict[str, Any]:
         """Validate a staged PipelineDocument JSON without compiling it."""
         return strategy.validate_pipeline(pipeline_json)

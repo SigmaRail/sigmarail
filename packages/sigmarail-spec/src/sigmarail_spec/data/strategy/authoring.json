@@ -3,6 +3,7 @@
     "PipelineDocument",
     "SigmaRailStrategyV1 with five fixed SigmaRail slots"
   ],
+  "capabilities_uri": "sigmarail-spec://v1/strategy/capabilities",
   "pipeline_document_schema": {
     "$defs": {
       "AlphaConfig": {
@@ -26,6 +27,42 @@
           }
         },
         "title": "AlphaConfig",
+        "type": "object"
+      },
+      "CircuitBreakerConfig": {
+        "additionalProperties": false,
+        "description": "Portfolio drawdown response, evaluated by the Risk slot.\n\nVersion 1 preserves the established screen/composite behavior: reaching the\ndrawdown threshold liquidates invested positions and blocks entries through\nthe end of the pause window. ``apply_to_always_long`` is explicit because\nthe former Alpha implementation returned before evaluating the breaker in\nalways-long mode.",
+        "properties": {
+          "apply_to_always_long": {
+            "default": false,
+            "description": "Apply the breaker to always-long Alpha mode; false preserves its former bypass.",
+            "title": "Apply To Always Long",
+            "type": "boolean"
+          },
+          "drawdown": {
+            "default": 0.1,
+            "description": "Portfolio decline from its post-reset high-water mark that opens the breaker.",
+            "exclusiveMinimum": 0,
+            "maximum": 1.0,
+            "title": "Drawdown",
+            "type": "number"
+          },
+          "pause_days": {
+            "default": 20,
+            "description": "Calendar days to block positive targets after liquidation.",
+            "minimum": 1,
+            "title": "Pause Days",
+            "type": "integer"
+          },
+          "version": {
+            "const": 1,
+            "default": 1,
+            "description": "Pins circuit-breaker semantics for stored strategies.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "title": "CircuitBreakerConfig",
         "type": "object"
       },
       "EntryTrigger": {
@@ -55,18 +92,6 @@
             ],
             "default": null,
             "title": "Contraction Count"
-          },
-          "fast_period": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Fast Period"
           },
           "leader_rs_threshold": {
             "anyOf": [
@@ -104,66 +129,6 @@
             "default": null,
             "title": "Max Deviation Pct"
           },
-          "overbought": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Overbought"
-          },
-          "oversold": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Oversold"
-          },
-          "period": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Period"
-          },
-          "signal_period": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Signal Period"
-          },
-          "slow_period": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Slow Period"
-          },
           "sma_period": {
             "anyOf": [
               {
@@ -181,8 +146,6 @@
               "pivot_breakout",
               "pullback_to_sma",
               "vcp_complete",
-              "rsi_cross",
-              "macd",
               "ema_cross",
               "breakout"
             ],
@@ -988,15 +951,13 @@
           "circuit_breaker": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/$defs/CircuitBreakerConfig"
               },
               {
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Circuit Breaker"
+            "default": null
           },
           "max_positions": {
             "anyOf": [

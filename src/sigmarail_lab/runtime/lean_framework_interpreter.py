@@ -22,6 +22,28 @@ class LeanFrameworkInterpreterError(RuntimeError):
     """Unknown Type, bad parameters, or missing AlgorithmImports (non-Lean host)."""
 
 
+_SIGMARAIL_MODEL_PLUGINS: dict[str, Callable[[Any, dict[str, Any]], Any]] = {}
+
+
+def register_sigmarail_model_builder(
+    type_id: str,
+    builder: Callable[[Any, dict[str, Any]], Any],
+    *,
+    replace: bool = False,
+) -> None:
+    """Register a built-in LEAN model plugin for a SigmaRail framework slot.
+
+    Builders receive ``(store, parameters)``. Registration is process-local;
+    strategy documents can select only explicitly registered type IDs.
+    """
+    key = str(type_id or "").strip()
+    if not key or not callable(builder):
+        raise ValueError("type_id and callable builder are required")
+    if key in _SIGMARAIL_MODEL_PLUGINS and not replace:
+        raise ValueError(f"SigmaRail model builder {key!r} is already registered")
+    _SIGMARAIL_MODEL_PLUGINS[key] = builder
+
+
 @dataclass(frozen=True)
 class WiredFrameworkV1:
     """Concrete framework instances after wiring (for custom schedules / debugging)."""
@@ -170,7 +192,7 @@ def _default_lean_registry() -> dict[str, type]:
     from .qc_risk_budgeted_pcm import RiskBudgetedPortfolioConstructionModel
     from .qc_swing_risk import SwingProgressiveRiskManagementModel
 
-    return {
+    builders = {
         "CompositeAlphaModel": CompositeAlphaModel,
         "CompositeRiskManagementModel": CompositeRiskManagementModel,
         "RsiAlphaModel": RsiAlphaModel,
@@ -370,10 +392,18 @@ def _default_sigmarail_store_builders() -> dict[str, Callable[[Any, dict[str, An
         "SigmaRailRiskManagementModel": lambda s, p: _build_sigmarail_risk_model(p, s),
         "MaximumDrawdownPercentPerSecurity": lambda s, p: MaximumDrawdownPercentPerSecurity(**p),
     }
+    for type_id, builder in _SIGMARAIL_MODEL_PLUGINS.items():
+        if type_id in builders:
+            raise LeanFrameworkInterpreterError(
+                f"registered model plugin {type_id!r} conflicts with a built-in builder"
+            )
+        builders[type_id] = builder
+    return builders
 
 
 def _build_sigmarail_risk_model(parameters: dict[str, Any], store: Any) -> Any:
     """Translate declarative SigmaRail risk rules to the fixed internal risk adapter."""
+    parameters = dict(parameters or {})
     rules = parameters.get("rules")
     if not isinstance(rules, list):
         raise LeanFrameworkInterpreterError(
@@ -389,6 +419,7 @@ def _build_sigmarail_risk_model(parameters: dict[str, Any], store: Any) -> Any:
 
     from .qc_swing_risk import SwingProgressiveRiskManagementModel
     from .qc_hedge_model import SigmaRailHedgeModel
+    from .qc_sigmarail_screener_framework import CircuitBreakerRiskManagementModel
 
     factories = {
         "trailing_stop": TrailingStopRiskManagementModel,
@@ -410,6 +441,15 @@ def _build_sigmarail_risk_model(parameters: dict[str, Any], store: Any) -> Any:
             models.append(factories[kind](**rule_params))
         else:
             raise LeanFrameworkInterpreterError(f"unsupported SigmaRail risk rule: {kind!r}")
+
+    circuit_breaker = parameters.get("circuit_breaker")
+    if circuit_breaker is not None:
+        if not isinstance(circuit_breaker, dict):
+            raise LeanFrameworkInterpreterError("circuit_breaker must be an object")
+        models.append(CircuitBreakerRiskManagementModel(
+            **circuit_breaker,
+            signal_mode=parameters.get("signal_mode", "screen"),
+        ))
 
     from .qc_sigmarail_screener_framework import SigmaRailRiskManagementModel
 

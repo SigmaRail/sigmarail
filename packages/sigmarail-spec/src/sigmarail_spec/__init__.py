@@ -15,7 +15,9 @@ from .expr import (
     SignalCompareExpr, SignalExpr, SpecExpr, WhereExpr, bool_expr_depth,
     is_runtime_only_expr, parse_bool_expr, validate_bool_expr_depth,
 )
-from .entry_trigger_ast import ENUM_TRIGGER_TYPES, compile_entry_trigger, trigger_eval_row
+from .entry_trigger_ast import (
+    ENUM_TRIGGER_TYPES, compile_entry_trigger, register_entry_trigger, trigger_eval_row,
+)
 from .lean_framework_parameters import validate_framework_bundle_v1
 from .universe_query import UniverseQueryV1, universe_v1_allowed_columns
 from .strategy import (
@@ -51,6 +53,7 @@ from .evaluate import (
     evaluate_slot_bool,
     evaluate_slot_number,
     evaluate_where_ast,
+    register_expression_plugin,
 )
 from .strategy_lint import LintIssue, lint_spec, lint_spec_json, render as render_lint
 
@@ -90,6 +93,7 @@ def get_document(key: str) -> dict[str, Any]:
 
 __all__ = [
     "MAX_BOOL_DEPTH", "MAX_FORMULA_DEPTH", "AllExpr", "AnyExpr", "BoolExprItem",
+    "register_expression_plugin", "register_entry_trigger",
     "LintIssue", "lint_spec", "lint_spec_json", "render_lint",
     "DataQueryV1", "QueryAliasExpression", "QueryArithmeticExpression",
     "QueryComputedField", "QueryExpression", "QueryField", "QueryFieldExpression",

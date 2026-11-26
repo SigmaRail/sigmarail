@@ -339,6 +339,8 @@ def _source_models(workspace: Path, lean_root: Path) -> dict[str, Any]:
     from sigmarail_spec.data_query import DataQueryV1
     import sigmarail_spec.expr as expr
     from sigmarail_spec.expr import BoolExprItem, SpecExpr
+    from sigmarail_spec.entry_trigger_ast import ENUM_TRIGGER_TYPES
+    from sigmarail_spec.strategy.rules import action_catalog
     from sigmarail_lab.ir.lean_framework_json import LeanFrameworkV1Document
     from sigmarail_lab.ir.sigmarail_lab_v1_json import SigmaRailStrategyV1Document
     from sigmarail_lab.ir.runtime_param_table import payload as runtime_payload
@@ -400,6 +402,10 @@ def _source_models(workspace: Path, lean_root: Path) -> dict[str, Any]:
     classified_type_ids = set().union(*slot_type_ids.values())
     return {
         "expressions": expressions,
+        "strategy_rule_capabilities": {
+            "actions": action_catalog(),
+            "entry_trigger_types": sorted(ENUM_TRIGGER_TYPES),
+        },
         "strategy": {
             "studio_authoring_schema": PipelineDocument.model_json_schema(),
             "lean_framework_schema": LeanFrameworkV1Document.model_json_schema(),
@@ -532,6 +538,58 @@ def _render_documents(workspace: Path, lean_root: Path, lock: dict[str, Any]) ->
             "pipeline_document_schema": strategy["studio_authoring_schema"],
             "universe_query_schema": strategy["universe_query_schema"],
             "authoring_flow": ["PipelineDocument", "SigmaRailStrategyV1 with five fixed SigmaRail slots"],
+            "capabilities_uri": "sigmarail-spec://v1/strategy/capabilities",
+        },
+        "strategy/capabilities.json": {
+            "version": 1,
+            "description": "Human and agent reference for the bounded strategy slot rules and their evaluation contract.",
+            "slots": {
+                "UniverseSelection": {
+                    "purpose": STRATEGY_SLOTS["universe-selection"]["purpose"],
+                    "rule_surface": "Universe.query.where AST; filters each candidate row before it enters the strategy.",
+                    "decisions": [{"id": "universe_filter", "label": "Universe filter", "description": "Select candidate securities from the configured ClickHouse query and exclude rows that fail the where expression.", "timing": "Universe refresh before Alpha evaluates candidates", "inputs": ["query.select", "query.where", "query.order_by", "query.limit"], "effects": ["Determines membership available to the remaining four slots"], "example": {"type": "gte", "left": {"type": "col", "name": "close"}, "right": {"type": "lit", "value": 10}}}],
+                    "actions": [],
+                },
+                "Alpha": {
+                    "purpose": STRATEGY_SLOTS["alpha"]["purpose"],
+                    "rule_surface": "Entry trigger BoolExpr and fixed Alpha model configuration; evaluates during the daily selection pass.",
+                    "decisions": [{
+                        "id": "entry_trigger",
+                        "label": "Entry trigger",
+                        "description": "Emit an Up insight when the selected row satisfies the configured BoolExpr or registered trigger lowering.",
+                        "timing": "Daily Alpha update after universe membership refresh",
+                        "inputs": ["selected row fields", "current price when available", "entry_triggers", "setup_expr", "eligibility_expr", "direction_expr", "confidence_expr"],
+                        "effects": ["Creates or withholds candidate insights for PortfolioConstruction"],
+                        "example": {"expr": {"type": "gte", "left": {"type": "col", "name": "rs_rating"}, "right": {"type": "lit", "value": 80}}},
+                    }],
+                    "actions": [],
+                    "entry_trigger_types": models["strategy_rule_capabilities"]["entry_trigger_types"],
+                },
+                "PortfolioConstruction": {
+                    "purpose": STRATEGY_SLOTS["portfolio-construction"]["purpose"],
+                    "rule_surface": "Ordered rules evaluated for each candidate and holding during portfolio construction.",
+                    "decisions": [{"id": "allocation_rule", "label": "Allocation rule", "description": "Evaluate each rule's when expression in priority order, then apply its slot-eligible actions to the candidate or holding.", "timing": "PortfolioConstruction pass over candidate and holding decision units", "inputs": ["cand.*", "hold.*", "acct.*", "pyr.*", "regime.*", "T-1 row fields"], "effects": ["Emits, changes, or withholds portfolio targets; updates slot, pyramid, cooldown, and flag state"], "example": {"name": "enter_qualified_candidate", "priority": 100, "when": {"type": "gte", "left": {"type": "ref", "ns": "cand", "field": "score"}, "right": {"type": "lit", "value": 80}}, "then": [{"type": "enter"}]}}],
+                    "actions": [a for a in models["strategy_rule_capabilities"]["actions"] if "pcm" in a["slots"]],
+                },
+                "RiskManagement": {
+                    "purpose": STRATEGY_SLOTS["risk-management"]["purpose"],
+                    "rule_surface": "Ordered rules evaluated for each open position during RiskManagement; circuit breaker is portfolio-wide and runs after position rules.",
+                    "decisions": [{"id": "position_risk_rule", "label": "Position risk rule", "description": "Evaluate position-level conditions in priority order and apply the first terminal action while allowing nonterminal state updates to continue.", "timing": "RiskManagement pass for each open position after PortfolioConstruction", "inputs": ["pos.*", "regime.*", "T-1 row fields"], "effects": ["Exits or trims a position, changes its stop, or updates cooldown and flag state"], "example": {"name": "protect_open_position", "priority": 100, "when": {"type": "gte", "left": {"type": "ref", "ns": "pos", "field": "drawdown"}, "right": {"type": "lit", "value": 0.08}}, "then": [{"type": "exit", "fraction": 1.0}]}}],
+                    "actions": [a for a in models["strategy_rule_capabilities"]["actions"] if "risk" in a["slots"]],
+                    "portfolio_controls": [
+                        {"id": "circuit_breaker", "label": "Portfolio circuit breaker", "description": "On a peak-to-current portfolio drawdown breach, liquidate invested positions and block positive targets until the calendar-day pause expires.", "timing": "RiskManagement pass; portfolio-level, after position rules", "inputs": ["drawdown", "pause_days", "apply_to_always_long"], "example": {"drawdown": 0.10, "pause_days": 20, "apply_to_always_long": False}}
+                    ],
+                },
+                "Execution": {
+                    "purpose": STRATEGY_SLOTS["execution"]["purpose"],
+                    "rule_surface": "Structured fill_session configuration; evaluated when targets are submitted for execution.",
+                    "decisions": [{"id": "order_execution", "label": "Order execution", "description": "Submit Risk-approved targets using the configured supported fill session and LEAN execution model.", "timing": "After RiskManagement returns final targets", "inputs": ["portfolio targets", "fill_session"], "effects": ["Creates order attempts and determines fill timing"], "example": {"fill_session": "close"}}],
+                    "actions": [],
+                },
+            },
+            "actions": models["strategy_rule_capabilities"]["actions"],
+            "expression_nodes": models["expressions"]["nodes"],
+            "extension_contract": "Register a bounded node lowering/evaluator or LEAN model builder in code, add its schema and capability metadata, and regenerate this catalog. Stored strategies select only registered names.",
         },
         "strategy/execution.json": {
             "version": 1,
@@ -603,6 +661,7 @@ def _render_documents(workspace: Path, lean_root: Path, lock: dict[str, Any]) ->
         ("expressions.core", "sigmarail-spec://v1/expressions/core", "Expression AST and semantics", "expressions.json"),
         *((f"expressions.{domain}", f"sigmarail-spec://v1/expressions/{domain}", f"Expression contract for {domain.replace('_', ' ')}", f"expressions/{domain}.json") for domain in FIELD_DOMAINS),
         ("strategy.authoring", "sigmarail-spec://v1/strategy/authoring", "Studio authoring contract", "strategy/authoring.json"),
+        ("strategy.capabilities", "sigmarail-spec://v1/strategy/capabilities", "Rules and capabilities for all five strategy slots", "strategy/capabilities.json"),
         ("strategy.execution", "sigmarail-spec://v1/strategy/execution", "LEAN execution contract", "strategy/execution.json"),
         ("strategy.universe-query", "sigmarail-spec://v1/strategy/universe-query", "SigmaRail universe query schema", "strategy/universe-query.json"),
         ("strategy.runtime-capabilities", "sigmarail-spec://v1/strategy/runtime-capabilities", "LEAN model parameters and actions", "runtime-capabilities.json"),
@@ -621,6 +680,7 @@ def _render_documents(workspace: Path, lean_root: Path, lock: dict[str, Any]) ->
         "modules.schema": "JSON Schema for installing and describing SigmaRail core and optional modules.",
         "expressions.core": "Canonical expression AST, JSON schemas, evaluation semantics, and limits.",
         "strategy.authoring": "Studio PipelineDocument and universe-query authoring schemas.",
+        "strategy.capabilities": "Shared human and agent guide to slot rule meanings, timing, inputs, effects, and examples.",
         "strategy.execution": "SigmaRailStrategyV1 and LEAN framework execution schemas and slot index.",
         "strategy.universe-query": "SigmaRail universe query JSON schema.",
         "strategy.runtime-capabilities": "Generated runtime type parameters, actions, and behavior flags.",
@@ -657,7 +717,7 @@ def _render_documents(workspace: Path, lean_root: Path, lock: dict[str, Any]) ->
             "sharadar_query": ["index", "modules.core", "data.schema", "data.fields/{domain}", "data.query", "data.transforms", "mcp.tools.screening"],
             "strategy_authoring": [
                 "index", "expressions.core", "data.fields/{domain}",
-                "strategy.authoring", "strategy/slots/{slot}",
+                "strategy.authoring", "strategy.capabilities", "strategy/slots/{slot}",
                 "mcp.tools.strategy_authoring",
             ],
             "strategy_execution": [

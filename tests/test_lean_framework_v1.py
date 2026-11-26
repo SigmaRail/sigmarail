@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,7 @@ from sigmarail_lab.runtime.lean_framework_interpreter import (
     apply_lean_framework_v1_algorithm_hints,
     wire_lean_framework_v1,
 )
+from sigmarail_lab.runtime.qc_sigmarail_screener_framework import CircuitBreakerRiskManagementModel
 from sigmarail_lab.ir.lean_framework_json import LeanFrameworkV1Document
 from sigmarail_lab.ir.sigmarail_lab_v1_json import SigmaRailStrategyV1Document
 from sigmarail_lab.ir.lean_framework_presets import list_lean_framework_preset_ids
@@ -24,6 +26,32 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures" / "ir"
 STRATEGY_FIXTURE = (
     Path(__file__).resolve().parents[1] / "trading_lab" / "fixtures" / "ir" / "minimal_hybrid.json"
 )
+
+
+def test_risk_slot_circuit_breaker_liquidates_and_blocks_entries() -> None:
+    class Holding:
+        Invested = True
+
+    class Portfolio(dict):
+        TotalPortfolioValue = 100.0
+
+    class Algorithm:
+        def __init__(self):
+            self.Time = datetime(2026, 1, 2)
+            self.Portfolio = Portfolio({"SPY": Holding()})
+
+    algorithm = Algorithm()
+    breaker = CircuitBreakerRiskManagementModel(drawdown=0.10, pause_days=2)
+    assert breaker.ManageRisk(algorithm, []) == []
+
+    algorithm.Time = datetime(2026, 1, 3)
+    algorithm.Portfolio.TotalPortfolioValue = 89.0
+    targets = breaker.ManageRisk(algorithm, [type("Target", (), {"Symbol": "QQQ", "Quantity": 1})()])
+    assert {target.Symbol: target.Quantity for target in targets} == {"SPY": 0, "QQQ": 0}
+
+    algorithm.Time = datetime(2026, 1, 6)
+    algorithm.Portfolio.TotalPortfolioValue = 89.0
+    assert breaker.ManageRisk(algorithm, []) == []
 
 
 def test_rsi_parameters_reject_extra_keys() -> None:

@@ -585,11 +585,8 @@ def _decompile_from_alpha_stages(
                 else None
             ),
             circuit_breaker=(
-                {
-                    "drawdown": float(algo["circuit_drawdown_threshold"]),
-                    "pause_days": int(algo["circuit_pause_days"]),
-                }
-                if algo.get("circuit_drawdown_threshold")
+                dict((risk.get("Parameters") or {}).get("circuit_breaker") or {})
+                if isinstance((risk.get("Parameters") or {}).get("circuit_breaker"), dict)
                 else None
             ),
         ),

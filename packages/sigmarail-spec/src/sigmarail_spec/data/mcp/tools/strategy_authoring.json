@@ -266,6 +266,23 @@
       }
     },
     {
+      "description": "List rule meanings, timing, inputs, effects, and examples for all five slots.",
+      "id": "studio.mcp.tool.strategy_list_capabilities",
+      "input_schema": {
+        "properties": {},
+        "title": "strategy_list_capabilitiesArguments",
+        "type": "object"
+      },
+      "module": "strategy",
+      "name": "strategy_list_capabilities",
+      "output_schema": {
+        "additionalProperties": true,
+        "description": "Object result; return keys depend on the operation and runtime data.",
+        "title": "strategy_list_capabilitiesDictOutput",
+        "type": "object"
+      }
+    },
+    {
       "description": "Screener column surface for authoring (screener_*, never the legacy view).",
       "id": "studio.mcp.tool.strategy_list_columns",
       "input_schema": {

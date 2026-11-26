@@ -31,6 +31,7 @@ from .field_registry import resolve_factor
 from ..universe_query import universe_v1_allowed_columns
 from .pipeline import (
     AllocationPolicy,
+    CircuitBreakerConfig,
     ExecutionConfig,
     FilterCondition,
     FilterGroup,
@@ -1583,12 +1584,6 @@ def compile_pipeline(doc: PipelineDocument) -> dict:
     else:
         alpha_type = "SigmaRailScreenerAlphaModel"
 
-    cb_drawdown = 0.10
-    cb_pause = 20
-    if doc.risk.circuit_breaker:
-        cb_drawdown = float(doc.risk.circuit_breaker.get("drawdown", 0.10))
-        cb_pause = int(doc.risk.circuit_breaker.get("pause_days", 20))
-
     selection = (
         (signal_stage.selection if signal_stage else None)
         or (score_stage.selection if score_stage else None)
@@ -1679,15 +1674,9 @@ def compile_pipeline(doc: PipelineDocument) -> dict:
         if "setup_pass" in computed_aliases:
             alpha_params["setup_col"] = "setup_pass"
         alpha_params["row_scale_denom"] = 5
-    if alpha_type == "SigmaRailScreenerAlphaModel":
-        alpha_params["circuit_drawdown_threshold"] = cb_drawdown
-        alpha_params["circuit_pause_days"] = cb_pause
-    elif alpha_type == "SigmaRailCompositeAlphaModel":
-        alpha_params["circuit_drawdown_threshold"] = cb_drawdown
-        alpha_params["circuit_pause_days"] = cb_pause
+    if alpha_type != "SigmaRailScreenerAlphaModel":
         alpha_params["field_weights"] = _resolve_factor_weights(factors)
-    else:
-        alpha_params["field_weights"] = _resolve_factor_weights(factors)
+    if alpha_type not in ("SigmaRailScreenerAlphaModel", "SigmaRailCompositeAlphaModel"):
         alpha_params["selection"] = _selection_params(selection, max_positions)
         # phases / add_trigger_pct → PCM (not Alpha)
 
@@ -1864,6 +1853,19 @@ def compile_pipeline(doc: PipelineDocument) -> dict:
         )
     exec_params = {"fill_session": exec_params.get("fill_session", doc.execution.fill_session)}
     risk_slot_params = _risk_slot_parameters(risk_type, risk_params)
+    risk_slot_params["signal_mode"] = alpha_params.get("signal_mode", "screen")
+    circuit_breaker = doc.risk.circuit_breaker
+    if circuit_breaker is None and alpha_type in (
+        "SigmaRailScreenerAlphaModel",
+        "SigmaRailCompositeAlphaModel",
+    ):
+        # Preserve the former screen/composite Alpha defaults while keeping
+        # the behavior in RiskManagement. Other Alpha modes need explicit opt-in.
+        circuit_breaker = CircuitBreakerConfig()
+    if circuit_breaker is not None:
+        risk_slot_params["circuit_breaker"] = circuit_breaker.model_dump(
+            mode="json", exclude_none=True
+        )
 
     if "hedge" in regime_uses and not _risk_stack_has_hedge(risk_type, risk_params):
         raise ValueError(
@@ -1896,12 +1898,8 @@ def compile_pipeline(doc: PipelineDocument) -> dict:
                 ]
             }
 
-    # Only pass AlgorithmParameters that runtime slots still read (no regime-gate blob).
+    # Only pass AlgorithmParameters that runtime slots still read (no regime-gate or risk controls).
     algo_params: dict = {}
-    if doc.risk.circuit_breaker:
-        cb = doc.risk.circuit_breaker
-        algo_params["circuit_drawdown_threshold"] = str(cb.get("drawdown", 0.10))
-        algo_params["circuit_pause_days"] = str(cb.get("pause_days", 20))
     stage_docs: list[dict] = []
     for stage in stages:
         dumped = stage.documentation.model_dump(mode="json", exclude_none=True)

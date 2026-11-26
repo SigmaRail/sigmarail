@@ -55,8 +55,6 @@ class SigmaRailCompositeAlphaModelParams(BaseModel):
     min_hold_days: int = Field(default=5, ge=1)
     stop_loss_pct: float = Field(default=0.05, ge=0, le=1.0)
     stop_cooldown_days: int = Field(default=10, ge=0)
-    circuit_drawdown_threshold: float = Field(default=0.10, ge=0, le=1.0)
-    circuit_pause_days: int = Field(default=20, ge=0)
     hold_buffer_rank: int = Field(default=30, ge=0)
     field_weights: dict[str, float] = Field(
         default_factory=lambda: {

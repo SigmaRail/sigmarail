@@ -77,7 +77,7 @@
     },
     "strategy_authoring": {
       "document_uri": "sigmarail-spec://v1/mcp/tools/strategy_authoring",
-      "tool_count": 19,
+      "tool_count": 20,
       "tools": [
         "lean_discover_types",
         "strategy_compile_pipeline",
@@ -89,6 +89,7 @@
         "strategy_fork_portfolio",
         "strategy_get_template",
         "strategy_lint",
+        "strategy_list_capabilities",
         "strategy_list_columns",
         "strategy_list_factors",
         "strategy_list_presets",

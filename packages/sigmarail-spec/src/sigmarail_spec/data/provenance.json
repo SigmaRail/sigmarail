@@ -2,7 +2,7 @@
   "annotations_sha256": "29d587166db2966d61bbd085e2af48fed12c0534f1b0531a248275a045a301a4",
   "generator": {
     "path": "tools/build.py",
-    "sha256": "80a85465d3d4cb2ed94b5a656d66bc6ad27a5ee06b6844d50afe7f5107e3e102"
+    "sha256": "2feff608fd68d33a81f2a71e4f1e70a7cc70c7c4576418caf66585c04115487a"
   },
   "runtime_provenance": {
     "bootstrapped_from": {
@@ -51,7 +51,7 @@
       "revision": null
     },
     "studio": {
-      "content_sha256": "499f39c0846b70ad36170472cac98b0dd5c3338ee5df5a40fb69cac4b213ab89",
+      "content_sha256": "4bd787ee8b621398246c1026ad0c45cb5371c62cb65fdcc9b55c214c026fed0d",
       "hashed_paths": [
         "studio/api/lean_universe.py",
         "studio/config/urls.py",
@@ -65,7 +65,7 @@
       "revision": null
     },
     "trading_lab": {
-      "content_sha256": "51402fb98320fcd0b0b90ce7d220f75a330ee7a033222eac039fa514a4ea3f15",
+      "content_sha256": "a7775cf3bf854a6d171995f245b88bd61095611fecfe6890283ee6a9a90d9996",
       "hashed_paths": [
         "src/sigmarail_lab/ir",
         "src/sigmarail_lab/runtime",

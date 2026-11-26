@@ -624,6 +624,7 @@
     "BarRequirements",
     "ChHttpClient",
     "ChHttpSettings",
+    "CircuitBreakerRiskManagementModel",
     "CompositeAlphaModel",
     "CompositeRiskManagementModel",
     "ConfidenceWeightedPortfolioConstructionModel",

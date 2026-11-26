@@ -234,6 +234,40 @@ def test_compile_hedge_alone_does_not_write_dead_algorithm_param() -> None:
     assert "hedge-instruments" not in (spec.get("AlgorithmParameters") or {})
 
 
+def test_circuit_breaker_is_compiled_in_risk_slot_and_round_trips() -> None:
+    from sigmarail_spec.strategy import decompile_pipeline
+
+    doc = PipelineDocument.model_validate({
+        "strategy_name": "Circuit Breaker",
+        "stages": [{
+            "name": "Candidates",
+            "mode": "filter",
+            "filters": [{"op": "gte", "left": "close", "right": 1}],
+            "max_candidates": 10,
+        }],
+        "risk": {"circuit_breaker": {
+            "drawdown": 0.12,
+            "pause_days": 15,
+            "apply_to_always_long": True,
+        }},
+    })
+    spec = compile_pipeline(doc)
+    risk = spec["Framework"]["RiskManagement"]["Parameters"]
+    assert risk["circuit_breaker"] == {
+        "version": 1,
+        "drawdown": 0.12,
+        "pause_days": 15,
+        "apply_to_always_long": True,
+    }
+    assert risk["signal_mode"] == "screen"
+    assert not any("circuit_" in key for key in spec["Framework"]["Alpha"]["Parameters"])
+    assert not any("circuit_" in key for key in (spec.get("AlgorithmParameters") or {}))
+    restored = decompile_pipeline(spec)
+    assert restored.risk.circuit_breaker.drawdown == 0.12
+    assert restored.risk.circuit_breaker.pause_days == 15
+    assert restored.risk.circuit_breaker.apply_to_always_long is True
+
+
 def test_presets_compile() -> None:
     for preset in list_presets():
         doc = get_preset(preset["id"])

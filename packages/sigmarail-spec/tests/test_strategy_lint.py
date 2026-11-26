@@ -27,7 +27,7 @@ COLUMNS = {
 KWARGS = {
     "SigmaRailScreenerAlphaModel": {
         "max_positions", "min_hold_days", "stop_loss_pct", "stop_cooldown_days",
-        "circuit_drawdown_threshold", "circuit_pause_days", "hold_buffer_rank",
+        "hold_buffer_rank",
         "entry_triggers", "stop_loss", "signal_mode", "signal_duration_days",
     },
     "SigmaRailScreenerPortfolioConstructionModel": {
