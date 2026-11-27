@@ -1,4 +1,9 @@
 import { useState } from "react";
+import { Button } from "@sb/webapp-core/components/ui/button";
+import { Checkbox } from "@sb/webapp-core/components/forms/checkbox";
+import { Input } from "@sb/webapp-core/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@sb/webapp-core/components/ui/select";
+import { Textarea } from "@sb/webapp-core/components/ui/textarea";
 import type { RuleSpec, RuleAction, ActionMeta, ActionTypeId, OperandAst } from "../../lib/rulesAst";
 import type { ScreenField } from "../../types";
 import { usePcmBindings, usePositionBindings } from "../../lib/slotFieldCatalog";
@@ -13,11 +18,6 @@ import {
   summarizeRule,
 } from "../../lib/rulesAst";
 import { cn } from "../../lib/utils";
-import { Button } from "@sb/webapp-core/components/ui/button";
-import { Checkbox } from "@sb/webapp-core/components/forms/checkbox";
-import { Input } from "@sb/webapp-core/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@sb/webapp-core/components/ui/select";
-import { Textarea } from "@sb/webapp-core/components/ui/textarea";
 import { ReorderButtons } from "./ReorderButtons";
 import { BoolExprEditor, OperandEditor } from "./ExprPillEditor";
 
@@ -458,6 +458,13 @@ export function RuleListEditor({
                 className="h-8 w-32 px-2 py-1 font-mono text-xs font-semibold"
                 placeholder="name"
               />
+              <Checkbox
+                checked={rule.enabled !== false}
+                disabled={rule.then.length === 0}
+                onCheckedChange={(checked) => patchRule(i, { enabled: checked === true })}
+                label="Active"
+                className="min-h-8 px-1 text-ink-muted"
+              />
               {showPriority && (
                 <label className="flex items-center gap-1 text-[10px] text-ink-muted">
                   pri
@@ -526,9 +533,10 @@ export function RuleListEditor({
                   onChange={(next) =>
                     patchRule(i, { then: rule.then.map((x, xi) => (xi === ai ? next : x)) })
                   }
-                  onRemove={() =>
-                    patchRule(i, { then: rule.then.filter((_, xi) => xi !== ai) })
-                  }
+                  onRemove={() => {
+                    const then = rule.then.filter((_, xi) => xi !== ai);
+                    patchRule(i, { then, enabled: then.length ? rule.enabled : false });
+                  }}
                 />
               ))}
               <Button
@@ -539,15 +547,16 @@ export function RuleListEditor({
                       ...rule.then,
                       (slot === "pcm"
                         ? { type: "skip" }
-                        : { type: "trim", fraction: 0.5 }) as RuleAction,
+                        : { type: "exit", fraction: 1 }) as RuleAction,
                     ],
+                    enabled: false,
                   })
                 }
                 variant="outline"
                 size="sm"
                 className="h-8 border-dashed px-2 text-xs text-ink-muted"
               >
-                + action
+                + {slot === "pcm" ? "portfolio effect" : "risk effect"}
               </Button>
             </div>
           </div>

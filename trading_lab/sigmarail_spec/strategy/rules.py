@@ -313,7 +313,10 @@ def _slot_actions(slot: str) -> frozenset[str]:
         return PCM_ACTIONS
     if s.startswith("riskmanagement") or s.startswith("risk"):
         return RISK_ACTIONS
-    return RISK_ACTIONS | PCM_ACTIONS
+    raise ValueError(
+        f"slot {slot!r} does not have an executable rule action catalog; "
+        "composed rule execution is currently implemented only for Portfolio Construction and Risk"
+    )
 
 
 def action_vocabulary() -> dict[str, list[str]]:
@@ -394,10 +397,11 @@ class Rule(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
+    enabled: bool = True
     priority: int = 0
     once: bool = False
     when: BoolExprItem
-    then: list[ActionNode] = Field(min_length=1)
+    then: list[ActionNode] = Field(default_factory=list)
     tag: str | None = None
     description: str | None = Field(
         default=None,
@@ -411,10 +415,14 @@ class Rule(BaseModel):
     def _once_needs_name(self) -> Rule:
         if self.once and not self.name:
             raise ValueError("once=true requires a non-empty name")
+        if self.enabled and not self.then:
+            raise ValueError("enabled rules require at least one action")
         return self
 
     def execute(self, context: "RuleExecutionContext") -> "RuleExecutionResult":
         """Evaluate this typed rule and execute actions in authored order."""
+        if not self.enabled:
+            return RuleExecutionResult(False, False, skipped="disabled")
         if self.once and context.rule_has_fired(self.name):
             return RuleExecutionResult(False, False, skipped="once")
         if self.when.evaluate(context.expression_context()) is not True:
@@ -456,10 +464,13 @@ def validate_rules(
         return []
     if not isinstance(rules, list):
         raise ValueError(f"{slot}: rules must be a list, got {type(rules).__name__}")
+    # Validate the slot before the empty-list fast path only when rules are
+    # present: an empty unsupported slot is a valid, no-behavior baseline.
+    allowed = _slot_actions(slot)
     if catalog is not None:
         out = []
         seen: set[str] = set()
-        catalog_slot = "pcm" if "portfolio" in slot.lower() or "pcm" in slot.lower() else "risk"
+        catalog_slot = "pcm" if allowed is PCM_ACTIONS else "risk"
         for idx, raw in enumerate(rules):
             if not isinstance(raw, dict):
                 raise ValueError(f"{slot}[{idx}]: rule must be a dict, got {type(raw).__name__}")
@@ -485,12 +496,16 @@ def validate_rules(
         if not isinstance(when, dict):
             raise ValueError(f"{slot}[{idx}] ({name}): 'when' must be a bool AST dict")
         then = raw.get("then")
-        if not isinstance(then, list) or not then:
-            raise ValueError(f"{slot}[{idx}] ({name}): 'then' must be a non-empty list of actions")
+        enabled = raw.get("enabled", True)
+        if type(enabled) is not bool:
+            raise ValueError(f"{slot}[{idx}] ({name}): 'enabled' must be a boolean")
+        if not isinstance(then, list) or (enabled and not then):
+            raise ValueError(f"{slot}[{idx}] ({name}): enabled rule 'then' must be a non-empty list of actions")
         try:
             rule = Rule.model_validate(
                 {
                     "name": name,
+                    "enabled": raw.get("enabled", True),
                     "priority": raw.get("priority", 0),
                     "once": raw.get("once", False),
                     "when": when,
@@ -501,7 +516,6 @@ def validate_rules(
             )
         except Exception as exc:
             raise ValueError(f"{slot}[{idx}] ({name}): {exc}") from exc
-        allowed = _slot_actions(slot)
         for action in rule.then:
             if action.type not in allowed:
                 raise ValueError(

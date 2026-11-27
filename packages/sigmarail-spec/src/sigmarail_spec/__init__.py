@@ -8,7 +8,7 @@ from typing import Any
 from urllib.parse import unquote
 
 from .expr import (
-    MAX_BOOL_DEPTH, MAX_FORMULA_DEPTH, AllExpr, AnyExpr, BoolExprItem, CmpEq,
+    MAX_BOOL_DEPTH, MAX_FORMULA_DEPTH, AllExpr, AnyExpr, BoolExprItem, BoolLiteral, CmpEq,
     CmpGt, CmpGte, CmpLt, CmpLte, ColBetweenExpr, ColEqExpr, ColGteExpr,
     ColLteExpr, ColRef, FormulaExpr, InTickersExpr, LitVal, NotExpr, Operand,
     RegimeAllowsEntriesExpr, RegimeExpr, RegimeMartAllowsEntriesExpr,
@@ -96,7 +96,7 @@ def get_document(key: str) -> dict[str, Any]:
 
 
 __all__ = [
-    "MAX_BOOL_DEPTH", "MAX_FORMULA_DEPTH", "AllExpr", "AnyExpr", "BoolExprItem",
+    "MAX_BOOL_DEPTH", "MAX_FORMULA_DEPTH", "AllExpr", "AnyExpr", "BoolExprItem", "BoolLiteral",
     "EntryTriggerCatalog", "DEFAULT_ENTRY_TRIGGER_CATALOG", "ExecutableRule", "ImplementationCatalog", "NodeCapabilities",
     "DEFAULT_IMPLEMENTATION_CATALOG",
     "LintIssue", "lint_spec", "lint_spec_json", "render_lint",

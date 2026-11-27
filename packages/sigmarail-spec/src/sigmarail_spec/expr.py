@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, TypeAdapter, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, TypeAdapter, field_validator, model_validator
 
 from .expression_context import ExpressionContext
 
@@ -343,6 +343,18 @@ class InTickersExpr(BaseModel):
         return ticker in self.tickers if isinstance(ticker, str) else False
 
 
+class BoolLiteral(BaseModel):
+    """Boolean constant used by explicitly disabled, not-yet-authored rules."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["bool"] = "bool"
+    value: StrictBool
+
+    def evaluate(self, context: ExpressionContext) -> bool:
+        return self.value
+
+
 class AllExpr(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -510,6 +522,7 @@ BoolExprItem = Annotated[
         ColEqExpr,
         ColBetweenExpr,
         InTickersExpr,
+        BoolLiteral,
         SignalExpr,
         RegimeExpr,
         SignalCompareExpr,

@@ -34,6 +34,7 @@ the strategy actions that consume expressions.
 | `all` | `AllExpr` | `items: BoolExprItem[]`, `name: str \| None` |
 | `any` | `AnyExpr` | `items: BoolExprItem[]`, `name: str \| None` |
 | `not` | `NotExpr` | `item: BoolExprItem` |
+| `bool` | `BoolLiteral` | `value: bool` — explicit boolean constant; used for inert draft predicates |
 
 `all` / `any` require at least one item. `name` is a label only — it has no runtime effect.
 

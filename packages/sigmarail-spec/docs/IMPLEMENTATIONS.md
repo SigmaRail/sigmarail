@@ -66,8 +66,10 @@ expressions without a LEAN process.
 - Catalogs are immutable. `with_implementation` returns a new catalog rather than modifying a
   process-global registry.
 - Host code imports every extension explicitly. JSON cannot add imports or execute callbacks.
-- `capability_document()` reports IDs, Pydantic schema hashes, class identities, slot/site
-  support, required contexts, backend declarations, and a catalog digest.
+- `capability_document()` reports IDs, Pydantic schema hashes, class identities, result type and
+  scope, slot/site support, warm-up, missing-data policy, required contexts, backend declarations,
+  and a catalog digest. `warmup: null` means the node itself declares no history requirement; it
+  does not assert that a parent strategy has enough data.
 - Unsupported IDs, slots, sites, namespaces and offsets fail before execution. Missing row data
   for a valid built-in expression keeps its documented `None`/false behavior.
 - `PipelineDocument` accepts legacy documents without version fields as authoring schema 1 and

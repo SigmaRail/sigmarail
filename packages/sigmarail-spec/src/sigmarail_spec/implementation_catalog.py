@@ -27,6 +27,12 @@ class NodeCapabilities:
     result_type: Literal["boolean", "number", "action"]
     slots: frozenset[str]
     sites: frozenset[str]
+    result_scope: Literal[
+        "row", "time_series", "cross_section", "position", "account", "pair", "order",
+        "site_context", "scalar",
+    ] = "row"
+    warmup: int | None = None
+    missing_data: str = "fail_closed"
     required_contexts: frozenset[str] = frozenset()
     backends: frozenset[str] = frozenset({"python"})
     terminal: bool = False
@@ -46,11 +52,18 @@ class NodeCapabilities:
             raise ValueError(f"invalid implementation backend(s): {sorted(self.backends - allowed_backends)}")
         if not self.implementation_revision:
             raise ValueError("implementation_revision must be non-empty")
+        if self.warmup is not None and self.warmup < 0:
+            raise ValueError("warmup cannot be negative")
+        if not self.missing_data:
+            raise ValueError("missing_data policy must be documented")
 
     def as_dict(self) -> dict[str, Any]:
         return {
             "type_id": self.type_id,
             "result_type": self.result_type,
+            "result_scope": self.result_scope,
+            "warmup": self.warmup,
+            "missing_data": self.missing_data,
             "slots": sorted(self.slots),
             "sites": sorted(self.sites),
             "required_contexts": sorted(self.required_contexts),
@@ -82,6 +95,7 @@ class ImplementationCatalog:
             expr.AllExpr, expr.AnyExpr, expr.NotExpr, expr.CmpGt, expr.CmpGte,
             expr.CmpLt, expr.CmpLte, expr.CmpEq, expr.CmpNeq, expr.ColGteExpr,
             expr.ColLteExpr, expr.ColEqExpr, expr.ColBetweenExpr, expr.InTickersExpr,
+            expr.BoolLiteral,
             expr.SignalExpr, expr.RegimeExpr, expr.SignalCompareExpr,
             expr.RegimeMartAllowsEntriesExpr, expr.RegimeAllowsEntriesExpr,
         )
@@ -106,13 +120,17 @@ class ImplementationCatalog:
                 model,
                 NodeCapabilities(
                     type_id, "boolean",
-                    frozenset() if special else frozenset({"alpha", "pcm", "risk", "execution", "universe"}),
-                    frozenset({"graph_policy"}) if special else frozenset({"universe_query", "slot"}),
-                    required,
+                    result_scope="scalar" if type_id == "bool" else "site_context",
+                    missing_data="not_applicable" if type_id == "bool" else "unknown_fails_closed",
+                    slots=frozenset() if special else frozenset({"alpha", "pcm", "risk", "execution", "universe"}),
+                    sites=frozenset({"graph_policy"}) if special else (
+                        frozenset({"slot"}) if type_id == "bool" else frozenset({"universe_query", "slot"})
+                    ),
+                    required_contexts=required,
                     # SQL support is deliberately enumerated from the actual
                     # compile_bool_expr_sql visitor. A node is not SQL-capable
                     # merely because it contains ordinary Python values.
-                    frozenset({"python", "clickhouse_sql"}) if type_id in sql_boolean else frozenset({"python"}),
+                    backends=frozenset({"python", "clickhouse_sql"}) if type_id in sql_boolean else frozenset({"python"}),
                 ),
             )
         for model in numeric:
@@ -122,20 +140,26 @@ class ImplementationCatalog:
                 model,
                 NodeCapabilities(
                     type_id, "number",
-                    frozenset({"alpha", "pcm", "risk", "execution"}) if runtime_binding else frozenset({"alpha", "pcm", "risk", "execution", "universe"}),
-                    frozenset({"slot"}) if runtime_binding else frozenset({"slot", "universe_query"}),
-                    frozenset({"pos"}) if type_id == "pos" else frozenset(),
+                    result_scope=("position" if type_id == "pos" else "site_context" if type_id == "ref" else "row"),
+                    missing_data="propagate_none",
+                    slots=frozenset({"alpha", "pcm", "risk", "execution"}) if runtime_binding else frozenset({"alpha", "pcm", "risk", "execution", "universe"}),
+                    sites=frozenset({"slot"}) if runtime_binding else frozenset({"slot", "universe_query"}),
+                    required_contexts=frozenset({"pos"}) if type_id == "pos" else frozenset(),
                     # The current SQL visitor supports only col/lit/formula
                     # operands; aggregate, clamp, abs and conditional operands
                     # are runtime-only until an equivalent lowering exists.
-                    frozenset({"python", "clickhouse_sql"}) if type_id in {"col", "lit", "formula"} else frozenset({"python"}),
+                    backends=frozenset({"python", "clickhouse_sql"}) if type_id in {"col", "lit", "formula"} else frozenset({"python"}),
                 ),
             )
         for type_id, model in rules._ACTION_CLASSES.items():
             spec = rules.ACTION_REGISTRY[type_id]
             items[type_id] = Implementation(
                 model,
-                NodeCapabilities(type_id, "action", spec.slots, frozenset({"slot"}), terminal=spec.terminal),
+                NodeCapabilities(
+                    type_id, "action", result_scope="site_context",
+                    missing_data="required_action_inputs_fail_closed",
+                    slots=spec.slots, sites=frozenset({"slot"}), terminal=spec.terminal,
+                ),
             )
         return cls(items)
 
@@ -270,10 +294,13 @@ class ImplementationCatalog:
             raise ValueError("rule name must be a non-empty string")
         priority = data.get("priority", 0)
         once = data.get("once", False)
+        enabled = data.get("enabled", True)
         if type(priority) is not int:
             raise ValueError("rule priority must be an integer")
         if type(once) is not bool:
             raise ValueError("rule once must be a boolean")
+        if type(enabled) is not bool:
+            raise ValueError("rule enabled must be a boolean")
         tag, description = data.get("tag"), data.get("description")
         if tag is not None and not isinstance(tag, str):
             raise ValueError("rule tag must be a string")
@@ -289,12 +316,13 @@ class ImplementationCatalog:
             data.get("when"), result_type="boolean", site="slot", slot=slot.lower(),
             allowed_namespaces=namespaces,
         )
-        raw_actions = data.get("then")
-        if not isinstance(raw_actions, list) or not raw_actions:
-            raise ValueError("rule then must be a non-empty list")
+        raw_actions = data.get("then", [])
+        if not isinstance(raw_actions, list) or (enabled and not raw_actions):
+            raise ValueError("enabled rule then must be a non-empty list")
         actions = tuple(self.bind(item, result_type="action", site="slot", slot=slot.lower()) for item in raw_actions)
         return ExecutableRule(
             name=name,
+            enabled=enabled,
             priority=priority,
             once=once,
             when=when,
@@ -310,6 +338,7 @@ class ExecutableRule:
     """Rule composed from instances selected by a specific implementation catalog."""
 
     name: str
+    enabled: bool
     priority: int
     once: bool
     when: BaseModel
@@ -319,6 +348,8 @@ class ExecutableRule:
     catalog: ImplementationCatalog
 
     def execute(self, context: Any) -> dict[str, Any]:
+        if not self.enabled:
+            return {"matched": False, "terminal": False, "skipped": "disabled"}
         if self.once and context.rule_has_fired(self.name):
             return {"matched": False, "terminal": False, "skipped": "once"}
         if self.when.evaluate(context.expression_context()) is not True:

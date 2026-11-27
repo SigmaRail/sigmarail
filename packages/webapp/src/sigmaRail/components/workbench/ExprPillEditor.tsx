@@ -1,13 +1,13 @@
 import { useId, useState } from "react";
+import { Button } from "@sb/webapp-core/components/ui/button";
+import { Input } from "@sb/webapp-core/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@sb/webapp-core/components/ui/select";
 import type { ScreenField } from "../../types";
 import type { OperandAst } from "../../lib/rulesAst";
 import type { PcmBinding, PositionBinding } from "../../lib/slotFieldCatalog";
 import { pcmNamespaces } from "../../lib/slotFieldCatalog";
 import { boolText, defaultBoolNode, defaultOperand, formulaText } from "../../lib/rulesAst";
 import { cn } from "../../lib/utils";
-import { Button } from "@sb/webapp-core/components/ui/button";
-import { Input } from "@sb/webapp-core/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@sb/webapp-core/components/ui/select";
 
 /**
  * Pill-based AST editors for C-SIGMARAIL-EXPR operands and BoolExpr conditions.
@@ -658,6 +658,8 @@ export function BoolExprEditor({
           onChange({ type: t, items: [node] });
         } else if (t === "not") {
           onChange({ type: "not", item: node });
+        } else if (t === "bool") {
+          onChange({ type: "bool", value: false });
         }
       }}
       title="Node kind"
@@ -670,6 +672,7 @@ export function BoolExprEditor({
         { value: "all", label: "all" },
         { value: "any", label: "any" },
         { value: "not", label: "not" },
+        { value: "bool", label: "boolean constant" },
       ]}
     />
   );
@@ -798,6 +801,25 @@ export function BoolExprEditor({
           onChange={(item) => onChange({ ...node, item })}
           fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings}
         />
+        {removeBtn}
+      </span>
+    );
+  }
+
+  if (node.type === "bool") {
+    return (
+      <span className={cn(groupCls, "flex-wrap")}>
+        {typeSwitch}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-6 px-2 py-0 text-[10px]"
+          aria-label="Boolean constant value"
+          onClick={() => onChange({ ...node, value: node.value !== true })}
+        >
+          {node.value === true ? "true" : "false"}
+        </Button>
         {removeBtn}
       </span>
     );

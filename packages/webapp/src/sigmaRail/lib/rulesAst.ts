@@ -61,6 +61,8 @@ export type RuleAction =
 
 export type RuleSpec = {
   name: string;
+  /** Inert draft rules remain visible while the user composes the condition/effects. */
+  enabled?: boolean;
   priority: number;
   once: boolean;
   when: Record<string, unknown>;
@@ -465,6 +467,7 @@ export function defaultOperand(type: string): OperandAst {
 
 /** Well-formed default BoolExpr node for pill-editor type morphs / "+ condition". */
 export function defaultBoolNode(type: string): Record<string, unknown> {
+  if (type === "bool") return { type: "bool", value: false };
   if (type === "all" || type === "any") return { type, items: [] };
   if (type === "not") return { type: "not", item: defaultBoolNode("gte") };
   return {
@@ -476,27 +479,14 @@ export function defaultBoolNode(type: string): Record<string, unknown> {
 
 /** New empty rule for "add rule". */
 export function emptyRule(index: number, slot: "risk" | "pcm" = "risk"): RuleSpec {
-  if (slot === "pcm") {
-    return {
-      name: `rule_${index + 1}`,
-      priority: 0,
-      once: false,
-      when: {
-        type: "neq",
-        left: { type: "ref", ns: "cand", field: "is_new" },
-        right: { type: "lit", value: 0 },
-      },
-      then: [{ type: "enter", size_scale: { type: "lit", value: 1 } }],
-      tag: null,
-      description: null,
-    };
-  }
+  void slot;
   return {
     name: `rule_${index + 1}`,
+    enabled: false,
     priority: 0,
     once: false,
-    when: { type: "gte", left: { type: "pos", field: "r" }, right: { type: "lit", value: 1.0 } },
-    then: [{ type: "trim", fraction: 0.5 }],
+    when: { type: "bool", value: false },
+    then: [],
     tag: null,
     description: null,
   };

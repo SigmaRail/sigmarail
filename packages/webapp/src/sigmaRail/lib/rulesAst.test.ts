@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@jest/globals";
 import {
   ACTION_CATALOG,
   PCM_ACTION_CATALOG,
@@ -56,7 +56,7 @@ describe("PCM action vocabulary", () => {
       "displace",
       "arm_cooldown",
       "set_flag",
-    ]);
+    ].sort());
   });
 
   it("scopes catalogs per slot — risk actions are not PCM actions", () => {
@@ -177,10 +177,10 @@ describe("defaults", () => {
     expect(defaultOperand("ref")).toEqual({ type: "ref", ns: "cand", field: "price" });
   });
 
-  it("emptyRule(pcm) seeds an enter rule gated on cand.is_new", () => {
+  it("emptyRule starts as an inert draft with no implicit action", () => {
     const rule = emptyRule(0, "pcm");
-    expect(rule.then[0]?.type).toBe("enter");
-    const when = rule.when as { left: { type: string; ns: string; field: string } };
-    expect(when.left).toEqual({ type: "ref", ns: "cand", field: "is_new" });
+    expect(rule.enabled).toBe(false);
+    expect(rule.when).toEqual({ type: "bool", value: false });
+    expect(rule.then).toEqual([]);
   });
 });

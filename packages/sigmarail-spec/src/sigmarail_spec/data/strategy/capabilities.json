@@ -279,6 +279,15 @@
     {
       "fields": [
         "type",
+        "value"
+      ],
+      "id": "expression.node.bool",
+      "summary": "Boolean constant used by explicitly disabled, not-yet-authored rules.",
+      "type": "bool"
+    },
+    {
+      "fields": [
+        "type",
         "value",
         "min",
         "max"

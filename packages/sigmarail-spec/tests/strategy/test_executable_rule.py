@@ -6,6 +6,7 @@ import pytest
 from pydantic import BaseModel, ConfigDict
 
 from sigmarail_spec import ImplementationCatalog, NodeCapabilities
+from sigmarail_spec.strategy.rules import validate_rules
 from sigmarail_spec.expression_context import ExpressionContext
 
 
@@ -100,9 +101,67 @@ def test_custom_implementation_must_be_strict_and_catalog_digest_is_stable() -> 
     assert "strict_test" not in ImplementationCatalog.builtins()
 
 
+def test_disabled_rule_draft_is_valid_and_has_no_effect() -> None:
+    catalog = ImplementationCatalog.builtins()
+    draft = catalog.bind_rule(
+        {
+            "name": "rule_1",
+            "enabled": False,
+            "when": {"type": "bool", "value": False},
+            "then": [],
+        },
+        slot="risk",
+    )
+    context = StubRuleContext()
+    assert draft.execute(context) == {"matched": False, "terminal": False, "skipped": "disabled"}
+    assert context.actions.effects == []
+    assert validate_rules(
+        [{"name": "rule_1", "enabled": False, "when": {"type": "bool", "value": False}, "then": []}],
+        slot="risk",
+    )[0].enabled is False
+
+    with pytest.raises(ValueError, match="non-empty list"):
+        catalog.bind_rule(
+            {
+                "name": "bad_active_rule",
+                "enabled": True,
+                "when": {"type": "bool", "value": True},
+                "then": [],
+            },
+            slot="risk",
+        )
+
+
+@pytest.mark.parametrize("slot", ["universe", "alpha", "execution"])
+def test_rule_validator_rejects_slots_without_action_runtime(slot: str) -> None:
+    with pytest.raises(ValueError, match="does not have an executable rule action catalog"):
+        validate_rules(
+            [
+                {
+                    "name": "draft",
+                    "enabled": False,
+                    "when": {"type": "bool", "value": False},
+                    "then": [],
+                }
+            ],
+            slot=slot,
+        )
+
+
+def test_boolean_literal_is_false_or_true_without_row_context() -> None:
+    catalog = ImplementationCatalog.builtins()
+    from sigmarail_spec.evaluate import evaluate_slot_bool
+
+    assert evaluate_slot_bool({}, {"type": "bool", "value": False}, catalog=catalog) is False
+    assert evaluate_slot_bool({}, {"type": "bool", "value": True}, catalog=catalog) is True
+
+
 def test_builtin_capabilities_only_advertise_implemented_sql_lowerings() -> None:
     catalog = ImplementationCatalog.builtins()
     assert "clickhouse_sql" in catalog.get("gte").capabilities.backends
     assert "clickhouse_sql" not in catalog.get("neq").capabilities.backends
     assert "clickhouse_sql" not in catalog.get("max").capabilities.backends
     assert "clickhouse_sql" not in catalog.get("regime").capabilities.backends
+    assert catalog.get("bool").capabilities.result_scope == "scalar"
+    assert catalog.get("bool").capabilities.sites == frozenset({"slot"})
+    assert catalog.get("gt").capabilities.missing_data == "unknown_fails_closed"

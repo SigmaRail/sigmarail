@@ -78,6 +78,7 @@
                   "all": "#/$defs/AllExpr",
                   "any": "#/$defs/AnyExpr",
                   "between": "#/$defs/ColBetweenExpr",
+                  "bool": "#/$defs/BoolLiteral",
                   "col_eq": "#/$defs/ColEqExpr",
                   "col_gte": "#/$defs/ColGteExpr",
                   "col_lte": "#/$defs/ColLteExpr",
@@ -139,6 +140,9 @@
                 },
                 {
                   "$ref": "#/$defs/InTickersExpr"
+                },
+                {
+                  "$ref": "#/$defs/BoolLiteral"
                 },
                 {
                   "$ref": "#/$defs/SignalExpr"
@@ -196,6 +200,7 @@
                   "all": "#/$defs/AllExpr",
                   "any": "#/$defs/AnyExpr",
                   "between": "#/$defs/ColBetweenExpr",
+                  "bool": "#/$defs/BoolLiteral",
                   "col_eq": "#/$defs/ColEqExpr",
                   "col_gte": "#/$defs/ColGteExpr",
                   "col_lte": "#/$defs/ColLteExpr",
@@ -257,6 +262,9 @@
                 },
                 {
                   "$ref": "#/$defs/InTickersExpr"
+                },
+                {
+                  "$ref": "#/$defs/BoolLiteral"
                 },
                 {
                   "$ref": "#/$defs/SignalExpr"
@@ -330,6 +338,27 @@
           "field"
         ],
         "title": "BindingRef",
+        "type": "object"
+      },
+      "BoolLiteral": {
+        "additionalProperties": false,
+        "description": "Boolean constant used by explicitly disabled, not-yet-authored rules.",
+        "properties": {
+          "type": {
+            "const": "bool",
+            "default": "bool",
+            "title": "Type",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "BoolLiteral",
         "type": "object"
       },
       "ClampExpr": {
@@ -1488,6 +1517,7 @@
                 "all": "#/$defs/AllExpr",
                 "any": "#/$defs/AnyExpr",
                 "between": "#/$defs/ColBetweenExpr",
+                "bool": "#/$defs/BoolLiteral",
                 "col_eq": "#/$defs/ColEqExpr",
                 "col_gte": "#/$defs/ColGteExpr",
                 "col_lte": "#/$defs/ColLteExpr",
@@ -1549,6 +1579,9 @@
               },
               {
                 "$ref": "#/$defs/InTickersExpr"
+              },
+              {
+                "$ref": "#/$defs/BoolLiteral"
               },
               {
                 "$ref": "#/$defs/SignalExpr"
@@ -1860,6 +1893,7 @@
                 "all": "#/$defs/AllExpr",
                 "any": "#/$defs/AnyExpr",
                 "between": "#/$defs/ColBetweenExpr",
+                "bool": "#/$defs/BoolLiteral",
                 "col_eq": "#/$defs/ColEqExpr",
                 "col_gte": "#/$defs/ColGteExpr",
                 "col_lte": "#/$defs/ColLteExpr",
@@ -1921,6 +1955,9 @@
               },
               {
                 "$ref": "#/$defs/InTickersExpr"
+              },
+              {
+                "$ref": "#/$defs/BoolLiteral"
               },
               {
                 "$ref": "#/$defs/SignalExpr"
@@ -2234,6 +2271,7 @@
         "all": "#/$defs/AllExpr",
         "any": "#/$defs/AnyExpr",
         "between": "#/$defs/ColBetweenExpr",
+        "bool": "#/$defs/BoolLiteral",
         "col_eq": "#/$defs/ColEqExpr",
         "col_gte": "#/$defs/ColGteExpr",
         "col_lte": "#/$defs/ColLteExpr",
@@ -2297,6 +2335,9 @@
         "$ref": "#/$defs/InTickersExpr"
       },
       {
+        "$ref": "#/$defs/BoolLiteral"
+      },
+      {
         "$ref": "#/$defs/SignalExpr"
       },
       {
@@ -2357,6 +2398,15 @@
       "id": "expression.node.between",
       "summary": "",
       "type": "between"
+    },
+    {
+      "fields": [
+        "type",
+        "value"
+      ],
+      "id": "expression.node.bool",
+      "summary": "Boolean constant used by explicitly disabled, not-yet-authored rules.",
+      "type": "bool"
     },
     {
       "fields": [
@@ -2691,6 +2741,7 @@
                   "all": "#/$defs/AllExpr",
                   "any": "#/$defs/AnyExpr",
                   "between": "#/$defs/ColBetweenExpr",
+                  "bool": "#/$defs/BoolLiteral",
                   "col_eq": "#/$defs/ColEqExpr",
                   "col_gte": "#/$defs/ColGteExpr",
                   "col_lte": "#/$defs/ColLteExpr",
@@ -2752,6 +2803,9 @@
                 },
                 {
                   "$ref": "#/$defs/InTickersExpr"
+                },
+                {
+                  "$ref": "#/$defs/BoolLiteral"
                 },
                 {
                   "$ref": "#/$defs/SignalExpr"
@@ -2809,6 +2863,7 @@
                   "all": "#/$defs/AllExpr",
                   "any": "#/$defs/AnyExpr",
                   "between": "#/$defs/ColBetweenExpr",
+                  "bool": "#/$defs/BoolLiteral",
                   "col_eq": "#/$defs/ColEqExpr",
                   "col_gte": "#/$defs/ColGteExpr",
                   "col_lte": "#/$defs/ColLteExpr",
@@ -2870,6 +2925,9 @@
                 },
                 {
                   "$ref": "#/$defs/InTickersExpr"
+                },
+                {
+                  "$ref": "#/$defs/BoolLiteral"
                 },
                 {
                   "$ref": "#/$defs/SignalExpr"
@@ -2943,6 +3001,27 @@
           "field"
         ],
         "title": "BindingRef",
+        "type": "object"
+      },
+      "BoolLiteral": {
+        "additionalProperties": false,
+        "description": "Boolean constant used by explicitly disabled, not-yet-authored rules.",
+        "properties": {
+          "type": {
+            "const": "bool",
+            "default": "bool",
+            "title": "Type",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "BoolLiteral",
         "type": "object"
       },
       "ClampExpr": {
@@ -4101,6 +4180,7 @@
                 "all": "#/$defs/AllExpr",
                 "any": "#/$defs/AnyExpr",
                 "between": "#/$defs/ColBetweenExpr",
+                "bool": "#/$defs/BoolLiteral",
                 "col_eq": "#/$defs/ColEqExpr",
                 "col_gte": "#/$defs/ColGteExpr",
                 "col_lte": "#/$defs/ColLteExpr",
@@ -4162,6 +4242,9 @@
               },
               {
                 "$ref": "#/$defs/InTickersExpr"
+              },
+              {
+                "$ref": "#/$defs/BoolLiteral"
               },
               {
                 "$ref": "#/$defs/SignalExpr"
@@ -4473,6 +4556,7 @@
                 "all": "#/$defs/AllExpr",
                 "any": "#/$defs/AnyExpr",
                 "between": "#/$defs/ColBetweenExpr",
+                "bool": "#/$defs/BoolLiteral",
                 "col_eq": "#/$defs/ColEqExpr",
                 "col_gte": "#/$defs/ColGteExpr",
                 "col_lte": "#/$defs/ColLteExpr",
@@ -4534,6 +4618,9 @@
               },
               {
                 "$ref": "#/$defs/InTickersExpr"
+              },
+              {
+                "$ref": "#/$defs/BoolLiteral"
               },
               {
                 "$ref": "#/$defs/SignalExpr"
