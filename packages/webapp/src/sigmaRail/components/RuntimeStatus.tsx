@@ -4,9 +4,16 @@ import { authenticatedFetch } from "../api/authenticatedFetch";
 
 type BuildIdentity = { revision: string; branch: string; source_tree: string };
 type UiRuntimeIdentity = BuildIdentity & {
-  dirty: boolean;
-  process: { pid: number; cwd: string; port: number | null };
-  browser_origin: string | null;
+  dirty?: boolean;
+  process: {
+    container?: string;
+    container_port?: string | number;
+    published_port?: string | number;
+    pid?: number;
+    cwd?: string;
+    port?: number | null;
+  };
+  browser_origin?: string | null;
   tailscale: unknown;
 };
 type ApiIdentity = BuildIdentity & {
@@ -17,6 +24,15 @@ type ApiIdentity = BuildIdentity & {
 };
 
 declare const __SIGMARAIL_BUILD__: BuildIdentity;
+
+function formatUiProcess(process?: UiRuntimeIdentity["process"]): string {
+  if (!process) return "—";
+  if (process.container) {
+    return `${process.container} · port ${process.published_port ?? "unknown"} → ${process.container_port ?? "unknown"}`;
+  }
+  if (process.pid !== undefined) return `PID ${process.pid} · port ${process.port ?? "unknown"}`;
+  return "—";
+}
 
 export function RuntimeStatus() {
   const [open, setOpen] = useState(false);
@@ -43,32 +59,52 @@ export function RuntimeStatus() {
     return () => { current = false; };
   }, [open]);
 
-  const aligned = Boolean(api && api.revision !== "unknown" && api.revision === __SIGMARAIL_BUILD__.revision);
+  const identityKnown = Boolean(
+    api && ui && api.revision !== "unknown" && ui.revision !== "unknown"
+      && api.branch !== "unknown" && ui.branch !== "unknown"
+      && api.source_tree !== "unknown" && ui.source_tree !== "unknown",
+  );
+  const aligned = Boolean(
+    identityKnown && api && ui && api.revision === ui.revision
+      && api.branch === ui.branch && api.source_tree === ui.source_tree,
+  );
   return (
     <div className="relative ml-auto">
       <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-[11px]" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
-        Runtime: {api ? (aligned ? "aligned" : "mismatch") : "check"}
+        Runtime: {api && ui ? (aligned ? "aligned" : "mismatch") : "check"}
       </Button>
       {open ? (
         <section className="absolute right-0 top-8 z-50 w-[min(92vw,28rem)] rounded-md border border-line bg-surface p-3 text-xs shadow-xl" aria-label="Runtime identity">
           <h2 className="mb-2 font-semibold">Running build identity</h2>
           <dl className="grid grid-cols-[6rem_1fr] gap-x-2 gap-y-1">
-            <dt>UI revision</dt><dd className="break-all">{__SIGMARAIL_BUILD__.revision}</dd>
-            <dt>UI branch</dt><dd className="break-all">{__SIGMARAIL_BUILD__.branch}</dd>
+            <dt>UI revision</dt><dd className="break-all">{ui?.revision ?? __SIGMARAIL_BUILD__.revision}</dd>
+            <dt>UI branch</dt><dd className="break-all">{ui?.branch ?? __SIGMARAIL_BUILD__.branch}</dd>
             <dt>UI source</dt><dd className="break-all">{ui?.source_tree ?? __SIGMARAIL_BUILD__.source_tree}</dd>
-            <dt>UI process</dt><dd className="break-all">{ui ? `PID ${ui.process.pid} · port ${ui.process.port ?? "unknown"}` : "—"}</dd>
-            <dt>UI cwd</dt><dd className="break-all">{ui?.process.cwd ?? "—"}</dd>
+            <dt>UI process</dt><dd className="break-all">{formatUiProcess(ui?.process)}</dd>
+            <dt>UI cwd</dt><dd className="break-all">{ui?.process.cwd ?? "not reported by static server"}</dd>
             <dt>Browser URL</dt><dd className="break-all">{ui?.browser_origin ?? window.location.origin}</dd>
-            <dt>UI dirty</dt><dd>{ui ? (ui.dirty ? "yes (tracked source changes)" : "no") : "—"}</dd>
+            <dt>UI dirty</dt><dd>{ui?.dirty === undefined ? "not reported" : ui.dirty ? "yes (tracked source changes)" : "no"}</dd>
             <dt>API revision</dt><dd className="break-all">{api?.revision ?? error ?? "Checking…"}</dd>
             <dt>API branch</dt><dd className="break-all">{api?.branch ?? "—"}</dd>
             <dt>API source</dt><dd className="break-all">{api?.source_tree ?? "—"}</dd>
             <dt>API container</dt><dd className="break-all">{api?.container ?? "—"}</dd>
-            <dt>API image</dt><dd className="break-all">{api?.image ?? "—"}</dd>
+            <dt>API image</dt>
+            <dd className="break-all">{api?.image && api.image !== "unknown" ? api.image : "not reported"}</dd>
             <dt>API ports</dt><dd>{api ? `${api.ports.published} → ${api.ports.container}` : "—"}</dd>
             <dt>Tailscale</dt><dd className="break-all">{api ? `${api.tailscale.host}:${api.tailscale.port} → ${api.tailscale.target}` : "—"}</dd>
             {ui ? <><dt>Serve config</dt><dd className="break-all"><pre className="max-h-24 overflow-auto whitespace-pre-wrap">{JSON.stringify(ui.tailscale, null, 2)}</pre></dd></> : null}
-            <dt>Status</dt><dd>{error ? "API identity unavailable" : !api ? "Checking API" : aligned ? "UI and API revisions match" : "UI and API revisions differ or API metadata is unknown"}</dd>
+            <dt>Status</dt>
+            <dd>
+              {error
+                ? "Runtime identity unavailable"
+                : !api || !ui
+                  ? "Checking runtime identities"
+                  : !identityKnown
+                    ? "Build identity metadata is incomplete"
+                    : aligned
+                      ? "UI and API build identities match"
+                      : "UI and API build identities differ"}
+            </dd>
           </dl>
         </section>
       ) : null}
