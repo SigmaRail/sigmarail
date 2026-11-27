@@ -276,7 +276,12 @@ export function patchExitRules(
   } else {
     stages.push({ name: "Sell Into Strength", mode: "exit", rules });
   }
-  return { ...doc, stages };
+  return {
+    ...doc,
+    stages,
+    // Rule-based risk replaces an explicit no-risk selection.
+    risk: doc.risk?.mode === "none" ? { ...doc.risk, mode: null } : doc.risk,
+  };
 }
 
 /** Unified PCM rules pass (C-FW-RULES Phase 2) lives on `doc.sizing.rules`. */

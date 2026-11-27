@@ -5,9 +5,9 @@ stages and produces a SigmaRailStrategyV2 document with five fixed SigmaRail slo
 Universe membership and query behavior live in the first slot's AST configuration:
 
     {
-      "SchemaVersion": 1,
+      "SchemaVersion": 2,
       "Kind": "SigmaRailStrategyV2",
-      "ExpressionDialectVersion": 2,
+      "ExpressionDialectVersion": 3,
       "Framework": {UniverseSelection, Alpha, PortfolioConstruction,
                     RiskManagement, Execution},
       "AlgorithmParameters": {...},  # only knobs still read at runtime
@@ -1121,6 +1121,24 @@ def _risk_rule_model(rule: RiskRule) -> tuple[str, dict]:
 
 def _risk_model(doc: PipelineDocument, exit_stage: Stage | None) -> tuple[str, dict]:
     """Compile risk rules to a semantic policy before the fixed SigmaRail risk slot."""
+    if doc.risk.mode == "none":
+        if exit_stage is not None and (
+            exit_stage.rules
+            or exit_stage.init_stop is not None
+            or exit_stage.stop_loss is not None
+            or exit_stage.tranches
+            or exit_stage.trailing_stop_pct is not None
+            or exit_stage.max_hold_days is not None
+            or exit_stage.atr_stop_multiplier is not None
+            or exit_stage.max_stop_loss_pct is not None
+            or exit_stage.use_atr_stops is not None
+            or exit_stage.breakeven_time_stop_days is not None
+            or exit_stage.breakeven_r_trigger is not None
+        ):
+            raise ValueError("risk.mode='none' cannot be combined with exit-stage risk rules")
+        if doc.hedge is not None and doc.hedge.instruments:
+            raise ValueError("risk.mode='none' cannot be combined with hedge instruments")
+        return "NullRiskManagementModel", {}
     rules = doc.risk.rules
     if not rules and exit_stage is not None:
         params: dict = {"take_profit_r": 2.5, "trailing_stop_pct": 0.15}
@@ -1856,7 +1874,7 @@ def compile_pipeline(doc: PipelineDocument) -> dict:
     risk_slot_params = _risk_slot_parameters(risk_type, risk_params)
     risk_slot_params["signal_mode"] = alpha_params.get("signal_mode", "screen")
     circuit_breaker = doc.risk.circuit_breaker
-    if circuit_breaker is None and alpha_type in (
+    if circuit_breaker is None and doc.risk.mode != "none" and alpha_type in (
         "SigmaRailScreenerAlphaModel",
         "SigmaRailCompositeAlphaModel",
     ):
@@ -1981,9 +1999,9 @@ def compile_pipeline(doc: PipelineDocument) -> dict:
     }
 
     out: dict = {
-        "SchemaVersion": 1,
+        "SchemaVersion": 2,
         "Kind": "SigmaRailStrategyV2",
-        "ExpressionDialectVersion": 2,
+        "ExpressionDialectVersion": 3,
         "title": doc.strategy_name,
         "Framework": framework,
         "AlgorithmParameters": algo_params,
@@ -2109,9 +2127,9 @@ def compile_portfolio(portfolio: PortfolioDocument) -> dict:
         universe_spec = copy.deepcopy(universe_specs[0])
 
     out = {
-        "SchemaVersion": 1,
+        "SchemaVersion": 2,
         "Kind": "SigmaRailStrategyV2",
-        "ExpressionDialectVersion": 2,
+        "ExpressionDialectVersion": 3,
         "Framework": {
             "UniverseSelection": {
                 "Type": "SigmaRailClickHouseUniverseSelection",

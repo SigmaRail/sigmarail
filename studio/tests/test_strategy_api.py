@@ -68,6 +68,45 @@ def test_compile_endpoint() -> None:
     assert r.json()["Kind"] == "SigmaRailStrategyV2"
 
 
+def test_validate_endpoint_warns_per_empty_slot_without_invalidating_editable_draft() -> None:
+    c = Client()
+    response = c.post(
+        "/api/strategy/pipelines/validate",
+        data=json.dumps({"strategy_name": "Draft", "stages": []}),
+        content_type="application/json",
+    )
+    assert response.status_code == 200
+    assert response.json()["valid"] is True
+    assert {warning["slot"] for warning in response.json()["warnings"]} == {
+        "universe", "alpha", "portfolio", "risk", "execution",
+    }
+
+
+def test_validate_endpoint_accepts_explicit_no_risk_policy() -> None:
+    c = Client()
+    response = c.post(
+        "/api/strategy/pipelines/validate",
+        data=json.dumps({
+            "strategy_name": "Explicit baseline slots",
+            "stages": [],
+            "universe": {"source": "manual", "symbols": ["SPY"]},
+            "alpha": {"mode": "always_long"},
+            "sizing": {"policy": "equal_weight"},
+            "risk": {"mode": "none"},
+            "execution": {"type": "market_order", "fill_session": "moo"},
+        }),
+        content_type="application/json",
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["valid"] is True
+    assert payload["warnings"] == []
+    assert payload["normalized_document"]["execution"] == {
+        "type": "market_order",
+        "fill_session": "moo",
+    }
+
+
 def test_compile_decompile_preserves_recursive_filter_group() -> None:
     c = Client()
     pipeline = {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { compilePipeline } from "../../api/strategy";
+import { compilePipeline, validatePipeline } from "../../api/strategy";
 import { fetchFields } from "../../api/screens";
 import type { ScreenField } from "../../types";
 import type { FilterTree, PipelineDocument } from "./StrategyDocument";
@@ -22,13 +22,16 @@ interface StrategyEditorViewProps {
 }
 
 const EMPTY_DOCUMENT: PipelineDocument = {
+  schema_version: 2,
+  expression_dialect_version: 3,
   strategy_name: "Untitled Strategy",
   stages: [],
   gate_combine: "count",
   min_screens: 1,
   sizing: { policy: "risk_budgeted", max_positions: 10, risk_per_trade_pct: 0.005, max_weight: 0.25 },
   risk: { max_positions: 10 },
-  execution: { type: "market_order" },
+  alpha: { mode: "screen", insight_period_days: 5 },
+  execution: { type: "market_order", fill_session: "moo" },
 };
 
 export function StrategyEditorView({
@@ -45,6 +48,7 @@ export function StrategyEditorView({
   );
   const [compileError, setCompileError] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [slotWarnings, setSlotWarnings] = useState<Array<{ slot: string; label: string; message: string }>>([]);
 
   const onChangeSpecRef = useRef(onChangeSpec);
   onChangeSpecRef.current = onChangeSpec;
@@ -87,11 +91,6 @@ export function StrategyEditorView({
   }, [document, prepareRevision]);
 
   const doCompile = useCallback(async () => {
-    if (!document.stages.length && !(document.universe?.screen?.length)) {
-      setCompileError("Add Alpha stages or a Universe screen before compiling.");
-      return;
-    }
-
     const filterStages = document.stages.filter((stage) => stage.mode === "filter");
     const hasIncompleteFilter = (nodes: FilterTree[]): boolean => {
       for (const node of nodes) {
@@ -120,6 +119,18 @@ export function StrategyEditorView({
       const prepared = prepareDocumentRef.current
         ? prepareDocumentRef.current(document)
         : document;
+      const validation = await validatePipeline(prepared);
+      if (!validation.valid) {
+        setSlotWarnings([]);
+        setValidationError(validation.error ?? "Strategy validation failed.");
+        return;
+      }
+      const warnings = validation.warnings ?? [];
+      setSlotWarnings(warnings);
+      if (warnings.length > 0) {
+        setCompileError(null);
+        return;
+      }
       const spec = await compilePipeline(prepared);
       setCompileError(null);
       onChangeSpecRef.current?.(spec);
@@ -129,7 +140,6 @@ export function StrategyEditorView({
   }, [document]);
 
   useEffect(() => {
-    if (!document.stages.length && !(document.universe?.screen?.length)) return;
     const timeout = window.setTimeout(() => void doCompile(), 400);
     return () => window.clearTimeout(timeout);
   }, [document, doCompile, prepareRevision]);
@@ -139,6 +149,22 @@ export function StrategyEditorView({
       {(validationError || compileError) && (
         <div className="rounded border border-warn/50 bg-warn/10 px-3 py-2 text-[11px] text-warn">
           {validationError ?? compileError}
+        </div>
+      )}
+      {slotWarnings.length > 0 && (
+        <div
+          className="rounded border border-warn/50 bg-warn/10 px-3 py-2 text-[11px] text-warn"
+          role="status"
+          aria-label="Strategy slot warnings"
+        >
+          <p className="font-semibold">This draft is incomplete and cannot be run.</p>
+          <ul className="mt-1 list-disc pl-4">
+            {slotWarnings.map((warning) => (
+              <li key={warning.slot}>
+                {warning.label}: {warning.message}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
       <PipelineCanvas

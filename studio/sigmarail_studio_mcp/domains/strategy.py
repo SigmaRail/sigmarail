@@ -104,15 +104,26 @@ def list_capabilities() -> dict[str, Any]:
 
 def validate_pipeline(pipeline_json: str) -> dict[str, Any]:
     """Validate a staged PipelineDocument JSON without compiling it."""
-    from sigmarail_spec.strategy import PipelineDocument
+    from sigmarail_spec.strategy import (
+        PipelineDocument,
+        normalize_pipeline_document,
+        pipeline_slot_warnings,
+    )
+    from sigmarail_spec.versioning import migrate_pipeline_document
 
     try:
         data = json.loads(pipeline_json)
     except json.JSONDecodeError as exc:
         return {"valid": False, "code": "invalid_argument", "error": f"pipeline_json is not valid JSON: {exc}"}
     try:
-        PipelineDocument.model_validate(data)
-        return {"valid": True}
+        migrated, migration = migrate_pipeline_document(data)
+        PipelineDocument.model_validate(migrated)
+        return {
+            "valid": True,
+            "warnings": pipeline_slot_warnings(migrated),
+            "normalized_document": normalize_pipeline_document(migrated),
+            "migration": migration.__dict__,
+        }
     except Exception as exc:  # noqa: BLE001
         return {"valid": False, "code": "validation_failed", "error": str(exc)}
 
@@ -134,14 +145,16 @@ def compile_preset(preset_id: str) -> dict[str, Any]:
 def compile_pipeline(pipeline_json: str) -> dict[str, Any]:
     """Compile a staged PipelineDocument JSON into a SigmaRailStrategyV2 spec dict."""
     from sigmarail_spec.strategy import PipelineDocument, compile_pipeline as _compile
+    from sigmarail_spec.versioning import migrate_pipeline_document
 
     try:
         data = json.loads(pipeline_json)
     except json.JSONDecodeError as exc:
         return {"error": f"pipeline_json is not valid JSON: {exc}", "code": "invalid_argument"}
     try:
-        doc = PipelineDocument.model_validate(data)
-        return {"spec": _compile(doc)}
+        migrated, migration = migrate_pipeline_document(data)
+        doc = PipelineDocument.model_validate(migrated)
+        return {"spec": _compile(doc), "migration": migration.__dict__}
     except Exception as exc:  # noqa: BLE001
         return {"error": str(exc), "code": "compile_failed"}
 
@@ -241,7 +254,12 @@ def save_pipeline(
     The missing middle exit: turns a ``PipelineDocument`` (from ``compose_document`` or
     ``strategy_fork``) straight into a stored, runnable spec — no raw compiled strategy JSON to build.
     """
-    from sigmarail_spec.strategy import PipelineDocument, compile_pipeline as _compile
+    from sigmarail_spec.strategy import (
+        PipelineDocument,
+        compile_pipeline as _compile,
+        normalize_pipeline_document,
+    )
+    from sigmarail_spec.versioning import migrate_pipeline_document
     from screens.spec_save import save_spec_guarded
 
     try:
@@ -249,7 +267,9 @@ def save_pipeline(
     except json.JSONDecodeError as exc:
         return {"error": f"pipeline_json is not valid JSON: {exc}", "code": "invalid_argument"}
     try:
-        doc = PipelineDocument.model_validate(data)
+        migrated, _migration = migrate_pipeline_document(data)
+        doc = PipelineDocument.model_validate(migrated)
+        normalized_pipeline = normalize_pipeline_document(migrated)
     except Exception as exc:  # noqa: BLE001
         return {"error": str(exc), "code": "validation_failed"}
     try:
@@ -260,6 +280,7 @@ def save_pipeline(
         ir_id=ir_id,
         title=title,
         spec_json=json.dumps(spec),
+        pipeline_json=json.dumps(normalized_pipeline),
         notes=notes,
         force_fork=force_new_version,
         changelog_notes=changelog_notes,

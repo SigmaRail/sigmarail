@@ -577,6 +577,13 @@ def _decompile_from_alpha_stages(
         universe=universe_cfg,
         sizing=sizing,
         risk=RiskConfig(
+            mode=(
+                "none"
+                if str(risk.get("Type") or "") == "SigmaRailRiskManagementModel"
+                and (risk.get("Parameters") or {}).get("rules") == []
+                and not (set((risk.get("Parameters") or {})) - {"rules", "signal_mode"})
+                else None
+            ),
             regime_gate=regime_gate,
             max_positions=alpha_params.get("max_positions"),
             time_stop_skip_if=(
@@ -795,6 +802,13 @@ def decompile_pipeline(spec: dict[str, Any]) -> PipelineDocument:
         universe=universe_cfg,
         sizing=sizing,
         risk=RiskConfig(
+            mode=(
+                "none"
+                if str(risk.get("Type") or "") == "SigmaRailRiskManagementModel"
+                and risk_params.get("rules") == []
+                and not (set(risk_params) - {"rules", "signal_mode"})
+                else None
+            ),
             time_stop_skip_if=(
                 dict(risk_params["time_stop_skip_if"])
                 if isinstance(risk_params.get("time_stop_skip_if"), dict)
@@ -827,9 +841,9 @@ def decompile_portfolio(spec: dict[str, Any]) -> PortfolioDocument:
         for i, child in enumerate(children):
             child_type = str(child.get("signal_mode") or f"signal_{i}")
             leg_spec = {
-                "SchemaVersion": 1,
+                "SchemaVersion": 2,
                 "Kind": "SigmaRailStrategyV2",
-                "ExpressionDialectVersion": 2,
+                "ExpressionDialectVersion": 3,
                 "title": f"{child_type}_{i}",
                 "Framework": {
                     **framework,

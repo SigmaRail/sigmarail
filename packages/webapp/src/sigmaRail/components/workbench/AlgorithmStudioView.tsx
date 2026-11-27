@@ -8,7 +8,7 @@ import { studioAgentBridge, setPathValue } from "../../lib/studioAgentBridge";
 import { StrategyEditorView } from "../strategy/StrategyEditorView";
 import type { PipelineDocument, SlotExpr } from "../strategy/StrategyDocument";
 import { irToFilterTrees, normalizeDocumentScreen } from "../../lib/filterTreeChips";
-import { decompilePipeline } from "../../api/strategy";
+import { decompilePipeline, validatePipeline } from "../../api/strategy";
 import { ForkStrategyVersionModal } from "./ForkStrategyVersionModal";
 import { StrategySettingsDialog } from "./StrategySettingsDialog";
 import { cn } from "../../lib/utils";
@@ -231,6 +231,7 @@ export function AlgorithmStudioView({
   const [inlineSpec, setInlineSpec] = useState<UniverseQueryV1 | null>(null);
 
   const [pipelineDoc, setPipelineDocState] = useState<PipelineDocument | null>(null);
+  const [slotWarnings, setSlotWarnings] = useState<Array<{ slot: string; label: string; message: string }>>([]);
   const [pipelineDecompileError, setPipelineDecompileError] = useState<string | null>(null);
   const [compiledFromAlpha, setCompiledFromAlpha] = useState<AssembledFrameworkSpec | null>(null);
   const [baselineSnapshot, setBaselineSnapshot] = useState<{
@@ -257,6 +258,17 @@ export function AlgorithmStudioView({
     },
     [onChangeAuthoredPipeline, normalizePipeline],
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    const draft = pipelineDoc ?? { strategy_name: composeTitle || "Untitled strategy", stages: [] };
+    void validatePipeline(draft).then((result) => {
+      if (!cancelled) setSlotWarnings(result.valid ? (result.warnings ?? []) : []);
+    }).catch(() => {
+      if (!cancelled) setSlotWarnings([]);
+    });
+    return () => { cancelled = true; };
+  }, [pipelineDoc, composeTitle]);
 
   const setPipelineDoc = useCallback(
     (update: PipelineDocument | null | ((prev: PipelineDocument | null) => PipelineDocument | null)) => {
@@ -437,7 +449,8 @@ export function AlgorithmStudioView({
           },
           sizing: { policy: "risk_budgeted", max_positions: 10, risk_per_trade_pct: 0.005, max_weight: 0.25 },
           risk: { max_positions: 10, max_sector_exposure: 0.25 },
-          execution: { type: "market_order" },
+          alpha: { mode: "screen", insight_period_days: 5 },
+          execution: { type: "market_order", fill_session: "moo" },
         }),
       );
       onChangeTitle?.(name);
@@ -455,6 +468,29 @@ export function AlgorithmStudioView({
     pipelineDoc ?? { strategy_name: "", stages: [] },
   );
   const fillSession = fillSessionFromDoc(pipelineDoc ?? { strategy_name: "", stages: [] });
+  const riskConfigured = Boolean(
+    pipelineDoc && (
+      pipelineDoc.risk?.mode === "none" ||
+      pipelineDoc.risk?.circuit_breaker != null ||
+      (pipelineDoc.risk?.rules?.length ?? 0) > 0 ||
+      pipelineDoc.risk?.time_stop_skip_if != null ||
+      (pipelineDoc.stages ?? []).some((stage) =>
+        stage.mode === "exit" && (
+          (stage.rules?.length ?? 0) > 0 ||
+          stage.init_stop != null ||
+          stage.stop_loss != null ||
+          stage.tranches?.length ||
+          stage.trailing_stop_pct != null ||
+          stage.max_hold_days != null ||
+          stage.atr_stop_multiplier != null ||
+          stage.max_stop_loss_pct != null ||
+          stage.use_atr_stops != null ||
+          stage.breakeven_time_stop_days != null ||
+          stage.breakeven_r_trigger != null
+        )
+      )
+    ),
+  );
   const pcmSlotFields = useMemo(
     () => slotFieldCatalog(pipelineDoc?.stages ?? []),
     [pipelineDoc?.stages],
@@ -583,6 +619,14 @@ export function AlgorithmStudioView({
 
   return (
     <div className="space-y-3">
+      {slotWarnings.length > 0 ? (
+        <div className="rounded border border-warn/50 bg-warn/10 px-3 py-2 text-[11px] text-warn" role="status" aria-label="Strategy slot warnings">
+          <p className="font-semibold">Incomplete strategy draft. Configure each slot before running.</p>
+          <ul className="mt-1 list-disc pl-4">
+            {slotWarnings.map((warning) => <li key={warning.slot}>{warning.label}: {warning.message}</li>)}
+          </ul>
+        </div>
+      ) : null}
       <Card className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 shadow-none">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Badge variant={hasUnsavedEdits ? "warning" : "muted"} className="px-2 py-0.5 text-[11px]">
@@ -842,6 +886,21 @@ export function AlgorithmStudioView({
 
           <TabsContent value="risk" forceMount className={cn("mt-3", activeSlot === "risk" ? "block" : "hidden")}>
             <RiskSlotCard
+              riskConfigured={riskConfigured}
+              riskMode={pipelineDoc?.risk?.mode}
+              onChangeRiskMode={(mode) =>
+                setPipelineDoc((doc) =>
+                  doc
+                    ? {
+                        ...doc,
+                        risk: {
+                          ...(doc.risk ?? {}),
+                          mode,
+                        },
+                      }
+                    : doc,
+                )
+              }
               tranches={progressive.tranches}
               onChangeTranches={(tranches) =>
                 setPipelineDoc((doc) => (doc ? patchProgressive(doc, { tranches }) : doc))

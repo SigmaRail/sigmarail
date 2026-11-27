@@ -258,6 +258,13 @@ class RiskConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    mode: Literal["none"] | None = Field(
+        default=None,
+        description=(
+            "Explicitly selects no risk policy. Omit this field when adding risk rules; "
+            "an empty risk slot remains an incomplete draft."
+        ),
+    )
     circuit_breaker: CircuitBreakerConfig | None = None
     regime_gate: RegimeGateV1 | dict | None = None
     max_positions: int | None = Field(default=None, ge=1)
@@ -267,6 +274,19 @@ class RiskConfig(BaseModel):
         default=None,
         description="Risk binding: skip breakeven time-stop when e.g. above_entry and named bools.",
     )
+
+    @model_validator(mode="after")
+    def _explicit_none_is_exclusive(self) -> "RiskConfig":
+        if self.mode == "none" and (
+            self.circuit_breaker is not None
+            or self.regime_gate is not None
+            or self.max_positions is not None
+            or self.max_sector_exposure is not None
+            or self.rules
+            or self.time_stop_skip_if is not None
+        ):
+            raise ValueError("risk.mode='none' cannot be combined with risk controls")
+        return self
 
 
 class ExecutionConfig(BaseModel):
@@ -791,8 +811,8 @@ class PipelineDocument(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal[1] = 1
-    expression_dialect_version: Literal[2] = 2
+    schema_version: Literal[2] = 2
+    expression_dialect_version: Literal[3] = 3
     strategy_name: str
     stages: list[Stage] = Field(default_factory=list)  # empty when alpha is a raw passthrough
     gate_combine: str | None = None

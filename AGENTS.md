@@ -37,9 +37,15 @@ update the Spec, examples, generated documents, and tests before wiring consumer
   catalog. They must never name Python modules, import paths, or arbitrary callables. New executable
   behavior requires a trusted implementation registered by the host and a typed Spec node that
   composes with existing nodes.
-- Keep the baseline strategy behaviorally empty: no implicit entry, exit, sizing, risk, or execution
-  rules. Any operational defaults required to run the framework must be explicit in the Spec and
-  documented as operational defaults rather than hidden strategy behavior.
+- The SPY Buy-and-Hold starter is an explicit, runnable reference configuration: all five slots
+  have serialized choices and Studio shows their effective values. An editor may also hold an
+  incomplete draft with empty slots. Strategy validation warns for each unconfigured slot; backtest,
+  optimization, and live-run admission must reject the incomplete strategy with slot-specific
+  errors shown in Studio. A deliberate no-op is valid only as an explicit, documented slot choice.
+  Any default, including a framework operational default, must be serialized in the strategy
+  document and shown in Studio; the compiler and LEAN adapter must not silently invent a
+  strategy-affecting value. Preserve whether a value was seeded or explicitly authored when that
+  distinction matters for editing and migration.
 - Before adding or changing an expression or action, define its result type, composition rules,
   allowed slots and sites, required context, missing-data behavior, backend support, and versioning.
   Document representative JSON and human-readable examples. Do not claim equivalent behavior across

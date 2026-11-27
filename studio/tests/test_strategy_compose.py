@@ -212,8 +212,8 @@ def test_compose_custom_assembled_ensemble() -> None:
     )
 
     assert spec["Kind"] == "SigmaRailStrategyV2"
-    assert spec["SchemaVersion"] == 1
-    assert spec["ExpressionDialectVersion"] == 2
+    assert spec["SchemaVersion"] == 2
+    assert spec["ExpressionDialectVersion"] == 3
     assert spec["Framework"]["UniverseSelection"]["Parameters"]["query"] == _SAMPLE_UNIVERSE
     assert spec["Framework"]["Alpha"]["Type"] == "SigmaRailScreenerAlphaModel"
     assert spec["Framework"]["Alpha"]["Parameters"]["signals"][0]["field_weights"] == {"rs_rating": 1.0}

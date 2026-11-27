@@ -628,8 +628,46 @@ def test_specs_post_happy() -> None:
 
 
 @pytest.mark.django_db
+def test_specs_post_materializes_selected_slot_defaults_but_preserves_empty_slots() -> None:
+    from sigmarail_spec.strategy import pipeline_slot_warnings
+
+    pipeline = {
+        "strategy_name": "Incomplete draft",
+        "stages": [],
+        "execution": {"type": "market_order"},
+    }
+    with patch("api.views.exec_adapter.runner_available", return_value=True), patch(
+        "api.views.spec_save.save_spec_guarded",
+        return_value={"ir_id": "draft", "inserted": True},
+    ) as mock_save:
+        response = Client().post(
+            "/api/backtests/specs",
+            data=json.dumps({
+                "ir_id": "draft",
+                "title": "Incomplete draft",
+                "spec": {"Kind": "SigmaRailStrategyV2", "SchemaVersion": 2},
+                "pipeline_document": pipeline,
+            }),
+            content_type="application/json",
+        )
+    assert response.status_code == 201
+    saved_pipeline = json.loads(mock_save.call_args.kwargs["pipeline_json"])
+    assert saved_pipeline["execution"] == {
+        "type": "market_order",
+        "fill_session": "moo",
+    }
+    assert "universe" not in saved_pipeline
+    assert "alpha" not in saved_pipeline
+    assert {item["slot"] for item in pipeline_slot_warnings(saved_pipeline)} == {
+        "universe", "alpha", "portfolio", "risk",
+    }
+
+
+@pytest.mark.django_db
 def test_submit_endpoint_happy() -> None:
     with patch("api.views.exec_adapter.runner_available", return_value=True), patch(
+        "api.views.get_spec_by_ir_id", return_value=None,
+    ), patch("api.views.get_ch_client", return_value=MagicMock()), patch(
         "api.views.exec_adapter.submit_backtest_job",
         return_value={"job_id": "job-99", "status": "running", "pid": 1234},
     ) as mock_submit:
@@ -651,6 +689,32 @@ def test_submit_endpoint_happy() -> None:
     assert body["job_id"] == "job-99"
     assert body["status"] == "running"
     mock_submit.assert_called_once()
+
+
+@pytest.mark.django_db
+def test_submit_endpoint_rejects_saved_pipeline_with_unconfigured_slots() -> None:
+    with patch("api.views.exec_adapter.runner_available", return_value=True), patch(
+        "api.views.get_spec_by_ir_id",
+        return_value={"pipeline_document": {"strategy_name": "Draft", "stages": []}},
+    ), patch("api.views.get_ch_client", return_value=MagicMock()), patch(
+        "api.views.exec_adapter.submit_backtest_job",
+    ) as mock_submit:
+        c = Client()
+        resp = c.post(
+            "/api/backtests/jobs",
+            data=json.dumps({
+                "ir_id": "draft",
+                "start_date": "2024-01-01",
+                "end_date": "2024-12-31",
+            }),
+            content_type="application/json",
+        )
+    assert resp.status_code == 400
+    assert resp.json()["code"] == "strategy_slots_unconfigured"
+    assert {item["slot"] for item in resp.json()["slot_errors"]} == {
+        "universe", "alpha", "portfolio", "risk", "execution",
+    }
+    mock_submit.assert_not_called()
 
 
 @pytest.mark.django_db

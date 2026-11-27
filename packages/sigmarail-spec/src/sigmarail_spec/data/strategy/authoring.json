@@ -986,6 +986,20 @@
             "default": null,
             "title": "Max Sector Exposure"
           },
+          "mode": {
+            "anyOf": [
+              {
+                "const": "none",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Explicitly selects no risk policy. Omit this field when adding risk rules; an empty risk slot remains an incomplete draft.",
+            "title": "Mode"
+          },
           "regime_gate": {
             "anyOf": [
               {
@@ -2313,8 +2327,8 @@
         "$ref": "#/$defs/ExecutionConfig"
       },
       "expression_dialect_version": {
-        "const": 2,
-        "default": 2,
+        "const": 3,
+        "default": 3,
         "title": "Expression Dialect Version",
         "type": "integer"
       },
@@ -2419,8 +2433,8 @@
         "$ref": "#/$defs/RiskConfig"
       },
       "schema_version": {
-        "const": 1,
-        "default": 1,
+        "const": 2,
+        "default": 2,
         "title": "Schema Version",
         "type": "integer"
       },

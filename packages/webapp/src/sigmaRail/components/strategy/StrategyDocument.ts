@@ -143,6 +143,8 @@ export type RiskRule = {
 };
 
 export type RiskConfig = {
+  /** Explicit choice for a risk slot intentionally configured with no rules. */
+  mode?: "none" | null;
   circuit_breaker?: Record<string, unknown> | null;
   /** Deprecated home — kept for reading pre-migration docs; new writes go to PipelineDocument.regime_gate. */
   regime_gate?: Record<string, unknown> | null;
@@ -219,6 +221,11 @@ export type ExecutionConfig = {
   type?: ExecutionType;
   fill_session?: "moo" | "moc";
   model?: ModelRef | null;
+};
+
+export type AlphaConfig = {
+  mode?: "screen" | "always_long";
+  insight_period_days?: number;
 };
 
 export type UniverseSource = "screener" | "manual" | "composite";
@@ -337,6 +344,8 @@ export type PipelineDocumentation = {
 };
 
 export type PipelineDocument = {
+  schema_version?: 2;
+  expression_dialect_version?: 3;
   strategy_name: string;
   stages: Stage[];
   gate_combine?: "union" | "count" | string;
@@ -345,7 +354,7 @@ export type PipelineDocument = {
   max_entry_atr_pct?: number | null;
   universe?: UniverseConfig;
   sizing?: SizingConfig;
-  alpha?: ModelRef | null;
+  alpha?: AlphaConfig | null;
   hedge?: HedgeConfig | null;
   risk?: RiskConfig;
   execution?: ExecutionConfig;

@@ -82,8 +82,16 @@ export async function decompilePipeline(spec: Record<string, unknown>): Promise<
   });
 }
 
-export async function validatePipeline(doc: PipelineDocument): Promise<{ valid: boolean; error?: string }> {
-  return request<{ valid: boolean; error?: string }>("/api/strategy/pipelines/validate", {
+export async function validatePipeline(doc: PipelineDocument): Promise<{
+  valid: boolean;
+  error?: string;
+  warnings?: Array<{ code: string; slot: string; label: string; message: string }>;
+}> {
+  return request<{
+    valid: boolean;
+    error?: string;
+    warnings?: Array<{ code: string; slot: string; label: string; message: string }>;
+  }>("/api/strategy/pipelines/validate", {
     method: "POST",
     body: JSON.stringify(doc),
   });

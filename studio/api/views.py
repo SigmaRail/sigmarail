@@ -1268,6 +1268,17 @@ class BacktestSpecsView(APIView):
         pipeline_document = body.get("pipeline_document")
         pipeline_json = None
         if isinstance(pipeline_document, dict):
+            try:
+                from sigmarail_spec.strategy import normalize_pipeline_document
+                from sigmarail_spec.versioning import migrate_pipeline_document
+
+                migrated_pipeline, _migration = migrate_pipeline_document(pipeline_document)
+                pipeline_document = normalize_pipeline_document(migrated_pipeline)
+            except Exception as exc:
+                return Response(
+                    {"detail": f"Invalid strategy pipeline document: {exc}", "code": "pipeline_invalid"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             pipeline_json = json.dumps(pipeline_document, separators=(",", ":"), sort_keys=True)
         elif isinstance(body.get("pipeline_json"), str) and body.get("pipeline_json"):
             pipeline_json = str(body.get("pipeline_json"))
@@ -1598,6 +1609,30 @@ class BacktestJobsListView(APIView):
             return Response({"detail": "start_date is required"}, status=status.HTTP_400_BAD_REQUEST)
         if not end_date:
             return Response({"detail": "end_date is required"}, status=status.HTTP_400_BAD_REQUEST)
+        # Editable drafts may have unconfigured slots, but no execution path may
+        # silently run them using compiler/runtime defaults.
+        try:
+            stored = get_spec_by_ir_id(get_ch_client(), ir_id)
+            pipeline = stored.get("pipeline_document") if isinstance(stored, dict) else None
+            if isinstance(pipeline, dict):
+                from sigmarail_spec.strategy import pipeline_slot_warnings
+
+                missing_slots = pipeline_slot_warnings(pipeline)
+                if missing_slots:
+                    labels = ", ".join(item["label"] for item in missing_slots)
+                    return Response(
+                        {
+                            "detail": f"Strategy cannot be backtested until these slots are configured: {labels}.",
+                            "code": "strategy_slots_unconfigured",
+                            "slot_errors": missing_slots,
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+        except Exception as exc:
+            return Response(
+                {"detail": f"Unable to verify strategy slot configuration: {exc}"},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
         immediate = bool(body.get("immediate", False))
         extra_env = body.get("extra_env")
         if extra_env is not None and not isinstance(extra_env, dict):
@@ -2153,6 +2188,22 @@ class LiveDeploymentsView(APIView):
             )
         try:
             client = get_ch_client()
+            stored = get_spec_by_ir_id(client, ir_id)
+            pipeline = stored.get("pipeline_document") if isinstance(stored, dict) else None
+            if isinstance(pipeline, dict):
+                from sigmarail_spec.strategy import pipeline_slot_warnings
+
+                missing_slots = pipeline_slot_warnings(pipeline)
+                if missing_slots:
+                    labels = ", ".join(item["label"] for item in missing_slots)
+                    return Response(
+                        {
+                            "detail": f"Strategy cannot be activated until these slots are configured: {labels}.",
+                            "code": "strategy_slots_unconfigured",
+                            "slot_errors": missing_slots,
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
             out = register_paper_deployment(
                 client,
                 deployment_id=deployment_id,
@@ -2567,6 +2618,22 @@ class OptimizerLaunchView(APIView):
 
         try:
             client = get_ch_client()
+            stored = get_spec_by_ir_id(client, base_ir_id)
+            pipeline = stored.get("pipeline_document") if isinstance(stored, dict) else None
+            if isinstance(pipeline, dict):
+                from sigmarail_spec.strategy import pipeline_slot_warnings
+
+                missing_slots = pipeline_slot_warnings(pipeline)
+                if missing_slots:
+                    labels = ", ".join(item["label"] for item in missing_slots)
+                    return Response(
+                        {
+                            "detail": f"Strategy cannot be optimized until these slots are configured: {labels}.",
+                            "code": "strategy_slots_unconfigured",
+                            "slot_errors": missing_slots,
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
             out = create_and_launch_optimization_session(
                 base_ir_id=base_ir_id,
                 start_date=start_date,
@@ -2835,13 +2902,25 @@ class StrategyValidateView(APIView):
     permission_classes: list[Any] = []
 
     def post(self, request: Request) -> Response:
-        from sigmarail_spec.strategy import PipelineDocument, compile_pipeline
+        from sigmarail_spec.strategy import (
+            PipelineDocument,
+            compile_pipeline,
+            normalize_pipeline_document,
+            pipeline_slot_warnings,
+        )
+        from sigmarail_spec.versioning import migrate_pipeline_document
 
         body = request.data if isinstance(request.data, dict) else {}
         try:
-            doc = PipelineDocument.model_validate(body)
+            migrated, _migration = migrate_pipeline_document(body)
+            doc = PipelineDocument.model_validate(migrated)
             compile_pipeline(doc)
-            return Response({"valid": True})
+            warnings = pipeline_slot_warnings(migrated)
+            return Response({
+                "valid": True,
+                "warnings": warnings,
+                "normalized_document": normalize_pipeline_document(migrated),
+            })
         except Exception as exc:
             return Response({"valid": False, "error": str(exc)})
 

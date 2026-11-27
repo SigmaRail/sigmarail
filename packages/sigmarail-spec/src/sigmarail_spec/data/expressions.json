@@ -2360,6 +2360,30 @@
   },
   "nodes": [
     {
+      "capabilities": {
+        "backends": [
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "propagate_none",
+        "required_contexts": [],
+        "result_scope": "row",
+        "result_type": "number",
+        "sites": [
+          "slot",
+          "universe_query"
+        ],
+        "slots": [
+          "alpha",
+          "execution",
+          "pcm",
+          "risk",
+          "universe"
+        ],
+        "terminal": false,
+        "type_id": "abs",
+        "warmup": null
+      },
       "fields": [
         "type",
         "arg"
@@ -2369,6 +2393,31 @@
       "type": "abs"
     },
     {
+      "capabilities": {
+        "backends": [
+          "clickhouse_sql",
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "unknown_fails_closed",
+        "required_contexts": [],
+        "result_scope": "site_context",
+        "result_type": "boolean",
+        "sites": [
+          "slot",
+          "universe_query"
+        ],
+        "slots": [
+          "alpha",
+          "execution",
+          "pcm",
+          "risk",
+          "universe"
+        ],
+        "terminal": false,
+        "type_id": "all",
+        "warmup": null
+      },
       "fields": [
         "type",
         "items",
@@ -2379,6 +2428,31 @@
       "type": "all"
     },
     {
+      "capabilities": {
+        "backends": [
+          "clickhouse_sql",
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "unknown_fails_closed",
+        "required_contexts": [],
+        "result_scope": "site_context",
+        "result_type": "boolean",
+        "sites": [
+          "slot",
+          "universe_query"
+        ],
+        "slots": [
+          "alpha",
+          "execution",
+          "pcm",
+          "risk",
+          "universe"
+        ],
+        "terminal": false,
+        "type_id": "any",
+        "warmup": null
+      },
       "fields": [
         "type",
         "items",
@@ -2389,6 +2463,31 @@
       "type": "any"
     },
     {
+      "capabilities": {
+        "backends": [
+          "clickhouse_sql",
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "unknown_fails_closed",
+        "required_contexts": [],
+        "result_scope": "site_context",
+        "result_type": "boolean",
+        "sites": [
+          "slot",
+          "universe_query"
+        ],
+        "slots": [
+          "alpha",
+          "execution",
+          "pcm",
+          "risk",
+          "universe"
+        ],
+        "terminal": false,
+        "type_id": "between",
+        "warmup": null
+      },
       "fields": [
         "type",
         "column",
@@ -2400,6 +2499,29 @@
       "type": "between"
     },
     {
+      "capabilities": {
+        "backends": [
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "not_applicable",
+        "required_contexts": [],
+        "result_scope": "scalar",
+        "result_type": "boolean",
+        "sites": [
+          "slot"
+        ],
+        "slots": [
+          "alpha",
+          "execution",
+          "pcm",
+          "risk",
+          "universe"
+        ],
+        "terminal": false,
+        "type_id": "bool",
+        "warmup": null
+      },
       "fields": [
         "type",
         "value"
@@ -2409,6 +2531,30 @@
       "type": "bool"
     },
     {
+      "capabilities": {
+        "backends": [
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "propagate_none",
+        "required_contexts": [],
+        "result_scope": "row",
+        "result_type": "number",
+        "sites": [
+          "slot",
+          "universe_query"
+        ],
+        "slots": [
+          "alpha",
+          "execution",
+          "pcm",
+          "risk",
+          "universe"
+        ],
+        "terminal": false,
+        "type_id": "clamp",
+        "warmup": null
+      },
       "fields": [
         "type",
         "value",
@@ -2420,6 +2566,31 @@
       "type": "clamp"
     },
     {
+      "capabilities": {
+        "backends": [
+          "clickhouse_sql",
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "propagate_none",
+        "required_contexts": [],
+        "result_scope": "row",
+        "result_type": "number",
+        "sites": [
+          "slot",
+          "universe_query"
+        ],
+        "slots": [
+          "alpha",
+          "execution",
+          "pcm",
+          "risk",
+          "universe"
+        ],
+        "terminal": false,
+        "type_id": "col",
+        "warmup": null
+      },
       "fields": [
         "type",
         "name",
@@ -2430,6 +2601,31 @@
       "type": "col"
     },
     {
+      "capabilities": {
+        "backends": [
+          "clickhouse_sql",
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "unknown_fails_closed",
+        "required_contexts": [],
+        "result_scope": "site_context",
+        "result_type": "boolean",
+        "sites": [
+          "slot",
+          "universe_query"
+        ],
+        "slots": [
+          "alpha",
+          "execution",
+          "pcm",
+          "risk",
+          "universe"
+        ],
+        "terminal": false,
+        "type_id": "col_eq",
+        "warmup": null
+      },
       "fields": [
         "type",
         "column",
@@ -2440,6 +2636,31 @@
       "type": "col_eq"
     },
     {
+      "capabilities": {
+        "backends": [
+          "clickhouse_sql",
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "unknown_fails_closed",
+        "required_contexts": [],
+        "result_scope": "site_context",
+        "result_type": "boolean",
+        "sites": [
+          "slot",
+          "universe_query"
+        ],
+        "slots": [
+          "alpha",
+          "execution",
+          "pcm",
+          "risk",
+          "universe"
+        ],
+        "terminal": false,
+        "type_id": "col_gte",
+        "warmup": null
+      },
       "fields": [
         "type",
         "column",
@@ -2450,6 +2671,31 @@
       "type": "col_gte"
     },
     {
+      "capabilities": {
+        "backends": [
+          "clickhouse_sql",
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "unknown_fails_closed",
+        "required_contexts": [],
+        "result_scope": "site_context",
+        "result_type": "boolean",
+        "sites": [
+          "slot",
+          "universe_query"
+        ],
+        "slots": [
+          "alpha",
+          "execution",
+          "pcm",
+          "risk",
+          "universe"
+        ],
+        "terminal": false,
+        "type_id": "col_lte",
+        "warmup": null
+      },
       "fields": [
         "type",
         "column",
@@ -2460,6 +2706,30 @@
       "type": "col_lte"
     },
     {
+      "capabilities": {
+        "backends": [
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "propagate_none",
+        "required_contexts": [],
+        "result_scope": "row",
+        "result_type": "number",
+        "sites": [
+          "slot",
+          "universe_query"
+        ],
+        "slots": [
+          "alpha",
+          "execution",
+          "pcm",
+          "risk",
+          "universe"
+        ],
+        "terminal": false,
+        "type_id": "cond",
+        "warmup": null
+      },
       "fields": [
         "type",
         "when",
@@ -2471,6 +2741,31 @@
       "type": "cond"
     },
     {
+      "capabilities": {
+        "backends": [
+          "clickhouse_sql",
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "unknown_fails_closed",
+        "required_contexts": [],
+        "result_scope": "site_context",
+        "result_type": "boolean",
+        "sites": [
+          "slot",
+          "universe_query"
+        ],
+        "slots": [
+          "alpha",
+          "execution",
+          "pcm",
+          "risk",
+          "universe"
+        ],
+        "terminal": false,
+        "type_id": "eq",
+        "warmup": null
+      },
       "fields": [
         "type",
         "left",
@@ -2481,6 +2776,31 @@
       "type": "eq"
     },
     {
+      "capabilities": {
+        "backends": [
+          "clickhouse_sql",
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "propagate_none",
+        "required_contexts": [],
+        "result_scope": "row",
+        "result_type": "number",
+        "sites": [
+          "slot",
+          "universe_query"
+        ],
+        "slots": [
+          "alpha",
+          "execution",
+          "pcm",
+          "risk",
+          "universe"
+        ],
+        "terminal": false,
+        "type_id": "formula",
+        "warmup": null
+      },
       "fields": [
         "type",
         "op",
@@ -2491,6 +2811,31 @@
       "type": "formula"
     },
     {
+      "capabilities": {
+        "backends": [
+          "clickhouse_sql",
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "unknown_fails_closed",
+        "required_contexts": [],
+        "result_scope": "site_context",
+        "result_type": "boolean",
+        "sites": [
+          "slot",
+          "universe_query"
+        ],
+        "slots": [
+          "alpha",
+          "execution",
+          "pcm",
+          "risk",
+          "universe"
+        ],
+        "terminal": false,
+        "type_id": "gt",
+        "warmup": null
+      },
       "fields": [
         "type",
         "left",
@@ -2501,6 +2846,31 @@
       "type": "gt"
     },
     {
+      "capabilities": {
+        "backends": [
+          "clickhouse_sql",
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "unknown_fails_closed",
+        "required_contexts": [],
+        "result_scope": "site_context",
+        "result_type": "boolean",
+        "sites": [
+          "slot",
+          "universe_query"
+        ],
+        "slots": [
+          "alpha",
+          "execution",
+          "pcm",
+          "risk",
+          "universe"
+        ],
+        "terminal": false,
+        "type_id": "gte",
+        "warmup": null
+      },
       "fields": [
         "type",
         "left",
@@ -2511,6 +2881,31 @@
       "type": "gte"
     },
     {
+      "capabilities": {
+        "backends": [
+          "clickhouse_sql",
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "unknown_fails_closed",
+        "required_contexts": [],
+        "result_scope": "site_context",
+        "result_type": "boolean",
+        "sites": [
+          "slot",
+          "universe_query"
+        ],
+        "slots": [
+          "alpha",
+          "execution",
+          "pcm",
+          "risk",
+          "universe"
+        ],
+        "terminal": false,
+        "type_id": "in_tickers",
+        "warmup": null
+      },
       "fields": [
         "type",
         "tickers"
@@ -2520,6 +2915,31 @@
       "type": "in_tickers"
     },
     {
+      "capabilities": {
+        "backends": [
+          "clickhouse_sql",
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "propagate_none",
+        "required_contexts": [],
+        "result_scope": "row",
+        "result_type": "number",
+        "sites": [
+          "slot",
+          "universe_query"
+        ],
+        "slots": [
+          "alpha",
+          "execution",
+          "pcm",
+          "risk",
+          "universe"
+        ],
+        "terminal": false,
+        "type_id": "lit",
+        "warmup": null
+      },
       "fields": [
         "type",
         "value"
@@ -2529,6 +2949,31 @@
       "type": "lit"
     },
     {
+      "capabilities": {
+        "backends": [
+          "clickhouse_sql",
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "unknown_fails_closed",
+        "required_contexts": [],
+        "result_scope": "site_context",
+        "result_type": "boolean",
+        "sites": [
+          "slot",
+          "universe_query"
+        ],
+        "slots": [
+          "alpha",
+          "execution",
+          "pcm",
+          "risk",
+          "universe"
+        ],
+        "terminal": false,
+        "type_id": "lt",
+        "warmup": null
+      },
       "fields": [
         "type",
         "left",
@@ -2539,6 +2984,31 @@
       "type": "lt"
     },
     {
+      "capabilities": {
+        "backends": [
+          "clickhouse_sql",
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "unknown_fails_closed",
+        "required_contexts": [],
+        "result_scope": "site_context",
+        "result_type": "boolean",
+        "sites": [
+          "slot",
+          "universe_query"
+        ],
+        "slots": [
+          "alpha",
+          "execution",
+          "pcm",
+          "risk",
+          "universe"
+        ],
+        "terminal": false,
+        "type_id": "lte",
+        "warmup": null
+      },
       "fields": [
         "type",
         "left",
@@ -2549,6 +3019,30 @@
       "type": "lte"
     },
     {
+      "capabilities": {
+        "backends": [
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "propagate_none",
+        "required_contexts": [],
+        "result_scope": "row",
+        "result_type": "number",
+        "sites": [
+          "slot",
+          "universe_query"
+        ],
+        "slots": [
+          "alpha",
+          "execution",
+          "pcm",
+          "risk",
+          "universe"
+        ],
+        "terminal": false,
+        "type_id": "max",
+        "warmup": null
+      },
       "fields": [
         "type",
         "args"
@@ -2558,6 +3052,30 @@
       "type": "max"
     },
     {
+      "capabilities": {
+        "backends": [
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "propagate_none",
+        "required_contexts": [],
+        "result_scope": "row",
+        "result_type": "number",
+        "sites": [
+          "slot",
+          "universe_query"
+        ],
+        "slots": [
+          "alpha",
+          "execution",
+          "pcm",
+          "risk",
+          "universe"
+        ],
+        "terminal": false,
+        "type_id": "min",
+        "warmup": null
+      },
       "fields": [
         "type",
         "args"
@@ -2567,6 +3085,30 @@
       "type": "min"
     },
     {
+      "capabilities": {
+        "backends": [
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "unknown_fails_closed",
+        "required_contexts": [],
+        "result_scope": "site_context",
+        "result_type": "boolean",
+        "sites": [
+          "slot",
+          "universe_query"
+        ],
+        "slots": [
+          "alpha",
+          "execution",
+          "pcm",
+          "risk",
+          "universe"
+        ],
+        "terminal": false,
+        "type_id": "neq",
+        "warmup": null
+      },
       "fields": [
         "type",
         "left",
@@ -2577,6 +3119,31 @@
       "type": "neq"
     },
     {
+      "capabilities": {
+        "backends": [
+          "clickhouse_sql",
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "unknown_fails_closed",
+        "required_contexts": [],
+        "result_scope": "site_context",
+        "result_type": "boolean",
+        "sites": [
+          "slot",
+          "universe_query"
+        ],
+        "slots": [
+          "alpha",
+          "execution",
+          "pcm",
+          "risk",
+          "universe"
+        ],
+        "terminal": false,
+        "type_id": "not",
+        "warmup": null
+      },
       "fields": [
         "type",
         "item"
@@ -2586,6 +3153,30 @@
       "type": "not"
     },
     {
+      "capabilities": {
+        "backends": [
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "propagate_none",
+        "required_contexts": [
+          "pos"
+        ],
+        "result_scope": "position",
+        "result_type": "number",
+        "sites": [
+          "slot"
+        ],
+        "slots": [
+          "alpha",
+          "execution",
+          "pcm",
+          "risk"
+        ],
+        "terminal": false,
+        "type_id": "pos",
+        "warmup": null
+      },
       "fields": [
         "type",
         "field"
@@ -2595,6 +3186,28 @@
       "type": "pos"
     },
     {
+      "capabilities": {
+        "backends": [
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "propagate_none",
+        "required_contexts": [],
+        "result_scope": "site_context",
+        "result_type": "number",
+        "sites": [
+          "slot"
+        ],
+        "slots": [
+          "alpha",
+          "execution",
+          "pcm",
+          "risk"
+        ],
+        "terminal": false,
+        "type_id": "ref",
+        "warmup": null
+      },
       "fields": [
         "type",
         "ns",
@@ -2605,6 +3218,25 @@
       "type": "ref"
     },
     {
+      "capabilities": {
+        "backends": [
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "unknown_fails_closed",
+        "required_contexts": [
+          "regime"
+        ],
+        "result_scope": "site_context",
+        "result_type": "boolean",
+        "sites": [
+          "graph_policy"
+        ],
+        "slots": [],
+        "terminal": false,
+        "type_id": "regime",
+        "warmup": null
+      },
       "fields": [
         "type",
         "field",
@@ -2617,6 +3249,25 @@
       "type": "regime"
     },
     {
+      "capabilities": {
+        "backends": [
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "unknown_fails_closed",
+        "required_contexts": [
+          "regime"
+        ],
+        "result_scope": "site_context",
+        "result_type": "boolean",
+        "sites": [
+          "graph_policy"
+        ],
+        "slots": [],
+        "terminal": false,
+        "type_id": "regime_allows_entries",
+        "warmup": null
+      },
       "fields": [
         "type",
         "eq"
@@ -2626,6 +3277,25 @@
       "type": "regime_allows_entries"
     },
     {
+      "capabilities": {
+        "backends": [
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "unknown_fails_closed",
+        "required_contexts": [
+          "regime"
+        ],
+        "result_scope": "site_context",
+        "result_type": "boolean",
+        "sites": [
+          "graph_policy"
+        ],
+        "slots": [],
+        "terminal": false,
+        "type_id": "regime_mart_allows_entries",
+        "warmup": null
+      },
       "fields": [
         "type",
         "eq"
@@ -2635,6 +3305,25 @@
       "type": "regime_mart_allows_entries"
     },
     {
+      "capabilities": {
+        "backends": [
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "unknown_fails_closed",
+        "required_contexts": [
+          "signal"
+        ],
+        "result_scope": "site_context",
+        "result_type": "boolean",
+        "sites": [
+          "graph_policy"
+        ],
+        "slots": [],
+        "terminal": false,
+        "type_id": "signal",
+        "warmup": null
+      },
       "fields": [
         "type",
         "ticker",
@@ -2650,6 +3339,25 @@
       "type": "signal"
     },
     {
+      "capabilities": {
+        "backends": [
+          "python"
+        ],
+        "implementation_revision": "1",
+        "missing_data": "unknown_fails_closed",
+        "required_contexts": [
+          "signal"
+        ],
+        "result_scope": "site_context",
+        "result_type": "boolean",
+        "sites": [
+          "graph_policy"
+        ],
+        "slots": [],
+        "terminal": false,
+        "type_id": "signal_compare",
+        "warmup": null
+      },
       "fields": [
         "type",
         "ticker",

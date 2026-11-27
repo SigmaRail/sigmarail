@@ -97,10 +97,14 @@ def test_migrated_strategy_v2_envelope_validates_and_resolves() -> None:
     migrated, report = migrate_strategy_v1_to_v2(legacy)
     doc = SigmaRailStrategyV2Document.model_validate(migrated)
     assert doc.kind == "SigmaRailStrategyV2"
-    assert doc.schema_version == 1
-    assert doc.expression_dialect_version == 2
+    assert doc.schema_version == 2
+    assert doc.expression_dialect_version == 3
     assert report.source_hash_sha256
     assert parse_algorithm_spec_for_main_py(json.dumps(migrated)).__class__.__name__ == "SigmaRailStrategyV1BindingProxy"
+
+    legacy_v2 = {**migrated, "SchemaVersion": 1, "ExpressionDialectVersion": 2}
+    resolved_legacy_v2 = parse_algorithm_spec_for_main_py(json.dumps(legacy_v2))
+    assert resolved_legacy_v2.__class__.__name__ == "SigmaRailStrategyV1BindingProxy"
 
 
 def test_strategy_document_rejects_retired_vera_facet() -> None:

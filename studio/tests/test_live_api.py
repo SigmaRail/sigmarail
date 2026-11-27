@@ -219,6 +219,8 @@ def test_live_deployments_list_endpoint() -> None:
 @pytest.mark.django_db
 def test_live_deployments_post_happy() -> None:
     with patch("api.views.get_ch_client") as mock_ch, patch(
+        "api.views.get_spec_by_ir_id", return_value=None,
+    ), patch(
         "api.views.register_paper_deployment",
         return_value={
             "deployment_id": "dep-new",
@@ -245,6 +247,8 @@ def test_live_deployments_post_happy() -> None:
 @pytest.mark.django_db
 def test_live_deployments_post_gate_denied_409() -> None:
     with patch("api.views.get_ch_client") as mock_ch, patch(
+        "api.views.get_spec_by_ir_id", return_value=None,
+    ), patch(
         "api.views.register_paper_deployment",
         side_effect=ValueError("job_not_done: backtest job status is 'running'"),
     ):

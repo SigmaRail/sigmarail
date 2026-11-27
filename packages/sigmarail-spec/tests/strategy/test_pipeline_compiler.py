@@ -13,10 +13,10 @@ from sigmarail_spec.strategy import (
 from sigmarail_spec.strategy.presets import get_preset, list_presets
 
 
-def test_unversioned_pipeline_documents_bind_as_authoring_schema_one() -> None:
+def test_unversioned_pipeline_documents_bind_as_current_authoring_schema() -> None:
     doc = PipelineDocument.model_validate({"strategy_name": "Legacy"})
-    assert doc.schema_version == 1
-    assert doc.expression_dialect_version == 2
+    assert doc.schema_version == 2
+    assert doc.expression_dialect_version == 3
 
 
 def _momentum_doc() -> PipelineDocument:
@@ -55,8 +55,8 @@ def test_compile_momentum_single_factor() -> None:
     doc = _momentum_doc()
     spec = compile_pipeline(doc)
     assert spec["Kind"] == "SigmaRailStrategyV2"
-    assert spec["SchemaVersion"] == 1
-    assert spec["ExpressionDialectVersion"] == 2
+    assert spec["SchemaVersion"] == 2
+    assert spec["ExpressionDialectVersion"] == 3
     assert spec["Framework"]["Alpha"]["Type"] == "SigmaRailScreenerAlphaModel"
     universe = spec["Framework"]["UniverseSelection"]["Parameters"]["query"]
     assert "rs_rating" in universe["select"]
@@ -275,12 +275,96 @@ def test_circuit_breaker_is_compiled_in_risk_slot_and_round_trips() -> None:
     assert restored.risk.circuit_breaker.apply_to_always_long is True
 
 
+def test_explicit_no_risk_selection_compiles_and_round_trips() -> None:
+    from sigmarail_spec.strategy import decompile_pipeline
+
+    doc = PipelineDocument.model_validate({
+        "strategy_name": "No Risk Policy",
+        "stages": [],
+        "risk": {"mode": "none"},
+    })
+    spec = compile_pipeline(doc)
+    assert spec["Framework"]["RiskManagement"]["Type"] == "SigmaRailRiskManagementModel"
+    assert spec["Framework"]["RiskManagement"]["Parameters"]["rules"] == []
+    assert "circuit_breaker" not in spec["Framework"]["RiskManagement"]["Parameters"]
+    assert decompile_pipeline(spec).risk.mode == "none"
+
+
+def test_explicit_no_risk_cannot_coexist_with_risk_controls() -> None:
+    with pytest.raises(ValueError, match="cannot be combined"):
+        PipelineDocument.model_validate({
+            "strategy_name": "Conflicting Risk",
+            "risk": {"mode": "none", "rules": [{"type": "trailing"}]},
+        })
+
+
+def test_slot_readiness_warnings_distinguish_incomplete_draft_from_explicit_no_ops() -> None:
+    from sigmarail_spec.strategy import normalize_pipeline_document, pipeline_slot_warnings
+
+    assert [w["slot"] for w in pipeline_slot_warnings({"strategy_name": "Draft"})] == [
+        "universe", "alpha", "portfolio", "risk", "execution",
+    ]
+    ready = {
+        "universe": {"source": "manual", "symbols": ["SPY"]},
+        "alpha": {"mode": "always_long"},
+        "sizing": {"policy": "equal_weight"},
+        "risk": {"mode": "none"},
+        "execution": {"type": "market_order", "fill_session": "moo"},
+    }
+    assert pipeline_slot_warnings(ready) == []
+
+    normalized = normalize_pipeline_document({
+        "strategy_name": "Draft",
+        "stages": [],
+        "execution": {"type": "market_order"},
+    })
+    assert normalized["execution"] == {"type": "market_order", "fill_session": "moo"}
+    assert "universe" not in normalized
+    assert {warning["slot"] for warning in pipeline_slot_warnings(normalized)} == {
+        "universe", "alpha", "portfolio", "risk",
+    }
+
+
+def test_exit_only_stage_does_not_satisfy_alpha_slot() -> None:
+    from sigmarail_spec.strategy import pipeline_slot_warnings
+
+    warnings = pipeline_slot_warnings({
+        "stages": [{"mode": "exit", "rules": [{"type": "max_hold"}]}],
+        "risk": {"rules": [{"type": "max_hold"}]},
+    })
+    assert "alpha" in {warning["slot"] for warning in warnings}
+
+
 def test_presets_compile() -> None:
     for preset in list_presets():
         doc = get_preset(preset["id"])
         spec = compile_pipeline(doc)
         assert spec["Kind"] == "SigmaRailStrategyV2"
         assert spec["Framework"]["UniverseSelection"]["Parameters"]["query"]["select"]
+
+
+def test_spy_buy_and_hold_baseline_configures_all_five_slots_explicitly() -> None:
+    from sigmarail_spec.strategy import pipeline_slot_warnings
+
+    doc = get_preset("spy_buy_and_hold_baseline")
+    authored = doc.model_dump(mode="json", exclude_none=True)
+    assert pipeline_slot_warnings(authored) == []
+    assert authored["universe"]["source"] == "manual"
+    assert authored["universe"]["symbols"] == ["SPY"]
+    assert authored["alpha"] == {"mode": "always_long", "insight_period_days": 1}
+    assert authored["sizing"]["policy"] == "equal_weight"
+    assert authored["risk"]["mode"] == "none"
+    assert authored["execution"] == {"type": "market_order", "fill_session": "moo"}
+
+    spec = compile_pipeline(doc)
+    framework = spec["Framework"]
+    where = framework["UniverseSelection"]["Parameters"]["query"]["where"]
+    assert where["type"] == "any"
+    assert where["items"][0]["right"]["value"] == "SPY"
+    assert framework["Alpha"]["Parameters"]["signal_mode"] == "always_long"
+    assert framework["PortfolioConstruction"]["Parameters"]["target_exposure"] == 0.95
+    assert framework["RiskManagement"]["Parameters"]["rules"] == []
+    assert framework["Execution"]["Parameters"]["fill_session"] == "moo"
 
 
 def test_minervini_preset_full_pipeline() -> None:

@@ -13,6 +13,7 @@ from typing import Literal, Union
 from .models import SigmaRailLab
 from .sigmarail_lab_v1_bind import SigmaRailStrategyV1BindingProxy, bind_sigmarail_lab_v1, bind_sigmarail_lab_v1_with_graph
 from .sigmarail_lab_v1_json import SigmaRailStrategyV1Document, SigmaRailStrategyV2Document
+from sigmarail_spec import migrate_strategy_v1_to_v2
 from ..runtime.sigmarail_api_client import (
     SigmaRailApiClient,
     SigmaRailApiError,
@@ -51,6 +52,11 @@ def parse_algorithm_spec_for_main_py(raw: str) -> MainRunnerSpec:
         )
     if kind in {"SigmaRailStrategyV1", "SigmaRailStrategyV2"}:
         document_model = SigmaRailStrategyV2Document if kind == "SigmaRailStrategyV2" else SigmaRailStrategyV1Document
+        if kind == "SigmaRailStrategyV2" and data.get("SchemaVersion") == 1:
+            try:
+                data, _migration = migrate_strategy_v1_to_v2(data)
+            except Exception as e:
+                raise SigmaRailLabResolutionError(f"{kind} schema migration failed: {e}") from e
         try:
             doc = document_model.model_validate(data)
         except Exception as e:

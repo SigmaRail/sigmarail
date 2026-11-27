@@ -25,36 +25,42 @@ class MigrationReport:
 
 
 def migrate_pipeline_document(data: Mapping[str, Any]) -> tuple[dict[str, Any], MigrationReport]:
-    """Stamp a legacy unversioned authoring document as PipelineDocument schema 1."""
+    """Migrate legacy PipelineDocument schema 1 / expression dialect 1-2 to v2/dialect 3."""
     # The conversion pass can rewrite nested offsets; keep the caller's source
     # document byte-for-byte equivalent for audit and retry purposes.
     migrated = deepcopy(dict(data))
     original = json.dumps(migrated, sort_keys=True, separators=(",", ":"), default=str)
     version = migrated.get("schema_version", 1)
     dialect = migrated.get("expression_dialect_version", 2)
-    if version != 1:
+    if version not in (1, 2):
         raise ValueError(f"unsupported PipelineDocument schema_version: {version!r}")
-    if dialect not in (1, 2):
+    if dialect not in (1, 2, 3):
         raise ValueError(f"unsupported expression_dialect_version: {dialect!r}")
-    migrated["schema_version"] = 1
-    migrated["expression_dialect_version"] = 2
+    if version == 2 and dialect == 3:
+        report = MigrationReport(
+            hashlib.sha256(original.encode()).hexdigest(),
+            "PipelineDocument", 2, "PipelineDocument", 2, ("already at current schema and dialect",),
+        )
+        return migrated, report
     operations = []
     if "schema_version" not in data:
-        operations.append("stamped authoring schema_version=1")
-    if dialect != 2:
+        operations.append("recognized legacy unversioned PipelineDocument as schema_version=1")
+    if version == 1:
+        operations.append("upgraded PipelineDocument schema_version 1 to 2")
+    if dialect < 3:
         _validate_v2_expression_semantics(migrated, operations, skip_paths={("universe",)})
-        operations.append("upgraded expression_dialect_version to 2")
-    else:
-        operations.append("normalized authoring version fields")
+        operations.append(f"upgraded expression_dialect_version {dialect} to 3")
+    migrated["schema_version"] = 2
+    migrated["expression_dialect_version"] = 3
     report = MigrationReport(
         hashlib.sha256(original.encode()).hexdigest(),
-        "PipelineDocument", int(version), "PipelineDocument", 1, tuple(operations),
+        "PipelineDocument", int(version), "PipelineDocument", 2, tuple(operations),
     )
     return migrated, report
 
 
 def migrate_strategy_v1_to_v2(data: Mapping[str, Any]) -> tuple[dict[str, Any], MigrationReport]:
-    """Migrate the compiled v1/v3 envelope to SigmaRailStrategyV2/schema 1.
+    """Migrate compiled SigmaRailStrategyV1/schema 3 or V2/schema 1 to V2/schema 2.
 
     Legacy negative offsets represented prior rows in the SQL emitter and are
     converted to positive bars-ago offsets. Positive legacy offsets represented
@@ -64,8 +70,23 @@ def migrate_strategy_v1_to_v2(data: Mapping[str, Any]) -> tuple[dict[str, Any], 
     """
     migrated = json.loads(json.dumps(dict(data)))
     original = json.dumps(migrated, sort_keys=True, separators=(",", ":"))
-    if migrated.get("Kind") != "SigmaRailStrategyV1" or migrated.get("SchemaVersion") != 3:
-        raise ValueError("expected SigmaRailStrategyV1 with SchemaVersion 3")
+    source_kind = migrated.get("Kind")
+    source_version = migrated.get("SchemaVersion")
+    if (source_kind, source_version) not in {
+        ("SigmaRailStrategyV1", 3), ("SigmaRailStrategyV2", 1), ("SigmaRailStrategyV2", 2),
+    }:
+        raise ValueError("expected SigmaRailStrategyV1/schema 3 or SigmaRailStrategyV2/schema 1/2")
+    if (
+        source_kind == "SigmaRailStrategyV2"
+        and source_version == 2
+        and migrated.get("ExpressionDialectVersion") == 3
+    ):
+        report = MigrationReport(
+            hashlib.sha256(original.encode()).hexdigest(),
+            "SigmaRailStrategyV2", 2, "SigmaRailStrategyV2", 2,
+            ("already at current compiled schema and dialect",),
+        )
+        return migrated, report
     operations: list[str] = []
     _validate_v2_expression_semantics(
         migrated,
@@ -73,12 +94,12 @@ def migrate_strategy_v1_to_v2(data: Mapping[str, Any]) -> tuple[dict[str, Any], 
         skip_paths={("Framework", "UniverseSelection", "Parameters", "query")},
     )
     migrated["Kind"] = "SigmaRailStrategyV2"
-    migrated["SchemaVersion"] = 1
-    migrated["ExpressionDialectVersion"] = 2
-    operations.append("changed strategy envelope to SigmaRailStrategyV2/schema 1")
+    migrated["SchemaVersion"] = 2
+    migrated["ExpressionDialectVersion"] = 3
+    operations.append("upgraded compiled strategy envelope to SigmaRailStrategyV2/schema 2/dialect 3")
     report = MigrationReport(
         hashlib.sha256(original.encode()).hexdigest(),
-        "SigmaRailStrategyV1", 3, "SigmaRailStrategyV2", 1, tuple(operations),
+        str(source_kind), int(source_version), "SigmaRailStrategyV2", 2, tuple(operations),
     )
     return migrated, report
 

@@ -11,10 +11,13 @@ def test_unversioned_pipeline_migration_is_deterministic_and_reports_source_hash
     migrated_again, report_again = migrate_pipeline_document(source)
     assert migrated == migrated_again
     assert report == report_again
-    assert migrated["schema_version"] == 1
-    assert migrated["expression_dialect_version"] == 2
+    assert migrated["schema_version"] == 2
+    assert migrated["expression_dialect_version"] == 3
     assert report.source_hash_sha256
     assert source == {"strategy_name": "Legacy", "stages": []}
+    current, current_report = migrate_pipeline_document(migrated)
+    assert current == migrated
+    assert current_report.target_schema_version == 2
 
 
 def test_pipeline_migration_does_not_mutate_nested_source_expressions() -> None:
@@ -43,12 +46,28 @@ def test_compiled_strategy_migration_preserves_payload_and_translates_prior_offs
     }
     migrated, report = migrate_strategy_v1_to_v2(source)
     assert migrated["Kind"] == "SigmaRailStrategyV2"
-    assert migrated["SchemaVersion"] == 1
-    assert migrated["ExpressionDialectVersion"] == 2
+    assert migrated["SchemaVersion"] == 2
+    assert migrated["ExpressionDialectVersion"] == 3
     assert migrated["Framework"]["Alpha"]["Parameters"]["where"]["left"]["offset"] == 1
     assert source["Framework"]["Alpha"]["Parameters"]["where"]["left"]["offset"] == -1
     assert report.source_hash_sha256
     assert any("converted legacy offset" in item for item in report.operations)
+
+
+def test_compiled_strategy_schema_one_migrates_to_current_schema_and_is_idempotent() -> None:
+    source = {
+        "SchemaVersion": 1,
+        "Kind": "SigmaRailStrategyV2",
+        "ExpressionDialectVersion": 2,
+        "Framework": {},
+    }
+    current, report = migrate_strategy_v1_to_v2(source)
+    current_again, report_again = migrate_strategy_v1_to_v2(current)
+    assert current["SchemaVersion"] == 2
+    assert current["ExpressionDialectVersion"] == 3
+    assert current_again == current
+    assert report.target_schema_version == 2
+    assert report_again.operations == ("already at current compiled schema and dialect",)
 
 
 def test_strategy_migration_keeps_universe_query_offsets_in_its_own_dialect() -> None:

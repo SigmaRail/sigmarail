@@ -13,6 +13,9 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { Checkbox } from "@sb/webapp-core/components/forms/checkbox";
 
 interface RiskSlotCardProps {
+  riskConfigured: boolean;
+  riskMode?: "none" | null;
+  onChangeRiskMode: (mode: "none" | null) => void;
   tranches: ExitTranche[];
   onChangeTranches: (next: ExitTranche[]) => void;
   trailingStopPct: number;
@@ -45,6 +48,9 @@ interface RiskSlotCardProps {
 }
 
 export function RiskSlotCard({
+  riskConfigured,
+  riskMode,
+  onChangeRiskMode,
   tranches,
   onChangeTranches,
   trailingStopPct,
@@ -92,6 +98,35 @@ export function RiskSlotCard({
 
   return (
     <Card className="space-y-3 p-3.5 shadow-sm">
+      {!riskConfigured ? (
+        <div className="rounded border border-warn/50 bg-warn/10 p-3 text-[11px] text-warn" role="status">
+          <p className="font-semibold">Risk slot is not configured.</p>
+          <p className="mt-1">Add an exit rule or explicitly select no risk rules. This draft cannot be run until every slot is configured.</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="mt-2 h-7 px-2 text-[10px]"
+            onClick={() => onChangeRiskMode("none")}
+          >
+            Select no risk rules
+          </Button>
+        </div>
+      ) : null}
+      {riskConfigured && riskMode === "none" ? (
+        <div className="rounded border border-line/60 bg-surface/50 p-3 text-[11px] text-ink-muted" role="status">
+          Risk is explicitly configured as <strong>no risk rules</strong>.
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="ml-2 h-7 px-2 text-[10px]"
+            onClick={() => onChangeRiskMode(null)}
+          >
+            Configure risk rules
+          </Button>
+        </div>
+      ) : null}
       {onChangeRules ? (
         <>
           <RuleListEditor
@@ -104,7 +139,7 @@ export function RiskSlotCard({
         </>
       ) : null}
 
-      {!hasRules ? (
+      {riskConfigured && riskMode !== "none" && !hasRules ? (
         <div className="rounded border border-accent/40 bg-accent/5 p-2.5 space-y-2.5">
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             {([t1, t2, t3] as const).map((t, i) => (
@@ -141,7 +176,7 @@ export function RiskSlotCard({
         </div>
       ) : null}
 
-      <div className="rounded border border-accent/40 bg-accent/5 p-2.5 space-y-2.5">
+      {riskConfigured && riskMode !== "none" ? <div className="rounded border border-accent/40 bg-accent/5 p-2.5 space-y-2.5">
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
           {!hasRules ? (
             <UnitNumberField
@@ -291,10 +326,10 @@ export function RiskSlotCard({
             />
           ) : null}
         </div>
-      </div>
+      </div> : null}
 
 
-      {!hasRules && onChangeSkipTimeStopExpr && slotFields.length > 0 ? (
+      {riskConfigured && riskMode !== "none" && !hasRules && onChangeSkipTimeStopExpr && slotFields.length > 0 ? (
         <SlotBoolExprRow
           label="Skip time-stop if"
           hint="Condition (over measures / L7, plus pos.*) under which the breakeven time-stop does not fire. Missing columns fail closed — the time-stop applies."

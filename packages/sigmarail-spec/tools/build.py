@@ -341,6 +341,7 @@ def _source_models(workspace: Path, lean_root: Path) -> dict[str, Any]:
     from sigmarail_spec.expr import BoolExprItem, SpecExpr
     from sigmarail_spec.entry_trigger_ast import ENUM_TRIGGER_TYPES
     from sigmarail_spec.strategy.rules import action_catalog
+    from sigmarail_spec import DEFAULT_IMPLEMENTATION_CATALOG
     from sigmarail_lab.ir.lean_framework_json import LeanFrameworkV1Document
     from sigmarail_lab.ir.sigmarail_lab_v1_json import (
         SigmaRailStrategyV1Document, SigmaRailStrategyV2Document,
@@ -358,6 +359,9 @@ def _source_models(workspace: Path, lean_root: Path) -> dict[str, Any]:
         name = getattr(discriminator, "default", None)
         if isinstance(name, str):
             classes[name] = value
+    node_capabilities = {
+        item["type_id"]: item for item in DEFAULT_IMPLEMENTATION_CATALOG.capabilities()
+    }
     expressions = {
         "version": "C-SIGMARAIL-EXPR-V1",
         "boolean_schema": TypeAdapter(BoolExprItem).json_schema(),
@@ -368,6 +372,7 @@ def _source_models(workspace: Path, lean_root: Path) -> dict[str, Any]:
                 "type": name,
                 "fields": list(cls.model_fields),
                 "summary": ((cls.__doc__ or "").strip().splitlines() or [""])[0],
+                **({"capabilities": node_capabilities[name]} if name in node_capabilities else {}),
             }
             for name, cls in sorted(classes.items())
         ],
@@ -508,7 +513,7 @@ def _render_documents(workspace: Path, lean_root: Path, lock: dict[str, Any]) ->
         "executable_strategy_v2_schema": models["strategy"]["executable_strategy_v2_schema"],
         "universe_query_schema": models["strategy"]["universe_query_schema"],
         "slots": slots,
-        "wire_format": {"kind": "SigmaRailStrategyV2", "schema_version": 1, "expression_dialect_version": 2},
+        "wire_format": {"kind": "SigmaRailStrategyV2", "schema_version": 2, "expression_dialect_version": 3},
         "capability_types": {name: runtime_types[name] for name in sorted(runtime_types)},
         "runtime_type_ids_by_slot": models["runtime_types_by_slot"],
         "unclassified_runtime_type_ids": models["unclassified_runtime_type_ids"],

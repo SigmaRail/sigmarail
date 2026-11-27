@@ -8,7 +8,7 @@ This plan is paired with [the model review and AST coverage matrix](quantconnect
 - The author adds a typed rule in one of the five slots. Each rule is `when: BooleanExpr` plus one or more slot-valid effects. Expressions compute; actions change membership, emit an insight, create targets, manage risk state, or request an order.
 - The same serialized Spec is authored through Studio and MCP, validated by Spec, compiled to the fixed SigmaRail LEAN adapters, and decompiled losslessly for read/edit. UI controls are schema-driven views of Spec nodes.
 - Strategy JSON can refer only to stable IDs in the host's approved implementation catalog. It cannot name modules, classes, import paths, arbitrary Python, or arbitrary SQL.
-- Framework-required no-op adapters and technical defaults are explicit operational configuration. They must not be confused with strategy rules.
+- The reference baseline is an explicit, runnable SPY Buy-and-Hold starter. All five slots have serialized choices and Studio shows their effective values. The editor may hold an incomplete draft with empty slots: validation warns per slot, while backtest, optimization, and live-run admission reject it with slot-specific errors shown in Studio. A deliberate no-op is allowed only as an explicit, documented slot choice. Every effective default is serialized in the strategy document and shown in Studio; the compiler and LEAN adapter do not silently invent it. UI and API preserve default-versus-authored provenance where it affects editing and migration. Operational defaults are labeled separately from strategy rules.
 
 ## Architecture decisions to settle before expanding grammar
 
@@ -58,7 +58,7 @@ Each action is a Pydantic class that both validates and implements its bounded s
 
 1. Freeze the model-to-AST review table and store machine-readable examples/scores with source URL, access status, and date inspected.
 2. Trace an empty PipelineDocument and each current preset through compiler -> compiled JSON -> decompiler -> Studio state -> MCP operations -> LEAN interpreter. Record every injected value and whether it changes trading behavior.
-3. Run the current SPY baseline backtest and capture saved authoring input/hash, compiled artifact/hash, runtime build identity, data coverage, insights, order attempts/fills/rejections, holdings, fees, and reconciled start/end accounting. Do not use an unreconciled run as a reference result.
+3. Run the explicit SPY Buy-and-Hold baseline backtest and capture saved authoring input/hash, compiled artifact/hash, runtime build identity, data coverage, insights, order attempts/fills/rejections, holdings, fees, and reconciled start/end accounting. Do not use an unreconciled run as a reference result.
 
 **Exit:** inventory reviewed; no implicit behavior is labeled operational without proof; baseline reproducible or blockers listed with evidence.
 
@@ -86,7 +86,7 @@ Each action is a Pydantic class that both validates and implements its bounded s
 1. Generate/serve one catalog resource containing five slots, rule roles/effects, node JSON Schemas, labels/help/examples, scope/context/limitation metadata, and active implementation digest. No separate handwritten frontend role vocabulary.
 2. Replace `LIVE_POLICY_ROLES`, `STRATEGY_FIELD_CATALOG`, hardcoded operand/operator lists and model-specific slot widgets as behavior sources with generated metadata and generic typed node editors. Preserve dedicated visual affordances only where they round-trip to a canonical node/action.
 3. Every slot starts with an empty rule list. “Add rule” opens a choose-rule/effect composition flow and initializes a structurally valid, non-executing draft only after the user chooses a node. Never seed `setup_pass`, `conf_scale`, `always_long`, MOO/MOC, exit tranches, stop values, or sizing policy as implicit strategy behavior.
-4. Keep baseline framework wiring visible in an “Engine requirements” area with a clear operational label. If the user changes execution policy, persist the exact action/spec field.
+4. Keep baseline framework wiring visible in an “Engine requirements” area with a clear operational label. Any selected default is present in the strategy Spec and visible as the effective value. If the user changes execution policy, persist the exact action/spec field.
 5. MCP exposes catalog discovery, add/update/remove/reorder rule, validation, compile preview, migration preview and save/load. Reject unknown IDs before persistence. Studio and MCP invoke the same Spec validation/compiler.
 6. Ensure an unsupported legacy spec opens as a migration/error state with exact path and safe read-only rendering, never as a substituted strategy.
 
@@ -108,7 +108,7 @@ Each action is a Pydantic class that both validates and implements its bounded s
 | Spec | composition/type errors; empty all/any; scope/slot/context refusal; history offset alignment; warm-up and null behavior; catalog nested binding; unknown IDs/path strings rejected; migration deterministic/hash preserving; schema snapshots |
 | SQL/backend | allowlisted identifiers and parameterized literals; only declared SQL+runtime nodes compared; parity fixtures include nulls and lookback boundaries |
 | Compiler/decompiler | exact rule/action/order/once/terminal and slot preservation; Studio and MCP edits compile and decompile without semantic drift |
-| Studio | empty baseline renders empty; add rule starts blank chooser, accepted action then persists exact JSON; reload same tree; capability limitations visible; no dead control mutates hidden state |
+| Studio | SPY Buy-and-Hold baseline renders each of its five serialized slot choices; incomplete drafts remain editable and validation warns per empty slot; backtest/optimization/live-run are blocked with slot-specific errors; explicit no-op choices are labeled; add rule starts a blank chooser, accepted action persists exact JSON, and reload preserves it; capability limitations visible; no dead control mutates hidden state |
 | MCP | same capability digest/schema as Studio; add/patch/remove/reorder; validate/preview errors; save/load parity |
 | LEAN | each action at native slot boundary; no LEAN import on Spec import/parse; realistic market context; orders, rejections, partial fills, holdings and fees inspected |
 | E2E examples | construct supported models from empty strategy in both Studio and MCP, inspect persisted AST, compile/decompile, run representative LEAN jobs and reconcile accounting. At minimum Buy-and-Hold equities, liquid selection, and daily momentum before declaring the first release ready. |
@@ -116,4 +116,4 @@ Each action is a Pydantic class that both validates and implements its bounded s
 
 ## First-release gate
 
-The first release is **not** “all 15 models supported.” It is: the blank five-slot baseline is behaviorally empty; one simple equity Buy-and-Hold strategy can be built through both Studio and MCP using the same schema; the saved Spec is lossless through compile/decompile; LEAN emits the authored target only; orders/accounting reconcile; and the capability catalog clearly marks all other examples supported, partial, or unsupported with reasons. Expand model support only after this gate passes.
+The first release is **not** “all 15 models supported.” It is: the explicit SPY Buy-and-Hold starter has all five slot choices serialized and visible; incomplete drafts receive per-slot warnings and cannot be run; one simple equity Buy-and-Hold strategy can be built through both Studio and MCP using the same schema; the saved Spec is lossless through compile/decompile; LEAN emits the authored target only; orders/accounting reconcile; and the capability catalog clearly marks all other examples supported, partial, or unsupported with reasons. Expand model support only after this gate passes.

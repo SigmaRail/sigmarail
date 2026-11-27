@@ -73,6 +73,28 @@ _VALUE_MOMENTUM = {
     ],
 }
 
+# Explicit five-slot reference strategy: a one-symbol SPY Buy-and-Hold baseline.
+# All choices are part of the authored document, including the deliberate no-risk
+# policy and the daily market-on-open execution configuration.
+_SPY_BUY_AND_HOLD = {
+    "schema_version": 2,
+    "expression_dialect_version": 3,
+    "strategy_name": "SPY Buy and Hold (Baseline)",
+    "stages": [],
+    "universe": {"source": "manual", "symbols": ["SPY"]},
+    "alpha": {"mode": "always_long", "insight_period_days": 1},
+    "sizing": {
+        "policy": "equal_weight",
+        "max_positions": 1,
+        "max_weight": 0.95,
+        "target_exposure": 0.95,
+        "max_total_exposure": 0.95,
+        "exit_when_no_bars": False,
+    },
+    "risk": {"mode": "none"},
+    "execution": {"type": "market_order", "fill_session": "moo"},
+}
+
 # Book MTT (8-point) as primitives — no minervini_tt_* / sma200d_rising_30d flags.
 # SMA200 rising ~1 month is sma200d > sma200_lag_30d. Liquidity lives on hygiene.
 _MINERVINI_TREND_TEMPLATE = {
@@ -669,6 +691,7 @@ _MINERVINI_PULLBACK = {
 }
 
 PRESETS: dict[str, dict] = {
+    "spy_buy_and_hold_baseline": _SPY_BUY_AND_HOLD,
     "momentum": _MOMENTUM,
     "value_momentum": _VALUE_MOMENTUM,
     "minervini_sepa": _MINERVINI_SEPA,
@@ -682,6 +705,12 @@ PRESETS: dict[str, dict] = {
 # Catalog facts travel with the presets, so consumers need only the published
 # spec package and cannot silently fall back to a legacy application package.
 PRESET_METADATA: dict[str, dict] = {
+    "spy_buy_and_hold_baseline": {
+        "description": "Explicit SPY Buy-and-Hold reference with all five slots configured.",
+        "tags": ["baseline", "buy-and-hold", "equities"],
+        "status": "active",
+        "screener_template_id": "",
+    },
     "momentum": {"description": "Liquid RS names ranked by momentum.", "tags": ["momentum", "starter"], "status": "active", "screener_template_id": "high_rs"},
     "value_momentum": {"description": "Momentum + value + ROE blend. Redundant with momentum for most work.", "tags": ["momentum", "value", "deprecated"], "status": "deprecated", "screener_template_id": "leaders"},
     "minervini_sepa": {"description": "Canonical Champion / SEPA pipeline with hygiene, membership and staged signals.", "tags": ["minervini", "sepa", "vcp"], "status": "active", "screener_template_id": "minervini_trend_template"},

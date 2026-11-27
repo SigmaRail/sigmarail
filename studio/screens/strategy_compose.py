@@ -134,9 +134,9 @@ def compose_assembled_ensemble_v1(
         }
 
     spec = {
-        "SchemaVersion": 1,
+        "SchemaVersion": 2,
         "Kind": "SigmaRailStrategyV2",
-        "ExpressionDialectVersion": 2,
+        "ExpressionDialectVersion": 3,
         "SigmaRail": {},
         "Framework": slots,
         "AlgorithmParameters": copy.deepcopy(algorithm_parameters or {"regime-source": "screener"}),
