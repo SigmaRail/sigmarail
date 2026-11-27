@@ -265,7 +265,12 @@ class ClickHouseUniverseAlgorithm(QCAlgorithm):
             fb.execution.type in STORE_BACKED_EXECUTION_TYPES
         )
         exec_params = dict(fb.execution.parameters or {})
-        self._fill_session = str(exec_params.get("fill_session") or "moo").strip().lower()
+        self._fill_session = str(exec_params.get("fill_session") or "").strip().lower()
+        if self._use_store_manual_rebalance and self._fill_session not in ("moo", "moc"):
+            raise ValueError(
+                "SigmaRail execution requires an explicit fill_session of 'moo' or 'moc'; "
+                f"received {self._fill_session!r}"
+            )
 
         self._symbols_added = {"SPY", benchmark} - {"CASH"}
         self.SetBenchmark(lambda dt: self._store.get_benchmark_price(dt.date().isoformat()))

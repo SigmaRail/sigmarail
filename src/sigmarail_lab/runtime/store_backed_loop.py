@@ -13,22 +13,32 @@ from typing import Any
 from sigmarail_lab.runtime.decision_evidence import record_decision
 
 
-def fill_session_time_rule_kind(fill_session: str | None) -> str:
+def _require_fill_session(fill_session: str) -> str:
+    session = str(fill_session or "").strip().lower()
+    if session not in ("moo", "moc"):
+        raise ValueError(
+            "fill_session must be explicitly set to 'moo' or 'moc'; "
+            f"received {fill_session!r}"
+        )
+    return session
+
+
+def fill_session_time_rule_kind(fill_session: str) -> str:
     """Schedule kind for store-backed rebalance. ``moo`` must not be AfterMarketOpen."""
-    session = str(fill_session or "moo").strip().lower()
+    session = _require_fill_session(fill_session)
     if session == "moc":
         return "before_market_close"
     return "before_market_open"
 
 
-def fill_session_minutes_before(fill_session: str | None) -> int:
+def fill_session_minutes_before(fill_session: str) -> int:
     """Minutes before the open/close bell.
 
     ``TimeRules.BeforeMarketOpen(symbol, 0)`` is 09:30 — the open — which rejects
     Python ``market_on_open_order``. Same for ``BeforeMarketClose(0)`` and
     ``market_on_close_order``.
     """
-    session = str(fill_session or "moo").strip().lower()
+    session = _require_fill_session(fill_session)
     if session == "moc":
         return 10
     return 30

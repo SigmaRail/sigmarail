@@ -282,6 +282,36 @@ def _merge_extra_env(
     return merged
 
 
+def _require_authored_strategy_ready(ir_id: str) -> None:
+    """Require explicit five-slot authoring before MCP queues or starts LEAN.
+
+    MCP can reach this runner without passing through Studio REST admission,
+    so enforce the same source-of-truth check before creating job state or
+    staging a LEAN project.
+    """
+    from sigmarail_studio_mcp.backtest_runner.ch_client import get_client
+    from sigmarail_spec.strategy import pipeline_slot_warnings
+    from screens.backtest_jobs import get_spec_by_ir_id
+
+    client = get_client()
+    try:
+        stored = get_spec_by_ir_id(client, ir_id)
+    finally:
+        close = getattr(client, "close", None)
+        if callable(close):
+            close()
+    pipeline = stored.get("pipeline_document") if isinstance(stored, dict) else None
+    warnings = pipeline_slot_warnings(
+        pipeline if isinstance(pipeline, dict) else {}
+    )
+    if warnings:
+        labels = ", ".join(item["label"] for item in warnings)
+        raise ValueError(
+            "Strategy cannot run until its authored pipeline configures all five slots; "
+            f"missing: {labels}."
+        )
+
+
 def _uses_postgres_job_control(extra_env: dict[str, str] | None) -> bool:
     return bool(str((extra_env or {}).get("SIGMARAIL_STRATEGY_BASE64") or "").strip())
 
@@ -959,6 +989,7 @@ def submit_job(
     """Queue a backtest, leaving job state in PostgreSQL for AppTension runs."""
     from sigmarail_studio_mcp.backtest_runner.ch_client import get_client
 
+    _require_authored_strategy_ready(ir_id)
     lean_project = lean_project or default_project_id()
     lean_project = str(get_project(lean_project)["id"])
     job_id = job_id or str(uuid.uuid4())
@@ -1003,6 +1034,7 @@ def run_job(
     """
     from sigmarail_studio_mcp.backtest_runner.ch_client import get_client
 
+    _require_authored_strategy_ready(ir_id)
     lean_project = lean_project or default_project_id()
     if extra_env and extra_env.get("lean_project"):
         lean_project = str(extra_env["lean_project"])

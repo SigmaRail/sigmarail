@@ -821,7 +821,7 @@ def submit_session_order(
             dbg(f"skip tranche add {getattr(symbol, 'Value', symbol)}: no stop_market_order")
         return
 
-    session = str(fill_session or "moo").strip().lower()
+    session = _require_fill_session(fill_session)
     if session == "moc":
         names = ("market_on_close_order", "MarketOnClose")
     else:
@@ -841,12 +841,20 @@ def submit_session_order(
     raise AttributeError(f"algorithm has none of {names}")
 
 
+def _require_fill_session(fill_session: str) -> str:
+    session = str(fill_session or "").strip().lower()
+    if session not in ("moo", "moc"):
+        raise ValueError(
+            "fill_session must be explicitly set to 'moo' or 'moc'; "
+            f"received {fill_session!r}"
+        )
+    return session
+
+
 class SigmaRailScreenerExecutionModel(ExecutionModel):
-    def __init__(self, store, fill_session: str = "moo", **_extra):
+    def __init__(self, store, fill_session: str, **_extra):
         self._store = store
-        self._fill_session = str(fill_session or "moo").strip().lower()
-        if self._fill_session not in ("moo", "moc"):
-            self._fill_session = "moo"
+        self._fill_session = _require_fill_session(fill_session)
         # Per-symbol last-submitted target quantity — idempotence across the two
         # daily invocations (09:00 scheduled store-backed pass + the framework's
         # per-bar ManageRisk→Execute). A date-scoped gate would silently drop
