@@ -31,7 +31,9 @@ from sigmarail_lab.runtime.signal_evaluation import evaluate_slot_bool, evaluate
 from sigmarail_lab.runtime.action_args import action_arg_number
 from sigmarail_lab.runtime._acct_stats import trailing_loss_streak
 from sigmarail_lab.ir.risk_ladder import generate_default_init_stop, generate_swing_risk_ladder
-from sigmarail_lab.ir.rules import ACTION_TERMINAL, validate_rules
+from sigmarail_lab.ir.rules import Rule, validate_rules
+from sigmarail_spec.expression_context import ExpressionContext
+from sigmarail_spec import DEFAULT_IMPLEMENTATION_CATALOG
 
 # Node types the row evaluator actually implements (see sigmarail_spec/expr.py and
 # sigmarail_spec/evaluate.py). Note "ne" is NOT among them: `evaluate_slot_bool` treats
@@ -208,6 +210,73 @@ class PositionRiskState:
         self.flags: set[str] = set()
 
 
+class _RiskRuleExecutionContext:
+    """LEAN effect adapter for typed Spec rules and actions."""
+
+    def __init__(self, model, algorithm, symbol, row, position, contexts, state, target):
+        self.model, self.algorithm, self.symbol = model, algorithm, symbol
+        self.row, self.position, self.contexts = row, position, contexts
+        self.state, self.target = state, target
+
+    def expression_context(self):
+        return ExpressionContext(
+            row=self.row, position=self.position, contexts=self.contexts,
+            site="risk", allowed_namespaces=frozenset({"pos", "acct", "regime"}),
+        )
+
+    def action_context(self):
+        return self
+
+    def rule_has_fired(self, name):
+        return bool(self.row.get(f"__rule.{name}.fired"))
+
+    def mark_rule_fired(self, name):
+        if self.state is not None:
+            self.state.fired_rules.add(name)
+        self.row[f"__rule.{name}.fired"] = True
+
+    def number(self, operand):
+        return evaluate_slot_number(
+            self.row, operand.model_dump() if hasattr(operand, "model_dump") else operand,
+            position=self.position, contexts=self.contexts, site="risk",
+            allowed_namespaces=frozenset({"pos", "acct", "regime"}),
+        )
+
+    def exit(self, fraction):
+        fraction = 1.0 if fraction is None else fraction
+        self.target["weight"] = 0.0 if fraction >= 1.0 else max(0.0, self.target["weight"] * (1.0 - fraction))
+        self.target["changed"] = True
+
+    def trim(self, fraction):
+        self.target["weight"] = max(0.0, self.target["weight"] * (1.0 - (fraction or 0.0)))
+        self.target["changed"] = True
+
+    def cap_weight(self, value):
+        if value is not None:
+            capped = min(self.target["weight"], float(value))
+            self.target["changed"] = self.target["changed"] or capped != self.target["weight"]
+            self.target["weight"] = capped
+
+    def ratchet_stop(self, value, mode):
+        if value is not None and self.state is not None:
+            self.state.current_stop = float(value) if mode == "set" else max(self.state.current_stop, float(value))
+            self.position["current_stop"] = self.state.current_stop
+
+    def arm_cooldown(self, days):
+        if days is not None and days > 0:
+            self.model._arm_stop_cooldown(self.algorithm, self.symbol, days)
+
+    def set_flag(self, flag):
+        if flag:
+            self.model._set_position_flag(self.state, self.position, flag)
+
+    def enter(self, _size_scale): raise RuntimeError("enter is not a risk action")
+    def add(self, _size_scale): raise RuntimeError("add is not a risk action")
+    def skip(self): raise RuntimeError("skip is not a risk action")
+    def resize(self, _value): raise RuntimeError("resize is not a risk action")
+    def displace(self, _action): raise RuntimeError("displace is not a risk action")
+
+
 class SwingProgressiveRiskManagementModel(RiskManagementModel):
     """
     Manages progressive multi-tranche exits, R-multiple take-profit scaling,
@@ -256,6 +325,7 @@ class SwingProgressiveRiskManagementModel(RiskManagementModel):
         # Which price triggers a stop: "close" (Minervini — avoids intraday
         # shakeouts) or "low" (legacy — catches a same-day breach for next MOO).
         stop_trigger_on: str = "close",
+        implementation_catalog: Any = None,
         **_extra: Any,
     ):
         # Normalize legacy hold-days alias so it is not silently swallowed by **_extra.
@@ -282,6 +352,7 @@ class SwingProgressiveRiskManagementModel(RiskManagementModel):
                 f"{sorted(_extra)}. Risk parameters are fail-closed because a typo "
                 f"would silently disable the defence. Known parameters: {known}"
             )
+        self._implementation_catalog = implementation_catalog or DEFAULT_IMPLEMENTATION_CATALOG
         if tranches:
             try:
                 t0 = tranches[0] if len(tranches) > 0 else None
@@ -366,13 +437,10 @@ class SwingProgressiveRiskManagementModel(RiskManagementModel):
             # There is no procedural fallback in ManageRisk: this list IS the
             # decision table.
             self._rules_from_defaults = True
-            self._rules = [
-                _r.model_dump()
-                for _r in validate_rules(
-                    self._normalized_exit_rules + self._default_exit_rules(),
-                    slot="RiskManagement(generated)",
-                )
-            ]
+            self._rules = validate_rules(
+                self._normalized_exit_rules + self._default_exit_rules(),
+                slot="RiskManagement(generated)", catalog=self._implementation_catalog,
+            )
         elif not rules:
             # Explicit empty rule set is fail-closed: a risk model with no rules
             # leaves positions unprotected. Omit 'rules' for the generated ladder,
@@ -387,7 +455,9 @@ class SwingProgressiveRiskManagementModel(RiskManagementModel):
             # Generated-mode params (tranche_*, *_time_stop_days, skip bindings)
             # are inert here — the authored AST is authoritative.
             self._rules_from_defaults = False
-            self._rules = [_r.model_dump() for _r in validate_rules(rules, slot="RiskManagement")]
+            self._rules = validate_rules(
+                rules, slot="RiskManagement", catalog=self._implementation_catalog
+            )
         # Initial stop: authored AST wins; absent → materialize the default from
         # the ATR/max-stop knobs so the computation is an expression either way.
         # The knob path (_compute_initial_stop) survives only as the runtime
@@ -612,93 +682,44 @@ class SwingProgressiveRiskManagementModel(RiskManagementModel):
             trace: list[dict] = []
             target = float(current_weight)
             target_changed = False
-            last_hit: tuple[dict, str] | None = None
-            sorted_rules = sorted(
-                enumerate(rules or []),
-                key=lambda x: (x[1].get("priority", 0) if isinstance(x[1], dict) else 0, x[0]),
+            last_hit: tuple[Rule, str] | None = None
+            rule_models = rules if all(hasattr(item, "execute") for item in (rules or [])) else validate_rules(
+                list(rules or []), slot="RiskManagement", catalog=self._implementation_catalog
+            )
+            sorted_rules = sorted(enumerate(rule_models), key=lambda pair: (pair[1].priority, pair[0]))
+            target_state = {"weight": target, "changed": target_changed}
+            action_context = _RiskRuleExecutionContext(
+                self, algorithm, symbol, row, pos, contexts, state, target_state
             )
             for idx, rule in sorted_rules:
-                name = rule.get("name", f"rule_{idx}")
-                when = rule.get("when", {})
-                if rule.get("once", False) and row.get(f"__rule.{name}.fired"):
-                    trace.append({"rule": name, "skipped": "once"})
-                    continue
+                name = rule.name or f"rule_{idx}"
                 try:
-                    matched = evaluate_slot_bool(row, when, position=pos, contexts=contexts)
+                    result = rule.execute(action_context)
                 except Exception as exc:
-                    # Rule eval failures are visible — never a silent skip.
-                    matched = False
                     trace.append({"rule": name, "error": str(exc)[:200]})
                     try:
                         algorithm.Debug(f"⚠️ RULE EVAL ERROR [{ticker}] {name}: {exc}")
                     except Exception:
                         pass
-                if not matched:
+                    continue
+                if result.get("skipped"):
+                    trace.append({"rule": name, "skipped": result["skipped"]})
+                    continue
+                if not result["matched"]:
                     trace.append({"rule": name, "matched": False})
                     continue
-                terminal = any(
-                    ACTION_TERMINAL.get(a.get("type"), False)
-                    for a in rule.get("then", [])
-                    if isinstance(a, dict)
-                )
-                for action in rule.get("then", []):
-                    atype = action.get("type", "") if isinstance(action, dict) else ""
-                    if atype == "exit":
-                        frac = action_arg_number(row, action, "fraction", position=pos, contexts=contexts, default=1.0)
-                        target = 0.0 if frac is None or frac >= 1.0 else max(0.0, target * (1.0 - frac))
-                        target_changed = True
-                    elif atype == "trim":
-                        frac = action_arg_number(row, action, "fraction", position=pos, contexts=contexts, default=0.0)
-                        target = max(0.0, target * (1.0 - (frac or 0.0)))
-                        target_changed = True
-                    elif atype == "cap_weight":
-                        # DEPRECATED action — kept evaluating so stored specs
-                        # whose rules still carry max_weight_cap behave the
-                        # same. New specs cap concentration in the PCM drift
-                        # scan (max_position_weight) instead.
-                        to_val = action.get("to")
-                        if to_val is not None:
-                            cap = evaluate_slot_number(row, to_val, position=pos, contexts=contexts)
-                            if cap is not None:
-                                capped = min(target, float(cap))
-                                target_changed = target_changed or capped != target
-                                target = capped
-                    elif atype == "ratchet_stop":
-                        to_val = action.get("to")
-                        mode = str(action.get("mode", "max") or "max")
-                        if to_val is not None and state is not None:
-                            new_stop = evaluate_slot_number(row, to_val, position=pos, contexts=contexts)
-                            if new_stop is not None:
-                                if mode == "set":
-                                    state.current_stop = float(new_stop)
-                                else:
-                                    state.current_stop = max(state.current_stop, float(new_stop))
-                                # Keep the live position view coherent for the
-                                # rest of this bar's rules.
-                                pos["current_stop"] = state.current_stop
-                    elif atype == "arm_cooldown":
-                        days = int(action_arg_number(row, action, "days", position=pos, contexts=contexts, default=0.0) or 0)
-                        if days > 0:
-                            self._arm_stop_cooldown(algorithm, symbol, days)
-                    elif atype == "set_flag":
-                        flag = str(action.get("flag") or "")
-                        if flag:
-                            self._set_position_flag(state, pos, flag)
-                # A matched rule is "fired" whether terminal or not — once=true
-                # and ``__rule.<name>.fired`` read this marker on later bars.
-                if state is not None:
-                    state.fired_rules.add(name)
-                row[f"__rule.{name}.fired"] = True
+                target = target_state["weight"]
+                target_changed = target_state["changed"]
                 # Legacy name-keyed flags for rule sets authored before set_flag.
                 for legacy_flag in _LEGACY_RULE_FLAGS.get(name, ()):
                     self._set_position_flag(state, pos, legacy_flag)
-                tag = rule.get("tag") or name
+                tag = rule.tag or name
                 trace.append(
                     {
                         "rule": name,
                         "matched": True,
-                        "terminal": terminal,
-                        "priority": rule.get("priority", 0),
+                        "terminal": result["terminal"],
+                        "priority": rule.priority,
                         "target": target,
                         "tag": tag,
                         # What the rule saw — pos + the read-only acct/regime
@@ -707,7 +728,7 @@ class SwingProgressiveRiskManagementModel(RiskManagementModel):
                     }
                 )
                 last_hit = (rule, tag)
-                if terminal:
+                if result["terminal"]:
                     self._last_rule_trace = trace
                     self._decision_rule_trace_by_ticker[str(ticker)] = list(trace)
                     return rule, target, tag
@@ -876,7 +897,7 @@ class SwingProgressiveRiskManagementModel(RiskManagementModel):
             self._rules_logged = True
             try:
                 names = ", ".join(
-                    f"{r.get('name')}@{r.get('priority', 0)}" for r in (self._rules or [])
+                    f"{r.name}@{r.priority}" for r in (self._rules or [])
                 )
                 mode = "generated" if self._rules_from_defaults else "authored"
                 init_mode = "authored" if self._init_stop_authored else "generated"
@@ -957,6 +978,9 @@ class SwingProgressiveRiskManagementModel(RiskManagementModel):
                                 "atr": atr,
                                 "leverage": leverage,
                             },
+                            catalog=self._implementation_catalog,
+                            site="risk", slot="risk",
+                            allowed_namespaces=frozenset({"pos", "acct", "regime"}),
                         )
                     except Exception as exc:
                         algorithm.Debug(
@@ -1051,7 +1075,10 @@ class SwingProgressiveRiskManagementModel(RiskManagementModel):
                         self._policy_overrides, row or {}, consumer="risk"
                     )
                     if ov:
-                        rules = list(self._normalized_exit_rules) + self._default_exit_rules(ov)
+                        rules = validate_rules(
+                            list(self._normalized_exit_rules) + self._default_exit_rules(ov),
+                            slot="RiskManagement(generated)", catalog=self._implementation_catalog,
+                        )
                 except Exception:
                     rules = self._rules
 
@@ -1078,7 +1105,7 @@ class SwingProgressiveRiskManagementModel(RiskManagementModel):
                 rule, exit_weight, tag = hit
                 if exit_weight is not None and exit_weight <= 1e-9:
                     algorithm.Debug(
-                        f"🚪 EXIT RULE [{symbol.Value}]: {rule.get('name')} "
+                        f"🚪 EXIT RULE [{symbol.Value}]: {rule.name} "
                         f"(tag={tag}) → full exit "
                         f"(R={r_multiple:+.1f}R, Held={held_days}d)"
                     )
@@ -1088,7 +1115,7 @@ class SwingProgressiveRiskManagementModel(RiskManagementModel):
                     self._states.pop(symbol, None)
                 elif exit_weight is not None:
                     algorithm.Debug(
-                        f"🚪 RULE [{symbol.Value}]: {rule.get('name')} "
+                        f"🚪 RULE [{symbol.Value}]: {rule.name} "
                         f"(tag={tag}) → target {exit_weight:.1%} "
                         f"(R={r_multiple:+.1f}R, Held={held_days}d)"
                     )

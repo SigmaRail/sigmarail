@@ -21,7 +21,8 @@ compatibility; ``tests`` pin enum ≡ compiled-AST equivalence.
 
 from __future__ import annotations
 
-from typing import Any
+from types import MappingProxyType
+from typing import Any, Callable, Mapping
 
 # Presence sentinel — the dialect has no ``has`` node, so "column is present"
 # is ``gte(col, -1e18)``. Values that plausibly reach -1e18 do not exist in L7.
@@ -174,7 +175,7 @@ def _ema_cross(_t: dict) -> dict:
     )
 
 
-_COMPILERS = {
+_BUILTIN_COMPILERS = {
     "pivot_breakout": _pivot_breakout,
     "breakout": _pivot_breakout,
     "vcp_complete": _vcp_complete,
@@ -182,21 +183,40 @@ _COMPILERS = {
     "ema_cross": _ema_cross,
 }
 
-ENUM_TRIGGER_TYPES = set(_COMPILERS)
+_COMPILERS = MappingProxyType(_BUILTIN_COMPILERS)
+ENUM_TRIGGER_TYPES = frozenset(_COMPILERS)
 
 
-def register_entry_trigger(trigger_type: str, compiler) -> None:
-    """Register a trigger lowering that returns the shared BoolExpr AST."""
-    key = str(trigger_type or "").strip().lower()
-    if not key or not callable(compiler):
-        raise ValueError("trigger_type and a callable compiler are required")
-    if key in _COMPILERS:
-        raise ValueError(f"entry trigger {key!r} is already registered")
-    _COMPILERS[key] = compiler
-    ENUM_TRIGGER_TYPES.add(key)
+class EntryTriggerCatalog:
+    """Immutable host-owned lowering map for explicitly approved trigger classes."""
+
+    def __init__(self, compilers: Mapping[str, Callable[[dict[str, Any]], dict]] | None = None):
+        merged = dict(_COMPILERS)
+        for raw_key, compiler in (compilers or {}).items():
+            key = str(raw_key or "").strip().lower()
+            if not key or key in merged or not callable(compiler):
+                raise ValueError(f"invalid or duplicate entry trigger: {key!r}")
+            merged[key] = compiler
+        self._compilers = MappingProxyType(merged)
+
+    @property
+    def trigger_types(self) -> frozenset[str]:
+        return frozenset(self._compilers)
+
+    def compile(self, trigger: dict[str, Any]) -> dict | None:
+        ttype = str(trigger.get("type") or "").strip().lower()
+        fn = self._compilers.get(ttype)
+        return None if fn is None else fn(trigger)
 
 
-def compile_entry_trigger(trigger: dict[str, Any]) -> dict | None:
+DEFAULT_ENTRY_TRIGGER_CATALOG = EntryTriggerCatalog()
+
+
+def compile_entry_trigger(
+    trigger: dict[str, Any],
+    *,
+    catalog: EntryTriggerCatalog = DEFAULT_ENTRY_TRIGGER_CATALOG,
+) -> dict | None:
     """Lower an enum trigger to its equivalent bool AST.
 
     Returns ``None`` for ``{"expr": ...}`` (already AST) and unknown enum
@@ -205,9 +225,7 @@ def compile_entry_trigger(trigger: dict[str, Any]) -> dict | None:
     """
     if not isinstance(trigger, dict):
         return None
-    ttype = str(trigger.get("type") or "").strip().lower()
-    fn = _COMPILERS.get(ttype)
-    return None if fn is None else fn(trigger)
+    return catalog.compile(trigger)
 
 
 def trigger_eval_row(row: dict[str, Any], current_price: float | None = None) -> dict:
@@ -221,4 +239,4 @@ def trigger_eval_row(row: dict[str, Any], current_price: float | None = None) ->
     return out
 
 
-__all__ = ["ENUM_TRIGGER_TYPES", "compile_entry_trigger", "register_entry_trigger", "trigger_eval_row"]
+__all__ = ["DEFAULT_ENTRY_TRIGGER_CATALOG", "ENUM_TRIGGER_TYPES", "EntryTriggerCatalog", "compile_entry_trigger", "trigger_eval_row"]

@@ -272,32 +272,32 @@ def _build() -> FastMCP:
 
     @_tool("strategy")
     def strategy_compile_pipeline(pipeline_json: str) -> dict[str, Any]:
-        """Compile a staged PipelineDocument JSON into a SigmaRailStrategyV1 spec dict."""
+        """Compile a staged PipelineDocument JSON into a SigmaRailStrategyV2 spec dict."""
         return strategy.compile_pipeline(pipeline_json)
 
     @_tool("strategy")
     def strategy_compile_preset(preset_id: str) -> dict[str, Any]:
-        """Compile a named strategy preset into a SigmaRailStrategyV1 spec dict."""
+        """Compile a named strategy preset into a SigmaRailStrategyV2 spec dict."""
         return strategy.compile_preset(preset_id)
 
     @_tool("strategy")
     def strategy_fork(spec_json: str) -> dict[str, Any]:
-        """Decompile a SigmaRailStrategyV1 spec JSON back into a PipelineDocument."""
+        """Decompile a compiled strategy spec JSON back into a PipelineDocument."""
         return strategy.fork(spec_json)
 
     @_tool("strategy")
     def strategy_compile_portfolio(portfolio_json: str) -> dict[str, Any]:
-        """Compile a PortfolioDocument JSON (legs + allocation) into a SigmaRailStrategyV1 spec."""
+        """Compile a PortfolioDocument JSON (legs + allocation) into a SigmaRailStrategyV2 spec."""
         return strategy.compile_portfolio(portfolio_json)
 
     @_tool("strategy")
     def strategy_fork_portfolio(spec_json: str) -> dict[str, Any]:
-        """Decompile a SigmaRailStrategyV1 spec JSON back into a PortfolioDocument."""
+        """Decompile a compiled strategy spec JSON back into a PortfolioDocument."""
         return strategy.fork_portfolio(spec_json)
 
     @_tool("strategy")
     def strategy_diff(spec_a_json: str, spec_b_json: str) -> dict[str, Any]:
-        """Semantic slot-level diff between two SigmaRailStrategyV1 specs."""
+        """Semantic slot-level diff between two compiled strategy specs."""
         return strategy.strategy_diff(spec_a_json, spec_b_json)
 
     @_tool("strategy")

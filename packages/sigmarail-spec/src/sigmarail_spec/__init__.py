@@ -16,7 +16,8 @@ from .expr import (
     is_runtime_only_expr, parse_bool_expr, validate_bool_expr_depth,
 )
 from .entry_trigger_ast import (
-    ENUM_TRIGGER_TYPES, compile_entry_trigger, register_entry_trigger, trigger_eval_row,
+    DEFAULT_ENTRY_TRIGGER_CATALOG, ENUM_TRIGGER_TYPES, EntryTriggerCatalog,
+    compile_entry_trigger, trigger_eval_row,
 )
 from .lean_framework_parameters import validate_framework_bundle_v1
 from .universe_query import UniverseQueryV1, universe_v1_allowed_columns
@@ -53,9 +54,12 @@ from .evaluate import (
     evaluate_slot_bool,
     evaluate_slot_number,
     evaluate_where_ast,
-    register_expression_plugin,
+)
+from .implementation_catalog import (
+    DEFAULT_IMPLEMENTATION_CATALOG, ExecutableRule, ImplementationCatalog, NodeCapabilities,
 )
 from .strategy_lint import LintIssue, lint_spec, lint_spec_json, render as render_lint
+from .versioning import MigrationReport, migrate_pipeline_document, migrate_strategy_v1_to_v2
 
 __version__ = "0.2.0"
 
@@ -93,7 +97,8 @@ def get_document(key: str) -> dict[str, Any]:
 
 __all__ = [
     "MAX_BOOL_DEPTH", "MAX_FORMULA_DEPTH", "AllExpr", "AnyExpr", "BoolExprItem",
-    "register_expression_plugin", "register_entry_trigger",
+    "EntryTriggerCatalog", "DEFAULT_ENTRY_TRIGGER_CATALOG", "ExecutableRule", "ImplementationCatalog", "NodeCapabilities",
+    "DEFAULT_IMPLEMENTATION_CATALOG",
     "LintIssue", "lint_spec", "lint_spec_json", "render_lint",
     "DataQueryV1", "QueryAliasExpression", "QueryArithmeticExpression",
     "QueryComputedField", "QueryExpression", "QueryField", "QueryFieldExpression",
@@ -129,4 +134,5 @@ __all__ = [
     "get_document",
     "get_document_text",
     "list_documents",
+    "MigrationReport", "migrate_pipeline_document", "migrate_strategy_v1_to_v2",
 ]

@@ -530,7 +530,7 @@
       "type": "signal_compare"
     }
   ],
-  "extension_contract": "Register a bounded node lowering/evaluator or LEAN model builder in code, add its schema and capability metadata, and regenerate this catalog. Stored strategies select only registered names.",
+  "extension_contract": "Host code explicitly imports trusted Pydantic expression/action classes and injects them into an immutable ImplementationCatalog. Each class owns validation and execution; catalog metadata declares result type, slots, sites, contexts, and backend support. Strategy JSON selects only approved type IDs and cannot name Python import paths.",
   "slots": {
     "Alpha": {
       "actions": [],

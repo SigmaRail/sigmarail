@@ -342,7 +342,9 @@ def _source_models(workspace: Path, lean_root: Path) -> dict[str, Any]:
     from sigmarail_spec.entry_trigger_ast import ENUM_TRIGGER_TYPES
     from sigmarail_spec.strategy.rules import action_catalog
     from sigmarail_lab.ir.lean_framework_json import LeanFrameworkV1Document
-    from sigmarail_lab.ir.sigmarail_lab_v1_json import SigmaRailStrategyV1Document
+    from sigmarail_lab.ir.sigmarail_lab_v1_json import (
+        SigmaRailStrategyV1Document, SigmaRailStrategyV2Document,
+    )
     from sigmarail_lab.ir.runtime_param_table import payload as runtime_payload
     from sigmarail_lab.ir import sigmarail_screener_framework_types as screener_types
     from sigmarail_lab.ir.lean_framework_discovery import _scan_py, discover_lean_framework_types
@@ -410,6 +412,7 @@ def _source_models(workspace: Path, lean_root: Path) -> dict[str, Any]:
             "studio_authoring_schema": PipelineDocument.model_json_schema(),
             "lean_framework_schema": LeanFrameworkV1Document.model_json_schema(),
             "executable_strategy_schema": SigmaRailStrategyV1Document.model_json_schema(),
+            "executable_strategy_v2_schema": SigmaRailStrategyV2Document.model_json_schema(),
             "universe_query_schema": UniverseQueryV1.model_json_schema(),
             "data_query_schema": DataQueryV1.model_json_schema(),
         },
@@ -502,9 +505,10 @@ def _render_documents(workspace: Path, lean_root: Path, lock: dict[str, Any]) ->
         "studio_authoring_schema": models["strategy"]["studio_authoring_schema"],
         "lean_framework_schema": models["strategy"]["lean_framework_schema"],
         "executable_strategy_schema": models["strategy"]["executable_strategy_schema"],
+        "executable_strategy_v2_schema": models["strategy"]["executable_strategy_v2_schema"],
         "universe_query_schema": models["strategy"]["universe_query_schema"],
         "slots": slots,
-        "wire_format": {"kind": "SigmaRailStrategyV1", "schema_version": 3},
+        "wire_format": {"kind": "SigmaRailStrategyV2", "schema_version": 1, "expression_dialect_version": 2},
         "capability_types": {name: runtime_types[name] for name in sorted(runtime_types)},
         "runtime_type_ids_by_slot": models["runtime_types_by_slot"],
         "unclassified_runtime_type_ids": models["unclassified_runtime_type_ids"],
@@ -537,7 +541,7 @@ def _render_documents(workspace: Path, lean_root: Path, lock: dict[str, Any]) ->
             "version": 1,
             "pipeline_document_schema": strategy["studio_authoring_schema"],
             "universe_query_schema": strategy["universe_query_schema"],
-            "authoring_flow": ["PipelineDocument", "SigmaRailStrategyV1 with five fixed SigmaRail slots"],
+            "authoring_flow": ["PipelineDocument", "SigmaRailStrategyV2 with five fixed SigmaRail slots"],
             "capabilities_uri": "sigmarail-spec://v1/strategy/capabilities",
         },
         "strategy/capabilities.json": {
@@ -589,12 +593,13 @@ def _render_documents(workspace: Path, lean_root: Path, lock: dict[str, Any]) ->
             },
             "actions": models["strategy_rule_capabilities"]["actions"],
             "expression_nodes": models["expressions"]["nodes"],
-            "extension_contract": "Register a bounded node lowering/evaluator or LEAN model builder in code, add its schema and capability metadata, and regenerate this catalog. Stored strategies select only registered names.",
+            "extension_contract": "Host code explicitly imports trusted Pydantic expression/action classes and injects them into an immutable ImplementationCatalog. Each class owns validation and execution; catalog metadata declares result type, slots, sites, contexts, and backend support. Strategy JSON selects only approved type IDs and cannot name Python import paths.",
         },
         "strategy/execution.json": {
             "version": 1,
             "wire_format": strategy["wire_format"],
             "executable_strategy_schema": strategy["executable_strategy_schema"],
+            "executable_strategy_v2_schema": strategy["executable_strategy_v2_schema"],
             "lean_framework_schema": strategy["lean_framework_schema"],
             "slots": slots,
             "runtime_type_ids_by_slot": models["runtime_types_by_slot"],
@@ -681,7 +686,7 @@ def _render_documents(workspace: Path, lean_root: Path, lock: dict[str, Any]) ->
         "expressions.core": "Canonical expression AST, JSON schemas, evaluation semantics, and limits.",
         "strategy.authoring": "Studio PipelineDocument and universe-query authoring schemas.",
         "strategy.capabilities": "Shared human and agent guide to slot rule meanings, timing, inputs, effects, and examples.",
-        "strategy.execution": "SigmaRailStrategyV1 and LEAN framework execution schemas and slot index.",
+        "strategy.execution": "SigmaRailStrategyV1 legacy, SigmaRailStrategyV2 current, and LEAN framework execution schemas and slot index.",
         "strategy.universe-query": "SigmaRail universe query JSON schema.",
         "strategy.runtime-capabilities": "Generated runtime type parameters, actions, and behavior flags.",
         "mcp.index": "Compact catalog of the SigmaRail-aligned MCP tool operations and their resource URIs.",

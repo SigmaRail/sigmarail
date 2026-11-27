@@ -41,6 +41,7 @@ from sigmarail_lab.runtime.store_backed_loop import (
     run_store_backed_rebalance,
 )
 from sigmarail_lab.runtime.ast_universe_alpha import SigmaRailQueryUniverseAlphaModel
+from sigmarail_spec import DEFAULT_IMPLEMENTATION_CATALOG
 
 
 def _backtest_security_initializer(sec):
@@ -50,6 +51,15 @@ def _backtest_security_initializer(sec):
 
 
 class ClickHouseUniverseAlgorithm(QCAlgorithm):
+
+    def strategy_implementation_catalog(self):
+        """Return this deployment's trusted rule/expression implementations.
+
+        Deployments may override this method with an explicitly imported,
+        immutable catalog. Strategy JSON can select IDs from the returned
+        catalog but cannot import Python modules or classes.
+        """
+        return DEFAULT_IMPLEMENTATION_CATALOG
 
     def Initialize(self):
         # Allow SIGMARAIL_STRATEGY_ID to be passed as Lean parameter (sigmarail-strategy-id)
@@ -215,7 +225,18 @@ class ClickHouseUniverseAlgorithm(QCAlgorithm):
             f"INIT: spec={type(_spec).__name__} alpha_type={fb.alpha.type}"
         )
 
-        wired = wire_framework_bundle_v1(self, fb, store=self._store)
+        implementation_catalog = self.strategy_implementation_catalog()
+        lean_build_identity = (
+            os.environ.get("LEAN_BUILD_IDENTITY")
+            or os.environ.get("LEAN_BUILD_COMMIT")
+            or "unknown"
+        )
+        self._strategy_capability_document = implementation_catalog.capability_document(
+            lean_build_identity=lean_build_identity
+        )
+        wired = wire_framework_bundle_v1(
+            self, fb, store=self._store, implementation_catalog=implementation_catalog
+        )
         self.Debug(f"INIT: wired alpha={type(wired.alpha).__name__}")
         self._alpha_model = SigmaRailQueryUniverseAlphaModel(wired.alpha)
         set_alpha = getattr(self, "SetAlpha", None) or getattr(self, "set_alpha", None)
@@ -554,6 +575,12 @@ class ClickHouseUniverseAlgorithm(QCAlgorithm):
             ledger = {
                 "schema_version": 1,
                 "source": "LEAN algorithm callbacks",
+                "provenance": {
+                    "strategy_content_sha256": getattr(self, "_strategy_content_hash", None),
+                    "implementation_catalog": getattr(self, "_strategy_capability_document", None),
+                    "lean_build_identity": os.environ.get("LEAN_BUILD_IDENTITY")
+                        or os.environ.get("LEAN_BUILD_COMMIT") or "unknown",
+                },
                 "account_currency": str(getattr(self, "AccountCurrency", "USD")),
                 "period": {
                     "start": self._accounting_period["start"],

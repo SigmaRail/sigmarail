@@ -134,8 +134,9 @@ def compose_assembled_ensemble_v1(
         }
 
     spec = {
-        "SchemaVersion": 3,
-        "Kind": "SigmaRailStrategyV1",
+        "SchemaVersion": 1,
+        "Kind": "SigmaRailStrategyV2",
+        "ExpressionDialectVersion": 2,
         "SigmaRail": {},
         "Framework": slots,
         "AlgorithmParameters": copy.deepcopy(algorithm_parameters or {"regime-source": "screener"}),
@@ -247,7 +248,12 @@ def validate_composed_spec(spec: dict[str, Any]) -> tuple[bool, str | None]:
         from sigmarail_spec import get_document
 
         schema_document = get_document("strategy/execution.json")
-        schema = schema_document["executable_strategy_schema"]
+        schema_key = (
+            "executable_strategy_v2_schema"
+            if spec.get("Kind") == "SigmaRailStrategyV2"
+            else "executable_strategy_schema"
+        )
+        schema = schema_document[schema_key]
         errors = sorted(
             Draft202012Validator(schema).iter_errors(spec),
             key=lambda error: tuple(str(part) for part in error.absolute_path),

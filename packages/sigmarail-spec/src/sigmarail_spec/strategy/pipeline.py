@@ -2,7 +2,7 @@
 
 A ``PipelineDocument`` is a directed sequence of stages. Each stage is one of
 ``filter`` / ``screener`` / ``score`` / ``signal`` / ``watch`` / ``pyramid`` /
-``hedge`` / ``exit`` and compiles into the SigmaRailStrategyV1 framework slots (see
+``hedge`` / ``exit`` and compiles into the SigmaRailStrategyV2 framework slots (see
 ``compiler.py``).
 
 The document is JSON-serialized Pydantic — no YAML, no intermediary format.
@@ -791,6 +791,8 @@ class PipelineDocument(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    schema_version: Literal[1] = 1
+    expression_dialect_version: Literal[2] = 2
     strategy_name: str
     stages: list[Stage] = Field(default_factory=list)  # empty when alpha is a raw passthrough
     gate_combine: str | None = None

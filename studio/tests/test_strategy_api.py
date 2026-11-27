@@ -65,7 +65,7 @@ def test_compile_endpoint() -> None:
         content_type="application/json",
     )
     assert r.status_code == 200
-    assert r.json()["Kind"] == "SigmaRailStrategyV1"
+    assert r.json()["Kind"] == "SigmaRailStrategyV2"
 
 
 def test_compile_decompile_preserves_recursive_filter_group() -> None:
@@ -132,7 +132,7 @@ def test_compile_passes_unknown_factor_as_raw_column() -> None:
     )
     assert r.status_code == 200
     body = r.json()
-    assert body["Kind"] == "SigmaRailStrategyV1"
+    assert body["Kind"] == "SigmaRailStrategyV2"
 
 
 def test_compile_portfolio_endpoint() -> None:

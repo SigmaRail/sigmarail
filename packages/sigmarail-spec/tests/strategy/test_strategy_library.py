@@ -58,7 +58,7 @@ def test_list_presets() -> None:
 
 def test_compile_produces_a_veralab_v1_document() -> None:
     spec = compile_pipeline(PipelineDocument.model_validate(_PIPELINE_WITH_RANK))
-    assert spec["Kind"] == "SigmaRailStrategyV1"
+    assert spec["Kind"] == "SigmaRailStrategyV2"
 
 
 def test_compile_decompile_round_trip() -> None:

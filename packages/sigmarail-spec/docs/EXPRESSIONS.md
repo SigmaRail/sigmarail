@@ -4,6 +4,12 @@ Everything a SigmaRail spec or screener query can say, in one page. The dialect 
 discriminated union: the `type` field selects the node class, every field is validated, and
 `extra="forbid"` rejects typos instead of ignoring them.
 
+Trusted deployments may extend this dialect by explicitly importing a Pydantic class and
+injecting it into an immutable `ImplementationCatalog`. Each implementation owns its
+validation and execution method; the catalog declares where it can run and which contexts and
+backends it needs. Serialized strategies select only catalog IDs. They cannot name a module,
+class, or Python import path.
+
 Two unions exist, and picking the right one matters:
 
 | Union | Accepts | Use for |
@@ -29,8 +35,7 @@ the strategy actions that consume expressions.
 | `any` | `AnyExpr` | `items: BoolExprItem[]`, `name: str \| None` |
 | `not` | `NotExpr` | `item: BoolExprItem` |
 
-`all` / `any` with an empty `items` list evaluate to **true**. `name` is a label only — it has
-no runtime effect.
+`all` / `any` require at least one item. `name` is a label only — it has no runtime effect.
 
 ## Comparisons over operands
 
@@ -62,7 +67,7 @@ case-sensitive respectively.
 | `col` | `ColRef` | `name: str`, `offset: int = 0` |
 | `pos` | `PosRef` | `field: str` — a **runtime position binding** (see below); deprecated spelling of `ref{ns:"pos"}` |
 | `ref` | `BindingRef` | `ns: str`, `field: str` — a **namespaced runtime binding** (see below) |
-| `lit` | `LitVal` | `value: float \| int \| str \| bool` |
+| `lit` | `LitVal` | `value: finite float \| int` — bool and text are rejected |
 | `formula` | `FormulaExpr` | `op: "+" \| "-" \| "*" \| "/"`, `args: Operand[]` — **exactly two** |
 | `min` | `MinExpr` | `args: Operand[]` — non-empty; smallest of the args |
 | `max` | `MaxExpr` | `args: Operand[]` — non-empty; largest of the args |
@@ -78,12 +83,10 @@ fallback branch by design (`cond(atr > 0, max(entry − 2·atr, 0.95·entry), 0.
 The name is `otherwise`, not `else`, because `else` is a Python keyword and a field
 alias would leak into every serializer.
 
-`offset` is a prior-bar reference (`0` = current row, `1` = the previous one). **The row
-evaluators ignore it**: they look the column up in the row dict as-is, so `offset: 5` and
-`offset: 0` return the same value. It is honoured by the **SQL compiler**
-(`compile_bool_expr_sql` in SigmaRail emits a correlated subquery for a non-zero offset).
-So a prior-bar reference only takes effect on the warehouse/query path, not in the LEAN
-runtime — do not rely on it in a row-evaluated slot expression.
+`offset` is a prior-bar reference (`0` = current row, `1` = the previous one). The warehouse
+SQL lowering resolves positive offsets against prior rows for the same ticker, so weekends and
+holidays do not count as bars. The row evaluator currently has no history input and rejects every
+non-zero offset; runtime slot binding must reject those expressions before a backtest starts.
 
 `formula` nests through `args`, so `(a + b) / 2` is a `formula` whose division `args` are
 another `formula` and a `lit`. A third argument is rejected. Division by zero yields `None`
@@ -137,7 +140,7 @@ against evaluator reality):
 
 | Site | Evaluator | `ref` namespaces | Boundary |
 |---|---|---|---|
-| Universe `where`/`screen`/`computed`, stage filters, `eligibility_expr` | `row` (screener columns + SQL lowering) | — | fail-open |
+| Universe `where`/`screen`/`computed`, stage filters, `eligibility_expr` | `row` (screener columns + SQL lowering) | — | validation error for unknown nodes |
 | Graph-policy `if` `condition` | `policy_eval` (SignalContext) | — | raise |
 | PCM `size_expr`/rule `when`/`then` args | `slot` | `cand` `hold` `acct` `pyr` `regime` | fail-closed |
 | PCM `scale_expr`/`slots_expr` (book) | `slot` | `acct` `regime` | fail-closed |
@@ -156,23 +159,23 @@ segment-boundary aware: graph-policy `condition` (singular) vs stage-filter
 
 ## Evaluating
 
-| Function | Returns | Empty node | Unknown node |
+| Function | Returns | Empty input | Unknown node |
 |---|---|---|---|
-| `evaluate_where_ast(row, node)` | `bool` | `True` (no filter = keep) | `True` — **fail-open** |
-| `evaluate_slot_bool(row, node, *, position=None, contexts=None)` | `bool` | `False` (no rule = refuse) | `False` — **fail-closed** |
-| `evaluate_slot_number(row, expr, *, position=None, contexts=None)` | `float \| None` | `None` | `None` |
-| `evaluate_single_trigger(row, trigger, *, current_price=None)` | `bool` | `True` | `True` |
-| `evaluate_entry_triggers(row, triggers, *, current_price=None)` | `bool` | `True` (OR over an empty list) | — |
+| `evaluate_where_ast(row, node)` | `bool` | `True` (no filter = keep) | binding error |
+| `evaluate_slot_bool(row, node, *, position=None, contexts=None)` | `bool` | `False` (no rule = refuse) | binding error |
+| `evaluate_slot_number(row, expr, *, position=None, contexts=None)` | `float \| None` | `None` | binding error |
+| `evaluate_single_trigger(row, trigger, *, current_price=None)` | `bool` | n/a | binding error for unknown trigger types |
+| `evaluate_entry_triggers(row, triggers, *, current_price=None)` | `bool` | `True` (OR over an empty list) | binding error for unknown trigger types |
 
-**The `where` / slot asymmetry is deliberate and is the easiest thing to get wrong.** An
-unimplemented node inside a `where` filter returns `True`, so it filters out nothing — a filter
-that silently does nothing rather than failing loudly. Inside a slot expression the same node
-returns `False`, which refuses the entry. `tests/test_coverage.py` exists to keep every
-declared node implemented, so this fallback should never carry real weight.
+**The `where` / slot asymmetry applies only to absent expressions:** no universe filter keeps
+the row, while no slot rule refuses an entry. Every non-empty expression is bound to a
+host-approved Pydantic class before execution. Unknown IDs fail at binding; context-requiring
+nodes need a site handler. This prevents an unknown or unimplemented predicate from passing
+every row under a fail-open fallback.
 
-Both bool evaluators share a tri-state core: an *unresolvable* node type evaluates to `None`
-internally and propagates through `all`/`any`/`not`, so `not <unknown>` can never be laundered
-into `True` by negation — at the slot boundary it is still `False`. Missing **data** is not
+Boolean nodes return `True`, `False`, or `None` for unresolved context/data, and propagate
+that value through `all`/`any`/`not`, so `not <unresolved>` cannot be laundered into `True`.
+Missing **data** is not
 tri-state: a comparator with a `None` operand resolves `False` before negation, so
 `not (absent_col > 0)` stays `True` — the permissive reading an optional-context `when` wants.
 
@@ -181,10 +184,11 @@ tri-state: a comparator with a `None` operand resolves `False` before negation, 
 
 ## Validating
 
-**Parsing and evaluating take different things.** `parse_bool_expr` / `TypeAdapter` return
-**pydantic models**; the evaluators take a **plain dict** (`node.get("type")`), which is
-what the stored IR holds. So validate with the model, then evaluate the dict — or call
-`node.model_dump()` if you only have the model.
+**Binding produces executable Pydantic instances.** `parse_bool_expr` / `TypeAdapter` validate
+the built-in static dialect. At a deployment boundary, `ImplementationCatalog.bind` selects
+only an explicitly approved class and returns the validated instance. The evaluator accepts a
+serialized node at that boundary or an already-bound instance inside the runtime; execution
+then calls the node's `evaluate(context)` method.
 
 `parse_bool_expr(data)` validates against `BoolExprItem`; `TypeAdapter(SpecExpr)` does the same
 for operand-rooted fields. `bool_expr_depth(node)` reports nesting, and

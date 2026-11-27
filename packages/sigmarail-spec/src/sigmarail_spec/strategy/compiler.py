@@ -1,12 +1,13 @@
-"""Pipeline compiler: ``PipelineDocument`` -> SigmaRailStrategyV1 JSON document.
+"""Pipeline compiler: ``PipelineDocument`` -> current SigmaRailStrategyV2 JSON document.
 
 The compiler is a pure data transform (no SQL, no codegen). It walks the
-stages and produces a SigmaRailStrategyV1 document with five fixed SigmaRail slots.
+stages and produces a SigmaRailStrategyV2 document with five fixed SigmaRail slots.
 Universe membership and query behavior live in the first slot's AST configuration:
 
     {
-      "SchemaVersion": 3,
-      "Kind": "SigmaRailStrategyV1",
+      "SchemaVersion": 1,
+      "Kind": "SigmaRailStrategyV2",
+      "ExpressionDialectVersion": 2,
       "Framework": {UniverseSelection, Alpha, PortfolioConstruction,
                     RiskManagement, Execution},
       "AlgorithmParameters": {...},  # only knobs still read at runtime
@@ -1470,7 +1471,7 @@ def _bound_manual_store_spec(spec: dict, symbols: list[str]) -> dict:
 
 
 def compile_pipeline(doc: PipelineDocument) -> dict:
-    """Compile a PipelineDocument into a SigmaRailStrategyV1 JSON dict.
+    """Compile a PipelineDocument into a SigmaRailStrategyV2 JSON dict.
 
     Five-slot honesty (C-STRATEGY-PIPELINE-SSOT amend):
     - Universe owns the screen tree; membership / named_groups are derived flags
@@ -1980,8 +1981,9 @@ def compile_pipeline(doc: PipelineDocument) -> dict:
     }
 
     out: dict = {
-        "SchemaVersion": 3,
-        "Kind": "SigmaRailStrategyV1",
+        "SchemaVersion": 1,
+        "Kind": "SigmaRailStrategyV2",
+        "ExpressionDialectVersion": 2,
         "title": doc.strategy_name,
         "Framework": framework,
         "AlgorithmParameters": algo_params,
@@ -2021,7 +2023,7 @@ def _rebalance_days(cadence: str) -> int:
 
 
 def compile_portfolio(portfolio: PortfolioDocument) -> dict:
-    """Compile a PortfolioDocument into a SigmaRailStrategyV1 JSON dict.
+    """Compile a PortfolioDocument into a SigmaRailStrategyV2 JSON dict.
 
     - A single-leg portfolio with default allocation compiles exactly like
       ``compile_pipeline`` on that leg (preserving the single-strategy shape).
@@ -2107,8 +2109,9 @@ def compile_portfolio(portfolio: PortfolioDocument) -> dict:
         universe_spec = copy.deepcopy(universe_specs[0])
 
     out = {
-        "SchemaVersion": 3,
-        "Kind": "SigmaRailStrategyV1",
+        "SchemaVersion": 1,
+        "Kind": "SigmaRailStrategyV2",
+        "ExpressionDialectVersion": 2,
         "Framework": {
             "UniverseSelection": {
                 "Type": "SigmaRailClickHouseUniverseSelection",

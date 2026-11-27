@@ -1,0 +1,3 @@
+interface:
+  display_name: "SigmaRail Delivery"
+  short_description: "Complete, deploy, and verify SigmaRail work"

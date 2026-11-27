@@ -50,7 +50,7 @@
       }
     },
     {
-      "description": "Compile a staged PipelineDocument JSON into a SigmaRailStrategyV1 spec dict.",
+      "description": "Compile a staged PipelineDocument JSON into a SigmaRailStrategyV2 spec dict.",
       "id": "studio.mcp.tool.strategy_compile_pipeline",
       "input_schema": {
         "properties": {
@@ -72,7 +72,7 @@
       }
     },
     {
-      "description": "Compile a PortfolioDocument JSON (legs + allocation) into a SigmaRailStrategyV1 spec.",
+      "description": "Compile a PortfolioDocument JSON (legs + allocation) into a SigmaRailStrategyV2 spec.",
       "id": "studio.mcp.tool.strategy_compile_portfolio",
       "input_schema": {
         "properties": {
@@ -94,7 +94,7 @@
       }
     },
     {
-      "description": "Compile a named strategy preset into a SigmaRailStrategyV1 spec dict.",
+      "description": "Compile a named strategy preset into a SigmaRailStrategyV2 spec dict.",
       "id": "studio.mcp.tool.strategy_compile_preset",
       "input_schema": {
         "properties": {
@@ -152,7 +152,7 @@
       }
     },
     {
-      "description": "Semantic slot-level diff between two SigmaRailStrategyV1 specs.",
+      "description": "Semantic slot-level diff between two compiled strategy specs.",
       "id": "studio.mcp.tool.strategy_diff",
       "input_schema": {
         "properties": {
@@ -178,7 +178,7 @@
       }
     },
     {
-      "description": "Decompile a SigmaRailStrategyV1 spec JSON back into a PipelineDocument.",
+      "description": "Decompile a compiled strategy spec JSON back into a PipelineDocument.",
       "id": "studio.mcp.tool.strategy_fork",
       "input_schema": {
         "properties": {
@@ -200,7 +200,7 @@
       }
     },
     {
-      "description": "Decompile a SigmaRailStrategyV1 spec JSON back into a PortfolioDocument.",
+      "description": "Decompile a compiled strategy spec JSON back into a PortfolioDocument.",
       "id": "studio.mcp.tool.strategy_fork_portfolio",
       "input_schema": {
         "properties": {

@@ -1,11 +1,7 @@
-"""The two evaluators disagree on purpose: `where` fails *open*, slots fail *closed*.
+"""A missing filter and a missing rule have different boundary defaults.
 
-This is the single easiest thing to get wrong in this codebase, and it has bitten before.
-An unknown node inside a `where` filter returns **True** — "legacy filter fallback" — so an
-unimplemented node *passed everything*. Inside a slot expression the same node returns
-**False**, which refuses the entry instead. Neither is an accident; both are documented, and
-`tests/test_coverage.py` keeps every declared node implemented so the fallback is never load
-bearing.
+Unknown serialized node IDs are rejected during binding. Context-aware nodes
+also require a handler for their declared site; they never silently pass rows.
 
     python3 examples/03_fail_open_vs_fail_closed.py
 """
@@ -25,10 +21,12 @@ def main() -> None:
     print("known filter node          :", evaluate_where_ast(ROW, KNOWN))
     print("known slot node            :", evaluate_slot_bool(ROW, KNOWN))
     print()
-    print("context node in `where`    :", evaluate_where_ast(ROW, UNKNOWN_HERE),
-          " <- fail-OPEN: the filter keeps the row")
-    print("context node in a slot     :", evaluate_slot_bool(ROW, UNKNOWN_HERE),
-          " <- fail-CLOSED: the entry is refused")
+    for label, evaluate in (("context node in `where`", evaluate_where_ast),
+                            ("context node in a slot", evaluate_slot_bool)):
+        try:
+            print(label, ":", evaluate(ROW, UNKNOWN_HERE))
+        except ValueError as exc:
+            print(label, ": refused without declared context —", exc)
     print()
     print("empty `where` node         :", evaluate_where_ast(ROW, None), "(no filter = keep)")
     print("empty slot node            :", evaluate_slot_bool(ROW, None), "(no rule = refuse)")

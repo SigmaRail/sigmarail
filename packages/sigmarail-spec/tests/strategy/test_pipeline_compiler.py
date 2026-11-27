@@ -13,6 +13,12 @@ from sigmarail_spec.strategy import (
 from sigmarail_spec.strategy.presets import get_preset, list_presets
 
 
+def test_unversioned_pipeline_documents_bind_as_authoring_schema_one() -> None:
+    doc = PipelineDocument.model_validate({"strategy_name": "Legacy"})
+    assert doc.schema_version == 1
+    assert doc.expression_dialect_version == 2
+
+
 def _momentum_doc() -> PipelineDocument:
     return PipelineDocument.model_validate(
         {
@@ -48,8 +54,9 @@ def _leaf_count(nodes: list) -> int:
 def test_compile_momentum_single_factor() -> None:
     doc = _momentum_doc()
     spec = compile_pipeline(doc)
-    assert spec["Kind"] == "SigmaRailStrategyV1"
-    assert spec["SchemaVersion"] == 3
+    assert spec["Kind"] == "SigmaRailStrategyV2"
+    assert spec["SchemaVersion"] == 1
+    assert spec["ExpressionDialectVersion"] == 2
     assert spec["Framework"]["Alpha"]["Type"] == "SigmaRailScreenerAlphaModel"
     universe = spec["Framework"]["UniverseSelection"]["Parameters"]["query"]
     assert "rs_rating" in universe["select"]
@@ -272,7 +279,7 @@ def test_presets_compile() -> None:
     for preset in list_presets():
         doc = get_preset(preset["id"])
         spec = compile_pipeline(doc)
-        assert spec["Kind"] == "SigmaRailStrategyV1"
+        assert spec["Kind"] == "SigmaRailStrategyV2"
         assert spec["Framework"]["UniverseSelection"]["Parameters"]["query"]["select"]
 
 

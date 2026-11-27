@@ -1,8 +1,10 @@
 {
   "capability_types": {
     "SigmaRailScreenerAlphaModel": [
+      "entry_trigger_catalog",
       "entry_triggers",
       "hold_buffer_rank",
+      "implementation_catalog",
       "max_positions",
       "min_hold_days",
       "signal_duration_days",

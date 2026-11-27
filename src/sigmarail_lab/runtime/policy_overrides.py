@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from sigmarail_lab.runtime.signal_evaluation import evaluate_slot_bool
+from sigmarail_spec import DEFAULT_IMPLEMENTATION_CATALOG
 
 # Keep in sync with sigmarail_query_core.strategy.pipeline.POLICY_OVERRIDE_KEYS
 POLICY_OVERRIDE_KEYS = frozenset(
@@ -36,6 +37,7 @@ def resolve_policy_overrides(
     row: dict[str, Any] | None,
     *,
     consumer: str,
+    implementation_catalog: Any = DEFAULT_IMPLEMENTATION_CATALOG,
 ) -> dict[str, float | int | bool]:
     """Return effective override values for ``consumer`` (``pcm`` or ``risk``).
 
@@ -53,7 +55,11 @@ def resolve_policy_overrides(
         set_map = ov.get("set")
         if not isinstance(when, dict) or not isinstance(set_map, dict):
             continue
-        if not evaluate_slot_bool(bag, when):
+        slot = "pcm" if consumer == "pcm" else "risk"
+        if not evaluate_slot_bool(
+            bag, when, catalog=implementation_catalog, site=slot, slot=slot,
+            allowed_namespaces=frozenset(),
+        ):
             continue
         for key, val in set_map.items():
             k = str(key)

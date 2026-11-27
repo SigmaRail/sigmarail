@@ -57,7 +57,7 @@ def _sigmarail_project(root: Path | None = None) -> dict[str, Any]:
         "composite_wrapper": str(source_root / "scripts" / "lean_backtest_composite.py"),
         "lean_config_template": str(source_root / "lean_config_template.json"),
         "default_image": "lean-local:latest",
-        "spec_kinds": ["SigmaRailStrategyV1"],
+        "spec_kinds": ["SigmaRailStrategyV2", "SigmaRailStrategyV1"],
         "runner_entry": "main.py",
         "generated_project": True,
         "lean_workspace": str(lean_root),

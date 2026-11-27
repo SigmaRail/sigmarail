@@ -115,10 +115,11 @@ def test_pos_ref_evaluates_from_position_context_only() -> None:
     ) is True
     # row-only eval (universe where/computed): no position → None → fail closed
     assert evaluate_slot_number({"entry": 99.0}, pos_node) is None
-    assert evaluate_where_ast(
-        {"__position.r": None},
-        {"type": "gte", "left": pos_node, "right": {"type": "lit", "value": 0}},
-    ) is False
+    with pytest.raises(ValueError, match="unsupported at site 'universe_query'"):
+        evaluate_where_ast(
+            {"__position.r": None},
+            {"type": "gte", "left": pos_node, "right": {"type": "lit", "value": 0}},
+        )
 
 
 def test_ref_parses_in_operand_and_spec_expr() -> None:

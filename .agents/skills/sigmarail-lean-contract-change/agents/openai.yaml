@@ -1,0 +1,3 @@
+interface:
+  display_name: "SigmaRail + Lean Contract Change"
+  short_description: "Coordinate contract and runtime changes"

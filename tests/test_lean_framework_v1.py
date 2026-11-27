@@ -15,7 +15,7 @@ from sigmarail_lab.runtime.lean_framework_interpreter import (
 )
 from sigmarail_lab.runtime.qc_sigmarail_screener_framework import CircuitBreakerRiskManagementModel
 from sigmarail_lab.ir.lean_framework_json import LeanFrameworkV1Document
-from sigmarail_lab.ir.sigmarail_lab_v1_json import SigmaRailStrategyV1Document
+from sigmarail_lab.ir.sigmarail_lab_v1_json import SigmaRailStrategyV1Document, SigmaRailStrategyV2Document
 from sigmarail_lab.ir.lean_framework_presets import list_lean_framework_preset_ids
 from sigmarail_lab.ir.lean_framework_resolve import (
     LeanFrameworkJsonResolutionError,
@@ -87,6 +87,20 @@ def test_strategy_document_rejects_retired_vera_kind() -> None:
     d["Kind"] = "VeraLabV1"
     with pytest.raises(ValidationError):
         SigmaRailStrategyV1Document.model_validate(d)
+
+
+def test_migrated_strategy_v2_envelope_validates_and_resolves() -> None:
+    from sigmarail_lab.ir.resolver import parse_algorithm_spec_for_main_py
+    from sigmarail_spec import migrate_strategy_v1_to_v2
+
+    legacy = json.loads(STRATEGY_FIXTURE.read_text(encoding="utf-8"))
+    migrated, report = migrate_strategy_v1_to_v2(legacy)
+    doc = SigmaRailStrategyV2Document.model_validate(migrated)
+    assert doc.kind == "SigmaRailStrategyV2"
+    assert doc.schema_version == 1
+    assert doc.expression_dialect_version == 2
+    assert report.source_hash_sha256
+    assert parse_algorithm_spec_for_main_py(json.dumps(migrated)).__class__.__name__ == "SigmaRailStrategyV1BindingProxy"
 
 
 def test_strategy_document_rejects_retired_vera_facet() -> None:

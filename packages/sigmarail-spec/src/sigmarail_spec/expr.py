@@ -24,10 +24,19 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, TypeAdapter, field_validator, model_validator
+
+from .expression_context import ExpressionContext
 
 MAX_BOOL_DEPTH = 24
 MAX_FORMULA_DEPTH = 8
+
+
+def _number(value: Any, context: ExpressionContext) -> float | None:
+    """Evaluate a number operand without implicit string or boolean conversion."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return context.numeric(value)
+    return value.evaluate(context)
 
 
 class ColRef(BaseModel):
@@ -35,7 +44,10 @@ class ColRef(BaseModel):
 
     type: Literal["col"] = "col"
     name: str
-    offset: int = 0
+    offset: int = Field(default=0, ge=0)
+
+    def evaluate(self, context: ExpressionContext) -> float | None:
+        return context.column(self.name, self.offset)
 
 
 class PosRef(BaseModel):
@@ -56,6 +68,9 @@ class PosRef(BaseModel):
 
     type: Literal["pos"] = "pos"
     field: str
+
+    def evaluate(self, context: ExpressionContext) -> float | None:
+        return context.binding("pos", self.field)
 
 
 class BindingRef(BaseModel):
@@ -78,12 +93,25 @@ class BindingRef(BaseModel):
     ns: str = Field(min_length=1)
     field: str = Field(min_length=1)
 
+    def evaluate(self, context: ExpressionContext) -> float | None:
+        return context.binding(self.ns, self.field)
+
 
 class LitVal(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["lit"] = "lit"
-    value: float | int | str | bool
+    value: StrictFloat | StrictInt
+
+    @field_validator("value", mode="before")
+    @classmethod
+    def _numeric_only(cls, value: Any) -> Any:
+        if type(value) not in (int, float):
+            raise ValueError("numeric literal must be an int or float; bool/string coercion is not allowed")
+        return value
+
+    def evaluate(self, context: ExpressionContext) -> float | None:
+        return context.numeric(self.value)
 
 
 class FormulaExpr(BaseModel):
@@ -101,6 +129,18 @@ class FormulaExpr(BaseModel):
             raise ValueError("formula requires exactly 2 args")
         return self
 
+    def evaluate(self, context: ExpressionContext) -> float | None:
+        left, right = (_number(arg, context) for arg in self.args)
+        if left is None or right is None:
+            return None
+        if self.op == "+":
+            return left + right
+        if self.op == "-":
+            return left - right
+        if self.op == "*":
+            return left * right
+        return left / right if right != 0 else None
+
 
 class MinExpr(BaseModel):
     """N-ary minimum operand (C-SIGMARAIL-EXPR); ``args`` may nest."""
@@ -110,6 +150,10 @@ class MinExpr(BaseModel):
     type: Literal["min"] = "min"
     args: list["Operand"] = Field(min_length=1)
 
+    def evaluate(self, context: ExpressionContext) -> float | None:
+        values = [_number(arg, context) for arg in self.args]
+        return None if any(value is None for value in values) else min(values)
+
 
 class MaxExpr(BaseModel):
     """N-ary maximum operand (C-SIGMARAIL-EXPR); ``args`` may nest."""
@@ -118,6 +162,10 @@ class MaxExpr(BaseModel):
 
     type: Literal["max"] = "max"
     args: list["Operand"] = Field(min_length=1)
+
+    def evaluate(self, context: ExpressionContext) -> float | None:
+        values = [_number(arg, context) for arg in self.args]
+        return None if any(value is None for value in values) else max(values)
 
 
 class ClampExpr(BaseModel):
@@ -130,6 +178,14 @@ class ClampExpr(BaseModel):
     min: "Operand"
     max: "Operand"
 
+    def evaluate(self, context: ExpressionContext) -> float | None:
+        value = _number(self.value, context)
+        lower = _number(self.min, context)
+        upper = _number(self.max, context)
+        if value is None or lower is None or upper is None:
+            return None
+        return min(max(value, lower), upper)
+
 
 class AbsExpr(BaseModel):
     """Absolute value operand."""
@@ -139,6 +195,10 @@ class AbsExpr(BaseModel):
     type: Literal["abs"] = "abs"
     arg: "Operand"
 
+    def evaluate(self, context: ExpressionContext) -> float | None:
+        value = _number(self.arg, context)
+        return None if value is None else abs(value)
+
 
 class CmpGt(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -146,6 +206,10 @@ class CmpGt(BaseModel):
     type: Literal["gt"] = "gt"
     left: "Operand"
     right: "Operand"
+
+    def evaluate(self, context: ExpressionContext) -> bool:
+        left, right = _number(self.left, context), _number(self.right, context)
+        return left > right if left is not None and right is not None else False
 
 
 class CmpGte(BaseModel):
@@ -155,6 +219,10 @@ class CmpGte(BaseModel):
     left: "Operand"
     right: "Operand"
 
+    def evaluate(self, context: ExpressionContext) -> bool:
+        left, right = _number(self.left, context), _number(self.right, context)
+        return left >= right if left is not None and right is not None else False
+
 
 class CmpLt(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -162,6 +230,10 @@ class CmpLt(BaseModel):
     type: Literal["lt"] = "lt"
     left: "Operand"
     right: "Operand"
+
+    def evaluate(self, context: ExpressionContext) -> bool:
+        left, right = _number(self.left, context), _number(self.right, context)
+        return left < right if left is not None and right is not None else False
 
 
 class CmpLte(BaseModel):
@@ -171,6 +243,10 @@ class CmpLte(BaseModel):
     left: "Operand"
     right: "Operand"
 
+    def evaluate(self, context: ExpressionContext) -> bool:
+        left, right = _number(self.left, context), _number(self.right, context)
+        return left <= right if left is not None and right is not None else False
+
 
 class CmpEq(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -178,6 +254,10 @@ class CmpEq(BaseModel):
     type: Literal["eq"] = "eq"
     left: "Operand"
     right: "Operand"
+
+    def evaluate(self, context: ExpressionContext) -> bool:
+        left, right = _number(self.left, context), _number(self.right, context)
+        return left == right if left is not None and right is not None else False
 
 
 class CmpNeq(BaseModel):
@@ -187,13 +267,22 @@ class CmpNeq(BaseModel):
     left: "Operand"
     right: "Operand"
 
+    def evaluate(self, context: ExpressionContext) -> bool:
+        left, right = _number(self.left, context), _number(self.right, context)
+        return left != right if left is not None and right is not None else False
+
 
 class ColGteExpr(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["col_gte"] = "col_gte"
     column: str
-    value: float | int
+    value: StrictFloat | StrictInt
+
+    def evaluate(self, context: ExpressionContext) -> bool:
+        actual = context.column(self.column)
+        expected = context.numeric(self.value)
+        return actual >= expected if actual is not None and expected is not None else False
 
 
 class ColLteExpr(BaseModel):
@@ -203,13 +292,24 @@ class ColLteExpr(BaseModel):
     column: str
     value: float | int
 
+    def evaluate(self, context: ExpressionContext) -> bool:
+        actual = context.column(self.column)
+        expected = context.numeric(self.value)
+        return actual <= expected if actual is not None and expected is not None else False
+
 
 class ColEqExpr(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["col_eq"] = "col_eq"
     column: str
-    value: bool | float | int
+    value: bool | StrictFloat | StrictInt
+
+    def evaluate(self, context: ExpressionContext) -> bool:
+        actual = context.row.get(self.column)
+        if actual is None or type(actual) is not type(self.value):
+            return False
+        return actual == self.value
 
 
 class ColBetweenExpr(BaseModel):
@@ -217,14 +317,19 @@ class ColBetweenExpr(BaseModel):
 
     type: Literal["between"] = "between"
     column: str
-    min: float | int
-    max: float | int
+    min: StrictFloat | StrictInt
+    max: StrictFloat | StrictInt
 
     @model_validator(mode="after")
     def _order(self) -> ColBetweenExpr:
         if float(self.min) > float(self.max):
             raise ValueError("between min must be <= max")
         return self
+
+    def evaluate(self, context: ExpressionContext) -> bool:
+        actual = context.column(self.column)
+        lower, upper = context.numeric(self.min), context.numeric(self.max)
+        return lower <= actual <= upper if actual is not None and lower is not None and upper is not None else False
 
 
 class InTickersExpr(BaseModel):
@@ -233,21 +338,43 @@ class InTickersExpr(BaseModel):
     type: Literal["in_tickers"] = "in_tickers"
     tickers: list[str] = Field(min_length=1)
 
+    def evaluate(self, context: ExpressionContext) -> bool:
+        ticker = context.row.get("ticker")
+        return ticker in self.tickers if isinstance(ticker, str) else False
+
 
 class AllExpr(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["all"] = "all"
-    items: list["BoolExprItem"]
+    items: list["BoolExprItem"] = Field(min_length=1)
     name: str | None = None
+
+    def evaluate(self, context: ExpressionContext) -> bool | None:
+        unresolved = False
+        for item in self.items:
+            value = item.evaluate(context)
+            if value is False:
+                return False
+            unresolved |= value is None
+        return None if unresolved else True
 
 
 class AnyExpr(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["any"] = "any"
-    items: list["BoolExprItem"]
+    items: list["BoolExprItem"] = Field(min_length=1)
     name: str | None = None
+
+    def evaluate(self, context: ExpressionContext) -> bool | None:
+        unresolved = False
+        for item in self.items:
+            value = item.evaluate(context)
+            if value is True:
+                return True
+            unresolved |= value is None
+        return None if unresolved else False
 
 
 class NotExpr(BaseModel):
@@ -256,6 +383,10 @@ class NotExpr(BaseModel):
     type: Literal["not"] = "not"
     item: "BoolExprItem"
 
+    def evaluate(self, context: ExpressionContext) -> bool | None:
+        value = self.item.evaluate(context)
+        return None if value is None else not value
+
 
 class SignalExpr(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -263,11 +394,11 @@ class SignalExpr(BaseModel):
     type: Literal["signal"] = "signal"
     ticker: str
     column: str
-    gt: float | int | None = None
-    gte: float | int | None = None
-    lt: float | int | None = None
-    lte: float | int | None = None
-    eq: bool | float | int | None = None
+    gt: StrictFloat | StrictInt | None = None
+    gte: StrictFloat | StrictInt | None = None
+    lt: StrictFloat | StrictInt | None = None
+    lte: StrictFloat | StrictInt | None = None
+    eq: bool | StrictFloat | StrictInt | None = None
 
     @model_validator(mode="after")
     def _one_op(self) -> SignalExpr:
@@ -275,6 +406,9 @@ class SignalExpr(BaseModel):
         if sum(x is not None for x in ops) != 1:
             raise ValueError("signal requires exactly one of gt, gte, lt, lte, eq")
         return self
+
+    def evaluate(self, context: ExpressionContext) -> bool | None:
+        return context.special(self)
 
 
 class RegimeExpr(BaseModel):
@@ -288,14 +422,17 @@ class RegimeExpr(BaseModel):
     # exactly the case in the Studio process, where `sigmarail_lab` is not importable. Nine
     # `regime` nodes in the stored corpus use it.
     source: str = "regime"
-    eq: bool | float | int | None = None
-    gte: float | int | None = None
+    eq: bool | StrictFloat | StrictInt | None = None
+    gte: StrictFloat | StrictInt | None = None
 
     @model_validator(mode="after")
     def _one_op(self) -> RegimeExpr:
         if (self.eq is None) == (self.gte is None):
             raise ValueError("regime requires exactly one of eq or gte")
         return self
+
+    def evaluate(self, context: ExpressionContext) -> bool | None:
+        return context.special(self)
 
 
 class SignalCompareExpr(BaseModel):
@@ -307,12 +444,18 @@ class SignalCompareExpr(BaseModel):
     op: Literal["lt", "lte", "gt", "gte", "eq"]
     right: str
 
+    def evaluate(self, context: ExpressionContext) -> bool | None:
+        return context.special(self)
+
 
 class RegimeMartAllowsEntriesExpr(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["regime_mart_allows_entries"] = "regime_mart_allows_entries"
-    eq: bool | int = 1
+    eq: bool | StrictInt = 1
+
+    def evaluate(self, context: ExpressionContext) -> bool | None:
+        return context.special(self)
 
 
 
@@ -322,7 +465,10 @@ class RegimeAllowsEntriesExpr(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["regime_allows_entries"] = "regime_allows_entries"
-    eq: bool | int = 1
+    eq: bool | StrictInt = 1
+
+    def evaluate(self, context: ExpressionContext) -> bool | None:
+        return context.special(self)
 
 
 class CondExpr(BaseModel):
@@ -341,6 +487,11 @@ class CondExpr(BaseModel):
     when: "BoolExprItem"
     then: "Operand"
     otherwise: "Operand"
+
+    def evaluate(self, context: ExpressionContext) -> float | None:
+        if self.when.evaluate(context) is True:
+            return _number(self.then, context)
+        return _number(self.otherwise, context)
 
 
 BoolExprItem = Annotated[

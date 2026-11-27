@@ -12,7 +12,7 @@ from typing import Literal, Union
 
 from .models import SigmaRailLab
 from .sigmarail_lab_v1_bind import SigmaRailStrategyV1BindingProxy, bind_sigmarail_lab_v1, bind_sigmarail_lab_v1_with_graph
-from .sigmarail_lab_v1_json import SigmaRailStrategyV1Document
+from .sigmarail_lab_v1_json import SigmaRailStrategyV1Document, SigmaRailStrategyV2Document
 from ..runtime.sigmarail_api_client import (
     SigmaRailApiClient,
     SigmaRailApiError,
@@ -49,15 +49,16 @@ def parse_algorithm_spec_for_main_py(raw: str) -> MainRunnerSpec:
             "Kind LeanFrameworkV1 uses LEAN_FRAMEWORK_V1_* (see tests/test_lean_framework_v1.py), "
             "not SIGMARAIL_LAB_* with main.py"
         )
-    if kind == "SigmaRailStrategyV1":
+    if kind in {"SigmaRailStrategyV1", "SigmaRailStrategyV2"}:
+        document_model = SigmaRailStrategyV2Document if kind == "SigmaRailStrategyV2" else SigmaRailStrategyV1Document
         try:
-            doc = SigmaRailStrategyV1Document.model_validate(data)
+            doc = document_model.model_validate(data)
         except Exception as e:
-            raise SigmaRailLabResolutionError(f"SigmaRailStrategyV1 validation failed: {e}") from e
+            raise SigmaRailLabResolutionError(f"{kind} validation failed: {e}") from e
         try:
             bound, policy_graph = bind_sigmarail_lab_v1_with_graph(doc)
         except Exception as e:
-            raise SigmaRailLabResolutionError(f"SigmaRailStrategyV1 bind failed: {e}") from e
+            raise SigmaRailLabResolutionError(f"{kind} bind failed: {e}") from e
         return SigmaRailStrategyV1BindingProxy(bound, policy_graph)
     try:
         spec = SigmaRailLab.model_validate(data)

@@ -63,4 +63,5 @@ def test_lean_workspace_defaults_inside_sigma_rail_checkout(
     assert json.loads((workspace / "lean.json").read_text(encoding="utf-8")) == {
         "id": "sigmarail-local",
         "data-folder": "data",
+        "job-organization-id": "sigmarail-local",
     }

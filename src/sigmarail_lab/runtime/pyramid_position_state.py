@@ -6,6 +6,7 @@ from typing import Any
 
 from sigmarail_lab.ir.rules import validate_phases
 from sigmarail_lab.runtime.signal_evaluation import evaluate_slot_bool
+from sigmarail_spec import DEFAULT_IMPLEMENTATION_CATALOG
 
 
 class PyramidPositionState:
@@ -51,6 +52,8 @@ class PyramidPositionState:
         self,
         row: dict[str, Any],
         contexts: dict[str, dict[str, Any]] | None = None,
+        *,
+        implementation_catalog: Any = DEFAULT_IMPLEMENTATION_CATALOG,
     ) -> bool:
         """``phases[phase_index + 1].trigger`` gate — the typed per-phase
         predicate (bool AST over the unit context, same evaluator as rule
@@ -64,7 +67,11 @@ class PyramidPositionState:
         if not trig:
             return True
         try:
-            return evaluate_slot_bool(row, trig, contexts=contexts)
+            return evaluate_slot_bool(
+                row, trig, contexts=contexts, catalog=implementation_catalog,
+                site="pcm", slot="pcm",
+                allowed_namespaces=frozenset({"cand", "hold", "acct", "pyr", "regime"}),
+            )
         except Exception:
             return False
 

@@ -13,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = ROOT.parents[1]
 RUNTIME_FILES = (
     "expr.py",
+    "expression_context.py",
+    "implementation_catalog.py",
     "evaluate.py",
     "entry_trigger_ast.py",
     "universe_query.py",
@@ -38,6 +40,9 @@ def expected_files(destination: Path) -> dict[str, bytes]:
         "    evaluate_slot_number, evaluate_where_ast,\n"
         ")\n"
         "from .entry_trigger_ast import ENUM_TRIGGER_TYPES, compile_entry_trigger, trigger_eval_row\n"
+        "from .implementation_catalog import (\n"
+        "    DEFAULT_IMPLEMENTATION_CATALOG, ExecutableRule, ImplementationCatalog, NodeCapabilities,\n"
+        ")\n"
         "from .strategy import *  # noqa: F403\n"
         "from .universe_query import UniverseQueryV1, universe_v1_allowed_columns\n"
     ).encode()

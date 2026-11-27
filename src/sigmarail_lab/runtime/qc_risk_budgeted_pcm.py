@@ -21,12 +21,14 @@ from sigmarail_lab.ir.pcm_ladder import (
     generate_scale_expr,
     generate_slots_expr,
 )
-from sigmarail_lab.ir.rules import ACTION_TERMINAL, validate_phases, validate_rules
+from sigmarail_lab.ir.rules import Rule, validate_phases, validate_rules
 from sigmarail_lab.runtime.pyramid_position_state import PyramidPositionState
 from sigmarail_lab.runtime.signal_evaluation import evaluate_slot_bool, evaluate_slot_number
 from sigmarail_lab.runtime._acct_stats import trailing_loss_streak
 from sigmarail_lab.runtime.action_args import action_arg_number
 from sigmarail_lab.runtime.policy_overrides import resolve_policy_overrides
+from sigmarail_spec.expression_context import ExpressionContext
+from sigmarail_spec import DEFAULT_IMPLEMENTATION_CATALOG
 
 try:
     from AlgorithmImports import *  # noqa: F401,F403
@@ -54,6 +56,105 @@ except ImportError:
             pt.Quantity = percent
             pt.Tag = ""
             return pt
+
+
+class _PcmRuleExecutionContext:
+    """LEAN effect adapter for typed PCM actions."""
+
+    def __init__(self, owner, *, algorithm, rule, row, contexts, ticker, symbol,
+                 trade_symbol, leverage, size_expr, hold, targets, acct, today,
+                 regime_ctx, as_of, portfolio_value, fired):
+        self.owner = owner
+        self.algorithm, self.rule, self.row, self.contexts = algorithm, rule, row, contexts
+        self.ticker, self.symbol, self.trade_symbol = ticker, symbol, trade_symbol
+        self.leverage, self.size_expr, self.hold = leverage, size_expr, hold
+        self.targets, self.acct, self.today = targets, acct, today
+        self.regime_ctx, self.as_of, self.portfolio_value = regime_ctx, as_of, portfolio_value
+        self.fired = fired
+
+    def expression_context(self):
+        return ExpressionContext(
+            row=self.row, contexts=self.contexts, site="pcm",
+            allowed_namespaces=frozenset({"cand", "hold", "acct", "pyr", "regime"}),
+        )
+
+    def action_context(self): return self
+    def rule_has_fired(self, name): return name in self.fired
+    def mark_rule_fired(self, name): self.fired.add(name)
+
+    def number(self, operand):
+        return evaluate_slot_number(
+            self.row, operand.model_dump() if hasattr(operand, "model_dump") else operand,
+            contexts=self.contexts, site="pcm", catalog=self.owner._implementation_catalog,
+            slot="pcm",
+            allowed_namespaces=frozenset({"cand", "hold", "acct", "pyr", "regime"}),
+        )
+
+    def skip(self): return None
+    def resize(self, value):
+        if value is not None:
+            target_symbol = self.owner._invested_symbols.get(self.ticker) or self.symbol
+            self.owner._emit_weight(
+                self.algorithm, target_symbol, float(value),
+                str(self.rule.tag or self.rule.name), self.ticker, self.targets,
+            )
+
+    def _sized_weight(self, scale):
+        base = evaluate_slot_number(
+            self.row, self.size_expr, contexts=self.contexts, site="pcm",
+            catalog=self.owner._implementation_catalog, slot="pcm",
+            allowed_namespaces=frozenset({"cand", "hold", "acct", "pyr", "regime"}),
+        )
+        if base is None or scale is None or base <= 0 or scale <= 0:
+            return None
+        return base * scale
+
+    def _unit_tag(self):
+        tag = str(self.rule.tag or self.rule.name)
+        if self.leverage > 1.0:
+            surrogate = f"surrogate_{self.leverage:.1f}x:underlying={self.ticker}"
+            tag = f"{tag}_{surrogate}" if tag else surrogate
+        return tag
+
+    def enter(self, scale):
+        weight = self._sized_weight(scale)
+        if weight is not None:
+            self.owner._do_enter(
+                self.algorithm, unit_sym=self.trade_symbol, ticker=self.ticker,
+                weight=weight, tag=self._unit_tag(), row=self.row,
+                targets=self.targets, acct=self.acct, today=self.today,
+            )
+
+    def add(self, scale):
+        weight = self._sized_weight(scale)
+        if weight is not None:
+            self.owner._do_add(
+                self.algorithm, self.symbol, self.trade_symbol, self.ticker,
+                weight=weight, tag=self._unit_tag(), hold=self.hold,
+                targets=self.targets, row=self.row, contexts=self.contexts,
+            )
+
+    def displace(self, action):
+        self.owner._do_displace(
+            self.algorithm, action.model_dump(exclude_none=True), self.acct,
+            self.regime_ctx, self.targets, self.today, self.as_of,
+            self.portfolio_value, tag=str(self.rule.tag or self.rule.name),
+            row=self.row, contexts=self.contexts,
+        )
+
+    def arm_cooldown(self, days):
+        if days is not None and days > 0:
+            self.owner._displacement_cooldown[self.ticker] = self.today + timedelta(days=days)
+
+    def set_flag(self, flag):
+        if flag:
+            self.owner._pcm_flags.setdefault(self.ticker, set()).add(flag)
+            self.contexts["hold"][flag] = 1.0
+
+    def exit(self, _fraction): raise RuntimeError("exit is not a PCM action")
+    def trim(self, _fraction): raise RuntimeError("trim is not a PCM action")
+    def ratchet_stop(self, _value, _mode): raise RuntimeError("ratchet_stop is not a PCM action")
+    def cap_weight(self, _value): raise RuntimeError("cap_weight is not a PCM action")
 
 
 class RiskBudgetedPortfolioConstructionModel(PortfolioConstructionModel):
@@ -126,6 +227,7 @@ class RiskBudgetedPortfolioConstructionModel(PortfolioConstructionModel):
         slots_expr: dict | None = None,
         order_expr: dict | None = None,
         store: Any = None,
+        implementation_catalog: Any = None,
         **_extra: Any,
     ):
         self._risk_per_trade_pct = float(risk_per_trade_pct)
@@ -176,6 +278,7 @@ class RiskBudgetedPortfolioConstructionModel(PortfolioConstructionModel):
         else:
             self._surrogate_router = surrogate_router
         self._store = store
+        self._implementation_catalog = implementation_catalog or DEFAULT_IMPLEMENTATION_CATALOG
         self._last_effective_scale = 1.0
         self._pyramid_states: dict[str, PyramidPositionState] = {}
         self._last_known_rs: dict[str, float] = {}
@@ -187,13 +290,10 @@ class RiskBudgetedPortfolioConstructionModel(PortfolioConstructionModel):
         # non-empty list → authored & authoritative; [] → fail-closed.
         if rules is None:
             self._rules_from_defaults = True
-            self._rules = [
-                _r.model_dump()
-                for _r in validate_rules(
-                    self._generated_ladder(),
-                    slot="PortfolioConstruction(generated)",
-                )
-            ]
+            self._rules = validate_rules(
+                self._generated_ladder(), slot="PortfolioConstruction(generated)",
+                catalog=self._implementation_catalog,
+            )
         elif not rules:
             raise ValueError(
                 "RiskBudgetedPortfolioConstructionModel: 'rules' must be a "
@@ -202,10 +302,9 @@ class RiskBudgetedPortfolioConstructionModel(PortfolioConstructionModel):
             )
         else:
             self._rules_from_defaults = False
-            self._rules = [
-                _r.model_dump()
-                for _r in validate_rules(rules, slot="PortfolioConstruction")
-            ]
+            self._rules = validate_rules(
+                rules, slot="PortfolioConstruction", catalog=self._implementation_catalog
+            )
         self._size_expr_authored = size_expr is not None
         self._size_expr = dict(size_expr) if size_expr is not None else self._generated_size_expr()
         # Book-level ASTs — same contract: authored wins, absent → generated.
@@ -608,7 +707,10 @@ class RiskBudgetedPortfolioConstructionModel(PortfolioConstructionModel):
         book_ctx = {"regime": regime_ctx, "acct": acct}
 
         try:
-            eff = evaluate_slot_number({}, self._scale_expr, contexts=book_ctx)
+            eff = evaluate_slot_number(
+                {}, self._scale_expr, contexts=book_ctx, catalog=self._implementation_catalog,
+                site="pcm", slot="pcm", allowed_namespaces=frozenset({"acct", "regime"}),
+            )
         except Exception as exc:
             eff = None
             try:
@@ -620,7 +722,10 @@ class RiskBudgetedPortfolioConstructionModel(PortfolioConstructionModel):
         regime_ctx["scale"] = float(effective_scale)
 
         try:
-            slots_v = evaluate_slot_number({}, self._slots_expr, contexts=book_ctx)
+            slots_v = evaluate_slot_number(
+                {}, self._slots_expr, contexts=book_ctx, catalog=self._implementation_catalog,
+                site="pcm", slot="pcm", allowed_namespaces=frozenset({"acct", "regime"}),
+            )
         except Exception as exc:
             slots_v = None
             try:
@@ -713,7 +818,10 @@ class RiskBudgetedPortfolioConstructionModel(PortfolioConstructionModel):
             "regime": regime_ctx,
         }
         try:
-            key = evaluate_slot_number(row, self._order_expr, contexts=ctx)
+            key = evaluate_slot_number(
+                row, self._order_expr, contexts=ctx, catalog=self._implementation_catalog,
+                site="pcm", slot="pcm", allowed_namespaces=frozenset({"cand", "hold", "acct", "regime"}),
+            )
         except Exception as exc:
             key = None
             try:
@@ -765,7 +873,10 @@ class RiskBudgetedPortfolioConstructionModel(PortfolioConstructionModel):
         size_expr = self._size_expr
         if self._policy_overrides:
             try:
-                ov = resolve_policy_overrides(self._policy_overrides, row, consumer="pcm")
+                ov = resolve_policy_overrides(
+                    self._policy_overrides, row, consumer="pcm",
+                    implementation_catalog=self._implementation_catalog,
+                )
             except Exception:
                 ov = {}
             if ov:
@@ -774,13 +885,10 @@ class RiskBudgetedPortfolioConstructionModel(PortfolioConstructionModel):
                 if not self._size_expr_authored:
                     size_expr = self._generated_size_expr(ov)
                 if self._rules_from_defaults:
-                    rules = [
-                        _r.model_dump()
-                        for _r in validate_rules(
-                            self._generated_ladder(ov),
-                            slot="PortfolioConstruction(generated)",
-                        )
-                    ]
+                    rules = validate_rules(
+                        self._generated_ladder(ov), slot="PortfolioConstruction(generated)",
+                        catalog=self._implementation_catalog,
+                    )
                 # Generated ASTs read magnitude knobs via bindings — overlay the
                 # resolved override onto this unit's acct binding so the override
                 # still lands (per-unit contexts; the shared acct dict is untouched).
@@ -792,94 +900,35 @@ class RiskBudgetedPortfolioConstructionModel(PortfolioConstructionModel):
                 if acct_ov:
                     contexts = {**contexts, "acct": {**acct, **acct_ov}}
 
-        sorted_rules = sorted(
-            enumerate(rules or []),
-            key=lambda x: (x[1].get("priority", 0) if isinstance(x[1], dict) else 0, x[0]),
+        rule_models = rules if all(hasattr(item, "execute") for item in (rules or [])) else validate_rules(
+            list(rules or []), slot="PortfolioConstruction", catalog=self._implementation_catalog
         )
+        sorted_rules = sorted(enumerate(rule_models), key=lambda pair: (pair[1].priority, pair[0]))
         for _idx, rule in sorted_rules:
-            name = rule.get("name", f"rule_{_idx}")
-            when = rule.get("when", {})
-            if rule.get("once", False) and name in fired:
+            name = rule.name or f"rule_{_idx}"
+            if rule.once and name in fired:
                 continue
+            self._decision_rule_matches_by_ticker.setdefault(ticker, []).append({
+                "rule": str(name),
+                "priority": rule.priority,
+                "actions": [action.type for action in rule.then],
+            })
+            execution_context = _PcmRuleExecutionContext(
+                self, algorithm=algorithm, rule=rule, row=row, contexts=contexts,
+                ticker=ticker, symbol=symbol, trade_symbol=trade_symbol,
+                leverage=leverage, size_expr=size_expr, hold=hold, targets=targets,
+                acct=acct, today=today, regime_ctx=regime_ctx, as_of=as_of,
+                portfolio_value=portfolio_value, fired=fired,
+            )
             try:
-                matched = evaluate_slot_bool(row, when, contexts=contexts)
+                result = rule.execute(execution_context)
             except Exception as exc:
-                matched = False
                 try:
                     algorithm.Debug(f"⚠️ PCM RULE EVAL ERROR [{ticker}] {name}: {exc}")
                 except Exception:
                     pass
-            if not matched:
                 continue
-            self._decision_rule_matches_by_ticker.setdefault(ticker, []).append({
-                "rule": str(name),
-                "priority": rule.get("priority"),
-                "actions": [
-                    str(action.get("type")) for action in rule.get("then", [])
-                    if isinstance(action, dict) and action.get("type")
-                ],
-            })
-            terminal = False
-            for action in rule.get("then", []):
-                if not isinstance(action, dict):
-                    continue
-                atype = action.get("type")
-                if ACTION_TERMINAL.get(atype, False):
-                    terminal = True
-                if atype == "skip":
-                    pass  # decided: nothing emitted
-                elif atype == "resize":
-                    to_val = evaluate_slot_number(row, action.get("to"), contexts=contexts)
-                    if to_val is not None:
-                        tgt_sym = (
-                            self._invested_symbols.get(ticker) or symbol
-                        )
-                        self._emit_weight(
-                            algorithm, tgt_sym, float(to_val),
-                            str(rule.get("tag") or name), ticker, targets,
-                        )
-                elif atype == "enter" or atype == "add":
-                    base = evaluate_slot_number(row, size_expr, contexts=contexts)
-                    scale = evaluate_slot_number(
-                        row, action.get("size_scale") or {"type": "lit", "value": 1.0},
-                        contexts=contexts,
-                    )
-                    if base is None or scale is None or base <= 0 or scale <= 0:
-                        continue
-                    unit_tag = str(rule.get("tag") or name)
-                    if leverage > 1.0:
-                        surr = f"surrogate_{leverage:.1f}x:underlying={ticker}"
-                        unit_tag = f"{unit_tag}_{surr}" if unit_tag else surr
-                    if atype == "enter":
-                        self._do_enter(
-                            algorithm, unit_sym=trade_symbol, ticker=ticker,
-                            weight=base * scale, tag=unit_tag,
-                            row=row, targets=targets, acct=acct, today=today,
-                        )
-                    else:
-                        self._do_add(
-                            algorithm, symbol, trade_symbol, ticker,
-                            weight=base * scale, tag=unit_tag,
-                            hold=hold, targets=targets,
-                            row=row, contexts=contexts,
-                        )
-                elif atype == "displace":
-                    self._do_displace(
-                        algorithm, action, acct, regime_ctx, targets, today,
-                        as_of, portfolio_value,
-                        tag=str(rule.get("tag") or name),
-                        row=row, contexts=contexts,
-                    )
-                elif atype == "arm_cooldown":
-                    days = int(action_arg_number(row, action, "days", contexts=contexts, default=0.0) or 0)
-                    if days > 0:
-                        self._displacement_cooldown[ticker] = today + timedelta(days=days)
-                elif atype == "set_flag":
-                    flag = str(action.get("flag") or "")
-                    if flag:
-                        self._pcm_flags.setdefault(ticker, set()).add(flag)
-                        contexts["hold"][flag] = 1.0
-            if terminal:
+            if result["terminal"]:
                 self._pcm_rule_fired.setdefault(ticker, set()).add(name)
                 return
 
@@ -931,7 +980,9 @@ class RiskBudgetedPortfolioConstructionModel(PortfolioConstructionModel):
             self._pyramid_states[ticker] = state
         # Per-phase gate: phases[next].trigger is a typed bool AST on the unit
         # context — a failed trigger means the position holds its current phase.
-        if not state.next_phase_allows(row or {}, contexts):
+        if not state.next_phase_allows(
+            row or {}, contexts, implementation_catalog=self._implementation_catalog
+        ):
             try:
                 algorithm.Debug(f"📊 PHASE GATE [{ticker}]: trigger for next phase not met")
             except Exception:
@@ -1034,7 +1085,10 @@ class RiskBudgetedPortfolioConstructionModel(PortfolioConstructionModel):
                     "regime": regime_ctx,
                 }
                 try:
-                    s = evaluate_slot_number(h_row, score_expr, contexts=inc_ctx)
+                    s = evaluate_slot_number(
+                        h_row, score_expr, contexts=inc_ctx, catalog=self._implementation_catalog,
+                        site="pcm", slot="pcm", allowed_namespaces=frozenset({"hold", "acct", "regime"}),
+                    )
                 except Exception:
                     s = None
                 sort_key = float(s) if isinstance(s, (int, float)) else float("inf")

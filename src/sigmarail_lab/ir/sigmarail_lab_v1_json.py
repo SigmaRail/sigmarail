@@ -44,6 +44,7 @@ class SigmaRailStrategyV1Document(BaseModel):
 
     schema_version: Literal[3] = Field(alias="SchemaVersion")
     kind: Literal["SigmaRailStrategyV1"] = Field(alias="Kind")
+    expression_dialect_version: Literal[2] = Field(default=2, alias="ExpressionDialectVersion")
     title: str | None = Field(
         default=None,
         description="Human strategy name (compile/decompile round-trip; optional at runtime)",
@@ -55,3 +56,11 @@ class SigmaRailStrategyV1Document(BaseModel):
         description="Keys passed via SetParameter (regime-source, exit-mode, …) when composed with CH alpha",
     )
     sigmarail_base: SigmaRailFacet = Field(alias="SigmaRail")
+
+
+class SigmaRailStrategyV2Document(SigmaRailStrategyV1Document):
+    """Migrated strategy envelope; slot framework and query versions stay separate."""
+
+    schema_version: Literal[1] = Field(alias="SchemaVersion")
+    kind: Literal["SigmaRailStrategyV2"] = Field(alias="Kind")
+    expression_dialect_version: Literal[2] = Field(alias="ExpressionDialectVersion")

@@ -39,7 +39,7 @@ _DEFAULT_PROJECTS: list[dict[str, Any]] = [
         "id": "SigmaRailTradingLab",
         "label": "SigmaRail Trading Lab",
         "lean_cli_name": "sigmarail-run",
-        "spec_kinds": ["SigmaRailStrategyV1"],
+        "spec_kinds": ["SigmaRailStrategyV2", "SigmaRailStrategyV1"],
         "enabled": True,
     },
 ]

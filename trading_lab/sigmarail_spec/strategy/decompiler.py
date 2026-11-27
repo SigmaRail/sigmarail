@@ -1,7 +1,7 @@
-"""Pipeline decompiler: SigmaRailStrategyV1 JSON -> PipelineDocument (round-trip).
+"""Pipeline decompiler: compiled strategy JSON -> PipelineDocument (round-trip).
 
 Best-effort inverse of ``compiler.compile_pipeline``. The decompiler lets the
-UI, CLI, and MCP load any existing SigmaRailStrategyV1 spec (however it was authored)
+UI, CLI, and MCP load supported SigmaRailStrategyV1 or SigmaRailStrategyV2 specs
 back into the staged pipeline view.
 """
 
@@ -600,7 +600,7 @@ def _decompile_from_alpha_stages(
 
 
 def decompile_pipeline(spec: dict[str, Any]) -> PipelineDocument:
-    """Decompile a SigmaRailStrategyV1 JSON dict back into a PipelineDocument.
+    """Decompile a supported compiled strategy JSON dict to a PipelineDocument.
 
     Prefer ``Framework.Alpha.Parameters.stages``. Otherwise reconstruct from
     the fixed SigmaRail slots and the UniverseSelection query AST.
@@ -811,7 +811,7 @@ def decompile_pipeline(spec: dict[str, Any]) -> PipelineDocument:
 
 
 def decompile_portfolio(spec: dict[str, Any]) -> PortfolioDocument:
-    """Decompile a SigmaRailStrategyV1 JSON dict back into a PortfolioDocument.
+    """Decompile a supported compiled strategy JSON dict to a PortfolioDocument.
 
     A ``CompositeAlphaModel`` spec becomes a multi-leg portfolio (one leg per
     child alpha, each passed through verbatim via ``ModelRef``); anything else
@@ -827,8 +827,9 @@ def decompile_portfolio(spec: dict[str, Any]) -> PortfolioDocument:
         for i, child in enumerate(children):
             child_type = str(child.get("signal_mode") or f"signal_{i}")
             leg_spec = {
-                "SchemaVersion": 3,
-                "Kind": "SigmaRailStrategyV1",
+                "SchemaVersion": 1,
+                "Kind": "SigmaRailStrategyV2",
+                "ExpressionDialectVersion": 2,
                 "title": f"{child_type}_{i}",
                 "Framework": {
                     **framework,

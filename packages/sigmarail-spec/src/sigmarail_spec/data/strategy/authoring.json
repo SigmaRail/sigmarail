@@ -1,7 +1,7 @@
 {
   "authoring_flow": [
     "PipelineDocument",
-    "SigmaRailStrategyV1 with five fixed SigmaRail slots"
+    "SigmaRailStrategyV2 with five fixed SigmaRail slots"
   ],
   "capabilities_uri": "sigmarail-spec://v1/strategy/capabilities",
   "pipeline_document_schema": {
@@ -2312,6 +2312,12 @@
       "execution": {
         "$ref": "#/$defs/ExecutionConfig"
       },
+      "expression_dialect_version": {
+        "const": 2,
+        "default": 2,
+        "title": "Expression Dialect Version",
+        "type": "integer"
+      },
       "gate_combine": {
         "anyOf": [
           {
@@ -2411,6 +2417,12 @@
       },
       "risk": {
         "$ref": "#/$defs/RiskConfig"
+      },
+      "schema_version": {
+        "const": 1,
+        "default": 1,
+        "title": "Schema Version",
+        "type": "integer"
       },
       "sizing": {
         "$ref": "#/$defs/SizingConfig"

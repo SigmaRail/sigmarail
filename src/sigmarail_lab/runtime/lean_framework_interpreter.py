@@ -22,28 +22,6 @@ class LeanFrameworkInterpreterError(RuntimeError):
     """Unknown Type, bad parameters, or missing AlgorithmImports (non-Lean host)."""
 
 
-_SIGMARAIL_MODEL_PLUGINS: dict[str, Callable[[Any, dict[str, Any]], Any]] = {}
-
-
-def register_sigmarail_model_builder(
-    type_id: str,
-    builder: Callable[[Any, dict[str, Any]], Any],
-    *,
-    replace: bool = False,
-) -> None:
-    """Register a built-in LEAN model plugin for a SigmaRail framework slot.
-
-    Builders receive ``(store, parameters)``. Registration is process-local;
-    strategy documents can select only explicitly registered type IDs.
-    """
-    key = str(type_id or "").strip()
-    if not key or not callable(builder):
-        raise ValueError("type_id and callable builder are required")
-    if key in _SIGMARAIL_MODEL_PLUGINS and not replace:
-        raise ValueError(f"SigmaRail model builder {key!r} is already registered")
-    _SIGMARAIL_MODEL_PLUGINS[key] = builder
-
-
 @dataclass(frozen=True)
 class WiredFrameworkV1:
     """Concrete framework instances after wiring (for custom schedules / debugging)."""
@@ -281,7 +259,10 @@ def all_default_wirable_type_ids() -> frozenset[str]:
     return frozenset(out)
 
 
-def _default_sigmarail_store_builders() -> dict[str, Callable[[Any, dict[str, Any]], Any]]:
+def _default_sigmarail_store_builders(
+    model_plugins: dict[str, Callable[[Any, dict[str, Any]], Any]] | None = None,
+    implementation_catalog: Any = None,
+) -> dict[str, Callable[[Any, dict[str, Any]], Any]]:
     """(store, parameters_dict) -> model instance."""
     try:
         from AlgorithmImports import (  # type: ignore[import-not-found]
@@ -352,7 +333,7 @@ def _default_sigmarail_store_builders() -> dict[str, Callable[[Any, dict[str, An
     )
 
     def _alpha(s: Any, p: dict[str, Any]) -> Any:
-        return SigmaRailScreenerAlphaModel(s, **p)
+        return SigmaRailScreenerAlphaModel(s, implementation_catalog=implementation_catalog, **p)
 
     def _pcm(s: Any, p: dict[str, Any]) -> Any:
         return SigmaRailScreenerPortfolioConstructionModel(s, **p)
@@ -363,7 +344,9 @@ def _default_sigmarail_store_builders() -> dict[str, Callable[[Any, dict[str, An
     return {
         ALPHA: _alpha,
         COMPOSITE_ALPHA: lambda s, p: SigmaRailCompositeAlphaModel(s, **p),
-        PYRAMID_ALPHA: lambda s, p: SigmaRailPyramidAlphaModel(s, **p),
+        PYRAMID_ALPHA: lambda s, p: SigmaRailPyramidAlphaModel(
+            s, implementation_catalog=implementation_catalog, **p
+        ),
         PORTFOLIO_CONSTRUCTION: _pcm,
         EXECUTION: _exe,
         SECTOR_ALPHA: lambda s, p: SigmaRailSectorAlphaModel(s, **p),
@@ -380,19 +363,19 @@ def _default_sigmarail_store_builders() -> dict[str, Callable[[Any, dict[str, An
         ),
         "SwingBreakoutAlphaModel": lambda s, p: SwingBreakoutAlphaModel(store=s, **p) if "store" not in p else SwingBreakoutAlphaModel(**p),
         "SwingPullbackAlphaModel": lambda s, p: SwingPullbackAlphaModel(store=s, **p) if "store" not in p else SwingPullbackAlphaModel(**p),
-        "RiskBudgetedPortfolioConstructionModel": lambda s, p: RiskBudgetedPortfolioConstructionModel(store=s, **p) if "store" not in p else RiskBudgetedPortfolioConstructionModel(**p),
+        "RiskBudgetedPortfolioConstructionModel": lambda s, p: RiskBudgetedPortfolioConstructionModel(store=s, implementation_catalog=implementation_catalog, **p) if "store" not in p else RiskBudgetedPortfolioConstructionModel(implementation_catalog=implementation_catalog, **p),
         "PerformanceWeightedPortfolioConstructionModel": lambda s, p: PerformanceWeightedPortfolioConstructionModel(store=s, **p) if "store" not in p else PerformanceWeightedPortfolioConstructionModel(**p),
         "VolatilityTargetingPortfolioConstructionModel": lambda s, p: VolatilityTargetingPortfolioConstructionModel(store=s, **p) if "store" not in p else VolatilityTargetingPortfolioConstructionModel(**p),
         "RegimeWeightedPortfolioConstructionModel": lambda s, p: RegimeWeightedPortfolioConstructionModel(store=s, **p) if "store" not in p else RegimeWeightedPortfolioConstructionModel(**p),
-        "SwingProgressiveRiskManagementModel": lambda s, p: SwingProgressiveRiskManagementModel(store=s, **p) if "store" not in p else SwingProgressiveRiskManagementModel(**p),
+        "SwingProgressiveRiskManagementModel": lambda s, p: SwingProgressiveRiskManagementModel(store=s, implementation_catalog=implementation_catalog, **p) if "store" not in p else SwingProgressiveRiskManagementModel(implementation_catalog=implementation_catalog, **p),
         HEDGE_RISK: lambda s, p: SigmaRailHedgeModel(s, **p),
         "NullRiskManagementModel": lambda s, p: NullRiskManagementModel(),
         # Strategy authors always name the fixed SigmaRail risk slot. An empty
         # rule set has the explicit no-risk behavior; rules remain slot data.
-        "SigmaRailRiskManagementModel": lambda s, p: _build_sigmarail_risk_model(p, s),
+        "SigmaRailRiskManagementModel": lambda s, p: _build_sigmarail_risk_model(p, s, implementation_catalog),
         "MaximumDrawdownPercentPerSecurity": lambda s, p: MaximumDrawdownPercentPerSecurity(**p),
     }
-    for type_id, builder in _SIGMARAIL_MODEL_PLUGINS.items():
+    for type_id, builder in (model_plugins or {}).items():
         if type_id in builders:
             raise LeanFrameworkInterpreterError(
                 f"registered model plugin {type_id!r} conflicts with a built-in builder"
@@ -401,7 +384,7 @@ def _default_sigmarail_store_builders() -> dict[str, Callable[[Any, dict[str, An
     return builders
 
 
-def _build_sigmarail_risk_model(parameters: dict[str, Any], store: Any) -> Any:
+def _build_sigmarail_risk_model(parameters: dict[str, Any], store: Any, implementation_catalog: Any = None) -> Any:
     """Translate declarative SigmaRail risk rules to the fixed internal risk adapter."""
     parameters = dict(parameters or {})
     rules = parameters.get("rules")
@@ -434,7 +417,9 @@ def _build_sigmarail_risk_model(parameters: dict[str, Any], store: Any) -> Any:
         kind = str(rule.get("kind") or "")
         rule_params = dict(rule.get("parameters") or {})
         if kind == "progressive":
-            models.append(SwingProgressiveRiskManagementModel(store=store, **rule_params))
+            models.append(SwingProgressiveRiskManagementModel(
+                store=store, implementation_catalog=implementation_catalog, **rule_params
+            ))
         elif kind == "hedge":
             models.append(SigmaRailHedgeModel(store, **rule_params))
         elif kind in factories:
@@ -535,9 +520,11 @@ def _wire_store_hybrid_default(
     store: Any,
     *,
     normalize: bool,
+    model_plugins: dict[str, Callable[[Any, dict[str, Any]], Any]] | None = None,
+    implementation_catalog: Any = None,
 ) -> WiredFrameworkV1:
     """Default registry: store-backed plugins + standard QC types (no store in ctor)."""
-    store_builders = _default_sigmarail_store_builders()
+    store_builders = _default_sigmarail_store_builders(model_plugins, implementation_catalog)
     lean_reg = _default_lean_registry()
     instances: list[Any] = []
     for spec, setter in _slot_setters(algorithm, bundle):
@@ -566,6 +553,8 @@ def wire_framework_bundle_v1(
     *,
     store: Any | None = None,
     registry: dict[str, Any] | None = None,
+    model_plugins: dict[str, Callable[[Any, dict[str, Any]], Any]] | None = None,
+    implementation_catalog: Any = None,
     normalize: bool = True,
 ) -> WiredFrameworkV1:
     """
@@ -601,7 +590,10 @@ def wire_framework_bundle_v1(
                 setter(instance)
                 instances.append(instance)
             return WiredFrameworkV1(*instances)
-        return _wire_store_hybrid_default(algorithm, bundle, store, normalize=normalize)
+        return _wire_store_hybrid_default(
+            algorithm, bundle, store, normalize=normalize, model_plugins=model_plugins,
+            implementation_catalog=implementation_catalog,
+        )
 
     reg: dict[str, type] = registry if registry is not None else _default_lean_registry()
     instances_lean: list[Any] = []
@@ -647,6 +639,8 @@ def wire_lean_framework_v1(
     *,
     store: Any | None = None,
     registry: dict[str, Any] | None = None,
+    model_plugins: dict[str, Callable[[Any, dict[str, Any]], Any]] | None = None,
+    implementation_catalog: Any = None,
     normalize: bool = True,
 ) -> WiredFrameworkV1:
     """
@@ -659,6 +653,8 @@ def wire_lean_framework_v1(
         doc.framework,
         store=store,
         registry=registry,
+        model_plugins=model_plugins,
+        implementation_catalog=implementation_catalog,
         normalize=normalize,
     )
 

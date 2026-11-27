@@ -1,9 +1,8 @@
 """Operands: `col`, `lit`, `formula` — and when the root itself is an operand.
 
-* `col` may carry `offset`, but be careful: the **row evaluators ignore it** — they look
-  the column up in the row as-is, so `offset=5` and `offset=0` give the same value. It is
-  honoured by the SQL compiler in SigmaRail. Do not rely on it in a row-evaluated slot.
-* `lit` holds a number or a string; a bare Python number/string also works in an operand slot.
+* `col` may carry a non-negative `offset` (`0` is current, `1` is one bar ago). SQL lowering
+  supports offsets; row-only runtime contexts reject non-zero offsets because they have no history.
+* `lit` holds a finite number. Booleans and strings cannot be coerced to numbers.
 * `formula` is strictly binary (`+ - * /`) and nests through `args`. Division by zero yields
   `None` rather than infinity, so the comparison fails closed.
 * `SpecExpr` — not `BoolExprItem` — is the union for fields that may root at a bare operand.
@@ -15,7 +14,7 @@
 
 from pydantic import TypeAdapter, ValidationError
 
-from sigmarail_spec import ColRef, LitVal, SpecExpr, evaluate_where_ast, parse_bool_expr
+from sigmarail_spec import ColRef, LitVal, SpecExpr, evaluate_slot_number, evaluate_where_ast, parse_bool_expr
 
 # Risk-adjusted momentum: rs_rating / atr_14 >= 10
 RATIO = {
@@ -51,8 +50,17 @@ def main() -> None:
         print("operand root, BoolExprItem  : refused — use SpecExpr for operand-rooted fields")
 
     print()
-    print("ColRef can reference a prior bar:", ColRef(name="close", offset=1).model_dump())
-    print("LitVal accepts strings as well  :", LitVal(value="breakout").model_dump())
+    prior = ColRef(name="close", offset=1)
+    print("prior-bar expression is valid  :", prior.model_dump())
+    try:
+        evaluate_slot_number({"close": 100}, prior)
+    except ValueError as exc:
+        print("row runtime rejects missing history:", exc)
+    print("numeric literal is valid       :", LitVal(value=1.25).model_dump())
+    try:
+        LitVal(value="breakout")
+    except ValidationError:
+        print("text literal is rejected       : use a typed text predicate/selector")
 
 
 if __name__ == "__main__":

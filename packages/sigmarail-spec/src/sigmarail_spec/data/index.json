@@ -135,7 +135,7 @@
       "uri": "sigmarail-spec://v1/strategy/capabilities"
     },
     {
-      "description": "SigmaRailStrategyV1 and LEAN framework execution schemas and slot index.",
+      "description": "SigmaRailStrategyV1 legacy, SigmaRailStrategyV2 current, and LEAN framework execution schemas and slot index.",
       "id": "strategy.execution",
       "path": "strategy/execution.json",
       "title": "LEAN execution contract",

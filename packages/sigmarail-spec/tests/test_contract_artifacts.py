@@ -85,7 +85,11 @@ def test_strategy_slot_documents_are_focused_and_partition_runtime_types() -> No
     for doc in slot_docs:
         assert "lean_framework_schema" not in doc
         assert "executable_strategy_schema" not in doc
+        assert "executable_strategy_v2_schema" not in doc
         assert set(doc["capability_types"]) == set(doc["type_ids"])
+
+    assert execution["executable_strategy_schema"]["properties"]["Kind"]["const"] == "SigmaRailStrategyV1"
+    assert execution["executable_strategy_v2_schema"]["properties"]["Kind"]["const"] == "SigmaRailStrategyV2"
 
 
 def test_fields_and_transforms_resolve_to_schema_and_exclusions_stay_excluded() -> None:

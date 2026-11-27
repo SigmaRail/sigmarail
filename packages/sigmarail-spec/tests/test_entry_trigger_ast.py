@@ -14,9 +14,9 @@ from __future__ import annotations
 import pytest
 
 from sigmarail_spec.entry_trigger_ast import (
+    EntryTriggerCatalog,
     ENUM_TRIGGER_TYPES,
     compile_entry_trigger,
-    register_entry_trigger,
     trigger_eval_row,
 )
 from sigmarail_spec.evaluate import evaluate_single_trigger, evaluate_slot_bool
@@ -137,13 +137,16 @@ def test_compile_returns_none_for_expr_and_unknown() -> None:
 
 
 def test_registered_trigger_lowers_to_shared_expression_interpreter() -> None:
-    register_entry_trigger(
-        "test_registered_trigger",
-        lambda _trigger: {"type": "gte", "left": {"type": "col", "name": "score"}, "right": {"type": "lit", "value": 7}},
-    )
-    assert "test_registered_trigger" in ENUM_TRIGGER_TYPES
-    assert evaluate_single_trigger({"score": 8}, {"type": "test_registered_trigger"}) is True
-    assert evaluate_single_trigger({"score": 6}, {"type": "test_registered_trigger"}) is False
+    catalog = EntryTriggerCatalog({
+        "test_registered_trigger": lambda _trigger: {"type": "gte", "left": {"type": "col", "name": "score"}, "right": {"type": "lit", "value": 7}},
+    })
+    assert "test_registered_trigger" in catalog.trigger_types
+    assert evaluate_single_trigger(
+        {"score": 8}, {"type": "test_registered_trigger"}, trigger_catalog=catalog
+    ) is True
+    assert evaluate_single_trigger(
+        {"score": 6}, {"type": "test_registered_trigger"}, trigger_catalog=catalog
+    ) is False
 
 
 def test_unknown_enum_trigger_fails_closed() -> None:

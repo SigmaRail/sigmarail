@@ -33,7 +33,7 @@ Move the existing Studio application into the SigmaRail project family while ret
 - The source Studio imports `sigmarail.features` across 27 Python files for screen execution, field/column registries, query compilation, templates, ClickHouse configuration, strategy validation, and runtime reports.
 - SigmaRail Core owns SQL schema, transforms, loading/population, configuration, and low-level ClickHouse access. The query/screener runtime is being added alongside Studio in this repository.
 - SigmaRail Spec publishes machine-readable data/field/lineage documents and expression/strategy contracts. It describes capabilities; it does not execute ClickHouse queries or run strategies.
-- The current strategy payload uses a `SigmaRail` section and the versioned `SigmaRailStrategyV1` executable shape. Convert stored strategy documents to this format as part of the cutover; the runtime accepts only this canonical format.
+- New authoring uses `PipelineDocument` schema 1 with expression dialect 2 and compiles to `SigmaRailStrategyV2` schema 1. The runtime temporarily reads migrated V2 and historical V1/schema 3 documents. Convert saved strategies with the Spec migration helper before retiring the V1 reader; preserve source hashes and migration reports.
 - Knowledge-base tools depend on external-source acquisition and must remain an optional integration. They are outside the SigmaRail core data contract.
 - The source database environment utility includes destructive operations against the old production database. It is not carried as a Studio migration target.
 

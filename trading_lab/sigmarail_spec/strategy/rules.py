@@ -25,7 +25,8 @@ a PCM rule (and vice versa) fail validation.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal, Optional, Union
+from types import MappingProxyType
+from typing import Annotated, Any, Literal, Optional, Protocol, Union
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, TypeAdapter, model_validator
 
@@ -64,21 +65,54 @@ class ActionBase(BaseModel):
 
     v: int = Field(default=1, ge=1)
 
+    def apply(self, context: "ActionExecutionContext") -> Any:
+        raise NotImplementedError(f"{self.type!r} has no execution implementation")
+
+
+class ActionExecutionContext(Protocol):
+    """Site adapter primitives used by typed action implementations.
+
+    The action resolves and interprets its own parameters. The host context
+    supplies only the effect primitives appropriate to its runtime.
+    """
+
+    def number(self, operand: Any) -> float | None: ...
+    def exit(self, fraction: float | None) -> Any: ...
+    def trim(self, fraction: float | None) -> Any: ...
+    def ratchet_stop(self, value: float | None, mode: str) -> Any: ...
+    def cap_weight(self, value: float | None) -> Any: ...
+    def arm_cooldown(self, days: int | None) -> Any: ...
+    def set_flag(self, flag: str) -> Any: ...
+    def enter(self, size_scale: float | None) -> Any: ...
+    def add(self, size_scale: float | None) -> Any: ...
+    def skip(self) -> Any: ...
+    def resize(self, value: float | None) -> Any: ...
+    def displace(self, action: "Displace") -> Any: ...
+
 
 class Exit(ActionBase):
     type: Literal["exit"] = "exit"
     fraction: CoercedOperand
+
+    def apply(self, context: ActionExecutionContext) -> Any:
+        return context.exit(context.number(self.fraction))
 
 
 class Trim(ActionBase):
     type: Literal["trim"] = "trim"
     fraction: CoercedOperand
 
+    def apply(self, context: ActionExecutionContext) -> Any:
+        return context.trim(context.number(self.fraction))
+
 
 class RatchetStop(ActionBase):
     type: Literal["ratchet_stop"] = "ratchet_stop"
     to: CoercedOperand
     mode: Literal["max", "set"] = "max"
+
+    def apply(self, context: ActionExecutionContext) -> Any:
+        return context.ratchet_stop(context.number(self.to), self.mode)
 
 
 class CapWeight(ActionBase):
@@ -90,15 +124,25 @@ class CapWeight(ActionBase):
     type: Literal["cap_weight"] = "cap_weight"
     to: CoercedOperand
 
+    def apply(self, context: ActionExecutionContext) -> Any:
+        return context.cap_weight(context.number(self.to))
+
 
 class ArmCooldown(ActionBase):
     type: Literal["arm_cooldown"] = "arm_cooldown"
     days: CoercedOperand
 
+    def apply(self, context: ActionExecutionContext) -> Any:
+        value = context.number(self.days)
+        return context.arm_cooldown(None if value is None else int(value))
+
 
 class SetFlag(ActionBase):
     type: Literal["set_flag"] = "set_flag"
     flag: str = Field(min_length=1)
+
+    def apply(self, context: ActionExecutionContext) -> Any:
+        return context.set_flag(self.flag)
 
 
 # --- PCM actions (PortfolioConstruction decision units) ---
@@ -116,6 +160,9 @@ class Enter(ActionBase):
     type: Literal["enter"] = "enter"
     size_scale: Operand | None = None
 
+    def apply(self, context: ActionExecutionContext) -> Any:
+        return context.enter(1.0 if self.size_scale is None else context.number(self.size_scale))
+
 
 class Add(ActionBase):
     """Pyramid add: advance the phase state, then size_expr × size_scale."""
@@ -123,11 +170,17 @@ class Add(ActionBase):
     type: Literal["add"] = "add"
     size_scale: Operand | None = None
 
+    def apply(self, context: ActionExecutionContext) -> Any:
+        return context.add(1.0 if self.size_scale is None else context.number(self.size_scale))
+
 
 class Skip(ActionBase):
     """Pass on this unit today — no target emitted. Terminal."""
 
     type: Literal["skip"] = "skip"
+
+    def apply(self, context: ActionExecutionContext) -> Any:
+        return context.skip()
 
 
 class Resize(ActionBase):
@@ -135,6 +188,9 @@ class Resize(ActionBase):
 
     type: Literal["resize"] = "resize"
     to: CoercedOperand
+
+    def apply(self, context: ActionExecutionContext) -> Any:
+        return context.resize(context.number(self.to))
 
 
 class Displace(ActionBase):
@@ -166,6 +222,9 @@ class Displace(ActionBase):
         default={"type": "lit", "value": 2}, validate_default=True
     )
     incumbent_score: Optional[Operand] = None
+
+    def apply(self, context: ActionExecutionContext) -> Any:
+        return context.displace(self)
 
 
 ActionNode = Annotated[
@@ -230,10 +289,12 @@ ACTION_REGISTRY: dict[str, ActionSpec] = {
         {"type": "displace", "min_incumbent_days": 5, "max_incumbent_r": 1.0, "cooldown_days": 14, "max_per_day": 2},
     ),
 }
+ACTION_REGISTRY = MappingProxyType(ACTION_REGISTRY)
 
 ACTION_TERMINAL: dict[str, bool] = {
     name: spec.terminal for name, spec in ACTION_REGISTRY.items()
 }
+ACTION_TERMINAL = MappingProxyType(ACTION_TERMINAL)
 
 # Per-slot action vocabularies — derived from the registry. Shared actions
 # (arm_cooldown/set_flag) appear in both; the rest are slot-specific — a risk
@@ -292,6 +353,7 @@ _ACTION_CLASSES: dict[str, type[BaseModel]] = {
     "resize": Resize,
     "displace": Displace,
 }
+_ACTION_CLASSES = MappingProxyType(_ACTION_CLASSES)
 
 
 class Phase(BaseModel):
@@ -351,12 +413,40 @@ class Rule(BaseModel):
             raise ValueError("once=true requires a non-empty name")
         return self
 
+    def execute(self, context: "RuleExecutionContext") -> "RuleExecutionResult":
+        """Evaluate this typed rule and execute actions in authored order."""
+        if self.once and context.rule_has_fired(self.name):
+            return RuleExecutionResult(False, False, skipped="once")
+        if self.when.evaluate(context.expression_context()) is not True:
+            return RuleExecutionResult(False, False)
+        terminal = False
+        for action in self.then:
+            action.apply(context.action_context())
+            terminal = terminal or ACTION_TERMINAL.get(action.type, False)
+        context.mark_rule_fired(self.name)
+        return RuleExecutionResult(True, terminal)
+
+
+class RuleExecutionContext(ActionExecutionContext, Protocol):
+    def expression_context(self) -> Any: ...
+    def action_context(self) -> ActionExecutionContext: ...
+    def rule_has_fired(self, name: str) -> bool: ...
+    def mark_rule_fired(self, name: str) -> None: ...
+
+
+@dataclass(frozen=True)
+class RuleExecutionResult:
+    matched: bool
+    terminal: bool
+    skipped: str | None = None
+
 
 def validate_rules(
     rules: list[dict] | None,
     *,
     slot: str,
-) -> list[Rule]:
+    catalog: Any | None = None,
+) -> list[Any]:
     """Validate and parse a list of rule dicts.
 
     Raises ``ValueError`` on the first failure so the caller can surface it as
@@ -366,6 +456,22 @@ def validate_rules(
         return []
     if not isinstance(rules, list):
         raise ValueError(f"{slot}: rules must be a list, got {type(rules).__name__}")
+    if catalog is not None:
+        out = []
+        seen: set[str] = set()
+        catalog_slot = "pcm" if "portfolio" in slot.lower() or "pcm" in slot.lower() else "risk"
+        for idx, raw in enumerate(rules):
+            if not isinstance(raw, dict):
+                raise ValueError(f"{slot}[{idx}]: rule must be a dict, got {type(raw).__name__}")
+            name = str(raw.get("name") or f"rule_{idx}")
+            if name in seen:
+                raise ValueError(f"{slot}: duplicate rule name {name!r}")
+            seen.add(name)
+            try:
+                out.append(catalog.bind_rule({**raw, "name": name}, slot=catalog_slot))
+            except Exception as exc:
+                raise ValueError(f"{slot}[{idx}] ({name}): {exc}") from exc
+        return out
     out: list[Rule] = []
     seen_names: set[str] = set()
     for idx, raw in enumerate(rules):

@@ -68,9 +68,10 @@ docker compose -f deploy/compose.primary.yml down
 
 ## Ports
 
-- Frontend: `127.0.0.1:4300` (the existing Tailscale UI route targets this).
+- Frontend: open the local UI at <http://127.0.0.1:4300/>; the health endpoint is
+  <http://127.0.0.1:4300/health>. The existing Tailscale UI route targets this frontend.
 - Backend: container port 80, published at `127.0.0.1:5001` for local API
-  access; browser API traffic goes through frontend `/api`.
+  access at <http://127.0.0.1:5001/>; browser API traffic goes through frontend `/api`.
 - Postgres and Redis remain loopback-only on ports 5432 and 6379.
 - Apollo MCP listens on container port 4000 and is reachable only inside the
   Compose network. The Tailscale gateway targets the authenticated backend MCP

@@ -101,7 +101,7 @@ def test_round_trip_recompiles() -> None:
     spec1 = compile_pipeline(original)
     decompiled = decompile_pipeline(spec1)
     spec2 = compile_pipeline(decompiled)
-    assert spec2["Kind"] == "SigmaRailStrategyV1"
+    assert spec2["Kind"] == "SigmaRailStrategyV2"
     assert spec2["Framework"]["Alpha"]["Type"] == "SigmaRailScreenerAlphaModel"
 
 

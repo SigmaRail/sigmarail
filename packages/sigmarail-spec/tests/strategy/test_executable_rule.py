@@ -1,0 +1,108 @@
+from __future__ import annotations
+
+from typing import Literal
+
+import pytest
+from pydantic import BaseModel, ConfigDict
+
+from sigmarail_spec import ImplementationCatalog, NodeCapabilities
+from sigmarail_spec.expression_context import ExpressionContext
+
+
+class StubActionContext:
+    def __init__(self):
+        self.effects = []
+
+    def number(self, operand):
+        return operand.evaluate(ExpressionContext(row={"x": 12}))
+
+    def exit(self, fraction): self.effects.append(("exit", fraction))
+    def trim(self, fraction): self.effects.append(("trim", fraction))
+    def ratchet_stop(self, value, mode): self.effects.append(("ratchet_stop", value, mode))
+    def cap_weight(self, value): self.effects.append(("cap_weight", value))
+    def arm_cooldown(self, days): self.effects.append(("arm_cooldown", days))
+    def set_flag(self, flag): self.effects.append(("set_flag", flag))
+    def enter(self, scale): self.effects.append(("enter", scale))
+    def add(self, scale): self.effects.append(("add", scale))
+    def skip(self): self.effects.append(("skip",))
+    def resize(self, value): self.effects.append(("resize", value))
+    def displace(self, action): self.effects.append(("displace", action.type))
+
+
+class StubRuleContext:
+    def __init__(self):
+        self.actions = StubActionContext()
+        self.fired = set()
+
+    def expression_context(self): return ExpressionContext(row={"x": 12})
+    def action_context(self): return self.actions
+    def rule_has_fired(self, name): return name in self.fired
+    def mark_rule_fired(self, name): self.fired.add(name)
+
+
+def test_bound_rule_composes_injected_expression_and_typed_action_instances() -> None:
+    class GreaterThanTen(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        type: Literal["test_gt_ten"] = "test_gt_ten"
+
+        def evaluate(self, context: ExpressionContext) -> bool:
+            return context.row.get("x", 0) > 10
+
+    catalog = ImplementationCatalog.builtins().with_implementation(
+        "test_gt_ten", GreaterThanTen,
+        NodeCapabilities("test_gt_ten", "boolean", frozenset({"risk"}), frozenset({"slot"})),
+    )
+    rule = catalog.bind_rule({
+        "name": "exit above ten", "once": True,
+        "when": {"type": "test_gt_ten"},
+        "then": [{"type": "exit", "fraction": 0.5}, {"type": "set_flag", "flag": "recorded"}],
+    }, slot="risk")
+    context = StubRuleContext()
+    assert rule.execute(context) == {"matched": True, "terminal": True}
+    assert context.actions.effects == [("exit", 0.5), ("set_flag", "recorded")]
+    assert rule.execute(context) == {"matched": False, "terminal": False, "skipped": "once"}
+
+
+def test_rule_binding_rejects_python_paths_and_wrong_slot_actions() -> None:
+    catalog = ImplementationCatalog.builtins()
+    base = {"name": "safe", "when": {"type": "all", "items": [{"type": "eq", "left": {"type": "col", "name": "x"}, "right": {"type": "lit", "value": 1}}]}, "then": [{"type": "exit", "fraction": 1}]}
+    bad_type = {**base, "when": {"type": "python:builtins.eval"}}
+    with pytest.raises(ValueError, match="unknown implementation ID"):
+        catalog.bind_rule(bad_type, slot="risk")
+    with pytest.raises(ValueError, match="unsupported in slot"):
+        catalog.bind_rule(base, slot="pcm")
+
+
+def test_custom_implementation_must_be_strict_and_catalog_digest_is_stable() -> None:
+    class LooseExpression(BaseModel):
+        type: Literal["loose"] = "loose"
+
+        def evaluate(self, context: ExpressionContext) -> bool:
+            return True
+
+    capabilities = NodeCapabilities("loose", "boolean", frozenset({"alpha"}), frozenset({"slot"}))
+    with pytest.raises(ValueError, match="extra='forbid'"):
+        ImplementationCatalog.builtins().with_implementation("loose", LooseExpression, capabilities)
+
+    class StrictExpression(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        type: Literal["strict_test"] = "strict_test"
+
+        def evaluate(self, context: ExpressionContext) -> bool:
+            return True
+
+    catalog = ImplementationCatalog.builtins().with_implementation(
+        "strict_test", StrictExpression,
+        NodeCapabilities("strict_test", "boolean", frozenset({"alpha"}), frozenset({"slot"})),
+    )
+    assert catalog.digest == catalog.capability_document()["catalog_digest"]
+    assert catalog.digest != ImplementationCatalog.builtins().digest
+    assert "strict_test" not in ImplementationCatalog.builtins()
+
+
+def test_builtin_capabilities_only_advertise_implemented_sql_lowerings() -> None:
+    catalog = ImplementationCatalog.builtins()
+    assert "clickhouse_sql" in catalog.get("gte").capabilities.backends
+    assert "clickhouse_sql" not in catalog.get("neq").capabilities.backends
+    assert "clickhouse_sql" not in catalog.get("max").capabilities.backends
+    assert "clickhouse_sql" not in catalog.get("regime").capabilities.backends

@@ -401,7 +401,7 @@ def test_compose_endpoint_inline_universe() -> None:
     )
     assert resp.status_code == 200
     body = resp.json()
-    assert body["spec"]["Kind"] == "SigmaRailStrategyV1"
+    assert body["spec"]["Kind"] == "SigmaRailStrategyV2"
     assert body["ir_id_suggested"].startswith("studio-rsi-leaders-")
     assert body["validation"]["ok"] is True
 

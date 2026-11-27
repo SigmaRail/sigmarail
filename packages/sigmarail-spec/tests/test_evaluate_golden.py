@@ -13,11 +13,14 @@ automatically wrong, but it must be a deliberate decision, not a silent one.
 from __future__ import annotations
 
 import pytest
+from typing import Literal
+from pydantic import BaseModel, ConfigDict
 
 from sigmarail_spec import (
+    ImplementationCatalog, NodeCapabilities, Operand,
     evaluate_slot_bool, evaluate_slot_number, evaluate_where_ast,
-    register_expression_plugin,
 )
+from sigmarail_spec.expression_context import ExpressionContext
 
 ROWS = [
     {
@@ -63,13 +66,25 @@ ROWS = [
 
 
 def test_expression_plugin_can_extend_operand_evaluation() -> None:
-    register_expression_plugin(
+    class TestDouble(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        type: Literal["test_double"] = "test_double"
+        arg: Operand
+
+        def evaluate(self, context: ExpressionContext) -> float | None:
+            value = self.arg.evaluate(context)
+            return None if value is None else value * 2
+
+    catalog = ImplementationCatalog.builtins().with_implementation(
         "test_double",
-        operand=lambda row, node, evaluate: 2 * evaluate(row, node["arg"]),
+        TestDouble,
+        NodeCapabilities("test_double", "number", frozenset({"alpha"}), frozenset({"slot"})),
     )
     assert evaluate_slot_number(
         {"value": 4},
         {"type": "test_double", "arg": {"type": "col", "name": "value"}},
+        catalog=catalog,
+        slot="alpha",
     ) == 8
 
 EXPRS = {

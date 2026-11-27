@@ -157,6 +157,7 @@
                 }
               ]
             },
+            "minItems": 1,
             "title": "Items",
             "type": "array"
           },
@@ -274,6 +275,7 @@
                 }
               ]
             },
+            "minItems": 1,
             "title": "Items",
             "type": "array"
           },
@@ -1353,6 +1355,7 @@
           },
           "offset": {
             "default": 0,
+            "minimum": 0,
             "title": "Offset",
             "type": "integer"
           },
@@ -1695,12 +1698,6 @@
               },
               {
                 "type": "integer"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "boolean"
               }
             ],
             "title": "Value"
@@ -2773,6 +2770,7 @@
                 }
               ]
             },
+            "minItems": 1,
             "title": "Items",
             "type": "array"
           },
@@ -2890,6 +2888,7 @@
                 }
               ]
             },
+            "minItems": 1,
             "title": "Items",
             "type": "array"
           },
@@ -3969,6 +3968,7 @@
           },
           "offset": {
             "default": 0,
+            "minimum": 0,
             "title": "Offset",
             "type": "integer"
           },
@@ -4311,12 +4311,6 @@
               },
               {
                 "type": "integer"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "boolean"
               }
             ],
             "title": "Value"

@@ -35,10 +35,11 @@ implementations. Optional features remain registered until their replacement is 
 
 ## Strategy format rule
 
-`SigmaRail`, `SigmaRailStrategyV1`, and `C-SIGMARAIL-EXPR-V1` are the canonical serialized
-identifiers. Convert saved strategies to this format directly, preserve their strategy IDs
-and lineage, and remove readers for retired identifiers. Do not add a compatibility reader
-for an older strategy format.
+`SigmaRail` and `SigmaRailStrategyV2` are the current serialized identifiers; the expression
+dialect is versioned independently as dialect 2. Migrate `SigmaRailStrategyV1`/schema 3
+documents with the Spec migration helper, preserve their strategy IDs and source hashes, and
+remove the V1 reader only after the saved corpus has migrated. V1 remains readable during
+that migration window.
 
 ## Release gate
 

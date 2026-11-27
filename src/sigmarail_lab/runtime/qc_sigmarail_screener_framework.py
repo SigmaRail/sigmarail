@@ -76,6 +76,7 @@ except ImportError:
 
 from sigmarail_lab.runtime.sigmarail_screener_price_policy import mtm_price_for_holding
 from sigmarail_lab.runtime.signal_evaluation import evaluate_entry_triggers
+from sigmarail_spec import DEFAULT_IMPLEMENTATION_CATALOG, DEFAULT_ENTRY_TRIGGER_CATALOG
 
 
 class SigmaRailRiskManagementModel(RiskManagementModel):
@@ -213,9 +214,13 @@ class SigmaRailScreenerAlphaModel(AlphaModel):
         stop_loss=None,
         signal_mode="screen",
         signal_duration_days=5,
+        implementation_catalog=None,
+        entry_trigger_catalog=None,
         **kwargs,
     ):
         self._store = store
+        self._implementation_catalog = implementation_catalog or DEFAULT_IMPLEMENTATION_CATALOG
+        self._entry_trigger_catalog = entry_trigger_catalog or DEFAULT_ENTRY_TRIGGER_CATALOG
         self._max_positions = max_positions
         self._min_hold_days = min_hold_days
         self._stop_loss_pct = stop_loss_pct
@@ -410,7 +415,11 @@ class SigmaRailScreenerAlphaModel(AlphaModel):
             if self._entry_triggers:
                 row = self._store.get_screener_row(ticker, as_of)
                 current_px = _security_price(algorithm, symbol)
-                if not evaluate_entry_triggers(row, self._entry_triggers, current_price=current_px):
+                if not evaluate_entry_triggers(
+                    row, self._entry_triggers, current_price=current_px,
+                    catalog=self._implementation_catalog,
+                    trigger_catalog=self._entry_trigger_catalog,
+                ):
                     continue
             raw_score = scores.get(ticker, min_score)
             confidence = (raw_score - min_score) / score_range
@@ -614,7 +623,11 @@ class SigmaRailCompositeAlphaModel(AlphaModel):
             if self._entry_triggers:
                 row = all_rows.get(ticker) or {}
                 current_px = _security_price(algorithm, symbol)
-                if not evaluate_entry_triggers(row, self._entry_triggers, current_price=current_px):
+                if not evaluate_entry_triggers(
+                    row, self._entry_triggers, current_price=current_px,
+                    catalog=self._implementation_catalog,
+                    trigger_catalog=self._entry_trigger_catalog,
+                ):
                     continue
             raw_score = scores.get(ticker, min_score)
             confidence = (raw_score - min_score) / score_range

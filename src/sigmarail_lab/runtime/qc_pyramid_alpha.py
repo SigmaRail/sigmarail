@@ -17,6 +17,7 @@ from sigmarail_lab.runtime.signal_evaluation import (
     evaluate_slot_number,
     evaluate_where_ast,
 )
+from sigmarail_spec import DEFAULT_IMPLEMENTATION_CATALOG, DEFAULT_ENTRY_TRIGGER_CATALOG
 
 try:
     from AlgorithmImports import *  # noqa: F401,F403
@@ -141,9 +142,13 @@ class SigmaRailPyramidAlphaModel(AlphaModel):
         # atr_14_pct is absolute percent of close in L7 (e.g. 5.0 = 5%). Cap entries;
         # 3.5 filters gap-prone names while keeping SEPA leaders.
         max_entry_atr_pct: float = 3.5,
+        implementation_catalog: Any = None,
+        entry_trigger_catalog: Any = None,
         **kwargs: Any,
     ):
         self._store = store
+        self._implementation_catalog = implementation_catalog or DEFAULT_IMPLEMENTATION_CATALOG
+        self._entry_trigger_catalog = entry_trigger_catalog or DEFAULT_ENTRY_TRIGGER_CATALOG
         self._max_positions = int(max_positions)
         self._min_hold_days = int(min_hold_days)
         # Legacy kwargs accepted for old IR; scale-in owned by PCM.
@@ -189,6 +194,27 @@ class SigmaRailPyramidAlphaModel(AlphaModel):
         self._last_run_date = None
         self.Name = "SigmaRailPyramidAlphaModel"
 
+    def _eval_bool(self, row, expression):
+        return evaluate_slot_bool(
+            row, expression, catalog=self._implementation_catalog, site="alpha", slot="alpha",
+            allowed_namespaces=frozenset({"cand", "hold", "acct", "regime"}),
+        )
+
+    def _eval_number(self, row, expression):
+        return evaluate_slot_number(
+            row, expression, catalog=self._implementation_catalog, site="alpha", slot="alpha",
+            allowed_namespaces=frozenset({"cand", "hold", "acct", "regime"}),
+        )
+
+    def _eval_where(self, row, expression):
+        return evaluate_where_ast(row, expression, catalog=self._implementation_catalog)
+
+    def _eval_triggers(self, row, current_price):
+        return evaluate_entry_triggers(
+            row, self._entry_triggers, current_price=current_price,
+            catalog=self._implementation_catalog, trigger_catalog=self._entry_trigger_catalog,
+        )
+
     def _regime_score_on(self, algorithm) -> bool:
         """True when regime score allows 'on' behavior (hysteresis evaluator / clamp)."""
         as_of = (algorithm.Time.date() - timedelta(days=1)).isoformat()
@@ -225,13 +251,13 @@ class SigmaRailPyramidAlphaModel(AlphaModel):
         if not require:
             require = "in_code_33" if gate.get("omit_tt") else "in_membership"
         if require == "in_membership" and self._membership:
-            return evaluate_where_ast(row, self._membership)
+            return self._eval_where(row, self._membership)
         if require == "in_code_33":
             code_ast = self._named_groups.get("code_33")
             if code_ast:
-                return evaluate_where_ast(row, code_ast)
+                return self._eval_where(row, code_ast)
             if not gate.get("omit_tt") and self._membership:
-                return evaluate_where_ast(row, self._membership)
+                return self._eval_where(row, self._membership)
         return True
 
     def _primary_hit_col(self) -> str:
@@ -287,7 +313,7 @@ class SigmaRailPyramidAlphaModel(AlphaModel):
                 if gate.get("count_as_signal") is False:
                     continue
                 where = gate.get("where")
-                if where and not evaluate_where_ast(row, where):
+                if where and not self._eval_where(row, where):
                     continue
                 if not self._gate_require_passes(row, gate):
                     continue
@@ -313,7 +339,7 @@ class SigmaRailPyramidAlphaModel(AlphaModel):
                 if gate.get("count_as_signal") is False:
                     continue
                 where = gate.get("where")
-                if where and not evaluate_where_ast(row, where):
+                if where and not self._eval_where(row, where):
                     continue
                 if not self._gate_require_passes(row, gate):
                     continue
@@ -342,7 +368,7 @@ class SigmaRailPyramidAlphaModel(AlphaModel):
             eligible_tickers = {
                 t
                 for t in set(rank_scores) | set(floor_scores)
-                if evaluate_slot_bool(rows.get(t) or {}, self._eligibility_expr)
+                if self._eval_bool(rows.get(t) or {}, self._eligibility_expr)
             }
         else:
             eligible_tickers = {
@@ -375,7 +401,7 @@ class SigmaRailPyramidAlphaModel(AlphaModel):
     def _setup_passes(self, row: dict[str, Any]) -> bool:
         """True when setup_expr matches, setup_col is 1, or setup_where matches."""
         if self._setup_expr is not None:
-            return evaluate_slot_bool(row, self._setup_expr)
+            return self._eval_bool(row, self._setup_expr)
         if self._setup_col and self._setup_col in row:
             try:
                 return int(row.get(self._setup_col) or 0) != 0
@@ -387,13 +413,13 @@ class SigmaRailPyramidAlphaModel(AlphaModel):
             except (TypeError, ValueError):
                 return False
         if self._setup_where:
-            return evaluate_where_ast(row, self._setup_where)
+            return self._eval_where(row, self._setup_where)
         return True
 
     def _screens_hit_confidence(self, row: dict[str, Any], ticker: str, hits: dict[str, float]) -> float | None:
         """Confidence from confidence_expr; unbound → 1.0 (no screens_hit hardcode)."""
         if self._confidence_expr is not None:
-            val = evaluate_slot_number(row, self._confidence_expr)
+            val = self._eval_number(row, self._confidence_expr)
             if val is None:
                 return None
             return max(0.1, min(1.0, float(val)))
@@ -404,7 +430,7 @@ class SigmaRailPyramidAlphaModel(AlphaModel):
         """Map measure (>0 / <0 / ==0) → InsightDirection. Unbound → Up (legacy)."""
         if self._direction_expr is None:
             return InsightDirection.Up
-        val = evaluate_slot_number(row, self._direction_expr)
+        val = self._eval_number(row, self._direction_expr)
         if val is None:
             return InsightDirection.Flat
         try:
@@ -421,7 +447,7 @@ class SigmaRailPyramidAlphaModel(AlphaModel):
     def _magnitude_from_row(self, row: dict[str, Any]) -> float | None:
         if self._magnitude_expr is None:
             return None
-        val = evaluate_slot_number(row, self._magnitude_expr)
+        val = self._eval_number(row, self._magnitude_expr)
         if val is None:
             return None
         try:
@@ -432,7 +458,7 @@ class SigmaRailPyramidAlphaModel(AlphaModel):
     def _weight_from_row(self, row: dict[str, Any]) -> float | None:
         if self._weight_expr is None:
             return None
-        val = evaluate_slot_number(row, self._weight_expr)
+        val = self._eval_number(row, self._weight_expr)
         if val is None:
             return None
         try:
@@ -456,7 +482,7 @@ class SigmaRailPyramidAlphaModel(AlphaModel):
             scored: dict[str, float] = {}
             matching: list[str] = []
             for ticker, row in rows.items():
-                if where and not evaluate_where_ast(row, where):
+                if where and not self._eval_where(row, where):
                     continue
                 if not self._gate_require_passes(row, gate):
                     continue
@@ -679,9 +705,7 @@ class SigmaRailPyramidAlphaModel(AlphaModel):
                 continue
             if self._entry_triggers:
                 current_px = self._security_price(algorithm, symbol)
-                if not evaluate_entry_triggers(
-                    row, self._entry_triggers, current_price=current_px
-                ):
+                if not self._eval_triggers(row, current_px):
                     continue
             hit_map = (
                 self._count_gate_picks(all_rows)

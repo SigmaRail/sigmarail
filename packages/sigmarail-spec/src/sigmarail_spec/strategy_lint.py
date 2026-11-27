@@ -307,11 +307,11 @@ def _lint_parameters(
         if not type_id or not isinstance(params, dict):
             continue
         base = f"{FRAMEWORK}/{slot}"
-        if doc.get("Kind") == "SigmaRailStrategyV1" and type_id != FIXED_STRATEGY_TYPES[slot]:
+        if doc.get("Kind") in {"SigmaRailStrategyV1", "SigmaRailStrategyV2"} and type_id != FIXED_STRATEGY_TYPES[slot]:
             issues.append(
                 LintIssue(
                     "error", "E200", base,
-                    f"SigmaRailStrategyV1 fixes this slot to {FIXED_STRATEGY_TYPES[slot]!r}",
+                    f"{doc.get('Kind')} fixes this slot to {FIXED_STRATEGY_TYPES[slot]!r}",
                 )
             )
             continue
@@ -505,7 +505,7 @@ def lint_spec(
     column_map: dict[str, Any] | None = None,
     action_vocabulary: dict[str, frozenset[str]] | None = None,
 ) -> list[LintIssue]:
-    """Lint a SigmaRailStrategyV1 spec document. Returns a flat list of issues (may be empty).
+    """Lint a compiled SigmaRail strategy document. Returns a flat list of issues (may be empty).
 
     """
     types = classes_by_type()

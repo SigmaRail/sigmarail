@@ -99,26 +99,24 @@ _PREFIX_TO_TABLE: dict[str, str] = {
 def _emit_offset_column(
     sql_expr: str, offset: int, params: dict[str, object], key_pfx: str
 ) -> str:
-    """Compile a column reference with a non-zero bar offset to a correlated subquery.
+    """Compile a positive bars-ago offset to the prior trading-row value.
 
-    For offset -1 (previous bar), generates:
-        (SELECT col FROM <table> AS <prefix>2
-         WHERE <prefix>2.ticker = <prefix>.ticker
-           AND <prefix>2.date = toDate({day:String}) - INTERVAL 1 DAY)
+    Calendar-day arithmetic is deliberately avoided: a weekend or market holiday
+    is not a price bar. The correlated subquery orders the symbol's available
+    rows and selects the Nth row before the current date.
     """
+    if offset <= 0:
+        raise ValueError("offset must be a positive number of bars ago")
     if "." in sql_expr:
         prefix, col_name = sql_expr.split(".", 1)
     else:
         prefix, col_name = "px", sql_expr
     tbl = _PREFIX_TO_TABLE.get(prefix, "screener_price_tech_daily")
-    sign = "-" if offset < 0 else "+"
-    abs_off = abs(offset)
-    k = f"{key_pfx}off"
-    params[k] = abs_off
     return (
         f"(SELECT {col_name} FROM {tbl} AS {prefix}2 "
         f"WHERE {prefix}2.ticker = {prefix}.ticker "
-        f"AND {prefix}2.date = toDate({{day:String}}) {sign} INTERVAL {k}:Int64 DAY)"
+        f"AND {prefix}2.date < {prefix}.date "
+        f"ORDER BY {prefix}2.date DESC LIMIT 1 OFFSET {offset - 1})"
     )
 
 

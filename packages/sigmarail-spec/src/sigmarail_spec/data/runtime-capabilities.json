@@ -801,6 +801,7 @@
       "enable_displacement",
       "enable_surrogates",
       "honor_insight_confidence",
+      "implementation_catalog",
       "max_entry_atr_pct",
       "max_position_weight",
       "max_positions",
@@ -876,10 +877,12 @@
       "confidence_expr",
       "direction_expr",
       "eligibility_expr",
+      "entry_trigger_catalog",
       "entry_triggers",
       "field_weights",
       "gate_combine",
       "gates",
+      "implementation_catalog",
       "insight_period_days",
       "magnitude_expr",
       "max_entry_atr_pct",
@@ -911,8 +914,10 @@
       "models"
     ],
     "SigmaRailScreenerAlphaModel": [
+      "entry_trigger_catalog",
       "entry_triggers",
       "hold_buffer_rank",
+      "implementation_catalog",
       "max_positions",
       "min_hold_days",
       "signal_duration_days",
@@ -968,6 +973,7 @@
       "breakeven_r_trigger",
       "breakeven_time_stop_days",
       "exit_rules",
+      "implementation_catalog",
       "init_stop",
       "max_holding_days",
       "max_single_weight",
@@ -1025,6 +1031,36 @@
       "missing_action",
       "signal_weights",
       "threshold"
+    ],
+    "_PcmRuleExecutionContext": [
+      "acct",
+      "algorithm",
+      "as_of",
+      "contexts",
+      "fired",
+      "hold",
+      "leverage",
+      "owner",
+      "portfolio_value",
+      "regime_ctx",
+      "row",
+      "rule",
+      "size_expr",
+      "symbol",
+      "targets",
+      "ticker",
+      "today",
+      "trade_symbol"
+    ],
+    "_RiskRuleExecutionContext": [
+      "algorithm",
+      "contexts",
+      "model",
+      "position",
+      "row",
+      "state",
+      "symbol",
+      "target"
     ]
   }
 }
