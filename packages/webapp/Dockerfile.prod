@@ -32,6 +32,7 @@ RUN jq 'del(.devDependencies["@sb/cli"]) | del(.scripts.postinstall) | del(.scri
 
 # Copy all packages (simpler and more reliable than selective copying)
 COPY packages/webapp/ ./packages/webapp/
+COPY packages/sigmarail-spec/ ./packages/sigmarail-spec/
 COPY packages/webapp-libs/ ./packages/webapp-libs/
 COPY packages/internal/core/ ./packages/internal/core/
 COPY packages/internal/tools/ ./packages/internal/tools/
