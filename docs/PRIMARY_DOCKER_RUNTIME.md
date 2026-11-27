@@ -59,6 +59,34 @@ The optional `data-updater` profile is intentionally excluded from these
 commands. Its `up` and one-off production run procedures are documented in
 [`scripts/README.md`](../scripts/README.md).
 
+## Development mode
+
+The same `sigmarail` Compose project can run with automatic source rebuilds or
+without them. Start the primary services normally for image-based mode:
+
+```sh
+SIGMARAIL_BUILD_REVISION="$(git rev-parse HEAD)" \
+  docker compose -f deploy/compose.primary.yml up -d backend backtest-worker frontend mcp-server mcp-gateway
+```
+
+To enable development mode for the running primary stack, start Compose Watch
+from the repository root:
+
+```sh
+docker compose -f deploy/compose.primary.yml watch --no-up
+```
+
+Watch rebuilds only the service affected by changes to its runtime source. It
+uses the same Compose project, service names, ports, Postgres volume, and Redis
+volume. Stop the watch process with Ctrl+C to turn automatic rebuilds off; the
+services continue running. Running `up` without `watch` leaves the stack in
+image-based mode.
+
+Changes to backtest-worker source rebuild and gracefully replace that worker.
+Do not edit worker or LEAN source while a backtest is running, because stopping
+the worker can cancel its active LEAN job. Dependency and Dockerfile changes
+also trigger rebuilds.
+
 Check service status or stop the stack without deleting its data volumes with:
 
 ```sh
@@ -78,6 +106,8 @@ docker compose -f deploy/compose.primary.yml down
   adapter on loopback port 5001.
 
 The UI publishes `/runtime/identity` with its built commit, branch, source tree,
-container and host ports, and Tailscale route. The API publishes the same build
-identity plus its actual container/image details at `/api/runtime/identity`;
-the API route requires normal application authentication.
+container and host ports, and Tailscale route. The runtime panel compares this
+served UI identity with the authenticated API identity at
+`/api/runtime/identity`; it does not infer the running UI revision from a
+separate compile-time value. The API route requires normal application
+authentication.
