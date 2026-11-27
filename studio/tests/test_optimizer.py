@@ -1,3 +1,4 @@
+import json
 from unittest.mock import MagicMock, patch
 import pytest
 
@@ -7,6 +8,16 @@ from screens.optimizer import (
     create_and_launch_optimization_session,
     get_optimizer_session_heatmap,
 )
+
+
+_COMPLETE_PIPELINE_JSON = json.dumps({
+    "strategy_name": "Explicit SPY baseline",
+    "universe": {"source": "manual", "symbols": ["SPY"]},
+    "alpha": {"mode": "always_long", "insight_period_days": 1},
+    "sizing": {"policy": "equal_weight", "max_positions": 1, "target_exposure": 0.95},
+    "risk": {"mode": "none"},
+    "execution": {"type": "market_order", "fill_session": "moo"},
+})
 
 
 def test_deep_inject_param():
@@ -63,6 +74,7 @@ def test_create_and_launch_optimization_session():
     mock_client.query.return_value.result_rows = [(
         '{"Framework": {}, "AlgorithmParameters": {"initial-cash": "50000", "benchmark": "QQQ"}, "SigmaRail": {"Evaluation": {"initial_cash": 50000, "benchmark": "QQQ"}}}',
         "Test Strategy",
+        _COMPLETE_PIPELINE_JSON,
     )]
 
     with patch("screens.optimizer.save_spec") as mock_save, \
@@ -88,6 +100,25 @@ def test_create_and_launch_optimization_session():
         assert extra["benchmark"] == "QQQ"
         assert extra["OPTIMIZER_SESSION_ID"]
         assert mock_client.command.call_count == 1
+
+
+def test_create_and_launch_optimization_rejects_missing_authored_pipeline():
+    mock_client = MagicMock()
+    mock_client.query.return_value.result_rows = [(
+        '{"Framework": {}}',
+        "Legacy Strategy",
+        None,
+    )]
+    with pytest.raises(ValueError, match="all five slots"):
+        create_and_launch_optimization_session(
+            base_ir_id="legacy-spec",
+            start_date="2025-01-01",
+            end_date="2026-01-01",
+            param_x_name="stop_loss_pct",
+            param_x_values=[0.05, 0.08],
+            client=mock_client,
+        )
+    mock_client.command.assert_not_called()
 
 
 def test_get_optimizer_session_heatmap_and_pareto():

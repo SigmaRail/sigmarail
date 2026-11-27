@@ -173,13 +173,29 @@ def create_and_launch_optimization_session(
 
     # Fetch base spec from strategy_algorithm_specs
     spec_rows = client.query(
-        "SELECT algorithm_json, title FROM strategy_algorithm_specs FINAL WHERE ir_id = %(id)s LIMIT 1",
+        "SELECT algorithm_json, title, pipeline_json FROM strategy_algorithm_specs FINAL WHERE ir_id = %(id)s LIMIT 1",
         parameters={"id": base_ir_id},
     )
     if not spec_rows.result_rows:
         raise ValueError(f"Base IR spec not found: {base_ir_id}")
 
-    raw_spec_str, base_title = spec_rows.result_rows[0]
+    raw_spec_str, base_title, raw_pipeline = spec_rows.result_rows[0]
+    try:
+        pipeline = json.loads(raw_pipeline) if isinstance(raw_pipeline, str) else raw_pipeline
+    except (TypeError, ValueError):
+        pipeline = None
+    from sigmarail_spec.strategy import pipeline_slot_warnings
+
+    missing_slots = pipeline_slot_warnings(
+        pipeline if isinstance(pipeline, dict) else {}
+    )
+    if missing_slots:
+        labels = ", ".join(item["label"] for item in missing_slots)
+        raise ValueError(
+            "Strategy cannot be optimized until its authored pipeline configures "
+            f"all five slots; missing: {labels}."
+        )
+
     base_spec = json.loads(raw_spec_str) if isinstance(raw_spec_str, str) else raw_spec_str
 
     strategy_type_clean = (strategy_type or "euler").lower().strip()

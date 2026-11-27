@@ -1614,20 +1614,24 @@ class BacktestJobsListView(APIView):
         try:
             stored = get_spec_by_ir_id(get_ch_client(), ir_id)
             pipeline = stored.get("pipeline_document") if isinstance(stored, dict) else None
-            if isinstance(pipeline, dict):
-                from sigmarail_spec.strategy import pipeline_slot_warnings
+            from sigmarail_spec.strategy import pipeline_slot_warnings
 
-                missing_slots = pipeline_slot_warnings(pipeline)
-                if missing_slots:
-                    labels = ", ".join(item["label"] for item in missing_slots)
-                    return Response(
-                        {
-                            "detail": f"Strategy cannot be backtested until these slots are configured: {labels}.",
-                            "code": "strategy_slots_unconfigured",
-                            "slot_errors": missing_slots,
-                        },
-                        status=status.HTTP_400_BAD_REQUEST,
-                    )
+            # A missing authoring document is not evidence that the compiled
+            # LEAN slots were intentionally configured. Fail closed so legacy
+            # or malformed specs cannot pick up compiler/runtime defaults.
+            missing_slots = pipeline_slot_warnings(
+                pipeline if isinstance(pipeline, dict) else {}
+            )
+            if missing_slots:
+                labels = ", ".join(item["label"] for item in missing_slots)
+                return Response(
+                    {
+                        "detail": f"Strategy cannot be backtested until these slots are configured: {labels}.",
+                        "code": "strategy_slots_unconfigured",
+                        "slot_errors": missing_slots,
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
         except Exception as exc:
             return Response(
                 {"detail": f"Unable to verify strategy slot configuration: {exc}"},
@@ -2190,20 +2194,21 @@ class LiveDeploymentsView(APIView):
             client = get_ch_client()
             stored = get_spec_by_ir_id(client, ir_id)
             pipeline = stored.get("pipeline_document") if isinstance(stored, dict) else None
-            if isinstance(pipeline, dict):
-                from sigmarail_spec.strategy import pipeline_slot_warnings
+            from sigmarail_spec.strategy import pipeline_slot_warnings
 
-                missing_slots = pipeline_slot_warnings(pipeline)
-                if missing_slots:
-                    labels = ", ".join(item["label"] for item in missing_slots)
-                    return Response(
-                        {
-                            "detail": f"Strategy cannot be activated until these slots are configured: {labels}.",
-                            "code": "strategy_slots_unconfigured",
-                            "slot_errors": missing_slots,
-                        },
-                        status=status.HTTP_400_BAD_REQUEST,
-                    )
+            missing_slots = pipeline_slot_warnings(
+                pipeline if isinstance(pipeline, dict) else {}
+            )
+            if missing_slots:
+                labels = ", ".join(item["label"] for item in missing_slots)
+                return Response(
+                    {
+                        "detail": f"Strategy cannot be activated until these slots are configured: {labels}.",
+                        "code": "strategy_slots_unconfigured",
+                        "slot_errors": missing_slots,
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             out = register_paper_deployment(
                 client,
                 deployment_id=deployment_id,
@@ -2620,20 +2625,21 @@ class OptimizerLaunchView(APIView):
             client = get_ch_client()
             stored = get_spec_by_ir_id(client, base_ir_id)
             pipeline = stored.get("pipeline_document") if isinstance(stored, dict) else None
-            if isinstance(pipeline, dict):
-                from sigmarail_spec.strategy import pipeline_slot_warnings
+            from sigmarail_spec.strategy import pipeline_slot_warnings
 
-                missing_slots = pipeline_slot_warnings(pipeline)
-                if missing_slots:
-                    labels = ", ".join(item["label"] for item in missing_slots)
-                    return Response(
-                        {
-                            "detail": f"Strategy cannot be optimized until these slots are configured: {labels}.",
-                            "code": "strategy_slots_unconfigured",
-                            "slot_errors": missing_slots,
-                        },
-                        status=status.HTTP_400_BAD_REQUEST,
-                    )
+            missing_slots = pipeline_slot_warnings(
+                pipeline if isinstance(pipeline, dict) else {}
+            )
+            if missing_slots:
+                labels = ", ".join(item["label"] for item in missing_slots)
+                return Response(
+                    {
+                        "detail": f"Strategy cannot be optimized until these slots are configured: {labels}.",
+                        "code": "strategy_slots_unconfigured",
+                        "slot_errors": missing_slots,
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             out = create_and_launch_optimization_session(
                 base_ir_id=base_ir_id,
                 start_date=start_date,

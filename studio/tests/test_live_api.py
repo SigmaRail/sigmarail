@@ -19,6 +19,15 @@ from screens.live_promotion import (
 
 _STRATEGY_HASH = hashlib.sha256(b"{}").hexdigest()
 
+_COMPLETE_PIPELINE = {
+    "strategy_name": "Explicit SPY baseline",
+    "universe": {"source": "manual", "symbols": ["SPY"]},
+    "alpha": {"mode": "always_long", "insight_period_days": 1},
+    "sizing": {"policy": "equal_weight", "max_positions": 1, "target_exposure": 0.95},
+    "risk": {"mode": "none"},
+    "execution": {"type": "market_order", "fill_session": "moo"},
+}
+
 
 def _run_query_result(row: tuple | None = None) -> MagicMock:
     result = MagicMock()
@@ -219,7 +228,7 @@ def test_live_deployments_list_endpoint() -> None:
 @pytest.mark.django_db
 def test_live_deployments_post_happy() -> None:
     with patch("api.views.get_ch_client") as mock_ch, patch(
-        "api.views.get_spec_by_ir_id", return_value=None,
+        "api.views.get_spec_by_ir_id", return_value={"pipeline_document": _COMPLETE_PIPELINE},
     ), patch(
         "api.views.register_paper_deployment",
         return_value={
@@ -245,9 +254,31 @@ def test_live_deployments_post_happy() -> None:
 
 
 @pytest.mark.django_db
-def test_live_deployments_post_gate_denied_409() -> None:
+def test_live_deployments_post_rejects_missing_authored_pipeline() -> None:
     with patch("api.views.get_ch_client") as mock_ch, patch(
         "api.views.get_spec_by_ir_id", return_value=None,
+    ), patch("api.views.register_paper_deployment") as mock_register:
+        mock_ch.return_value = MagicMock()
+        resp = Client().post(
+            "/api/live/deployments",
+            data=json.dumps({
+                "ir_id": "legacy-without-authoring-doc",
+                "approval_backtest_run_id": "run-abc",
+            }),
+            content_type="application/json",
+        )
+    assert resp.status_code == 400
+    assert resp.json()["code"] == "strategy_slots_unconfigured"
+    assert {item["slot"] for item in resp.json()["slot_errors"]} == {
+        "universe", "alpha", "portfolio", "risk", "execution",
+    }
+    mock_register.assert_not_called()
+
+
+@pytest.mark.django_db
+def test_live_deployments_post_gate_denied_409() -> None:
+    with patch("api.views.get_ch_client") as mock_ch, patch(
+        "api.views.get_spec_by_ir_id", return_value={"pipeline_document": _COMPLETE_PIPELINE},
     ), patch(
         "api.views.register_paper_deployment",
         side_effect=ValueError("job_not_done: backtest job status is 'running'"),

@@ -41,7 +41,10 @@ update the Spec, examples, generated documents, and tests before wiring consumer
   have serialized choices and Studio shows their effective values. An editor may also hold an
   incomplete draft with empty slots. Strategy validation warns for each unconfigured slot; backtest,
   optimization, and live-run admission must reject the incomplete strategy with slot-specific
-  errors shown in Studio. A deliberate no-op is valid only as an explicit, documented slot choice.
+  errors shown in Studio. A compiled document without its authored `pipeline_document` is
+  unverifiable and must also be rejected until it is explicitly migrated or re-authored; compiled
+  framework parameters alone cannot prove that a slot choice was intentional. A deliberate no-op is
+  valid only as an explicit, documented slot choice.
   Any default, including a framework operational default, must be serialized in the strategy
   document and shown in Studio; the compiler and LEAN adapter must not silently invent a
   strategy-affecting value. Preserve whether a value was seeded or explicitly authored when that

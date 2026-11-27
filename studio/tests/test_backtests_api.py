@@ -62,6 +62,20 @@ def _sample_run_row() -> tuple:
     )
 
 
+_COMPLETE_PIPELINE = {
+    "strategy_name": "Explicit SPY baseline",
+    "universe": {"source": "manual", "symbols": ["SPY"]},
+    "alpha": {"mode": "always_long", "insight_period_days": 1},
+    "sizing": {
+        "policy": "equal_weight",
+        "max_positions": 1,
+        "target_exposure": 0.95,
+    },
+    "risk": {"mode": "none"},
+    "execution": {"type": "market_order", "fill_session": "moo"},
+}
+
+
 def _runs_query_result(rows: list[tuple] | None = None) -> MagicMock:
     result = MagicMock()
     result.column_names = [
@@ -666,7 +680,8 @@ def test_specs_post_materializes_selected_slot_defaults_but_preserves_empty_slot
 @pytest.mark.django_db
 def test_submit_endpoint_happy() -> None:
     with patch("api.views.exec_adapter.runner_available", return_value=True), patch(
-        "api.views.get_spec_by_ir_id", return_value=None,
+        "api.views.get_spec_by_ir_id",
+        return_value={"pipeline_document": _COMPLETE_PIPELINE},
     ), patch("api.views.get_ch_client", return_value=MagicMock()), patch(
         "api.views.exec_adapter.submit_backtest_job",
         return_value={"job_id": "job-99", "status": "running", "pid": 1234},
@@ -689,6 +704,30 @@ def test_submit_endpoint_happy() -> None:
     assert body["job_id"] == "job-99"
     assert body["status"] == "running"
     mock_submit.assert_called_once()
+
+
+@pytest.mark.django_db
+def test_submit_endpoint_rejects_spec_without_authored_pipeline_document() -> None:
+    with patch("api.views.exec_adapter.runner_available", return_value=True), patch(
+        "api.views.get_spec_by_ir_id", return_value=None,
+    ), patch("api.views.get_ch_client", return_value=MagicMock()), patch(
+        "api.views.exec_adapter.submit_backtest_job",
+    ) as mock_submit:
+        response = Client().post(
+            "/api/backtests/jobs",
+            data=json.dumps({
+                "ir_id": "legacy-without-authoring-doc",
+                "start_date": "2024-01-01",
+                "end_date": "2024-12-31",
+            }),
+            content_type="application/json",
+        )
+    assert response.status_code == 400
+    assert response.json()["code"] == "strategy_slots_unconfigured"
+    assert {item["slot"] for item in response.json()["slot_errors"]} == {
+        "universe", "alpha", "portfolio", "risk", "execution",
+    }
+    mock_submit.assert_not_called()
 
 
 @pytest.mark.django_db
