@@ -24,6 +24,31 @@ them to the supported runtime. Do not add arbitrary LEAN class selection, undocu
 extra slots, or UI-only strategy behavior. If a capability cannot be expressed in the Spec contract,
 update the Spec, examples, generated documents, and tests before wiring consumers.
 
+### Strategy behavior is authored as composable Spec nodes
+
+- The versioned strategy Spec is the source of truth for strategy behavior. A rule is composed from
+  typed expression nodes and explicit action nodes; expressions describe conditions and values, and
+  actions describe effects. The runtime interprets these structures rather than selecting behavior
+  through strategy-specific Python branches or UI-only settings.
+- Studio and MCP must author and edit the same structures that the Spec validates and the runtime
+  executes. UI controls are editors for Spec nodes, not a second source of strategy semantics. Every
+  behavior-affecting control must round-trip to the versioned Spec and have a documented meaning.
+- Strategy documents may select only stable IDs from an explicitly host-approved implementation
+  catalog. They must never name Python modules, import paths, or arbitrary callables. New executable
+  behavior requires a trusted implementation registered by the host and a typed Spec node that
+  composes with existing nodes.
+- Keep the baseline strategy behaviorally empty: no implicit entry, exit, sizing, risk, or execution
+  rules. Any operational defaults required to run the framework must be explicit in the Spec and
+  documented as operational defaults rather than hidden strategy behavior.
+- Before adding or changing an expression or action, define its result type, composition rules,
+  allowed slots and sites, required context, missing-data behavior, backend support, and versioning.
+  Document representative JSON and human-readable examples. Do not claim equivalent behavior across
+  SQL, Python, and LEAN unless parity is implemented and tested.
+- A strategy behavior change is complete only when the Spec, generated capability/catalog data, Studio
+  and MCP authoring paths, runtime interpreter, documentation, and relevant round-trip and execution
+  tests agree. Identify unsupported slot behavior as a contract gap instead of filling it with a
+  hardcoded default.
+
 The root `spec/` contains SigmaRail implementation manifests. The package's
 `packages/sigmarail-spec/spec/` contains Spec package inputs and schemas; keep those roles distinct.
 
