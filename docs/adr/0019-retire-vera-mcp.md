@@ -14,6 +14,7 @@ SigmaRail MCP is the only MCP for SigmaRail data and actions: `https://turnip.ta
 | Vera OAuth gateway | launchd `com.mdiggory.vera-mcp-oauth-gateway`, port 8002, serving Funnel `/`, `/mcp` and `/deepvue/mcp` |
 | supergateway | launchd `com.mdiggory.supergateway`, port 8000, routing `/vera` and `/deepvue` |
 | `~/.vera` configuration, including `mcp.env` | its ClickHouse password is no longer accepted |
+| DeepVue MCP | launchd `com.mdiggory.deepvue-mcp-backend`, port 8765, reached through `/deepvue/mcp`; retired for now |
 | Vera broker sync | launchd `com.vera.broker-daily-sync`, stopped and archived on 2026-11-28 |
 
 Capabilities that only Vera had are ported into SigmaRail instead of kept alive:
@@ -29,10 +30,11 @@ Vera's source and virtual environment are deleted, so its services cannot restar
 
 Retirement order, each step checked before the next:
 
-1. Decide DeepVue (port 8765, now reached through `/deepvue/mcp` via ports 8002 and 8000): route it from `mcp-gateway` directly, or retire it.
-2. `mcp-gateway`: stop proxying `/mcp` to the legacy gateway, answering with a message that points to `/sigmarail/mcp`, and drop `LEGACY_MCP_GATEWAY`.
-3. Tailscale Funnel: point `/` at `mcp-gateway` instead of port 8002.
-4. Unload and archive the Vera launch agents for ports 8004, 8002 and 8000, then archive and remove `~/.vera`.
-5. Update `docs/SIGMARAIL_CHATGPT_MCP.md` and any client still configured with `/mcp`.
+1. `mcp-gateway`: answer `/mcp` and `/deepvue/mcp` with `410 Gone` and a pointer to `/sigmarail/mcp` instead of proxying them, and drop `LEGACY_MCP_GATEWAY`. Done in the PR that adds this record.
+2. Tailscale Funnel: point `/` at `mcp-gateway` instead of port 8002.
+3. Unload and archive the launch agents for ports 8004, 8002, 8000 and 8765, then archive and remove `~/.vera`.
+4. Update any client still configured with `/mcp` or `/deepvue/mcp`.
+
+DeepVue is retired for now; bringing it back needs a new record and a direct `mcp-gateway` route.
 
 The identity provider keeps its `vera-idp` host name and `vera-tsidp` container name for now; renaming it changes every client's OAuth issuer and is a separate change.
