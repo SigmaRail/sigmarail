@@ -37,11 +37,11 @@ update the Spec, examples, generated documents, and tests before wiring consumer
   catalog. They must never name Python modules, import paths, or arbitrary callables. New executable
   behavior requires a trusted implementation registered by the host and a typed Spec node that
   composes with existing nodes.
-- The SPY Buy-and-Hold starter is an explicit, runnable reference configuration: all five slots
-  have serialized choices and Studio shows their effective values. An editor may also hold an
-  incomplete draft with empty slots. Strategy validation warns for each unconfigured slot; backtest,
-  optimization, and live-run admission must reject the incomplete strategy with slot-specific
-  errors shown in Studio. A compiled document without its authored `pipeline_document` is
+- A new strategy starts with empty slots and is an inert draft. The SPY Buy-and-Hold strategy is a
+  reference model users can build by explicitly adding rules; it is not an implicit starter. An
+  editor may save an incomplete draft with empty slots. Strategy validation warns for each
+  unconfigured slot; backtest, optimization, and live-run admission must reject the incomplete
+  strategy with slot-specific errors shown in Studio. A compiled document without its authored `pipeline_document` is
   unverifiable and must also be rejected until it is explicitly migrated or re-authored; compiled
   framework parameters alone cannot prove that a slot choice was intentional. A deliberate no-op is
   valid only as an explicit, documented slot choice.

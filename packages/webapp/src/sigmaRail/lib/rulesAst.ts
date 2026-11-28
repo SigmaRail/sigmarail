@@ -132,11 +132,13 @@ export function expressionNodeTypesForSlot(
   const canonical = slot === "portfolio" ? "pcm" : slot;
   const nodes = strategyCapabilities.expression_nodes as Array<{
     type: string;
-    capabilities: { result_type: string; slots: string[]; backends: string[] };
+    capabilities: { result_type: string; slots: string[]; sites: string[]; backends: string[]; authoring_contracts: string[] };
   }>;
   return nodes
     .filter((node) => node.capabilities.result_type === resultType
       && node.capabilities.slots.includes(canonical)
+      && node.capabilities.sites.includes("slot")
+      && node.capabilities.authoring_contracts.includes("slot_rules_v1")
       && node.capabilities.backends.includes("python"))
     .map((node) => node.type)
     .sort();

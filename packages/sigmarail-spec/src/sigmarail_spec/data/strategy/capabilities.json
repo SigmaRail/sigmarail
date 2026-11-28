@@ -775,8 +775,7 @@
     {
       "capabilities": {
         "authoring_contracts": [
-          "legacy_rule",
-          "slot_rules_v1"
+          "legacy_rule"
         ],
         "backends": [
           "clickhouse_sql",
@@ -937,8 +936,7 @@
     {
       "capabilities": {
         "authoring_contracts": [
-          "legacy_rule",
-          "slot_rules_v1"
+          "legacy_rule"
         ],
         "backends": [
           "clickhouse_sql",
@@ -977,8 +975,7 @@
     {
       "capabilities": {
         "authoring_contracts": [
-          "legacy_rule",
-          "slot_rules_v1"
+          "legacy_rule"
         ],
         "backends": [
           "clickhouse_sql",
@@ -1017,8 +1014,7 @@
     {
       "capabilities": {
         "authoring_contracts": [
-          "legacy_rule",
-          "slot_rules_v1"
+          "legacy_rule"
         ],
         "backends": [
           "clickhouse_sql",

@@ -54,4 +54,15 @@ describe("canonical five-slot rule composition", () => {
     expect(screen.queryByRole("option", { name: /Enter position/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /Add to position/ })).not.toBeInTheDocument();
   });
+
+  it("limits expression units to those declared for the active slot", () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "+ Add rule" }));
+    fireEvent.click(screen.getByRole("button", { name: "+ condition" }));
+    fireEvent.click(screen.getAllByRole("combobox", { name: "Operand kind" })[0]);
+
+    expect(screen.getByRole("option", { name: "col" })).toBeVisible();
+    expect(screen.queryByRole("option", { name: "pos" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "ref" })).not.toBeInTheDocument();
+  });
 });

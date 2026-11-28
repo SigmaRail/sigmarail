@@ -390,6 +390,12 @@ def test_canonical_slot_rule_binding_rejects_unknown_nodes_wrong_slots_and_risk_
         catalog.bind_slot_rule(rule, slot="alpha")
     with pytest.raises(ValueError, match="unsupported in slot"):
         catalog.bind_slot_rule({**rule, "then": [{"type": "exit", "fraction": 1}]}, slot="alpha")
+    with pytest.raises(ValueError, match="not supported by canonical slot rules v1"):
+        catalog.bind_slot_rule({
+            **rule,
+            "when": {"type": "between", "column": "close", "min": 10, "max": 20},
+            "then": [{"type": "include_candidate"}],
+        }, slot="universe")
     with pytest.raises(ValueError, match="require mode 'rules'"):
         catalog.bind_strategy_slots({
             "universe": {"rules": []}, "alpha": {"rules": []},

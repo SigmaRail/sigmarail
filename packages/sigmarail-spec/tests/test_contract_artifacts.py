@@ -104,6 +104,11 @@ def test_strategy_slot_documents_are_focused_and_partition_runtime_types() -> No
         for action in canonical["actions"] if action["id"] in {"enter", "add", "displace", "cap_weight"}
         for contract in action["authoring_contracts"]
     }
+    assert all(
+        "slot_rules_v1" not in node["capabilities"]["authoring_contracts"]
+        for node in canonical["expression_nodes"]
+        if node["type"] in {"col_eq", "col_gte", "col_lte", "between"}
+    )
 
     assert execution["executable_strategy_schema"]["properties"]["Kind"]["const"] == "SigmaRailStrategyV1"
     assert execution["executable_strategy_v2_schema"]["properties"]["Kind"]["const"] == "SigmaRailStrategyV2"

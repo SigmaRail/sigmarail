@@ -319,6 +319,7 @@ export function OperandEditor({
   pcmBindings,
   showTypeSwitch = true,
   allowedTypes,
+  allowedBooleanTypes,
 }: {
   value: OperandAst | null | undefined;
   onChange: (n: OperandAst) => void;
@@ -329,6 +330,7 @@ export function OperandEditor({
   pcmBindings?: PcmBinding[];
   showTypeSwitch?: boolean;
   allowedTypes?: readonly string[];
+  allowedBooleanTypes?: readonly string[];
 }) {
   const node = value as OperandAst | null | undefined;
   if (!node || typeof node !== "object") {
@@ -430,7 +432,7 @@ export function OperandEditor({
                 onChange={(n) =>
                   onChange({ ...node, args: args.map((x, xi) => (xi === i ? n : x)) })
                 }
-                fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings}
+                fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings} allowedTypes={allowedTypes} allowedBooleanTypes={allowedBooleanTypes}
               />
               {args.length > 2 ? (
                 <Button
@@ -480,7 +482,7 @@ export function OperandEditor({
                 onChange={(n) =>
                   onChange({ ...node, args: args.map((x, xi) => (xi === i ? n : x)) })
                 }
-                fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings}
+                fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings} allowedTypes={allowedTypes} allowedBooleanTypes={allowedBooleanTypes}
               />
               {args.length > 1 ? (
                 <Button
@@ -524,7 +526,7 @@ export function OperandEditor({
           <OperandEditor
             value={node.arg}
             onChange={(arg) => onChange({ ...node, arg })}
-            fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings}
+            fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings} allowedTypes={allowedTypes} allowedBooleanTypes={allowedBooleanTypes}
           />
           <span className="font-semibold">)</span>
         </span>
@@ -537,19 +539,19 @@ export function OperandEditor({
           <OperandEditor
             value={node.value}
             onChange={(v) => onChange({ ...node, value: v })}
-            fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings}
+            fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings} allowedTypes={allowedTypes} allowedBooleanTypes={allowedBooleanTypes}
           />
           <span className="text-ink-faint">,</span>
           <OperandEditor
             value={node.min}
             onChange={(v) => onChange({ ...node, min: v })}
-            fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings}
+            fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings} allowedTypes={allowedTypes} allowedBooleanTypes={allowedBooleanTypes}
           />
           <span className="text-ink-faint">,</span>
           <OperandEditor
             value={node.max}
             onChange={(v) => onChange({ ...node, max: v })}
-            fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings}
+            fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings} allowedTypes={allowedTypes} allowedBooleanTypes={allowedBooleanTypes}
           />
           <span className="font-semibold">)</span>
         </span>
@@ -564,20 +566,20 @@ export function OperandEditor({
             <OperandEditor
               value={node.then}
               onChange={(v) => onChange({ ...node, then: v })}
-              fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings}
+              fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings} allowedTypes={allowedTypes} allowedBooleanTypes={allowedBooleanTypes}
             />
             <span className="text-ink-faint">else</span>
             <OperandEditor
               value={node.otherwise}
               onChange={(v) => onChange({ ...node, otherwise: v })}
-              fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings}
+              fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings} allowedTypes={allowedTypes} allowedBooleanTypes={allowedBooleanTypes}
             />
           </span>
           <span className="pl-3 border-l-2 border-line/60">
             <BoolExprEditor
               value={node.when as BoolNode}
               onChange={(w) => onChange({ ...node, when: w })}
-              fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings}
+              fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings} allowedBooleanTypes={allowedBooleanTypes} allowedOperandTypes={allowedTypes}
             />
           </span>
         </span>
@@ -613,6 +615,8 @@ export function BoolExprEditor({
   pcmBindings,
   defaultComparison,
   emptyComparison = false,
+  allowedBooleanTypes,
+  allowedOperandTypes,
   onRemove,
 }: {
   value: BoolNode | null | undefined;
@@ -624,22 +628,35 @@ export function BoolExprEditor({
   defaultComparison?: BoolNode;
   /** Start a new composition with empty operands instead of a seeded predicate. */
   emptyComparison?: boolean;
+  /** Restrict node choices to the generated slot capability catalog. */
+  allowedBooleanTypes?: readonly string[];
+  allowedOperandTypes?: readonly string[];
   onRemove?: () => void;
 }) {
   const node = (value ?? null) as BoolNode | null;
+  const allowedComparisons = allowedBooleanTypes
+    ? CMP_OPS.filter((operator) => allowedBooleanTypes.includes(operator))
+    : CMP_OPS;
+  const booleanOptions = [
+    ...(allowedComparisons.length ? [{ value: "cmp", label: "comparison" }] : []),
+    ...([
+      ["all", "all"], ["any", "any"], ["not", "not"],
+      ["bool", "boolean constant"], ["in_tickers", "ticker is in list"],
+    ] as const)
+      .filter(([type]) => !allowedBooleanTypes || allowedBooleanTypes.includes(type))
+      .map(([value, label]) => ({ value, label })),
+  ];
+  const firstComparison = allowedComparisons[0] ?? "gte";
+  const comparisonNode = (left: unknown = null, right: unknown = null) => ({ type: firstComparison, left, right });
   // PCM context seeds `ref cand.*` (not `pos.*`) for new comparisons.
   const cmpDefault = (): Record<string, unknown> =>
     emptyComparison
-      ? { type: "gte", left: null, right: null }
+      ? comparisonNode()
       : defaultComparison
       ? structuredClone(defaultComparison)
       : pcmBindings?.length
-      ? {
-          type: "gte",
-          left: { type: "ref", ns: "cand", field: "price" },
-          right: { type: "lit", value: 0 },
-        }
-      : defaultBoolNode("gte");
+      ? comparisonNode({ type: "ref", ns: "cand", field: "price" }, { type: "lit", value: 0 })
+      : defaultBoolNode(firstComparison);
 
   if (!node || typeof node !== "object" || typeof node.type !== "string") {
     return (
@@ -660,17 +677,16 @@ export function BoolExprEditor({
       value={isCmpNode(node) ? "cmp" : (node.type as string)}
       onValueChange={(t) => {
         if (t === "cmp") {
-          onChange({
-            type: "gte",
-            left: emptyComparison
+          onChange(comparisonNode(
+            emptyComparison
               ? null
               : defaultComparison
               ? structuredClone(defaultComparison.left as Record<string, unknown>)
               : pcmBindings?.length
               ? { type: "ref", ns: "cand", field: "price" }
               : { type: "pos", field: "r" },
-            right: { type: "lit", value: 0 },
-          });
+            emptyComparison ? null : { type: "lit", value: 0 },
+          ));
         } else if (t === "all" || t === "any") {
           onChange({ type: t, items: [node] });
         } else if (t === "not") {
@@ -684,15 +700,10 @@ export function BoolExprEditor({
       title="Node kind"
       label="Condition kind"
       options={[
-        ...(!isCmpNode(node) && node.type !== "all" && node.type !== "any" && node.type !== "not" && node.type !== "bool" && node.type !== "in_tickers"
-          ? [{ value: node.type as string, label: node.type as string }]
+        ...(!isCmpNode(node) && !booleanOptions.some((option) => option.value === node.type)
+          ? [{ value: node.type as string, label: `${node.type} (unsupported in this slot)` }]
           : []),
-        { value: "cmp", label: "cmp" },
-        { value: "all", label: "all" },
-        { value: "any", label: "any" },
-        { value: "not", label: "not" },
-        { value: "bool", label: "boolean constant" },
-        { value: "in_tickers", label: "ticker is in list" },
+        ...booleanOptions,
       ]}
     />
   );
@@ -718,18 +729,18 @@ export function BoolExprEditor({
         <OperandEditor
           value={node.left as OperandAst}
           onChange={(left) => onChange({ ...node, left })}
-          fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings}
+          fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings} allowedTypes={allowedOperandTypes}
         />
         <InlineSelect
           value={node.type as string}
           onValueChange={(operator) => onChange({ ...node, type: operator })}
-          options={CMP_OPS.map((operator) => ({ value: operator, label: CMP_LABELS[operator] }))}
+          options={allowedComparisons.map((operator) => ({ value: operator, label: CMP_LABELS[operator] }))}
           label="Comparison operator"
         />
         <OperandEditor
           value={node.right as OperandAst}
           onChange={(right) => onChange({ ...node, right })}
-          fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings}
+          fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings} allowedTypes={allowedOperandTypes}
         />
         {removeBtn}
       </span>
@@ -770,6 +781,8 @@ export function BoolExprEditor({
               fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings}
               defaultComparison={defaultComparison}
               emptyComparison={emptyComparison}
+              allowedBooleanTypes={allowedBooleanTypes}
+              allowedOperandTypes={allowedOperandTypes}
               onChange={(n) =>
                 onChange({
                   ...node,
@@ -824,6 +837,8 @@ export function BoolExprEditor({
           fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings}
           defaultComparison={defaultComparison}
           emptyComparison={emptyComparison}
+          allowedBooleanTypes={allowedBooleanTypes}
+          allowedOperandTypes={allowedOperandTypes}
         />
         {removeBtn}
       </span>

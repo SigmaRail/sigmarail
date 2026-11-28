@@ -3,7 +3,7 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { Input } from "@sb/webapp-core/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@sb/webapp-core/components/ui/select";
 import { BoolExprEditor, OperandEditor } from "./ExprPillEditor";
-import { boolText, canonicalSlotPresentation, catalogForCanonicalSlot, formatAction, type ActionMeta, type RuleAction } from "../../lib/rulesAst";
+import { boolText, canonicalSlotPresentation, catalogForCanonicalSlot, expressionNodeTypesForSlot, formatAction, type ActionMeta, type RuleAction } from "../../lib/rulesAst";
 import { fetchFields } from "../../api/screens";
 import type { ScreenField } from "../../types";
 
@@ -72,7 +72,7 @@ function ActionParameters({ action, slot, fields, onChange }: {
     const value = values[parameter.name];
     const patch = (next: unknown) => onChange({ ...action, [parameter.name]: next } as RuleAction);
     if (parameter.kind === "operand") return <label key={parameter.name} className="flex items-center gap-1 text-xs" title={parameter.description}>
-      {parameter.label}<OperandEditor value={(value ?? null) as never} onChange={patch} fields={fields} />
+      {parameter.label}<OperandEditor value={(value ?? null) as never} onChange={patch} fields={fields} allowedTypes={expressionNodeTypesForSlot(slot, "number")} />
     </label>;
     const options = parameter.schema.enum;
     if (Array.isArray(options)) return <label key={parameter.name} className="flex items-center gap-1 text-xs" title={parameter.description}>
@@ -126,11 +126,13 @@ function RuleComposer({ slot, fields, initial, onApply, onCancel }: {
   const [when, setWhen] = useState<Record<string, unknown> | null>(initial?.when ? structuredClone(initial.when) : null);
   const [actions, setActions] = useState<RuleAction[]>(initial?.then ? structuredClone(initial.then) : []);
   const catalog = catalogForCanonicalSlot(slot);
+  const booleanExpressionTypes = expressionNodeTypesForSlot(slot, "boolean");
+  const numericExpressionTypes = expressionNodeTypesForSlot(slot, "number");
   return <section className="space-y-3 rounded border border-accent/50 bg-surface-raised p-3" aria-label={`Compose ${slot} rule`}>
     <h3 className="text-sm font-semibold">Compose {slot} rule</h3>
     <label className="flex items-center gap-2 text-xs">Rule name<Input aria-label="Rule name" value={label} onChange={(event) => setLabel(event.target.value)} className="h-8 max-w-xs" /></label>
     <label className="flex items-center gap-2 text-xs">Priority<Input aria-label="Rule priority" type="number" step={1} value={priority} onChange={(event) => setPriority(Number(event.target.value))} className="h-8 w-24" /></label>
-    <div className="space-y-1"><div className="text-xs font-medium">When this expression matches</div><BoolExprEditor value={when} onChange={setWhen} fields={fields} emptyComparison /></div>
+    <div className="space-y-1"><div className="text-xs font-medium">When this expression matches</div><BoolExprEditor value={when} onChange={setWhen} fields={fields} emptyComparison allowedBooleanTypes={booleanExpressionTypes} allowedOperandTypes={numericExpressionTypes} /></div>
     <div className="space-y-2"><div className="text-xs font-medium">Then, in order</div>{actions.map((action, index) => <div key={index} className="rounded border border-line p-2">
       <div className="mb-2 flex items-center justify-between gap-2"><span className="text-xs font-semibold">{index + 1}. {catalog.find((item) => item.id === action.type)?.label ?? action.type}</span><span className="flex gap-1"><Button type="button" variant="ghost" size="sm" aria-label={`Move action ${index + 1} up`} disabled={index === 0} onClick={() => setActions((items) => { const next = [...items]; [next[index - 1], next[index]] = [next[index], next[index - 1]]; return next; })}>↑</Button><Button type="button" variant="ghost" size="sm" aria-label={`Move action ${index + 1} down`} disabled={index === actions.length - 1} onClick={() => setActions((items) => { const next = [...items]; [next[index + 1], next[index]] = [next[index], next[index + 1]]; return next; })}>↓</Button><Button type="button" variant="ghost" size="sm" onClick={() => setActions(actions.filter((_, itemIndex) => itemIndex !== index))}>Remove</Button></span></div>
       <ActionParameters action={action} slot={slot} fields={fields} onChange={(next) => setActions(actions.map((item, itemIndex) => itemIndex === index ? next : item))} />

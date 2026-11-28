@@ -137,6 +137,10 @@ class ImplementationCatalog:
         )
         for model in boolean:
             type_id = model.model_fields["type"].default
+            # These compact column predicates are useful for the historical
+            # query/rule dialect, but canonical slot rules should be composed
+            # from the ordinary comparison and boolean nodes instead.
+            legacy_sugar = type_id in {"col_gte", "col_lte", "col_eq", "between"}
             special = type_id in {
                 "signal", "signal_compare", "regime", "regime_allows_entries",
                 "regime_mart_allows_entries",
@@ -156,6 +160,7 @@ class ImplementationCatalog:
                     ),
                     required_contexts=required,
                     child_types=expression_children.get(type_id, ()),
+                    authoring_contracts=(frozenset({"legacy_rule"}) if legacy_sugar else frozenset({"legacy_rule", "slot_rules_v1"})),
                     # SQL support is deliberately enumerated from the actual
                     # compile_bool_expr_sql visitor. A node is not SQL-capable
                     # merely because it contains ordinary Python values.
@@ -576,6 +581,7 @@ class ImplementationCatalog:
             data.get("when"), result_type="boolean", site="slot", slot=slot,
             allowed_namespaces=_slot_namespaces(slot),
         )
+        self._validate_authoring_contract(condition, "slot_rules_v1")
         raw_actions = data.get("then")
         if not isinstance(raw_actions, list) or not raw_actions:
             raise ValueError("slot rule then must be a non-empty ordered list of actions")
@@ -587,6 +593,7 @@ class ImplementationCatalog:
             for action in raw_actions
         )
         for action in actions:
+            self._validate_authoring_contract(action, "slot_rules_v1")
             capabilities = self.get(str(getattr(action, "type", ""))).capabilities
             if "slot_rules_v1" not in capabilities.authoring_contracts:
                 raise ValueError(
@@ -602,6 +609,42 @@ class ImplementationCatalog:
             actions=actions,
             catalog=self,
         )
+
+    def _validate_authoring_contract(self, value: Any, contract: str) -> None:
+        """Reject nested nodes that are valid in the registry but not this grammar."""
+        if isinstance(value, BaseModel):
+            type_id = getattr(value, "type", None)
+            if isinstance(type_id, str):
+                capabilities = self.get(type_id).capabilities
+                if contract not in capabilities.authoring_contracts:
+                    contract_label = (
+                        "canonical slot rules v1"
+                        if contract == "slot_rules_v1"
+                        else contract
+                    )
+                    raise ValueError(
+                        f"node {type_id!r} is not supported by {contract_label}"
+                    )
+            for child in value.__dict__.values():
+                self._validate_authoring_contract(child, contract)
+        elif isinstance(value, Mapping):
+            type_id = value.get("type")
+            if isinstance(type_id, str):
+                capabilities = self.get(type_id).capabilities
+                if contract not in capabilities.authoring_contracts:
+                    contract_label = (
+                        "canonical slot rules v1"
+                        if contract == "slot_rules_v1"
+                        else contract
+                    )
+                    raise ValueError(
+                        f"node {type_id!r} is not supported by {contract_label}"
+                    )
+            for child in value.values():
+                self._validate_authoring_contract(child, contract)
+        elif isinstance(value, (list, tuple)):
+            for child in value:
+                self._validate_authoring_contract(child, contract)
 
     def bind_strategy_slots(self, slots: Mapping[str, Any]) -> "BoundStrategySlots":
         """Bind all configured canonical rules, including injected slot actions."""
