@@ -76,6 +76,9 @@ def sigmarail_synthetic_dataset(pytestconfig):
         # merges between every synthetic transform.
         "SIGMARAIL_POPULATE_MERGE_WAIT_SEC": "0",
         "SIGMARAIL_POPULATE_INTER_CHUNK_SLEEP_SEC": "0",
+        # The synthetic dataset is about 45 symbols; production-sized weekly and
+        # monthly chunks turned the baseline build into thousands of inserts.
+        "SIGMARAIL_POPULATE_CHUNK_SIZE": os.environ.get("SIGMARAIL_POPULATE_CHUNK_SIZE", "0m"),
     }
     previous_generated = {key: os.environ.get(key) for key in generated_env}
     os.environ.update(generated_env)
