@@ -613,6 +613,7 @@ class UniversePreviewView(APIView):
             )
 
         rows = _shape_universe_preview(raw_rows, result_date)
+        tenure_error: str | None = None
         if body.get("include_tenure") and rows:
             tenure_start = str(body.get("tenure_start") or body.get("start_date") or "").strip()
             if not tenure_start:
@@ -629,6 +630,9 @@ class UniversePreviewView(APIView):
                 for row in rows:
                     row["days_in_universe"] = int(tenure.get(row["ticker"], 0))
             except Exception:
+                # Unknown is not zero: rows keep None, and the response says why.
+                logger.exception("SigmaRail universe tenure query failed (start %s, end %s)", tenure_start, result_date)
+                tenure_error = "tenure_query_failed"
                 for row in rows:
                     row["days_in_universe"] = None
 
@@ -636,6 +640,7 @@ class UniversePreviewView(APIView):
             {
                 "as_of": result_date,
                 **({"as_of_requested": as_of, "as_of_fallback": result_date} if result_date != as_of else {}),
+                **({"tenure_error": tenure_error} if tenure_error else {}),
                 "count": len(rows),
                 "rows": rows,
                 "screen_ir": "universe_query_v1",

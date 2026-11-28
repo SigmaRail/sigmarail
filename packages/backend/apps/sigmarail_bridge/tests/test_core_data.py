@@ -720,6 +720,46 @@ def test_universe_preview_calculates_tenure_in_the_native_service(user, tenant, 
     membership.assert_called_once()
 
 
+def test_universe_preview_calculates_tenure_in_the_native_service_reports_tenure_failure(user, tenant, tenant_membership_factory):
+    tenant_membership_factory(user=user, tenant=tenant)
+    client = _client(user)
+    spec = {"version": 1, "from": "daily_screener", "select": ["ticker", "close"]}
+    query_result = SimpleNamespace(
+        column_names=["ticker", "date", "close", "exchange"],
+        result_rows=[["abc", date(2024, 12, 31), Decimal("12.5"), "NASDAQ"]],
+    )
+    native_client = SimpleNamespace(query=Mock(return_value=query_result))
+
+    with (
+        override_settings(SIGMARAIL_CLICKHOUSE_ENABLED=True),
+        patch(
+            "apps.sigmarail_bridge.core_data.compile_universe_spec",
+            return_value=("SELECT native preview", {"start_date": "2024-12-31", "end_date": "2024-12-31"}),
+        ),
+        patch(
+            "apps.sigmarail_bridge.core_data._clickhouse_client", return_value=native_client
+        ),
+        patch(
+            "apps.sigmarail_bridge.core_data.universe_membership_by_ticker",
+            side_effect=RuntimeError("ClickHouse timeout"),
+        ) as membership,
+    ):
+        response = client.post(
+            "/api/screens/preview-ir",
+            {"as_of": "2024-12-31", "spec": spec, "include_tenure": True},
+            format="json",
+            HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id),
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["count"] == 1
+    assert body["rows"][0]["ticker"] == "ABC"
+    assert body["rows"][0]["days_in_universe"] is None
+    assert body["tenure_error"] == "tenure_query_failed"
+    membership.assert_called_once()
+
+
 def test_universe_preview_uses_compatibility_service_for_unsupported_fields(user, tenant, tenant_membership_factory):
     tenant_membership_factory(user=user, tenant=tenant)
     client = _client(user)
