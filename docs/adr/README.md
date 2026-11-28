@@ -25,7 +25,7 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0007](0007-explicit-run-settings.md) | Require explicit run settings | Accepted | backtest, optimization, live submission |
 | [0008](0008-metric-registry-home.md) | Keep the metric registry with the module registry | Accepted | metric or module registries |
 | [0009](0009-strategy-document-v3.md) | Start strategy document version 3 | Accepted | the strategy document schema |
-| [0010](0010-sql-lowering-with-sqlglot.md) | Lower expressions to SQL through sqlglot | Accepted | SQL compilation or query execution |
+| [0010](0010-sql-lowering-with-sqlglot.md) | Lower expressions to SQL through sqlglot (refined by 0018) | Accepted | SQL compilation or query execution |
 | [0011](0011-version-1-scope.md) | Version 1 scope | Accepted | anything that adds an asset class, cadence or position type |
 | [0012](0012-strategy-state.md) | Position, order and account state | Accepted | state services, rule namespaces, live recovery |
 | [0013](0013-portfolio-allocation.md) | Choose among candidates with a declared allocation step | Accepted | Portfolio slot, sizing, position limits |
@@ -33,4 +33,5 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0015](0015-timing-price-basis-stops.md) | Decision timing, price basis and stops | Accepted | schedules, price fields, stops, Execution |
 | [0016](0016-security-type-universe.md) | Classify instruments by security type and make equity universes explicit | Accepted | universe queries, screen presets, sector summaries, instrument metadata |
 | [0017](0017-rs-rating-pool.md) | Rank relative strength within an instrument pool | Accepted | `rs_rating` and metrics built on it |
+| [0018](0018-sql-lowering-location.md) | SQL lowering lives in SigmaRail core, keyed by node type | Accepted | SQL lowering, adding expression nodes |
 | [0019](0019-retire-vera-mcp.md) | Retire the Vera MCP stack; SigmaRail MCP is the only MCP | Accepted | MCP routing, gateway, Funnel, broker data, `vera` imports |
