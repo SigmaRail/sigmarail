@@ -1281,13 +1281,13 @@ class DataPopulator:
                     SELECT p.date, p.ticker
                     FROM sep AS p FINAL
                     INNER JOIN tickers AS t FINAL
-                        ON t.ticker = p.ticker AND t.`table` = 'SEP'
+                        ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
                     WHERE p.date >= toDate('{start}')
                     UNION ALL
                     SELECT p.date, p.ticker
                     FROM sfp AS p FINAL
                     INNER JOIN tickers AS t FINAL
-                        ON t.ticker = p.ticker AND t.`table` = 'SFP'
+                        ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
                     WHERE p.date >= toDate('{start}')
                 ),
                 expected AS (
