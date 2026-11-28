@@ -23,6 +23,7 @@ from sigmarail.universe import (
     compile_universe_spec,
     universe_membership_by_ticker,
     universe_membership_sector_counts,
+    universe_sector_summary,
 )
 from sigmarail_spec.data_query import DataQueryV1
 
@@ -712,6 +713,41 @@ class UniverseSectorRangeView(APIView):
                 },
             }
         )
+
+
+class UniverseSectorSummaryView(APIView):
+    """Summarize complete strategy-universe membership by sector on one date."""
+
+    def post(self, request: Request) -> Response:
+        _, error = _workspace_for_request(request)
+        if error:
+            return error
+
+        body = request.data if isinstance(request.data, dict) else {}
+        spec = body.get("spec")
+        if not isinstance(spec, dict):
+            return Response({"detail": "spec must be an object"}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            as_of = date.fromisoformat(str(body.get("as_of") or "").strip())
+        except ValueError:
+            return Response({"detail": "as_of must be a valid YYYY-MM-DD date"}, status=status.HTTP_400_BAD_REQUEST)
+
+        client = None
+        try:
+            client = _clickhouse_client()
+            summary = universe_sector_summary(spec, as_of=as_of.isoformat(), client=client)
+        except (ValidationError, ValueError, TypeError) as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception:
+            logger.exception("SigmaRail universe sector-summary query failed")
+            return Response(
+                {"detail": "SigmaRail universe sector-summary query is unavailable."},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+        finally:
+            if client is not None:
+                client.close()
+        return Response(summary)
 
 
 class UniverseCompileSqlView(APIView):

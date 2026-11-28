@@ -448,6 +448,79 @@ def universe_membership_sector_counts(
     ]
 
 
+_SECTOR_SUMMARY_METRICS = ("rs_rating", "overall_score", "atr_14_pct")
+
+
+def universe_sector_summary(
+    spec: dict[str, Any],
+    *,
+    as_of: str,
+    client: Any | None = None,
+) -> dict[str, Any]:
+    """Summarize every matching member on one date by sector, without row truncation.
+
+    Returns the member total, a universe-wide row, and per sector the member count plus the
+    mean and quartiles of ``rs_rating``, ``overall_score`` and ``atr_14_pct`` over all members
+    (not a capped preview page).
+    """
+    body = {"start_date": as_of, "end_date": as_of, "limit": 500_000, "spec": spec}
+    query_spec = dict(spec)
+    query_spec["select"] = list(dict.fromkeys([*spec.get("select", []), "sector", *_SECTOR_SUMMARY_METRICS]))
+    body["spec"] = query_spec
+    query, _ = _adapt_universe_request(body)
+    source_sql, params = compile_query(query, include_ordering=False, include_limits=False)
+    if client is None:
+        from sigmarail.database import get_client
+
+        client = get_client()
+    metric_sql = ",\n            ".join(
+        f"avgIf(toFloat64(q.`{name}`), isFinite(toFloat64(q.`{name}`))) AS {name}_mean,\n"
+        f"            quantilesExactIf(0.25, 0.5, 0.75)(toFloat64(q.`{name}`), isFinite(toFloat64(q.`{name}`))) AS {name}_q,\n"
+        f"            countIf(isFinite(toFloat64(q.`{name}`))) AS {name}_n"
+        for name in _SECTOR_SUMMARY_METRICS
+    )
+    result = client.query(
+        f"""
+        SELECT
+            coalesce(nullIf(trimBoth(ifNull(toString(q.`sector`), '')), ''), 'Unknown / unclassified') AS sector,
+            grouping(sector) AS is_total,
+            count() AS member_count,
+            {metric_sql}
+        FROM ({source_sql}) AS q
+        GROUP BY ROLLUP(sector)
+        ORDER BY is_total DESC, member_count DESC, sector
+        """,
+        parameters=params,
+    )
+    columns = list(result.column_names)
+    sectors: list[dict[str, Any]] = []
+    total: dict[str, Any] = {"count": 0, **{name: None for name in _SECTOR_SUMMARY_METRICS}}
+    for values in result.result_rows:
+        row = dict(zip(columns, values, strict=True))
+        entry: dict[str, Any] = {"count": int(row["member_count"])}
+        for name in _SECTOR_SUMMARY_METRICS:
+            entry[name] = _metric_summary(row, name)
+        if int(row.get("is_total") or 0):
+            total = entry
+        else:
+            sectors.append({"sector": str(row["sector"]), **entry})
+    return {"as_of": as_of, "count": total["count"], "universe": total, "sectors": sectors}
+
+
+def _metric_summary(row: dict[str, Any], name: str) -> dict[str, float | int] | None:
+    count = int(row.get(f"{name}_n") or 0)
+    quartiles = list(row.get(f"{name}_q") or [])
+    if count == 0 or len(quartiles) != 3:
+        return None
+    return {
+        "count": count,
+        "mean": float(row[f"{name}_mean"]),
+        "q1": float(quartiles[0]),
+        "median": float(quartiles[1]),
+        "q3": float(quartiles[2]),
+    }
+
+
 def universe_measure_series(
     spec: dict[str, Any],
     *,
