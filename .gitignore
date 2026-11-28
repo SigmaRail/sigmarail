@@ -25,3 +25,6 @@ logs/
 .worktrees/
 .sigmarail/
 .DS_Store
+
+# Dependencies are installed per checkout; never commit node_modules or links to it.
+node_modules/
