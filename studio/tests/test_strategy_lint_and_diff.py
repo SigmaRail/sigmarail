@@ -14,7 +14,7 @@ pytest.importorskip(
     reason="strategy compatibility tests require the optional SigmaRail runtime",
 )
 
-from sigmarail_studio_mcp.domains.strategy import strategy_diff, strategy_lint
+from sigmarail_studio_mcp.domains.strategy import strategy_diff, strategy_lint, validate_pipeline
 
 from sigmarail_spec.strategy import PipelineDocument
 
@@ -100,3 +100,46 @@ def test_diff_identical_specs_no_diff():
     res = strategy_diff(a, a)
     assert res["has_diff"] is False
     assert res["diffs"] == []
+
+
+def test_mcp_validate_binds_canonical_rules_to_the_active_catalog():
+    draft = {
+        "schema_version": 2,
+        "expression_dialect_version": 3,
+        "slot_rules_version": 1,
+        "strategy_name": "empty draft",
+        "slots": {
+            "universe": {"rules": []}, "alpha": {"rules": []},
+            "portfolio": {"rules": []}, "risk": {"rules": []},
+            "execution": {"rules": []},
+        },
+    }
+    result = validate_pipeline(json.dumps(draft))
+    assert result["valid"] is True
+    assert result["catalog_digest"]
+    assert {item["slot"] for item in result["warnings"]} == {
+        "universe", "alpha", "portfolio", "risk", "execution",
+    }
+
+
+def test_mcp_validate_rejects_canonical_rule_with_unregistered_node():
+    draft = {
+        "schema_version": 2,
+        "expression_dialect_version": 3,
+        "slot_rules_version": 1,
+        "strategy_name": "bad draft",
+        "slots": {
+            "universe": {"rules": []},
+            "alpha": {"rules": [{
+                "id": "untrusted", "label": "Untrusted", "priority": 0,
+                "once": False, "when": {"type": "bool", "value": True},
+                "then": [{"type": "python:builtins.eval"}],
+            }]},
+            "portfolio": {"rules": []}, "risk": {"rules": []},
+            "execution": {"rules": []},
+        },
+    }
+    result = validate_pipeline(json.dumps(draft))
+    assert result["valid"] is False
+    assert result["code"] == "slot_rule_invalid"
+    assert "unknown implementation ID" in result["diagnostics"][0]["message"]

@@ -117,12 +117,31 @@ def validate_pipeline(pipeline_json: str) -> dict[str, Any]:
         return {"valid": False, "code": "invalid_argument", "error": f"pipeline_json is not valid JSON: {exc}"}
     try:
         migrated, migration = migrate_pipeline_document(data)
-        PipelineDocument.model_validate(migrated)
+        parsed = PipelineDocument.model_validate(migrated)
+        catalog_digest = None
+        if parsed.slot_rules_version == 1:
+            from sigmarail_spec import DEFAULT_IMPLEMENTATION_CATALOG
+
+            try:
+                DEFAULT_IMPLEMENTATION_CATALOG.bind_pipeline_document(parsed)
+            except Exception as exc:  # noqa: BLE001
+                return {
+                    "valid": False,
+                    "code": "slot_rule_invalid",
+                    "diagnostics": [{
+                        "code": "slot_rule_invalid",
+                        "severity": "error",
+                        "path": "slots",
+                        "message": str(exc),
+                    }],
+                }
+            catalog_digest = DEFAULT_IMPLEMENTATION_CATALOG.digest
         return {
             "valid": True,
             "warnings": pipeline_slot_warnings(migrated),
             "normalized_document": normalize_pipeline_document(migrated),
             "migration": migration.__dict__,
+            "catalog_digest": catalog_digest,
         }
     except Exception as exc:  # noqa: BLE001
         return {"valid": False, "code": "validation_failed", "error": str(exc)}
