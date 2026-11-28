@@ -39,6 +39,108 @@ export function migrateLegacyUniverseToCanonical(
   const fields = [...new Set(["ticker", ...selected])];
   const where = filterTreesToIr(legacyFilters);
   const name = source.strategy_name.trim() || "Migrated strategy";
+  const slots: CanonicalStrategyDocument["slots"] = {
+    universe: {
+      rules: [{
+        id: ruleId,
+        label: "Include screener results",
+        priority: 0,
+        once: false,
+        once_scope: null,
+        when: { type: "bool", value: true },
+        then: [{ type: "include_candidate" }],
+      }],
+    },
+    alpha: { rules: [] },
+    portfolio: { rules: [] },
+    risk: { rules: [], mode: null },
+    execution: { rules: [] },
+  };
+  const report = [
+    `${legacyFilters.length} explicit legacy screener filter(s) copied into the typed Universe query expression.`,
+    ...(exactQuery ? ["The exact saved executable query was retained, including selected fields, ordering, joins, and query expressions."] : ["No ranking was added during migration; the query retains only the ordering explicitly present in its source document."]),
+    "Universe membership explicitly includes query results.",
+  ];
+
+  // Translate only legacy settings that have a one-to-one meaning in the
+  // canonical action catalog. Unknown or partially specified configurations
+  // stay unconfigured and are called out in the migration report.
+  const alpha = source.alpha as Record<string, unknown> | null | undefined;
+  const period = alpha?.insight_period_days;
+  if (alpha?.mode === "always_long" && Number.isInteger(period) && Number(period) > 0) {
+    slots.alpha.rules.push({
+      id: `${ruleId}-alpha`,
+      label: "Emit long insight",
+      priority: 0,
+      once: false,
+      once_scope: null,
+      when: { type: "bool", value: true },
+      then: [{
+        type: "emit_insight",
+        direction: "up",
+        period_days: { type: "lit", value: Number(period) },
+      } as never],
+    });
+    report.push(`Alpha always_long with an explicit ${Number(period)}-day period was converted to an emit_insight rule.`);
+  } else if (alpha) {
+    report.push("Alpha was not converted because its legacy mode or insight period has no exact canonical mapping; Alpha remains unconfigured.");
+  } else {
+    report.push("Alpha was not present in the authored document and remains unconfigured.");
+  }
+
+  const sizing = source.sizing as Record<string, unknown> | null | undefined;
+  const targetExposure = sizing?.target_exposure;
+  if (
+    sizing?.policy === "equal_weight"
+    && sizing.max_positions === 1
+    && sizing.max_weight === 1
+    && targetExposure === 1
+    && limit === 1
+  ) {
+    slots.portfolio.rules.push({
+      id: `${ruleId}-portfolio`,
+      label: "Allocate full exposure",
+      priority: 0,
+      once: false,
+      once_scope: null,
+      when: { type: "bool", value: true },
+      then: [{ type: "set_target", weight: { type: "lit", value: 1 } } as never],
+    });
+    report.push("Equal weight with one position, a one-row Universe cap, and explicit 100% target exposure was converted to a 100% set_target rule.");
+  } else if (sizing) {
+    report.push("Portfolio sizing was not converted because the legacy configuration is not the explicit single-position, 100%-exposure case; Portfolio remains unconfigured.");
+  } else {
+    report.push("Portfolio sizing was not present in the authored document and remains unconfigured.");
+  }
+
+  const risk = source.risk as Record<string, unknown> | null | undefined;
+  if (risk?.mode === "none") {
+    slots.risk.mode = "no_risk";
+    report.push("The explicit legacy no-risk selection was preserved.");
+  } else if (!risk) {
+    report.push("Risk remains unconfigured. Select rules or explicitly select No risk in the canonical editor.");
+  } else {
+    report.push("Risk was not converted because its legacy configuration has no exact canonical mapping; Risk remains unconfigured.");
+  }
+
+  const execution = source.execution as Record<string, unknown> | null | undefined;
+  if (execution?.type === "market_order" && (execution.fill_session === "moo" || execution.fill_session === "moc")) {
+    slots.execution.rules.push({
+      id: `${ruleId}-execution`,
+      label: `Submit ${execution.fill_session === "moo" ? "market-on-open" : "market-on-close"} orders`,
+      priority: 0,
+      once: false,
+      once_scope: null,
+      when: { type: "bool", value: true },
+      then: [{ type: "market_order", session: execution.fill_session } as never],
+    });
+    report.push(`The explicit ${execution.fill_session.toUpperCase()} market-order session was converted to an Execution rule.`);
+  } else if (execution) {
+    report.push("Execution was not converted because its legacy model or session is not explicitly supported; Execution remains unconfigured.");
+  } else {
+    report.push("Execution was not present in the authored document and remains unconfigured.");
+  }
+
   const document: CanonicalStrategyDocument = {
     schema_version: 2,
     expression_dialect_version: 3,
@@ -54,31 +156,11 @@ export function migrateLegacyUniverseToCanonical(
       order_by: [],
       limit_per_day: limit!,
     },
-    slots: {
-      universe: {
-        rules: [{
-          id: ruleId,
-          label: "Include screener results",
-          priority: 0,
-          once: false,
-          once_scope: null,
-          when: { type: "bool", value: true },
-          then: [{ type: "include_candidate" }],
-        }],
-      },
-      alpha: { rules: [] },
-      portfolio: { rules: [] },
-      risk: { rules: [], mode: null },
-      execution: { rules: [] },
-    },
+    slots,
   };
   return {
     document,
-    report: [
-      `${legacyFilters.length} explicit legacy screener filter(s) copied into the typed Universe query expression.`,
-      ...(exactQuery ? ["The exact saved executable query was retained, including selected fields, ordering, joins, and query expressions."] : ["No ranking was added during migration; the query retains only the ordering explicitly present in its source document."]),
-      "Universe membership explicitly includes query results; Alpha, Portfolio, Risk, and Execution remain empty and must be authored before a run.",
-    ],
+    report,
   };
 }
 

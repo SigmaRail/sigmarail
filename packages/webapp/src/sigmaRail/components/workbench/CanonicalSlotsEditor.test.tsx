@@ -214,6 +214,52 @@ describe("canonical five-slot rule composition", () => {
     expect(migration?.report.join(" ")).toContain("exact saved executable query was retained");
   });
 
+  it("loads the SPY screener expression and supported behavior into the five canonical slot editors", async () => {
+    const legacy = {
+      strategy_name: "SPY Buy and Hold — ClickHouse Universe",
+      stages: [],
+      universe: {
+        source: "screener",
+        screen: [{ op: "eq", left: "ticker", right: "SPY" }],
+        select: ["ticker", "close", "closeadj", "atr_14_pct"],
+        limit_per_day: 1,
+      },
+      alpha: { mode: "always_long", insight_period_days: 730 },
+      sizing: { policy: "equal_weight", max_weight: 1, max_positions: 1, target_exposure: 1 },
+      execution: { type: "market_order", fill_session: "moo" },
+    } as never;
+    const savedQuery = {
+      version: 2,
+      spine: "screener_price_tech_daily",
+      select: ["ticker", "close", "overall_score"],
+      where: { type: "eq", left: { type: "col", name: "ticker" }, right: { type: "lit", value: "SPY" } },
+      order_by: [{ field: "overall_score", direction: "desc" }],
+      limit_per_day: 1,
+    } satisfies UniverseQueryV1;
+    const migration = migrateLegacyUniverseToCanonical(legacy, "migrated-spy", savedQuery);
+    expect(migration).not.toBeNull();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><FieldPickerProvider><Harness initial={migration!.document} /></FieldPickerProvider></QueryClientProvider>);
+
+    expect(await screen.findByTestId("canonical-universe-preview-table")).toBeVisible();
+    expect(screen.getByRole("button", { name: /^ticker = "SPY"/ })).toBeVisible();
+    expect(screen.getByText("Include screener results")).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Alpha" }));
+    expect(screen.getByText("Emit long insight")).toBeVisible();
+    expect(screen.getByText(/emit up insight \(730d\)/)).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Portfolio" }));
+    expect(screen.getByText("Allocate full exposure")).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Risk" }));
+    expect(screen.getByLabelText("Explicitly select no risk rules")).not.toBeChecked();
+    expect(screen.getByText(/No rules configured/)).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Execution" }));
+    expect(screen.getByText("Submit market-on-open orders")).toBeVisible();
+  });
+
   it("shows and previews a saved SQL screener predicate without claiming the filter is empty", async () => {
     let executedQuery: UniverseQueryV1 | undefined;
     server.use(rest.post("*/api/screens/preview-ir", async (request, response, context) => {

@@ -748,7 +748,7 @@ export function AlgorithmStudioView({
         <h2 className="font-semibold">{compiledOnlyStrategy ? "The saved strategy has no recoverable authored document" : "This strategy uses the legacy slot editor"}</h2>
         <p className="mt-2 text-xs text-muted-foreground">{compiledOnlyStrategy
           ? "The compiled strategy could not be decompiled into editable slot rules. Its Universe query is shown below when it can be recovered; other slot behavior is not inferred or changed."
-          : "Its saved stages and fixed risk controls have not been converted to composable expression rules. The legacy controls are hidden here so editing does not imply that they are canonical rules. The saved strategy remains unchanged."}</p>
+          : "Legacy controls are read-only here. The canonical-copy preview converts only settings with an exact typed-rule mapping; unsupported settings stay unconfigured, and the saved strategy remains unchanged."}</p>
         {compiledOnlyStrategy && pipelineDecompileError ? <p className="mt-2 text-xs text-danger" role="alert">{pipelineDecompileError}</p> : null}
         {migration ? <div className="mt-3 rounded border border-line bg-surface p-3" aria-label="Universe migration preview">
           <h3 className="text-xs font-semibold">Move the saved screener expression into a canonical draft</h3>
