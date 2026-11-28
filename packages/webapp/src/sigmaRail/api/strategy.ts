@@ -84,12 +84,18 @@ export async function decompilePipeline(spec: Record<string, unknown>): Promise<
 
 export async function validatePipeline(doc: PipelineDocument): Promise<{
   valid: boolean;
+  runnable?: boolean;
+  compile_supported?: boolean;
   error?: string;
+  diagnostics?: Array<{ code: string; slot?: string; path?: string; severity: "warning" | "error"; message: string }>;
   warnings?: Array<{ code: string; slot: string; label: string; message: string }>;
 }> {
   return request<{
     valid: boolean;
+    runnable?: boolean;
+    compile_supported?: boolean;
     error?: string;
+    diagnostics?: Array<{ code: string; slot?: string; path?: string; severity: "warning" | "error"; message: string }>;
     warnings?: Array<{ code: string; slot: string; label: string; message: string }>;
   }>("/api/strategy/pipelines/validate", {
     method: "POST",

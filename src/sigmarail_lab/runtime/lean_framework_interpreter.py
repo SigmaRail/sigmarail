@@ -28,6 +28,16 @@ def require_authored_pipeline(pipeline: Any) -> dict[str, Any]:
         raise LeanFrameworkInterpreterError(
             "SigmaRail strategy has no authored PipelineDocument; migrate or re-author it before running."
         )
+    if pipeline.get("slot_rules_version") == 1:
+        from sigmarail_spec.strategy import pipeline_slot_runtime_diagnostics
+
+        unsupported = pipeline_slot_runtime_diagnostics(pipeline)
+        if unsupported:
+            slots = ", ".join(item["slot"] for item in unsupported)
+            raise LeanFrameworkInterpreterError(
+                "Canonical five-slot rules cannot run in LEAN until slot interpreters are registered: "
+                f"{slots}."
+            )
     from sigmarail_spec.strategy import pipeline_slot_warnings
 
     missing_slots = pipeline_slot_warnings(pipeline)

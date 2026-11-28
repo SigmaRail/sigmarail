@@ -130,6 +130,31 @@ def test_runtime_pipeline_admission_rejects_empty_or_missing_slots() -> None:
     assert require_authored_pipeline(ready) is ready
 
 
+def test_runtime_pipeline_admission_rejects_configured_canonical_slots_without_interpreters() -> None:
+    import pytest
+
+    from sigmarail_lab.runtime.lean_framework_interpreter import (
+        LeanFrameworkInterpreterError,
+        require_authored_pipeline,
+    )
+
+    canonical = {
+        "schema_version": 2,
+        "expression_dialect_version": 3,
+        "slot_rules_version": 1,
+        "strategy_name": "Explicit but unsupported",
+        "slots": {
+            "universe": {"rules": [{"id": "u", "label": "Include", "priority": 0, "once": False, "when": {"type": "bool", "value": True}, "then": [{"type": "include_candidate"}]}]},
+            "alpha": {"rules": [{"id": "a", "label": "Signal", "priority": 0, "once": False, "when": {"type": "bool", "value": True}, "then": [{"type": "emit_insight", "direction": "up", "period_days": 1}]}]},
+            "portfolio": {"rules": [{"id": "p", "label": "Target", "priority": 0, "once": False, "when": {"type": "bool", "value": True}, "then": [{"type": "enter"}]}]},
+            "risk": {"mode": "no_risk", "rules": []},
+            "execution": {"rules": [{"id": "e", "label": "Market", "priority": 0, "once": False, "when": {"type": "bool", "value": True}, "then": [{"type": "market_order", "session": "moo"}]}]},
+        },
+    }
+    with pytest.raises(LeanFrameworkInterpreterError, match="interpreters are registered.*universe.*alpha.*portfolio.*risk.*execution"):
+        require_authored_pipeline(canonical)
+
+
 def test_compiler_resolver_binder_preserves_authored_pipeline_for_admission() -> None:
     """The LEAN startup guard must receive source through the real bind path."""
     import json

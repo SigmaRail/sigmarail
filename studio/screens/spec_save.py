@@ -188,14 +188,25 @@ def hash_algorithm_json(algo_json: Any) -> str:
 
 def spec_content_hash(client: Any, ir_id: str) -> tuple[bool, str]:
     """``(exists, ir_content_hash)`` for ``ir_id``."""
-    rows = client.query(
-        "SELECT algorithm_json FROM strategy_algorithm_specs FINAL"
-        " WHERE ir_id = %(ir_id)s LIMIT 1",
-        parameters={"ir_id": ir_id},
-    ).result_rows
+    try:
+        rows = client.query(
+            "SELECT algorithm_json, pipeline_json FROM strategy_algorithm_specs FINAL"
+            " WHERE ir_id = %(ir_id)s LIMIT 1",
+            parameters={"ir_id": ir_id},
+        ).result_rows
+    except Exception:
+        rows = client.query(
+            "SELECT algorithm_json FROM strategy_algorithm_specs FINAL"
+            " WHERE ir_id = %(ir_id)s LIMIT 1",
+            parameters={"ir_id": ir_id},
+        ).result_rows
     if not rows:
         return False, ""
-    return True, hash_algorithm_json(rows[0][0])
+    algorithm_json = rows[0][0]
+    if algorithm_json:
+        return True, hash_algorithm_json(algorithm_json)
+    pipeline_json = rows[0][1] if len(rows[0]) > 1 else ""
+    return True, hashlib.sha256(str(pipeline_json).encode("utf-8")).hexdigest() if pipeline_json else ""
 
 
 def next_fork_ir_id(client: Any, parent_ir_id: str) -> str:
@@ -329,6 +340,23 @@ def save_spec_guarded(
         if parent_content_hash:
             save_kwargs["parent_content_hash"] = parent_content_hash
 
+        is_canonical_draft = False
+        if not str(spec_json or "").strip() and pipeline_json:
+            try:
+                authored = json.loads(pipeline_json)
+                is_canonical_draft = isinstance(authored, dict) and authored.get("slot_rules_version") == 1
+                if is_canonical_draft:
+                    from sigmarail_spec import DEFAULT_IMPLEMENTATION_CATALOG
+                    from sigmarail_spec.strategy import PipelineDocument
+
+                    DEFAULT_IMPLEMENTATION_CATALOG.bind_pipeline_document(
+                        PipelineDocument.model_validate(authored)
+                    )
+            except Exception as exc:
+                raise ValueError(f"canonical draft validation failed: {exc}") from exc
+        if not str(spec_json or "").strip() and not is_canonical_draft:
+            raise ValueError("an empty compiled artifact is allowed only for a validated canonical draft")
+
         # --- spec-truth materialization (before lint so the linter sees the ----
         # stored form): when the risk slot is SwingProgressive without authored
         # rules, the generated ladder is injected into Parameters.rules — the
@@ -336,41 +364,38 @@ def save_spec_guarded(
         # this changes visibility only, never behavior. The seeded rules are
         # then mirrored into the pipeline doc's exit stage so the Studio Risk
         # card renders the exact decision table that will run.
-        try:
-            from screens.pcm_rules import materialize_pcm_rules, seed_pipeline_pcm_rules
-            from screens.risk_rules import (
-                materialize_swing_risk_rules,
-                seed_pipeline_risk_rules,
-            )
+        if not is_canonical_draft:
+            try:
+                from screens.pcm_rules import materialize_pcm_rules, seed_pipeline_pcm_rules
+                from screens.risk_rules import (
+                    materialize_swing_risk_rules,
+                    seed_pipeline_risk_rules,
+                )
 
-            spec_dict = json.loads(spec_json)
-            changed_spec = materialize_swing_risk_rules(spec_dict)
-            # PCM Phase 2: same contract — the generated allocation table +
-            # size_expr materialize into Parameters so the stored spec carries
-            # the decision surface that runs.
-            changed_spec = materialize_pcm_rules(spec_dict) or changed_spec
-            if changed_spec:
-                spec_json = json.dumps(spec_dict, separators=(",", ":"), sort_keys=True)
-                save_kwargs["spec_json"] = spec_json
-            if pipeline_json is not None:
-                doc_dict = json.loads(pipeline_json)
-                seeded = seed_pipeline_risk_rules(spec_dict, doc_dict)
-                seeded = seed_pipeline_pcm_rules(spec_dict, doc_dict) or seeded
-                if seeded:
-                    pipeline_json = json.dumps(
-                        doc_dict, separators=(",", ":"), sort_keys=True
-                    )
-                    save_kwargs["pipeline_json"] = pipeline_json
-        except Exception:
-            # Materialization is best-effort — when the generator is not
-            # importable the runtime regenerates the identical ladder
-            # internally, so a save must never fail on this step.
-            pass
+                spec_dict = json.loads(spec_json)
+                changed_spec = materialize_swing_risk_rules(spec_dict)
+                changed_spec = materialize_pcm_rules(spec_dict) or changed_spec
+                if changed_spec:
+                    spec_json = json.dumps(spec_dict, separators=(",", ":"), sort_keys=True)
+                    save_kwargs["spec_json"] = spec_json
+                if pipeline_json is not None:
+                    doc_dict = json.loads(pipeline_json)
+                    seeded = seed_pipeline_risk_rules(spec_dict, doc_dict)
+                    seeded = seed_pipeline_pcm_rules(spec_dict, doc_dict) or seeded
+                    if seeded:
+                        pipeline_json = json.dumps(
+                            doc_dict, separators=(",", ":"), sort_keys=True
+                        )
+                        save_kwargs["pipeline_json"] = pipeline_json
+            except Exception:
+                # Materialization is best-effort for the legacy compiler path.
+                # Canonical drafts bypass this behavior entirely.
+                pass
 
         # --- lint gate — runs BEFORE the INSERT so `enforce` can actually block ------
         lint_mode = _lint_mode()
         lint_findings: list[dict[str, str]] = []
-        if lint_mode != "off":
+        if lint_mode != "off" and not is_canonical_draft:
             lint_findings = lint_spec_json(spec_json, client)
             _apply_lint_gate(lint_mode, lint_findings, effective_id)
 

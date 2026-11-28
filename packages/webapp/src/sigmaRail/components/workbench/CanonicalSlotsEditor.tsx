@@ -1,0 +1,190 @@
+import { useEffect, useState } from "react";
+import { Button } from "@sb/webapp-core/components/ui/button";
+import { Input } from "@sb/webapp-core/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@sb/webapp-core/components/ui/select";
+import { BoolExprEditor, OperandEditor } from "./ExprPillEditor";
+import { boolText, catalogForSlot, formatAction, type ActionMeta, type RuleAction } from "../../lib/rulesAst";
+import { fetchFields } from "../../api/screens";
+import type { ScreenField } from "../../types";
+
+export type CanonicalSlot = "universe" | "alpha" | "portfolio" | "risk" | "execution";
+export type CanonicalRule = {
+  id: string;
+  label: string;
+  priority: number;
+  once: boolean;
+  once_scope: "security" | "position" | "pair" | "account" | null;
+  when: Record<string, unknown>;
+  then: RuleAction[];
+};
+export type CanonicalSlots = Record<CanonicalSlot, { rules: CanonicalRule[] } & Record<string, unknown>>;
+export type CanonicalStrategyDocument = {
+  schema_version: 2;
+  expression_dialect_version: 3;
+  slot_rules_version: 1;
+  strategy_name: string;
+  slots: CanonicalSlots;
+};
+
+const SLOT_NAMES: Array<[CanonicalSlot, string, string]> = [
+  ["universe", "Universe", "Decides whether a candidate belongs to the strategy universe."],
+  ["alpha", "Alpha", "Emits a directional signal for a universe member."],
+  ["portfolio", "Portfolio", "Creates or changes portfolio targets."],
+  ["risk", "Risk", "Manages open-position exits and risk controls."],
+  ["execution", "Execution", "Defines how an authored target becomes an order."],
+];
+
+export function emptyCanonicalStrategy(strategyName: string): CanonicalStrategyDocument {
+  return {
+    schema_version: 2,
+    expression_dialect_version: 3,
+    slot_rules_version: 1,
+    strategy_name: strategyName || "Untitled strategy",
+    slots: {
+      universe: { rules: [] }, alpha: { rules: [] }, portfolio: { rules: [] },
+      risk: { rules: [], mode: null }, execution: { rules: [] },
+    },
+  };
+}
+
+function newId(): string {
+  return globalThis.crypto?.randomUUID?.() ?? `rule-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function initialAction(meta: ActionMeta): RuleAction {
+  const value = structuredClone(meta.example) as unknown as Record<string, unknown>;
+  for (const parameter of meta.parameters) {
+    if (parameter.kind === "operand" && typeof value[parameter.name] === "number") {
+      value[parameter.name] = { type: "lit", value: value[parameter.name] };
+    }
+  }
+  return value as unknown as RuleAction;
+}
+
+function ActionParameters({ action, slot, fields, onChange }: {
+  action: RuleAction;
+  slot: CanonicalSlot;
+  fields: ScreenField[];
+  onChange: (action: RuleAction) => void;
+}) {
+  const meta = catalogForSlot(slot).find((candidate) => candidate.id === action.type);
+  if (!meta) return <span role="alert">Action “{action.type}” is unavailable in this slot.</span>;
+  const values = action as unknown as Record<string, unknown>;
+  return <div className="flex flex-wrap gap-2">{meta.parameters.map((parameter) => {
+    const value = values[parameter.name];
+    const patch = (next: unknown) => onChange({ ...action, [parameter.name]: next } as RuleAction);
+    if (parameter.kind === "operand") return <label key={parameter.name} className="flex items-center gap-1 text-xs" title={parameter.description}>
+      {parameter.label}<OperandEditor value={(value ?? null) as never} onChange={patch} fields={fields} />
+    </label>;
+    const options = parameter.schema.enum;
+    if (Array.isArray(options)) return <label key={parameter.name} className="flex items-center gap-1 text-xs" title={parameter.description}>
+      {parameter.label}<Select value={String(value ?? "")} onValueChange={patch}><SelectTrigger aria-label={parameter.label} className="h-8 w-28"><SelectValue /></SelectTrigger><SelectContent>{options.map((option) => <SelectItem key={String(option)} value={String(option)}>{String(option)}</SelectItem>)}</SelectContent></Select>
+    </label>;
+    return <label key={parameter.name} className="flex items-center gap-1 text-xs" title={parameter.description}>
+      {parameter.label}<Input aria-label={parameter.label} type={parameter.schema.type === "string" ? "text" : "number"} min={typeof parameter.schema.minimum === "number" ? parameter.schema.minimum : undefined} max={typeof parameter.schema.maximum === "number" ? parameter.schema.maximum : undefined} step={parameter.schema.type === "integer" ? 1 : "any"} value={String(value ?? "")} onChange={(event) => patch(parameter.schema.type === "string" ? event.target.value : Number(event.target.value))} className="h-8 w-28" />
+    </label>;
+  })}{!meta.backends.includes("lean") ? <span className="basis-full text-[10px] text-warn">Draft action: no LEAN slot adapter is registered.</span> : null}</div>;
+}
+
+function isCompleteOperand(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const node = value as Record<string, unknown>;
+  if (typeof node.type !== "string") return false;
+  if (node.type === "lit") return node.value !== undefined && node.value !== null;
+  if (node.type === "col") return typeof node.name === "string" && node.name.trim().length > 0;
+  if (node.type === "pos") return typeof node.field === "string" && node.field.trim().length > 0;
+  if (node.type === "ref") return typeof node.ns === "string" && node.ns.length > 0 && typeof node.field === "string" && node.field.length > 0;
+  if (node.type === "formula") return ["+", "-", "*", "/"].includes(String(node.op)) && Array.isArray(node.args) && node.args.length >= 2 && node.args.every(isCompleteOperand);
+  if (node.type === "min" || node.type === "max") return Array.isArray(node.args) && node.args.length > 0 && node.args.every(isCompleteOperand);
+  if (node.type === "abs") return isCompleteOperand(node.arg);
+  if (node.type === "clamp") return isCompleteOperand(node.value) && isCompleteOperand(node.min) && isCompleteOperand(node.max);
+  if (node.type === "cond") return isCompleteOperand(node.then) && isCompleteOperand(node.otherwise) && isCompleteBooleanExpression(node.when);
+  return false;
+}
+
+function isCompleteBooleanExpression(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const node = value as Record<string, unknown>;
+  if (typeof node.type !== "string") return false;
+  if (["gt", "gte", "lt", "lte", "eq", "neq"].includes(node.type)) return isCompleteOperand(node.left) && isCompleteOperand(node.right);
+  if (node.type === "all" || node.type === "any") return Array.isArray(node.items) && node.items.length > 0 && node.items.every(isCompleteBooleanExpression);
+  if (node.type === "not") return isCompleteBooleanExpression(node.item);
+  if (node.type === "bool") return typeof node.value === "boolean";
+  if (node.type === "in_tickers") return Array.isArray(node.tickers) && node.tickers.length > 0 && node.tickers.every((item) => typeof item === "string" && item.trim().length > 0);
+  return false;
+}
+
+function RuleComposer({ slot, fields, initial, onApply, onCancel }: {
+  slot: CanonicalSlot;
+  fields: ScreenField[];
+  initial?: CanonicalRule;
+  onApply: (rule: CanonicalRule) => void;
+  onCancel: () => void;
+}) {
+  const [label, setLabel] = useState(initial?.label ?? "");
+  const [priority, setPriority] = useState(initial?.priority ?? 0);
+  const [once, setOnce] = useState(initial?.once ?? false);
+  const [onceScope, setOnceScope] = useState<CanonicalRule["once_scope"]>(initial?.once_scope ?? null);
+  const [when, setWhen] = useState<Record<string, unknown> | null>(initial?.when ? structuredClone(initial.when) : null);
+  const [actions, setActions] = useState<RuleAction[]>(initial?.then ? structuredClone(initial.then) : []);
+  const catalog = catalogForSlot(slot);
+  return <section className="space-y-3 rounded border border-accent/50 bg-surface-raised p-3" aria-label={`Compose ${slot} rule`}>
+    <h3 className="text-sm font-semibold">Compose {slot} rule</h3>
+    <label className="flex items-center gap-2 text-xs">Rule name<Input aria-label="Rule name" value={label} onChange={(event) => setLabel(event.target.value)} className="h-8 max-w-xs" /></label>
+    <label className="flex items-center gap-2 text-xs">Priority<Input aria-label="Rule priority" type="number" step={1} value={priority} onChange={(event) => setPriority(Number(event.target.value))} className="h-8 w-24" /></label>
+    <div className="space-y-1"><div className="text-xs font-medium">When this expression matches</div><BoolExprEditor value={when} onChange={setWhen} fields={fields} emptyComparison /></div>
+    <div className="space-y-2"><div className="text-xs font-medium">Then, in order</div>{actions.map((action, index) => <div key={index} className="rounded border border-line p-2">
+      <div className="mb-2 flex items-center justify-between gap-2"><span className="text-xs font-semibold">{index + 1}. {catalog.find((item) => item.id === action.type)?.label ?? action.type}</span><span className="flex gap-1"><Button type="button" variant="ghost" size="sm" aria-label={`Move action ${index + 1} up`} disabled={index === 0} onClick={() => setActions((items) => { const next = [...items]; [next[index - 1], next[index]] = [next[index], next[index - 1]]; return next; })}>↑</Button><Button type="button" variant="ghost" size="sm" aria-label={`Move action ${index + 1} down`} disabled={index === actions.length - 1} onClick={() => setActions((items) => { const next = [...items]; [next[index + 1], next[index]] = [next[index], next[index + 1]]; return next; })}>↓</Button><Button type="button" variant="ghost" size="sm" onClick={() => setActions(actions.filter((_, itemIndex) => itemIndex !== index))}>Remove</Button></span></div>
+      <ActionParameters action={action} slot={slot} fields={fields} onChange={(next) => setActions(actions.map((item, itemIndex) => itemIndex === index ? next : item))} />
+    </div>)}
+      <Select value="" onValueChange={(type) => { const meta = catalog.find((item) => item.id === type); if (meta) setActions([...actions, initialAction(meta)]); }}>
+        <SelectTrigger aria-label="Add expression action" className="h-8 w-auto min-w-44 border-dashed"><SelectValue placeholder="+ add action" /></SelectTrigger><SelectContent>{catalog.map((meta) => <SelectItem key={meta.id} value={meta.id}>{meta.label}{!meta.backends.includes("lean") ? " · LEAN pending" : ""}{meta.terminal ? " · stops later rules" : ""}</SelectItem>)}</SelectContent>
+      </Select>
+    </div>
+    <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={once} onChange={(event) => { const checked = event.target.checked; setOnce(checked); if (!checked) setOnceScope(null); }} />Run once per scope</label>
+    {once ? <label className="flex items-center gap-2 text-xs">Once scope<Select value={onceScope ?? ""} onValueChange={(value) => setOnceScope(value as CanonicalRule["once_scope"])}><SelectTrigger aria-label="Once scope" className="h-8 w-36"><SelectValue placeholder="Choose scope" /></SelectTrigger><SelectContent>{["security", "position", "pair", "account"].map((scope) => <SelectItem key={scope} value={scope}>{scope}</SelectItem>)}</SelectContent></Select></label> : null}
+    <div className="flex gap-2"><Button type="button" onClick={() => onApply({ id: initial?.id ?? newId(), label: label.trim(), priority, once, once_scope: once ? onceScope : null, when: when!, then: actions })} disabled={!label.trim() || !isCompleteBooleanExpression(when) || !actions.length || (once && !onceScope)}>{initial ? "Apply changes" : "Apply rule"}</Button><Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button></div>
+  </section>;
+}
+
+export function CanonicalSlotsEditor({ document, onChange }: {
+  document: CanonicalStrategyDocument;
+  onChange: (document: CanonicalStrategyDocument) => void;
+}) {
+  const [fields, setFields] = useState<ScreenField[]>([]);
+  useEffect(() => {
+    let active = true;
+    void fetchFields().then((items) => { if (active) setFields(items); }).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+  const [activeSlot, setActiveSlot] = useState<CanonicalSlot>("universe");
+  const [editingRule, setEditingRule] = useState<CanonicalRule | null>(null);
+  const [composing, setComposing] = useState(false);
+  const slotConfig = document.slots[activeSlot];
+  const updateRules = (rules: CanonicalRule[]) => onChange({
+    ...document,
+    slots: {
+      ...document.slots,
+      [activeSlot]: activeSlot === "risk" ? { ...slotConfig, rules, mode: rules.length ? "rules" : null } : { ...slotConfig, rules },
+    } as CanonicalSlots,
+  });
+  const setNoRisk = (enabled: boolean) => onChange({
+    ...document,
+    slots: { ...document.slots, risk: enabled ? { mode: "no_risk", rules: [] } : { mode: null, rules: [] } },
+  });
+  const moveRule = (index: number, direction: -1 | 1) => {
+    const destination = index + direction;
+    if (destination < 0 || destination >= slotConfig.rules.length) return;
+    const rules = [...slotConfig.rules];
+    [rules[index], rules[destination]] = [rules[destination], rules[index]];
+    updateRules(rules);
+  };
+  return <div className="space-y-3">
+    <nav className="grid grid-cols-5 gap-1" aria-label="Strategy slots">{SLOT_NAMES.map(([slot, label]) => <Button key={slot} type="button" variant={slot === activeSlot ? "default" : "outline"} onClick={() => { setActiveSlot(slot); setComposing(false); setEditingRule(null); }}>{label}</Button>)}</nav>
+    <section className="rounded border border-line p-3"><h2 className="text-sm font-semibold">{SLOT_NAMES.find(([slot]) => slot === activeSlot)?.[1]}</h2><p className="mt-1 text-xs text-muted-foreground">{SLOT_NAMES.find(([slot]) => slot === activeSlot)?.[2]}</p>
+      {activeSlot === "risk" ? <label className="mt-3 flex items-center gap-2 text-xs"><input type="checkbox" checked={slotConfig.mode === "no_risk"} onChange={(event) => setNoRisk(event.target.checked)} />Explicitly select no risk rules</label> : null}
+      {slotConfig.rules.length ? <ol className="mt-3 space-y-2">{slotConfig.rules.map((rule, index) => <li key={rule.id} className="flex items-center justify-between rounded border border-line px-3 py-2"><span><strong>{rule.label}</strong><span className="ml-2 font-mono text-xs text-muted-foreground">priority {rule.priority} · when {boolText(rule.when)} · then {rule.then.map(formatAction).join(", ")}</span></span><span className="flex gap-1"><Button type="button" variant="ghost" size="sm" aria-label={`Move ${rule.label} up`} disabled={index === 0} onClick={() => moveRule(index, -1)}>↑</Button><Button type="button" variant="ghost" size="sm" aria-label={`Move ${rule.label} down`} disabled={index === slotConfig.rules.length - 1} onClick={() => moveRule(index, 1)}>↓</Button><Button type="button" variant="outline" size="sm" aria-label={`Edit ${rule.label}`} onClick={() => { setEditingRule(rule); setComposing(true); }}>Edit</Button><Button type="button" variant="ghost" size="sm" aria-label={`Remove ${rule.label}`} onClick={() => updateRules(slotConfig.rules.filter((item) => item.id !== rule.id))}>Remove</Button></span></li>)}</ol> : <p className="mt-3 text-xs text-muted-foreground">No rules configured. This slot must be configured before a run can start.</p>}
+      {composing ? <div className="mt-3"><RuleComposer key={editingRule?.id ?? "new-rule"} slot={activeSlot} fields={fields} initial={editingRule ?? undefined} onCancel={() => { setComposing(false); setEditingRule(null); }} onApply={(rule) => { updateRules(editingRule ? slotConfig.rules.map((item) => item.id === rule.id ? rule : item) : [...slotConfig.rules, rule]); setComposing(false); setEditingRule(null); }} /></div> : <Button type="button" variant="outline" className="mt-3" disabled={activeSlot === "risk" && slotConfig.mode === "no_risk"} onClick={() => { setEditingRule(null); setComposing(true); }}>+ Add rule</Button>}
+    </section>
+  </div>;
+}

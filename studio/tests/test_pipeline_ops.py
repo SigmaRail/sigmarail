@@ -7,6 +7,48 @@ import pytest
 from screens.pipeline_ops import apply_pipeline_ops, compile_and_hash
 
 
+def test_canonical_slot_rule_ops_bind_catalog_and_remain_uncompiled_drafts() -> None:
+    document = {
+        "schema_version": 2,
+        "expression_dialect_version": 3,
+        "slot_rules_version": 1,
+        "strategy_name": "canonical draft",
+        "slots": {
+            "universe": {"rules": []}, "alpha": {"rules": []},
+            "portfolio": {"rules": []}, "risk": {"rules": []},
+            "execution": {"rules": []},
+        },
+    }
+    rationale = {"rationale": "author an explicit universe rule"}
+    first = {
+        "id": "include-a", "label": "Include A", "priority": 0,
+        "once": False, "when": {"type": "bool", "value": True},
+        "then": [{"type": "include_candidate"}],
+    }
+    second = {**first, "id": "include-b", "label": "Include B"}
+    added, changes = apply_pipeline_ops(document, [
+        {"op": "add_rule", "slot": "universe", "rule": first, "annotation": rationale},
+        {"op": "add_rule", "slot": "universe", "rule": second, "annotation": rationale},
+    ])
+    assert [rule["id"] for rule in added["slots"]["universe"]["rules"]] == ["include-a", "include-b"]
+    assert len(changes) == 2
+
+    moved, _ = apply_pipeline_ops(added, [
+        {"op": "move_rule", "slot": "universe", "rule_id": "include-b", "direction": "up", "annotation": rationale},
+        {"op": "replace_rule", "slot": "universe", "rule_id": "include-b", "rule": {**second, "label": "Updated B"}, "annotation": rationale},
+    ])
+    assert [rule["id"] for rule in moved["slots"]["universe"]["rules"]] == ["include-b", "include-a"]
+    assert moved["slots"]["universe"]["rules"][0]["label"] == "Updated B"
+
+    removed, _ = apply_pipeline_ops(moved, [
+        {"op": "remove_rule", "slot": "universe", "rule_id": "include-a", "annotation": rationale},
+    ])
+    spec, digest = compile_and_hash(removed)
+    assert spec is None
+    assert len(digest) == 64
+    assert [rule["id"] for rule in removed["slots"]["universe"]["rules"]] == ["include-b"]
+
+
 def _mini_pipeline() -> dict:
     return {
         "strategy_name": "Probe Patch Fixture",

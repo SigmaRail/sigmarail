@@ -91,6 +91,11 @@ class ActionExecutionContext(Protocol):
     def skip(self) -> Any: ...
     def resize(self, value: float | None) -> Any: ...
     def displace(self, action: "Displace") -> Any: ...
+    def include_candidate(self) -> Any: ...
+    def emit_insight(
+        self, direction: str, period_days: int | None, weight: float | None
+    ) -> Any: ...
+    def set_market_order(self, session: str) -> Any: ...
 
 
 class Exit(ActionBase):
@@ -146,6 +151,47 @@ class SetFlag(ActionBase):
 
     def apply(self, context: ActionExecutionContext) -> Any:
         return context.set_flag(self.flag)
+
+
+class IncludeCandidate(ActionBase):
+    """Include the current universe candidate after its rule predicate matches."""
+
+    type: Literal["include_candidate"] = "include_candidate"
+
+    def apply(self, context: ActionExecutionContext) -> Any:
+        return context.include_candidate()
+
+
+class EmitInsight(ActionBase):
+    """Emit one bounded directional LEAN insight for the current Alpha candidate."""
+
+    type: Literal["emit_insight"] = "emit_insight"
+    direction: Literal["up", "down", "flat"]
+    period_days: CoercedOperand
+    weight: CoercedOperand | None = None
+
+    def apply(self, context: ActionExecutionContext) -> Any:
+        period = context.number(self.period_days)
+        weight = None if self.weight is None else context.number(self.weight)
+        if period is None or not float(period).is_integer() or period < 1:
+            raise ValueError("emit_insight period_days must resolve to a positive whole number")
+        if self.weight is not None and (weight is None or not 0.0 <= weight <= 1.0):
+            raise ValueError("emit_insight weight must resolve to a value in [0, 1]")
+        return context.emit_insight(
+            self.direction,
+            int(period),
+            weight,
+        )
+
+
+class MarketOrder(ActionBase):
+    """Set the execution intent for matching targets to a market session."""
+
+    type: Literal["market_order"] = "market_order"
+    session: Literal["moo", "moc"]
+
+    def apply(self, context: ActionExecutionContext) -> Any:
+        return context.set_market_order(self.session)
 
 
 # --- PCM actions (PortfolioConstruction decision units) ---
@@ -238,6 +284,9 @@ ActionNode = Annotated[
         CapWeight,
         ArmCooldown,
         SetFlag,
+        IncludeCandidate,
+        EmitInsight,
+        MarketOrder,
         Enter,
         Add,
         Skip,
@@ -260,7 +309,7 @@ class ActionSpec:
 
     version: int
     terminal: bool
-    slots: frozenset[str]  # {"pcm", "risk"}
+    slots: frozenset[str]  # one or more of the five canonical strategy slots
     operand_args: frozenset[str]
     literal_args: frozenset[str]
     state_effect: str
@@ -268,9 +317,13 @@ class ActionSpec:
     description: str
     timing: str
     example: dict[str, Any]
+    backends: frozenset[str] = frozenset({"python"})
 
 
 ACTION_REGISTRY: dict[str, ActionSpec] = {
+    "include_candidate": ActionSpec(1, True, frozenset({"universe"}), frozenset(), frozenset(), "universe_membership", "Include candidate", "Include this universe row when the rule condition is true. Later lower-priority membership rules are not evaluated for the row.", "Universe candidate evaluation", {"type": "include_candidate"}),
+    "emit_insight": ActionSpec(1, True, frozenset({"alpha"}), frozenset({"period_days", "weight"}), frozenset({"direction"}), "lean_insight", "Emit insight", "Emit a directional insight for the current eligible candidate for the configured number of days.", "Alpha evaluation after universe membership", {"type": "emit_insight", "direction": "up", "period_days": 1, "weight": 1.0}),
+    "market_order": ActionSpec(1, True, frozenset({"execution"}), frozenset(), frozenset({"session"}), "order_intent", "Market order", "Apply a market-on-open or market-on-close intent to matching portfolio targets using prior completed data.", "Execution of a portfolio target", {"type": "market_order", "session": "moo"}),
     "exit": ActionSpec(1, True, frozenset({"risk"}), frozenset({"fraction"}), frozenset(), "position_target", "Exit", "Sell the configured fraction of a holding; a full exit closes it and stops lower-priority rule evaluation.", "Risk rule evaluation for each open position", {"type": "exit", "fraction": 1.0}),
     "trim": ActionSpec(1, True, frozenset({"risk"}), frozenset({"fraction"}), frozenset(), "position_target", "Trim", "Sell the configured fraction of a holding, retain the remainder, and stop lower-priority rule evaluation for this position.", "Risk rule evaluation for each open position", {"type": "trim", "fraction": 0.25}),
     "ratchet_stop": ActionSpec(1, False, frozenset({"risk"}), frozenset({"to"}), frozenset({"mode"}), "stop_state", "Move stop", "Update the position stop. `max` only tightens it; `set` replaces it.", "Risk rule evaluation before exit checks", {"type": "ratchet_stop", "to": {"type": "col", "name": "sma50d"}, "mode": "max"}),
@@ -309,16 +362,33 @@ PCM_ACTIONS: frozenset[str] = frozenset(
     name for name, spec in ACTION_REGISTRY.items() if "pcm" in spec.slots
 )
 
+UNIVERSE_ACTIONS: frozenset[str] = frozenset(
+    name for name, spec in ACTION_REGISTRY.items() if "universe" in spec.slots
+)
+ALPHA_ACTIONS: frozenset[str] = frozenset(
+    name for name, spec in ACTION_REGISTRY.items() if "alpha" in spec.slots
+)
+EXECUTION_ACTIONS: frozenset[str] = frozenset(
+    name for name, spec in ACTION_REGISTRY.items() if "execution" in spec.slots
+)
+
 
 def _slot_actions(slot: str) -> frozenset[str]:
-    s = slot.lower()
-    if s.startswith("portfolioconstruction") or s.startswith("pcm"):
-        return PCM_ACTIONS
-    if s.startswith("riskmanagement") or s.startswith("risk"):
-        return RISK_ACTIONS
-    raise ValueError(
-        f"slot {slot!r} does not have an executable rule action catalog; "
-        "composed rule execution is currently implemented only for Portfolio Construction and Risk"
+    normalized = slot.lower().replace("_", "")
+    canonical = {
+        "universeselection": "universe",
+        "alphamodel": "alpha",
+        "portfolioconstruction": "portfolio",
+        "pcm": "portfolio",
+        "riskmanagement": "risk",
+        "executionmodel": "execution",
+    }.get(normalized, normalized)
+    if canonical not in {"universe", "alpha", "portfolio", "risk", "execution"}:
+        raise ValueError(f"unknown strategy slot: {slot!r}")
+    return frozenset(
+        name for name, spec in ACTION_REGISTRY.items() if canonical in spec.slots or (
+            canonical == "portfolio" and "pcm" in spec.slots
+        )
     )
 
 
@@ -367,6 +437,7 @@ def action_catalog() -> list[dict[str, Any]]:
             "id": name,
             "version": spec.version,
             "slots": sorted(spec.slots),
+            "backends": sorted(spec.backends),
             "terminal": spec.terminal,
             "operand_args": sorted(spec.operand_args),
             "literal_args": sorted(spec.literal_args),
@@ -381,6 +452,9 @@ def action_catalog() -> list[dict[str, Any]]:
 
 
 _ACTION_CLASSES: dict[str, type[BaseModel]] = {
+    "include_candidate": IncludeCandidate,
+    "emit_insight": EmitInsight,
+    "market_order": MarketOrder,
     "exit": Exit,
     "trim": Trim,
     "ratchet_stop": RatchetStop,
@@ -588,9 +662,15 @@ __all__ = [
     "ACTION_TERMINAL",
     "ActionBase",
     "ActionSpec",
+    "ALPHA_ACTIONS",
     "CoercedOperand",
+    "EXECUTION_ACTIONS",
+    "IncludeCandidate",
+    "EmitInsight",
+    "MarketOrder",
     "PCM_ACTIONS",
     "RISK_ACTIONS",
+    "UNIVERSE_ACTIONS",
     "ActionNode",
     "Add",
     "ArmCooldown",

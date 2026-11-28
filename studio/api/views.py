@@ -1255,8 +1255,8 @@ class BacktestSpecsView(APIView):
             return Response({"detail": "ir_id is required"}, status=status.HTTP_400_BAD_REQUEST)
         if not title:
             return Response({"detail": "title is required"}, status=status.HTTP_400_BAD_REQUEST)
-        if not isinstance(spec, dict):
-            return Response({"detail": "spec must be an object"}, status=status.HTTP_400_BAD_REQUEST)
+        if spec is not None and not isinstance(spec, dict):
+            return Response({"detail": "spec must be an object or null for an uncompiled canonical draft."}, status=status.HTTP_400_BAD_REQUEST)
 
         notes = str(body.get("notes") or "")
         is_template = bool(body.get("is_template", False))
@@ -1269,10 +1269,11 @@ class BacktestSpecsView(APIView):
         pipeline_json = None
         if isinstance(pipeline_document, dict):
             try:
-                from sigmarail_spec.strategy import normalize_pipeline_document
+                from sigmarail_spec.strategy import PipelineDocument, normalize_pipeline_document
                 from sigmarail_spec.versioning import migrate_pipeline_document
 
                 migrated_pipeline, _migration = migrate_pipeline_document(pipeline_document)
+                parsed_pipeline = PipelineDocument.model_validate(migrated_pipeline)
                 pipeline_document = normalize_pipeline_document(migrated_pipeline)
             except Exception as exc:
                 return Response(
@@ -1312,8 +1313,30 @@ class BacktestSpecsView(APIView):
             if prefix_note not in notes:
                 notes = f"{prefix_note}\n{notes}".strip()
 
+        canonical_draft = bool(
+            isinstance(pipeline_document, dict)
+            and pipeline_document.get("slot_rules_version") == 1
+        )
+        if canonical_draft:
+            try:
+                from sigmarail_spec import DEFAULT_IMPLEMENTATION_CATALOG
+                from sigmarail_spec.strategy import PipelineDocument
+
+                if spec is not None:
+                    return Response(
+                        {"detail": "Canonical drafts cannot accept a client-supplied compiled artifact.", "code": "compiled_artifact_must_be_server_generated"},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                DEFAULT_IMPLEMENTATION_CATALOG.bind_pipeline_document(
+                    PipelineDocument.model_validate(pipeline_document)
+                )
+            except Exception as exc:
+                return Response({"detail": f"Invalid canonical slot rule: {exc}", "code": "slot_rule_invalid"}, status=status.HTTP_400_BAD_REQUEST)
+        elif not isinstance(spec, dict):
+            return Response({"detail": "spec must be an object for a compiled strategy."}, status=status.HTTP_400_BAD_REQUEST)
+
         try:
-            spec_json = json.dumps(spec, separators=(",", ":"), sort_keys=True)
+            spec_json = "" if canonical_draft else json.dumps(spec, separators=(",", ":"), sort_keys=True)
             save_kwargs: dict[str, Any] = {
                 "ir_id": ir_id,
                 "title": title,
@@ -1503,22 +1526,25 @@ class BacktestSpecPipelineOpsView(APIView):
         }
 
         if retest:
-            try:
-                from screens.probe import run_probe
+            if patched.get("slot_rules_version") == 1:
+                out["probe_error"] = "Canonical slot-rule evaluation is not available until the slot-specific LEAN/runtime contexts are implemented."
+            else:
+                try:
+                    from screens.probe import run_probe
 
-                through = body.get("through") if isinstance(body.get("through"), dict) else None
-                probe_out = run_probe(
-                    {
-                        "view": "layers",
-                        "pipeline": patched,
-                        "through": through,
-                        "probe_mode": str(body.get("probe_mode") or "measures"),
-                    },
-                    client=None,
-                )
-                out["probe"] = probe_out
-            except Exception as exc:
-                out["probe_error"] = str(exc)
+                    through = body.get("through") if isinstance(body.get("through"), dict) else None
+                    probe_out = run_probe(
+                        {
+                            "view": "layers",
+                            "pipeline": patched,
+                            "through": through,
+                            "probe_mode": str(body.get("probe_mode") or "measures"),
+                        },
+                        client=None,
+                    )
+                    out["probe"] = probe_out
+                except Exception as exc:
+                    out["probe_error"] = str(exc)
 
         if dry_run:
             return Response(out)
@@ -1526,13 +1552,13 @@ class BacktestSpecPipelineOpsView(APIView):
         if not exec_adapter.spec_save_available():
             return _backtest_runner_unavailable_response()
         try:
-            # Mirror the spec's risk rules into the doc being stored (no-op
-            # when the exit stage already carries authored rules).
-            from screens.risk_rules import seed_pipeline_risk_rules
+            canonical_draft = patched.get("slot_rules_version") == 1
+            if not canonical_draft:
+                from screens.risk_rules import seed_pipeline_risk_rules
 
-            seed_pipeline_risk_rules(spec, patched)
+                seed_pipeline_risk_rules(spec, patched)
             pipeline_json = json.dumps(patched, separators=(",", ":"), sort_keys=True)
-            spec_json = json.dumps(spec, separators=(",", ":"), sort_keys=True)
+            spec_json = "" if canonical_draft else json.dumps(spec, separators=(",", ":"), sort_keys=True)
             save_out = exec_adapter.save_spec(
                 ir_id=ir_id,
                 title=str(existing.get("title") or ir_id),
@@ -1615,6 +1641,7 @@ class BacktestJobsListView(APIView):
             stored = get_spec_by_ir_id(get_ch_client(), ir_id)
             pipeline = stored.get("pipeline_document") if isinstance(stored, dict) else None
             from sigmarail_spec.strategy import pipeline_slot_warnings
+            from sigmarail_spec.strategy import pipeline_slot_runtime_diagnostics
 
             # A missing authoring document is not evidence that the compiled
             # LEAN slots were intentionally configured. Fail closed so legacy
@@ -1629,6 +1656,16 @@ class BacktestJobsListView(APIView):
                         "detail": f"Strategy cannot be backtested until these slots are configured: {labels}.",
                         "code": "strategy_slots_unconfigured",
                         "slot_errors": missing_slots,
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            runtime_errors = pipeline_slot_runtime_diagnostics(pipeline or {})
+            if runtime_errors:
+                return Response(
+                    {
+                        "detail": "This canonical strategy cannot run until its five slot interpreters are available in LEAN.",
+                        "code": "slot_runtime_unavailable",
+                        "slot_errors": runtime_errors,
                     },
                     status=status.HTTP_400_BAD_REQUEST,
                 )
@@ -2195,6 +2232,7 @@ class LiveDeploymentsView(APIView):
             stored = get_spec_by_ir_id(client, ir_id)
             pipeline = stored.get("pipeline_document") if isinstance(stored, dict) else None
             from sigmarail_spec.strategy import pipeline_slot_warnings
+            from sigmarail_spec.strategy import pipeline_slot_runtime_diagnostics
 
             missing_slots = pipeline_slot_warnings(
                 pipeline if isinstance(pipeline, dict) else {}
@@ -2206,6 +2244,16 @@ class LiveDeploymentsView(APIView):
                         "detail": f"Strategy cannot be activated until these slots are configured: {labels}.",
                         "code": "strategy_slots_unconfigured",
                         "slot_errors": missing_slots,
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            runtime_errors = pipeline_slot_runtime_diagnostics(pipeline or {})
+            if runtime_errors:
+                return Response(
+                    {
+                        "detail": "This canonical strategy cannot be activated until its five slot interpreters are available in LEAN.",
+                        "code": "slot_runtime_unavailable",
+                        "slot_errors": runtime_errors,
                     },
                     status=status.HTTP_400_BAD_REQUEST,
                 )
@@ -2626,6 +2674,7 @@ class OptimizerLaunchView(APIView):
             stored = get_spec_by_ir_id(client, base_ir_id)
             pipeline = stored.get("pipeline_document") if isinstance(stored, dict) else None
             from sigmarail_spec.strategy import pipeline_slot_warnings
+            from sigmarail_spec.strategy import pipeline_slot_runtime_diagnostics
 
             missing_slots = pipeline_slot_warnings(
                 pipeline if isinstance(pipeline, dict) else {}
@@ -2637,6 +2686,16 @@ class OptimizerLaunchView(APIView):
                         "detail": f"Strategy cannot be optimized until these slots are configured: {labels}.",
                         "code": "strategy_slots_unconfigured",
                         "slot_errors": missing_slots,
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            runtime_errors = pipeline_slot_runtime_diagnostics(pipeline or {})
+            if runtime_errors:
+                return Response(
+                    {
+                        "detail": "This canonical strategy cannot be optimized until its five slot interpreters are available in LEAN.",
+                        "code": "slot_runtime_unavailable",
+                        "slot_errors": runtime_errors,
                     },
                     status=status.HTTP_400_BAD_REQUEST,
                 )
@@ -2912,6 +2971,7 @@ class StrategyValidateView(APIView):
             PipelineDocument,
             compile_pipeline,
             normalize_pipeline_document,
+            pipeline_slot_runtime_diagnostics,
             pipeline_slot_warnings,
         )
         from sigmarail_spec.versioning import migrate_pipeline_document
@@ -2943,11 +3003,22 @@ class StrategyValidateView(APIView):
             else:
                 compile_pipeline(doc)
             warnings = pipeline_slot_warnings(migrated)
+            runtime_errors = pipeline_slot_runtime_diagnostics(migrated)
+            canonical = doc.slot_rules_version == 1
+            diagnostics = [
+                *runtime_errors,
+                *[
+                    {**warning, "severity": "warning", "path": f"slots.{warning['slot']}"}
+                    for warning in warnings
+                ],
+            ]
             return Response({
                 "valid": True,
                 "warnings": warnings,
                 "normalized_document": normalize_pipeline_document(migrated),
-                "runnable": not warnings,
+                "runnable": not warnings and not runtime_errors and not canonical,
+                "compile_supported": not canonical,
+                "diagnostics": diagnostics,
                 "catalog_digest": catalog_digest,
             })
         except Exception as exc:

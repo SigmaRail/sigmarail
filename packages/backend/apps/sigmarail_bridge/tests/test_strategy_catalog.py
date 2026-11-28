@@ -145,13 +145,42 @@ def test_strategy_pipeline_compiler_and_decompiler_use_sigma_rail_spec_without_p
             format="json",
         )
         assert valid.status_code == 200
-        assert valid.json() == {"valid": True}
+        assert valid.json()["valid"] is True
+        assert valid.json()["runnable"] is True
 
         invalid = client.post("/api/strategy/pipelines/validate", {}, format="json")
         assert invalid.status_code == 200
         assert invalid.json()["valid"] is False
         assert invalid.json()["error"]
         proxy.assert_not_called()
+
+
+def test_canonical_pipeline_validation_returns_slot_warnings_without_claiming_runnable(
+    user, tenant, tenant_membership_factory
+):
+    tenant_membership_factory(user=user, tenant=tenant)
+    client = _client(user)
+    draft = {
+        "schema_version": 2,
+        "expression_dialect_version": 3,
+        "slot_rules_version": 1,
+        "strategy_name": "empty canonical draft",
+        "slots": {
+            "universe": {"rules": []}, "alpha": {"rules": []},
+            "portfolio": {"rules": []}, "risk": {"rules": []},
+            "execution": {"rules": []},
+        },
+    }
+    with patch("apps.sigmarail_bridge.strategy_catalog._workspace_for_request", return_value=(tenant, None)):
+        response = client.post("/api/strategy/pipelines/validate", draft, format="json")
+    assert response.status_code == 200
+    result = response.json()
+    assert result["valid"] is True
+    assert result["runnable"] is False
+    assert result["compile_supported"] is False
+    assert {warning["slot"] for warning in result["warnings"]} == {
+        "universe", "alpha", "portfolio", "risk", "execution",
+    }
 
 
 def test_strategy_portfolio_compiler_and_decompiler_use_sigma_rail_spec_without_proxy(

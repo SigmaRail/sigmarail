@@ -142,6 +142,27 @@ def validate_pipeline(pipeline_json: str) -> dict[str, Any]:
             "normalized_document": normalize_pipeline_document(migrated),
             "migration": migration.__dict__,
             "catalog_digest": catalog_digest,
+            "runnable": parsed.slot_rules_version != 1 and not pipeline_slot_warnings(migrated),
+            "compile_supported": parsed.slot_rules_version != 1,
+            "diagnostics": (
+                [
+                    {
+                        "code": "slot_runtime_unavailable",
+                        "slot": name,
+                        "path": f"slots.{name}",
+                        "severity": "error",
+                        "message": f"The {name} slot has no canonical LEAN interpreter yet.",
+                    }
+                    for name, config in parsed.slots.model_dump().items()
+                    if config.get("rules") or (name == "risk" and config.get("mode") == "no_risk")
+                ]
+                + [
+                    {**warning, "severity": "warning", "path": f"slots.{warning['slot']}"}
+                    for warning in pipeline_slot_warnings(migrated)
+                ]
+                if parsed.slot_rules_version == 1
+                else []
+            ),
         }
     except Exception as exc:  # noqa: BLE001
         return {"valid": False, "code": "validation_failed", "error": str(exc)}
@@ -291,6 +312,32 @@ def save_pipeline(
         normalized_pipeline = normalize_pipeline_document(migrated)
     except Exception as exc:  # noqa: BLE001
         return {"error": str(exc), "code": "validation_failed"}
+    if doc.slot_rules_version == 1:
+        try:
+            from sigmarail_spec import DEFAULT_IMPLEMENTATION_CATALOG
+            from sigmarail_spec.strategy import pipeline_slot_runtime_diagnostics, pipeline_slot_warnings
+            from screens.spec_save import save_spec_guarded
+
+            DEFAULT_IMPLEMENTATION_CATALOG.bind_pipeline_document(doc)
+            result = save_spec_guarded(
+                ir_id=ir_id,
+                title=title,
+                spec_json="",
+                pipeline_json=json.dumps(normalized_pipeline, separators=(",", ":"), sort_keys=True),
+                notes=notes,
+                force_fork=force_new_version,
+                changelog_notes=changelog_notes,
+                author_agent=author_agent,
+            )
+            result.update({
+                "compile_supported": False,
+                "runnable": False,
+                "warnings": pipeline_slot_warnings(normalized_pipeline),
+                "diagnostics": pipeline_slot_runtime_diagnostics(normalized_pipeline),
+            })
+            return result
+        except Exception as exc:  # noqa: BLE001
+            return {"error": str(exc), "code": "draft_save_failed"}
     try:
         spec = _compile(doc)
     except Exception as exc:  # noqa: BLE001

@@ -290,7 +290,7 @@ def _require_authored_strategy_ready(ir_id: str) -> None:
     staging a LEAN project.
     """
     from sigmarail_studio_mcp.backtest_runner.ch_client import get_client
-    from sigmarail_spec.strategy import pipeline_slot_warnings
+    from sigmarail_spec.strategy import pipeline_slot_runtime_diagnostics, pipeline_slot_warnings
     from screens.backtest_jobs import get_spec_by_ir_id
 
     client = get_client()
@@ -309,6 +309,13 @@ def _require_authored_strategy_ready(ir_id: str) -> None:
         raise ValueError(
             "Strategy cannot run until its authored pipeline configures all five slots; "
             f"missing: {labels}."
+        )
+    runtime_errors = pipeline_slot_runtime_diagnostics(pipeline or {})
+    if runtime_errors:
+        labels = ", ".join(item["label"] if "label" in item else item["slot"] for item in runtime_errors)
+        raise ValueError(
+            "Strategy cannot run because canonical LEAN slot interpreters are unavailable: "
+            f"{labels}."
         )
 
 
@@ -1718,12 +1725,26 @@ def save_spec(
     """
     from sigmarail_studio_mcp.backtest_runner.ch_client import get_client
 
-    try:
-        doc = json.loads(spec_json)
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"spec_json is not valid JSON: {exc}") from exc
+    canonical_draft = not str(spec_json or "").strip()
+    if canonical_draft:
+        try:
+            authored = json.loads(pipeline_json or "")
+            from sigmarail_spec import DEFAULT_IMPLEMENTATION_CATALOG
+            from sigmarail_spec.strategy import PipelineDocument
 
-    _lint_guard(spec_json)
+            parsed = PipelineDocument.model_validate(authored)
+            if parsed.slot_rules_version != 1:
+                raise ValueError("an empty compiled artifact requires slot_rules_version=1")
+            DEFAULT_IMPLEMENTATION_CATALOG.bind_pipeline_document(parsed)
+        except Exception as exc:
+            raise ValueError(f"empty compiled artifact is allowed only for a valid canonical draft: {exc}") from exc
+        doc: dict[str, Any] = {}
+    else:
+        try:
+            doc = json.loads(spec_json)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"spec_json is not valid JSON: {exc}") from exc
+        _lint_guard(spec_json)
 
     if spec_schema_version is None:
         raw_ver = doc.get("schema_version")
@@ -1732,7 +1753,8 @@ def save_spec(
         except (TypeError, ValueError):
             spec_schema_version = 1
 
-    content_hash = hashlib.sha256(spec_json.encode("utf-8")).hexdigest()
+    hash_source = spec_json if spec_json else str(pipeline_json or "")
+    content_hash = hashlib.sha256(hash_source.encode("utf-8")).hexdigest()
 
     client = get_client()
     try:

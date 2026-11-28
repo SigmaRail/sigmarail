@@ -333,7 +333,6 @@ def test_slot_readiness_warnings_distinguish_incomplete_draft_from_explicit_no_o
         "execution": {"type": "market_order", "fill_session": "moo"},
     }
     assert pipeline_slot_warnings(ready) == []
-
     screen_without_rule = {**ready, "alpha": {"mode": "screen"}}
     assert "alpha" in {warning["slot"] for warning in pipeline_slot_warnings(screen_without_rule)}
     execution_without_session = {**ready, "execution": {"type": "market_order"}}
@@ -349,6 +348,25 @@ def test_slot_readiness_warnings_distinguish_incomplete_draft_from_explicit_no_o
     assert {warning["slot"] for warning in pipeline_slot_warnings(normalized)} == {
         "universe", "alpha", "portfolio", "risk", "execution",
     }
+
+
+def test_canonical_runtime_diagnostics_do_not_confuse_authored_with_executable() -> None:
+    from sigmarail_spec.strategy import pipeline_slot_runtime_diagnostics
+
+    document = {
+        "slot_rules_version": 1,
+        "slots": {
+            "universe": {"rules": [{"id": "u"}]},
+            "alpha": {"rules": [{"id": "a"}]},
+            "portfolio": {"rules": [{"id": "p"}]},
+            "risk": {"mode": "no_risk", "rules": []},
+            "execution": {"rules": [{"id": "e"}]},
+        },
+    }
+    assert {item["slot"] for item in pipeline_slot_runtime_diagnostics(document)} == {
+        "universe", "alpha", "portfolio", "risk", "execution",
+    }
+    assert pipeline_slot_runtime_diagnostics({"schema_version": 2}) == []
 
 
 def test_exit_only_stage_does_not_satisfy_alpha_slot() -> None:

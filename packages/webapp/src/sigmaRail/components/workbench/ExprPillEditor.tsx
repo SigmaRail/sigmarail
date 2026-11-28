@@ -607,6 +607,8 @@ export function BoolExprEditor({
   posBindings,
   posContext,
   pcmBindings,
+  defaultComparison,
+  emptyComparison = false,
   onRemove,
 }: {
   value: BoolNode | null | undefined;
@@ -615,12 +617,19 @@ export function BoolExprEditor({
   posBindings?: PositionBinding[];
   posContext?: "init" | "live";
   pcmBindings?: PcmBinding[];
+  defaultComparison?: BoolNode;
+  /** Start a new composition with empty operands instead of a seeded predicate. */
+  emptyComparison?: boolean;
   onRemove?: () => void;
 }) {
   const node = (value ?? null) as BoolNode | null;
   // PCM context seeds `ref cand.*` (not `pos.*`) for new comparisons.
   const cmpDefault = (): Record<string, unknown> =>
-    pcmBindings?.length
+    emptyComparison
+      ? { type: "gte", left: null, right: null }
+      : defaultComparison
+      ? structuredClone(defaultComparison)
+      : pcmBindings?.length
       ? {
           type: "gte",
           left: { type: "ref", ns: "cand", field: "price" },
@@ -649,7 +658,11 @@ export function BoolExprEditor({
         if (t === "cmp") {
           onChange({
             type: "gte",
-            left: pcmBindings?.length
+            left: emptyComparison
+              ? null
+              : defaultComparison
+              ? structuredClone(defaultComparison.left as Record<string, unknown>)
+              : pcmBindings?.length
               ? { type: "ref", ns: "cand", field: "price" }
               : { type: "pos", field: "r" },
             right: { type: "lit", value: 0 },
@@ -660,12 +673,14 @@ export function BoolExprEditor({
           onChange({ type: "not", item: node });
         } else if (t === "bool") {
           onChange({ type: "bool", value: false });
+        } else if (t === "in_tickers") {
+          onChange({ type: "in_tickers", tickers: [] });
         }
       }}
       title="Node kind"
       label="Condition kind"
       options={[
-        ...(!isCmpNode(node) && node.type !== "all" && node.type !== "any" && node.type !== "not" && node.type !== "bool"
+        ...(!isCmpNode(node) && node.type !== "all" && node.type !== "any" && node.type !== "not" && node.type !== "bool" && node.type !== "in_tickers"
           ? [{ value: node.type as string, label: node.type as string }]
           : []),
         { value: "cmp", label: "cmp" },
@@ -673,6 +688,7 @@ export function BoolExprEditor({
         { value: "any", label: "any" },
         { value: "not", label: "not" },
         { value: "bool", label: "boolean constant" },
+        { value: "in_tickers", label: "ticker is in list" },
       ]}
     />
   );
@@ -748,6 +764,8 @@ export function BoolExprEditor({
               key={i}
               value={item}
               fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings}
+              defaultComparison={defaultComparison}
+              emptyComparison={emptyComparison}
               onChange={(n) =>
                 onChange({
                   ...node,
@@ -800,6 +818,8 @@ export function BoolExprEditor({
           value={node.item as BoolNode}
           onChange={(item) => onChange({ ...node, item })}
           fields={fields} posBindings={posBindings} posContext={posContext} pcmBindings={pcmBindings}
+          defaultComparison={defaultComparison}
+          emptyComparison={emptyComparison}
         />
         {removeBtn}
       </span>
@@ -823,6 +843,22 @@ export function BoolExprEditor({
         {removeBtn}
       </span>
     );
+  }
+
+  if (node.type === "in_tickers") {
+    const tickers = Array.isArray(node.tickers) ? node.tickers.filter((item): item is string => typeof item === "string") : [];
+    return <span className={cn(groupCls, "flex-wrap")}>
+      {typeSwitch}
+      <span className="text-[10px]">ticker is one of</span>
+      <Input
+        aria-label="Ticker list"
+        value={tickers.join(", ")}
+        onChange={(event) => onChange({ ...node, tickers: event.target.value.split(",").map((item) => item.trim().toUpperCase()).filter(Boolean) })}
+        className={cn(pillInputCls, "w-48")}
+        placeholder="SPY, QQQ"
+      />
+      {removeBtn}
+    </span>;
   }
 
   // Domain/unknown node (signal, regime, col_gte shorthand …) — keep verbatim.

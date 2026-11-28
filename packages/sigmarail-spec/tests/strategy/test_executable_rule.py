@@ -28,6 +28,10 @@ class StubActionContext:
     def skip(self): self.effects.append(("skip",))
     def resize(self, value): self.effects.append(("resize", value))
     def displace(self, action): self.effects.append(("displace", action.type))
+    def include_candidate(self): self.effects.append(("include_candidate",))
+    def emit_insight(self, direction, period_days, weight):
+        self.effects.append(("emit_insight", direction, period_days, weight))
+    def set_market_order(self, session): self.effects.append(("market_order", session))
     def extension_effect(self, effect): self.effects.append(("extension_effect", effect))
 
 
@@ -222,20 +226,25 @@ def test_disabled_rule_draft_is_valid_and_has_no_effect() -> None:
         )
 
 
-@pytest.mark.parametrize("slot", ["universe", "alpha", "execution"])
-def test_static_rule_validator_rejects_slots_without_builtin_action_union(slot: str) -> None:
-    with pytest.raises(ValueError, match="does not have an executable rule action catalog"):
-        validate_rules(
-            [
-                {
-                    "name": "draft",
-                    "enabled": False,
-                    "when": {"type": "bool", "value": False},
-                    "then": [],
-                }
-            ],
-            slot=slot,
-        )
+@pytest.mark.parametrize(
+    ("slot", "action"),
+    [("universe", "include_candidate"), ("alpha", "emit_insight"), ("execution", "market_order")],
+)
+def test_builtin_rule_actions_are_registered_for_each_slot(slot: str, action: str) -> None:
+    action_value = {
+        "include_candidate": {"type": action},
+        "emit_insight": {"type": action, "direction": "up", "period_days": 5},
+        "market_order": {"type": action, "session": "moo"},
+    }[action]
+    rules = validate_rules(
+        [{
+            "name": "explicit_slot_rule",
+            "when": {"type": "bool", "value": True},
+            "then": [action_value],
+        }],
+        slot=slot,
+    )
+    assert rules[0].then[0].type == action
 
 
 @pytest.mark.parametrize("slot", ["universe", "alpha", "execution"])
@@ -287,15 +296,15 @@ def test_catalog_rule_validator_uses_portfolio_alias_for_pcm_actions() -> None:
 def test_canonical_slot_rules_bind_catalog_nodes_order_and_scope_once() -> None:
     class EmitInsight(BaseModel):
         model_config = ConfigDict(extra="forbid")
-        type: Literal["emit_insight"] = "emit_insight"
+        type: Literal["test_host_emit_insight"] = "test_host_emit_insight"
 
         def apply(self, context: StubActionContext) -> None:
             context.extension_effect("insight")
 
     catalog = ImplementationCatalog.builtins().with_implementation(
-        "emit_insight", EmitInsight,
+        "test_host_emit_insight", EmitInsight,
         NodeCapabilities(
-            "emit_insight", "action", frozenset({"alpha"}), frozenset({"slot"}),
+            "test_host_emit_insight", "action", frozenset({"alpha"}), frozenset({"slot"}),
             terminal=True,
         ),
     )
@@ -305,13 +314,13 @@ def test_canonical_slot_rules_bind_catalog_nodes_order_and_scope_once() -> None:
             {
                 "id": "later", "label": "Later rule", "priority": 20,
                 "once": False, "when": {"type": "bool", "value": True},
-                "then": [{"type": "emit_insight"}],
+                "then": [{"type": "test_host_emit_insight"}],
             },
             {
                 "id": "first", "label": "First rule", "priority": 1,
                 "once": True, "once_scope": "security",
                 "when": {"type": "bool", "value": True},
-                "then": [{"type": "emit_insight"}],
+                "then": [{"type": "test_host_emit_insight"}],
             },
         ]},
         "portfolio": {"rules": []},
@@ -368,6 +377,44 @@ def test_canonical_slot_rule_binding_rejects_unknown_nodes_wrong_slots_and_risk_
             "risk": {"rules": [{**rule, "then": [{"type": "exit", "fraction": 1}]}]},
             "execution": {"rules": []},
         })
+
+
+@pytest.mark.parametrize(
+    ("slot", "action", "expected"),
+    [
+        ("universe", {"type": "include_candidate"}, ("include_candidate",)),
+        (
+            "alpha",
+            {"type": "emit_insight", "direction": "up", "period_days": 5, "weight": 1},
+            ("emit_insight", "up", 5, 1),
+        ),
+        ("execution", {"type": "market_order", "session": "moc"}, ("market_order", "moc")),
+    ],
+)
+def test_builtin_actions_exist_for_universe_alpha_and_execution_slots(slot, action, expected):
+    rules = validate_rules(
+        [{"name": "explicit_effect", "when": {"type": "bool", "value": True}, "then": [action]}],
+        slot=slot,
+        catalog=ImplementationCatalog.builtins(),
+    )
+    context = StubRuleContext()
+    result = rules[0].execute(context)
+    assert result == {"matched": True, "terminal": True}
+    assert context.actions.effects == [expected]
+
+
+def test_generated_action_catalog_describes_new_five_slot_effects():
+    actions = {item["id"]: item for item in action_catalog()}
+    assert actions["include_candidate"]["slots"] == ["universe"]
+    assert actions["emit_insight"]["slots"] == ["alpha"]
+    assert actions["market_order"]["slots"] == ["execution"]
+    period = next(
+        item for item in actions["emit_insight"]["parameters"]
+        if item["name"] == "period_days"
+    )
+    assert period["schema"] == {
+        "result_type": "number", "type": "expression",
+    }
 
 
 def test_boolean_literal_is_false_or_true_without_row_context() -> None:

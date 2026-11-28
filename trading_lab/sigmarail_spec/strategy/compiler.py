@@ -12,6 +12,7 @@ Universe membership and query behavior live in the first slot's AST configuratio
                     RiskManagement, Execution},
       "AlgorithmParameters": {...},  # only knobs still read at runtime
       "SigmaRail": {
+        "Pipeline": {...},            # exact authored source for admission/re-editing
         "DataSources": [...],
         "Regime": {...},             # optional score config
       },
@@ -19,7 +20,8 @@ Universe membership and query behavior live in the first slot's AST configuratio
 
 Each slot Type is fixed to its SigmaRail implementation. Parameters carry the slot's
 expressions, rules, and runtime settings. Alpha Parameters hold stages / gates / setup_where.
-``SigmaRail.Pipeline`` is not persisted (C-STRATEGY-PIPELINE-SSOT amend).
+``SigmaRail.Pipeline`` preserves authored source without materializing model defaults;
+LEAN admission and Studio/MCP round trips use it to verify the compiled behavior's origin.
 """
 
 from __future__ import annotations

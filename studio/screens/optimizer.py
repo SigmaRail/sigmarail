@@ -184,7 +184,7 @@ def create_and_launch_optimization_session(
         pipeline = json.loads(raw_pipeline) if isinstance(raw_pipeline, str) else raw_pipeline
     except (TypeError, ValueError):
         pipeline = None
-    from sigmarail_spec.strategy import pipeline_slot_warnings
+    from sigmarail_spec.strategy import pipeline_slot_runtime_diagnostics, pipeline_slot_warnings
 
     missing_slots = pipeline_slot_warnings(
         pipeline if isinstance(pipeline, dict) else {}
@@ -194,6 +194,13 @@ def create_and_launch_optimization_session(
         raise ValueError(
             "Strategy cannot be optimized until its authored pipeline configures "
             f"all five slots; missing: {labels}."
+        )
+    runtime_errors = pipeline_slot_runtime_diagnostics(pipeline or {})
+    if runtime_errors:
+        slots = ", ".join(item["slot"] for item in runtime_errors)
+        raise ValueError(
+            "Strategy cannot be optimized until canonical LEAN slot interpreters are registered; "
+            f"unsupported slots: {slots}."
         )
 
     base_spec = json.loads(raw_spec_str) if isinstance(raw_spec_str, str) else raw_spec_str

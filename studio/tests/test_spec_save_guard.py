@@ -15,6 +15,7 @@ this file faked the wrong query and let a live 502 through.
 from __future__ import annotations
 
 import hashlib
+import json
 
 import pytest
 
@@ -243,6 +244,29 @@ def test_caller_supplied_client_is_not_closed(saved):
     client = FakeClient(algorithm_json=None)
     _save(client)
     assert client.closed is False
+
+
+def test_canonical_drafts_save_without_compiled_artifact_or_legacy_materialization(saved):
+    client = FakeClient(algorithm_json=None)
+    pipeline = {
+        "schema_version": 2,
+        "expression_dialect_version": 3,
+        "slot_rules_version": 1,
+        "strategy_name": "Empty draft",
+        "slots": {
+            "universe": {"rules": []}, "alpha": {"rules": []},
+            "portfolio": {"rules": []}, "risk": {"mode": None, "rules": []},
+            "execution": {"rules": []},
+        },
+    }
+    out = _save(
+        client,
+        spec_json="",
+        pipeline_json=json.dumps(pipeline, separators=(",", ":"), sort_keys=True),
+    )
+    assert saved[0]["spec_json"] == ""
+    assert json.loads(saved[0]["pipeline_json"]) == pipeline
+    assert out["lint"] == []
 
 
 # --- C: revision staleness --------------------------------------------------

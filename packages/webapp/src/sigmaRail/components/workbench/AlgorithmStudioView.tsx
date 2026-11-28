@@ -4,6 +4,7 @@ import { PcmSlotCard } from "./PcmSlotCard";
 import { RiskSlotCard } from "./RiskSlotCard";
 import { upsertPolicyRuleForBinding } from "./PolicyRulesPanel";
 import { ExecutionSlotCard } from "./ExecutionSlotCard";
+import { CanonicalSlotsEditor, emptyCanonicalStrategy, type CanonicalStrategyDocument } from "./CanonicalSlotsEditor";
 import { studioAgentBridge, setPathValue } from "../../lib/studioAgentBridge";
 import { StrategyEditorView } from "../strategy/StrategyEditorView";
 import type { PipelineDocument, SlotExpr } from "../strategy/StrategyDocument";
@@ -13,6 +14,7 @@ import { ForkStrategyVersionModal } from "./ForkStrategyVersionModal";
 import { StrategySettingsDialog } from "./StrategySettingsDialog";
 import { cn } from "../../lib/utils";
 import { Button } from "@sb/webapp-core/components/ui/button";
+import { Input } from "@sb/webapp-core/components/ui/input";
 import { Badge } from "@sb/webapp-core/components/ui/badge";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@sb/webapp-core/components/ui/tabs";
@@ -232,6 +234,7 @@ export function AlgorithmStudioView({
 
   const [pipelineDoc, setPipelineDocState] = useState<PipelineDocument | null>(null);
   const [slotWarnings, setSlotWarnings] = useState<Array<{ slot: string; label: string; message: string }>>([]);
+  const [slotRuntimeErrors, setSlotRuntimeErrors] = useState<Array<{ slot?: string; message: string }>>([]);
   const [pipelineDecompileError, setPipelineDecompileError] = useState<string | null>(null);
   const [compiledFromAlpha, setCompiledFromAlpha] = useState<AssembledFrameworkSpec | null>(null);
   const [baselineSnapshot, setBaselineSnapshot] = useState<{
@@ -261,14 +264,24 @@ export function AlgorithmStudioView({
 
   useEffect(() => {
     let cancelled = false;
-    const draft = pipelineDoc ?? emptyPipelineDocument(composeTitle || "Untitled strategy");
+    const draft = pipelineDoc ?? (inlineSpec
+      ? emptyPipelineDocument(composeTitle || "Untitled strategy")
+      : emptyCanonicalStrategy(composeTitle || "Untitled strategy") as unknown as PipelineDocument);
     void validatePipeline(draft).then((result) => {
-      if (!cancelled) setSlotWarnings(result.valid ? (result.warnings ?? []) : []);
+      if (!cancelled) {
+        setSlotWarnings(result.valid ? (result.warnings ?? []) : []);
+        setSlotRuntimeErrors(result.valid
+          ? (result.diagnostics ?? []).filter((item) => item.severity === "error")
+          : []);
+      }
     }).catch(() => {
-      if (!cancelled) setSlotWarnings([]);
+      if (!cancelled) {
+        setSlotWarnings([]);
+        setSlotRuntimeErrors([]);
+      }
     });
     return () => { cancelled = true; };
-  }, [pipelineDoc, composeTitle]);
+  }, [pipelineDoc, composeTitle, inlineSpec]);
 
   const setPipelineDoc = useCallback(
     (update: PipelineDocument | null | ((prev: PipelineDocument | null) => PipelineDocument | null)) => {
@@ -291,6 +304,13 @@ export function AlgorithmStudioView({
     [composeTitle, loadedSpec, onChangeAuthoredPipeline, normalizePipeline],
   );
 
+  useEffect(() => {
+    if (loadedSpec || pipelineDoc || inlineSpec) return;
+    const initial = emptyCanonicalStrategy(composeTitle || "Untitled strategy") as unknown as PipelineDocument;
+    setPipelineDocState(initial);
+    onChangeAuthoredPipeline?.(initial);
+  }, [loadedSpec, pipelineDoc, inlineSpec, composeTitle, onChangeAuthoredPipeline]);
+
   // Automatically deserialize and populate state when a spec/template is loaded
   useEffect(() => {
     if (!loadedSpec) return;
@@ -305,10 +325,12 @@ export function AlgorithmStudioView({
     const hasPipelineAuthored =
       (loadedSpec.pipeline_document &&
         typeof loadedSpec.pipeline_document === "object" &&
-        "stages" in loadedSpec.pipeline_document) ||
+        ("stages" in loadedSpec.pipeline_document ||
+          (loadedSpec.pipeline_document as Record<string, unknown>).slot_rules_version === 1)) ||
       ((specData.SigmaRail as Record<string, unknown> | undefined)?.Pipeline &&
         typeof (specData.SigmaRail as Record<string, unknown>).Pipeline === "object" &&
-        "stages" in ((specData.SigmaRail as Record<string, unknown>).Pipeline as Record<string, unknown>));
+        ("stages" in ((specData.SigmaRail as Record<string, unknown>).Pipeline as Record<string, unknown>) ||
+          ((specData.SigmaRail as Record<string, unknown>).Pipeline as Record<string, unknown>).slot_rules_version === 1));
     if (
       !hasPipelineAuthored &&
       universeQuery &&
@@ -331,6 +353,19 @@ export function AlgorithmStudioView({
     }
 
     const applyAuthored = (raw: PipelineDocument) => {
+      if ((raw as unknown as Record<string, unknown>).slot_rules_version === 1) {
+        const canonical = raw as unknown as PipelineDocument;
+        setPipelineDoc(canonical);
+        setPipelineDecompileError(null);
+        setBaselineSnapshot({
+          irId: loadedSpec.ir_id,
+          title: (composeTitle || loadedSpec.title || "").trim(),
+          notes: loadedSpec.notes ?? "",
+          pipelineJson: stableSerialize(canonical),
+          pipelineDoc: canonical,
+        });
+        return;
+      }
       let doc: PipelineDocument = {
         ...raw,
         stages: (raw.stages ?? []).filter((s) => s.name !== HYGIENE_STAGE_NAME),
@@ -377,7 +412,7 @@ export function AlgorithmStudioView({
     };
 
     const authored = loadedSpec.pipeline_document;
-    if (authored && typeof authored === "object" && "stages" in authored) {
+    if (authored && typeof authored === "object" && ("stages" in authored || (authored as Record<string, unknown>).slot_rules_version === 1)) {
       applyAuthored(authored as PipelineDocument);
       return;
     }
@@ -590,7 +625,13 @@ export function AlgorithmStudioView({
   const currentTitleClean = (composeTitle || "").trim();
 
   const hasUnsavedEdits = useMemo(() => {
-    if (isNewDraft) return Boolean(pipelineDoc && (pipelineDoc.stages?.length || pipelineDoc.universe?.screen?.length));
+    if (isNewDraft) {
+      const canonical = pipelineDoc as unknown as CanonicalStrategyDocument | null;
+      if (canonical?.slot_rules_version === 1) {
+        return Object.values(canonical.slots).some((slot) => slot.rules.length > 0) || canonical.slots.risk.mode === "no_risk";
+      }
+      return Boolean(pipelineDoc && (pipelineDoc.stages?.length || pipelineDoc.universe?.screen?.length));
+    }
     if (!baselineSnapshot || baselineSnapshot.irId !== loadedSpec?.ir_id) return false;
     const docChanged = currentPipelineJson !== baselineSnapshot.pipelineJson;
     const titleChanged = currentTitleClean !== baselineSnapshot.title;
@@ -606,6 +647,31 @@ export function AlgorithmStudioView({
     }
     onChangeStrategyNotes?.(baselineSnapshot.notes);
   }, [baselineSnapshot, setPipelineDoc, onChangeTitle, onChangeStrategyNotes]);
+
+  const canonicalDocument = pipelineDoc as unknown as CanonicalStrategyDocument | null;
+  const isCanonicalDocument = canonicalDocument?.slot_rules_version === 1 && Boolean(canonicalDocument.slots);
+  const canonicalDraft = !loadedSpec && !pipelineDoc && !inlineSpec
+    ? emptyCanonicalStrategy(composeTitle || "Untitled strategy")
+    : null;
+  const canonicalEditorDocument = isCanonicalDocument ? canonicalDocument : canonicalDraft;
+
+  if (canonicalEditorDocument) {
+    const applyCanonicalChange = (next: CanonicalStrategyDocument) => {
+      setPipelineDoc(next as unknown as PipelineDocument);
+      if (next.strategy_name !== composeTitle) onChangeTitle?.(next.strategy_name);
+    };
+    return <div className="space-y-3">
+      <Card className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 shadow-none">
+        <div className="flex min-w-0 items-center gap-2"><Badge variant={hasUnsavedEdits ? "warning" : "muted"}>{hasUnsavedEdits ? "Unsaved changes" : loadedSpec ? "Saved" : "Draft"}</Badge><span className="truncate font-mono text-xs">{loadedSpec?.ir_id ?? canonicalEditorDocument.strategy_name}</span></div>
+        <div className="flex gap-2"><Button type="button" variant="outline" onClick={onOpenSpecLibrary}>Strategy library</Button><Button type="button" onClick={() => onSaveStrategy?.()} disabled={saveStrategyPending}>{saveStrategyPending ? "Saving…" : "Save strategy"}</Button></div>
+      </Card>
+      {slotWarnings.length ? <div className="rounded border border-warn/50 bg-warn/10 px-3 py-2 text-xs text-warn" role="status"><strong>Draft only:</strong> configure each slot before running.<ul className="mt-1 list-disc pl-4">{slotWarnings.map((warning) => <li key={warning.slot}>{warning.label}: {warning.message}</li>)}</ul></div> : null}
+      {slotRuntimeErrors.length ? <div className="rounded border border-danger/40 bg-danger/5 px-3 py-2 text-xs text-danger" role="alert"><strong>Not runnable yet:</strong><ul className="mt-1 list-disc pl-4">{slotRuntimeErrors.map((diagnostic) => <li key={diagnostic.slot}>{diagnostic.slot}: {diagnostic.message}</li>)}</ul></div> : null}
+      <div className="rounded border border-info/40 bg-info/5 px-3 py-2 text-xs text-info" role="status">Canonical rules can be saved and validated as drafts. Backtests and live runs remain disabled until the five canonical slot interpreters are implemented in LEAN.</div>
+      <label className="flex max-w-xl items-center gap-2 text-xs">Strategy name<Input aria-label="Strategy name" value={canonicalEditorDocument.strategy_name} onChange={(event) => applyCanonicalChange({ ...canonicalEditorDocument, strategy_name: event.target.value })} /></label>
+      <CanonicalSlotsEditor document={canonicalEditorDocument} onChange={applyCanonicalChange} />
+    </div>;
+  }
 
   return (
     <div className="space-y-3">

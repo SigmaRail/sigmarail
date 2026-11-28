@@ -116,8 +116,33 @@ def test_mcp_validate_binds_canonical_rules_to_the_active_catalog():
     }
     result = validate_pipeline(json.dumps(draft))
     assert result["valid"] is True
+    assert result["runnable"] is False
+    assert result["compile_supported"] is False
     assert result["catalog_digest"]
     assert {item["slot"] for item in result["warnings"]} == {
+        "universe", "alpha", "portfolio", "risk", "execution",
+    }
+
+
+def test_mcp_validate_never_marks_canonical_rules_runnable_without_lean_interpreters():
+    draft = {
+        "schema_version": 2,
+        "expression_dialect_version": 3,
+        "slot_rules_version": 1,
+        "strategy_name": "configured but unsupported",
+        "slots": {
+            "universe": {"rules": [{"id": "u", "label": "Include", "priority": 0, "once": False, "when": {"type": "bool", "value": True}, "then": [{"type": "include_candidate"}]}]},
+            "alpha": {"rules": [{"id": "a", "label": "Signal", "priority": 0, "once": False, "when": {"type": "bool", "value": True}, "then": [{"type": "emit_insight", "direction": "up", "period_days": 5}]}]},
+            "portfolio": {"rules": [{"id": "p", "label": "Enter", "priority": 0, "once": False, "when": {"type": "bool", "value": True}, "then": [{"type": "enter"}]}]},
+            "risk": {"mode": "no_risk", "rules": []},
+            "execution": {"rules": [{"id": "e", "label": "Market", "priority": 0, "once": False, "when": {"type": "bool", "value": True}, "then": [{"type": "market_order", "session": "moo"}]}]},
+        },
+    }
+    result = validate_pipeline(json.dumps(draft))
+    assert result["valid"] is True
+    assert result["runnable"] is False
+    assert result["compile_supported"] is False
+    assert {item["slot"] for item in result["diagnostics"] if item["severity"] == "error"} == {
         "universe", "alpha", "portfolio", "risk", "execution",
     }
 

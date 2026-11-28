@@ -1,6 +1,9 @@
 {
   "actions": [
     {
+      "backends": [
+        "python"
+      ],
       "description": "Advance the configured pyramid phase and emit the sized add target.",
       "example": {
         "size_scale": 0.5,
@@ -34,6 +37,9 @@
       "version": 1
     },
     {
+      "backends": [
+        "python"
+      ],
       "description": "Prevent the slot from repeating an eligible action for the configured number of calendar days.",
       "example": {
         "days": 10,
@@ -68,6 +74,9 @@
       "version": 1
     },
     {
+      "backends": [
+        "python"
+      ],
       "description": "Legacy action retained for replay; new concentration limits belong in Portfolio Construction.",
       "example": {
         "to": 0.1,
@@ -101,6 +110,9 @@
       "version": 1
     },
     {
+      "backends": [
+        "python"
+      ],
       "description": "Free a position slot by exiting a qualifying incumbent that ranks below the current challenger.",
       "example": {
         "cooldown_days": 14,
@@ -197,6 +209,76 @@
       "version": 1
     },
     {
+      "backends": [
+        "python"
+      ],
+      "description": "Emit a directional insight for the current eligible candidate for the configured number of days.",
+      "example": {
+        "direction": "up",
+        "period_days": 1,
+        "type": "emit_insight",
+        "weight": 1.0
+      },
+      "id": "emit_insight",
+      "label": "Emit insight",
+      "literal_args": [
+        "direction"
+      ],
+      "operand_args": [
+        "period_days",
+        "weight"
+      ],
+      "parameters": [
+        {
+          "description": "",
+          "kind": "literal",
+          "label": "Direction",
+          "name": "direction",
+          "required": true,
+          "schema": {
+            "enum": [
+              "up",
+              "down",
+              "flat"
+            ],
+            "type": "string"
+          }
+        },
+        {
+          "description": "",
+          "kind": "operand",
+          "label": "Period Days",
+          "name": "period_days",
+          "required": true,
+          "schema": {
+            "result_type": "number",
+            "type": "expression"
+          }
+        },
+        {
+          "description": "",
+          "kind": "operand",
+          "label": "Weight",
+          "name": "weight",
+          "required": false,
+          "schema": {
+            "result_type": "number",
+            "type": "expression"
+          }
+        }
+      ],
+      "slots": [
+        "alpha"
+      ],
+      "state_effect": "lean_insight",
+      "terminal": true,
+      "timing": "Alpha evaluation after universe membership",
+      "version": 1
+    },
+    {
+      "backends": [
+        "python"
+      ],
       "description": "Emit a new position target using the slot sizing expression multiplied by this scale.",
       "example": {
         "size_scale": 1.0,
@@ -230,6 +312,9 @@
       "version": 1
     },
     {
+      "backends": [
+        "python"
+      ],
       "description": "Sell the configured fraction of a holding; a full exit closes it and stops lower-priority rule evaluation.",
       "example": {
         "fraction": 1.0,
@@ -263,6 +348,69 @@
       "version": 1
     },
     {
+      "backends": [
+        "python"
+      ],
+      "description": "Include this universe row when the rule condition is true. Later lower-priority membership rules are not evaluated for the row.",
+      "example": {
+        "type": "include_candidate"
+      },
+      "id": "include_candidate",
+      "label": "Include candidate",
+      "literal_args": [],
+      "operand_args": [],
+      "parameters": [],
+      "slots": [
+        "universe"
+      ],
+      "state_effect": "universe_membership",
+      "terminal": true,
+      "timing": "Universe candidate evaluation",
+      "version": 1
+    },
+    {
+      "backends": [
+        "python"
+      ],
+      "description": "Apply a market-on-open or market-on-close intent to matching portfolio targets using prior completed data.",
+      "example": {
+        "session": "moo",
+        "type": "market_order"
+      },
+      "id": "market_order",
+      "label": "Market order",
+      "literal_args": [
+        "session"
+      ],
+      "operand_args": [],
+      "parameters": [
+        {
+          "description": "",
+          "kind": "literal",
+          "label": "Session",
+          "name": "session",
+          "required": true,
+          "schema": {
+            "enum": [
+              "moo",
+              "moc"
+            ],
+            "type": "string"
+          }
+        }
+      ],
+      "slots": [
+        "execution"
+      ],
+      "state_effect": "order_intent",
+      "terminal": true,
+      "timing": "Execution of a portfolio target",
+      "version": 1
+    },
+    {
+      "backends": [
+        "python"
+      ],
       "description": "Update the position stop. `max` only tightens it; `set` replaces it.",
       "example": {
         "mode": "max",
@@ -316,6 +464,9 @@
       "version": 1
     },
     {
+      "backends": [
+        "python"
+      ],
       "description": "Set the symbol's absolute target portfolio weight; zero exits the position.",
       "example": {
         "to": 0.1,
@@ -349,6 +500,9 @@
       "version": 1
     },
     {
+      "backends": [
+        "python"
+      ],
       "description": "Store a named per-position flag for later rules to inspect.",
       "example": {
         "flag": "runner_active",
@@ -383,6 +537,9 @@
       "version": 1
     },
     {
+      "backends": [
+        "python"
+      ],
       "description": "Emit no target for this candidate in the current portfolio construction pass.",
       "example": {
         "type": "skip"
@@ -401,6 +558,9 @@
       "version": 1
     },
     {
+      "backends": [
+        "python"
+      ],
       "description": "Sell the configured fraction of a holding, retain the remainder, and stop lower-priority rule evaluation for this position.",
       "example": {
         "fraction": 0.25,
@@ -1590,6 +1750,9 @@
     "PortfolioConstruction": {
       "actions": [
         {
+          "backends": [
+            "python"
+          ],
           "description": "Advance the configured pyramid phase and emit the sized add target.",
           "example": {
             "size_scale": 0.5,
@@ -1623,6 +1786,9 @@
           "version": 1
         },
         {
+          "backends": [
+            "python"
+          ],
           "description": "Prevent the slot from repeating an eligible action for the configured number of calendar days.",
           "example": {
             "days": 10,
@@ -1657,6 +1823,9 @@
           "version": 1
         },
         {
+          "backends": [
+            "python"
+          ],
           "description": "Free a position slot by exiting a qualifying incumbent that ranks below the current challenger.",
           "example": {
             "cooldown_days": 14,
@@ -1753,6 +1922,9 @@
           "version": 1
         },
         {
+          "backends": [
+            "python"
+          ],
           "description": "Emit a new position target using the slot sizing expression multiplied by this scale.",
           "example": {
             "size_scale": 1.0,
@@ -1786,6 +1958,9 @@
           "version": 1
         },
         {
+          "backends": [
+            "python"
+          ],
           "description": "Set the symbol's absolute target portfolio weight; zero exits the position.",
           "example": {
             "to": 0.1,
@@ -1819,6 +1994,9 @@
           "version": 1
         },
         {
+          "backends": [
+            "python"
+          ],
           "description": "Store a named per-position flag for later rules to inspect.",
           "example": {
             "flag": "runner_active",
@@ -1853,6 +2031,9 @@
           "version": 1
         },
         {
+          "backends": [
+            "python"
+          ],
           "description": "Emit no target for this candidate in the current portfolio construction pass.",
           "example": {
             "type": "skip"
@@ -1917,6 +2098,9 @@
     "RiskManagement": {
       "actions": [
         {
+          "backends": [
+            "python"
+          ],
           "description": "Prevent the slot from repeating an eligible action for the configured number of calendar days.",
           "example": {
             "days": 10,
@@ -1951,6 +2135,9 @@
           "version": 1
         },
         {
+          "backends": [
+            "python"
+          ],
           "description": "Legacy action retained for replay; new concentration limits belong in Portfolio Construction.",
           "example": {
             "to": 0.1,
@@ -1984,6 +2171,9 @@
           "version": 1
         },
         {
+          "backends": [
+            "python"
+          ],
           "description": "Sell the configured fraction of a holding; a full exit closes it and stops lower-priority rule evaluation.",
           "example": {
             "fraction": 1.0,
@@ -2017,6 +2207,9 @@
           "version": 1
         },
         {
+          "backends": [
+            "python"
+          ],
           "description": "Update the position stop. `max` only tightens it; `set` replaces it.",
           "example": {
             "mode": "max",
@@ -2070,6 +2263,9 @@
           "version": 1
         },
         {
+          "backends": [
+            "python"
+          ],
           "description": "Store a named per-position flag for later rules to inspect.",
           "example": {
             "flag": "runner_active",
@@ -2104,6 +2300,9 @@
           "version": 1
         },
         {
+          "backends": [
+            "python"
+          ],
           "description": "Sell the configured fraction of a holding, retain the remainder, and stop lower-priority rule evaluation for this position.",
           "example": {
             "fraction": 0.25,

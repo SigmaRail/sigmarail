@@ -524,6 +524,7 @@ export type BacktestSpecSummary = {
   authored_revision_hash?: string | null;
   compiled_artifact_hash?: string | null;
   slot_warnings?: Array<{ code: string; slot: string; label: string; message: string }>;
+  readiness_diagnostics?: Array<{ code: string; slot?: string; path?: string; severity?: string; message: string }>;
   [key: string]: unknown;
 };
 

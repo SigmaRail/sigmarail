@@ -558,18 +558,41 @@ class Query(graphene.ObjectType):
         try:
             document = PipelineDocument.model_validate(pipeline_data)
             catalog_digest = None
+            diagnostics = []
             if document.slot_rules_version == 1:
                 from sigmarail_spec import DEFAULT_IMPLEMENTATION_CATALOG
 
                 DEFAULT_IMPLEMENTATION_CATALOG.bind_pipeline_document(document)
                 catalog_digest = DEFAULT_IMPLEMENTATION_CATALOG.digest
+                slots = document.slots.model_dump()
+                configured = {
+                    name for name, config in slots.items()
+                    if config.get("rules") or (name == "risk" and config.get("mode") == "no_risk")
+                }
+                diagnostics = [
+                    {
+                        "code": "slot_runtime_unavailable",
+                        "slot": name,
+                        "path": f"slots.{name}",
+                        "severity": "error",
+                        "message": f"The {name} slot has no canonical LEAN interpreter yet.",
+                    }
+                    for name in ("universe", "alpha", "portfolio", "risk", "execution")
+                    if name in configured
+                ]
             else:
                 compile_pipeline(document)
             warnings = pipeline_slot_warnings(pipeline_data)
+            diagnostics.extend(
+                {**warning, "severity": "warning", "path": f"slots.{warning['slot']}"}
+                for warning in warnings
+            )
             return {
                 "valid": True,
                 "warnings": warnings,
-                "runnable": not warnings,
+                "runnable": document.slot_rules_version != 1 and not warnings,
+                "compile_supported": document.slot_rules_version != 1,
+                "diagnostics": diagnostics,
                 "catalog_digest": catalog_digest,
             }
         except Exception as exc:  # Pydantic/spec compiler can raise validation or semantic errors.
@@ -990,7 +1013,7 @@ class Query(graphene.ObjectType):
         tenant = _authorize_tenant(info, tenant_id)
         from django.db.models import Q
         from .models import WorkspaceStrategyReference
-        from sigmarail_spec.strategy import pipeline_slot_warnings
+        from sigmarail_spec.strategy import pipeline_slot_runtime_diagnostics, pipeline_slot_warnings
 
         rows = WorkspaceStrategyReference.objects.filter(tenant=tenant).filter(
             Q(owner_user=info.context.user) | Q(is_shared=True) | Q(is_template=True)
@@ -1015,8 +1038,10 @@ class Query(graphene.ObjectType):
                 if isinstance(row.pipeline_document, dict) else [],
                 "is_runnable": isinstance(row.spec, dict)
                 and isinstance(row.pipeline_document, dict)
-                and not pipeline_slot_warnings(row.pipeline_document),
-                "readiness_diagnostics": [] if isinstance(row.pipeline_document, dict) else [{
+                and not pipeline_slot_warnings(row.pipeline_document)
+                and not pipeline_slot_runtime_diagnostics(row.pipeline_document),
+                "readiness_diagnostics": pipeline_slot_runtime_diagnostics(row.pipeline_document)
+                if isinstance(row.pipeline_document, dict) else [{
                     "code": "authored_source_missing",
                     "severity": "error",
                     "message": "Compiled strategy has no authored source document and cannot be verified.",
@@ -1105,7 +1130,7 @@ class Query(graphene.ObjectType):
     def resolve_sigmarail_backtest_runs(root, info, tenant_id, limit=50, ir_id=None):
         tenant = _authorize_tenant(info, tenant_id)
         from .models import WorkspaceBacktestReference
-        from .views import _accessible_strategy
+        from .views import _accessible_strategy, _strategy_admission_error
 
         rows = WorkspaceBacktestReference.objects.filter(tenant=tenant)
         if ir_id:
@@ -1688,6 +1713,14 @@ class Mutation(graphene.ObjectType):
         strategy = _accessible_strategy(tenant, info.context.user, strategy_id)
         if strategy is None:
             return {"ok": False, "code": "STRATEGY_NOT_FOUND", "message": "Saved strategy not found in this tenant."}
+        admission_error = _strategy_admission_error(strategy)
+        if admission_error:
+            return {
+                "ok": False,
+                "code": str(admission_error.get("code") or "STRATEGY_NOT_READY").upper(),
+                "message": admission_error.get("detail", "Strategy is not runnable."),
+                "diagnostics": admission_error.get("diagnostics", []),
+            }
         request_data = {
             "ir_id": strategy_id,
             "start_date": start.isoformat(),

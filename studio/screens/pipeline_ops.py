@@ -62,6 +62,8 @@ def apply_pipeline_ops(
     """Apply structured ops; return (patched_pipeline, changelog)."""
     doc = copy.deepcopy(pipeline)
     changelog: list[dict[str, Any]] = []
+    if doc.get("slot_rules_version") == 1:
+        return _apply_slot_rule_ops(doc, ops)
     for i, raw in enumerate(ops or []):
         if not isinstance(raw, dict):
             raise ValueError(f"ops[{i}] must be an object")
@@ -161,11 +163,96 @@ def apply_pipeline_ops(
     return doc, changelog
 
 
-def compile_and_hash(pipeline: dict[str, Any]) -> tuple[dict[str, Any], str]:
+def _apply_slot_rule_ops(
+    document: dict[str, Any], ops: list[dict[str, Any]]
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Apply audited rule-level edits to the canonical five-slot contract."""
+    slots = document.get("slots")
+    if not isinstance(slots, dict):
+        raise ValueError("canonical strategy is missing its slots object")
+    changelog: list[dict[str, Any]] = []
+    for index, raw in enumerate(ops or []):
+        if not isinstance(raw, dict):
+            raise ValueError(f"ops[{index}] must be an object")
+        action = str(raw.get("op") or raw.get("action") or "").strip()
+        slot_name = str(raw.get("slot") or "").strip().lower()
+        if slot_name not in {"universe", "alpha", "portfolio", "risk", "execution"}:
+            raise ValueError(f"ops[{index}].slot must name one of the five strategy slots")
+        slot = slots.get(slot_name)
+        if not isinstance(slot, dict) or not isinstance(slot.get("rules"), list):
+            raise ValueError(f"slots.{slot_name}.rules must be a list")
+        annotation = _require_rationale(raw.get("annotation") if isinstance(raw.get("annotation"), dict) else None)
+        rules = slot["rules"]
+        if action == "add_rule":
+            rule = raw.get("rule")
+            if not isinstance(rule, dict):
+                raise ValueError(f"ops[{index}].rule is required for add_rule")
+            rule = copy.deepcopy(rule)
+            if not rule.get("id"):
+                raise ValueError("added canonical rules require a stable id")
+            if any(existing.get("id") == rule["id"] for config in slots.values() for existing in config.get("rules", [])):
+                raise ValueError(f"rule ID already exists: {rule['id']!r}")
+            rules.append(rule)
+            if slot_name == "risk":
+                slot["mode"] = "rules"
+            changelog.append({"op": action, "slot": slot_name, "rule_id": rule["id"], "rationale": annotation["rationale"]})
+        elif action == "replace_rule":
+            rule_id = str(raw.get("rule_id") or "").strip()
+            rule = raw.get("rule")
+            if not rule_id or not isinstance(rule, dict):
+                raise ValueError(f"ops[{index}] replace_rule needs rule_id and rule")
+            match = next((item for item in rules if item.get("id") == rule_id), None)
+            if match is None:
+                raise ValueError(f"rule_id not found in slots.{slot_name}: {rule_id!r}")
+            replacement = copy.deepcopy(rule)
+            replacement["id"] = rule_id
+            rules[rules.index(match)] = replacement
+            changelog.append({"op": action, "slot": slot_name, "rule_id": rule_id, "rationale": annotation["rationale"]})
+        elif action == "remove_rule":
+            rule_id = str(raw.get("rule_id") or "").strip()
+            match = next((item for item in rules if item.get("id") == rule_id), None)
+            if match is None:
+                raise ValueError(f"rule_id not found in slots.{slot_name}: {rule_id!r}")
+            rules.remove(match)
+            if slot_name == "risk" and not rules and slot.get("mode") == "rules":
+                slot["mode"] = None
+            changelog.append({"op": action, "slot": slot_name, "rule_id": rule_id, "rationale": annotation["rationale"]})
+        elif action == "move_rule":
+            rule_id = str(raw.get("rule_id") or "").strip()
+            direction = str(raw.get("direction") or "").strip().lower()
+            if direction not in {"up", "down"}:
+                raise ValueError(f"ops[{index}].direction must be up or down")
+            source = next((position for position, item in enumerate(rules) if item.get("id") == rule_id), None)
+            if source is None:
+                raise ValueError(f"rule_id not found in slots.{slot_name}: {rule_id!r}")
+            destination = source + (-1 if direction == "up" else 1)
+            if destination < 0 or destination >= len(rules):
+                raise ValueError(f"cannot move rule {direction} from its current position")
+            rules[source], rules[destination] = rules[destination], rules[source]
+            changelog.append({"op": action, "slot": slot_name, "rule_id": rule_id, "direction": direction, "rationale": annotation["rationale"]})
+        else:
+            raise ValueError(f"unknown canonical rule op: {action!r} (add_rule|replace_rule|remove_rule|move_rule)")
+
+    from sigmarail_spec import DEFAULT_IMPLEMENTATION_CATALOG
+    from sigmarail_spec.strategy import PipelineDocument
+
+    parsed = PipelineDocument.model_validate(document)
+    DEFAULT_IMPLEMENTATION_CATALOG.bind_pipeline_document(parsed)
+    return parsed.model_dump(mode="json", exclude_none=True, exclude_unset=True), changelog
+
+
+def compile_and_hash(pipeline: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
     from sigmarail_spec.strategy import compile_pipeline
     from sigmarail_spec.strategy.pipeline import PipelineDocument
 
     doc = PipelineDocument.model_validate(pipeline)
+    if doc.slot_rules_version == 1:
+        from sigmarail_spec import DEFAULT_IMPLEMENTATION_CATALOG
+
+        DEFAULT_IMPLEMENTATION_CATALOG.bind_pipeline_document(doc)
+        authored = doc.model_dump(mode="json", exclude_none=True, exclude_unset=True)
+        authored_json = json.dumps(authored, separators=(",", ":"), sort_keys=True)
+        return None, hashlib.sha256(authored_json.encode("utf-8")).hexdigest()
     spec = compile_pipeline(doc)
     # Keep previews spec-truthful: materialize the generated Swing ladder and
     # PCM allocation table so the hash/preview match what save will persist

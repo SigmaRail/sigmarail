@@ -92,7 +92,7 @@ def list_specs(
     try:
         try:
             rows = client.query(
-                "SELECT ir_id, title, spec_schema_version, notes, created_at, algorithm_json, length(pipeline_json) AS pipe_len, compiler_version,"
+                "SELECT ir_id, title, spec_schema_version, notes, created_at, algorithm_json, pipeline_json, length(pipeline_json) AS pipe_len, compiler_version,"
                 "       parent_ir_id, parent_content_hash, mutation_type, changelog_notes, author_agent"
                 " FROM strategy_algorithm_specs FINAL"
                 " WHERE is_ephemeral = 0"
@@ -102,7 +102,7 @@ def list_specs(
         except Exception:
             try:
                 rows = client.query(
-                    "SELECT ir_id, title, spec_schema_version, notes, created_at, algorithm_json, length(pipeline_json) AS pipe_len, compiler_version"
+                    "SELECT ir_id, title, spec_schema_version, notes, created_at, algorithm_json, pipeline_json, length(pipeline_json) AS pipe_len, compiler_version"
                     " FROM strategy_algorithm_specs FINAL"
                     " ORDER BY created_at DESC"
                     f" LIMIT {limit * 2}",
@@ -118,6 +118,7 @@ def list_specs(
         for r in rows.result_rows:
             rec = _row_dict(rows.column_names, r)
             algo_json = rec.pop("algorithm_json", None)
+            raw_pipeline = rec.get("pipeline_json")
             slots = _parse_framework_slots(algo_json)
             screener = _extract_screener_summary(algo_json)
 
@@ -136,8 +137,24 @@ def list_specs(
             ir_hash = None
             if algo_json:
                 ir_hash = hashlib.sha256(str(algo_json).encode("utf-8")).hexdigest()
+            elif raw_pipeline:
+                ir_hash = hashlib.sha256(str(raw_pipeline).encode("utf-8")).hexdigest()
 
-            status_val = "modern" if has_pipeline else "legacy"
+            pipeline_document = None
+            if isinstance(raw_pipeline, str) and raw_pipeline.strip():
+                try:
+                    pipeline_document = _flatten_screen_top_level(json.loads(raw_pipeline))
+                except Exception:
+                    pipeline_document = None
+            slot_warnings: list[dict[str, str]] = []
+            runtime_errors: list[dict[str, str]] = []
+            if isinstance(pipeline_document, dict):
+                from sigmarail_spec.strategy import pipeline_slot_runtime_diagnostics, pipeline_slot_warnings
+
+                slot_warnings = pipeline_slot_warnings(pipeline_document)
+                runtime_errors = pipeline_slot_runtime_diagnostics(pipeline_document)
+
+            status_val = "draft" if not algo_json else ("modern" if has_pipeline else "legacy")
 
             db_specs.append({
                 "ir_id": rec.get("ir_id") or "",
@@ -149,6 +166,10 @@ def list_specs(
                 "is_template": is_tmpl,
                 "created_at": d_str,
                 "has_pipeline": has_pipeline,
+                "pipeline_document": pipeline_document,
+                "is_runnable": bool(algo_json) and has_pipeline and not slot_warnings and not runtime_errors,
+                "slot_warnings": slot_warnings,
+                "readiness_diagnostics": runtime_errors,
                 "ir_content_hash": ir_hash,
                 "compiler_version": rec.get("compiler_version") or "",
                 "schema_status": status_val,
@@ -312,6 +333,18 @@ def get_spec_by_ir_id(client: Any, ir_id: str) -> dict[str, Any] | None:
             import hashlib
 
             ir_hash = hashlib.sha256(str(algo_json).encode("utf-8")).hexdigest()
+        elif raw_pipe:
+            import hashlib
+
+            ir_hash = hashlib.sha256(str(raw_pipe).encode("utf-8")).hexdigest()
+
+        slot_warnings: list[dict[str, str]] = []
+        runtime_errors: list[dict[str, str]] = []
+        if isinstance(pipeline_document, dict):
+            from sigmarail_spec.strategy import pipeline_slot_runtime_diagnostics, pipeline_slot_warnings
+
+            slot_warnings = pipeline_slot_warnings(pipeline_document)
+            runtime_errors = pipeline_slot_runtime_diagnostics(pipeline_document)
 
         return {
             "ir_id": rec.get("ir_id") or "",
@@ -327,6 +360,9 @@ def get_spec_by_ir_id(client: Any, ir_id: str) -> dict[str, Any] | None:
             "pipeline_document": pipeline_document,
             "pipeline_json": raw_pipe if isinstance(raw_pipe, str) else "",
             "ir_content_hash": ir_hash,
+            "is_runnable": bool(parsed_spec) and isinstance(pipeline_document, dict) and not slot_warnings and not runtime_errors,
+            "slot_warnings": slot_warnings,
+            "readiness_diagnostics": runtime_errors,
             "lineage": {
                 "parent_ir_id": rec.get("parent_ir_id") or None,
                 "parent_content_hash": rec.get("parent_content_hash") or None,

@@ -675,6 +675,39 @@ def test_specs_post_preserves_authored_fields_and_keeps_omitted_choices_unconfig
 
 
 @pytest.mark.django_db
+def test_specs_post_saves_canonical_draft_without_compiled_artifact() -> None:
+    pipeline = {
+        "schema_version": 2,
+        "expression_dialect_version": 3,
+        "slot_rules_version": 1,
+        "strategy_name": "Empty rule draft",
+        "slots": {
+            "universe": {"rules": []}, "alpha": {"rules": []},
+            "portfolio": {"rules": []}, "risk": {"mode": None, "rules": []},
+            "execution": {"rules": []},
+        },
+    }
+    with patch("api.views.exec_adapter.spec_save_available", return_value=True), patch(
+        "api.views.spec_save.save_spec_guarded",
+        return_value={"ir_id": "empty-rule-draft", "ir_content_hash": "authored-hash"},
+    ) as mock_save:
+        response = Client().post(
+            "/api/backtests/specs",
+            data=json.dumps({
+                "ir_id": "empty-rule-draft",
+                "title": "Empty rule draft",
+                "spec": None,
+                "pipeline_document": pipeline,
+            }),
+            content_type="application/json",
+        )
+    assert response.status_code == 201
+    kwargs = mock_save.call_args.kwargs
+    assert kwargs["spec_json"] == ""
+    assert json.loads(kwargs["pipeline_json"])["slot_rules_version"] == 1
+
+
+@pytest.mark.django_db
 def test_submit_endpoint_happy() -> None:
     with patch("api.views.exec_adapter.runner_available", return_value=True), patch(
         "api.views.get_spec_by_ir_id",
@@ -777,6 +810,44 @@ def test_submit_endpoint_rejects_omitted_execution_session_after_save() -> None:
     assert response.status_code == 400
     assert response.json()["code"] == "strategy_slots_unconfigured"
     assert [item["slot"] for item in response.json()["slot_errors"]] == ["execution"]
+    mock_submit.assert_not_called()
+
+
+@pytest.mark.django_db
+def test_submit_endpoint_rejects_fully_configured_canonical_slots_without_lean_adapters() -> None:
+    pipeline = {
+        "schema_version": 2,
+        "expression_dialect_version": 3,
+        "slot_rules_version": 1,
+        "strategy_name": "Canonical draft",
+        "slots": {
+            "universe": {"rules": [{"id": "u", "label": "Include", "priority": 0, "once": False, "when": {"type": "bool", "value": True}, "then": [{"type": "include_candidate"}]}]},
+            "alpha": {"rules": [{"id": "a", "label": "Signal", "priority": 0, "once": False, "when": {"type": "bool", "value": True}, "then": [{"type": "emit_insight", "direction": "up", "period_days": 1}]}]},
+            "portfolio": {"rules": [{"id": "p", "label": "Enter", "priority": 0, "once": False, "when": {"type": "bool", "value": True}, "then": [{"type": "enter"}]}]},
+            "risk": {"mode": "no_risk", "rules": []},
+            "execution": {"rules": [{"id": "e", "label": "Market", "priority": 0, "once": False, "when": {"type": "bool", "value": True}, "then": [{"type": "market_order", "session": "moo"}]}]},
+        },
+    }
+    with patch("api.views.exec_adapter.runner_available", return_value=True), patch(
+        "api.views.get_spec_by_ir_id", return_value={"pipeline_document": pipeline, "spec": None},
+    ), patch("api.views.get_ch_client", return_value=MagicMock()), patch(
+        "api.views.exec_adapter.submit_backtest_job",
+    ) as mock_submit:
+        response = Client().post(
+            "/api/backtests/jobs",
+            data=json.dumps({
+                "ir_id": "canonical-draft",
+                "start_date": "2024-01-01",
+                "end_date": "2024-12-31",
+            }),
+            content_type="application/json",
+        )
+
+    assert response.status_code == 400
+    assert response.json()["code"] == "slot_runtime_unavailable"
+    assert {item["slot"] for item in response.json()["slot_errors"]} == {
+        "universe", "alpha", "portfolio", "risk", "execution",
+    }
     mock_submit.assert_not_called()
 
 

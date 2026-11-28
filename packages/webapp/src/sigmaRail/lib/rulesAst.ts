@@ -9,6 +9,9 @@ export type ActionTypeId =
   | "cap_weight"
   | "arm_cooldown"
   | "set_flag"
+  | "include_candidate"
+  | "emit_insight"
+  | "market_order"
   // C-FW-RULES Phase 2 — PCM allocation actions (PortfolioConstruction slot).
   | "enter"
   | "add"
@@ -47,6 +50,9 @@ export type RuleAction =
   | ({ type: "cap_weight" } & Partial<{ to: OperandAst }>)
   | ({ type: "arm_cooldown" } & Partial<{ days: OperandAst }>)
   | ({ type: "set_flag" } & Partial<{ flag: string }>)
+  | ({ type: "include_candidate" })
+  | ({ type: "emit_insight" } & Partial<{ direction: "up" | "down" | "flat"; period_days: OperandAst; weight: OperandAst }>)
+  | ({ type: "market_order" } & Partial<{ session: "moo" | "moc" }>)
   // PCM actions (C-FW-RULES Phase 2) — PortfolioConstruction slot only.
   | ({ type: "enter" } & Partial<{ size_scale: OperandAst }>)
   | ({ type: "add" } & Partial<{ size_scale: OperandAst }>)
@@ -82,6 +88,7 @@ export type ActionMeta = {
   hint: string;
   parameters: readonly ActionParameterMeta[];
   example: RuleAction;
+  backends: readonly string[];
 };
 
 export type ActionParameterMeta = {
@@ -98,6 +105,7 @@ const actionMetadata = strategyCapabilities.actions as Array<{
   operand_args: string[]; literal_args: string[]; description: string;
   example: RuleAction;
   parameters: ActionParameterMeta[];
+  backends: string[];
 }>;
 
 function actionMeta(action: (typeof actionMetadata)[number]): ActionMeta {
@@ -109,6 +117,7 @@ function actionMeta(action: (typeof actionMetadata)[number]): ActionMeta {
     hint: action.description,
     parameters: action.parameters,
     example: action.example,
+    backends: action.backends,
   };
 }
 
@@ -132,17 +141,19 @@ export const PCM_ACTION_META: Record<string, ActionMeta> = Object.fromEntries(
 
 /** All actions (risk ∪ pcm) — for `isActionTypeId` lookups. */
 const ALL_ACTION_META: Record<string, ActionMeta> = {
+  ...Object.fromEntries(actionMetadata.map((action) => [action.id, actionMeta(action)])),
   ...PCM_ACTION_META,
   ...ACTION_META,
 };
 
-/** Slot-scoped action catalog — a risk action in a PCM rule fails E205. */
-export function catalogForSlot(slot: "risk" | "pcm"): readonly ActionMeta[] {
-  return slot === "pcm" ? PCM_ACTION_CATALOG : ACTION_CATALOG;
+/** Slot-scoped action catalog, derived from the generated Spec capability document. */
+export function catalogForSlot(slot: "universe" | "alpha" | "portfolio" | "pcm" | "risk" | "execution"): readonly ActionMeta[] {
+  const canonical = slot === "pcm" ? "portfolio" : slot;
+  return actionMetadata.filter((action) => action.slots.includes(canonical)).map(actionMeta);
 }
 
-export function metaForAction(type: string, slot: "risk" | "pcm"): ActionMeta | undefined {
-  return (slot === "pcm" ? PCM_ACTION_META : ACTION_META)[type];
+export function metaForAction(type: string, slot: "universe" | "alpha" | "portfolio" | "pcm" | "risk" | "execution"): ActionMeta | undefined {
+  return catalogForSlot(slot).find((action) => action.id === type);
 }
 
 export function isActionTypeId(v: unknown): v is ActionTypeId {
@@ -159,6 +170,12 @@ export function formatAction(action: RuleAction): string {
     return formulaText(operand);
   };
   switch (action.type) {
+    case "include_candidate":
+      return "include candidate";
+    case "emit_insight":
+      return `emit ${action.direction ?? "?"} insight (${formulaText(action.period_days)}d)`;
+    case "market_order":
+      return `market order at ${(action.session ?? "?").toUpperCase()}`;
     case "exit":
       return `exit ${fractionText(action.fraction, 1)}`;
     case "trim":
@@ -243,6 +260,10 @@ export function boolText(node: Record<string, unknown> | undefined | null): stri
   }
   if (t === "not") {
     return `¬${boolText(node.item as Record<string, unknown>)}`;
+  }
+  if (t === "in_tickers") {
+    const tickers = Array.isArray(node.tickers) ? node.tickers.join(", ") : "";
+    return `ticker in {${tickers || "?"}}`;
   }
   if (t in _CMP_TEXT) {
     const l = formulaText(node.left as OperandAst);

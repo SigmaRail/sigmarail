@@ -265,8 +265,10 @@ def _strategy_json(reference: WorkspaceStrategyReference) -> dict:
     has_authored_source = isinstance(reference.pipeline_document, dict)
     try:
         from sigmarail_spec.strategy import pipeline_slot_warnings
+        from sigmarail_spec.strategy import pipeline_slot_runtime_diagnostics
 
         slot_warnings = pipeline_slot_warnings(reference.pipeline_document) if has_authored_source else []
+        runtime_errors = pipeline_slot_runtime_diagnostics(reference.pipeline_document) if has_authored_source else []
     except Exception:
         slot_warnings = []
     return {
@@ -291,9 +293,9 @@ def _strategy_json(reference: WorkspaceStrategyReference) -> dict:
         "authored_revision_hash": authored_hash,
         "compiled_artifact_hash": compiled_hash,
         "slot_warnings": slot_warnings,
-        "is_runnable": bool(reference.spec) and has_authored_source and not slot_warnings,
+        "is_runnable": bool(reference.spec) and has_authored_source and not slot_warnings and not runtime_errors,
         "readiness_diagnostics": (
-            [] if has_authored_source else [{
+            runtime_errors if has_authored_source else [{
                 "code": "authored_source_missing",
                 "severity": "error",
                 "message": "Compiled strategy has no authored source document and cannot be verified.",
@@ -329,7 +331,7 @@ def _strategy_admission_error(reference: WorkspaceStrategyReference) -> dict | N
             "detail": "Compiled strategy has no authored source document and cannot be verified.",
             "code": "authored_source_missing",
         }
-    from sigmarail_spec.strategy import pipeline_slot_warnings
+    from sigmarail_spec.strategy import pipeline_slot_runtime_diagnostics, pipeline_slot_warnings
 
     diagnostics = pipeline_slot_warnings(reference.pipeline_document)
     if diagnostics:
@@ -337,6 +339,13 @@ def _strategy_admission_error(reference: WorkspaceStrategyReference) -> dict | N
             "detail": "Strategy is missing required slot configuration.",
             "code": "strategy_slots_incomplete",
             "diagnostics": diagnostics,
+        }
+    runtime_errors = pipeline_slot_runtime_diagnostics(reference.pipeline_document)
+    if runtime_errors:
+        return {
+            "detail": "Canonical slot rules cannot run until their LEAN interpreters are registered.",
+            "code": "slot_runtime_unavailable",
+            "diagnostics": runtime_errors,
         }
     if not isinstance(reference.spec, dict) or not reference.spec:
         return {

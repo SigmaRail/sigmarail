@@ -19,6 +19,38 @@ SLOT_LABELS = {
 }
 
 
+def pipeline_slot_runtime_diagnostics(document: Mapping[str, Any]) -> list[dict[str, str]]:
+    """Report configured canonical slots that the active LEAN host cannot execute.
+
+    This is intentionally separate from :func:`pipeline_slot_warnings`: a
+    populated slot is authored, but it is not runnable until its LEAN adapter
+    is registered. The supported set stays empty until real slot adapters and
+    their execution tests land; authoring capability alone is not runtime
+    capability.
+    """
+    if document.get("slot_rules_version") != 1:
+        return []
+    slots = document.get("slots")
+    if not isinstance(slots, Mapping):
+        return []
+    diagnostics: list[dict[str, str]] = []
+    for slot in SLOT_LABELS:
+        config = slots.get(slot)
+        configured = isinstance(config, Mapping) and (
+            (isinstance(config.get("rules"), list) and bool(config.get("rules")))
+            or (slot == "risk" and config.get("mode") == "no_risk")
+        )
+        if configured:
+            diagnostics.append({
+                "code": "slot_runtime_unavailable",
+                "slot": slot,
+                "path": f"slots.{slot}",
+                "severity": "error",
+                "message": f"The {slot} slot has no canonical LEAN interpreter yet.",
+            })
+    return diagnostics
+
+
 def pipeline_slot_warnings(document: Mapping[str, Any]) -> list[dict[str, str]]:
     """Return one actionable warning for each unconfigured strategy slot.
 

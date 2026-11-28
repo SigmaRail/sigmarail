@@ -28,6 +28,14 @@ export function BacktestRunSetupDialog({
     queryFn: () => fetchBacktestSpecs({ limit: 200, is_template: false }),
     enabled: open,
   });
+  const selectedSpec = (specsQuery.data ?? []).find((spec) => spec.ir_id === irId);
+  const runBlockers = [
+    ...(selectedSpec?.slot_warnings ?? []).map((item) => `${item.label}: ${item.message}`),
+    ...(selectedSpec?.readiness_diagnostics ?? [])
+      .filter((item) => item.severity === "error")
+      .map((item) => `${item.slot ?? "Strategy"}: ${item.message}`),
+  ];
+  const explicitlyNotRunnable = selectedSpec?.is_runnable === false;
   const datesQuery = useQuery({
     queryKey: ["as-of-range-compose"],
     queryFn: () => fetchAsOfRange(10000),
@@ -87,18 +95,19 @@ export function BacktestRunSetupDialog({
               <SelectTrigger><SelectValue placeholder={specsQuery.isLoading ? "Loading strategies…" : "Choose a saved strategy"} /></SelectTrigger>
               <SelectContent>
                 {(specsQuery.data ?? []).map((spec) => (
-                  <SelectItem key={spec.ir_id} value={spec.ir_id}>{spec.title} · {spec.ir_id}</SelectItem>
+                  <SelectItem key={spec.ir_id} value={spec.ir_id}>{spec.title}{spec.is_runnable === false ? " · not runnable" : ""} · {spec.ir_id}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </label>
           {specsQuery.isError ? <p role="alert" className="text-xs text-danger">Could not load saved strategies: {(specsQuery.error as Error).message}</p> : null}
           {specsQuery.data?.length === 0 && !specsQuery.isLoading ? <p className="text-xs text-ink-muted">Save a strategy before starting a backtest.</p> : null}
+          {explicitlyNotRunnable ? <section role="alert" className="rounded border border-danger/40 bg-danger/5 p-3 text-xs text-danger"><strong>This strategy cannot start a backtest.</strong><ul className="mt-1 list-disc pl-4">{runBlockers.length ? runBlockers.map((item) => <li key={item}>{item}</li>) : <li>Its authored slots are incomplete or the active LEAN runtime does not support its rule structure.</li>}</ul></section> : null}
           <EvaluationSettingsPanel config={config} onChangeConfig={setConfig} compact baselineOnly />
           {queueMutation.isError ? <p role="alert" className="text-xs text-danger">{(queueMutation.error as Error).message}</p> : null}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button type="button" disabled={!irId || queueMutation.isPending || specsQuery.isError} onClick={() => queueMutation.mutate()}>
+            <Button type="button" disabled={!irId || queueMutation.isPending || specsQuery.isError || explicitlyNotRunnable} onClick={() => queueMutation.mutate()}>
               {queueMutation.isPending ? "Queuing…" : "Queue backtest"}
             </Button>
           </div>
