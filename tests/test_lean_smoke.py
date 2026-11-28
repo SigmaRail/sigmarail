@@ -205,7 +205,9 @@ def test_custom_lean_engine_loads_synthetic_universe_from_sigmarail_api(
                 encoding="utf-8"
             )
         )
-        smoke_ir["SigmaRail"]["Universe"] = _universe_spec()
+        # The canonical contract (8d43c68) keeps the universe query in the fixed
+        # universe slot; SigmaRail.Universe is no longer accepted.
+        smoke_ir["Framework"]["UniverseSelection"]["Parameters"]["query"] = _universe_spec()
         (project / "sigmarail-smoke.json").write_text(
             json.dumps(smoke_ir, indent=2), encoding="utf-8"
         )
