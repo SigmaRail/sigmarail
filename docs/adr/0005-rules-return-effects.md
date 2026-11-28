@@ -1,6 +1,6 @@
 # 0005. Rule actions return effects
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-28
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md)
 

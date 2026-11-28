@@ -1,6 +1,6 @@
 # 0006. Define what no matching rule means per slot
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-28
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md)
 

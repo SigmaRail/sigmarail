@@ -148,7 +148,7 @@ Each layer depends only on the layers below it and can be tested without the lay
 
 ### 4.2 Expression language
 
-**One grammar.** Replace the eight grammars with one set of node classes in `sigmarail_spec.expr`. Metrics, queries, rule conditions and action values all use it. The old grammars become importers that convert to it.
+**One grammar.** Replace the eight grammars with one set of node classes in `sigmarail_spec.expr`. Metrics, queries, rule conditions and action values all use it. The old grammars are removed. Screens and strategies that are still needed are rewritten in the new grammar; no converters are built.
 
 **Typed results.** Every node declares a result type, checked at bind time:
 
@@ -186,13 +186,14 @@ Comparisons are typed: `eq`, `neq` and `in` work on strings; ordering works on n
 
 This replaces query `computed` aliases, policy-rule roles and `SlotExpr` with one mechanism. Cycles are rejected at bind time. A definition that proves useful across strategies is promoted to a registered metric (4.3).
 
-**Three-valued logic, explicitly.** Missing data is `unknown` and stays unknown:
+**Unknown fields, short histories and missing data are different** ([ADR 0003](../adr/0003-three-valued-logic.md)). A field that does not exist is a validation error. Expected data that is missing is a data-quality error found by a coverage check. A value that cannot be computed yet, such as a 200-day average with 100 days of history, is `unknown`:
 
 - A comparison with an unknown operand is `unknown`.
 - `all`, `any` and `not` use standard three-valued logic; `not unknown` is `unknown`.
 - A rule fires, and a query keeps a row, only when the condition is exactly `true`.
 - Authors decide what missing means with `is_known(x)` and `coalesce(x, fallback)`.
 - Arithmetic with unknown, including division by zero, is unknown.
+- Unknowns are counted by field in run diagnostics and traces.
 
 This matches SQL `NULL` semantics, so SQL and Python agree naturally.
 
@@ -426,12 +427,12 @@ The new part is the integration: one grammar that becomes screener SQL and LEAN 
 ## 5. Migration plan
 
 1. **Agree the contract:** this document and the decisions in section 6.
-2. **Expression core:** unified node classes, typed literals, `ref`, `defs`, `params`, three-valued logic, the node contract and parity harness, and converters from current grammars. *Done when* every saved query and rule converts or is reported as unconvertible.
+2. **Expression core:** unified node classes, typed literals, `ref`, `defs`, `params`, three-valued logic, the node contract and parity harness. *Done when* the three reference strategies' screens and rules are written in it.
 3. **Metric registry and unified query:** registry, resolver and the SQL backends, starting from existing warehouse columns. *Done when* current screener presets return identical rows.
 4. **Rule engine:** one `Rule`, pure actions, `RuleSet` with traces, and state services. *Done when* rule tests run without LEAN.
 5. **Slot framework:** five thin slot classes, reducers and the run package. Admit only documents whose nodes, metrics and actions all have tested implementations. *Done when* SPY passes its day-by-day test in LEAN.
 6. **Reference strategies:** liquid universe and daily momentum, then optimization over declared parameters, then SPY paper trading.
-7. **Migration and removal:** convert old strategies with reports; recipes replace ladders. Keep the old runtime pinned until nothing depends on it, then remove it and the old grammars.
+7. **Rewrite and removal:** rewrite any other screens and strategies still needed in version 3; recipes replace ladders. Then remove the old runtime, grammars and schema 2.
 
 Steps 2 to 4 need no LEAN. The old runtime keeps working throughout.
 
@@ -445,13 +446,13 @@ Each decision is a record in [`docs/adr/`](../adr/README.md); the record is auth
 |---|---|---|
 | Design records live in the repository | [0001](../adr/0001-design-records-in-repo.md) | Accepted |
 | Metrics are computed SQL first; Python only when SQL or ClickHouse extensions are not feasible | [0002](../adr/0002-sql-first-metrics.md) | Accepted |
-| Missing data is unknown, with explicit `is_known` and `coalesce` | [0003](../adr/0003-three-valued-logic.md) | Proposed |
-| One expression and query grammar | [0004](../adr/0004-one-expression-grammar.md) | Proposed |
-| Rule actions return effects | [0005](../adr/0005-rules-return-effects.md) | Proposed |
-| No-match semantics per slot | [0006](../adr/0006-slot-no-match.md) | Proposed |
-| Explicit run settings; optimization only over declared parameters | [0007](../adr/0007-explicit-run-settings.md) | Proposed |
-| Metric registry lives with the module registry | [0008](../adr/0008-metric-registry-home.md) | Proposed |
-| Clean strategy document version 3 | [0009](../adr/0009-strategy-document-v3.md) | Proposed |
+| Unknown fields, short histories and missing data are handled differently | [0003](../adr/0003-three-valued-logic.md) | Proposed |
+| One expression and query grammar; no converters | [0004](../adr/0004-one-expression-grammar.md) | Accepted |
+| Rule actions return effects | [0005](../adr/0005-rules-return-effects.md) | Accepted |
+| No-match semantics per slot | [0006](../adr/0006-slot-no-match.md) | Accepted |
+| Explicit run settings; optimization only over declared parameters | [0007](../adr/0007-explicit-run-settings.md) | Accepted |
+| Metric registry lives with the module registry | [0008](../adr/0008-metric-registry-home.md) | Accepted |
+| Clean strategy document version 3 | [0009](../adr/0009-strategy-document-v3.md) | Accepted |
 
 Evaluating Ibis for SQL lowering is a short investigation, tracked as an issue rather than a decision.
 

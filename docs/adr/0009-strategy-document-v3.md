@@ -1,6 +1,6 @@
 # 0009. Start strategy document version 3
 
-- **Status:** Proposed
+- **Status:** Accepted (follows from 0004: no converters; documents are rewritten)
 - **Date:** 2026-11-28
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md)
 
@@ -14,4 +14,4 @@ Schema 2 mixes legacy behavior fields with the new slot format, which is a large
 
 ## Consequences
 
-Schema 2 documents stay readable for migration and pinned legacy runs only. Design: section 4.7.
+Schema 2 documents are not converted. Needed strategies are rewritten in version 3, and schema 2 support is removed with the old runtime. Design: section 4.7.

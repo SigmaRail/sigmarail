@@ -18,10 +18,10 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 |---|---|---|---|
 | [0001](0001-design-records-in-repo.md) | Record design decisions in the repository | Accepted | the design process |
 | [0002](0002-sql-first-metrics.md) | Compute metrics SQL first | Accepted | metrics, screener fields, transforms |
-| [0003](0003-three-valued-logic.md) | Treat missing data as unknown | Proposed | expression evaluation or SQL lowering |
-| [0004](0004-one-expression-grammar.md) | Use one expression and query grammar | Proposed | expression, query or rule node types |
-| [0005](0005-rules-return-effects.md) | Rule actions return effects | Proposed | rules, actions, rule execution |
-| [0006](0006-slot-no-match.md) | Define what no matching rule means per slot | Proposed | slot adapters, Portfolio, Risk, Execution |
-| [0007](0007-explicit-run-settings.md) | Require explicit run settings | Proposed | backtest, optimization, live submission |
-| [0008](0008-metric-registry-home.md) | Keep the metric registry with the module registry | Proposed | metric or module registries |
-| [0009](0009-strategy-document-v3.md) | Start strategy document version 3 | Proposed | the strategy document schema |
+| [0003](0003-three-valued-logic.md) | Distinguish unknown fields, insufficient history and missing data | Proposed | expression evaluation or SQL lowering |
+| [0004](0004-one-expression-grammar.md) | Use one expression and query grammar | Accepted | expression, query or rule node types |
+| [0005](0005-rules-return-effects.md) | Rule actions return effects | Accepted | rules, actions, rule execution |
+| [0006](0006-slot-no-match.md) | Define what no matching rule means per slot | Accepted | slot adapters, Portfolio, Risk, Execution |
+| [0007](0007-explicit-run-settings.md) | Require explicit run settings | Accepted | backtest, optimization, live submission |
+| [0008](0008-metric-registry-home.md) | Keep the metric registry with the module registry | Accepted | metric or module registries |
+| [0009](0009-strategy-document-v3.md) | Start strategy document version 3 | Accepted | the strategy document schema |
