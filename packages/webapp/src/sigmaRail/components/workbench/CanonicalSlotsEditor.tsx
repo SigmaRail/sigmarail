@@ -177,7 +177,10 @@ export function CanonicalSlotsEditor({ document, onChange, activeSlot: requested
   }, []);
   const [activeSlot, setActiveSlot] = useState<CanonicalSlot>(requestedSlot ?? "universe");
   useEffect(() => {
-    if (requestedSlot) setActiveSlot(requestedSlot);
+    if (requestedSlot) {
+      setActiveSlot(requestedSlot);
+      setPreviewDateLoading(requestedSlot === "universe");
+    }
   }, [requestedSlot]);
   const [editingRule, setEditingRule] = useState<CanonicalRule | null>(null);
   const [composing, setComposing] = useState(false);
@@ -188,16 +191,25 @@ export function CanonicalSlotsEditor({ document, onChange, activeSlot: requested
     ? screenTreesForWhere(universeQuery.where as IrWhereNode) !== null
     : true;
   const [previewDate, setPreviewDate] = useState("");
+  const [previewDateLoading, setPreviewDateLoading] = useState(activeSlot === "universe");
   const [preview, setPreview] = useState<PreviewResponse | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   useEffect(() => {
-    if (activeSlot !== "universe") return;
+    if (activeSlot !== "universe") {
+      setPreviewDateLoading(false);
+      return;
+    }
     let active = true;
+    setPreviewDate("");
+    setPreviewDateLoading(true);
+    setPreviewError(null);
     void fetchAsOfRange(1).then((dates) => {
       if (active) setPreviewDate(dates[0] ?? "");
     }).catch((error: unknown) => {
       if (active) setPreviewError(error instanceof Error ? error.message : String(error));
+    }).finally(() => {
+      if (active) setPreviewDateLoading(false);
     });
     return () => { active = false; };
   }, [activeSlot]);
@@ -240,7 +252,7 @@ export function CanonicalSlotsEditor({ document, onChange, activeSlot: requested
     updateRules(rules);
   };
   return <div className="space-y-3">
-    <nav className="grid grid-cols-5 gap-1" aria-label="Strategy slots">{SLOT_NAMES.map(([slot, label]) => <Button key={slot} type="button" variant={slot === activeSlot ? "default" : "outline"} onClick={() => { setActiveSlot(slot); onActiveSlotChange?.(slot); setComposing(false); setEditingRule(null); }}>{label}</Button>)}</nav>
+    <nav className="grid grid-cols-5 gap-1" aria-label="Strategy slots">{SLOT_NAMES.map(([slot, label]) => <Button key={slot} type="button" variant={slot === activeSlot ? "default" : "outline"} onClick={() => { setActiveSlot(slot); setPreviewDateLoading(slot === "universe"); setPreviewDate(""); onActiveSlotChange?.(slot); setComposing(false); setEditingRule(null); }}>{label}</Button>)}</nav>
     <section className="rounded border border-line p-3"><h2 className="text-sm font-semibold">{SLOT_NAMES.find(([slot]) => slot === activeSlot)?.[1]}</h2><p className="mt-1 text-xs text-muted-foreground">{SLOT_NAMES.find(([slot]) => slot === activeSlot)?.[2]}</p>
       {activeSlot === "universe" ? <Card className="mt-3 space-y-2 p-3 shadow-none" aria-label="Universe screener query">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -263,8 +275,9 @@ export function CanonicalSlotsEditor({ document, onChange, activeSlot: requested
               {preview?.as_of ? <span className="font-mono text-[10px] text-muted-foreground">as of {preview.as_of}</span> : null}
             </div>
             {previewError ? <p className="text-xs text-danger" role="alert">Screener preview unavailable: {previewError}</p> : null}
+            {previewDateLoading ? <p className="text-xs text-muted-foreground">Finding the latest available market session…</p> : null}
             {previewLoading ? <p className="text-xs text-muted-foreground">Running screener query…</p> : null}
-            {!previewDate && !previewLoading && !previewError ? <p className="text-xs text-muted-foreground">No market dates are available for the screener preview.</p> : null}
+            {!previewDateLoading && !previewDate && !previewLoading && !previewError ? <p className="text-xs text-muted-foreground">No market dates are available for the screener preview.</p> : null}
             {preview ? <>
               <p className="font-mono text-[10px] text-muted-foreground">{preview.count} candidate{preview.count === 1 ? "" : "s"}</p>
               <div className="overflow-x-auto rounded border border-line">

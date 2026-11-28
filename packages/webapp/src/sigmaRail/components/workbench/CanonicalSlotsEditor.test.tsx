@@ -132,6 +132,28 @@ describe("canonical five-slot rule composition", () => {
     expect(executedQuery?.select).toEqual(query.select);
   });
 
+  it("shows a loading state while market dates are still being fetched", async () => {
+    server.use(rest.get("*/api/screens/as-of-range", (_request, response, context) =>
+      response(context.delay(100), context.json(["2026-11-27"])),
+    ));
+    const document = emptyCanonicalStrategy("Slow screener dates");
+    document.universe_query = {
+      version: 1,
+      from: "screener",
+      select: ["ticker", "close"],
+      where: { type: "eq", left: { type: "col", name: "ticker" }, right: { type: "lit", value: "SPY" } },
+      order_by: [{ field: "ticker", direction: "asc" }],
+      limit_per_day: 10,
+    };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><FieldPickerProvider><Harness initial={document} /></FieldPickerProvider></QueryClientProvider>);
+
+    expect(await screen.findByText("Finding the latest available market session…")).toBeVisible();
+    expect(screen.queryByText("No market dates are available for the screener preview.")).not.toBeInTheDocument();
+    expect(await screen.findByTestId("canonical-universe-preview-table")).toBeVisible();
+    expect(screen.getByText("SPY")).toBeVisible();
+  });
+
   it("offers only canonical portfolio actions with explicit target sizing", () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole("button", { name: "Portfolio" }));
