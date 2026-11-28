@@ -498,12 +498,83 @@ def _lint_column_refs(
     return issues
 
 
+# ADR 0016: about half the screener universe is funds and other non-common instruments.
+# Equity-only fields (sectors, RS ratings, fundamentals) do not describe them, so a
+# Universe query that filters or sorts on one should state its instrument scope.
+SECURITY_TYPE_FIELD = "security_type"
+EQUITY_ONLY_NAMES = frozenset(
+    {"sector", "industry", "sicsector", "sicindustry", "industry_group_rank", "avg_rs_rating"}
+)
+EQUITY_ONLY_TABLES = frozenset({"screener_fundamentals_daily", "screener_ownership_daily"})
+
+
+def _catalog_equity_only_columns() -> frozenset[str]:
+    """Columns of equity-only tables in the committed field catalog."""
+    try:
+        from . import get_document
+
+        payload = get_document("data.fields")
+        return frozenset(
+            str(row["name"])
+            for row in payload.get("fields", [])
+            if isinstance(row, dict) and row.get("name") and row.get("table") in EQUITY_ONLY_TABLES
+        )
+    except (ImportError, KeyError, OSError, ValueError):
+        return frozenset()
+
+
+def _is_equity_only(name: str, catalog: frozenset[str]) -> bool:
+    bare = name.strip().strip("`").split(".", 1)[-1]
+    return bare in EQUITY_ONLY_NAMES or bare in catalog or "rs_rating" in bare
+
+
+def _col_names(node: Any) -> set[str]:
+    names: set[str] = set()
+    if isinstance(node, dict):
+        if node.get("type") == "col" and isinstance(node.get("name"), str):
+            names.add(node["name"].strip().strip("`").split(".", 1)[-1])
+        for value in node.values():
+            names |= _col_names(value)
+    elif isinstance(node, list):
+        for value in node:
+            names |= _col_names(value)
+    return names
+
+
+def _lint_security_type_scope(doc: dict, equity_only: frozenset[str]) -> list[LintIssue]:
+    """W160: equity-only filter or sort without an explicit ``security_type`` filter."""
+    universe = _strategy_universe(doc)
+    if not isinstance(universe, dict) or not universe:
+        return []
+    where_cols = _col_names(universe.get("where"))
+    used = where_cols | _col_names(universe.get("post_where"))
+    used |= {
+        str(item.get("field")).strip().strip("`").split(".", 1)[-1]
+        for item in universe.get("order_by") or []
+        if isinstance(item, dict) and item.get("field")
+    }
+    flagged = sorted(name for name in used if _is_equity_only(name, equity_only))
+    if not flagged or SECURITY_TYPE_FIELD in where_cols:
+        return []
+    return [
+        LintIssue(
+            "warning",
+            "W160",
+            f"/{UNIVERSE_SUBTREE_PREFIX}/where",
+            f"filters or sorts on equity-only fields ({', '.join(flagged)}) without a "
+            "security_type filter; funds and other instruments pass unless the query states "
+            "its scope, for example `any` of `eq security_type` 'common_stock' and 'adr' (ADR 0016)",
+        )
+    ]
+
+
 def lint_spec(
     doc: dict,
     *,
     runtime_kwargs: dict[str, set[str] | None] | None = None,
     column_map: dict[str, Any] | None = None,
     action_vocabulary: dict[str, frozenset[str]] | None = None,
+    equity_only_columns: frozenset[str] | None = None,
 ) -> list[LintIssue]:
     """Lint a SigmaRailStrategyV1 spec document. Returns a flat list of issues (may be empty).
 
@@ -521,6 +592,9 @@ def lint_spec(
     issues += _lint_parameters(doc, runtime_kwargs)
     issues += _lint_rules(doc, action_vocabulary)
     issues += _lint_column_refs(doc, physical, columns)
+    issues += _lint_security_type_scope(
+        doc, _catalog_equity_only_columns() if equity_only_columns is None else equity_only_columns
+    )
 
     for path, raw in _walk_expr_sites(doc, "", names):
         # Columns under `Framework.*` are evaluated against a runtime row that carries
