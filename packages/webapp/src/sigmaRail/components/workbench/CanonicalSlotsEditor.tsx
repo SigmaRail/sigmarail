@@ -4,12 +4,13 @@ import { Input } from "@sb/webapp-core/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@sb/webapp-core/components/ui/select";
 import { BoolExprEditor, OperandEditor } from "./ExprPillEditor";
 import { boolText, canonicalSlotPresentation, catalogForCanonicalSlot, expressionNodeTypesForSlot, formatAction, type ActionMeta, type RuleAction } from "../../lib/rulesAst";
-import { fetchAsOfRange, fetchFields, previewIr } from "../../api/screens";
-import type { IrWhereNode, PreviewResponse, ScreenField, UniverseQueryV1 } from "../../types";
+import { fetchFields } from "../../api/screens";
+import type { IrWhereNode, ScreenField, UniverseQueryV1 } from "../../types";
 import type { FilterTree } from "../strategy/StrategyDocument";
 import { FilterTreeSlotEditor } from "./FilterTreeSlotEditor";
 import { filterTreesToIr, irToFilterTrees, screenTreesForWhere } from "../../lib/filterTreeChips";
 import { Card } from "@sb/webapp-core/components/ui/card";
+import { ScreenerQueryPreview } from "./ScreenerQueryPreview";
 
 export type CanonicalSlot = "universe" | "alpha" | "portfolio" | "risk" | "execution";
 export type CanonicalRule = {
@@ -177,10 +178,7 @@ export function CanonicalSlotsEditor({ document, onChange, activeSlot: requested
   }, []);
   const [activeSlot, setActiveSlot] = useState<CanonicalSlot>(requestedSlot ?? "universe");
   useEffect(() => {
-    if (requestedSlot) {
-      setActiveSlot(requestedSlot);
-      setPreviewDateLoading(requestedSlot === "universe");
-    }
+    if (requestedSlot) setActiveSlot(requestedSlot);
   }, [requestedSlot]);
   const [editingRule, setEditingRule] = useState<CanonicalRule | null>(null);
   const [composing, setComposing] = useState(false);
@@ -190,49 +188,6 @@ export function CanonicalSlotsEditor({ document, onChange, activeSlot: requested
   const queryIsEditable = universeQuery?.where
     ? screenTreesForWhere(universeQuery.where as IrWhereNode) !== null
     : true;
-  const [previewDate, setPreviewDate] = useState("");
-  const [previewDateLoading, setPreviewDateLoading] = useState(activeSlot === "universe");
-  const [preview, setPreview] = useState<PreviewResponse | null>(null);
-  const [previewLoading, setPreviewLoading] = useState(false);
-  const [previewError, setPreviewError] = useState<string | null>(null);
-  useEffect(() => {
-    if (activeSlot !== "universe") {
-      setPreviewDateLoading(false);
-      return;
-    }
-    let active = true;
-    setPreviewDate("");
-    setPreviewDateLoading(true);
-    setPreviewError(null);
-    void fetchAsOfRange(1).then((dates) => {
-      if (active) setPreviewDate(dates[0] ?? "");
-    }).catch((error: unknown) => {
-      if (active) setPreviewError(error instanceof Error ? error.message : String(error));
-    }).finally(() => {
-      if (active) setPreviewDateLoading(false);
-    });
-    return () => { active = false; };
-  }, [activeSlot]);
-  useEffect(() => {
-    if (activeSlot !== "universe" || !previewDate || !universeQuery) {
-      setPreview(null);
-      setPreviewLoading(false);
-      return;
-    }
-    let active = true;
-    setPreview(null);
-    setPreviewLoading(true);
-    setPreviewError(null);
-    void previewIr({ as_of: previewDate, spec: universeQuery }).then((result) => {
-      if (active) setPreview(result);
-    }).catch((error: unknown) => {
-      if (active) {
-        setPreview(null);
-        setPreviewError(error instanceof Error ? error.message : String(error));
-      }
-    }).finally(() => { if (active) setPreviewLoading(false); });
-    return () => { active = false; };
-  }, [activeSlot, previewDate, universeQuery]);
   const updateRules = (rules: CanonicalRule[]) => onChange({
     ...document,
     slots: {
@@ -252,7 +207,7 @@ export function CanonicalSlotsEditor({ document, onChange, activeSlot: requested
     updateRules(rules);
   };
   return <div className="space-y-3">
-    <nav className="grid grid-cols-5 gap-1" aria-label="Strategy slots">{SLOT_NAMES.map(([slot, label]) => <Button key={slot} type="button" variant={slot === activeSlot ? "default" : "outline"} onClick={() => { setActiveSlot(slot); setPreviewDateLoading(slot === "universe"); setPreviewDate(""); onActiveSlotChange?.(slot); setComposing(false); setEditingRule(null); }}>{label}</Button>)}</nav>
+    <nav className="grid grid-cols-5 gap-1" aria-label="Strategy slots">{SLOT_NAMES.map(([slot, label]) => <Button key={slot} type="button" variant={slot === activeSlot ? "default" : "outline"} onClick={() => { setActiveSlot(slot); onActiveSlotChange?.(slot); setComposing(false); setEditingRule(null); }}>{label}</Button>)}</nav>
     <section className="rounded border border-line p-3"><h2 className="text-sm font-semibold">{SLOT_NAMES.find(([slot]) => slot === activeSlot)?.[1]}</h2><p className="mt-1 text-xs text-muted-foreground">{SLOT_NAMES.find(([slot]) => slot === activeSlot)?.[2]}</p>
       {activeSlot === "universe" ? <Card className="mt-3 space-y-2 p-3 shadow-none" aria-label="Universe screener query">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -269,28 +224,7 @@ export function CanonicalSlotsEditor({ document, onChange, activeSlot: requested
               universe_query: { ...universeQuery, where: filterTreesToIr(filters) },
             })}
           /> : <div className="rounded border border-warn/40 bg-warn/5 p-2 text-[10px] text-warn" role="alert">This screener expression contains nodes the visual query editor cannot represent losslessly. It is shown in the saved document but cannot be edited here.</div>}
-          <section className="space-y-2 border-t border-line pt-2" aria-label="Screener candidate preview">
-            <div className="flex items-center justify-between gap-2">
-              <div><h4 className="text-xs font-semibold">Candidate preview</h4><p className="text-[10px] text-muted-foreground">Runs the exact saved Universe query against the latest available market session.</p></div>
-              {preview?.as_of ? <span className="font-mono text-[10px] text-muted-foreground">as of {preview.as_of}</span> : null}
-            </div>
-            {previewError ? <p className="text-xs text-danger" role="alert">Screener preview unavailable: {previewError}</p> : null}
-            {previewDateLoading ? <p className="text-xs text-muted-foreground">Finding the latest available market session…</p> : null}
-            {previewLoading ? <p className="text-xs text-muted-foreground">Running screener query…</p> : null}
-            {!previewDateLoading && !previewDate && !previewLoading && !previewError ? <p className="text-xs text-muted-foreground">No market dates are available for the screener preview.</p> : null}
-            {preview ? <>
-              <p className="font-mono text-[10px] text-muted-foreground">{preview.count} candidate{preview.count === 1 ? "" : "s"}</p>
-              <div className="overflow-x-auto rounded border border-line">
-                <table className="w-full border-collapse text-left text-[11px]" data-testid="canonical-universe-preview-table">
-                  <thead><tr>{universeQuery.select.map((field) => <th key={field} scope="col" className="border-b border-line px-2 py-1.5 font-semibold">{field}</th>)}</tr></thead>
-                  <tbody>{preview.rows.map((row, index) => <tr key={`${String(row.ticker ?? "row")}-${index}`}>
-                    {universeQuery.select.map((field) => <td key={field} className="border-b border-line/60 px-2 py-1.5 font-mono">{row[field] == null ? "—" : String(row[field])}</td>)}
-                  </tr>)}
-                  {preview.rows.length === 0 ? <tr><td className="px-2 py-2 text-muted-foreground" colSpan={Math.max(universeQuery.select.length, 1)}>No candidates match this query for the selected session.</td></tr> : null}</tbody>
-                </table>
-              </div>
-            </> : null}
-          </section>
+          <ScreenerQueryPreview query={universeQuery} />
         </> : <>
           <p className="text-[10px] text-warn" role="status">No screener query is configured. This Universe slot cannot run until its candidate query and membership rules are both explicit.</p>
           <Button type="button" variant="outline" size="sm" onClick={() => onChange({ ...document, universe_query: explicitScreenerQuery() })}>Configure screener query</Button>

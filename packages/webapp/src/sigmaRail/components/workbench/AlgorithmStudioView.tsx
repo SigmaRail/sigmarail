@@ -8,6 +8,7 @@ import { CanonicalSlotsEditor, emptyCanonicalStrategy, type CanonicalStrategyDoc
 import { authoredPipelineFromLoadedSpec } from "./authoredPipeline";
 import { migrateLegacyUniverseToCanonical } from "./legacyUniverseMigration";
 import { describeScreenerFilters } from "./ScreenerFilterSummary";
+import { ScreenerQueryPreview } from "./ScreenerQueryPreview";
 import { studioAgentBridge, setPathValue } from "../../lib/studioAgentBridge";
 import { StrategyEditorView } from "../strategy/StrategyEditorView";
 import type { PipelineDocument, SlotExpr } from "../strategy/StrategyDocument";
@@ -648,6 +649,10 @@ export function AlgorithmStudioView({
   const canonicalDocument = pipelineDoc as unknown as CanonicalStrategyDocument | null;
   const isCanonicalDocument = canonicalDocument?.slot_rules_version === 1 && Boolean(canonicalDocument.slots);
   const isLegacyRuleDocument = Boolean((loadedSpec || inlineSpec) && pipelineDoc && !isCanonicalDocument);
+  const migrationSourceId = loadedSpec?.ir_id || composeTitle || "legacy";
+  const migration = useMemo(() => pipelineDoc
+    ? migrateLegacyUniverseToCanonical(pipelineDoc, `legacy-universe-${migrationSourceId}`)
+    : null, [pipelineDoc, migrationSourceId]);
   const canonicalDraft = !loadedSpec && !pipelineDoc && !inlineSpec
     ? emptyCanonicalStrategy(composeTitle || "Untitled strategy")
     : null;
@@ -672,10 +677,6 @@ export function AlgorithmStudioView({
   }
 
   if (isLegacyRuleDocument) {
-    const migration = pipelineDoc ? migrateLegacyUniverseToCanonical(
-      pipelineDoc,
-      `legacy-universe-${Date.now().toString(36)}`,
-    ) : null;
     const migrateUniverse = async () => {
       if (!migration || !onForkStrategy) return;
       setMigrationPending(true);
@@ -709,6 +710,10 @@ export function AlgorithmStudioView({
             <p className="mt-1 break-words font-mono text-xs">{describeScreenerFilters(migration.document.universe_query?.where, [])}</p>
           </div>
           <ul className="mt-2 list-disc pl-4 text-xs text-muted-foreground">{migration.report.map((item) => <li key={item}>{item}</li>)}</ul>
+          {migration.document.universe_query ? <ScreenerQueryPreview
+            query={migration.document.universe_query}
+            description="Runs the carried-forward screener query read-only. The legacy strategy is not changed."
+          /> : null}
           <Button type="button" className="mt-3" variant="outline" disabled={migrationPending || saveStrategyPending || !onForkStrategy} onClick={() => void migrateUniverse()}>
             {migrationPending ? "Creating canonical draft…" : "Fork Universe query to canonical draft"}
           </Button>
