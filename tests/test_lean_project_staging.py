@@ -60,7 +60,8 @@ def test_lean_workspace_defaults_inside_sigma_rail_checkout(
     workspace = lean_workspace_root()
 
     assert workspace == root
-    assert json.loads((workspace / "lean.json").read_text(encoding="utf-8")) == {
-        "id": "sigmarail-local",
-        "data-folder": "data",
-    }
+    template = Path(__file__).resolve().parents[1] / "deploy" / "lean" / "lean.json"
+    seeded = json.loads((workspace / "lean.json").read_text(encoding="utf-8"))
+    assert seeded == json.loads(template.read_text(encoding="utf-8"))
+    assert seeded["id"] == "sigmarail-local"
+    assert seeded["data-folder"] == "data"
