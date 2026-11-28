@@ -1133,6 +1133,40 @@
         "title": "RiskRuleType",
         "type": "string"
       },
+      "RiskSlotRuleList": {
+        "additionalProperties": false,
+        "description": "Risk rules or an explicit no-risk choice; ``None`` means unconfigured.",
+        "properties": {
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "rules",
+                  "no_risk"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Mode"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/$defs/SlotRule"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "title": "RiskSlotRuleList",
+        "type": "object"
+      },
       "SelectionRule": {
         "additionalProperties": false,
         "description": "How scored candidates are selected.",
@@ -1685,6 +1719,93 @@
         "title": "SlotExpr",
         "type": "object"
       },
+      "SlotRule": {
+        "additionalProperties": false,
+        "description": "One rule in the canonical five-slot authoring contract.\n\n``when`` and each ``then`` item are deliberately serialized AST objects;\ntheir node IDs and nested operand schemas are bound against the active\nhost implementation catalog, never imported from document data.",
+        "properties": {
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "once": {
+            "title": "Once",
+            "type": "boolean"
+          },
+          "once_scope": {
+            "anyOf": [
+              {
+                "enum": [
+                  "security",
+                  "position",
+                  "pair",
+                  "account"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Once Scope"
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "integer"
+          },
+          "then": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "minItems": 1,
+            "title": "Then",
+            "type": "array"
+          },
+          "when": {
+            "additionalProperties": true,
+            "title": "When",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "priority",
+          "once",
+          "when",
+          "then"
+        ],
+        "title": "SlotRule",
+        "type": "object"
+      },
+      "SlotRuleList": {
+        "additionalProperties": false,
+        "description": "Ordered rules for a slot; empty is a valid editable draft state.",
+        "properties": {
+          "rules": {
+            "items": {
+              "$ref": "#/$defs/SlotRule"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "title": "SlotRuleList",
+        "type": "object"
+      },
       "Stage": {
         "additionalProperties": false,
         "description": "One pipeline stage.",
@@ -2230,6 +2351,36 @@
         "title": "StopLossRule",
         "type": "object"
       },
+      "StrategySlots": {
+        "additionalProperties": false,
+        "description": "The five fixed authoring slots in canonical execution order.",
+        "properties": {
+          "alpha": {
+            "$ref": "#/$defs/SlotRuleList"
+          },
+          "execution": {
+            "$ref": "#/$defs/SlotRuleList"
+          },
+          "portfolio": {
+            "$ref": "#/$defs/SlotRuleList"
+          },
+          "risk": {
+            "$ref": "#/$defs/RiskSlotRuleList"
+          },
+          "universe": {
+            "$ref": "#/$defs/SlotRuleList"
+          }
+        },
+        "required": [
+          "universe",
+          "alpha",
+          "portfolio",
+          "risk",
+          "execution"
+        ],
+        "title": "StrategySlots",
+        "type": "object"
+      },
       "UniverseConfig": {
         "additionalProperties": false,
         "description": "Which securities a strategy runs over.",
@@ -2304,7 +2455,132 @@
       }
     },
     "additionalProperties": false,
-    "description": "Top-level staged strategy document (a single leg of a portfolio).",
+    "allOf": [
+      {
+        "if": {
+          "properties": {
+            "slot_rules_version": {
+              "const": 1
+            }
+          },
+          "required": [
+            "slot_rules_version"
+          ]
+        },
+        "then": {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "stages"
+                ]
+              },
+              {
+                "required": [
+                  "gate_combine"
+                ]
+              },
+              {
+                "required": [
+                  "min_screens"
+                ]
+              },
+              {
+                "required": [
+                  "min_rs_rating"
+                ]
+              },
+              {
+                "required": [
+                  "rank_by_rs"
+                ]
+              },
+              {
+                "required": [
+                  "max_entry_atr_pct"
+                ]
+              },
+              {
+                "required": [
+                  "universe"
+                ]
+              },
+              {
+                "required": [
+                  "sizing"
+                ]
+              },
+              {
+                "required": [
+                  "alpha"
+                ]
+              },
+              {
+                "required": [
+                  "hedge"
+                ]
+              },
+              {
+                "required": [
+                  "risk"
+                ]
+              },
+              {
+                "required": [
+                  "execution"
+                ]
+              },
+              {
+                "required": [
+                  "bindings"
+                ]
+              },
+              {
+                "required": [
+                  "policy_rules"
+                ]
+              },
+              {
+                "required": [
+                  "policy_overrides"
+                ]
+              },
+              {
+                "required": [
+                  "regime_gate"
+                ]
+              }
+            ]
+          },
+          "required": [
+            "slots"
+          ]
+        }
+      },
+      {
+        "if": {
+          "properties": {
+            "slots": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "slots"
+          ]
+        },
+        "then": {
+          "properties": {
+            "slot_rules_version": {
+              "const": 1
+            }
+          },
+          "required": [
+            "slot_rules_version"
+          ]
+        }
+      }
+    ],
+    "description": "Top-level strategy authoring document.\n\nSchema 2/dialect 3 accepts the legacy staged representation for migration\nand the canonical five-slot representation when ``slot_rules_version`` is\npresent. The two representations are mutually exclusive; compiled runtime\ndefaults must never be used to fill an authored slot.",
     "properties": {
       "alpha": {
         "$ref": "#/$defs/AlphaConfig"
@@ -2440,6 +2716,30 @@
       },
       "sizing": {
         "$ref": "#/$defs/SizingConfig"
+      },
+      "slot_rules_version": {
+        "anyOf": [
+          {
+            "const": 1,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Slot Rules Version"
+      },
+      "slots": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/StrategySlots"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
       },
       "stages": {
         "items": {

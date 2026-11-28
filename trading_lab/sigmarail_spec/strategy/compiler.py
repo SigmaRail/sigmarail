@@ -1506,6 +1506,11 @@ def compile_pipeline(doc: PipelineDocument) -> dict:
     - Alpha Parameters hold stages / gates / setup_where only
     - Regime lives on DataSources (+ optional SigmaRail.Regime score); no regime-gate blob
     """
+    if getattr(doc, "slot_rules_version", None) == 1:
+        raise ValueError(
+            "PipelineDocument slot_rules_version=1 is not executable yet: "
+            "the five slot interpreters and LEAN effects must be registered before compilation"
+        )
     stages = doc.stages
 
     factors = _collect_factors(stages)

@@ -387,6 +387,108 @@ def test_empty_alpha_and_unfinished_risk_rule_do_not_satisfy_slots() -> None:
     assert {item["slot"] for item in warnings} == {"alpha", "risk"}
 
 
+def _canonical_empty_slots_document() -> dict:
+    return {
+        "schema_version": 2,
+        "expression_dialect_version": 3,
+        "slot_rules_version": 1,
+        "strategy_name": "Composable draft",
+        "slots": {
+            "universe": {"rules": []},
+            "alpha": {"rules": []},
+            "portfolio": {"rules": []},
+            "risk": {"mode": None, "rules": []},
+            "execution": {"rules": []},
+        },
+    }
+
+
+def test_canonical_slot_document_is_strict_and_warns_for_every_empty_slot() -> None:
+    from pydantic import ValidationError
+    from sigmarail_spec.strategy import PipelineDocument, pipeline_slot_warnings
+
+    raw = _canonical_empty_slots_document()
+    doc = PipelineDocument.model_validate(raw)
+    assert doc.slot_rules_version == 1
+    slot_schema = PipelineDocument.model_json_schema()["allOf"]
+    assert slot_schema[0]["then"]["required"] == ["slots"]
+    assert "not" in slot_schema[0]["then"]
+    assert slot_schema[1]["if"]["properties"]["slots"]["type"] == "object"
+    assert [item["slot"] for item in pipeline_slot_warnings(raw)] == [
+        "universe", "alpha", "portfolio", "risk", "execution",
+    ]
+    assert pipeline_slot_warnings({
+        **raw,
+        "slots": {**raw["slots"], "risk": {"mode": "no_risk", "rules": []}},
+    }) == [
+        {"code": "slot_unconfigured", "slot": slot, "label": label,
+         "message": f"Add a rule or explicit selection for {label}."}
+        for slot, label in (
+            ("universe", "Universe"), ("alpha", "Alpha"),
+            ("portfolio", "Portfolio"), ("execution", "Execution"),
+        )
+    ]
+
+    with pytest.raises(ValidationError, match="cannot mix legacy behavior fields"):
+        PipelineDocument.model_validate({**raw, "execution": {"fill_session": "moo"}})
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        PipelineDocument.model_validate({**raw, "slots": {**raw["slots"], "hedge": {"rules": []}}})
+    with pytest.raises(ValidationError, match="risk rules require mode"):
+        PipelineDocument.model_validate({
+            **raw,
+            "slots": {
+                **raw["slots"],
+                "risk": {"rules": [{
+                    "id": "stop", "label": "Stop", "priority": 0, "once": False,
+                    "when": {"type": "bool", "value": True},
+                    "then": [{"type": "exit"}],
+                }]},
+            },
+        })
+
+
+def test_canonical_rule_requires_typed_expression_actions_and_explicit_once_scope() -> None:
+    from pydantic import ValidationError
+    from sigmarail_spec.strategy import PipelineDocument
+
+    raw = _canonical_empty_slots_document()
+    rule = {
+        "id": "alpha-long",
+        "label": "Emit long insight",
+        "priority": 10,
+        "once": True,
+        "when": {"type": "bool", "value": True},
+        "then": [{"type": "host-approved-alpha-effect"}],
+    }
+    raw["slots"]["alpha"]["rules"] = [rule]
+    incomplete_once = {k: v for k, v in rule.items() if k != "once"}
+    with pytest.raises(ValidationError, match="once"):
+        PipelineDocument.model_validate({
+            **raw,
+            "slots": {**raw["slots"], "alpha": {"rules": [incomplete_once]}},
+        })
+    with pytest.raises(ValidationError, match="once_scope"):
+        PipelineDocument.model_validate(raw)
+    rule["once_scope"] = "security"
+    assert PipelineDocument.model_validate(raw).slots.alpha.rules[0].id == "alpha-long"
+    with pytest.raises(ValidationError, match="typed action object"):
+        PipelineDocument.model_validate({
+            **raw,
+            "slots": {
+                **raw["slots"],
+                "alpha": {"rules": [{**rule, "then": [{"parameter": 1}]}]},
+            },
+        })
+
+
+def test_canonical_slot_document_cannot_compile_through_legacy_defaults() -> None:
+    from sigmarail_spec.strategy import PipelineDocument
+
+    doc = PipelineDocument.model_validate(_canonical_empty_slots_document())
+    with pytest.raises(ValueError, match="five slot interpreters"):
+        compile_pipeline(doc)
+
+
 def test_presets_compile() -> None:
     for preset in list_presets():
         doc = get_preset(preset["id"])

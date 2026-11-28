@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from enum import Enum
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -305,6 +305,128 @@ class AlphaConfig(BaseModel):
 
     mode: Literal["screen", "always_long"] = "screen"
     insight_period_days: int = Field(default=5, ge=1)
+
+
+class SlotRule(BaseModel):
+    """One rule in the canonical five-slot authoring contract.
+
+    ``when`` and each ``then`` item are deliberately serialized AST objects;
+    their node IDs and nested operand schemas are bound against the active
+    host implementation catalog, never imported from document data.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+    label: str = Field(min_length=1, max_length=120)
+    priority: int
+    once: bool
+    once_scope: Literal["security", "position", "pair", "account"] | None = None
+    when: dict[str, Any]
+    then: list[dict[str, Any]] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _once_scope_is_explicit(self) -> "SlotRule":
+        if self.once and self.once_scope is None:
+            raise ValueError("once=true requires once_scope")
+        if not self.once and self.once_scope is not None:
+            raise ValueError("once_scope is only valid when once=true")
+        if not self.when or not isinstance(self.when.get("type"), str):
+            raise ValueError("when must be a non-empty typed expression object")
+        for index, action in enumerate(self.then):
+            if not isinstance(action, dict) or not isinstance(action.get("type"), str):
+                raise ValueError(f"then[{index}] must be a typed action object")
+        return self
+
+
+class SlotRuleList(BaseModel):
+    """Ordered rules for a slot; empty is a valid editable draft state."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    rules: list[SlotRule]
+
+    @model_validator(mode="after")
+    def _rule_ids_unique(self) -> "SlotRuleList":
+        ids = [rule.id for rule in self.rules]
+        if len(ids) != len(set(ids)):
+            raise ValueError("rule IDs must be unique within a slot")
+        return self
+
+
+class RiskSlotRuleList(SlotRuleList):
+    """Risk rules or an explicit no-risk choice; ``None`` means unconfigured."""
+
+    mode: Literal["rules", "no_risk"] | None = None
+
+    @model_validator(mode="after")
+    def _risk_mode_matches_rules(self) -> "RiskSlotRuleList":
+        if self.rules and self.mode != "rules":
+            raise ValueError("risk rules require mode 'rules'")
+        if self.mode == "no_risk" and self.rules:
+            raise ValueError("risk mode 'no_risk' cannot contain rules")
+        if self.mode == "rules" and not self.rules:
+            raise ValueError("risk mode 'rules' requires at least one rule")
+        return self
+
+
+class StrategySlots(BaseModel):
+    """The five fixed authoring slots in canonical execution order."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    universe: SlotRuleList
+    alpha: SlotRuleList
+    portfolio: SlotRuleList
+    risk: RiskSlotRuleList
+    execution: SlotRuleList
+
+    @model_validator(mode="after")
+    def _rule_ids_unique_across_strategy(self) -> "StrategySlots":
+        ids = [
+            rule.id
+            for slot_name in ("universe", "alpha", "portfolio", "risk", "execution")
+            for rule in getattr(self, slot_name).rules
+        ]
+        if len(ids) != len(set(ids)):
+            raise ValueError("rule IDs must be unique across all five strategy slots")
+        return self
+
+
+def _pipeline_document_schema_extra(schema: dict[str, Any]) -> None:
+    """Keep the generated JSON Schema aligned with the runtime mode guard."""
+    schema["allOf"] = [
+        {
+            "if": {
+                "properties": {"slot_rules_version": {"const": 1}},
+                "required": ["slot_rules_version"],
+            },
+            "then": {
+                "required": ["slots"],
+                "not": {
+                    "anyOf": [
+                        {"required": [field]}
+                        for field in (
+                            "stages", "gate_combine", "min_screens", "min_rs_rating",
+                            "rank_by_rs", "max_entry_atr_pct", "universe", "sizing",
+                            "alpha", "hedge", "risk", "execution", "bindings",
+                            "policy_rules", "policy_overrides", "regime_gate",
+                        )
+                    ]
+                },
+            },
+        },
+        {
+            "if": {
+                "properties": {"slots": {"type": "object"}},
+                "required": ["slots"],
+            },
+            "then": {
+                "required": ["slot_rules_version"],
+                "properties": {"slot_rules_version": {"const": 1}},
+            },
+        },
+    ]
 
 
 class StageDocumentation(BaseModel):
@@ -807,12 +929,20 @@ def bindings_to_policy_rules(bindings: PipelineBindings) -> list[PolicyRule]:
 
 
 class PipelineDocument(BaseModel):
-    """Top-level staged strategy document (a single leg of a portfolio)."""
+    """Top-level strategy authoring document.
 
-    model_config = ConfigDict(extra="forbid")
+    Schema 2/dialect 3 accepts the legacy staged representation for migration
+    and the canonical five-slot representation when ``slot_rules_version`` is
+    present. The two representations are mutually exclusive; compiled runtime
+    defaults must never be used to fill an authored slot.
+    """
+
+    model_config = ConfigDict(extra="forbid", json_schema_extra=_pipeline_document_schema_extra)
 
     schema_version: Literal[2] = 2
     expression_dialect_version: Literal[3] = 3
+    slot_rules_version: Literal[1] | None = None
+    slots: StrategySlots | None = None
     strategy_name: str
     stages: list[Stage] = Field(default_factory=list)  # empty when alpha is a raw passthrough
     gate_combine: str | None = None
@@ -838,6 +968,27 @@ class PipelineDocument(BaseModel):
             "deprecated pre-migration location."
         ),
     )
+
+    @model_validator(mode="after")
+    def _canonical_slots_are_not_mixed_with_legacy_fields(self) -> "PipelineDocument":
+        canonical_selected = self.slot_rules_version == 1 or self.slots is not None
+        if canonical_selected:
+            if self.slot_rules_version != 1 or self.slots is None:
+                raise ValueError("slot_rules_version=1 and slots are required together")
+            legacy_behavior_fields = {
+                "stages", "gate_combine", "min_screens", "min_rs_rating", "rank_by_rs",
+                "max_entry_atr_pct", "universe", "sizing", "alpha", "hedge", "risk",
+                "execution", "bindings", "policy_rules", "policy_overrides", "regime_gate",
+            }
+            mixed = sorted(legacy_behavior_fields & self.model_fields_set)
+            if mixed:
+                raise ValueError(
+                    "canonical five-slot documents cannot mix legacy behavior fields: "
+                    + ", ".join(mixed)
+                )
+        elif self.slot_rules_version not in (None, 1):
+            raise ValueError("canonical slots require slot_rules_version=1")
+        return self
 
     @model_validator(mode="after")
     def _stage_names_unique(self) -> "PipelineDocument":

@@ -27,6 +27,24 @@ def pipeline_slot_warnings(document: Mapping[str, Any]) -> list[dict[str, str]]:
     """
     warnings: list[dict[str, str]] = []
 
+    # Canonical authoring has exactly one source of behavior. Do not inspect
+    # legacy fields or Pydantic defaults once the slot-rule version is set.
+    if document.get("slot_rules_version") == 1:
+        slots = document.get("slots")
+        if not isinstance(slots, Mapping):
+            return [_warning(slot, "Configure this slot before running the strategy.") for slot in SLOT_LABELS]
+        for slot in SLOT_LABELS:
+            config = slots.get(slot)
+            configured = False
+            if isinstance(config, Mapping):
+                rules = config.get("rules")
+                configured = isinstance(rules, list) and bool(rules)
+                if slot == "risk" and config.get("mode") == "no_risk":
+                    configured = isinstance(rules, list) and not rules
+            if not configured:
+                warnings.append(_warning(slot, f"Add a rule or explicit selection for {SLOT_LABELS[slot]}."))
+        return warnings
+
     universe = document.get("universe")
     universe_ok = isinstance(universe, Mapping) and bool(universe.get("source"))
     if universe_ok and universe.get("source") == "manual":
