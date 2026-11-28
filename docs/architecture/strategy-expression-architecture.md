@@ -349,7 +349,10 @@ The slot code only builds the context, runs its `RuleSet`, reduces effects by a 
                 "when":{"type":"all","items":[
                    {"type":"not","item":{"type":"ref","ns":"pos","field":"is_open"}},
                    {"type":"not","item":{"type":"ref","ns":"order","field":"is_pending"}}]},
-                "then":[{"type":"target_weight","weight":{"type":"ref","ns":"param","field":"target"}}]}]},
+                "then":[{"type":"target_weight","weight":{"type":"ref","ns":"param","field":"target"}}]}],
+              "allocation":{"order_by":[{"expr":{"type":"ref","ns":"row","field":"ticker"},"direction":"asc"}],
+                "max_positions":{"type":"lit","value":1},"max_weight":{"type":"lit","value":0.95},
+                "max_exposure":{"type":"lit","value":0.95},"cash_buffer":{"type":"lit","value":0},"overflow":"skip"}},
   "risk":     {"mode":"none"},
   "execution":{"rules":[{"id":"e1","label":"Market on open","when":{"type":"lit","value":true},
                 "then":[{"type":"order","order_type":"market","session":"open"}]}]}
@@ -455,6 +458,10 @@ Each decision is a record in [`docs/adr/`](../adr/README.md); the record is auth
 | Clean strategy document version 3 | [0009](../adr/0009-strategy-document-v3.md) | Accepted |
 | SQL lowering builds sqlglot trees; Ibis not adopted | [0010](../adr/0010-sql-lowering-with-sqlglot.md) | Proposed |
 | Version 1 scope: daily US equities, long only, one account, including live | [0011](../adr/0011-version-1-scope.md) | Accepted |
+| Position, order and account state fields | [0012](../adr/0012-strategy-state.md) | Proposed |
+| Declared allocation step for choosing among candidates | [0013](../adr/0013-portfolio-allocation.md) | Proposed |
+| Capture run inputs for reproducibility | [0014](../adr/0014-run-input-capture.md) | Proposed |
+| Decision timing, price basis and stops | [0015](../adr/0015-timing-price-basis-stops.md) | Proposed |
 
 ---
 

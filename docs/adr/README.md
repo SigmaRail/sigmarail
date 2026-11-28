@@ -27,3 +27,7 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0009](0009-strategy-document-v3.md) | Start strategy document version 3 | Accepted | the strategy document schema |
 | [0010](0010-sql-lowering-with-sqlglot.md) | Lower expressions to SQL through sqlglot | Proposed | SQL compilation or query execution |
 | [0011](0011-version-1-scope.md) | Version 1 scope | Accepted | anything that adds an asset class, cadence or position type |
+| [0012](0012-strategy-state.md) | Position, order and account state | Proposed | state services, rule namespaces, live recovery |
+| [0013](0013-portfolio-allocation.md) | Choose among candidates with a declared allocation step | Proposed | Portfolio slot, sizing, position limits |
+| [0014](0014-run-input-capture.md) | Capture run inputs for reproducibility | Proposed | run packages, backtest data loading, optimization |
+| [0015](0015-timing-price-basis-stops.md) | Decision timing, price basis and stops | Proposed | schedules, price fields, stops, Execution |
