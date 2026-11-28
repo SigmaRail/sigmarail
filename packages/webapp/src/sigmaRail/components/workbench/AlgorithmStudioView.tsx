@@ -7,6 +7,7 @@ import { ExecutionSlotCard } from "./ExecutionSlotCard";
 import { CanonicalSlotsEditor, emptyCanonicalStrategy, type CanonicalStrategyDocument } from "./CanonicalSlotsEditor";
 import { authoredPipelineFromLoadedSpec } from "./authoredPipeline";
 import { migrateLegacyUniverseToCanonical } from "./legacyUniverseMigration";
+import { describeScreenerFilters } from "./ScreenerFilterSummary";
 import { studioAgentBridge, setPathValue } from "../../lib/studioAgentBridge";
 import { StrategyEditorView } from "../strategy/StrategyEditorView";
 import type { PipelineDocument, SlotExpr } from "../strategy/StrategyDocument";
@@ -703,6 +704,10 @@ export function AlgorithmStudioView({
         <p className="mt-2 text-xs text-muted-foreground">Its saved stages and fixed risk controls have not been converted to composable expression rules. The legacy controls are hidden here so editing does not imply that they are canonical rules. The saved strategy remains unchanged.</p>
         {migration ? <div className="mt-3 rounded border border-line bg-surface p-3" aria-label="Universe migration preview">
           <h3 className="text-xs font-semibold">Move the saved screener expression into a canonical draft</h3>
+          <div className="mt-2 rounded border border-line/70 bg-surface-raised p-2" aria-label="Saved screener expression">
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Expression being carried forward</span>
+            <p className="mt-1 break-words font-mono text-xs">{describeScreenerFilters(migration.document.universe_query?.where, [])}</p>
+          </div>
           <ul className="mt-2 list-disc pl-4 text-xs text-muted-foreground">{migration.report.map((item) => <li key={item}>{item}</li>)}</ul>
           <Button type="button" className="mt-3" variant="outline" disabled={migrationPending || saveStrategyPending || !onForkStrategy} onClick={() => void migrateUniverse()}>
             {migrationPending ? "Creating canonical draft…" : "Fork Universe query to canonical draft"}

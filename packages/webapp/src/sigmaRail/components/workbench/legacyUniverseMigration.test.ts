@@ -1,5 +1,6 @@
 import { migrateLegacyUniverseToCanonical } from "./legacyUniverseMigration";
 import type { PipelineDocument } from "../strategy/StrategyDocument";
+import { describeScreenerFilters } from "./ScreenerFilterSummary";
 
 describe("legacy Universe migration", () => {
   it("copies a saved screener expression into a canonical typed query and leaves other slots empty", () => {
@@ -27,6 +28,7 @@ describe("legacy Universe migration", () => {
       order_by: [{ field: "ticker", direction: "asc" }],
       limit_per_day: 1,
     });
+    expect(describeScreenerFilters(result?.document.universe_query?.where, [])).toBe('ticker = “SPY”');
     expect(result?.document.slots.universe.rules).toEqual([{
       id: "legacy-universe-spy",
       label: "Include screener results",
