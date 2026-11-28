@@ -344,10 +344,10 @@ def test_slot_readiness_warnings_distinguish_incomplete_draft_from_explicit_no_o
         "stages": [],
         "execution": {"type": "market_order"},
     })
-    assert normalized["execution"] == {"type": "market_order", "fill_session": "moo"}
+    assert normalized["execution"] == {"type": "market_order"}
     assert "universe" not in normalized
     assert {warning["slot"] for warning in pipeline_slot_warnings(normalized)} == {
-        "universe", "alpha", "portfolio", "risk",
+        "universe", "alpha", "portfolio", "risk", "execution",
     }
 
 

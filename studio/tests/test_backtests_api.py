@@ -642,7 +642,7 @@ def test_specs_post_happy() -> None:
 
 
 @pytest.mark.django_db
-def test_specs_post_materializes_selected_slot_defaults_but_preserves_empty_slots() -> None:
+def test_specs_post_preserves_authored_fields_and_keeps_omitted_choices_unconfigured() -> None:
     from sigmarail_spec.strategy import pipeline_slot_warnings
 
     pipeline = {
@@ -666,14 +666,11 @@ def test_specs_post_materializes_selected_slot_defaults_but_preserves_empty_slot
         )
     assert response.status_code == 201
     saved_pipeline = json.loads(mock_save.call_args.kwargs["pipeline_json"])
-    assert saved_pipeline["execution"] == {
-        "type": "market_order",
-        "fill_session": "moo",
-    }
+    assert saved_pipeline["execution"] == {"type": "market_order"}
     assert "universe" not in saved_pipeline
     assert "alpha" not in saved_pipeline
     assert {item["slot"] for item in pipeline_slot_warnings(saved_pipeline)} == {
-        "universe", "alpha", "portfolio", "risk",
+        "universe", "alpha", "portfolio", "risk", "execution",
     }
 
 

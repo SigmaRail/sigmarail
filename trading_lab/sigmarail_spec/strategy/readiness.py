@@ -106,20 +106,23 @@ def pipeline_slot_warnings(document: Mapping[str, Any]) -> list[dict[str, str]]:
 
 
 def normalize_pipeline_document(document: Mapping[str, Any]) -> dict[str, Any]:
-    """Materialize defaults inside selected slots without filling empty slots.
+    """Normalize a draft without turning omitted fields into authored choices.
 
-    Pydantic defaults become authored, serialized values for any slot the author
-    selected. Missing top-level slots stay missing so draft diagnostics and run
-    admission remain truthful.
+    Preserve only fields the author actually supplied. Pydantic defaults are
+    useful for parsing legacy documents, but serializing them here would turn an
+    omitted choice (for example, market-on-open) into apparent author intent.
+    Missing and partially configured slots therefore remain visible to
+    readiness checks after save/reload.
     """
     from .pipeline import PipelineDocument
 
     normalized = PipelineDocument.model_validate(document).model_dump(
-        mode="json", exclude_none=True
+        mode="json", exclude_none=True, exclude_unset=True
     )
-    for slot in ("universe", "alpha", "sizing", "risk", "execution"):
-        if slot not in document:
-            normalized.pop(slot, None)
+    # Schema identifiers are contract metadata, not behavior choices. Persist
+    # them even when older authoring clients omitted them.
+    normalized["schema_version"] = 2
+    normalized["expression_dialect_version"] = 3
     return normalized
 
 
