@@ -33,7 +33,7 @@
       "revision": null
     },
     "studio": {
-      "content_sha256": "9e24e3b841e96f159255d52458869eb33a58b6a2e878d1f8513c0c15667b9ea9",
+      "content_sha256": "32748f0930418f609de57ac5e73274f83b2db77170f41134862642db38ea3e0e",
       "hashed_paths": [
         "studio/api/lean_universe.py",
         "studio/config/urls.py",

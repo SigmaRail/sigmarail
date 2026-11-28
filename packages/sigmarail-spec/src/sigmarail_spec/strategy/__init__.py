@@ -60,6 +60,7 @@ from .readiness import (
     pipeline_slot_runtime_diagnostics,
     pipeline_slot_warnings,
 )
+from .validation import validate_pipeline_document
 from .presets import PRESET_METADATA, PRESETS, get_preset, list_presets
 from .risk_ladder import generate_default_init_stop, generate_swing_risk_ladder
 from .setup_recipes import (
@@ -78,7 +79,7 @@ __all__ = [
     "POLICY_OVERRIDE_KEYS", "PortfolioDocument", "PyramidPhase", "RegimeGateEvaluator",
     "RegimeGateV1", "RegimeOverlay", "RiskConfig", "RiskRule", "RiskRuleType",
     "SLOT_LABELS", "normalize_pipeline_document", "pipeline_slot_runtime_diagnostics",
-    "pipeline_slot_warnings",
+    "pipeline_slot_warnings", "validate_pipeline_document",
     "PCM_BINDING_NAMESPACES", "POSITION_BINDINGS",
     "PRESETS", "PRESET_METADATA",
     "SETUP_RECIPES", "SelectionRule", "SizingConfig", "SizingPolicy", "SlotExpr",

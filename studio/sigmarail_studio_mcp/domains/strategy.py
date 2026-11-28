@@ -103,69 +103,15 @@ def list_capabilities() -> dict[str, Any]:
 
 
 def validate_pipeline(pipeline_json: str) -> dict[str, Any]:
-    """Validate a staged PipelineDocument JSON without compiling it."""
-    from sigmarail_spec.strategy import (
-        PipelineDocument,
-        normalize_pipeline_document,
-        pipeline_slot_warnings,
-    )
-    from sigmarail_spec.versioning import migrate_pipeline_document
+    """Validate an authored strategy with the shared Spec validation service."""
 
     try:
         data = json.loads(pipeline_json)
     except json.JSONDecodeError as exc:
         return {"valid": False, "code": "invalid_argument", "error": f"pipeline_json is not valid JSON: {exc}"}
-    try:
-        migrated, migration = migrate_pipeline_document(data)
-        parsed = PipelineDocument.model_validate(migrated)
-        catalog_digest = None
-        if parsed.slot_rules_version == 1:
-            from sigmarail_spec import DEFAULT_IMPLEMENTATION_CATALOG
+    from sigmarail_spec.strategy import validate_pipeline_document
 
-            try:
-                DEFAULT_IMPLEMENTATION_CATALOG.bind_pipeline_document(parsed)
-            except Exception as exc:  # noqa: BLE001
-                return {
-                    "valid": False,
-                    "code": "slot_rule_invalid",
-                    "diagnostics": [{
-                        "code": "slot_rule_invalid",
-                        "severity": "error",
-                        "path": "slots",
-                        "message": str(exc),
-                    }],
-                }
-            catalog_digest = DEFAULT_IMPLEMENTATION_CATALOG.digest
-        return {
-            "valid": True,
-            "warnings": pipeline_slot_warnings(migrated),
-            "normalized_document": normalize_pipeline_document(migrated),
-            "migration": migration.__dict__,
-            "catalog_digest": catalog_digest,
-            "runnable": parsed.slot_rules_version != 1 and not pipeline_slot_warnings(migrated),
-            "compile_supported": parsed.slot_rules_version != 1,
-            "diagnostics": (
-                [
-                    {
-                        "code": "slot_runtime_unavailable",
-                        "slot": name,
-                        "path": f"slots.{name}",
-                        "severity": "error",
-                        "message": f"The {name} slot has no canonical LEAN interpreter yet.",
-                    }
-                    for name, config in parsed.slots.model_dump().items()
-                    if config.get("rules") or (name == "risk" and config.get("mode") == "no_risk")
-                ]
-                + [
-                    {**warning, "severity": "warning", "path": f"slots.{warning['slot']}"}
-                    for warning in pipeline_slot_warnings(migrated)
-                ]
-                if parsed.slot_rules_version == 1
-                else []
-            ),
-        }
-    except Exception as exc:  # noqa: BLE001
-        return {"valid": False, "code": "validation_failed", "error": str(exc)}
+    return validate_pipeline_document(data)
 
 
 def compile_preset(preset_id: str) -> dict[str, Any]:

@@ -2967,62 +2967,10 @@ class StrategyValidateView(APIView):
     permission_classes: list[Any] = []
 
     def post(self, request: Request) -> Response:
-        from sigmarail_spec.strategy import (
-            PipelineDocument,
-            compile_pipeline,
-            normalize_pipeline_document,
-            pipeline_slot_runtime_diagnostics,
-            pipeline_slot_warnings,
-        )
-        from sigmarail_spec.versioning import migrate_pipeline_document
+        from sigmarail_spec.strategy import validate_pipeline_document
 
         body = request.data if isinstance(request.data, dict) else {}
-        try:
-            migrated, _migration = migrate_pipeline_document(body)
-            doc = PipelineDocument.model_validate(migrated)
-            catalog_digest = None
-            if doc.slot_rules_version == 1:
-                from sigmarail_spec import DEFAULT_IMPLEMENTATION_CATALOG
-
-                try:
-                    DEFAULT_IMPLEMENTATION_CATALOG.bind_pipeline_document(doc)
-                except Exception as exc:
-                    return Response({
-                        "valid": False,
-                        "code": "slot_rule_invalid",
-                        "diagnostics": [{
-                            "code": "slot_rule_invalid",
-                            "slot": "slots",
-                            "path": "slots",
-                            "severity": "error",
-                            "message": str(exc),
-                        }],
-                        "error": str(exc),
-                    })
-                catalog_digest = DEFAULT_IMPLEMENTATION_CATALOG.digest
-            else:
-                compile_pipeline(doc)
-            warnings = pipeline_slot_warnings(migrated)
-            runtime_errors = pipeline_slot_runtime_diagnostics(migrated)
-            canonical = doc.slot_rules_version == 1
-            diagnostics = [
-                *runtime_errors,
-                *[
-                    {**warning, "severity": "warning", "path": f"slots.{warning['slot']}"}
-                    for warning in warnings
-                ],
-            ]
-            return Response({
-                "valid": True,
-                "warnings": warnings,
-                "normalized_document": normalize_pipeline_document(migrated),
-                "runnable": not warnings and not runtime_errors and not canonical,
-                "compile_supported": not canonical,
-                "diagnostics": diagnostics,
-                "catalog_digest": catalog_digest,
-            })
-        except Exception as exc:
-            return Response({"valid": False, "error": str(exc)})
+        return Response(validate_pipeline_document(body))
 
 
 class StrategyFactorsView(APIView):

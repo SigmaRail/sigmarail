@@ -59,6 +59,12 @@ describe("canonical five-slot rule composition", () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole("button", { name: "+ Add rule" }));
     fireEvent.click(screen.getByRole("button", { name: "+ condition" }));
+    fireEvent.click(screen.getByRole("combobox", { name: "Condition kind" }));
+
+    expect(screen.getByRole("option", { name: "comparison" })).toBeVisible();
+    expect(screen.queryByRole("option", { name: "between" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "col_gte" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("option", { name: "comparison" }));
     fireEvent.click(screen.getAllByRole("combobox", { name: "Operand kind" })[0]);
 
     expect(screen.getByRole("option", { name: "col" })).toBeVisible();

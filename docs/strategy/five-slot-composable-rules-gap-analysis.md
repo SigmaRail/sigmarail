@@ -21,6 +21,16 @@ may create behavior absent from the authored document.
 
 ## Current behavior and gaps
 
+### Enforcement audit: does the current implementation follow the composition rule?
+
+| Invariant | Evidence | Current assessment / required continuation |
+|---|---|---|
+| A rule is a predicate plus ordered effects, not a named strategy widget. | `CanonicalSlotsEditor` stores `when` and `then`; its action list and parameters come from generated action metadata. | The canonical editor follows this shape. Keep legacy fixed controls read-only and never hydrate canonical drafts from them. |
+| Expressions are reusable units and available only where their declared capability allows. | Canonical condition and action-operand editors intersect generated node capability (slot, site, Python implementation, authoring contract); nested composites inherit those limits. | Improved in commit `71e0256`. Static React components still render the grammar, so add a renderer contract and schema coverage test whenever a node is added. Context-specific invalid references must be rejected before save, not merely hidden in Studio. |
+| Canonical grammar stays composable instead of accumulating one-off sugar. | The catalog now marks `between` and `col_eq`/`col_gte`/`col_lte` as legacy-only in `slot_rules_v1`; Spec binding rejects them recursively. | Implement equivalent rules with `all` plus generic comparisons and operands. Keep the shortcut nodes for legacy/query compatibility; do not expose them as canonical slot rules. |
+| Studio and MCP author the same validated document. | Studio REST and MCP validation now call Spec's `validate_pipeline_document`; both receive the same normalization, migration report, catalog digest, slot warnings, and runtime errors. | Still incomplete: compare normalized bytes/hashes through every REST, Apollo GraphQL, and FastMCP add/edit/remove/reorder/save/load path; save and compile orchestration remain separate. |
+| The compiled artifact and LEAN runtime execute the authored tree. | The compiler rejects canonical documents; `require_authored_pipeline` and readiness diagnostics reject populated slots without adapters. | Correctly fail closed, but this means canonical authoring cannot yet produce a runnable backtest. Do not treat UI or Python evaluator support as LEAN support. |
+
 | Area | Evidence in source | Assessment |
 |---|---|---|
 | Canonical document | `packages/sigmarail-spec/src/sigmarail_spec/strategy/pipeline.py` defines five ordered slot lists, strict slot models, and rejects mixed legacy/canonical fields. | Partial: structural contract exists. Rule `when`/`then` are raw dicts until catalog binding, so generated JSON Schema and frontend do not yet fully describe the nested executable expression contract. |
@@ -31,9 +41,17 @@ may create behavior absent from the authored document.
 | Empty drafts/readiness | `readiness.py` warns per canonical empty slot; `pipeline_slot_runtime_diagnostics` reports configured-but-unimplemented LEAN slots. Save paths support canonical drafts. | Partial: inspect every ingress, including GraphQL, REST, Apollo MCP, FastMCP, optimizer variants, paper/live, queued worker snapshots, and direct LEAN. One shared admission service and immutable revalidation are still needed. |
 | Compile/runtime | `compiler.py::compile_pipeline` intentionally rejects `slot_rules_version=1`; `lean_framework_interpreter.py` rejects canonical slots until interpreters exist. | Correctly fail-closed, but core execution is absent. No canonical compiled schema 3, generic five-slot LEAN rule interpreter/effect bridge, or source-to-LEAN run package is implemented. |
 | Migrations | Legacy pipeline remains accepted for existing compile paths. | Missing: deterministic authoring/compiled migration, preservation of source bytes/hash, explicit unsupported conversion diagnostics, and legacy runtime pinning are not complete. |
-| Studio/MCP parity | Studio canonical draft editor and save path exist; MCP save supports canonical draft validation in one adapter. | Partial: prove identical schemas, validation diagnostics, add/replace/remove/move operations, and normalized hashes through both Studio and every MCP transport. Catalog discovery and compile/migration previews must share the same service. |
+| Studio/MCP parity | Studio canonical draft editor/save path and MCP save exist. Studio REST validation and MCP validation now delegate to the Spec-owned shared validator. | Partial: prove identical schemas, add/replace/remove/move operations, and normalized hashes through REST, Apollo GraphQL MCP, and FastMCP. Save and compile orchestration and migration/compile previews still need a shared service. |
 | Five-slot references | `docs/strategy/quantconnect-model-ast-review.md` and coverage JSON contain model mapping work. | Not yet acceptance-complete: build SPY B&H, Liquid Universe, and Daily Momentum from an empty doc and pass Studio, MCP, compile/decompile, LEAN, order, and accounting tests. |
 | Primary stack | Local `/health` currently responds `healthy`. | Not deployment evidence. Must identify UI/API/worker/MCP source and revisions and visibly exercise the saved canonical edit/run flow after backend support exists. |
+
+## Completion blockers by user-visible outcome
+
+1. **A user can compose all supported rule trees.** Generate a renderer contract from each registered node schema: shape, child ports, result type, slot/site/context support, defaults and documentation. The UI should hide only nodes with no registered renderer and present a precise unsupported-node diagnostic when opening an older tree. Add parity checks between renderer IDs and Spec IDs. Current slot filtering is a guardrail, not a fully schema-generated editor.
+2. **A user can save through either authoring surface.** Put add/replace/remove/move, validation, normalization, migration preview and compile preview behind one service. Exercise the real Studio REST route, Apollo GraphQL MCP route and FastMCP adapter against the same fixture and compare normalized authored documents and diagnostics.
+3. **A user can run the saved document.** Version the compiled schema and add LEAN adapters for the five slots. Use a common evaluation context/effect contract, preserve native LEAN boundaries in adapters, and make every required action's backend support visible. Until then, the present slot runtime diagnostic is the correct result for any populated canonical strategy.
+4. **A user can migrate an existing model safely.** Provide dry-run migration with original source/hash, per-path converted/unsupported results, and a fork/re-author workflow. Do not translate screenshot-only tranche controls to generic rules without proving equivalent state, timing, and partial-fill semantics.
+5. **The delivered service is the tested service.** Build the reference strategies from empty documents using Studio and MCP, compile/decompile, run LEAN, verify orders and accounting, then update the primary Compose stack and verify all component revisions plus the visible user flow at `http://127.0.0.1:4300/`.
 
 ## Violations to remove before calling the editor composable
 
