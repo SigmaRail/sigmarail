@@ -33096,7 +33096,7 @@
     },
     {
       "column": "table",
-      "description": "Sharadar dataset label returned in TICKERS (for example SEP and SFP). API request filters stocks/funds are not the values stored here.",
+      "description": "Sharadar TICKERS label (typically stocks or funds; legacy rows may use SEP or SFP).",
       "id": "sigmarail.field.tickers.table.table",
       "lineage_roots": [
         "tickers"

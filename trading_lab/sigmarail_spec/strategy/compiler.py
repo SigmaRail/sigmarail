@@ -1629,8 +1629,12 @@ def compile_pipeline(doc: PipelineDocument) -> dict:
 
     alpha_params: dict = {
         "max_positions": max_positions,
-        "stop_loss_pct": 0.08,
-        "stop_cooldown_days": 10,
+        # Stop behavior belongs to the authored Risk slot.  Alpha may not add
+        # an invisible second exit policy through constructor defaults.
+        # These explicit zero values also keep older LEAN Alpha constructors
+        # from silently restoring their legacy 8% stop and 10-day cooldown.
+        "stop_loss_pct": 0.0,
+        "stop_cooldown_days": 0,
         "stages": _alpha_card_stages(stages),
         "uses": [u for u in regime_uses if u == "block_new_longs"],
         "gates": gates,

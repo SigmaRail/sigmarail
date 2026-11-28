@@ -37,7 +37,7 @@
       "revision": "a0583f367fda1622ef26590dffce219748e31fe2"
     },
     "sigmarail": {
-      "content_sha256": "be0ea36dad24dc750806d6f8f4bebd797443bb0caca36636e57e1042126e4144",
+      "content_sha256": "8f44b3c0a4de5e2677f18fa7c9f5206b55769217489980911cfa4060eb4ab52b",
       "hashed_paths": [
         "tools/generate_lineage_manifest.py",
         "src/sigmarail/query.py",
