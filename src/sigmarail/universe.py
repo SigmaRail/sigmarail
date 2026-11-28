@@ -619,7 +619,9 @@ def universe_membership_by_ticker(
         clean = list(dict.fromkeys(str(ticker).strip().upper() for ticker in tickers if str(ticker).strip()))[:5000]
         if clean:
             params["membership_tickers"] = clean
-            ticker_filter = "WHERE q.`ticker` IN {membership_tickers:Array(String)}"
+            # compile_query binds client-side (%(name)s); one server-side {name:Type}
+            # placeholder would switch the whole query to server binding and break it.
+            ticker_filter = "WHERE q.`ticker` IN %(membership_tickers)s"
     result = client.query(
         f"""
         SELECT q.`ticker` AS ticker, count() AS days_in_universe
@@ -657,7 +659,7 @@ def universe_membership_samples(
         f"""
         SELECT toString(q.`date`) AS day, q.`ticker` AS ticker
         FROM ({source_sql}) AS q
-        WHERE toString(q.`date`) IN {{sample_dates:Array(String)}}
+        WHERE toString(q.`date`) IN %(sample_dates)s
         ORDER BY q.`date`, q.`ticker`
         LIMIT 500
         """,
