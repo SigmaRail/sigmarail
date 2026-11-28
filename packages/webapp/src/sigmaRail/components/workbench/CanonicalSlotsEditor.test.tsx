@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { rest } from "msw";
@@ -20,7 +20,20 @@ function Harness({ onDocument, initial, activeSlot }: {
 
 describe("canonical five-slot rule composition", () => {
   beforeEach(() => {
-    server.use(rest.get("*/api/screens/fields", (_request, response, context) => response(context.json({ fields: [] }))));
+    server.use(
+      rest.get("*/api/screens/fields", (_request, response, context) => response(context.json({ fields: [] }))),
+      rest.get("*/api/screens/as-of-range", (_request, response, context) => response(context.json(["2026-11-27"]))),
+      rest.post("*/api/screens/preview-ir", async (request, response, context) => {
+        const body = await request.json() as { spec: UniverseQueryV1 };
+        return response(context.json({
+          as_of: "2026-11-27",
+          count: 1,
+          rows: [{ ticker: "SPY", close: 728.32 }],
+          limit: body.spec.limit_per_day ?? 500,
+          spec: body.spec,
+        }));
+      }),
+    );
   });
 
   it("authors SPY membership from a typed expression and a catalog action", () => {
@@ -79,7 +92,19 @@ describe("canonical five-slot rule composition", () => {
     expect(screen.getByText(/Source: screener/)).toBeVisible();
   });
 
-  it("loads an authored screener expression into the Universe filter editor", () => {
+  it("loads and runs the authored screener expression from the saved Universe query", async () => {
+    let executedQuery: UniverseQueryV1 | undefined;
+    server.use(rest.post("*/api/screens/preview-ir", async (request, response, context) => {
+      const body = await request.json() as { spec: UniverseQueryV1 };
+      executedQuery = body.spec;
+      return response(context.json({
+        as_of: "2026-11-27",
+        count: 1,
+        rows: [{ ticker: "SPY", close: 728.32 }],
+        limit: 100,
+        spec: body.spec,
+      }));
+    }));
     const document = emptyCanonicalStrategy("Screened strategy");
     const query = {
       version: 1,
@@ -101,6 +126,10 @@ describe("canonical five-slot rule composition", () => {
 
     expect(screen.getByText(/Fields: ticker, close, overall_score/)).toBeVisible();
     expect(screen.getAllByRole("button", { name: /close.*10/ })[0]).toBeVisible();
+    expect(await screen.findByTestId("canonical-universe-preview-table")).toBeVisible();
+    expect(screen.getByText("SPY")).toBeVisible();
+    await waitFor(() => expect(executedQuery?.where).toEqual(query.where));
+    expect(executedQuery?.select).toEqual(query.select);
   });
 
   it("offers only canonical portfolio actions with explicit target sizing", () => {
