@@ -82,6 +82,52 @@ export function migrateLegacyUniverseToCanonical(
   };
 }
 
+/**
+ * Create an explicit canonical draft when a saved strategy has an executable
+ * Universe query but no recoverable authored PipelineDocument. This keeps the
+ * compiled query intact while deliberately leaving every other slot empty.
+ */
+export function migrateCompiledUniverseQueryToCanonical(
+  strategyName: string,
+  ruleId: string,
+  savedQuery?: UniverseQueryV1 | null,
+): LegacyUniverseMigrationResult | null {
+  if (!savedQuery || !isUsableSavedQuery(savedQuery)) return null;
+  const exactQuery = structuredClone(savedQuery);
+  const name = strategyName.trim() || "Migrated strategy";
+  return {
+    document: {
+      schema_version: 2,
+      expression_dialect_version: 3,
+      slot_rules_version: 1,
+      strategy_name: `${name} — canonical draft`,
+      universe_query: exactQuery,
+      slots: {
+        universe: {
+          rules: [{
+            id: ruleId,
+            label: "Include screener results",
+            priority: 0,
+            once: false,
+            once_scope: null,
+            when: { type: "bool", value: true },
+            then: [{ type: "include_candidate" }],
+          }],
+        },
+        alpha: { rules: [] },
+        portfolio: { rules: [] },
+        risk: { rules: [], mode: null },
+        execution: { rules: [] },
+      },
+    },
+    report: [
+      "The exact compiled Universe query was copied into the canonical draft, including its typed predicate, selected fields, computed fields, ordering, joins, and query limits.",
+      "Universe membership explicitly includes query results. Alpha, Portfolio, Risk, and Execution remain empty and must be authored before a run.",
+      "No other compiled slot behavior was inferred or migrated.",
+    ],
+  };
+}
+
 function isUsableSavedQuery(query: UniverseQueryV1): boolean {
   return Array.isArray(query.select)
     && query.select.length > 0

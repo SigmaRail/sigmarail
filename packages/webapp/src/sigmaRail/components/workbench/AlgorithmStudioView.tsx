@@ -6,7 +6,10 @@ import { upsertPolicyRuleForBinding } from "./PolicyRulesPanel";
 import { ExecutionSlotCard } from "./ExecutionSlotCard";
 import { CanonicalSlotsEditor, emptyCanonicalStrategy, type CanonicalStrategyDocument } from "./CanonicalSlotsEditor";
 import { authoredPipelineFromLoadedSpec } from "./authoredPipeline";
-import { migrateLegacyUniverseToCanonical } from "./legacyUniverseMigration";
+import {
+  migrateCompiledUniverseQueryToCanonical,
+  migrateLegacyUniverseToCanonical,
+} from "./legacyUniverseMigration";
 import { describeScreenerFilters } from "./ScreenerFilterSummary";
 import { ScreenerQueryPreview } from "./ScreenerQueryPreview";
 import { studioAgentBridge, setPathValue } from "../../lib/studioAgentBridge";
@@ -335,7 +338,10 @@ export function AlgorithmStudioView({
     if (!loadedSpec) return;
 
     const specData = specDataFromLoadedSpec(loadedSpec);
-    if (!specData) return;
+    if (!specData) {
+      setPipelineDecompileError("The saved strategy has no readable compiled specification.");
+      return;
+    }
 
     const framework = (specData.Framework || {}) as Record<string, unknown>;
     const universeSlot = (framework.UniverseSelection || {}) as Record<string, unknown>;
@@ -431,7 +437,7 @@ export function AlgorithmStudioView({
     const specData = specDataFromLoadedSpec(loadedSpec);
     if (!specData) {
       setPipelineDoc(null);
-      setPipelineDecompileError(null);
+      setPipelineDecompileError("The saved strategy has no readable compiled specification.");
       return;
     }
 
@@ -663,17 +669,37 @@ export function AlgorithmStudioView({
   const isCanonicalDocument = canonicalDocument?.slot_rules_version === 1 && Boolean(canonicalDocument.slots);
   const isLegacyRuleDocument = Boolean((loadedSpec || inlineSpec) && pipelineDoc && !isCanonicalDocument);
   const migrationSourceId = loadedSpec?.ir_id || composeTitle || "legacy";
-  const migration = useMemo(() => pipelineDoc
-    ? migrateLegacyUniverseToCanonical(
+  const migration = useMemo(() => {
+    const fromLegacyDocument = pipelineDoc
+      ? migrateLegacyUniverseToCanonical(
       pipelineDoc,
       `legacy-universe-${migrationSourceId}`,
       compiledUniverseQueryFromLoadedSpec(loadedSpec),
     )
-    : null, [pipelineDoc, migrationSourceId, loadedSpec]);
+      : null;
+    if (fromLegacyDocument) return fromLegacyDocument;
+    return loadedSpec
+      ? migrateCompiledUniverseQueryToCanonical(
+        loadedSpec.title || composeTitle || "Migrated strategy",
+        `compiled-universe-${migrationSourceId}`,
+        compiledUniverseQueryFromLoadedSpec(loadedSpec),
+      )
+      : null;
+  }, [pipelineDoc, migrationSourceId, loadedSpec, composeTitle]);
   const canonicalDraft = !loadedSpec && !pipelineDoc && !inlineSpec
     ? emptyCanonicalStrategy(composeTitle || "Untitled strategy")
     : null;
   const canonicalEditorDocument = isCanonicalDocument ? canonicalDocument : canonicalDraft;
+
+  // Do not let a decompile-in-flight or failed strategy fall through to the
+  // legacy editor, which would render an empty Universe filter list and imply
+  // that the saved screener query was loaded when it was not.
+  if (loadedSpec && !pipelineDoc && !pipelineDecompileError) {
+    return <Card className="space-y-2 p-4" role="status" aria-label="Loading authored strategy">
+      <h2 className="text-sm font-semibold">Loading saved strategy</h2>
+      <p className="text-xs text-muted-foreground">Reading the authored document and executable Universe query before opening the slot editor.</p>
+    </Card>;
+  }
 
   if (canonicalEditorDocument) {
     const applyCanonicalChange = (next: CanonicalStrategyDocument) => {
@@ -693,7 +719,8 @@ export function AlgorithmStudioView({
     </div>;
   }
 
-  if (isLegacyRuleDocument) {
+  const compiledOnlyStrategy = Boolean(loadedSpec && !pipelineDoc && pipelineDecompileError);
+  if (isLegacyRuleDocument || compiledOnlyStrategy) {
     const migrateUniverse = async () => {
       if (!migration || !onForkStrategy) return;
       setMigrationPending(true);
@@ -718,8 +745,11 @@ export function AlgorithmStudioView({
         <Button type="button" variant="outline" onClick={onOpenSpecLibrary}>Strategy library</Button>
       </Card>
       <section className="rounded border border-warn/50 bg-warn/10 p-4 text-sm" aria-label="Legacy strategy editing notice">
-        <h2 className="font-semibold">This strategy uses the legacy slot editor</h2>
-        <p className="mt-2 text-xs text-muted-foreground">Its saved stages and fixed risk controls have not been converted to composable expression rules. The legacy controls are hidden here so editing does not imply that they are canonical rules. The saved strategy remains unchanged.</p>
+        <h2 className="font-semibold">{compiledOnlyStrategy ? "The saved strategy has no recoverable authored document" : "This strategy uses the legacy slot editor"}</h2>
+        <p className="mt-2 text-xs text-muted-foreground">{compiledOnlyStrategy
+          ? "The compiled strategy could not be decompiled into editable slot rules. Its Universe query is shown below when it can be recovered; other slot behavior is not inferred or changed."
+          : "Its saved stages and fixed risk controls have not been converted to composable expression rules. The legacy controls are hidden here so editing does not imply that they are canonical rules. The saved strategy remains unchanged."}</p>
+        {compiledOnlyStrategy && pipelineDecompileError ? <p className="mt-2 text-xs text-danger" role="alert">{pipelineDecompileError}</p> : null}
         {migration ? <div className="mt-3 rounded border border-line bg-surface p-3" aria-label="Universe migration preview">
           <h3 className="text-xs font-semibold">Move the saved screener expression into a canonical draft</h3>
           <div className="mt-2 rounded border border-line/70 bg-surface-raised p-2" aria-label="Saved screener expression">
@@ -738,8 +768,8 @@ export function AlgorithmStudioView({
         </div> : <p className="mt-2 text-xs text-muted-foreground">This legacy Universe configuration cannot be converted automatically without changing its screener behavior. Create a canonical draft and re-author the slots manually.</p>}
       </section>
       <details className="rounded border border-line p-3">
-        <summary className="cursor-pointer text-xs font-medium">Inspect saved legacy document</summary>
-        <pre className="mt-2 max-h-[60vh] overflow-auto whitespace-pre-wrap break-words rounded bg-surface-raised p-3 text-[10px]">{JSON.stringify(pipelineDoc, null, 2)}</pre>
+        <summary className="cursor-pointer text-xs font-medium">Inspect saved {compiledOnlyStrategy ? "compiled specification" : "legacy document"}</summary>
+        <pre className="mt-2 max-h-[60vh] overflow-auto whitespace-pre-wrap break-words rounded bg-surface-raised p-3 text-[10px]">{JSON.stringify(compiledOnlyStrategy ? specDataFromLoadedSpec(loadedSpec ?? null) : pipelineDoc, null, 2)}</pre>
       </details>
     </div>;
   }
