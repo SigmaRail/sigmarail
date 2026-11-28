@@ -34,6 +34,10 @@ CHATGPT_CALLBACK_PATHS = (
     re.compile(r"^/connector/oauth/[A-Za-z0-9_-]{1,128}$"),
     re.compile(r"^/connector_platform_oauth_redirect$"),
 )
+CLAUDE_CALLBACK_HOSTS = {"claude.ai", "claude.com"}
+CLAUDE_CALLBACK_PATH = "/api/mcp/auth_callback"
+LOOPBACK_CALLBACK_HOSTS = {"localhost", "127.0.0.1"}
+LOOPBACK_CALLBACK_PATH = "/callback"
 logger = logging.getLogger(__name__)
 HOP_BY_HOP = {
     b"connection", b"keep-alive", b"proxy-authenticate", b"proxy-authorization",
@@ -179,7 +183,23 @@ async def _proxy(
         await send({"type": "http.response.body", "body": b"", "more_body": False})
 
 
-def _chatgpt_dcr_rejection(payload: object) -> str | None:
+def _is_allowed_callback(scheme: str, host: str | None, port: int | None, path: str) -> bool:
+    if scheme == "https" and port is None:
+        if host == "chatgpt.com":
+            return any(pattern.fullmatch(path) for pattern in CHATGPT_CALLBACK_PATHS)
+        if host in CLAUDE_CALLBACK_HOSTS:
+            return path == CLAUDE_CALLBACK_PATH
+        return False
+    # Claude Code completes OAuth on a loopback listener (RFC 8252 section 7.3).
+    return (
+        scheme == "http"
+        and host in LOOPBACK_CALLBACK_HOSTS
+        and port is not None
+        and path == LOOPBACK_CALLBACK_PATH
+    )
+
+
+def _dcr_rejection(payload: object) -> str | None:
     if not isinstance(payload, dict):
         return "body_not_object"
     redirect_uris = payload.get("redirect_uris")
@@ -194,16 +214,13 @@ def _chatgpt_dcr_rejection(payload: object) -> str | None:
         except ValueError:
             return "redirect_uri_invalid"
         if (
-            parsed.scheme != "https"
-            or parsed.hostname != "chatgpt.com"
-            or port is not None
-            or parsed.username is not None
+            parsed.username is not None
             or parsed.password is not None
             or parsed.query
             or parsed.fragment
-            or not any(pattern.fullmatch(parsed.path) for pattern in CHATGPT_CALLBACK_PATHS)
+            or not _is_allowed_callback(parsed.scheme, parsed.hostname, port, parsed.path)
         ):
-            return "redirect_uri_not_chatgpt"
+            return "redirect_uri_not_allowed"
     grants = payload.get("grant_types", ["authorization_code"])
     if (
         not isinstance(grants, list)
@@ -242,7 +259,7 @@ async def app(scope, receive, send):
         return
     # tsidp deliberately blocks DCR requests arriving through its Funnel. Relay
     # registration from this public gateway over the tailnet, and constrain it
-    # to ChatGPT callback URLs and the OAuth methods/scopes advertised by tsidp.
+    # to ChatGPT/Claude callback URLs and the OAuth methods/scopes advertised by tsidp.
     if path == DCR_PATH:
         if method == "OPTIONS":
             headers = [
@@ -270,7 +287,7 @@ async def app(scope, receive, send):
             registration = json.loads(request_body)
         except (UnicodeDecodeError, json.JSONDecodeError):
             registration = None
-        rejection = _chatgpt_dcr_rejection(registration)
+        rejection = _dcr_rejection(registration)
         if rejection:
             logger.warning("Rejected OAuth DCR request: %s", rejection)
             status, headers, body = _json(400, {"error": "unsupported_client_metadata"})
