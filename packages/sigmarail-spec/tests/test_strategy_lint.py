@@ -22,6 +22,9 @@ COLUMNS = {
     "high_52w": ("high_52w", "high_52w"),
     "atr_14_pct": ("atr_14_pct", "atr_14_pct"),
     "vcp_tightness_5d_90d": ("vcp_tightness_5d_90d", "vcp_tightness_5d_90d"),
+    "sector": ("sector", "sector"),
+    "security_type": ("security_type", "security_type"),
+    "roe": ("roe", "roe"),
 }
 
 KWARGS = {
@@ -54,6 +57,7 @@ KWARGS = {
 
 
 def lint(doc: dict, **kw) -> list[spec_lint.LintIssue]:
+    kw.setdefault("equity_only_columns", frozenset({"roe"}))
     return spec_lint.lint_spec(
         doc, column_map=COLUMNS, runtime_kwargs=KWARGS, **kw
     )
@@ -493,3 +497,53 @@ def test_rule_empty_then_rejected() -> None:
 def test_rule_checks_skipped_when_vocabulary_unavailable() -> None:
     doc = _rules_doc([{"type": "teleport"}])
     assert "E211" not in codes(lint(doc, action_vocabulary={}))
+
+
+# --- ADR 0016: equity-only fields need an explicit security_type scope -----------------
+
+def _gt(field: str, value: float) -> dict:
+    return {"type": "gt", "left": {"type": "col", "name": field}, "right": {"type": "lit", "value": value}}
+
+
+_EQUITY_SCOPE = {
+    "type": "any",
+    "items": [
+        {"type": "eq", "left": {"type": "col", "name": "security_type"}, "right": {"type": "lit", "value": value}}
+        for value in ("common_stock", "adr")
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        {"where": _gt("rs_rating", 80)},
+        {"where": {"type": "eq", "left": {"type": "col", "name": "sector"}, "right": {"type": "lit", "value": "Technology"}}},
+        {"where": _gt("roe", 0.15)},
+        {"where": _gt("close", 10), "order_by": [{"field": "rs_rating", "direction": "desc"}]},
+    ],
+)
+def test_equity_only_filter_or_sort_without_security_type_warns(query) -> None:
+    issues = lint(universe_spec(query))
+    hits = [i for i in issues if i.code == "W160"]
+    assert len(hits) == 1 and hits[0].severity == "warning"
+    assert errors(issues) == []
+    assert hits[0].path == "/Framework/UniverseSelection/Parameters/query/where"
+
+
+def test_security_type_filter_silences_equity_scope_warning() -> None:
+    query = {"where": {"type": "all", "items": [_EQUITY_SCOPE, _gt("rs_rating", 80)]}}
+    assert lint(universe_spec(query)) == []
+
+
+def test_scale_free_price_filters_do_not_need_security_type() -> None:
+    query = {"where": _gt("close", 10), "order_by": [{"field": "atr_14_pct", "direction": "asc"}]}
+    assert lint(universe_spec(query)) == []
+
+
+def test_selecting_equity_fields_without_filtering_is_silent() -> None:
+    assert "W160" not in codes(lint(universe_spec({"select": ["close", "rs_rating", "sector"]})))
+
+
+def test_catalog_marks_fundamentals_as_equity_only() -> None:
+    assert spec_lint._catalog_equity_only_columns()
