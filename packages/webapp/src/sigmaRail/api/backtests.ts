@@ -292,7 +292,8 @@ export async function fetchBacktestSpecDetail(
 export async function saveBacktestSpec(body: {
   ir_id: string;
   title: string;
-  spec: Record<string, unknown>;
+  /** Null is allowed only for a versioned canonical five-slot draft. */
+  spec: Record<string, unknown> | null;
   is_template?: boolean;
   category?: string;
   tags?: string[];

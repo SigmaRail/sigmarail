@@ -977,10 +977,11 @@ class Query(graphene.ObjectType):
         tenant = _authorize_tenant(info, tenant_id)
         from django.db.models import Q
         from .models import WorkspaceStrategyReference
+        from sigmarail_spec.strategy import pipeline_slot_warnings
 
         rows = WorkspaceStrategyReference.objects.filter(tenant=tenant).filter(
             Q(owner_user=info.context.user) | Q(is_shared=True) | Q(is_template=True)
-        ).exclude(spec__isnull=True).order_by("-updated_at", "ir_id")
+        ).order_by("-updated_at", "ir_id")
         if search:
             term = str(search).strip()[:120]
             rows = rows.filter(Q(ir_id__icontains=term) | Q(title__icontains=term) | Q(notes__icontains=term))
@@ -994,9 +995,24 @@ class Query(graphene.ObjectType):
                 "category": row.category,
                 "is_template": row.is_template,
                 "has_pipeline": bool(row.pipeline_document),
+                "schema_status": "draft" if not isinstance(row.spec, dict) else (
+                    "modern" if isinstance(row.pipeline_document, dict) else "unverifiable"
+                ),
+                "slot_warnings": pipeline_slot_warnings(row.pipeline_document)
+                if isinstance(row.pipeline_document, dict) else [],
+                "is_runnable": isinstance(row.spec, dict)
+                and isinstance(row.pipeline_document, dict)
+                and not pipeline_slot_warnings(row.pipeline_document),
+                "readiness_diagnostics": [] if isinstance(row.pipeline_document, dict) else [{
+                    "code": "authored_source_missing",
+                    "severity": "error",
+                    "message": "Compiled strategy has no authored source document and cannot be verified.",
+                }],
                 "created_at": row.created_at.isoformat() if row.created_at else None,
                 "updated_at": row.updated_at.isoformat() if row.updated_at else None,
-                "ir_content_hash": row.content_hash,
+                "ir_content_hash": row.content_hash or row.authored_hash,
+                "authored_revision_hash": row.authored_hash,
+                "compiled_artifact_hash": row.compiled_hash,
                 "compiler_version": row.compiler_version,
                 "lineage": {
                     "parent_ir_id": row.parent_ir_id or None,
@@ -1595,10 +1611,25 @@ class Mutation(graphene.ObjectType):
         pipeline_data = _json_object(pipeline_document, "pipelineDocument")
         try:
             from sigmarail_spec.strategy import PipelineDocument, compile_pipeline
-            from screens.risk_rules import materialize_swing_risk_rules
+            parsed_pipeline = PipelineDocument.model_validate(pipeline_data)
+            if parsed_pipeline.slot_rules_version == 1:
+                # Canonical five-slot documents may be saved as drafts before
+                # every slot interpreter is available. Never accept a client
+                # compiled artifact or synthesize legacy slot behavior here.
+                from sigmarail_spec import DEFAULT_IMPLEMENTATION_CATALOG
 
-            strategy_spec = compile_pipeline(PipelineDocument.model_validate(pipeline_data))
-            materialize_swing_risk_rules(strategy_spec)
+                DEFAULT_IMPLEMENTATION_CATALOG.bind_pipeline_document(parsed_pipeline)
+                strategy_spec = None
+                pipeline_data = parsed_pipeline.model_dump(
+                    mode="json", exclude_none=True, exclude_unset=True
+                )
+                pipeline_data.setdefault("schema_version", 2)
+                pipeline_data.setdefault("expression_dialect_version", 3)
+            else:
+                strategy_spec = compile_pipeline(parsed_pipeline)
+                from screens.risk_rules import materialize_swing_risk_rules
+
+                materialize_swing_risk_rules(strategy_spec)
         except Exception as exc:
             return {"ok": False, "code": "INVALID_STRATEGY_AST", "message": str(exc)}
         payload = {

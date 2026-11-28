@@ -65,6 +65,79 @@ def test_save_strategy_compiles_and_persists_canonical_pipeline_pair():
     assert payload["spec"]
 
 
+def test_save_canonical_slot_document_persists_as_draft_without_compilation():
+    tenant = SimpleNamespace(pk="tenant-1")
+    pipeline = {
+        "schema_version": 2,
+        "expression_dialect_version": 3,
+        "slot_rules_version": 1,
+        "strategy_name": "Five-slot draft",
+        "slots": {
+            "universe": {"rules": []},
+            "alpha": {"rules": []},
+            "portfolio": {"rules": []},
+            "risk": {"mode": None, "rules": []},
+            "execution": {"rules": []},
+        },
+    }
+    expected = {"ok": True, "result": {"ir_id": "agent-draft"}}
+    with (
+        patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=tenant),
+        patch("apps.sigmarail_bridge.graphql._workspace_api_call", return_value=expected) as api_call,
+    ):
+        result = Mutation.resolve_sigmarail_save_strategy(
+            None,
+            SimpleNamespace(context=SimpleNamespace(user=object())),
+            "tenant-relay-id",
+            "agent-draft",
+            "Agent draft",
+            pipeline,
+        )
+
+    assert result is expected
+    payload = api_call.call_args.args[4]
+    assert payload["spec"] is None
+    assert payload["pipeline_document"]["slot_rules_version"] == 1
+
+
+def test_save_canonical_slot_document_rejects_unknown_catalog_node():
+    tenant = SimpleNamespace(pk="tenant-1")
+    pipeline = {
+        "schema_version": 2,
+        "expression_dialect_version": 3,
+        "slot_rules_version": 1,
+        "strategy_name": "Invalid node draft",
+        "slots": {
+            "universe": {"rules": []},
+            "alpha": {"rules": [{
+                "id": "bad-node", "label": "Unknown node", "priority": 0,
+                "once": False, "when": {"type": "bool", "value": True},
+                "then": [{"type": "python:builtins.eval"}],
+            }]},
+            "portfolio": {"rules": []},
+            "risk": {"mode": None, "rules": []},
+            "execution": {"rules": []},
+        },
+    }
+    with (
+        patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=tenant),
+        patch("apps.sigmarail_bridge.graphql._workspace_api_call") as api_call,
+    ):
+        result = Mutation.resolve_sigmarail_save_strategy(
+            None,
+            SimpleNamespace(context=SimpleNamespace(user=object())),
+            "tenant-relay-id",
+            "bad-node-draft",
+            "Bad node draft",
+            pipeline,
+        )
+
+    assert result["ok"] is False
+    assert result["code"] == "INVALID_STRATEGY_AST"
+    assert "unknown implementation ID" in result["message"]
+    api_call.assert_not_called()
+
+
 def test_invalid_strategy_ast_is_rejected_without_writing():
     tenant = SimpleNamespace(pk="tenant-1")
     with (

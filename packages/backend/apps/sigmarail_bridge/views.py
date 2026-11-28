@@ -232,7 +232,11 @@ def _domain_json_response(upstream) -> Response:
 
 def _strategy_json(reference: WorkspaceStrategyReference) -> dict:
     """Serialize an authored strategy without consulting the analytical store."""
-    algorithm_json = json.dumps(reference.spec or {}, separators=(",", ":"), sort_keys=True)
+    algorithm_json = (
+        json.dumps(reference.spec, separators=(",", ":"), sort_keys=True)
+        if isinstance(reference.spec, dict)
+        else ""
+    )
     pipeline_json = (
         json.dumps(reference.pipeline_document, separators=(",", ":"), sort_keys=True)
         if isinstance(reference.pipeline_document, dict)
@@ -242,11 +246,29 @@ def _strategy_json(reference: WorkspaceStrategyReference) -> dict:
         from screens.backtest import _parse_framework_slots
         from screens.backtest_jobs import _extract_screener_summary
 
-        slot_summary = _parse_framework_slots(algorithm_json)
-        screener_summary = _extract_screener_summary(algorithm_json)
+        slot_summary = _parse_framework_slots(algorithm_json) if algorithm_json else {}
+        screener_summary = _extract_screener_summary(algorithm_json) if algorithm_json else {
+            "has_screener": False, "source": None, "rules_count": 0, "order_by": None,
+        }
     except Exception:
         slot_summary = {}
         screener_summary = {"has_screener": False, "source": None, "rules_count": 0, "order_by": None}
+    compiled_hash = reference.compiled_hash or (
+        hashlib.sha256(algorithm_json.encode("utf-8")).hexdigest() if algorithm_json else ""
+    )
+    authored_hash = reference.authored_hash
+    if not authored_hash and isinstance(reference.pipeline_document, dict):
+        authored_json = json.dumps(
+            reference.pipeline_document, separators=(",", ":"), sort_keys=True
+        )
+        authored_hash = hashlib.sha256(authored_json.encode("utf-8")).hexdigest()
+    has_authored_source = isinstance(reference.pipeline_document, dict)
+    try:
+        from sigmarail_spec.strategy import pipeline_slot_warnings
+
+        slot_warnings = pipeline_slot_warnings(reference.pipeline_document) if has_authored_source else []
+    except Exception:
+        slot_warnings = []
     return {
         "ir_id": reference.ir_id,
         "title": reference.title or reference.ir_id,
@@ -256,14 +278,27 @@ def _strategy_json(reference: WorkspaceStrategyReference) -> dict:
         "is_system": False,
         "is_template": reference.is_template,
         "has_pipeline": bool(reference.pipeline_document),
-        "schema_status": "modern" if reference.pipeline_document else "legacy",
+        "schema_status": "draft" if not isinstance(reference.spec, dict) else (
+            "modern" if has_authored_source else "unverifiable"
+        ),
         "created_at": reference.created_at.isoformat() if reference.created_at else None,
         "updated_at": reference.updated_at.isoformat() if reference.updated_at else None,
         "algorithm_json": algorithm_json,
-        "spec": reference.spec or {},
+        "spec": reference.spec,
         "pipeline_document": reference.pipeline_document,
         "pipeline_json": pipeline_json,
-        "ir_content_hash": reference.content_hash or hashlib.sha256(algorithm_json.encode("utf-8")).hexdigest(),
+        "ir_content_hash": reference.content_hash or compiled_hash or authored_hash,
+        "authored_revision_hash": authored_hash,
+        "compiled_artifact_hash": compiled_hash,
+        "slot_warnings": slot_warnings,
+        "is_runnable": bool(reference.spec) and has_authored_source and not slot_warnings,
+        "readiness_diagnostics": (
+            [] if has_authored_source else [{
+                "code": "authored_source_missing",
+                "severity": "error",
+                "message": "Compiled strategy has no authored source document and cannot be verified.",
+            }]
+        ),
         "compiler_version": reference.compiler_version,
         "lineage": {
             "parent_ir_id": reference.parent_ir_id or None,
@@ -284,9 +319,31 @@ def _accessible_strategy(workspace, user, ir_id: str):
         return None
     if reference.owner_user_id != user.id and not reference.is_shared and not reference.is_template:
         return None
-    if not isinstance(reference.spec, dict):
-        return None
     return reference
+
+
+def _strategy_admission_error(reference: WorkspaceStrategyReference) -> dict | None:
+    """Refuse runs before creating records when source or slot choices are missing."""
+    if not isinstance(reference.pipeline_document, dict):
+        return {
+            "detail": "Compiled strategy has no authored source document and cannot be verified.",
+            "code": "authored_source_missing",
+        }
+    from sigmarail_spec.strategy import pipeline_slot_warnings
+
+    diagnostics = pipeline_slot_warnings(reference.pipeline_document)
+    if diagnostics:
+        return {
+            "detail": "Strategy is missing required slot configuration.",
+            "code": "strategy_slots_incomplete",
+            "diagnostics": diagnostics,
+        }
+    if not isinstance(reference.spec, dict) or not reference.spec:
+        return {
+            "detail": "Strategy draft has no server-generated compiled artifact.",
+            "code": "strategy_not_compiled",
+        }
+    return None
 
 
 class WorkspaceStrategySpecsView(APIView):
@@ -303,7 +360,7 @@ class WorkspaceStrategySpecsView(APIView):
         search = request.query_params.get("search", "").strip().casefold()
         references = WorkspaceStrategyReference.objects.filter(tenant=workspace).filter(
             Q(owner_user=request.user) | Q(is_shared=True) | Q(is_template=True)
-        ).exclude(spec__isnull=True)
+        )
         records = [_strategy_json(reference) for reference in references]
         if search:
             records = [
@@ -330,9 +387,6 @@ class WorkspaceStrategySpecsView(APIView):
             )
         if not title:
             return Response({"detail": "title is required"}, status=status.HTTP_400_BAD_REQUEST)
-        if not isinstance(body.get("spec"), dict):
-            return Response({"detail": "spec must be an object"}, status=status.HTTP_400_BAD_REQUEST)
-
         reference = WorkspaceStrategyReference.objects.filter(ir_id=ir_id).first()
         if reference is not None:
             if reference.tenant_id != workspace.id:
@@ -350,14 +404,64 @@ class WorkspaceStrategySpecsView(APIView):
         pipeline = body.get("pipeline_document")
         if pipeline is not None and not isinstance(pipeline, dict):
             return Response({"detail": "pipeline_document must be an object"}, status=status.HTTP_400_BAD_REQUEST)
+        spec_data = body.get("spec")
+        if pipeline is not None:
+            try:
+                from sigmarail_spec.strategy import PipelineDocument, normalize_pipeline_document
+                from sigmarail_spec.versioning import migrate_pipeline_document
+
+                migrated_pipeline, _ = migrate_pipeline_document(pipeline)
+                PipelineDocument.model_validate(migrated_pipeline)
+                pipeline = normalize_pipeline_document(migrated_pipeline)
+            except Exception as exc:
+                return Response(
+                    {"detail": f"Invalid strategy pipeline document: {exc}", "code": "pipeline_invalid"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        canonical_draft = isinstance(pipeline, dict) and pipeline.get("slot_rules_version") == 1
+        if canonical_draft:
+            try:
+                from sigmarail_spec import DEFAULT_IMPLEMENTATION_CATALOG
+
+                DEFAULT_IMPLEMENTATION_CATALOG.bind_pipeline_document(pipeline)
+            except Exception as exc:
+                return Response(
+                    {"detail": f"Invalid canonical slot rule: {exc}", "code": "slot_rule_invalid"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        if canonical_draft and spec_data is not None:
+            return Response(
+                {"detail": "Canonical slot-rule documents cannot accept a client-supplied compiled artifact.",
+                 "code": "compiled_artifact_must_be_server_generated"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if spec_data is not None and not isinstance(spec_data, dict):
+            return Response({"detail": "spec must be an object or null for a canonical draft."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if spec_data is None and not canonical_draft:
+            return Response(
+                {"detail": "Only a canonical slot-rule document may be saved without a compiled artifact.",
+                 "code": "draft_document_required"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         if reference is not None and reference.is_shared:
             return Response({"detail": "Shared strategies are read-only. Fork the strategy to save a copy.",
                              "code": "strategy_shared_read_only"}, status=status.HTTP_403_FORBIDDEN)
-        raw_spec = json.dumps(body["spec"], separators=(",", ":"), sort_keys=True)
-        content_hash = hashlib.sha256(raw_spec.encode("utf-8")).hexdigest()
+        raw_spec = (
+            json.dumps(spec_data, separators=(",", ":"), sort_keys=True)
+            if isinstance(spec_data, dict) else ""
+        )
+        compiled_hash = hashlib.sha256(raw_spec.encode("utf-8")).hexdigest() if raw_spec else ""
+        authored_json = (
+            json.dumps(pipeline, separators=(",", ":"), sort_keys=True)
+            if isinstance(pipeline, dict) else ""
+        )
+        authored_hash = hashlib.sha256(authored_json.encode("utf-8")).hexdigest() if authored_json else ""
+        content_hash = compiled_hash or authored_hash
         expected_hash = str(body.get("expected_hash") or "").strip()
-        if reference is not None and expected_hash and reference.content_hash and expected_hash != reference.content_hash:
-            return Response({"detail": "expected_hash mismatch", "ir_content_hash": reference.content_hash,
+        current_hash = (reference.content_hash or reference.authored_hash) if reference is not None else ""
+        if reference is not None and expected_hash and current_hash and expected_hash != current_hash:
+            return Response({"detail": "expected_hash mismatch", "ir_content_hash": current_hash,
                              "code": "conflict"}, status=status.HTTP_409_CONFLICT)
         fork_parent = reference
         if reference is not None and (
@@ -378,15 +482,21 @@ class WorkspaceStrategySpecsView(APIView):
                     )
                     if fork_parent is not None:
                         reference.parent_ir_id = fork_parent.ir_id
-                        reference.parent_content_hash = fork_parent.content_hash
+                        reference.parent_content_hash = fork_parent.content_hash or fork_parent.authored_hash
                         reference.mutation_type = "fork"
                 reference.title = title
-                reference.spec = body["spec"]
+                reference.spec = spec_data
                 reference.pipeline_document = pipeline
                 reference.notes = str(body.get("notes") or "")
                 reference.category = str(body.get("category") or "").strip()
                 reference.tags = body.get("tags") if isinstance(body.get("tags"), list) else []
-                reference.spec_schema_version = int(body.get("spec_schema_version") or 1)
+                reference.spec_schema_version = int(
+                    body.get("spec_schema_version")
+                    or ((spec_data or {}).get("SchemaVersion") if isinstance(spec_data, dict) else None)
+                    or (2 if canonical_draft else 1)
+                )
+                reference.authored_hash = authored_hash
+                reference.compiled_hash = compiled_hash
                 reference.content_hash = content_hash
                 reference.compiler_version = str(body.get("compiler_version") or "")
                 if fork_parent is None:
@@ -863,6 +973,16 @@ class DomainAPIRouteView(APIView):
                             {"detail": "Strategy spec not found."},
                             status=status.HTTP_404_NOT_FOUND,
                         )
+                    if reference is not None:
+                        admission_error = _strategy_admission_error(reference)
+                        if admission_error:
+                            code = admission_error["code"]
+                            response_status = (
+                                status.HTTP_400_BAD_REQUEST
+                                if code == "strategy_slots_incomplete"
+                                else status.HTTP_409_CONFLICT
+                            )
+                            return Response(admission_error, status=response_status)
 
             if path == "live/deployments" and isinstance(request_payload, dict):
                 approval_run_id = str(request_payload.get("approval_backtest_run_id") or "").strip()

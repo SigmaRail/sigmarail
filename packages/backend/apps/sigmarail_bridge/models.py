@@ -72,6 +72,8 @@ class WorkspaceStrategyReference(TenantDependentModelMixin, TimestampedMixin):
     category = models.CharField(max_length=80, blank=True, default="")
     tags = models.JSONField(default=list, blank=True)
     spec_schema_version = models.PositiveSmallIntegerField(null=True, blank=True)
+    authored_hash = models.CharField(max_length=64, blank=True, default="")
+    compiled_hash = models.CharField(max_length=64, blank=True, default="")
     content_hash = models.CharField(max_length=64, blank=True, default="")
     compiler_version = models.CharField(max_length=80, blank=True, default="")
     parent_ir_id = models.CharField(max_length=255, blank=True, default="")

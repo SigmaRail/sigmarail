@@ -168,6 +168,121 @@ def test_new_strategy_save_registers_workspace_ownership(user, tenant, tenant_me
     upstream.assert_not_called()
 
 
+def test_canonical_strategy_can_be_saved_as_an_uncompiled_draft(user, tenant, tenant_membership_factory):
+    tenant_membership_factory(user=user, tenant=tenant)
+    client = APIClient()
+    client.force_authenticate(user=user)
+    pipeline = {
+        "schema_version": 2,
+        "expression_dialect_version": 3,
+        "slot_rules_version": 1,
+        "strategy_name": "Empty five-slot draft",
+        "slots": {
+            "universe": {"rules": []},
+            "alpha": {"rules": []},
+            "portfolio": {"rules": []},
+            "risk": {"mode": None, "rules": []},
+            "execution": {"rules": []},
+        },
+    }
+    with patch("apps.sigmarail_bridge.views.dispatch_api_request") as upstream:
+        response = client.post(
+            "/api/backtests/specs",
+            {"ir_id": "empty-slot-draft", "title": "Empty draft", "pipeline_document": pipeline},
+            format="json",
+            HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id),
+        )
+
+    assert response.status_code == 201
+    record = response.json()
+    assert record["spec"] is None
+    assert record["schema_status"] == "draft"
+    assert record["is_runnable"] is False
+    assert [item["slot"] for item in record["slot_warnings"]] == [
+        "universe", "alpha", "portfolio", "risk", "execution",
+    ]
+    assert len(record["authored_revision_hash"]) == 64
+    assert record["compiled_artifact_hash"] == ""
+    saved = WorkspaceStrategyReference.objects.get(ir_id="empty-slot-draft")
+    assert saved.spec is None
+    assert saved.pipeline_document["slot_rules_version"] == 1
+    assert upstream.called is False
+
+
+def test_canonical_strategy_draft_rejects_unknown_catalog_node(user, tenant, tenant_membership_factory):
+    tenant_membership_factory(user=user, tenant=tenant)
+    client = APIClient()
+    client.force_authenticate(user=user)
+    pipeline = {
+        "schema_version": 2,
+        "expression_dialect_version": 3,
+        "slot_rules_version": 1,
+        "strategy_name": "Unknown node draft",
+        "slots": {
+            "universe": {"rules": []},
+            "alpha": {"rules": [{
+                "id": "bad-node", "label": "Unknown node", "priority": 0,
+                "once": False, "when": {"type": "bool", "value": True},
+                "then": [{"type": "python:builtins.eval"}],
+            }]},
+            "portfolio": {"rules": []},
+            "risk": {"mode": None, "rules": []},
+            "execution": {"rules": []},
+        },
+    }
+    with patch("apps.sigmarail_bridge.views.dispatch_api_request") as upstream:
+        response = client.post(
+            "/api/backtests/specs",
+            {"ir_id": "unknown-node-draft", "title": "Unknown node", "pipeline_document": pipeline},
+            format="json",
+            HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id),
+        )
+
+    assert response.status_code == 400
+    assert response.json()["code"] == "slot_rule_invalid"
+    assert "unknown implementation ID" in response.json()["detail"]
+    assert not WorkspaceStrategyReference.objects.filter(ir_id="unknown-node-draft").exists()
+    upstream.assert_not_called()
+
+
+def test_incomplete_draft_run_is_rejected_before_dispatch(user, tenant, tenant_membership_factory):
+    tenant_membership_factory(user=user, tenant=tenant)
+    WorkspaceStrategyReference.objects.create(
+        tenant=tenant,
+        created_by=user,
+        owner_user=user,
+        ir_id="unrunnable-draft",
+        title="Unrunnable draft",
+        spec=None,
+        pipeline_document={
+            "slot_rules_version": 1,
+            "slots": {
+                "universe": {"rules": []}, "alpha": {"rules": []},
+                "portfolio": {"rules": []}, "risk": {"mode": None, "rules": []},
+                "execution": {"rules": []},
+            },
+        },
+        synced=True,
+    )
+    client = APIClient()
+    client.force_authenticate(user=user)
+
+    with patch("apps.sigmarail_bridge.views.dispatch_api_request") as upstream:
+        response = client.post(
+            "/api/backtests/jobs",
+            {"ir_id": "unrunnable-draft"},
+            format="json",
+            HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id),
+        )
+
+    assert response.status_code == 400
+    assert response.json()["code"] == "strategy_slots_incomplete"
+    assert {item["slot"] for item in response.json()["diagnostics"]} == {
+        "universe", "alpha", "portfolio", "risk", "execution",
+    }
+    upstream.assert_not_called()
+
+
 def test_strategy_save_does_not_query_clickhouse_for_existing_ids(user, tenant, tenant_membership_factory):
     tenant_membership_factory(user=user, tenant=tenant)
     client = APIClient()

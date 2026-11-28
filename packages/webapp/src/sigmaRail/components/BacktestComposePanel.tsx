@@ -470,13 +470,20 @@ export function BacktestComposePanel({
       const id = (options?.customId || (isFork ? newStrategyIrId("strat") : irId)).trim() || newStrategyIrId();
       const saveTitle = (options?.customTitle || title).trim() || id;
       const pipelineToSave = authoredPipelineRef.current ?? authoredPipeline;
-      if (!pipelineToSave?.stages?.length && !(pipelineToSave?.universe?.screen?.length)) {
+      const canonicalSlots = pipelineToSave as unknown as {
+        slot_rules_version?: number;
+        slots?: Record<string, unknown>;
+      } | null;
+      const isCanonicalDraft = canonicalSlots?.slot_rules_version === 1 && Boolean(canonicalSlots.slots);
+      if (!isCanonicalDraft && !pipelineToSave?.stages?.length && !(pipelineToSave?.universe?.screen?.length)) {
         setActionError("Nothing to save — edit the pipeline (Universe/Alpha) first.");
         return;
       }
       try {
-        // Compile from the live authored pipeline so AST / binding edits are what get stored.
-        const compiled = await compilePipeline(pipelineToSave);
+        // Canonical five-slot documents remain drafts until the server has the
+        // matching slot compilers. Never make a browser-compiled artifact the
+        // source of truth for these documents.
+        const compiled = isCanonicalDraft ? null : await compilePipeline(pipelineToSave!);
         setPipelineSpec(compiled);
         const saved = await saveMutation.mutateAsync({
           ir_id: id,
@@ -506,10 +513,11 @@ export function BacktestComposePanel({
           is_template: isTemplate,
           ir_content_hash: saved.ir_content_hash ?? undefined,
           spec: compiled,
-          algorithm_json: JSON.stringify(compiled),
+          algorithm_json: compiled ? JSON.stringify(compiled) : "",
           pipeline_document: pipelineToSave,
           has_pipeline: true,
-          schema_status: "modern",
+          schema_status: isCanonicalDraft ? "draft" : "modern",
+          is_runnable: Boolean(compiled),
           notes: strategyNotes,
         };
         try {
@@ -532,7 +540,9 @@ export function BacktestComposePanel({
         setQueueFlash(
           autoForked
             ? `Created new version ${effectiveId} — ${id} already had backtest runs and was left untouched`
-            : `Saved ${isTemplate ? "template" : "strategy"} ${effectiveId}`,
+            : isCanonicalDraft
+              ? `Saved draft ${effectiveId}`
+              : `Saved ${isTemplate ? "template" : "strategy"} ${effectiveId}`,
         );
       } catch (err) {
         setActionError(err instanceof Error ? err.message : "Save failed");

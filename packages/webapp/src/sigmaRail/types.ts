@@ -519,12 +519,16 @@ export type BacktestSpecSummary = {
   has_pipeline?: boolean;
   ir_content_hash?: string | null;
   compiler_version?: string | null;
-  schema_status?: "modern" | "legacy" | string;
+  schema_status?: "modern" | "legacy" | "draft" | string;
+  is_runnable?: boolean;
+  authored_revision_hash?: string | null;
+  compiled_artifact_hash?: string | null;
+  slot_warnings?: Array<{ code: string; slot: string; label: string; message: string }>;
   [key: string]: unknown;
 };
 
 export type StrategySpecDetail = BacktestSpecSummary & {
-  spec: Record<string, unknown>;
+  spec: Record<string, unknown> | null;
 };
 
 export type FetchBacktestSpecsOptions = {
