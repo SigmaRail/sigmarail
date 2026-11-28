@@ -76,6 +76,9 @@ def sigmarail_synthetic_dataset(pytestconfig):
         # merges between every synthetic transform.
         "SIGMARAIL_POPULATE_MERGE_WAIT_SEC": "0",
         "SIGMARAIL_POPULATE_INTER_CHUNK_SLEEP_SEC": "0",
+        # The synthetic dataset is about 45 symbols; production-sized weekly and
+        # monthly chunks turned the baseline build into thousands of inserts.
+        "SIGMARAIL_POPULATE_CHUNK_SIZE": os.environ.get("SIGMARAIL_POPULATE_CHUNK_SIZE", "12m"),
     }
     previous_generated = {key: os.environ.get(key) for key in generated_env}
     os.environ.update(generated_env)
@@ -276,17 +279,30 @@ def sigmarail_test_database(request, pytestconfig, sigmarail_clickhouse_service)
         from screens.schema import apply_studio_schema
 
         apply_studio_schema(client)
-        if not DataLoader().load_csv_files():
-            client.close()
-            pytest.fail("Could not load generated synthetic source fixtures")
-        populator = DataPopulator()
-        if not populator.populate_metrics(
-            start_date=os.environ.get("SIGMARAIL_TEST_POPULATE_START", "2021-01-01"),
-            end_date=os.environ.get("SIGMARAIL_TEST_POPULATE_END", "2024-12-31"),
-            metrics_to_process=["all"],
-        ):
-            client.close()
-            pytest.fail("Could not populate the shared sigmarail_test baseline")
+        # SIGMARAIL_TEST_DB_CACHE reuses a snapshot keyed on every file that can
+        # change the data, so unrelated edits skip the load and populate build.
+        from sigmarail.testing.db_snapshot import restore, save, snapshot_key
+
+        cache_value = os.environ.get("SIGMARAIL_TEST_DB_CACHE", "").strip()
+        cache_root = Path(cache_value) if cache_value else None
+        snapshot = snapshot_key(pytestconfig.rootpath) if cache_root else None
+        if cache_root and restore(client, "sigmarail_test", cache_root, snapshot):
+            print(f"Restored synthetic test database snapshot {snapshot}", flush=True)
+        else:
+            if not DataLoader().load_csv_files():
+                client.close()
+                pytest.fail("Could not load generated synthetic source fixtures")
+            populator = DataPopulator()
+            if not populator.populate_metrics(
+                start_date=os.environ.get("SIGMARAIL_TEST_POPULATE_START", "2021-01-01"),
+                end_date=os.environ.get("SIGMARAIL_TEST_POPULATE_END", "2024-12-31"),
+                metrics_to_process=["all"],
+            ):
+                client.close()
+                pytest.fail("Could not populate the shared sigmarail_test baseline")
+            if cache_root:
+                save(client, "sigmarail_test", cache_root, snapshot)
+                print(f"Saved synthetic test database snapshot {snapshot}", flush=True)
 
     yield client
     client.close()
