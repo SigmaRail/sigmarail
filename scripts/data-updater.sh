@@ -63,7 +63,11 @@ load_keychain_secrets() {
 }
 
 compose() {
-  docker compose --project-directory "$REPO_ROOT/deploy" -f "$COMPOSE_FILE" --profile data-update "$@"
+  # Compose interpolates every service in the file. The updater never reads the
+  # backtest worker's database password, so supply a placeholder only for
+  # interpolation; a real value already in the environment is left unchanged.
+  SIGMARAIL_BACKTEST_DB_PASSWORD="${SIGMARAIL_BACKTEST_DB_PASSWORD:-unused-by-data-updater}" \
+    docker compose --project-directory "$REPO_ROOT/deploy" -f "$COMPOSE_FILE" --profile data-update "$@"
 }
 
 case "${1:-}" in
