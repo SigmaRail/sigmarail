@@ -140,3 +140,25 @@ def test_rewritten_registration_body_is_forwarded_with_matching_length(monkeypat
     forwarded = json.loads(captured["body"])
     assert forwarded["token_endpoint_auth_method"] == "client_secret_post"
     assert captured["length"] == str(len(captured["body"]))
+
+
+@pytest.mark.parametrize("path", ["/mcp", "/mcp/sse", "/deepvue/mcp", "/deepvue/mcp/messages"])
+def test_retired_vera_and_deepvue_routes_answer_gone(path: str) -> None:
+    import asyncio
+    import json
+
+    scope = {"type": "http", "method": "POST", "path": path, "query_string": b"", "headers": []}
+    sent: list[dict[str, object]] = []
+
+    async def receive() -> dict[str, object]:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message: dict[str, object]) -> None:
+        sent.append(message)
+
+    asyncio.run(gateway.app(scope, receive, send))
+    assert sent[0]["status"] == 410
+    payload = json.loads(b"".join(m.get("body", b"") for m in sent[1:]))
+    assert payload["error"] == "gone"
+    assert "/sigmarail/mcp" in payload["message"]
+    assert not hasattr(gateway, "LEGACY")

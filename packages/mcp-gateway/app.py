@@ -1,4 +1,4 @@
-"""OAuth front door for SigmaRail and the existing shared MCP routes."""
+"""OAuth front door for SigmaRail MCP."""
 
 from __future__ import annotations
 
@@ -17,7 +17,6 @@ import httpx
 IDP = os.environ.get("SIGMARAIL_MCP_IDP_ISSUER", "").rstrip("/")
 RESOURCE = os.environ.get("SIGMARAIL_MCP_RESOURCE", "").rstrip("/")
 UPSTREAM = os.environ.get("SIGMARAIL_MCP_UPSTREAM", "http://backend:80/api/ai-assistant/chatgpt/mcp/")
-LEGACY = os.environ.get("LEGACY_MCP_GATEWAY", "http://host.docker.internal:8002").rstrip("/")
 INTROSPECTION_URL = f"{IDP}/introspect"
 USERINFO_URL = f"{IDP}/userinfo"
 INTROSPECTION_CLIENT_ID = os.environ.get("SIGMARAIL_MCP_INTROSPECTION_CLIENT_ID", "")
@@ -26,6 +25,8 @@ IDENTITY_HMAC_SECRET = os.environ.get("SIGMARAIL_MCP_IDENTITY_HMAC_SECRET", "")
 MCP_PATH = "/sigmarail/mcp"
 PROTECTED_RESOURCE_METADATA = f"/.well-known/oauth-protected-resource{MCP_PATH}"
 DCR_PATH = "/register"
+# Retired with the Vera MCP stack (ADR 0019); answered with 410 instead of proxied.
+RETIRED_MCP_PATHS = ("/mcp", "/deepvue/mcp")
 DCR_MAX_BODY_BYTES = 16 * 1024
 DCR_ALLOWED_GRANTS = {"authorization_code", "refresh_token"}
 DCR_ALLOWED_SCOPES = {"openid", "profile", "email", "offline_access"}
@@ -368,12 +369,13 @@ async def app(scope, receive, send):
             status, headers, body = _json(502, {"error": "sigmarail_mcp_upstream_unavailable"})
             await _send(send, status, headers, body)
         return
-    if path == "/mcp" or path.startswith("/mcp/") or path == "/deepvue/mcp" or path.startswith("/deepvue/mcp/"):
-        try:
-            await _proxy(scope, receive, send, LEGACY)
-        except httpx.HTTPError:
-            status, headers, body = _json(502, {"error": "legacy_mcp_upstream_unavailable"})
-            await _send(send, status, headers, body)
+    if path in RETIRED_MCP_PATHS or any(path.startswith(f"{p}/") for p in RETIRED_MCP_PATHS):
+        status, headers, body = _json(410, {
+            "error": "gone",
+            "message": "The Vera and DeepVue MCP routes are retired (ADR 0019). "
+                       f"Use https://turnip.tail850cb1.ts.net{MCP_PATH}.",
+        })
+        await _send(send, status, headers, body)
         return
     status, headers, body = _json(404, {"error": "not_found"})
     await _send(send, status, headers, body)
