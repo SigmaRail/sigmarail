@@ -754,6 +754,33 @@ def test_submit_endpoint_rejects_saved_pipeline_with_unconfigured_slots() -> Non
 
 
 @pytest.mark.django_db
+def test_submit_endpoint_rejects_omitted_execution_session_after_save() -> None:
+    from copy import deepcopy
+
+    pipeline = deepcopy(_COMPLETE_PIPELINE)
+    pipeline["execution"] = {"type": "market_order"}
+    with patch("api.views.exec_adapter.runner_available", return_value=True), patch(
+        "api.views.get_spec_by_ir_id", return_value={"pipeline_document": pipeline},
+    ), patch("api.views.get_ch_client", return_value=MagicMock()), patch(
+        "api.views.exec_adapter.submit_backtest_job",
+    ) as mock_submit:
+        response = Client().post(
+            "/api/backtests/jobs",
+            data=json.dumps({
+                "ir_id": "missing-execution-choice",
+                "start_date": "2024-01-01",
+                "end_date": "2024-12-31",
+            }),
+            content_type="application/json",
+        )
+
+    assert response.status_code == 400
+    assert response.json()["code"] == "strategy_slots_unconfigured"
+    assert [item["slot"] for item in response.json()["slot_errors"]] == ["execution"]
+    mock_submit.assert_not_called()
+
+
+@pytest.mark.django_db
 def test_submit_runner_missing_503() -> None:
     with patch("api.views.exec_adapter.runner_available", return_value=False):
         c = Client()
