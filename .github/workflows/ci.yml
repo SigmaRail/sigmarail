@@ -1,9 +1,19 @@
 name: SigmaRail CI
 
 on:
+  # Branch pushes are tested through their pull request; push runs cover main and
+  # Spec release tags only, so each change is tested once.
   push:
+    branches: [main]
+    tags: ["sigmarail-spec-v*"]
   pull_request:
   workflow_dispatch:
+
+# The single self-hosted runner works through one run at a time. A newer commit on
+# the same pull request or branch replaces its pending run; main and tags never cancel.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
