@@ -326,15 +326,7 @@ export function AlgorithmStudioView({
     const universeSlot = (framework.UniverseSelection || {}) as Record<string, unknown>;
     const universeParams = (universeSlot.Parameters || {}) as Record<string, unknown>;
     const universeQuery = universeParams.query;
-    const hasPipelineAuthored =
-      (loadedSpec.pipeline_document &&
-        typeof loadedSpec.pipeline_document === "object" &&
-        ("stages" in loadedSpec.pipeline_document ||
-          (loadedSpec.pipeline_document as Record<string, unknown>).slot_rules_version === 1)) ||
-      ((specData.SigmaRail as Record<string, unknown> | undefined)?.Pipeline &&
-        typeof (specData.SigmaRail as Record<string, unknown>).Pipeline === "object" &&
-        ("stages" in ((specData.SigmaRail as Record<string, unknown>).Pipeline as Record<string, unknown>) ||
-          ((specData.SigmaRail as Record<string, unknown>).Pipeline as Record<string, unknown>).slot_rules_version === 1));
+    const hasPipelineAuthored = Boolean(authoredPipelineFromLoadedSpec(loadedSpec, specData));
     if (
       !hasPipelineAuthored &&
       universeQuery &&
@@ -415,6 +407,12 @@ export function AlgorithmStudioView({
       });
     };
 
+    const authoredDocument = authoredPipelineFromLoadedSpec(loadedSpec, undefined);
+    if (authoredDocument) {
+      applyAuthored(authoredDocument);
+      return;
+    }
+
     const specData = specDataFromLoadedSpec(loadedSpec);
     if (!specData) {
       setPipelineDoc(null);
@@ -422,7 +420,7 @@ export function AlgorithmStudioView({
       return;
     }
 
-    const authored = authoredPipelineFromLoadedSpec(loadedSpec, specData);
+    const authored = authoredPipelineFromLoadedSpec(undefined, specData);
     if (authored) {
       applyAuthored(authored);
       return;
