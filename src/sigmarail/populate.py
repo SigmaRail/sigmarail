@@ -639,15 +639,13 @@ class DataPopulator:
 
     def _get_chunk_size_for_transform(self, sql_or_spec) -> Optional[int]:
         """Get chunk size (days) for a transform from its config chunk_size key."""
-        # Test and tooling override: one chunk size for every transform, for example
-        # "0m" (whole range) on small synthetic datasets. Unset in production.
+        # Test and tooling override: one chunk size for every chunked transform, for
+        # example "12m" on small synthetic datasets. Transforms without a chunk size
+        # take no date parameters and are never chunked. Unset in production.
         override = os.environ.get('SIGMARAIL_POPULATE_CHUNK_SIZE', '').strip().lower()
-        if override:
-            if override not in self.chunk_size_mappings:
-                raise ValueError(
-                    f"SIGMARAIL_POPULATE_CHUNK_SIZE must be one of {sorted(self.chunk_size_mappings)}, got {override!r}"
-                )
-            return self.chunk_size_mappings[override]
+        if override and self.chunk_size_mappings.get(override) is None:
+            allowed = sorted(k for k, v in self.chunk_size_mappings.items() if v is not None)
+            raise ValueError(f"SIGMARAIL_POPULATE_CHUNK_SIZE must be one of {allowed}, got {override!r}")
         if isinstance(sql_or_spec, TransformSpec):
             config = sql_or_spec.config
             label = sql_or_spec.view_name or sql_or_spec.name
@@ -657,6 +655,8 @@ class DataPopulator:
         if config and 'chunk_size' in config:
             chunk_size_str = str(config['chunk_size']).strip().lower()
             result = self.chunk_size_mappings.get(chunk_size_str)
+            if override and result is not None:
+                result = self.chunk_size_mappings[override]
             logger.debug(f"Chunk size from config for {label}: {chunk_size_str} -> {result}")
             return result
         return None

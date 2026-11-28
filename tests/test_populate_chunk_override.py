@@ -1,4 +1,4 @@
-"""SIGMARAIL_POPULATE_CHUNK_SIZE overrides every transform's configured chunk size."""
+"""SIGMARAIL_POPULATE_CHUNK_SIZE overrides the chunk size of every chunked transform."""
 
 from __future__ import annotations
 
@@ -8,10 +8,10 @@ from sigmarail.populate import DataPopulator
 from sigmarail.transform_sql import TransformSpec
 
 
-def _spec(chunk_size: str) -> TransformSpec:
+def _spec(config: dict) -> TransformSpec:
     return TransformSpec(
         shape="view", name="example", view_name="xform_example", target="example",
-        columns=None, param_names=[], param_types={}, config={"chunk_size": chunk_size},
+        columns=None, param_names=[], param_types={}, config=config,
         create_ddl=None, body="SELECT 1",
     )
 
@@ -25,17 +25,24 @@ def populator() -> DataPopulator:
 
 def test_configured_chunk_size_applies_without_override(monkeypatch, populator):
     monkeypatch.delenv("SIGMARAIL_POPULATE_CHUNK_SIZE", raising=False)
-    assert populator._get_chunk_size_for_transform(_spec("1w")) == 7
+    assert populator._get_chunk_size_for_transform(_spec({"chunk_size": "1w"})) == 7
 
 
-def test_override_replaces_every_configured_size(monkeypatch, populator):
-    monkeypatch.setenv("SIGMARAIL_POPULATE_CHUNK_SIZE", "0m")
-    assert populator._get_chunk_size_for_transform(_spec("1w")) is None
+def test_override_replaces_chunked_sizes(monkeypatch, populator):
     monkeypatch.setenv("SIGMARAIL_POPULATE_CHUNK_SIZE", "12M")
-    assert populator._get_chunk_size_for_transform(_spec("1m")) == 365
+    assert populator._get_chunk_size_for_transform(_spec({"chunk_size": "1w"})) == 365
+    assert populator._get_chunk_size_for_transform(_spec({"chunk_size": "1m"})) == 365
 
 
-def test_unknown_override_is_rejected(monkeypatch, populator):
-    monkeypatch.setenv("SIGMARAIL_POPULATE_CHUNK_SIZE", "2w")
+def test_override_leaves_unchunked_transforms_alone(monkeypatch, populator):
+    # These take no date parameters; chunking them would pass empty dates.
+    monkeypatch.setenv("SIGMARAIL_POPULATE_CHUNK_SIZE", "12m")
+    assert populator._get_chunk_size_for_transform(_spec({"chunk_size": "0m"})) is None
+    assert populator._get_chunk_size_for_transform(_spec({})) is None
+
+
+@pytest.mark.parametrize("value", ["0m", "2w"])
+def test_invalid_override_is_rejected(monkeypatch, populator, value):
+    monkeypatch.setenv("SIGMARAIL_POPULATE_CHUNK_SIZE", value)
     with pytest.raises(ValueError, match="SIGMARAIL_POPULATE_CHUNK_SIZE"):
-        populator._get_chunk_size_for_transform(_spec("1m"))
+        populator._get_chunk_size_for_transform(_spec({"chunk_size": "1m"}))
