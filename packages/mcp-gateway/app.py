@@ -156,7 +156,11 @@ async def _proxy(
     body = await _body(receive) if body_override is None else body_override
     headers = []
     for key, value in scope.get("headers", []):
-        if key.lower() in HOP_BY_HOP or key.lower() in {b"host", b"authorization", b"x-mcp-gateway-identity", b"tailscale-funnel-request"}:
+        # httpx derives Content-Length from the buffered body, which may be a
+        # rewritten body_override with a different length than the original.
+        if key.lower() in HOP_BY_HOP or key.lower() in {
+            b"host", b"authorization", b"content-length", b"x-mcp-gateway-identity", b"tailscale-funnel-request"
+        }:
             continue
         headers.append((key.decode("latin-1"), value.decode("latin-1")))
     if identity:

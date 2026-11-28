@@ -75,3 +75,68 @@ def test_claude_callback_still_enforces_scope_and_grants() -> None:
         gateway._dcr_rejection(_registration(uri, grant_types=["client_credentials"]))
         == "grant_types"
     )
+
+
+def test_rewritten_registration_body_is_forwarded_with_matching_length(monkeypatch) -> None:
+    """A public-client ("none") registration is rewritten before relay; the
+    forwarded Content-Length must describe the rewritten body, not the original."""
+    import asyncio
+    import json
+
+    import httpx
+
+    captured: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = request.content
+        captured["length"] = request.headers.get("content-length")
+        return httpx.Response(
+            201,
+            headers={"content-type": "application/json"},
+            stream=httpx.ByteStream(b'{"client_id":"synthetic"}'),
+        )
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        gateway.httpx,
+        "AsyncClient",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs),
+    )
+    monkeypatch.setattr(gateway, "IDP", "https://idp.invalid")
+
+    original = json.dumps(
+        {
+            "client_name": "Claude",
+            "redirect_uris": ["https://claude.ai/api/mcp/auth_callback"],
+            "grant_types": ["authorization_code", "refresh_token"],
+            "response_types": ["code"],
+            "token_endpoint_auth_method": "none",
+            "scope": "openid profile email offline_access",
+        },
+        indent=2,
+    ).encode()
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/register",
+        "query_string": b"",
+        "headers": [
+            (b"content-type", b"application/json"),
+            (b"content-length", str(len(original)).encode()),
+        ],
+    }
+    messages = [{"type": "http.request", "body": original, "more_body": False}]
+    sent: list[dict[str, object]] = []
+
+    async def receive() -> dict[str, object]:
+        return messages.pop(0)
+
+    async def send(message: dict[str, object]) -> None:
+        sent.append(message)
+
+    asyncio.run(gateway.app(scope, receive, send))
+
+    assert sent[0]["status"] == 201
+    forwarded = json.loads(captured["body"])
+    assert forwarded["token_endpoint_auth_method"] == "client_secret_post"
+    assert captured["length"] == str(len(captured["body"]))
