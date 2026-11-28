@@ -48,8 +48,11 @@ checks accepted tenant membership on every tenant-scoped call.
 
 Tailscale Funnel intentionally rejects direct requests to tsidp's `/register`
 endpoint. Its public discovery metadata now advertises the SigmaRail gateway's
-`/register` relay instead. The gateway forwards allowed ChatGPT DCR requests to tsidp
-from inside the tailnet. It accepts only HTTPS ChatGPT callback URLs,
+`/register` relay instead. The gateway forwards allowed DCR requests to tsidp
+from inside the tailnet. It accepts only these callback URLs: HTTPS ChatGPT connector
+callbacks, Claude's `https://claude.ai/api/mcp/auth_callback` and
+`https://claude.com/api/mcp/auth_callback`, and Claude Code's loopback
+`http://localhost:<port>/callback` or `http://127.0.0.1:<port>/callback`. It also requires
 authorization-code clients, and the client-auth methods and scopes advertised by
 tsidp. Keep the authorization and token endpoints pointed at the issuer above.
 
