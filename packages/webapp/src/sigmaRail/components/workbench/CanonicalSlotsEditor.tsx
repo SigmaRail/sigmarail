@@ -61,7 +61,7 @@ function explicitScreenerQuery(): UniverseQueryV1 {
     from: "screener",
     select: ["ticker"],
     where: filterTreesToIr([]),
-    order_by: [{ field: "ticker", direction: "asc" }],
+    order_by: [],
     limit_per_day: 5000,
   };
 }
@@ -189,9 +189,16 @@ export function CanonicalSlotsEditor({ document, onChange, activeSlot: requested
     onChange({ ...document, universe_query: { ...universeQuery, ...patch } });
   };
   const queryFilters = universeQuery?.where ? irToFilterTrees(universeQuery.where as IrWhereNode) : [];
+  const rawWhereSql = typeof universeQuery?.where_sql === "string" ? universeQuery.where_sql : null;
   const queryIsEditable = universeQuery?.where
     ? screenTreesForWhere(universeQuery.where as IrWhereNode) !== null
-    : true;
+    : false;
+  const queryHasNoFilters = Boolean(
+    universeQuery?.where
+    && (universeQuery.where as { type?: unknown; items?: unknown[] }).type === "all"
+    && Array.isArray((universeQuery.where as { items?: unknown[] }).items)
+    && (universeQuery.where as { items: unknown[] }).items.length === 0,
+  );
   const updateRules = (rules: CanonicalRule[]) => onChange({
     ...document,
     slots: {
@@ -260,7 +267,7 @@ export function CanonicalSlotsEditor({ document, onChange, activeSlot: requested
               </div>
             </div>
           </div>
-          {queryFilters.length === 0 ? <p className="text-[10px] text-muted-foreground">No screener filters are active. All rows from this query are candidates.</p> : null}
+          {queryHasNoFilters ? <p className="text-[10px] text-muted-foreground">No screener filters are active. All rows from this query are candidates.</p> : null}
           {queryIsEditable ? <FilterTreeSlotEditor
             filters={queryFilters}
             fields={fields}
@@ -269,7 +276,11 @@ export function CanonicalSlotsEditor({ document, onChange, activeSlot: requested
               nextQuery.where = filterTreesToIr(filters);
               onChange({ ...document, universe_query: nextQuery });
             }}
-          /> : <div className="rounded border border-warn/40 bg-warn/5 p-2 text-[10px] text-warn" role="alert">This screener expression contains nodes the visual query editor cannot represent losslessly. It is shown in the saved document but cannot be edited here.</div>}
+          /> : rawWhereSql ? <div className="space-y-1 rounded border border-warn/40 bg-warn/5 p-2 text-[10px] text-warn" role="status">
+            <span className="font-semibold">Saved screener expression (read-only)</span>
+            <pre className="whitespace-pre-wrap break-words font-mono">{rawWhereSql}</pre>
+            <span>This query uses SQL authoring syntax. It is preserved and previewed as saved; convert it to the typed expression tree before editing it visually.</span>
+          </div> : <div className="rounded border border-warn/40 bg-warn/5 p-2 text-[10px] text-warn" role="alert">This screener expression contains nodes the visual query editor cannot represent losslessly. It is shown in the saved document but cannot be edited here.</div>}
           <ScreenerQueryPreview query={universeQuery} />
         </> : <>
           <p className="text-[10px] text-warn" role="status">No screener query is configured. This Universe slot cannot run until its candidate query and membership rules are both explicit.</p>

@@ -90,7 +90,7 @@ describe("canonical five-slot rule composition", () => {
       from: "screener",
       select: ["ticker"],
       where: { type: "all", items: [] },
-      order_by: [{ field: "ticker", direction: "asc" }],
+      order_by: [],
       limit_per_day: 5000,
     });
     expect(saved?.universe_query?.where).toEqual({ type: "all", items: [] });
@@ -156,7 +156,7 @@ describe("canonical five-slot rule composition", () => {
         spec: body.spec,
       }));
     }));
-    const migration = migrateLegacyUniverseToCanonical({
+    const legacy = {
       strategy_name: "SPY Buy and Hold",
       stages: [],
       universe: {
@@ -165,7 +165,16 @@ describe("canonical five-slot rule composition", () => {
         select: ["ticker", "close"],
         limit_per_day: 100,
       },
-    } as never, "migrated-spy-universe");
+    } as never;
+    const savedQuery = {
+      version: 2,
+      spine: "screener_price_tech_daily",
+      select: ["ticker", "close", "overall_score"],
+      where: { type: "eq", left: { type: "col", name: "ticker" }, right: { type: "lit", value: "SPY" } },
+      order_by: [{ field: "overall_score", direction: "desc" }],
+      limit_per_day: 100,
+    } satisfies UniverseQueryV1;
+    const migration = migrateLegacyUniverseToCanonical(legacy, "migrated-spy-universe", savedQuery);
     expect(migration).not.toBeNull();
     const expectedWhere = migration!.document.universe_query?.where;
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -174,7 +183,68 @@ describe("canonical five-slot rule composition", () => {
     expect(await screen.findByTestId("canonical-universe-preview-table")).toBeVisible();
     expect(screen.getByText("SPY")).toBeVisible();
     expect(screen.getByRole("button", { name: /^ticker = "SPY"/ })).toBeVisible();
-    await waitFor(() => expect(executedQuery?.where).toEqual(expectedWhere));
+    expect(screen.getByText(/Sort: overall_score desc/)).toBeVisible();
+    await waitFor(() => expect(executedQuery).toEqual(savedQuery));
+    expect(executedQuery?.where).toEqual(expectedWhere);
+  });
+
+  it("preserves the exact compiled query during migration, including a non-default rank order", () => {
+    const legacy = {
+      strategy_name: "SPY Buy and Hold",
+      stages: [],
+      universe: {
+        source: "screener",
+        screen: [{ op: "eq", left: "ticker", right: "SPY" }],
+        select: ["ticker", "close"],
+        limit_per_day: 1,
+      },
+    } as never;
+    const savedQuery = {
+      version: 2,
+      spine: "screener_price_tech_daily",
+      select: ["ticker", "close", "overall_score"],
+      where: { type: "eq", left: { type: "col", name: "ticker" }, right: { type: "lit", value: "SPY" } },
+      order_by: [{ field: "overall_score", direction: "desc" }],
+      limit_per_day: 1,
+      computed: [{ alias: "score_copy", kind: "number", expr: { type: "col", name: "overall_score" } }],
+    } satisfies UniverseQueryV1;
+
+    const migration = migrateLegacyUniverseToCanonical(legacy, "migrated-spy", savedQuery);
+    expect(migration?.document.universe_query).toEqual(savedQuery);
+    expect(migration?.report.join(" ")).toContain("exact saved executable query was retained");
+  });
+
+  it("shows and previews a saved SQL screener predicate without claiming the filter is empty", async () => {
+    let executedQuery: UniverseQueryV1 | undefined;
+    server.use(rest.post("*/api/screens/preview-ir", async (request, response, context) => {
+      const body = await request.json() as { spec: UniverseQueryV1 };
+      executedQuery = body.spec;
+      return response(context.json({
+        as_of: "2026-11-27",
+        count: 1,
+        rows: [{ ticker: "SPY" }],
+        limit: 1,
+        spec: body.spec,
+      }));
+    }));
+    const document = emptyCanonicalStrategy("SQL screener expression");
+    document.universe_query = {
+      version: 2,
+      from: "screener",
+      select: ["ticker"],
+      where: undefined as never,
+      where_sql: "ticker = 'SPY'",
+      order_by: [],
+      limit_per_day: 1,
+    };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><FieldPickerProvider><Harness initial={document} /></FieldPickerProvider></QueryClientProvider>);
+
+    expect(screen.getByText("ticker = 'SPY'")).toBeVisible();
+    expect(screen.getByText(/Saved screener expression \(read-only\)/)).toBeVisible();
+    expect(screen.queryByText(/No screener filters are active/)).not.toBeInTheDocument();
+    expect(await screen.findByTestId("canonical-universe-preview-table")).toBeVisible();
+    await waitFor(() => expect(executedQuery?.where_sql).toBe("ticker = 'SPY'"));
   });
 
   it("shows the query-level empty filter sentinel as no active screener filters", async () => {

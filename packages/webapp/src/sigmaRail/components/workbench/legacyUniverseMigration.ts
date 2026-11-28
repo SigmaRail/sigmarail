@@ -1,5 +1,6 @@
 import type { PipelineDocument, FilterTree } from "../strategy/StrategyDocument";
 import type { CanonicalStrategyDocument } from "./CanonicalSlotsEditor";
+import type { UniverseQueryV1 } from "../../types";
 import { filterTreesToIr } from "../../lib/filterTreeChips";
 
 export type LegacyUniverseMigrationResult = {
@@ -15,32 +16,43 @@ export type LegacyUniverseMigrationResult = {
 export function migrateLegacyUniverseToCanonical(
   source: PipelineDocument,
   ruleId: string,
+  savedQuery?: UniverseQueryV1 | null,
 ): LegacyUniverseMigrationResult | null {
   const universe = source.universe;
-  if (!universe || universe.source !== "screener" || !Array.isArray(universe.screen) || universe.screen.length === 0) {
+  if (!universe || universe.source !== "screener") {
     return null;
   }
+  // The compiled query is the executable source for legacy strategies. Prefer it whenever
+  // available so migration cannot drop computed fields, joins, post-filters, SQL predicates,
+  // or the authored ordering that affects capped membership. The older PipelineDocument
+  // does not encode all of those query properties.
+  const exactQuery = savedQuery && isUsableSavedQuery(savedQuery)
+    ? structuredClone(savedQuery)
+    : null;
   const limit = universe.limit_per_day;
-  if (!Number.isInteger(limit) || limit! < 1 || limit! > 5000) return null;
+  const legacyFilters = Array.isArray(universe.screen) ? universe.screen as FilterTree[] : [];
+  if (!exactQuery && (!Number.isInteger(limit) || limit! < 1 || limit! > 5000 || legacyFilters.length === 0)) return null;
 
   const selected = Array.isArray(universe.select)
     ? universe.select.filter((field): field is string => typeof field === "string" && field.trim().length > 0)
     : [];
   const fields = [...new Set(["ticker", ...selected])];
-  const where = filterTreesToIr(universe.screen as FilterTree[]);
+  const where = filterTreesToIr(legacyFilters);
   const name = source.strategy_name.trim() || "Migrated strategy";
   const document: CanonicalStrategyDocument = {
     schema_version: 2,
     expression_dialect_version: 3,
     slot_rules_version: 1,
     strategy_name: `${name} — canonical draft`,
-    universe_query: {
+    universe_query: exactQuery ?? {
       version: 1,
       from: "screener",
       select: fields,
       where,
-      order_by: [{ field: "ticker", direction: "asc" }],
-      limit_per_day: limit,
+      // Do not invent a ranking or alter capped membership during a migration. The query
+      // service applies its documented deterministic tie-breakers when no order is authored.
+      order_by: [],
+      limit_per_day: limit!,
     },
     slots: {
       universe: {
@@ -63,9 +75,19 @@ export function migrateLegacyUniverseToCanonical(
   return {
     document,
     report: [
-      `${universe.screen.length} explicit legacy screener filter(s) copied into the typed Universe query expression.`,
-      "The query now sorts by ticker ascending so capped results have deterministic ordering.",
+      `${legacyFilters.length} explicit legacy screener filter(s) copied into the typed Universe query expression.`,
+      ...(exactQuery ? ["The exact saved executable query was retained, including selected fields, ordering, joins, and query expressions."] : ["No ranking was added during migration; the query retains only the ordering explicitly present in its source document."]),
       "Universe membership explicitly includes query results; Alpha, Portfolio, Risk, and Execution remain empty and must be authored before a run.",
     ],
   };
+}
+
+function isUsableSavedQuery(query: UniverseQueryV1): boolean {
+  return Array.isArray(query.select)
+    && query.select.length > 0
+    && Number.isInteger(query.limit_per_day)
+    && Number(query.limit_per_day) >= 1
+    && Number(query.limit_per_day) <= 5000
+    && ((query.where && typeof query.where === "object")
+      || (typeof query.where_sql === "string" && query.where_sql.trim().length > 0));
 }

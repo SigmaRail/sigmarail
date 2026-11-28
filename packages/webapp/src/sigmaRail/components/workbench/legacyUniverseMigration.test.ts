@@ -25,7 +25,7 @@ describe("legacy Universe migration", () => {
         left: { type: "col", name: "ticker" },
         right: { type: "lit", value: "SPY" },
       },
-      order_by: [{ field: "ticker", direction: "asc" }],
+      order_by: [],
       limit_per_day: 1,
     });
     expect(describeScreenerFilters(result?.document.universe_query?.where, [])).toBe('ticker = “SPY”');
@@ -43,6 +43,7 @@ describe("legacy Universe migration", () => {
     expect(result?.document.slots.risk).toEqual({ rules: [], mode: null });
     expect(result?.document.slots.execution.rules).toEqual([]);
     expect(result?.report).toHaveLength(3);
+    expect(result?.report.join(" ")).not.toContain("ticker ascending");
   });
 
   it("refuses to guess when the legacy screener filter or explicit row cap is missing", () => {

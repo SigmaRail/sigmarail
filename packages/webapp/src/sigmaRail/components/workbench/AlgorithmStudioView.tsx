@@ -94,6 +94,19 @@ function specDataFromLoadedSpec(
   return null;
 }
 
+function compiledUniverseQueryFromLoadedSpec(
+  loadedSpec: { spec?: unknown; algorithm_json?: string | null } | null | undefined,
+): UniverseQueryV1 | null {
+  const specData = specDataFromLoadedSpec(loadedSpec ?? null);
+  const framework = (specData?.Framework ?? specData?.framework ?? {}) as Record<string, unknown>;
+  const universe = (framework.UniverseSelection ?? framework.universe_selection ?? {}) as Record<string, unknown>;
+  const parameters = (universe.Parameters ?? universe.parameters ?? {}) as Record<string, unknown>;
+  const query = parameters.query;
+  return query && typeof query === "object" && !Array.isArray(query)
+    ? query as UniverseQueryV1
+    : null;
+}
+
 const EMPTY_FRAMEWORK: AssembledFrameworkSpec = {
   UniverseSelection: { Type: "SigmaRailClickHouseUniverseSelection", Parameters: {} },
   Alpha: { Type: "SigmaRailScreenerAlphaModel", Parameters: {} },
@@ -651,8 +664,12 @@ export function AlgorithmStudioView({
   const isLegacyRuleDocument = Boolean((loadedSpec || inlineSpec) && pipelineDoc && !isCanonicalDocument);
   const migrationSourceId = loadedSpec?.ir_id || composeTitle || "legacy";
   const migration = useMemo(() => pipelineDoc
-    ? migrateLegacyUniverseToCanonical(pipelineDoc, `legacy-universe-${migrationSourceId}`)
-    : null, [pipelineDoc, migrationSourceId]);
+    ? migrateLegacyUniverseToCanonical(
+      pipelineDoc,
+      `legacy-universe-${migrationSourceId}`,
+      compiledUniverseQueryFromLoadedSpec(loadedSpec),
+    )
+    : null, [pipelineDoc, migrationSourceId, loadedSpec]);
   const canonicalDraft = !loadedSpec && !pipelineDoc && !inlineSpec
     ? emptyCanonicalStrategy(composeTitle || "Untitled strategy")
     : null;
