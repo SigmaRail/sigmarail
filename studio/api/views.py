@@ -2920,12 +2920,35 @@ class StrategyValidateView(APIView):
         try:
             migrated, _migration = migrate_pipeline_document(body)
             doc = PipelineDocument.model_validate(migrated)
-            compile_pipeline(doc)
+            catalog_digest = None
+            if doc.slot_rules_version == 1:
+                from sigmarail_spec import DEFAULT_IMPLEMENTATION_CATALOG
+
+                try:
+                    DEFAULT_IMPLEMENTATION_CATALOG.bind_pipeline_document(doc)
+                except Exception as exc:
+                    return Response({
+                        "valid": False,
+                        "code": "slot_rule_invalid",
+                        "diagnostics": [{
+                            "code": "slot_rule_invalid",
+                            "slot": "slots",
+                            "path": "slots",
+                            "severity": "error",
+                            "message": str(exc),
+                        }],
+                        "error": str(exc),
+                    })
+                catalog_digest = DEFAULT_IMPLEMENTATION_CATALOG.digest
+            else:
+                compile_pipeline(doc)
             warnings = pipeline_slot_warnings(migrated)
             return Response({
                 "valid": True,
                 "warnings": warnings,
                 "normalized_document": normalize_pipeline_document(migrated),
+                "runnable": not warnings,
+                "catalog_digest": catalog_digest,
             })
         except Exception as exc:
             return Response({"valid": False, "error": str(exc)})

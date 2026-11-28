@@ -107,6 +107,62 @@ def test_validate_endpoint_accepts_explicit_no_risk_policy() -> None:
     }
 
 
+def test_validate_endpoint_accepts_empty_canonical_draft_with_slot_warnings() -> None:
+    c = Client()
+    response = c.post(
+        "/api/strategy/pipelines/validate",
+        data=json.dumps({
+            "schema_version": 2,
+            "expression_dialect_version": 3,
+            "slot_rules_version": 1,
+            "strategy_name": "Empty canonical draft",
+            "slots": {
+                "universe": {"rules": []}, "alpha": {"rules": []},
+                "portfolio": {"rules": []}, "risk": {"rules": []},
+                "execution": {"rules": []},
+            },
+        }),
+        content_type="application/json",
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["valid"] is True
+    assert payload["runnable"] is False
+    assert payload["catalog_digest"]
+    assert {warning["slot"] for warning in payload["warnings"]} == {
+        "universe", "alpha", "portfolio", "risk", "execution",
+    }
+
+
+def test_validate_endpoint_rejects_unregistered_canonical_node() -> None:
+    c = Client()
+    response = c.post(
+        "/api/strategy/pipelines/validate",
+        data=json.dumps({
+            "schema_version": 2,
+            "expression_dialect_version": 3,
+            "slot_rules_version": 1,
+            "strategy_name": "Unknown node draft",
+            "slots": {
+                "universe": {"rules": []},
+                "alpha": {"rules": [{
+                    "id": "unknown", "label": "Unknown", "priority": 0,
+                    "once": False, "when": {"type": "bool", "value": True},
+                    "then": [{"type": "python:builtins.eval"}],
+                }]},
+                "portfolio": {"rules": []}, "risk": {"rules": []},
+                "execution": {"rules": []},
+            },
+        }),
+        content_type="application/json",
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["valid"] is False
+    assert payload["code"] == "slot_rule_invalid"
+    assert payload["diagnostics"][0]["severity"] == "error"
+
+
 def test_compile_decompile_preserves_recursive_filter_group() -> None:
     c = Client()
     pipeline = {
@@ -227,7 +283,8 @@ def test_golden_minervini_round_trip() -> None:
     assert compile_resp.status_code == 200
     spec = compile_resp.json()
     assert "DataSources" in spec["SigmaRail"]
-    assert "Pipeline" not in spec["SigmaRail"] or spec["SigmaRail"].get("Pipeline") is None
+    assert spec["SigmaRail"]["Pipeline"]["strategy_name"] == preset["strategy_name"]
+    assert spec["SigmaRail"]["Pipeline"]["stages"] == preset["stages"]
     assert "regime-gate" not in (spec.get("AlgorithmParameters") or {})
     assert "entry_triggers" in spec["Framework"]["Alpha"]["Parameters"]
     assert spec["Framework"]["Alpha"]["Type"] == "SigmaRailScreenerAlphaModel"

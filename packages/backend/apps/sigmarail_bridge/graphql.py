@@ -553,12 +553,25 @@ class Query(graphene.ObjectType):
         _authorize_tenant(info, tenant_id)
         pipeline_data = _json_object(pipeline, "pipeline")
 
-        from sigmarail_spec.strategy import PipelineDocument, compile_pipeline
+        from sigmarail_spec.strategy import PipelineDocument, compile_pipeline, pipeline_slot_warnings
 
         try:
             document = PipelineDocument.model_validate(pipeline_data)
-            compile_pipeline(document)
-            return {"valid": True}
+            catalog_digest = None
+            if document.slot_rules_version == 1:
+                from sigmarail_spec import DEFAULT_IMPLEMENTATION_CATALOG
+
+                DEFAULT_IMPLEMENTATION_CATALOG.bind_pipeline_document(document)
+                catalog_digest = DEFAULT_IMPLEMENTATION_CATALOG.digest
+            else:
+                compile_pipeline(document)
+            warnings = pipeline_slot_warnings(pipeline_data)
+            return {
+                "valid": True,
+                "warnings": warnings,
+                "runnable": not warnings,
+                "catalog_digest": catalog_digest,
+            }
         except Exception as exc:  # Pydantic/spec compiler can raise validation or semantic errors.
             return {"valid": False, "code": "validation_failed", "error": str(exc)}
 

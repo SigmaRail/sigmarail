@@ -138,6 +138,35 @@ def test_save_canonical_slot_document_rejects_unknown_catalog_node():
     api_call.assert_not_called()
 
 
+def test_graphql_validate_canonical_draft_returns_warnings_without_compiling():
+    tenant = SimpleNamespace(pk="tenant-1")
+    pipeline = {
+        "schema_version": 2,
+        "expression_dialect_version": 3,
+        "slot_rules_version": 1,
+        "strategy_name": "Empty draft",
+        "slots": {
+            "universe": {"rules": []}, "alpha": {"rules": []},
+            "portfolio": {"rules": []}, "risk": {"rules": []},
+            "execution": {"rules": []},
+        },
+    }
+    with patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=tenant):
+        result = Query.resolve_sigmarail_strategy_validate_pipeline(
+            None,
+            SimpleNamespace(context=SimpleNamespace(user=object())),
+            pipeline,
+            "tenant-relay-id",
+        )
+
+    assert result["valid"] is True
+    assert result["runnable"] is False
+    assert result["catalog_digest"]
+    assert {warning["slot"] for warning in result["warnings"]} == {
+        "universe", "alpha", "portfolio", "risk", "execution",
+    }
+
+
 def test_invalid_strategy_ast_is_rejected_without_writing():
     tenant = SimpleNamespace(pk="tenant-1")
     with (
