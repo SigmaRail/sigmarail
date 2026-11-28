@@ -57,9 +57,10 @@ describe("AlgorithmStudioView compiled-only Universe recovery", () => {
     </MemoryRouter></FieldPickerProvider></QueryClientProvider>);
 
     expect(await screen.findByRole("heading", { name: "The saved strategy has no recoverable authored document" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Create an editable copy of this strategy" })).toBeVisible();
     expect(screen.getByTestId("saved-query-preview")).toHaveTextContent(JSON.stringify(query));
     expect(screen.queryByText("No screener query is configured")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Fork Universe query to canonical draft" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create editable copy with migrated rules" }));
 
     await waitFor(() => expect(onForkStrategy).toHaveBeenCalledTimes(1));
     expect(authoredDocument?.universe_query).toEqual(query);

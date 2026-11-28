@@ -751,7 +751,7 @@ export function AlgorithmStudioView({
           : "Legacy controls are read-only here. The canonical-copy preview converts only settings with an exact typed-rule mapping; unsupported settings stay unconfigured, and the saved strategy remains unchanged."}</p>
         {compiledOnlyStrategy && pipelineDecompileError ? <p className="mt-2 text-xs text-danger" role="alert">{pipelineDecompileError}</p> : null}
         {migration ? <div className="mt-3 rounded border border-line bg-surface p-3" aria-label="Universe migration preview">
-          <h3 className="text-xs font-semibold">Move the saved screener expression into a canonical draft</h3>
+          <h3 className="text-xs font-semibold">Create an editable copy of this strategy</h3>
           <div className="mt-2 rounded border border-line/70 bg-surface-raised p-2" aria-label="Saved screener expression">
             <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Expression being carried forward</span>
             <p className="mt-1 break-words font-mono text-xs">{describeScreenerFilters(migration.document.universe_query?.where, [])}</p>
@@ -762,7 +762,7 @@ export function AlgorithmStudioView({
             description="Runs the carried-forward screener query read-only. The legacy strategy is not changed."
           /> : null}
           <Button type="button" className="mt-3" variant="outline" disabled={migrationPending || saveStrategyPending || !onForkStrategy} onClick={() => void migrateUniverse()}>
-            {migrationPending ? "Creating canonical draft…" : "Fork Universe query to canonical draft"}
+            {migrationPending ? "Creating editable copy…" : "Create editable copy with migrated rules"}
           </Button>
           {migrationError ? <p className="mt-2 text-xs text-danger" role="alert">{migrationError}</p> : null}
         </div> : <p className="mt-2 text-xs text-muted-foreground">This legacy Universe configuration cannot be converted automatically without changing its screener behavior. Create a canonical draft and re-author the slots manually.</p>}
