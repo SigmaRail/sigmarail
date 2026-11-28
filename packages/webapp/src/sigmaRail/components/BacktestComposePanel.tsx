@@ -236,10 +236,9 @@ export function BacktestComposePanel({
         }
         applyLoadedDetail(detail as unknown as BacktestSpecSummary);
       })
-      .catch((error: unknown) => {
+      .catch(() => {
         if (cancelled) return;
-        const detail = error instanceof Error ? error.message : "the strategy could not be fetched";
-        setRouteLoadError(`Could not load strategy “${id}”: ${detail}. The editor was not replaced with an empty draft.`);
+        setRouteLoadError(`Studio could not load strategy “${id}” from this workspace. The editor was not replaced with an empty draft.`);
       });
     return () => {
       cancelled = true;
