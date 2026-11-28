@@ -11,7 +11,7 @@ Version 1 of the strategy engine supports:
 - US equities, daily decisions, long positions only, one account;
 - backtest, optimization, paper trading and live trading.
 
-Live deployment of a strategy requires a reconciled paper run of the same strategy hash, in addition to the existing qualifying-backtest gate.
+Live deployment keeps the existing qualifying-backtest gate. It does not wait for a separate paper-trading phase.
 
 Validation rejects anything outside this scope with a clear diagnostic until it is designed: intraday decisions, short positions, futures, options, other markets and multi-leg or pairs strategies.
 
