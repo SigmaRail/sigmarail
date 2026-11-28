@@ -209,6 +209,61 @@ def test_canonical_strategy_can_be_saved_as_an_uncompiled_draft(user, tenant, te
     assert upstream.called is False
 
 
+def test_canonical_portfolio_target_rule_round_trips_through_draft_save(user, tenant, tenant_membership_factory):
+    tenant_membership_factory(user=user, tenant=tenant)
+    client = APIClient()
+    client.force_authenticate(user=user)
+    pipeline = {
+        "schema_version": 2,
+        "expression_dialect_version": 3,
+        "slot_rules_version": 1,
+        "strategy_name": "Explicit portfolio target draft",
+        "slots": {
+            "universe": {"rules": []},
+            "alpha": {"rules": []},
+            "portfolio": {"rules": [{
+                "id": "portfolio-target",
+                "label": "Target weight",
+                "priority": 0,
+                "once": False,
+                "when": {"type": "bool", "value": True},
+                "then": [{
+                    "type": "set_target",
+                    "weight": {
+                        "type": "formula",
+                        "op": "+",
+                        "args": [
+                            {"type": "lit", "value": 0.25},
+                            {"type": "lit", "value": 0.25},
+                        ],
+                    },
+                }],
+            }]},
+            "risk": {"mode": None, "rules": []},
+            "execution": {"rules": []},
+        },
+    }
+    with patch("apps.sigmarail_bridge.views.dispatch_api_request") as upstream:
+        response = client.post(
+            "/api/backtests/specs",
+            {"ir_id": "portfolio-target-draft", "title": "Explicit portfolio target", "pipeline_document": pipeline},
+            format="json",
+            HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id),
+        )
+
+    assert response.status_code == 201
+    record = response.json()
+    assert record["spec"] is None
+    assert record["schema_status"] == "draft"
+    assert {item["slot"] for item in record["slot_warnings"]} == {
+        "universe", "alpha", "risk", "execution",
+    }
+    saved = WorkspaceStrategyReference.objects.get(ir_id="portfolio-target-draft")
+    action = saved.pipeline_document["slots"]["portfolio"]["rules"][0]["then"][0]
+    assert action == pipeline["slots"]["portfolio"]["rules"][0]["then"][0]
+    upstream.assert_not_called()
+
+
 def test_canonical_strategy_draft_rejects_unknown_catalog_node(user, tenant, tenant_membership_factory):
     tenant_membership_factory(user=user, tenant=tenant)
     client = APIClient()
