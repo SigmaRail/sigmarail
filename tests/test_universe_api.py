@@ -262,6 +262,42 @@ def test_lean_universe_reads_synthetic_rows_and_computed_values(global_client) -
 
 
 @pytest.mark.integration
+def test_universe_membership_by_ticker_runs_on_clickhouse(global_client) -> None:
+    """Tenure binds its ticker list in the compiler's client-side style (Days in universe, #37)."""
+    from sigmarail.universe import universe_membership_by_ticker
+
+    sessions = global_client.query(
+        "SELECT count() FROM screener_price_tech_daily FINAL "
+        "WHERE ticker = 'AAPL' AND date BETWEEN '2024-12-02' AND '2024-12-31' AND close > 0"
+    ).result_rows[0][0]
+    tenure = universe_membership_by_ticker(
+        _request()["spec"],
+        start_date="2024-12-02",
+        end_date="2024-12-31",
+        tickers=["AAPL", "MSFT"],
+        client=global_client,
+    )
+
+    assert sessions > 0
+    assert tenure == {"AAPL": sessions}
+
+
+@pytest.mark.integration
+def test_universe_membership_samples_runs_on_clickhouse(global_client) -> None:
+    from sigmarail.universe import universe_membership_samples
+
+    samples = universe_membership_samples(
+        _request()["spec"],
+        start_date="2024-12-02",
+        end_date="2024-12-31",
+        sample_dates=["2024-12-31"],
+        client=global_client,
+    )
+
+    assert samples == [{"date": "2024-12-31", "ticker": "AAPL"}]
+
+
+@pytest.mark.integration
 def test_screener_security_type_maps_synthetic_categories(global_client) -> None:
     rows = global_client.query(
         "SELECT DISTINCT category, security_type FROM screener_price_tech_daily FINAL ORDER BY category"
