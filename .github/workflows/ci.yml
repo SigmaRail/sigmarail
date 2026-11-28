@@ -146,7 +146,16 @@ jobs:
           cache: pip
       - name: Install SigmaRail and Studio test dependencies
         run: python -m pip install -e 'packages/sigmarail-spec[build,test]' -e ".[dev]" -e "./studio[dev]"
+      - name: Restore the synthetic test database snapshot
+        # Keyed on the inputs that define the data (mirrors KEY_PATHS in
+        # src/sigmarail/testing/db_snapshot.py); the fixture checks its own key too.
+        uses: actions/cache@v4
+        with:
+          path: .ci-cache/test-db
+          key: test-db-v1-${{ hashFiles('src/sigmarail/**', 'studio/screens/schema.py', 'studio/screens/sql/schema/**', 'conftest.py', 'docker-compose.test.yml') }}
       - name: Run unified Core and Studio suite with one synthetic ClickHouse
+        env:
+          SIGMARAIL_TEST_DB_CACHE: ${{ github.workspace }}/.ci-cache/test-db
         run: python -m pytest --sigmarail-clickhouse
 
   lean-smoke:
@@ -238,7 +247,8 @@ jobs:
           SIGMARAIL_STUDIO_PYTHON: ${{ steps.local-python.outputs.python-path }}
           SIGMARAIL_LEAN_PYTHON: ${{ steps.local-python.outputs.python-path }}
           SIGMARAIL_LEAN_IMAGE: ${{ env.LEAN_IMAGE }}
-        run: python3.11 -m pytest -s -q tests/test_lean_smoke.py --sigmarail-clickhouse
+        # The workstation keeps one database snapshot across runs (see db_snapshot.py).
+        run: SIGMARAIL_TEST_DB_CACHE="$HOME/.cache/sigmarail/test-db" python3.11 -m pytest -s -q tests/test_lean_smoke.py --sigmarail-clickhouse
 
   # One check to require on main: passes when every job either passed or was
   # skipped because its area did not change.
