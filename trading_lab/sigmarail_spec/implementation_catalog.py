@@ -11,7 +11,7 @@ import hashlib
 import json
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Literal, Mapping, TypeVar
+from typing import Any, Literal, Mapping, Protocol, TypeVar
 
 from pydantic import BaseModel, TypeAdapter
 
@@ -534,6 +534,196 @@ class ImplementationCatalog:
             catalog=self,
         )
 
+    def bind_slot_rule(self, data: Mapping[str, Any], *, slot: str) -> "ExecutableSlotRule":
+        """Bind a canonical five-slot rule to approved expression/action classes.
+
+        The authored rule uses stable ``id``/``label`` fields and an explicit
+        once scope. This method is the boundary where its expression tree and
+        every ordered effect are resolved against this host's immutable
+        catalog. Documents never select Python classes or import paths.
+        """
+        if not isinstance(data, Mapping):
+            raise TypeError("slot rule must be an object")
+        allowed = {"id", "label", "priority", "once", "once_scope", "when", "then"}
+        unknown = set(data) - allowed
+        if unknown:
+            raise ValueError(f"slot rule has unknown fields: {sorted(unknown)}")
+        rule_id = data.get("id")
+        label = data.get("label")
+        priority = data.get("priority")
+        once = data.get("once")
+        once_scope = data.get("once_scope")
+        if not isinstance(rule_id, str) or not rule_id.strip():
+            raise ValueError("slot rule id must be a non-empty string")
+        if not isinstance(label, str) or not label.strip():
+            raise ValueError("slot rule label must be a non-empty string")
+        if type(priority) is not int:
+            raise ValueError("slot rule priority must be an integer")
+        if type(once) is not bool:
+            raise ValueError("slot rule once must be a boolean")
+        valid_scopes = {"security", "position", "pair", "account"}
+        if once and once_scope not in valid_scopes:
+            raise ValueError("once=true requires a supported once_scope")
+        if not once and once_scope is not None:
+            raise ValueError("once_scope is only valid when once=true")
+        condition = self.bind(
+            data.get("when"), result_type="boolean", site="slot", slot=slot,
+            allowed_namespaces=_slot_namespaces(slot),
+        )
+        raw_actions = data.get("then")
+        if not isinstance(raw_actions, list) or not raw_actions:
+            raise ValueError("slot rule then must be a non-empty ordered list of actions")
+        actions = tuple(
+            self.bind(
+                action, result_type="action", site="slot", slot=slot,
+                allowed_namespaces=_slot_namespaces(slot),
+            )
+            for action in raw_actions
+        )
+        return ExecutableSlotRule(
+            id=rule_id,
+            label=label,
+            priority=priority,
+            once=once,
+            once_scope=once_scope,
+            when=condition,
+            actions=actions,
+            catalog=self,
+        )
+
+    def bind_strategy_slots(self, slots: Mapping[str, Any]) -> "BoundStrategySlots":
+        """Bind all configured canonical rules, including injected slot actions."""
+        from .strategy.pipeline import StrategySlots
+
+        validated_slots = StrategySlots.model_validate(slots)
+        slots = validated_slots.model_dump(mode="json", exclude_none=True)
+        expected = ("universe", "alpha", "portfolio", "risk", "execution")
+        if not isinstance(slots, Mapping) or set(slots) != set(expected):
+            raise ValueError("canonical slots must contain exactly the five strategy slots")
+        bound: dict[str, BoundSlotRuleList] = {}
+        for slot in expected:
+            config = slots[slot]
+            if not isinstance(config, Mapping):
+                raise TypeError(f"{slot} slot must be an object")
+            unknown = set(config) - ({"rules", "mode"} if slot == "risk" else {"rules"})
+            if unknown:
+                raise ValueError(f"{slot} slot has unknown fields: {sorted(unknown)}")
+            rules = config.get("rules")
+            if not isinstance(rules, list):
+                raise ValueError(f"{slot}.rules must be a list")
+            mode = config.get("mode") if slot == "risk" else None
+            if slot == "risk" and mode == "no_risk":
+                if rules:
+                    raise ValueError("risk mode 'no_risk' cannot contain rules")
+                bound[slot] = BoundSlotRuleList(slot, (), configured_no_risk=True)
+                continue
+            if slot == "risk" and mode not in (None, "rules"):
+                raise ValueError("risk mode must be 'rules', 'no_risk', or unconfigured")
+            if slot == "risk" and rules and mode != "rules":
+                raise ValueError("risk rules require mode 'rules'")
+            bound_rules = tuple(
+                self.bind_slot_rule(rule, slot=slot) for rule in rules
+            )
+            if slot == "risk" and mode == "rules" and not bound_rules:
+                raise ValueError("risk mode 'rules' requires at least one rule")
+            # Stable sort preserves authored order among equal priorities.
+            ordered = tuple(sorted(enumerate(bound_rules), key=lambda item: (item[1].priority, item[0])))
+            bound[slot] = BoundSlotRuleList(slot, tuple(rule for _, rule in ordered))
+        return BoundStrategySlots(bound)
+
+    def bind_pipeline_document(self, document: Any) -> "BoundStrategySlots":
+        """Validate and bind the canonical slot rules in a PipelineDocument."""
+        from .strategy.pipeline import PipelineDocument
+
+        parsed = (
+            document if isinstance(document, PipelineDocument)
+            else PipelineDocument.model_validate(document)
+        )
+        if parsed.slot_rules_version != 1 or parsed.slots is None:
+            raise ValueError("document does not use canonical five-slot rules")
+        slots = parsed.slots.model_dump(mode="json", exclude_none=True)
+        return self.bind_strategy_slots(slots)
+
+
+def _slot_namespaces(slot: str) -> frozenset[str]:
+    normalized = slot.strip().lower().replace("_", "")
+    namespaces = {
+        "risk": frozenset({"pos", "acct", "regime"}),
+        "riskmanagement": frozenset({"pos", "acct", "regime"}),
+        "portfolio": frozenset({"cand", "hold", "acct", "pyr", "regime"}),
+        "pcm": frozenset({"cand", "hold", "acct", "pyr", "regime"}),
+        "portfolioconstruction": frozenset({"cand", "hold", "acct", "pyr", "regime"}),
+        "alpha": frozenset({"cand", "hold", "acct", "regime"}),
+        "universe": frozenset({"row", "universe", "market"}),
+        "universeselection": frozenset({"row", "universe", "market"}),
+        "execution": frozenset({"pos", "acct", "regime"}),
+    }
+    try:
+        return namespaces[normalized]
+    except KeyError as exc:
+        raise ValueError(f"unknown strategy slot: {slot!r}") from exc
+
+
+class SlotRuleExecutionContext(Protocol):
+    """Context contract for canonical rules, including once-scope identity."""
+
+    def expression_context(self) -> Any: ...
+    def action_context(self) -> Any: ...
+    def rule_has_fired(self, rule_id: str, scope: str) -> bool: ...
+    def mark_rule_fired(self, rule_id: str, scope: str) -> None: ...
+
+
+@dataclass(frozen=True)
+class ExecutableSlotRule:
+    """Canonical rule bound to catalog-owned expression and action instances."""
+
+    id: str
+    label: str
+    priority: int
+    once: bool
+    once_scope: str | None
+    when: BaseModel
+    actions: tuple[BaseModel, ...]
+    catalog: ImplementationCatalog
+
+    def execute(self, context: SlotRuleExecutionContext) -> dict[str, Any]:
+        if self.once and context.rule_has_fired(self.id, self.once_scope or ""):
+            return {"matched": False, "terminal": False, "skipped": "once"}
+        if self.when.evaluate(context.expression_context()) is not True:
+            return {"matched": False, "terminal": False}
+        terminal = False
+        for action in self.actions:
+            action.apply(context.action_context())
+            terminal = terminal or self.catalog.get(action.type).capabilities.terminal
+        if self.once:
+            context.mark_rule_fired(self.id, self.once_scope or "")
+        return {"matched": True, "terminal": terminal}
+
+
+@dataclass(frozen=True)
+class BoundSlotRuleList:
+    slot: str
+    rules: tuple[ExecutableSlotRule, ...]
+    configured_no_risk: bool = False
+
+    def execute(self, context: SlotRuleExecutionContext) -> list[dict[str, Any]]:
+        """Run in priority/authored order; a terminal effect stops lower rules."""
+        results: list[dict[str, Any]] = []
+        for rule in self.rules:
+            result = rule.execute(context)
+            results.append({"rule_id": rule.id, **result})
+            if result["matched"] and result["terminal"]:
+                break
+        return results
+
+
+@dataclass(frozen=True)
+class BoundStrategySlots:
+    slots: Mapping[str, BoundSlotRuleList]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "slots", MappingProxyType(dict(self.slots)))
+
 
 @dataclass(frozen=True)
 class ExecutableRule:
@@ -566,4 +756,8 @@ class ExecutableRule:
 
 DEFAULT_IMPLEMENTATION_CATALOG = ImplementationCatalog.builtins()
 
-__all__ = ["DEFAULT_IMPLEMENTATION_CATALOG", "ExecutableRule", "ImplementationCatalog", "NodeCapabilities"]
+__all__ = [
+    "BoundSlotRuleList", "BoundStrategySlots", "DEFAULT_IMPLEMENTATION_CATALOG",
+    "ExecutableRule", "ExecutableSlotRule", "ImplementationCatalog", "NodeCapabilities",
+    "SlotRuleExecutionContext",
+]

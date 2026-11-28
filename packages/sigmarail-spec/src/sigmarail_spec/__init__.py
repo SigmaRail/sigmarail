@@ -56,7 +56,8 @@ from .evaluate import (
     evaluate_where_ast,
 )
 from .implementation_catalog import (
-    DEFAULT_IMPLEMENTATION_CATALOG, ExecutableRule, ImplementationCatalog, NodeCapabilities,
+    BoundSlotRuleList, BoundStrategySlots, DEFAULT_IMPLEMENTATION_CATALOG, ExecutableRule,
+    ExecutableSlotRule, ImplementationCatalog, NodeCapabilities, SlotRuleExecutionContext,
 )
 from .strategy_lint import LintIssue, lint_spec, lint_spec_json, render as render_lint
 from .versioning import MigrationReport, migrate_pipeline_document, migrate_strategy_v1_to_v2
@@ -97,7 +98,9 @@ def get_document(key: str) -> dict[str, Any]:
 
 __all__ = [
     "MAX_BOOL_DEPTH", "MAX_FORMULA_DEPTH", "AllExpr", "AnyExpr", "BoolExprItem", "BoolLiteral",
-    "EntryTriggerCatalog", "DEFAULT_ENTRY_TRIGGER_CATALOG", "ExecutableRule", "ImplementationCatalog", "NodeCapabilities",
+    "EntryTriggerCatalog", "DEFAULT_ENTRY_TRIGGER_CATALOG", "BoundSlotRuleList",
+    "BoundStrategySlots", "ExecutableRule", "ExecutableSlotRule", "ImplementationCatalog",
+    "NodeCapabilities", "SlotRuleExecutionContext",
     "DEFAULT_IMPLEMENTATION_CATALOG",
     "LintIssue", "lint_spec", "lint_spec_json", "render_lint",
     "DataQueryV1", "QueryAliasExpression", "QueryArithmeticExpression",

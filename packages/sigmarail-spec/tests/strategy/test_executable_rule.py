@@ -284,6 +284,92 @@ def test_catalog_rule_validator_uses_portfolio_alias_for_pcm_actions() -> None:
     assert context.actions.effects == [("enter", 1.0)]
 
 
+def test_canonical_slot_rules_bind_catalog_nodes_order_and_scope_once() -> None:
+    class EmitInsight(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        type: Literal["emit_insight"] = "emit_insight"
+
+        def apply(self, context: StubActionContext) -> None:
+            context.extension_effect("insight")
+
+    catalog = ImplementationCatalog.builtins().with_implementation(
+        "emit_insight", EmitInsight,
+        NodeCapabilities(
+            "emit_insight", "action", frozenset({"alpha"}), frozenset({"slot"}),
+            terminal=True,
+        ),
+    )
+    slots = {
+        "universe": {"rules": []},
+        "alpha": {"rules": [
+            {
+                "id": "later", "label": "Later rule", "priority": 20,
+                "once": False, "when": {"type": "bool", "value": True},
+                "then": [{"type": "emit_insight"}],
+            },
+            {
+                "id": "first", "label": "First rule", "priority": 1,
+                "once": True, "once_scope": "security",
+                "when": {"type": "bool", "value": True},
+                "then": [{"type": "emit_insight"}],
+            },
+        ]},
+        "portfolio": {"rules": []},
+        "risk": {"mode": "no_risk", "rules": []},
+        "execution": {"rules": []},
+    }
+
+    class ScopedContext:
+        def __init__(self):
+            self.actions = StubActionContext()
+            self.fired = set()
+
+        def expression_context(self):
+            return ExpressionContext()
+
+        def action_context(self):
+            return self.actions
+
+        def rule_has_fired(self, rule_id, scope):
+            return (rule_id, scope) in self.fired
+
+        def mark_rule_fired(self, rule_id, scope):
+            self.fired.add((rule_id, scope))
+
+    bound = catalog.bind_strategy_slots(slots)
+    assert bound.slots["risk"].configured_no_risk is True
+    context = ScopedContext()
+    assert bound.slots["alpha"].execute(context) == [
+        {"rule_id": "first", "matched": True, "terminal": True},
+    ]
+    assert context.actions.effects == [("extension_effect", "insight")]
+    assert context.fired == {("first", "security")}
+    assert bound.slots["alpha"].execute(context) == [
+        {"rule_id": "first", "matched": False, "terminal": False, "skipped": "once"},
+        {"rule_id": "later", "matched": True, "terminal": True},
+    ]
+
+
+def test_canonical_slot_rule_binding_rejects_unknown_nodes_wrong_slots_and_risk_mode_mismatch() -> None:
+    catalog = ImplementationCatalog.builtins()
+    rule = {
+        "id": "unknown", "label": "Unknown", "priority": 0,
+        "once": False, "when": {"type": "bool", "value": True},
+        "then": [{"type": "python:os.system"}],
+    }
+    with pytest.raises(ValueError, match="unknown implementation ID"):
+        catalog.bind_slot_rule(rule, slot="alpha")
+    with pytest.raises(ValueError, match="unsupported in slot"):
+        catalog.bind_slot_rule({**rule, "then": [{"type": "exit", "fraction": 1}]}, slot="alpha")
+    with pytest.raises(ValueError, match="require mode 'rules'"):
+        catalog.bind_strategy_slots({
+            "universe": {"rules": []}, "alpha": {"rules": []},
+            "portfolio": {"rules": []},
+            "risk": {"rules": [{**rule, "then": [{"type": "exit", "fraction": 1}]}]},
+            "execution": {"rules": []},
+        })
+
+
 def test_boolean_literal_is_false_or_true_without_row_context() -> None:
     catalog = ImplementationCatalog.builtins()
     from sigmarail_spec.evaluate import evaluate_slot_bool
