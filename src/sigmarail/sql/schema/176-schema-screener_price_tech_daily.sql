@@ -122,7 +122,8 @@ CREATE TABLE IF NOT EXISTS screener_price_tech_daily
     `minervini_tt_score_enhanced` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_score_enhanced',
     `minervini_tt_all_conditions_full` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_all_conditions_full',
     `minervini_tt_all_conditions_light` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_all_conditions_light',
-    `minervini_tt_all_conditions_enhanced` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_all_conditions_enhanced'
+    `minervini_tt_all_conditions_enhanced` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_all_conditions_enhanced',
+    `security_type` LowCardinality(String) DEFAULT 'unknown' COMMENT 'Instrument type mapped from tickers.category (ADR 0016 mapping v1): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)
@@ -249,7 +250,8 @@ CREATE VIEW IF NOT EXISTS xform_screener_price_tech_daily (
     `minervini_tt_score_enhanced`,
     `minervini_tt_all_conditions_full`,
     `minervini_tt_all_conditions_light`,
-    `minervini_tt_all_conditions_enhanced`
+    `minervini_tt_all_conditions_enhanced`,
+    `security_type`
 )
 COMMENT '{"order":120,"target":"screener_price_tech_daily","sources":["daily_metrics","daily_metrics_derived","tickers","relative_strength","industry_group_strength","minervini_trend_template"],"chunk_size":"1w"}'
 AS
@@ -364,13 +366,53 @@ SELECT
     coalesce(mttt.tt_score_enhanced, 0) AS minervini_tt_score_enhanced,
     coalesce(mttt.tt_all_conditions_full, 0) AS minervini_tt_all_conditions_full,
     coalesce(mttt.tt_all_conditions_light, 0) AS minervini_tt_all_conditions_light,
-    coalesce(mttt.tt_all_conditions_enhanced, 0) AS minervini_tt_all_conditions_enhanced
+    coalesce(mttt.tt_all_conditions_enhanced, 0) AS minervini_tt_all_conditions_enhanced,
+    multiIf(
+        coalesce(t.category, '') = '', 'unknown',
+        stc.security_type != '', stc.security_type,
+        'other'
+    ) AS security_type
 FROM daily_metrics AS dm FINAL
 LEFT JOIN daily_metrics_derived AS dmd FINAL
     ON dm.ticker = dmd.ticker AND dm.date = dmd.date
    AND dmd.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
 LEFT JOIN tickers AS t FINAL
     ON dm.ticker = t.ticker
+LEFT JOIN (
+    -- security_type mapping v1 (ADR 0016): Sharadar TICKERS category -> security_type.
+    -- Unlisted categories map to 'other'; a blank category (ticker missing from
+    -- TICKERS) maps to 'unknown'. Changing it requires repopulating this table.
+    SELECT category, security_type
+    FROM values(
+        'category String, security_type String',
+        ('Domestic Common Stock', 'common_stock'),
+        ('Domestic Common Stock Primary Class', 'common_stock'),
+        ('Domestic Common Stock Secondary Class', 'common_stock'),
+        ('Canadian Common Stock', 'common_stock'),
+        ('Canadian Common Stock Primary Class', 'common_stock'),
+        ('Canadian Common Stock Secondary Class', 'common_stock'),
+        ('ADR Common Stock', 'adr'),
+        ('ADR Common Stock Primary Class', 'adr'),
+        ('ADR Common Stock Secondary Class', 'adr'),
+        ('ETF', 'etf'),
+        ('ETMF', 'etf'),
+        ('ETN', 'etn'),
+        ('CEF', 'cef'),
+        ('IDX', 'index'),
+        ('Domestic Preferred Stock', 'preferred'),
+        ('ADR Preferred Stock', 'preferred'),
+        ('Canadian Preferred Stock', 'preferred'),
+        ('CEF Preferred', 'preferred'),
+        ('Domestic Common Stock Warrant', 'warrant'),
+        ('ADR Common Stock Warrant', 'warrant'),
+        ('Canadian Common Stock Warrant', 'warrant'),
+        ('CEF Warrant', 'warrant'),
+        ('UNIT', 'unit'),
+        ('ETD', 'other'),
+        ('MF', 'other')
+    )
+) AS stc
+    ON coalesce(t.category, '') = stc.category
 LEFT JOIN relative_strength AS rs FINAL
     ON dm.ticker = rs.ticker AND dm.date = rs.date
    AND rs.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}

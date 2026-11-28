@@ -1939,11 +1939,12 @@
         "minervini_tt_score_enhanced",
         "minervini_tt_all_conditions_full",
         "minervini_tt_all_conditions_light",
-        "minervini_tt_all_conditions_enhanced"
+        "minervini_tt_all_conditions_enhanced",
+        "security_type"
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/176-schema-screener_price_tech_daily.sql",
-      "sql_sha256": "32df717dd34fb515fce2a6b03d3baf12d6947cc7cd76149ad3ff78be05cc7a8d",
+      "sql_sha256": "c85bf3d53e12be0fdcc584597c29533bc3c22b2935a95f0637e3b674d2ba9d31",
       "target": "screener_price_tech_daily",
       "view": "xform_screener_price_tech_daily"
     },

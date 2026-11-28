@@ -87,6 +87,7 @@ def _seed_prices(client: clickhouse_connect.driver.Client) -> None:
                     "NASDAQ",                    # exchange
                     "USD",                       # currency
                     "Domestic Common Stock",     # category
+                    "common_stock",              # security_type (ADR 0016 mapping)
                     px,                          # close
                     px,                          # closeadj
                     1_000_000.0,                 # volume
@@ -97,7 +98,7 @@ def _seed_prices(client: clickhouse_connect.driver.Client) -> None:
         rows,
         column_names=[
             "ticker", "date", "company_name", "sector", "industry",
-            "exchange", "currency", "category", "close", "closeadj", "volume",
+            "exchange", "currency", "category", "security_type", "close", "closeadj", "volume",
         ],
     )
 
