@@ -15521,6 +15521,7 @@
       "direct_inputs": [
         "daily_metrics",
         "daily_metrics_derived",
+        "daily_prices",
         "tickers",
         "relative_strength",
         "industry_group_strength",
@@ -16977,6 +16978,19 @@
           "type": "LowCardinality(String)",
           "comment": "Instrument type mapped from tickers.category (ADR 0016 mapping v1): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown",
           "id": "sigmarail.field.screener_price_tech_daily.security_type.security_type",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "close_raw",
+          "type": "Nullable(Float64)",
+          "comment": "Close - raw as traded, not adjusted (daily_prices.closeunadj; ADR 0015 raw basis for price levels)",
+          "id": "sigmarail.field.screener_price_tech_daily.close_raw.close_raw",
           "classification": "sharadar_derived",
           "lineage_roots": [
             "sep",

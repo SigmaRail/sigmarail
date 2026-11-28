@@ -22681,6 +22681,27 @@
       "type": "Nullable(Float64)"
     },
     {
+      "column": "close_raw",
+      "description": "Close - raw as traded, not adjusted (daily_prices.closeunadj; ADR 0015 raw basis for price levels)",
+      "id": "sigmarail.field.screener_price_tech_daily.close_raw.close_raw",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Close - raw as traded, not adjusted (daily_prices.closeunadj; ADR 0015 raw basis for price levels)",
+        "id": "sigmarail.mart.screener_price_tech_daily.close_raw",
+        "kind": "concept",
+        "title": "close raw"
+      },
+      "name": "close_raw",
+      "sql": "screener_price_tech_daily.close_raw",
+      "table": "screener_price_tech_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
       "column": "closeadj",
       "description": "Close - fully adjusted (daily_metrics.closeadj)",
       "id": "sigmarail.field.screener_price_tech_daily.closeadj.closeadj",

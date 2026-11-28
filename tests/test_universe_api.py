@@ -278,6 +278,24 @@ def test_screener_security_type_maps_synthetic_categories(global_client) -> None
 
 
 @pytest.mark.integration
+def test_screener_close_raw_is_the_unadjusted_close(global_client) -> None:
+    """ADR 0015: price levels use the raw (as traded) basis, exposed as close_raw."""
+    total, matched = global_client.query(
+        """
+        SELECT
+            count(),
+            countIf(s.close_raw IS NOT NULL AND s.close_raw = p.closeunadj)
+        FROM screener_price_tech_daily AS s FINAL
+        INNER JOIN daily_prices AS p FINAL ON s.ticker = p.ticker AND s.date = p.date
+        WHERE p.closeunadj IS NOT NULL
+        """
+    ).result_rows[0]
+
+    assert total > 0
+    assert matched == total
+
+
+@pytest.mark.integration
 def test_universe_filters_on_security_type(global_client) -> None:
     from sigmarail.universe import universe_run
 
