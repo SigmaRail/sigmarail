@@ -182,5 +182,7 @@ describe("defaults", () => {
     expect(rule.enabled).toBe(false);
     expect(rule.when).toEqual({ type: "bool", value: false });
     expect(rule.then).toEqual([]);
+    const [roundTripped] = parseRules(rulesToJson([rule]));
+    expect(roundTripped).toMatchObject({ enabled: false, then: [] });
   });
 });

@@ -333,7 +333,7 @@ export function summarizeRule(rule: Pick<RuleSpec, "when" | "then">): string {
   return `When ${condition}, ${actions.join(", then ") || "take no action"}.`;
 }
 
-/** Parse unknown JSON into RuleSpec[]; silently drops invalid entries (best effort). */
+/** Parse stored rules, preserving inert drafts so the editor can finish composing them. */
 export function parseRules(raw: unknown): RuleSpec[] {
   if (!Array.isArray(raw)) return [];
   const out: RuleSpec[] = [];
@@ -343,9 +343,9 @@ export function parseRules(raw: unknown): RuleSpec[] {
     if (typeof r.name !== "string" || !r.name) continue;
     if (!r.when || typeof r.when !== "object") continue;
     const then = Array.isArray(r.then) ? (r.then as RuleAction[]) : [];
-    if (!then.length) continue;
     out.push({
       name: r.name,
+      enabled: typeof r.enabled === "boolean" ? r.enabled : undefined,
       priority: typeof r.priority === "number" ? r.priority : 0,
       once: r.once === true,
       when: normalizeBoolAst(r.when) as Record<string, unknown>,
@@ -403,6 +403,7 @@ export function normalizeBoolAst(node: unknown): unknown {
 export function rulesToJson(rules: RuleSpec[]): Record<string, unknown>[] {
   return rules.map((r) => ({
     name: r.name,
+    ...(r.enabled !== undefined ? { enabled: r.enabled } : {}),
     priority: r.priority ?? 0,
     once: r.once === true,
     when: r.when,

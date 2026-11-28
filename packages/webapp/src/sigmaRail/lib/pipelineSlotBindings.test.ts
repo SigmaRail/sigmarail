@@ -127,6 +127,8 @@ describe("pipelineSlotBindings", () => {
     const exit = next.stages.find((stage) => stage.mode === "exit");
     expect(exit?.rules).toHaveLength(1);
     expect(exit?.rules?.[0]?.enabled).toBe(false);
+    expect(exitRulesFromDoc(next)).toHaveLength(1);
+    expect(exitRulesFromDoc(next)[0]?.enabled).toBe(false);
     expect(exit?.tranches).toBeUndefined();
     expect(exit?.trailing_stop_pct).toBeUndefined();
     expect(exit?.max_hold_days).toBeUndefined();
