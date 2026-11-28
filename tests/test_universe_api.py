@@ -259,3 +259,43 @@ def test_lean_universe_reads_synthetic_rows_and_computed_values(global_client) -
     assert result["rows"][0]["ticker"] == "AAPL"
     assert result["rows"][0]["above_50"] == 1
     assert result["rows"][0]["score"] == pytest.approx(result["rows"][0]["close"] / 50)
+
+
+@pytest.mark.integration
+def test_screener_security_type_maps_synthetic_categories(global_client) -> None:
+    rows = global_client.query(
+        "SELECT DISTINCT category, security_type FROM screener_price_tech_daily FINAL ORDER BY category"
+    ).result_rows
+    mapping = dict(rows)
+
+    assert mapping["Domestic Common Stock"] == "common_stock"
+    assert mapping["Domestic Common Stock Primary Class"] == "common_stock"
+    assert mapping["ETF"] == "etf"
+    assert mapping["IDX"] == "index"
+    assert set(mapping.values()) <= {
+        "common_stock", "adr", "etf", "etn", "cef", "index", "preferred", "warrant", "unit", "other", "unknown",
+    }
+
+
+@pytest.mark.integration
+def test_universe_filters_on_security_type(global_client) -> None:
+    from sigmarail.universe import universe_run
+
+    request = _request()
+    request["spec"]["where"] = {
+        "type": "any",
+        "items": [
+            {"type": "eq", "left": {"type": "col", "name": "security_type"}, "right": {"type": "lit", "value": value}}
+            for value in ("common_stock", "adr")
+        ],
+    }
+    request["spec"]["select"] = ["ticker", "date", "close", "security_type"]
+    request["spec"]["computed"] = []
+    request["spec"].pop("post_where")
+    request["spec"]["order_by"] = [{"field": "ticker", "direction": "asc"}]
+    result = universe_run(request, client=global_client)
+
+    assert "error" not in result, result
+    assert result["row_count"] > 0
+    assert {row["security_type"] for row in result["rows"]} <= {"common_stock", "adr"}
+    assert not {"SPY", "QQQ"} & {row["ticker"] for row in result["rows"]}
