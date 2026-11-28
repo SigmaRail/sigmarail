@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 from datetime import date
 from pathlib import Path
 
@@ -143,8 +144,21 @@ def sigmarail_clickhouse_service(request, pytestconfig, sigmarail_synthetic_data
     # pytest-docker owns startup and teardown; requesting it here makes the
     # service live for every test that consumes this session fixture.
     services = request.getfixturevalue("docker_services")
-    http_port = services.port_for("clickhouse", 8123)
-    native_port = services.port_for("clickhouse", 9000)
+    # Compose can briefly report port 0 while the container starts. Never let a
+    # 0 through: clickhouse_connect treats port 0 as its default, 8123, which is
+    # the workstation's real ClickHouse, and setup would run against it.
+    http_port = native_port = 0
+    for _ in range(30):
+        http_port = int(services.port_for("clickhouse", 8123) or 0)
+        native_port = int(services.port_for("clickhouse", 9000) or 0)
+        if http_port > 0 and native_port > 0:
+            break
+        time.sleep(1)
+    if http_port <= 0 or native_port <= 0:
+        pytest.fail(
+            "Docker Compose did not report the test ClickHouse ports "
+            f"(http={http_port}, native={native_port}); refusing to fall back to a default ClickHouse."
+        )
     compose_file = str(pytestconfig.rootpath / "docker-compose.test.yml")
     project = request.getfixturevalue("docker_compose_project_name")
     container_result = subprocess.run(
