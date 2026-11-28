@@ -1,0 +1,33 @@
+# Decision records
+
+One decision per file. Read only the records your task touches; the index below says which.
+
+## Process
+
+1. **Propose:** copy [template.md](template.md) to the next number with status `Proposed`, link the section of `docs/architecture/` it implements, and open a PR.
+2. **Review:** the owner comments on the PR. Discussion and changes stay on the PR, not only in chat.
+3. **Accept:** change the status to `Accepted` with the date in the same or a follow-up PR.
+4. **Change:** never rewrite an accepted record's decision. Write a new record and set the old one to `Superseded by NNNN`.
+5. **Implement:** implementation work is a GitHub issue labeled `design` that names the records it implements; its PRs cite them.
+
+Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
+
+## Index
+
+| # | Decision | Status | Read when changing |
+|---|---|---|---|
+| [0001](0001-design-records-in-repo.md) | Record design decisions in the repository | Accepted | the design process |
+| [0002](0002-sql-first-metrics.md) | Compute metrics SQL first | Accepted | metrics, screener fields, transforms |
+| [0003](0003-three-valued-logic.md) | Distinguish unknown fields, insufficient history and missing data | Accepted | expression evaluation or SQL lowering |
+| [0004](0004-one-expression-grammar.md) | Use one expression and query grammar | Accepted | expression, query or rule node types |
+| [0005](0005-rules-return-effects.md) | Rule actions return effects | Accepted | rules, actions, rule execution |
+| [0006](0006-slot-no-match.md) | Define what no matching rule means per slot | Accepted | slot adapters, Portfolio, Risk, Execution |
+| [0007](0007-explicit-run-settings.md) | Require explicit run settings | Accepted | backtest, optimization, live submission |
+| [0008](0008-metric-registry-home.md) | Keep the metric registry with the module registry | Accepted | metric or module registries |
+| [0009](0009-strategy-document-v3.md) | Start strategy document version 3 | Accepted | the strategy document schema |
+| [0010](0010-sql-lowering-with-sqlglot.md) | Lower expressions to SQL through sqlglot | Accepted | SQL compilation or query execution |
+| [0011](0011-version-1-scope.md) | Version 1 scope | Accepted | anything that adds an asset class, cadence or position type |
+| [0012](0012-strategy-state.md) | Position, order and account state | Accepted | state services, rule namespaces, live recovery |
+| [0013](0013-portfolio-allocation.md) | Choose among candidates with a declared allocation step | Accepted | Portfolio slot, sizing, position limits |
+| [0014](0014-run-input-capture.md) | Capture run inputs for reproducibility | Accepted | run packages, backtest data loading, optimization |
+| [0015](0015-timing-price-basis-stops.md) | Decision timing, price basis and stops | Accepted | schedules, price fields, stops, Execution |

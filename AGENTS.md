@@ -17,6 +17,12 @@ as a second source of Spec behavior.
 - `packages/` contains deployable services and frontend packages. Services in this repository
   should consume the local Spec package; downstream projects use a published, pinned PyPI version.
 
+## Design records
+
+- Decisions are in `docs/adr/` and living design in `docs/architecture/`; each folder's `README.md` is the index.
+- Before changing a strategy, expression, metric, query, rule, slot or run contract, read only the records the index lists for that area. Accepted records are binding.
+- A change that conflicts with an accepted record needs a new record first. Use the `$sigmarail-design-record` skill to propose or update decisions and to brief subagents with minimal context.
+
 ## Contract-first changes
 
 Strategies have exactly five fixed slots: universe selection, alpha, portfolio construction, risk

@@ -1,0 +1,13 @@
+# Architecture
+
+Living design documents. Each states its status and the revision it describes. Decisions are recorded separately in [`../adr/`](../adr/README.md).
+
+| Document | Status | Covers |
+|---|---|---|
+| [strategy-expression-architecture.md](strategy-expression-architecture.md) | Accepted | expressions, metrics, queries, rules, slots, runs, MCP surface |
+| [spy-buy-and-hold-trace.md](spy-buy-and-hold-trace.md) | Analysis | SPY buy-and-hold traced through the current code |
+| [reference/spy-buy-and-hold.md](reference/spy-buy-and-hold.md) | Accepted | SPY expected results; acceptance test for the slot framework |
+| [reference/liquid-universe.md](reference/liquid-universe.md) | Accepted | screening, price basis, missing history, incomplete-strategy rejection |
+| [reference/daily-momentum.md](reference/daily-momentum.md) | Accepted | ranking, allocation, exits and slot reuse |
+
+Superseded documents carry a note at the top pointing to their replacement and should not be followed.
