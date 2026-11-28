@@ -5,6 +5,7 @@ import { RiskSlotCard } from "./RiskSlotCard";
 import { upsertPolicyRuleForBinding } from "./PolicyRulesPanel";
 import { ExecutionSlotCard } from "./ExecutionSlotCard";
 import { CanonicalSlotsEditor, emptyCanonicalStrategy, type CanonicalStrategyDocument } from "./CanonicalSlotsEditor";
+import { migrateLegacyUniverseToCanonical } from "./legacyUniverseMigration";
 import { studioAgentBridge, setPathValue } from "../../lib/studioAgentBridge";
 import { StrategyEditorView } from "../strategy/StrategyEditorView";
 import type { PipelineDocument, SlotExpr } from "../strategy/StrategyDocument";
@@ -213,6 +214,8 @@ export function AlgorithmStudioView({
     const requestedSlot = searchParams.get("slot");
     return isStrategySlotKey(requestedSlot) ? requestedSlot : "universe";
   });
+  const [migrationPending, setMigrationPending] = useState(false);
+  const [migrationError, setMigrationError] = useState<string | null>(null);
 
   useEffect(() => {
     const requestedSlot = searchParams.get("slot");
@@ -675,6 +678,28 @@ export function AlgorithmStudioView({
   }
 
   if (isLegacyRuleDocument) {
+    const migration = pipelineDoc ? migrateLegacyUniverseToCanonical(
+      pipelineDoc,
+      `legacy-universe-${Date.now().toString(36)}`,
+    ) : null;
+    const migrateUniverse = async () => {
+      if (!migration || !onForkStrategy) return;
+      setMigrationPending(true);
+      setMigrationError(null);
+      const title = migration.document.strategy_name;
+      const nextId = `canonical-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+      commitPipelineDoc(migration.document as unknown as PipelineDocument);
+      onChangeTitle?.(title);
+      onChangeIrId?.(nextId);
+      selectStrategySlot("universe");
+      try {
+        await onForkStrategy(nextId, title, migration.report.join(" "));
+      } catch (error) {
+        setMigrationError(error instanceof Error ? error.message : "Canonical draft fork failed.");
+      } finally {
+        setMigrationPending(false);
+      }
+    };
     return <div className="space-y-3">
       <Card className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 shadow-none">
         <div className="min-w-0"><Badge variant="muted">Legacy strategy · read only</Badge><span className="ml-2 truncate font-mono text-xs">{loadedSpec?.ir_id ?? composeTitle}</span></div>
@@ -683,7 +708,14 @@ export function AlgorithmStudioView({
       <section className="rounded border border-warn/50 bg-warn/10 p-4 text-sm" aria-label="Legacy strategy editing notice">
         <h2 className="font-semibold">This strategy uses the legacy slot editor</h2>
         <p className="mt-2 text-xs text-muted-foreground">Its saved stages and fixed risk controls have not been converted to composable expression rules. The legacy controls are hidden here so editing does not imply that they are canonical rules. The saved strategy remains unchanged.</p>
-        <p className="mt-2 text-xs text-muted-foreground">To build with composable rules, create a new canonical strategy from the strategy library. A migration path will be available when every legacy behavior can be represented and checked without guessing.</p>
+        {migration ? <div className="mt-3 rounded border border-line bg-surface p-3" aria-label="Universe migration preview">
+          <h3 className="text-xs font-semibold">Move the saved screener expression into a canonical draft</h3>
+          <ul className="mt-2 list-disc pl-4 text-xs text-muted-foreground">{migration.report.map((item) => <li key={item}>{item}</li>)}</ul>
+          <Button type="button" className="mt-3" variant="outline" disabled={migrationPending || saveStrategyPending || !onForkStrategy} onClick={() => void migrateUniverse()}>
+            {migrationPending ? "Creating canonical draft…" : "Fork Universe query to canonical draft"}
+          </Button>
+          {migrationError ? <p className="mt-2 text-xs text-danger" role="alert">{migrationError}</p> : null}
+        </div> : <p className="mt-2 text-xs text-muted-foreground">This legacy Universe configuration cannot be converted automatically without changing its screener behavior. Create a canonical draft and re-author the slots manually.</p>}
       </section>
       <details className="rounded border border-line p-3">
         <summary className="cursor-pointer text-xs font-medium">Inspect saved legacy document</summary>
