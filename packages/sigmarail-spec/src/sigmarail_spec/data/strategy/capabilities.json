@@ -1,10 +1,13 @@
 {
   "actions": [
     {
+      "authoring_contracts": [
+        "legacy_rule"
+      ],
       "backends": [
         "python"
       ],
-      "description": "Advance the configured pyramid phase and emit the sized add target.",
+      "description": "Advance the legacy configured pyramid phase and emit the sized add target.",
       "example": {
         "size_scale": 0.5,
         "type": "add"
@@ -33,10 +36,14 @@
       ],
       "state_effect": "order+pyramid",
       "terminal": true,
-      "timing": "Portfolio Construction pass for an invested candidate",
+      "timing": "Legacy Portfolio Construction pass for an invested candidate",
       "version": 1
     },
     {
+      "authoring_contracts": [
+        "legacy_rule",
+        "slot_rules_v1"
+      ],
       "backends": [
         "python"
       ],
@@ -74,6 +81,9 @@
       "version": 1
     },
     {
+      "authoring_contracts": [
+        "legacy_rule"
+      ],
       "backends": [
         "python"
       ],
@@ -110,6 +120,9 @@
       "version": 1
     },
     {
+      "authoring_contracts": [
+        "legacy_rule"
+      ],
       "backends": [
         "python"
       ],
@@ -209,6 +222,10 @@
       "version": 1
     },
     {
+      "authoring_contracts": [
+        "legacy_rule",
+        "slot_rules_v1"
+      ],
       "backends": [
         "python"
       ],
@@ -276,10 +293,13 @@
       "version": 1
     },
     {
+      "authoring_contracts": [
+        "legacy_rule"
+      ],
       "backends": [
         "python"
       ],
-      "description": "Emit a new position target using the slot sizing expression multiplied by this scale.",
+      "description": "Emit a new position target using the legacy slot sizing expression multiplied by this scale.",
       "example": {
         "size_scale": 1.0,
         "type": "enter"
@@ -308,10 +328,14 @@
       ],
       "state_effect": "order+slot+pyramid",
       "terminal": true,
-      "timing": "Portfolio Construction pass for each eligible candidate",
+      "timing": "Legacy Portfolio Construction pass for each eligible candidate",
       "version": 1
     },
     {
+      "authoring_contracts": [
+        "legacy_rule",
+        "slot_rules_v1"
+      ],
       "backends": [
         "python"
       ],
@@ -348,6 +372,10 @@
       "version": 1
     },
     {
+      "authoring_contracts": [
+        "legacy_rule",
+        "slot_rules_v1"
+      ],
       "backends": [
         "python"
       ],
@@ -369,6 +397,10 @@
       "version": 1
     },
     {
+      "authoring_contracts": [
+        "legacy_rule",
+        "slot_rules_v1"
+      ],
       "backends": [
         "python"
       ],
@@ -408,6 +440,10 @@
       "version": 1
     },
     {
+      "authoring_contracts": [
+        "legacy_rule",
+        "slot_rules_v1"
+      ],
       "backends": [
         "python"
       ],
@@ -464,6 +500,10 @@
       "version": 1
     },
     {
+      "authoring_contracts": [
+        "legacy_rule",
+        "slot_rules_v1"
+      ],
       "backends": [
         "python"
       ],
@@ -500,6 +540,10 @@
       "version": 1
     },
     {
+      "authoring_contracts": [
+        "legacy_rule",
+        "slot_rules_v1"
+      ],
       "backends": [
         "python"
       ],
@@ -537,6 +581,10 @@
       "version": 1
     },
     {
+      "authoring_contracts": [
+        "legacy_rule",
+        "slot_rules_v1"
+      ],
       "backends": [
         "python"
       ],
@@ -558,6 +606,10 @@
       "version": 1
     },
     {
+      "authoring_contracts": [
+        "legacy_rule",
+        "slot_rules_v1"
+      ],
       "backends": [
         "python"
       ],
@@ -594,10 +646,14 @@
       "version": 1
     }
   ],
-  "description": "Human and agent reference for the bounded strategy slot rules and their evaluation contract.",
+  "description": "Human and agent reference for composable five-slot strategy rules and their evaluation contract.",
   "expression_nodes": [
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -634,6 +690,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -672,6 +732,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -710,6 +774,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -747,6 +815,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -780,6 +852,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -820,6 +896,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -856,6 +936,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -892,6 +976,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -928,6 +1016,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -964,6 +1056,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -1004,6 +1100,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -1043,6 +1143,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -1081,6 +1185,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -1120,6 +1228,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -1159,6 +1271,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -1194,6 +1310,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -1229,6 +1349,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -1268,6 +1392,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -1307,6 +1435,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -1343,6 +1475,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -1379,6 +1515,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -1417,6 +1557,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -1454,6 +1598,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -1488,6 +1636,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -1521,6 +1673,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -1553,6 +1709,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -1582,6 +1742,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -1611,6 +1775,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -1646,6 +1814,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -1678,82 +1850,230 @@
     }
   ],
   "extension_contract": "Host code explicitly imports trusted Pydantic expression/action classes and injects them into an immutable ImplementationCatalog. Each class owns validation and execution; catalog metadata declares result type, slots, sites, contexts, and backend support. Strategy JSON selects only approved type IDs and cannot name Python import paths.",
+  "slot_rule_contract": {
+    "composition": "Each rule contains a typed boolean expression, stable identity, priority and once metadata, and ordered typed actions.",
+    "condition": "A rule matches only when its expression evaluates to true; false and unknown/missing values do not match.",
+    "empty_slots": "An empty slot is valid in a saved draft, produces a slot warning, and blocks every run admission path.",
+    "extension_safety": "Documents select stable IDs from the host's immutable implementation catalog; documents cannot select Python imports, classes, or callables.",
+    "ordering": "Rules execute by ascending priority, preserving authored order for ties. Actions execute in authored order.",
+    "risk_noop": "Risk may be configured with mode=no_risk and no rules; absence of a risk selection is not equivalent.",
+    "runtime_gate": "Catalog backends describe implementation availability. Authoring support alone never implies LEAN execution support.",
+    "terminal": "A matched terminal action stops lower-priority rules in that slot for the current evaluation unit.",
+    "version": 1
+  },
   "slots": {
     "Alpha": {
-      "actions": [],
+      "actions": [
+        {
+          "authoring_contracts": [
+            "legacy_rule",
+            "slot_rules_v1"
+          ],
+          "backends": [
+            "python"
+          ],
+          "description": "Emit a directional insight for the current eligible candidate for the configured number of days.",
+          "example": {
+            "direction": "up",
+            "period_days": 1,
+            "type": "emit_insight",
+            "weight": 1.0
+          },
+          "id": "emit_insight",
+          "label": "Emit insight",
+          "literal_args": [
+            "direction"
+          ],
+          "operand_args": [
+            "period_days",
+            "weight"
+          ],
+          "parameters": [
+            {
+              "description": "",
+              "kind": "literal",
+              "label": "Direction",
+              "name": "direction",
+              "required": true,
+              "schema": {
+                "enum": [
+                  "up",
+                  "down",
+                  "flat"
+                ],
+                "type": "string"
+              }
+            },
+            {
+              "description": "",
+              "kind": "operand",
+              "label": "Period Days",
+              "name": "period_days",
+              "required": true,
+              "schema": {
+                "result_type": "number",
+                "type": "expression"
+              }
+            },
+            {
+              "description": "",
+              "kind": "operand",
+              "label": "Weight",
+              "name": "weight",
+              "required": false,
+              "schema": {
+                "result_type": "number",
+                "type": "expression"
+              }
+            }
+          ],
+          "slots": [
+            "alpha"
+          ],
+          "state_effect": "lean_insight",
+          "terminal": true,
+          "timing": "Alpha evaluation after universe membership",
+          "version": 1
+        }
+      ],
+      "canonical_id": "alpha",
       "decisions": [
         {
-          "description": "Emit an Up insight when the selected row satisfies the configured BoolExpr or registered trigger lowering.",
+          "description": "Compose a boolean signal expression with explicit insight effects. Feature warm-up and missing data follow each selected expression node's capability metadata.",
           "effects": [
-            "Creates or withholds candidate insights for PortfolioConstruction"
+            "Creates or withholds candidate insights for Portfolio"
           ],
           "example": {
-            "expr": {
+            "id": "long_signal",
+            "label": "Long signal",
+            "once": false,
+            "priority": 0,
+            "then": [
+              {
+                "direction": "up",
+                "period_days": 1,
+                "type": "emit_insight"
+              }
+            ],
+            "when": {
               "left": {
-                "name": "rs_rating",
+                "name": "close",
                 "type": "col"
               },
               "right": {
                 "type": "lit",
-                "value": 80
+                "value": 50
               },
               "type": "gte"
             }
           },
-          "id": "entry_trigger",
+          "id": "signal_rule",
           "inputs": [
             "selected row fields",
-            "current price when available",
-            "entry_triggers",
-            "setup_expr",
-            "eligibility_expr",
-            "direction_expr",
-            "confidence_expr"
+            "candidate context",
+            "authored expression nodes"
           ],
-          "label": "Entry trigger",
-          "timing": "Daily Alpha update after universe membership refresh"
+          "label": "Signal rule",
+          "timing": "After Universe membership refresh and before Portfolio construction"
         }
       ],
-      "entry_trigger_types": [
-        "breakout",
-        "ema_cross",
-        "pivot_breakout",
-        "pullback_to_sma",
-        "vcp_complete"
-      ],
-      "purpose": "Emit insights from selected securities and measures.",
-      "rule_surface": "Entry trigger BoolExpr and fixed Alpha model configuration; evaluates during the daily selection pass."
+      "label": "Alpha",
+      "purpose": "Evaluate authored signal rules and emit or expire insights.",
+      "rule_surface": "Ordered SlotRule objects. Each when expression evaluates against selected candidate data; explicit actions emit or expire directional insights."
     },
     "Execution": {
-      "actions": [],
-      "decisions": [
+      "actions": [
         {
-          "description": "Submit Risk-approved targets using the configured supported fill session and LEAN execution model.",
-          "effects": [
-            "Creates order attempts and determines fill timing"
+          "authoring_contracts": [
+            "legacy_rule",
+            "slot_rules_v1"
           ],
+          "backends": [
+            "python"
+          ],
+          "description": "Apply a market-on-open or market-on-close intent to matching portfolio targets using prior completed data.",
           "example": {
-            "fill_session": "close"
+            "session": "moo",
+            "type": "market_order"
           },
-          "id": "order_execution",
-          "inputs": [
-            "portfolio targets",
-            "fill_session"
+          "id": "market_order",
+          "label": "Market order",
+          "literal_args": [
+            "session"
           ],
-          "label": "Order execution",
-          "timing": "After RiskManagement returns final targets"
+          "operand_args": [],
+          "parameters": [
+            {
+              "description": "",
+              "kind": "literal",
+              "label": "Session",
+              "name": "session",
+              "required": true,
+              "schema": {
+                "enum": [
+                  "moo",
+                  "moc"
+                ],
+                "type": "string"
+              }
+            }
+          ],
+          "slots": [
+            "execution"
+          ],
+          "state_effect": "order_intent",
+          "terminal": true,
+          "timing": "Execution of a portfolio target",
+          "version": 1
         }
       ],
-      "purpose": "Submit target orders using the selected fill session.",
-      "rule_surface": "Structured fill_session configuration; evaluated when targets are submitted for execution."
+      "canonical_id": "execution",
+      "decisions": [
+        {
+          "description": "Compose a target or order-state predicate with an explicit order action. The execution adapter cannot infer a session or retry policy from an absent field.",
+          "effects": [
+            "Creates order intents tracked through submit, rejection, cancel, partial fill, and fill"
+          ],
+          "example": {
+            "id": "market_open",
+            "label": "Market on open",
+            "once": false,
+            "priority": 0,
+            "then": [
+              {
+                "session": "moo",
+                "type": "market_order"
+              }
+            ],
+            "when": {
+              "type": "bool",
+              "value": true
+            }
+          },
+          "id": "order_rule",
+          "inputs": [
+            "approved targets",
+            "order state",
+            "account and market context"
+          ],
+          "label": "Order rule",
+          "timing": "After Risk returns approved targets and before order submission"
+        }
+      ],
+      "label": "Execution",
+      "purpose": "Evaluate order rules and apply explicit order intent to approved targets.",
+      "rule_surface": "Ordered SlotRule objects evaluated against risk-approved targets and order state; order type, session, and lifecycle behavior must be explicit actions."
     },
     "PortfolioConstruction": {
       "actions": [
         {
+          "authoring_contracts": [
+            "legacy_rule"
+          ],
           "backends": [
             "python"
           ],
-          "description": "Advance the configured pyramid phase and emit the sized add target.",
+          "description": "Advance the legacy configured pyramid phase and emit the sized add target.",
           "example": {
             "size_scale": 0.5,
             "type": "add"
@@ -1782,10 +2102,14 @@
           ],
           "state_effect": "order+pyramid",
           "terminal": true,
-          "timing": "Portfolio Construction pass for an invested candidate",
+          "timing": "Legacy Portfolio Construction pass for an invested candidate",
           "version": 1
         },
         {
+          "authoring_contracts": [
+            "legacy_rule",
+            "slot_rules_v1"
+          ],
           "backends": [
             "python"
           ],
@@ -1823,6 +2147,9 @@
           "version": 1
         },
         {
+          "authoring_contracts": [
+            "legacy_rule"
+          ],
           "backends": [
             "python"
           ],
@@ -1922,10 +2249,13 @@
           "version": 1
         },
         {
+          "authoring_contracts": [
+            "legacy_rule"
+          ],
           "backends": [
             "python"
           ],
-          "description": "Emit a new position target using the slot sizing expression multiplied by this scale.",
+          "description": "Emit a new position target using the legacy slot sizing expression multiplied by this scale.",
           "example": {
             "size_scale": 1.0,
             "type": "enter"
@@ -1954,10 +2284,14 @@
           ],
           "state_effect": "order+slot+pyramid",
           "terminal": true,
-          "timing": "Portfolio Construction pass for each eligible candidate",
+          "timing": "Legacy Portfolio Construction pass for each eligible candidate",
           "version": 1
         },
         {
+          "authoring_contracts": [
+            "legacy_rule",
+            "slot_rules_v1"
+          ],
           "backends": [
             "python"
           ],
@@ -1994,6 +2328,10 @@
           "version": 1
         },
         {
+          "authoring_contracts": [
+            "legacy_rule",
+            "slot_rules_v1"
+          ],
           "backends": [
             "python"
           ],
@@ -2031,6 +2369,10 @@
           "version": 1
         },
         {
+          "authoring_contracts": [
+            "legacy_rule",
+            "slot_rules_v1"
+          ],
           "backends": [
             "python"
           ],
@@ -2052,18 +2394,25 @@
           "version": 1
         }
       ],
+      "canonical_id": "portfolio",
       "decisions": [
         {
-          "description": "Evaluate each rule's when expression in priority order, then apply its slot-eligible actions to the candidate or holding.",
+          "description": "Evaluate each rule's when expression in priority order, then apply slot-eligible actions. Any target weight or size must be an explicit action operand; a hidden sizing policy cannot fill it in.",
           "effects": [
-            "Emits, changes, or withholds portfolio targets; updates slot, pyramid, cooldown, and flag state"
+            "Emits, changes, or withholds portfolio targets; updates explicitly selected slot state"
           ],
           "example": {
-            "name": "enter_qualified_candidate",
+            "id": "target_qualified_candidate",
+            "label": "Target qualified candidate",
+            "once": false,
             "priority": 100,
             "then": [
               {
-                "type": "enter"
+                "to": {
+                  "type": "lit",
+                  "value": 0.1
+                },
+                "type": "resize"
               }
             ],
             "when": {
@@ -2092,12 +2441,17 @@
           "timing": "PortfolioConstruction pass over candidate and holding decision units"
         }
       ],
-      "purpose": "Convert insights and holdings into portfolio targets.",
-      "rule_surface": "Ordered rules evaluated for each candidate and holding during portfolio construction."
+      "label": "Portfolio",
+      "purpose": "Evaluate allocation rules and create or change explicit portfolio targets.",
+      "rule_surface": "Ordered SlotRule objects evaluated for each candidate and holding during portfolio construction."
     },
     "RiskManagement": {
       "actions": [
         {
+          "authoring_contracts": [
+            "legacy_rule",
+            "slot_rules_v1"
+          ],
           "backends": [
             "python"
           ],
@@ -2135,6 +2489,9 @@
           "version": 1
         },
         {
+          "authoring_contracts": [
+            "legacy_rule"
+          ],
           "backends": [
             "python"
           ],
@@ -2171,6 +2528,10 @@
           "version": 1
         },
         {
+          "authoring_contracts": [
+            "legacy_rule",
+            "slot_rules_v1"
+          ],
           "backends": [
             "python"
           ],
@@ -2207,6 +2568,10 @@
           "version": 1
         },
         {
+          "authoring_contracts": [
+            "legacy_rule",
+            "slot_rules_v1"
+          ],
           "backends": [
             "python"
           ],
@@ -2263,6 +2628,10 @@
           "version": 1
         },
         {
+          "authoring_contracts": [
+            "legacy_rule",
+            "slot_rules_v1"
+          ],
           "backends": [
             "python"
           ],
@@ -2300,6 +2669,10 @@
           "version": 1
         },
         {
+          "authoring_contracts": [
+            "legacy_rule",
+            "slot_rules_v1"
+          ],
           "backends": [
             "python"
           ],
@@ -2336,14 +2709,17 @@
           "version": 1
         }
       ],
+      "canonical_id": "risk",
       "decisions": [
         {
-          "description": "Evaluate position-level conditions in priority order and apply the first terminal action while allowing nonterminal state updates to continue.",
+          "description": "Compose a position or account predicate with explicit trim, exit, stop, or state effects. Account-level behavior must be modeled as account-scoped rules and not live in a separate fixed control panel.",
           "effects": [
-            "Exits or trims a position, changes its stop, or updates cooldown and flag state"
+            "Exits or trims positions, changes stops, or updates explicit cooldown and flag state"
           ],
           "example": {
-            "name": "protect_open_position",
+            "id": "protect_position",
+            "label": "Protect position",
+            "once": false,
             "priority": 100,
             "then": [
               {
@@ -2364,69 +2740,93 @@
               "type": "gte"
             }
           },
-          "id": "position_risk_rule",
+          "id": "risk_rule",
           "inputs": [
             "pos.*",
+            "acct.*",
             "regime.*",
-            "T-1 row fields"
+            "available row fields"
           ],
-          "label": "Position risk rule",
-          "timing": "RiskManagement pass for each open position after PortfolioConstruction"
+          "label": "Risk rule",
+          "timing": "Risk pass over the declared evaluation scope after Portfolio construction"
         }
       ],
-      "portfolio_controls": [
-        {
-          "description": "On a peak-to-current portfolio drawdown breach, liquidate invested positions and block positive targets until the calendar-day pause expires.",
-          "example": {
-            "apply_to_always_long": false,
-            "drawdown": 0.1,
-            "pause_days": 20
-          },
-          "id": "circuit_breaker",
-          "inputs": [
-            "drawdown",
-            "pause_days",
-            "apply_to_always_long"
-          ],
-          "label": "Portfolio circuit breaker",
-          "timing": "RiskManagement pass; portfolio-level, after position rules"
+      "explicit_selection": {
+        "no_risk": {
+          "description": "An explicit Risk slot selection. Leaving the slot empty remains a validation warning and blocks runs.",
+          "label": "No risk actions",
+          "mode": "no_risk",
+          "rules": []
         }
-      ],
-      "purpose": "Apply position exits, stops, and risk actions.",
-      "rule_surface": "Ordered rules evaluated for each open position during RiskManagement; circuit breaker is portfolio-wide and runs after position rules."
+      },
+      "label": "Risk",
+      "purpose": "Evaluate position and account risk rules; an explicit no-risk selection is also valid.",
+      "rule_surface": "Ordered SlotRule objects evaluated against declared position or account contexts. A deliberate no-risk choice is an explicit slot mode."
     },
     "UniverseSelection": {
-      "actions": [],
-      "decisions": [
+      "actions": [
         {
-          "description": "Select candidate securities from the configured ClickHouse query and exclude rows that fail the where expression.",
-          "effects": [
-            "Determines membership available to the remaining four slots"
+          "authoring_contracts": [
+            "legacy_rule",
+            "slot_rules_v1"
           ],
+          "backends": [
+            "python"
+          ],
+          "description": "Include this universe row when the rule condition is true. Later lower-priority membership rules are not evaluated for the row.",
           "example": {
-            "left": {
-              "name": "close",
-              "type": "col"
-            },
-            "right": {
-              "type": "lit",
-              "value": 10
-            },
-            "type": "gte"
+            "type": "include_candidate"
           },
-          "id": "universe_filter",
-          "inputs": [
-            "query.select",
-            "query.where",
-            "query.order_by",
-            "query.limit"
+          "id": "include_candidate",
+          "label": "Include candidate",
+          "literal_args": [],
+          "operand_args": [],
+          "parameters": [],
+          "slots": [
+            "universe"
           ],
-          "label": "Universe filter",
-          "timing": "Universe refresh before Alpha evaluates candidates"
+          "state_effect": "universe_membership",
+          "terminal": true,
+          "timing": "Universe candidate evaluation",
+          "version": 1
         }
       ],
-      "purpose": "Select securities from the ClickHouse query AST.",
-      "rule_surface": "Universe.query.where AST; filters each candidate row before it enters the strategy."
+      "canonical_id": "universe",
+      "decisions": [
+        {
+          "description": "Compose a row expression with an explicit membership action. The universe query determines available rows; the slot rule determines which candidates qualify.",
+          "effects": [
+            "Determines membership available to Alpha, Portfolio, Risk, and Execution"
+          ],
+          "example": {
+            "id": "include_spy",
+            "label": "Include SPY",
+            "once": false,
+            "priority": 0,
+            "then": [
+              {
+                "type": "include_candidate"
+              }
+            ],
+            "when": {
+              "tickers": [
+                "SPY"
+              ],
+              "type": "in_tickers"
+            }
+          },
+          "id": "membership_rule",
+          "inputs": [
+            "candidate row fields",
+            "universe query result"
+          ],
+          "label": "Membership rule",
+          "timing": "After query results are loaded and before Alpha evaluates candidates"
+        }
+      ],
+      "label": "Universe",
+      "purpose": "Evaluate authored membership rules over candidates returned by the separate universe query.",
+      "rule_surface": "Ordered SlotRule objects. Each when expression evaluates against one row from the distinct universe query envelope; include_candidate adds that row to strategy membership."
     }
   },
   "version": 1

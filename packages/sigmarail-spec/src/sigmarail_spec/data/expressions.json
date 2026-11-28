@@ -2361,6 +2361,10 @@
   "nodes": [
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -2397,6 +2401,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -2435,6 +2443,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -2473,6 +2485,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -2510,6 +2526,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -2543,6 +2563,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -2583,6 +2607,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -2619,6 +2647,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -2655,6 +2687,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -2691,6 +2727,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -2727,6 +2767,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -2767,6 +2811,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -2806,6 +2854,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -2844,6 +2896,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -2883,6 +2939,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -2922,6 +2982,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -2957,6 +3021,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -2992,6 +3060,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -3031,6 +3103,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -3070,6 +3146,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -3106,6 +3186,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -3142,6 +3226,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -3180,6 +3268,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "clickhouse_sql",
           "python"
@@ -3217,6 +3309,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -3251,6 +3347,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -3284,6 +3384,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -3316,6 +3420,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -3345,6 +3453,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -3374,6 +3486,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],
@@ -3409,6 +3525,10 @@
     },
     {
       "capabilities": {
+        "authoring_contracts": [
+          "legacy_rule",
+          "slot_rules_v1"
+        ],
         "backends": [
           "python"
         ],

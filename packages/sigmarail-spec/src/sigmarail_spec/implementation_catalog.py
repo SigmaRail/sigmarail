@@ -35,6 +35,7 @@ class NodeCapabilities:
     missing_data: str = "fail_closed"
     required_contexts: frozenset[str] = frozenset()
     backends: frozenset[str] = frozenset({"python"})
+    authoring_contracts: frozenset[str] = frozenset({"legacy_rule", "slot_rules_v1"})
     terminal: bool = False
     implementation_revision: str = "1"
     # Child AST paths and required result types. Paths ending in [] traverse
@@ -47,6 +48,7 @@ class NodeCapabilities:
         allowed_slots = {"universe", "alpha", "portfolio", "pcm", "risk", "execution"}
         allowed_sites = {"slot", "universe_query", "graph_policy"}
         allowed_backends = {"python", "clickhouse_sql", "lean"}
+        allowed_contracts = {"legacy_rule", "slot_rules_v1"}
         if not self.type_id or self.type_id.strip() != self.type_id:
             raise ValueError("type_id must be a non-empty trimmed stable ID")
         if not self.slots <= allowed_slots:
@@ -55,6 +57,8 @@ class NodeCapabilities:
             raise ValueError(f"invalid implementation site(s): {sorted(self.sites - allowed_sites)}")
         if not self.backends or not self.backends <= allowed_backends:
             raise ValueError(f"invalid implementation backend(s): {sorted(self.backends - allowed_backends)}")
+        if not self.authoring_contracts or not self.authoring_contracts <= allowed_contracts:
+            raise ValueError(f"invalid authoring contract(s): {sorted(self.authoring_contracts - allowed_contracts)}")
         if not self.implementation_revision:
             raise ValueError("implementation_revision must be non-empty")
         if self.warmup is not None and self.warmup < 0:
@@ -73,6 +77,7 @@ class NodeCapabilities:
             "sites": sorted(self.sites),
             "required_contexts": sorted(self.required_contexts),
             "backends": sorted(self.backends),
+            "authoring_contracts": sorted(self.authoring_contracts),
             "terminal": self.terminal,
             "implementation_revision": self.implementation_revision,
             "child_types": {path: result for path, result in self.child_types},
@@ -184,6 +189,7 @@ class ImplementationCatalog:
                     type_id, "action", result_scope="site_context",
                     missing_data="required_action_inputs_fail_closed",
                     slots=spec.slots, sites=frozenset({"slot"}), terminal=spec.terminal,
+                    authoring_contracts=spec.authoring_contracts,
                     child_types=tuple((name, "number") for name in sorted(spec.operand_args)),
                 ),
             )
@@ -580,6 +586,12 @@ class ImplementationCatalog:
             )
             for action in raw_actions
         )
+        for action in actions:
+            capabilities = self.get(str(getattr(action, "type", ""))).capabilities
+            if "slot_rules_v1" not in capabilities.authoring_contracts:
+                raise ValueError(
+                    f"action {capabilities.type_id!r} is not supported by canonical slot rules v1"
+                )
         return ExecutableSlotRule(
             id=rule_id,
             label=label,

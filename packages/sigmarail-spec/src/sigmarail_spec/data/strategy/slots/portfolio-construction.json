@@ -1,4 +1,9 @@
 {
+  "authoring": {
+    "contract": "slot_rules_v1",
+    "rule_catalog": "sigmarail-spec://v1/strategy/capabilities"
+  },
+  "canonical_id": "portfolio",
   "capability_types": {
     "SigmaRailScreenerPortfolioConstructionModel": [
       "allocation_policy",
@@ -20,7 +25,30 @@
     "expression_core": "sigmarail-spec://v1/expressions/core",
     "runtime_capabilities": "sigmarail-spec://v1/strategy/runtime-capabilities"
   },
-  "purpose": "Convert insights and holdings into portfolio targets.",
+  "label": "Portfolio",
+  "legacy_runtime": {
+    "capability_types": {
+      "SigmaRailScreenerPortfolioConstructionModel": [
+        "allocation_policy",
+        "exit_when_no_bars",
+        "hold_policy",
+        "max_positions",
+        "max_total_exposure",
+        "max_weight",
+        "min_weight",
+        "store",
+        "target_atr_risk",
+        "target_exposure",
+        "uses"
+      ]
+    },
+    "description": "These framework model IDs describe the legacy compiled runtime, not canonical slot-rule choices.",
+    "status": "pinned_migration_only",
+    "type_ids": [
+      "SigmaRailScreenerPortfolioConstructionModel"
+    ]
+  },
+  "purpose": "Evaluate allocation rules and create or change explicit portfolio targets.",
   "slot": "PortfolioConstruction",
   "type_ids": [
     "SigmaRailScreenerPortfolioConstructionModel"

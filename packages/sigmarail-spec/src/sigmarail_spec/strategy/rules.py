@@ -318,6 +318,7 @@ class ActionSpec:
     timing: str
     example: dict[str, Any]
     backends: frozenset[str] = frozenset({"python"})
+    authoring_contracts: frozenset[str] = frozenset({"legacy_rule", "slot_rules_v1"})
 
 
 ACTION_REGISTRY: dict[str, ActionSpec] = {
@@ -327,11 +328,11 @@ ACTION_REGISTRY: dict[str, ActionSpec] = {
     "exit": ActionSpec(1, True, frozenset({"risk"}), frozenset({"fraction"}), frozenset(), "position_target", "Exit", "Sell the configured fraction of a holding; a full exit closes it and stops lower-priority rule evaluation.", "Risk rule evaluation for each open position", {"type": "exit", "fraction": 1.0}),
     "trim": ActionSpec(1, True, frozenset({"risk"}), frozenset({"fraction"}), frozenset(), "position_target", "Trim", "Sell the configured fraction of a holding, retain the remainder, and stop lower-priority rule evaluation for this position.", "Risk rule evaluation for each open position", {"type": "trim", "fraction": 0.25}),
     "ratchet_stop": ActionSpec(1, False, frozenset({"risk"}), frozenset({"to"}), frozenset({"mode"}), "stop_state", "Move stop", "Update the position stop. `max` only tightens it; `set` replaces it.", "Risk rule evaluation before exit checks", {"type": "ratchet_stop", "to": {"type": "col", "name": "sma50d"}, "mode": "max"}),
-    "cap_weight": ActionSpec(1, False, frozenset({"risk"}), frozenset({"to"}), frozenset(), "position_target (deprecated)", "Cap position weight", "Legacy action retained for replay; new concentration limits belong in Portfolio Construction.", "Risk rule evaluation; legacy only", {"type": "cap_weight", "to": 0.1}),
+    "cap_weight": ActionSpec(1, False, frozenset({"risk"}), frozenset({"to"}), frozenset(), "position_target (deprecated)", "Cap position weight", "Legacy action retained for replay; new concentration limits belong in Portfolio Construction.", "Risk rule evaluation; legacy only", {"type": "cap_weight", "to": 0.1}, authoring_contracts=frozenset({"legacy_rule"})),
     "arm_cooldown": ActionSpec(1, False, frozenset({"risk", "pcm"}), frozenset({"days"}), frozenset(), "cooldown_state", "Arm cooldown", "Prevent the slot from repeating an eligible action for the configured number of calendar days.", "Immediately after the matching rule action", {"type": "arm_cooldown", "days": 10}),
     "set_flag": ActionSpec(1, False, frozenset({"risk", "pcm"}), frozenset(), frozenset({"flag"}), "flag_state", "Set position flag", "Store a named per-position flag for later rules to inspect.", "Immediately after the matching rule action", {"type": "set_flag", "flag": "runner_active"}),
-    "enter": ActionSpec(1, True, frozenset({"pcm"}), frozenset({"size_scale"}), frozenset(), "order+slot+pyramid", "Enter position", "Emit a new position target using the slot sizing expression multiplied by this scale.", "Portfolio Construction pass for each eligible candidate", {"type": "enter", "size_scale": 1.0}),
-    "add": ActionSpec(1, True, frozenset({"pcm"}), frozenset({"size_scale"}), frozenset(), "order+pyramid", "Add to position", "Advance the configured pyramid phase and emit the sized add target.", "Portfolio Construction pass for an invested candidate", {"type": "add", "size_scale": 0.5}),
+    "enter": ActionSpec(1, True, frozenset({"pcm"}), frozenset({"size_scale"}), frozenset(), "order+slot+pyramid", "Enter position", "Emit a new position target using the legacy slot sizing expression multiplied by this scale.", "Legacy Portfolio Construction pass for each eligible candidate", {"type": "enter", "size_scale": 1.0}, authoring_contracts=frozenset({"legacy_rule"})),
+    "add": ActionSpec(1, True, frozenset({"pcm"}), frozenset({"size_scale"}), frozenset(), "order+pyramid", "Add to position", "Advance the legacy configured pyramid phase and emit the sized add target.", "Legacy Portfolio Construction pass for an invested candidate", {"type": "add", "size_scale": 0.5}, authoring_contracts=frozenset({"legacy_rule"})),
     "skip": ActionSpec(1, True, frozenset({"pcm"}), frozenset(), frozenset(), "none", "Skip candidate", "Emit no target for this candidate in the current portfolio construction pass.", "Portfolio Construction pass for each candidate", {"type": "skip"}),
     "resize": ActionSpec(1, True, frozenset({"pcm"}), frozenset({"to"}), frozenset(), "order", "Set target weight", "Set the symbol's absolute target portfolio weight; zero exits the position.", "Portfolio Construction pass for each candidate or holding", {"type": "resize", "to": 0.1}),
     "displace": ActionSpec(
@@ -343,6 +344,7 @@ ACTION_REGISTRY: dict[str, ActionSpec] = {
         "Free a position slot by exiting a qualifying incumbent that ranks below the current challenger.",
         "Portfolio Construction pass after candidate qualification",
         {"type": "displace", "min_incumbent_days": 5, "max_incumbent_r": 1.0, "cooldown_days": 14, "max_per_day": 2},
+        authoring_contracts=frozenset({"legacy_rule"}),
     ),
 }
 ACTION_REGISTRY = MappingProxyType(ACTION_REGISTRY)
@@ -438,6 +440,7 @@ def action_catalog() -> list[dict[str, Any]]:
             "version": spec.version,
             "slots": sorted(spec.slots),
             "backends": sorted(spec.backends),
+            "authoring_contracts": sorted(spec.authoring_contracts),
             "terminal": spec.terminal,
             "operand_args": sorted(spec.operand_args),
             "literal_args": sorted(spec.literal_args),

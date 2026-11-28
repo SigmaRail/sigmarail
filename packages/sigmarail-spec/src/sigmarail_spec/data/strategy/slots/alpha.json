@@ -1,4 +1,9 @@
 {
+  "authoring": {
+    "contract": "slot_rules_v1",
+    "rule_catalog": "sigmarail-spec://v1/strategy/capabilities"
+  },
+  "canonical_id": "alpha",
   "capability_types": {
     "SigmaRailScreenerAlphaModel": [
       "entry_trigger_catalog",
@@ -21,7 +26,31 @@
     "expression_core": "sigmarail-spec://v1/expressions/core",
     "runtime_capabilities": "sigmarail-spec://v1/strategy/runtime-capabilities"
   },
-  "purpose": "Emit insights from selected securities and measures.",
+  "label": "Alpha",
+  "legacy_runtime": {
+    "capability_types": {
+      "SigmaRailScreenerAlphaModel": [
+        "entry_trigger_catalog",
+        "entry_triggers",
+        "hold_buffer_rank",
+        "implementation_catalog",
+        "max_positions",
+        "min_hold_days",
+        "signal_duration_days",
+        "signal_mode",
+        "stop_cooldown_days",
+        "stop_loss",
+        "stop_loss_pct",
+        "store"
+      ]
+    },
+    "description": "These framework model IDs describe the legacy compiled runtime, not canonical slot-rule choices.",
+    "status": "pinned_migration_only",
+    "type_ids": [
+      "SigmaRailScreenerAlphaModel"
+    ]
+  },
+  "purpose": "Evaluate authored signal rules and emit or expire insights.",
   "slot": "Alpha",
   "type_ids": [
     "SigmaRailScreenerAlphaModel"

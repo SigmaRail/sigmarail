@@ -6,7 +6,7 @@
     "evaluate.py": "7219d35a72387e55556254ff15fe939443829e137d689847249aaceea446dabc",
     "expr.py": "c1599e9ce7034cdc47429ec785028589e8050c64d182e886332cf9eb0c9df273",
     "expression_context.py": "0c426c6a56f90c2c142bda2d92c09fc06b3029fde4d488ebec2083e04378d95b",
-    "implementation_catalog.py": "502de3b354c0360e7043877a0011c0876fcde1780bd4f7eb7a74c3e17635a759",
+    "implementation_catalog.py": "fe4aadd1139f76e22170c1c1fc1b1d389a3d54c9bd0948b96d9963fd8f82d1e7",
     "lean_framework_parameters.py": "602890860567d366cc110486a985df0a4868e80382ca8d16df78ce3835e120cf",
     "strategy/__init__.py": "d818575cb3af5897c11fae50d20af0bbb2b092fc186a0a3c1ca73dcc30d376b9",
     "strategy/compiler.py": "ea0ec58b079ad38879349d7d7812a85adbec5035756464ae96998976a283a118",
@@ -20,7 +20,7 @@
     "strategy/readiness.py": "fb301c2f86df8c325a38ef05c585d696a60575e5ff5376b903742fe0540a011c",
     "strategy/regime_gate.py": "8ec5ded044f20c04e66c235be21bba510f36a416ecf94c1b9e07d221f30c7919",
     "strategy/risk_ladder.py": "3b1ddb69226fde592051d4118f19578691d824ec915bd46e014b7a17832600e5",
-    "strategy/rules.py": "697b2f9038d1436c0ae0c00395297ed269331b036f2b3e27abba37c64153310c",
+    "strategy/rules.py": "bf56204a4919e95c03d0026fd11ccfcaa99b91abe320c84f53a322f00eaa260a",
     "strategy/setup_recipes.py": "ea523e30e22b4a4173c492319b1e85e1d00331c30d7bbdda0e93659d9e9aaea2",
     "universe_query.py": "3c48585c94a4262c83cc96ab0170bfdd120c0563f53cc2a127fca3a99d29e9d3",
     "versioning.py": "dace44b2ba1eea5c09571681140053fc0f92e5d515e422810fa456ef1e0f3be4"

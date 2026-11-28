@@ -650,6 +650,7 @@ export function AlgorithmStudioView({
 
   const canonicalDocument = pipelineDoc as unknown as CanonicalStrategyDocument | null;
   const isCanonicalDocument = canonicalDocument?.slot_rules_version === 1 && Boolean(canonicalDocument.slots);
+  const isLegacyRuleDocument = Boolean((loadedSpec || inlineSpec) && pipelineDoc && !isCanonicalDocument);
   const canonicalDraft = !loadedSpec && !pipelineDoc && !inlineSpec
     ? emptyCanonicalStrategy(composeTitle || "Untitled strategy")
     : null;
@@ -670,6 +671,24 @@ export function AlgorithmStudioView({
       <div className="rounded border border-info/40 bg-info/5 px-3 py-2 text-xs text-info" role="status">Canonical rules can be saved and validated as drafts. Backtests and live runs remain disabled until the five canonical slot interpreters are implemented in LEAN.</div>
       <label className="flex max-w-xl items-center gap-2 text-xs">Strategy name<Input aria-label="Strategy name" value={canonicalEditorDocument.strategy_name} onChange={(event) => applyCanonicalChange({ ...canonicalEditorDocument, strategy_name: event.target.value })} /></label>
       <CanonicalSlotsEditor document={canonicalEditorDocument} onChange={applyCanonicalChange} />
+    </div>;
+  }
+
+  if (isLegacyRuleDocument) {
+    return <div className="space-y-3">
+      <Card className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 shadow-none">
+        <div className="min-w-0"><Badge variant="muted">Legacy strategy · read only</Badge><span className="ml-2 truncate font-mono text-xs">{loadedSpec?.ir_id ?? composeTitle}</span></div>
+        <Button type="button" variant="outline" onClick={onOpenSpecLibrary}>Strategy library</Button>
+      </Card>
+      <section className="rounded border border-warn/50 bg-warn/10 p-4 text-sm" aria-label="Legacy strategy editing notice">
+        <h2 className="font-semibold">This strategy uses the legacy slot editor</h2>
+        <p className="mt-2 text-xs text-muted-foreground">Its saved stages and fixed risk controls have not been converted to composable expression rules. The legacy controls are hidden here so editing does not imply that they are canonical rules. The saved strategy remains unchanged.</p>
+        <p className="mt-2 text-xs text-muted-foreground">To build with composable rules, create a new canonical strategy from the strategy library. A migration path will be available when every legacy behavior can be represented and checked without guessing.</p>
+      </section>
+      <details className="rounded border border-line p-3">
+        <summary className="cursor-pointer text-xs font-medium">Inspect saved legacy document</summary>
+        <pre className="mt-2 max-h-[60vh] overflow-auto whitespace-pre-wrap break-words rounded bg-surface-raised p-3 text-[10px]">{JSON.stringify(pipelineDoc, null, 2)}</pre>
+      </details>
     </div>;
   }
 

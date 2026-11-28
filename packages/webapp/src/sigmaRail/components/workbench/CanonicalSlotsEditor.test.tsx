@@ -44,4 +44,14 @@ describe("canonical five-slot rule composition", () => {
     expect(Object.values(document.slots).every((slot) => slot.rules.length === 0)).toBe(true);
     expect(document.slots.risk.mode).toBeNull();
   });
+
+  it("offers only canonical portfolio actions with explicit target sizing", () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "Portfolio" }));
+    fireEvent.click(screen.getByRole("button", { name: "+ Add rule" }));
+    fireEvent.click(screen.getByRole("combobox", { name: "Add expression action" }));
+    expect(screen.getByRole("option", { name: /Set target weight/ })).toBeVisible();
+    expect(screen.queryByRole("option", { name: /Enter position/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Add to position/ })).not.toBeInTheDocument();
+  });
 });

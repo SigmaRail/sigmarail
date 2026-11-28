@@ -146,7 +146,7 @@ def test_validate_endpoint_does_not_mark_fully_configured_canonical_slots_runnab
             "slots": {
                 "universe": {"rules": [{"id": "u", "label": "Include", "priority": 0, "once": False, "when": {"type": "bool", "value": True}, "then": [{"type": "include_candidate"}]}]},
                 "alpha": {"rules": [{"id": "a", "label": "Signal", "priority": 0, "once": False, "when": {"type": "bool", "value": True}, "then": [{"type": "emit_insight", "direction": "up", "period_days": 1}]}]},
-                "portfolio": {"rules": [{"id": "p", "label": "Enter", "priority": 0, "once": False, "when": {"type": "bool", "value": True}, "then": [{"type": "enter"}]}]},
+                    "portfolio": {"rules": [{"id": "p", "label": "Target 100%", "priority": 0, "once": False, "when": {"type": "bool", "value": True}, "then": [{"type": "resize", "to": {"type": "lit", "value": 1.0}}]}]},
                 "risk": {"mode": "no_risk", "rules": []},
                 "execution": {"rules": [{"id": "e", "label": "Market", "priority": 0, "once": False, "when": {"type": "bool", "value": True}, "then": [{"type": "market_order", "session": "moo"}]}]},
             },

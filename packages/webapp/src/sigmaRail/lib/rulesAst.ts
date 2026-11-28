@@ -89,6 +89,7 @@ export type ActionMeta = {
   parameters: readonly ActionParameterMeta[];
   example: RuleAction;
   backends: readonly string[];
+  authoringContracts: readonly string[];
 };
 
 export type ActionParameterMeta = {
@@ -106,7 +107,40 @@ const actionMetadata = strategyCapabilities.actions as Array<{
   example: RuleAction;
   parameters: ActionParameterMeta[];
   backends: string[];
+  authoring_contracts: string[];
 }>;
+
+const canonicalSlotKeys = {
+  universe: "UniverseSelection",
+  alpha: "Alpha",
+  portfolio: "PortfolioConstruction",
+  risk: "RiskManagement",
+  execution: "Execution",
+} as const;
+
+export function canonicalSlotPresentation(slot: keyof typeof canonicalSlotKeys): { label: string; purpose: string } {
+  const metadata = (strategyCapabilities.slots as Record<string, { label?: string; purpose?: string }>)[canonicalSlotKeys[slot]];
+  if (!metadata?.label || !metadata.purpose) throw new Error(`Spec capability metadata is missing for ${slot}`);
+  return { label: metadata.label, purpose: metadata.purpose };
+}
+
+/** Node IDs allowed by the generated implementation catalog for this slot and result type. */
+export function expressionNodeTypesForSlot(
+  slot: "universe" | "alpha" | "portfolio" | "risk" | "execution",
+  resultType: "boolean" | "number",
+): string[] {
+  const canonical = slot === "portfolio" ? "pcm" : slot;
+  const nodes = strategyCapabilities.expression_nodes as Array<{
+    type: string;
+    capabilities: { result_type: string; slots: string[]; backends: string[] };
+  }>;
+  return nodes
+    .filter((node) => node.capabilities.result_type === resultType
+      && node.capabilities.slots.includes(canonical)
+      && node.capabilities.backends.includes("python"))
+    .map((node) => node.type)
+    .sort();
+}
 
 function actionMeta(action: (typeof actionMetadata)[number]): ActionMeta {
   return {
@@ -118,6 +152,7 @@ function actionMeta(action: (typeof actionMetadata)[number]): ActionMeta {
     parameters: action.parameters,
     example: action.example,
     backends: action.backends,
+    authoringContracts: action.authoring_contracts,
   };
 }
 
@@ -149,7 +184,13 @@ const ALL_ACTION_META: Record<string, ActionMeta> = {
 /** Slot-scoped action catalog, derived from the generated Spec capability document. */
 export function catalogForSlot(slot: "universe" | "alpha" | "portfolio" | "pcm" | "risk" | "execution"): readonly ActionMeta[] {
   const canonical = slot === "pcm" ? "portfolio" : slot;
-  return actionMetadata.filter((action) => action.slots.includes(canonical)).map(actionMeta);
+  const acceptedIds = canonical === "portfolio" ? ["portfolio", "pcm"] : [canonical];
+  return actionMetadata.filter((action) => action.slots.some((actionSlot) => acceptedIds.includes(actionSlot))).map(actionMeta);
+}
+
+/** Actions explicitly declared for canonical five-slot rule authoring. */
+export function catalogForCanonicalSlot(slot: "universe" | "alpha" | "portfolio" | "risk" | "execution"): readonly ActionMeta[] {
+  return catalogForSlot(slot).filter((action) => action.authoringContracts.includes("slot_rules_v1"));
 }
 
 export function metaForAction(type: string, slot: "universe" | "alpha" | "portfolio" | "pcm" | "risk" | "execution"): ActionMeta | undefined {

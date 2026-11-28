@@ -1,4 +1,9 @@
 {
+  "authoring": {
+    "contract": "slot_rules_v1",
+    "rule_catalog": "sigmarail-spec://v1/strategy/capabilities"
+  },
+  "canonical_id": "universe",
   "capability_types": {
     "SigmaRailClickHouseUniverseSelection": [
       "query"
@@ -10,7 +15,20 @@
     "expression_core": "sigmarail-spec://v1/expressions/core",
     "runtime_capabilities": "sigmarail-spec://v1/strategy/runtime-capabilities"
   },
-  "purpose": "Select securities from the ClickHouse query AST.",
+  "label": "Universe",
+  "legacy_runtime": {
+    "capability_types": {
+      "SigmaRailClickHouseUniverseSelection": [
+        "query"
+      ]
+    },
+    "description": "These framework model IDs describe the legacy compiled runtime, not canonical slot-rule choices.",
+    "status": "pinned_migration_only",
+    "type_ids": [
+      "SigmaRailClickHouseUniverseSelection"
+    ]
+  },
+  "purpose": "Evaluate authored membership rules over candidates returned by the separate universe query.",
   "slot": "UniverseSelection",
   "type_ids": [
     "SigmaRailClickHouseUniverseSelection"

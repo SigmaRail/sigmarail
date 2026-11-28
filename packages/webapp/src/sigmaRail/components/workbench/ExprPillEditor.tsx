@@ -95,16 +95,18 @@ function isCmpNode(n: BoolNode): boolean {
 function OperandTypeSwitch({
   node,
   onChange,
+  allowedTypes,
 }: {
   node: OperandAst;
   onChange: (n: OperandAst) => void;
+  allowedTypes?: readonly string[];
 }) {
   const current = OPERAND_TYPES.includes(node?.type as never) ? node.type : "";
   return (
     <InlineSelect
       value={current}
       onValueChange={(value) => onChange(defaultOperand(value))}
-      options={OPERAND_TYPES.map((type) => ({ value: type, label: type }))}
+      options={(allowedTypes ? OPERAND_TYPES.filter((type) => allowedTypes.includes(type)) : OPERAND_TYPES).map((type) => ({ value: type, label: type }))}
       className="font-mono"
       title="Operand kind"
       label="Operand kind"
@@ -316,6 +318,7 @@ export function OperandEditor({
   posContext,
   pcmBindings,
   showTypeSwitch = true,
+  allowedTypes,
 }: {
   value: OperandAst | null | undefined;
   onChange: (n: OperandAst) => void;
@@ -325,6 +328,7 @@ export function OperandEditor({
   /** PCM `ref` namespaces (cand/hold/acct/pyr/regime) — populated on the PCM card. */
   pcmBindings?: PcmBinding[];
   showTypeSwitch?: boolean;
+  allowedTypes?: readonly string[];
 }) {
   const node = value as OperandAst | null | undefined;
   if (!node || typeof node !== "object") {
@@ -335,7 +339,7 @@ export function OperandEditor({
           <InlineSelect
             value=""
             onValueChange={(type) => onChange(defaultOperand(type))}
-            options={OPERAND_TYPES.map((type) => ({ value: type, label: type }))}
+            options={(allowedTypes ? OPERAND_TYPES.filter((type) => allowedTypes.includes(type)) : OPERAND_TYPES).map((type) => ({ value: type, label: type }))}
             label="Operand kind"
           />
         ) : null}
@@ -344,7 +348,7 @@ export function OperandEditor({
   }
 
   const sw = showTypeSwitch ? (
-    <OperandTypeSwitch node={node} onChange={onChange} />
+    <OperandTypeSwitch node={node} onChange={onChange} allowedTypes={allowedTypes} />
   ) : null;
 
   switch (node.type) {

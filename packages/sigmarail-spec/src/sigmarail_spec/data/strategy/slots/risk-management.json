@@ -1,4 +1,9 @@
 {
+  "authoring": {
+    "contract": "slot_rules_v1",
+    "rule_catalog": "sigmarail-spec://v1/strategy/capabilities"
+  },
+  "canonical_id": "risk",
   "capability_types": {
     "SigmaRailRiskManagementModel": [
       "models"
@@ -10,7 +15,20 @@
     "expression_core": "sigmarail-spec://v1/expressions/core",
     "runtime_capabilities": "sigmarail-spec://v1/strategy/runtime-capabilities"
   },
-  "purpose": "Apply position exits, stops, and risk actions.",
+  "label": "Risk",
+  "legacy_runtime": {
+    "capability_types": {
+      "SigmaRailRiskManagementModel": [
+        "models"
+      ]
+    },
+    "description": "These framework model IDs describe the legacy compiled runtime, not canonical slot-rule choices.",
+    "status": "pinned_migration_only",
+    "type_ids": [
+      "SigmaRailRiskManagementModel"
+    ]
+  },
+  "purpose": "Evaluate position and account risk rules; an explicit no-risk selection is also valid.",
   "slot": "RiskManagement",
   "type_ids": [
     "SigmaRailRiskManagementModel"

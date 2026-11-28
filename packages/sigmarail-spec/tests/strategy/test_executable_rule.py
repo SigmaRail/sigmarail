@@ -166,6 +166,26 @@ def test_action_catalog_exposes_pydantic_parameter_schema_for_generic_editors() 
     assert fraction["required"] is True
     assert fraction["schema"] == {"type": "expression", "result_type": "number"}
     assert trim["example"]["fraction"] == 0.25
+    actions = {item["id"]: item for item in action_catalog()}
+    assert "slot_rules_v1" not in actions["enter"]["authoring_contracts"]
+    assert "slot_rules_v1" in actions["resize"]["authoring_contracts"]
+
+
+def test_canonical_rule_binding_rejects_actions_with_hidden_legacy_sizing() -> None:
+    catalog = ImplementationCatalog.builtins()
+    slots = {
+        "universe": {"rules": []},
+        "alpha": {"rules": []},
+        "portfolio": {"rules": [{
+            "id": "entry", "label": "Entry", "priority": 0,
+            "once": False, "when": {"type": "bool", "value": True},
+            "then": [{"type": "enter"}],
+        }]},
+        "risk": {"mode": "no_risk", "rules": []},
+        "execution": {"rules": []},
+    }
+    with pytest.raises(ValueError, match="not supported by canonical slot rules v1"):
+        catalog.bind_strategy_slots(slots)
 
 
 def test_custom_implementation_must_be_strict_and_catalog_digest_is_stable() -> None:

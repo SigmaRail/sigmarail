@@ -87,6 +87,23 @@ def test_strategy_slot_documents_are_focused_and_partition_runtime_types() -> No
         assert "executable_strategy_schema" not in doc
         assert "executable_strategy_v2_schema" not in doc
         assert set(doc["capability_types"]) == set(doc["type_ids"])
+        assert doc["legacy_runtime"]["status"] == "pinned_migration_only"
+        assert doc["authoring"]["contract"] == "slot_rules_v1"
+        assert doc["canonical_id"]
+
+    canonical = get_document("strategy.capabilities")
+    assert canonical["slot_rule_contract"]["version"] == 1
+    assert canonical["slot_rule_contract"]["extension_safety"]
+    assert "include_candidate" in {action["id"] for action in canonical["slots"]["UniverseSelection"]["actions"]}
+    assert "emit_insight" in {action["id"] for action in canonical["slots"]["Alpha"]["actions"]}
+    assert "market_order" in {action["id"] for action in canonical["slots"]["Execution"]["actions"]}
+    assert "entry_trigger_types" not in canonical["slots"]["Alpha"]
+    assert "portfolio_controls" not in canonical["slots"]["RiskManagement"]
+    assert "slot_rules_v1" not in {
+        contract
+        for action in canonical["actions"] if action["id"] in {"enter", "add", "displace", "cap_weight"}
+        for contract in action["authoring_contracts"]
+    }
 
     assert execution["executable_strategy_schema"]["properties"]["Kind"]["const"] == "SigmaRailStrategyV1"
     assert execution["executable_strategy_v2_schema"]["properties"]["Kind"]["const"] == "SigmaRailStrategyV2"

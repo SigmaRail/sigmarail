@@ -461,11 +461,11 @@ FIELD_DOMAINS = {
 
 
 STRATEGY_SLOTS = {
-    "universe-selection": {"slot": "UniverseSelection", "purpose": "Select securities from the ClickHouse query AST."},
-    "alpha": {"slot": "Alpha", "purpose": "Emit insights from selected securities and measures."},
-    "portfolio-construction": {"slot": "PortfolioConstruction", "purpose": "Convert insights and holdings into portfolio targets."},
-    "risk-management": {"slot": "RiskManagement", "purpose": "Apply position exits, stops, and risk actions."},
-    "execution": {"slot": "Execution", "purpose": "Submit target orders using the selected fill session."},
+    "universe-selection": {"slot": "UniverseSelection", "canonical_id": "universe", "label": "Universe", "purpose": "Evaluate authored membership rules over candidates returned by the separate universe query."},
+    "alpha": {"slot": "Alpha", "canonical_id": "alpha", "label": "Alpha", "purpose": "Evaluate authored signal rules and emit or expire insights."},
+    "portfolio-construction": {"slot": "PortfolioConstruction", "canonical_id": "portfolio", "label": "Portfolio", "purpose": "Evaluate allocation rules and create or change explicit portfolio targets."},
+    "risk-management": {"slot": "RiskManagement", "canonical_id": "risk", "label": "Risk", "purpose": "Evaluate position and account risk rules; an explicit no-risk selection is also valid."},
+    "execution": {"slot": "Execution", "canonical_id": "execution", "label": "Execution", "purpose": "Evaluate order rules and apply explicit order intent to approved targets."},
 }
 
 
@@ -551,49 +551,67 @@ def _render_documents(workspace: Path, lean_root: Path, lock: dict[str, Any]) ->
         },
         "strategy/capabilities.json": {
             "version": 1,
-            "description": "Human and agent reference for the bounded strategy slot rules and their evaluation contract.",
+            "description": "Human and agent reference for composable five-slot strategy rules and their evaluation contract.",
+            "slot_rule_contract": {
+                "version": 1,
+                "composition": "Each rule contains a typed boolean expression, stable identity, priority and once metadata, and ordered typed actions.",
+                "condition": "A rule matches only when its expression evaluates to true; false and unknown/missing values do not match.",
+                "ordering": "Rules execute by ascending priority, preserving authored order for ties. Actions execute in authored order.",
+                "terminal": "A matched terminal action stops lower-priority rules in that slot for the current evaluation unit.",
+                "empty_slots": "An empty slot is valid in a saved draft, produces a slot warning, and blocks every run admission path.",
+                "risk_noop": "Risk may be configured with mode=no_risk and no rules; absence of a risk selection is not equivalent.",
+                "extension_safety": "Documents select stable IDs from the host's immutable implementation catalog; documents cannot select Python imports, classes, or callables.",
+                "runtime_gate": "Catalog backends describe implementation availability. Authoring support alone never implies LEAN execution support.",
+            },
             "slots": {
                 "UniverseSelection": {
                     "purpose": STRATEGY_SLOTS["universe-selection"]["purpose"],
-                    "rule_surface": "Universe.query.where AST; filters each candidate row before it enters the strategy.",
-                    "decisions": [{"id": "universe_filter", "label": "Universe filter", "description": "Select candidate securities from the configured ClickHouse query and exclude rows that fail the where expression.", "timing": "Universe refresh before Alpha evaluates candidates", "inputs": ["query.select", "query.where", "query.order_by", "query.limit"], "effects": ["Determines membership available to the remaining four slots"], "example": {"type": "gte", "left": {"type": "col", "name": "close"}, "right": {"type": "lit", "value": 10}}}],
-                    "actions": [],
+                    "canonical_id": "universe",
+                    "label": "Universe",
+                    "rule_surface": "Ordered SlotRule objects. Each when expression evaluates against one row from the distinct universe query envelope; include_candidate adds that row to strategy membership.",
+                    "decisions": [{"id": "membership_rule", "label": "Membership rule", "description": "Compose a row expression with an explicit membership action. The universe query determines available rows; the slot rule determines which candidates qualify.", "timing": "After query results are loaded and before Alpha evaluates candidates", "inputs": ["candidate row fields", "universe query result"], "effects": ["Determines membership available to Alpha, Portfolio, Risk, and Execution"], "example": {"id": "include_spy", "label": "Include SPY", "priority": 0, "once": False, "when": {"type": "in_tickers", "tickers": ["SPY"]}, "then": [{"type": "include_candidate"}]}}],
+                    "actions": [a for a in models["strategy_rule_capabilities"]["actions"] if "universe" in a["slots"]],
                 },
                 "Alpha": {
                     "purpose": STRATEGY_SLOTS["alpha"]["purpose"],
-                    "rule_surface": "Entry trigger BoolExpr and fixed Alpha model configuration; evaluates during the daily selection pass.",
+                    "canonical_id": "alpha",
+                    "label": "Alpha",
+                    "rule_surface": "Ordered SlotRule objects. Each when expression evaluates against selected candidate data; explicit actions emit or expire directional insights.",
                     "decisions": [{
-                        "id": "entry_trigger",
-                        "label": "Entry trigger",
-                        "description": "Emit an Up insight when the selected row satisfies the configured BoolExpr or registered trigger lowering.",
-                        "timing": "Daily Alpha update after universe membership refresh",
-                        "inputs": ["selected row fields", "current price when available", "entry_triggers", "setup_expr", "eligibility_expr", "direction_expr", "confidence_expr"],
-                        "effects": ["Creates or withholds candidate insights for PortfolioConstruction"],
-                        "example": {"expr": {"type": "gte", "left": {"type": "col", "name": "rs_rating"}, "right": {"type": "lit", "value": 80}}},
+                        "id": "signal_rule",
+                        "label": "Signal rule",
+                        "description": "Compose a boolean signal expression with explicit insight effects. Feature warm-up and missing data follow each selected expression node's capability metadata.",
+                        "timing": "After Universe membership refresh and before Portfolio construction",
+                        "inputs": ["selected row fields", "candidate context", "authored expression nodes"],
+                        "effects": ["Creates or withholds candidate insights for Portfolio"],
+                        "example": {"id": "long_signal", "label": "Long signal", "priority": 0, "once": False, "when": {"type": "gte", "left": {"type": "col", "name": "close"}, "right": {"type": "lit", "value": 50}}, "then": [{"type": "emit_insight", "direction": "up", "period_days": 1}]},
                     }],
-                    "actions": [],
-                    "entry_trigger_types": models["strategy_rule_capabilities"]["entry_trigger_types"],
+                    "actions": [a for a in models["strategy_rule_capabilities"]["actions"] if "alpha" in a["slots"]],
                 },
                 "PortfolioConstruction": {
                     "purpose": STRATEGY_SLOTS["portfolio-construction"]["purpose"],
-                    "rule_surface": "Ordered rules evaluated for each candidate and holding during portfolio construction.",
-                    "decisions": [{"id": "allocation_rule", "label": "Allocation rule", "description": "Evaluate each rule's when expression in priority order, then apply its slot-eligible actions to the candidate or holding.", "timing": "PortfolioConstruction pass over candidate and holding decision units", "inputs": ["cand.*", "hold.*", "acct.*", "pyr.*", "regime.*", "T-1 row fields"], "effects": ["Emits, changes, or withholds portfolio targets; updates slot, pyramid, cooldown, and flag state"], "example": {"name": "enter_qualified_candidate", "priority": 100, "when": {"type": "gte", "left": {"type": "ref", "ns": "cand", "field": "score"}, "right": {"type": "lit", "value": 80}}, "then": [{"type": "enter"}]}}],
+                    "canonical_id": "portfolio",
+                    "label": "Portfolio",
+                    "rule_surface": "Ordered SlotRule objects evaluated for each candidate and holding during portfolio construction.",
+                    "decisions": [{"id": "allocation_rule", "label": "Allocation rule", "description": "Evaluate each rule's when expression in priority order, then apply slot-eligible actions. Any target weight or size must be an explicit action operand; a hidden sizing policy cannot fill it in.", "timing": "PortfolioConstruction pass over candidate and holding decision units", "inputs": ["cand.*", "hold.*", "acct.*", "pyr.*", "regime.*", "T-1 row fields"], "effects": ["Emits, changes, or withholds portfolio targets; updates explicitly selected slot state"], "example": {"id": "target_qualified_candidate", "label": "Target qualified candidate", "priority": 100, "once": False, "when": {"type": "gte", "left": {"type": "ref", "ns": "cand", "field": "score"}, "right": {"type": "lit", "value": 80}}, "then": [{"type": "resize", "to": {"type": "lit", "value": 0.1}}]}}],
                     "actions": [a for a in models["strategy_rule_capabilities"]["actions"] if "pcm" in a["slots"]],
                 },
                 "RiskManagement": {
                     "purpose": STRATEGY_SLOTS["risk-management"]["purpose"],
-                    "rule_surface": "Ordered rules evaluated for each open position during RiskManagement; circuit breaker is portfolio-wide and runs after position rules.",
-                    "decisions": [{"id": "position_risk_rule", "label": "Position risk rule", "description": "Evaluate position-level conditions in priority order and apply the first terminal action while allowing nonterminal state updates to continue.", "timing": "RiskManagement pass for each open position after PortfolioConstruction", "inputs": ["pos.*", "regime.*", "T-1 row fields"], "effects": ["Exits or trims a position, changes its stop, or updates cooldown and flag state"], "example": {"name": "protect_open_position", "priority": 100, "when": {"type": "gte", "left": {"type": "ref", "ns": "pos", "field": "drawdown"}, "right": {"type": "lit", "value": 0.08}}, "then": [{"type": "exit", "fraction": 1.0}]}}],
+                    "canonical_id": "risk",
+                    "label": "Risk",
+                    "rule_surface": "Ordered SlotRule objects evaluated against declared position or account contexts. A deliberate no-risk choice is an explicit slot mode.",
+                    "decisions": [{"id": "risk_rule", "label": "Risk rule", "description": "Compose a position or account predicate with explicit trim, exit, stop, or state effects. Account-level behavior must be modeled as account-scoped rules and not live in a separate fixed control panel.", "timing": "Risk pass over the declared evaluation scope after Portfolio construction", "inputs": ["pos.*", "acct.*", "regime.*", "available row fields"], "effects": ["Exits or trims positions, changes stops, or updates explicit cooldown and flag state"], "example": {"id": "protect_position", "label": "Protect position", "priority": 100, "once": False, "when": {"type": "gte", "left": {"type": "ref", "ns": "pos", "field": "drawdown"}, "right": {"type": "lit", "value": 0.08}}, "then": [{"type": "exit", "fraction": 1.0}]}}],
                     "actions": [a for a in models["strategy_rule_capabilities"]["actions"] if "risk" in a["slots"]],
-                    "portfolio_controls": [
-                        {"id": "circuit_breaker", "label": "Portfolio circuit breaker", "description": "On a peak-to-current portfolio drawdown breach, liquidate invested positions and block positive targets until the calendar-day pause expires.", "timing": "RiskManagement pass; portfolio-level, after position rules", "inputs": ["drawdown", "pause_days", "apply_to_always_long"], "example": {"drawdown": 0.10, "pause_days": 20, "apply_to_always_long": False}}
-                    ],
+                    "explicit_selection": {"no_risk": {"mode": "no_risk", "rules": [], "label": "No risk actions", "description": "An explicit Risk slot selection. Leaving the slot empty remains a validation warning and blocks runs."}},
                 },
                 "Execution": {
                     "purpose": STRATEGY_SLOTS["execution"]["purpose"],
-                    "rule_surface": "Structured fill_session configuration; evaluated when targets are submitted for execution.",
-                    "decisions": [{"id": "order_execution", "label": "Order execution", "description": "Submit Risk-approved targets using the configured supported fill session and LEAN execution model.", "timing": "After RiskManagement returns final targets", "inputs": ["portfolio targets", "fill_session"], "effects": ["Creates order attempts and determines fill timing"], "example": {"fill_session": "close"}}],
-                    "actions": [],
+                    "canonical_id": "execution",
+                    "label": "Execution",
+                    "rule_surface": "Ordered SlotRule objects evaluated against risk-approved targets and order state; order type, session, and lifecycle behavior must be explicit actions.",
+                    "decisions": [{"id": "order_rule", "label": "Order rule", "description": "Compose a target or order-state predicate with an explicit order action. The execution adapter cannot infer a session or retry policy from an absent field.", "timing": "After Risk returns approved targets and before order submission", "inputs": ["approved targets", "order state", "account and market context"], "effects": ["Creates order intents tracked through submit, rejection, cancel, partial fill, and fill"], "example": {"id": "market_open", "label": "Market on open", "priority": 0, "once": False, "when": {"type": "bool", "value": True}, "then": [{"type": "market_order", "session": "moo"}]}}],
+                    "actions": [a for a in models["strategy_rule_capabilities"]["actions"] if "execution" in a["slots"]],
                 },
             },
             "actions": models["strategy_rule_capabilities"]["actions"],
@@ -618,7 +636,24 @@ def _render_documents(workspace: Path, lean_root: Path, lock: dict[str, Any]) ->
             f"strategy/slots/{name}.json": {
                 "version": 1,
                 "slot": details["slot"],
+                "canonical_id": details["canonical_id"],
+                "label": details["label"],
                 "purpose": details["purpose"],
+                "authoring": {
+                    "contract": "slot_rules_v1",
+                    "rule_catalog": "sigmarail-spec://v1/strategy/capabilities",
+                },
+                "legacy_runtime": {
+                    "status": "pinned_migration_only",
+                    "description": "These framework model IDs describe the legacy compiled runtime, not canonical slot-rule choices.",
+                    "type_ids": sorted(models["runtime_types_by_slot"][details["slot"]]),
+                    "capability_types": {
+                        key: runtime_types[key]
+                        for key in models["runtime_types_by_slot"][details["slot"]]
+                    },
+                },
+                # Retained for existing consumers; new consumers must use
+                # legacy_runtime and the canonical authoring catalog above.
                 "type_ids": sorted(models["runtime_types_by_slot"][details["slot"]]),
                 "capability_types": {
                     key: runtime_types[key]

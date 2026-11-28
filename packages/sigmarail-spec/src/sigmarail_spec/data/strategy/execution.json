@@ -1090,23 +1090,33 @@
   },
   "slots": {
     "alpha": {
-      "purpose": "Emit insights from selected securities and measures.",
+      "canonical_id": "alpha",
+      "label": "Alpha",
+      "purpose": "Evaluate authored signal rules and emit or expire insights.",
       "slot": "Alpha"
     },
     "execution": {
-      "purpose": "Submit target orders using the selected fill session.",
+      "canonical_id": "execution",
+      "label": "Execution",
+      "purpose": "Evaluate order rules and apply explicit order intent to approved targets.",
       "slot": "Execution"
     },
     "portfolio_construction": {
-      "purpose": "Convert insights and holdings into portfolio targets.",
+      "canonical_id": "portfolio",
+      "label": "Portfolio",
+      "purpose": "Evaluate allocation rules and create or change explicit portfolio targets.",
       "slot": "PortfolioConstruction"
     },
     "risk_management": {
-      "purpose": "Apply position exits, stops, and risk actions.",
+      "canonical_id": "risk",
+      "label": "Risk",
+      "purpose": "Evaluate position and account risk rules; an explicit no-risk selection is also valid.",
       "slot": "RiskManagement"
     },
     "universe_selection": {
-      "purpose": "Select securities from the ClickHouse query AST.",
+      "canonical_id": "universe",
+      "label": "Universe",
+      "purpose": "Evaluate authored membership rules over candidates returned by the separate universe query.",
       "slot": "UniverseSelection"
     }
   },

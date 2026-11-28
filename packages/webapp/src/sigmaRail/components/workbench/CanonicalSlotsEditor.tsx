@@ -3,7 +3,7 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { Input } from "@sb/webapp-core/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@sb/webapp-core/components/ui/select";
 import { BoolExprEditor, OperandEditor } from "./ExprPillEditor";
-import { boolText, catalogForSlot, formatAction, type ActionMeta, type RuleAction } from "../../lib/rulesAst";
+import { boolText, canonicalSlotPresentation, catalogForCanonicalSlot, formatAction, type ActionMeta, type RuleAction } from "../../lib/rulesAst";
 import { fetchFields } from "../../api/screens";
 import type { ScreenField } from "../../types";
 
@@ -26,13 +26,11 @@ export type CanonicalStrategyDocument = {
   slots: CanonicalSlots;
 };
 
-const SLOT_NAMES: Array<[CanonicalSlot, string, string]> = [
-  ["universe", "Universe", "Decides whether a candidate belongs to the strategy universe."],
-  ["alpha", "Alpha", "Emits a directional signal for a universe member."],
-  ["portfolio", "Portfolio", "Creates or changes portfolio targets."],
-  ["risk", "Risk", "Manages open-position exits and risk controls."],
-  ["execution", "Execution", "Defines how an authored target becomes an order."],
-];
+const SLOT_NAMES: Array<[CanonicalSlot, string, string]> = (["universe", "alpha", "portfolio", "risk", "execution"] as const)
+  .map((slot) => {
+    const presentation = canonicalSlotPresentation(slot);
+    return [slot, presentation.label, presentation.purpose];
+  });
 
 export function emptyCanonicalStrategy(strategyName: string): CanonicalStrategyDocument {
   return {
@@ -67,7 +65,7 @@ function ActionParameters({ action, slot, fields, onChange }: {
   fields: ScreenField[];
   onChange: (action: RuleAction) => void;
 }) {
-  const meta = catalogForSlot(slot).find((candidate) => candidate.id === action.type);
+  const meta = catalogForCanonicalSlot(slot).find((candidate) => candidate.id === action.type);
   if (!meta) return <span role="alert">Action “{action.type}” is unavailable in this slot.</span>;
   const values = action as unknown as Record<string, unknown>;
   return <div className="flex flex-wrap gap-2">{meta.parameters.map((parameter) => {
@@ -127,7 +125,7 @@ function RuleComposer({ slot, fields, initial, onApply, onCancel }: {
   const [onceScope, setOnceScope] = useState<CanonicalRule["once_scope"]>(initial?.once_scope ?? null);
   const [when, setWhen] = useState<Record<string, unknown> | null>(initial?.when ? structuredClone(initial.when) : null);
   const [actions, setActions] = useState<RuleAction[]>(initial?.then ? structuredClone(initial.then) : []);
-  const catalog = catalogForSlot(slot);
+  const catalog = catalogForCanonicalSlot(slot);
   return <section className="space-y-3 rounded border border-accent/50 bg-surface-raised p-3" aria-label={`Compose ${slot} rule`}>
     <h3 className="text-sm font-semibold">Compose {slot} rule</h3>
     <label className="flex items-center gap-2 text-xs">Rule name<Input aria-label="Rule name" value={label} onChange={(event) => setLabel(event.target.value)} className="h-8 max-w-xs" /></label>
