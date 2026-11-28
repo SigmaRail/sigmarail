@@ -113,6 +113,11 @@ services:
       # the host-published API port is intentionally loopback-only.
       SIGMARAIL_API_URL: http://backend:80
       SIGMARAIL_BACKTEST_DOCKER_NETWORK: sigmarail_default
+      # The shared backend.env may carry an older local build identity. Pin
+      # the worker to the same checkout revision as the API and UI.
+      SIGMARAIL_BUILD_REVISION: ${SIGMARAIL_BUILD_REVISION:-unknown}
+      SIGMARAIL_BUILD_BRANCH: main
+      SIGMARAIL_BUILD_TREE: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}
       # LEAN's CLI creates temporary files that Docker bind-mounts into each
       # execution container. Keep those files under the host-shared workspace
       # so the Docker Desktop daemon can resolve the source path.
@@ -205,6 +210,9 @@ services:
       GRAPHQL_ENDPOINT: http://backend:80/api/graphql/
       MUTATION_MODE: ${MCP_MUTATION_MODE:-explicit}
       MCP_LOG_LEVEL: info
+      SIGMARAIL_BUILD_REVISION: ${SIGMARAIL_BUILD_REVISION:-unknown}
+      SIGMARAIL_BUILD_BRANCH: main
+      SIGMARAIL_BUILD_TREE: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}
     expose:
       - "4000"
     networks:
@@ -234,6 +242,9 @@ services:
       LEGACY_MCP_GATEWAY: http://host.docker.internal:8002
       SIGMARAIL_MCP_RESOURCE: https://turnip.tail850cb1.ts.net
       SIGMARAIL_MCP_IDP_ISSUER: https://vera-idp.tail850cb1.ts.net
+      SIGMARAIL_BUILD_REVISION: ${SIGMARAIL_BUILD_REVISION:-unknown}
+      SIGMARAIL_BUILD_BRANCH: main
+      SIGMARAIL_BUILD_TREE: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}
     ports:
       - "127.0.0.1:8003:8000"
     extra_hosts:
