@@ -259,3 +259,49 @@ def test_lean_universe_reads_synthetic_rows_and_computed_values(global_client) -
     assert result["rows"][0]["ticker"] == "AAPL"
     assert result["rows"][0]["above_50"] == 1
     assert result["rows"][0]["score"] == pytest.approx(result["rows"][0]["close"] / 50)
+
+
+def test_universe_sector_summary_aggregates_all_members_without_limits() -> None:
+    from sigmarail.universe import universe_sector_summary
+
+    class SummaryClient:
+        sql = ""
+        parameters = {}
+
+        def query(self, sql: str, parameters: dict) -> _FakeResult:
+            self.sql = sql
+            self.parameters = parameters
+            result = _FakeResult()
+            result.column_names = [
+                "sector", "is_total", "member_count",
+                "rs_rating_mean", "rs_rating_q", "rs_rating_n",
+                "overall_score_mean", "overall_score_q", "overall_score_n",
+                "atr_14_pct_mean", "atr_14_pct_q", "atr_14_pct_n",
+            ]
+            result.result_rows = [
+                ("", 1, 12739, 55.0, [30.0, 55.0, 80.0], 6990, 5.0, [3.0, 5.0, 7.0], 7000, 3.2, [2.0, 3.0, 4.0], 7000),
+                ("Technology", 0, 7000, 60.0, [40.0, 61.0, 80.0], 6990, 5.0, [3.0, 5.0, 7.0], 7000, 3.2, [2.0, 3.0, 4.0], 7000),
+                ("Unknown / unclassified", 0, 5739, 0.0, [], 0, 0.0, [], 0, 0.0, [], 0),
+            ]
+            return result
+
+    client = SummaryClient()
+    result = universe_sector_summary(_request()["spec"], as_of="2024-12-31", client=client)
+
+    assert result["count"] == 12739
+    assert result["as_of"] == "2024-12-31"
+    tech, unknown = result["sectors"]
+    assert tech == {
+        "sector": "Technology",
+        "count": 7000,
+        "rs_rating": {"count": 6990, "mean": 60.0, "q1": 40.0, "median": 61.0, "q3": 80.0},
+        "overall_score": {"count": 7000, "mean": 5.0, "q1": 3.0, "median": 5.0, "q3": 7.0},
+        "atr_14_pct": {"count": 7000, "mean": 3.2, "q1": 2.0, "median": 3.0, "q3": 4.0},
+    }
+    assert result["universe"]["rs_rating"]["median"] == 55.0
+    assert unknown["rs_rating"] is None
+    assert "GROUP BY ROLLUP(sector)" in client.sql
+    assert "LIMIT" not in client.sql.upper()
+    assert "quantilesExactIf(0.25, 0.5, 0.75)" in client.sql
+    assert client.parameters["start_date"] == "2024-12-31"
+    assert client.parameters["end_date"] == "2024-12-31"

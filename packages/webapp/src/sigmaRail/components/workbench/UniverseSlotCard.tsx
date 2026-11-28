@@ -1,8 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { fetchAsOfRange, fetchFields, previewIr } from "../../api/screens";
-import type { OrderDirection, ScreenField, ScreenRow, UniverseQueryV1 } from "../../types";
+import { fetchAsOfRange, fetchFields, fetchUniverseSectorSummary, previewIr } from "../../api/screens";
+import type {
+  OrderDirection,
+  ScreenField,
+  ScreenRow,
+  UniverseQueryV1,
+  UniverseSectorSummary,
+} from "../../types";
 import type { FilterTree } from "../strategy/StrategyDocument";
 import { FilterTreeSlotEditor } from "./FilterTreeSlotEditor";
 import {
@@ -135,6 +141,42 @@ function summarizeNumericField(rows: ScreenRow[], field: string): NumericSummary
     median: quantile(0.5),
     q3: quantile(0.75),
   };
+}
+
+const UNKNOWN_SECTOR = "Unknown / unclassified";
+
+function rowSector(row: ScreenRow): string {
+  const raw = row.sector;
+  return typeof raw === "string" && raw.trim() ? raw.trim() : UNKNOWN_SECTOR;
+}
+
+/**
+ * Sector rows from the complete server-side summary. `alphaOrder` is the rank of each sector's
+ * first member in the Alpha-sorted preview rows; sectors with no member on the preview page
+ * follow, largest first.
+ */
+function sectorSummariesFromServer(summary: UniverseSectorSummary, rankedRows: ScreenRow[]): SectorSummary[] {
+  const firstRank = new Map<string, number>();
+  rankedRows.forEach((row, index) => {
+    const sector = rowSector(row);
+    if (!firstRank.has(sector)) firstRank.set(sector, index);
+  });
+  const total = summary.count;
+  return [...summary.sectors]
+    .sort((a, b) => {
+      const left = firstRank.get(a.sector) ?? Number.POSITIVE_INFINITY;
+      const right = firstRank.get(b.sector) ?? Number.POSITIVE_INFINITY;
+      return left === right ? b.count - a.count || a.sector.localeCompare(b.sector) : left - right;
+    })
+    .map((item, alphaOrder) => ({
+      sector: item.sector,
+      alphaOrder,
+      count: item.count,
+      share: total ? item.count / total * 100 : 0,
+      rs: item.rs_rating,
+      score: item.overall_score,
+      atr: item.atr_14_pct,
+    }));
 }
 
 function formatRating(value: number): string {
@@ -379,16 +421,25 @@ export function UniverseSlotCard({
     placeholderData: keepPreviousData,
   });
 
+  // Sector summary aggregates every member server-side; the as-of preview is capped at
+  // ASOF_FETCH_LIMIT rows and would undercount large universes.
+  const sectorSummaryQuery = useQuery({
+    queryKey: ["universe-sector-summary", tableDate, liveScreenKey],
+    queryFn: () => fetchUniverseSectorSummary({ as_of: tableDate, spec: rangeSpec }),
+    enabled: Boolean(tableDate),
+    staleTime: 0,
+    placeholderData: keepPreviousData,
+  });
+
   const allRows = asofQuery.data?.rows ?? [];
   const shownRows = allRows.slice(0, visibleRows);
   const hasMoreRows = visibleRows < allRows.length;
+  const serverSectorSummary = sectorSummaryQuery.data?.as_of === tableDate ? sectorSummaryQuery.data : undefined;
   const sectorMix = useMemo(() => {
+    if (serverSectorSummary) return sectorSummariesFromServer(serverSectorSummary, allRows);
     const groups = new Map<string, ScreenRow[]>();
     for (const row of allRows) {
-      const rawSector = row.sector;
-      const sector = typeof rawSector === "string" && rawSector.trim()
-        ? rawSector.trim()
-        : "Unknown / unclassified";
+      const sector = rowSector(row);
       const members = groups.get(sector) ?? [];
       members.push(row);
       groups.set(sector, members);
@@ -404,7 +455,7 @@ export function UniverseSlotCard({
       score: summarizeNumericField(members, "overall_score"),
       atr: summarizeNumericField(members, "atr_14_pct"),
     }));
-  }, [allRows]);
+  }, [allRows, serverSectorSummary]);
   const visibleSectors = useMemo(() => {
     const query = sectorFilter.trim().toLocaleLowerCase();
     const rows = sectorMix.filter((row) => !query || row.sector.toLocaleLowerCase().includes(query));
@@ -423,7 +474,13 @@ export function UniverseSlotCard({
       return comparison === 0 ? a.alphaOrder - b.alphaOrder : comparison * direction;
     });
   }, [sectorMix, sectorFilter, sectorSort]);
-  const universeRs = useMemo(() => summarizeNumericField(allRows, "rs_rating"), [allRows]);
+  const universeRs = useMemo(
+    () => serverSectorSummary ? serverSectorSummary.universe.rs_rating : summarizeNumericField(allRows, "rs_rating"),
+    [allRows, serverSectorSummary],
+  );
+  const sectorSummaryTruncated = !serverSectorSummary
+    && asofQuery.data?.count != null
+    && asofQuery.data.count > allRows.length;
 
   function handleSectorSort(key: Exclude<SectorSortKey, "alpha">) {
     setSectorSort((current) => current.key === key
@@ -541,13 +598,15 @@ export function UniverseSlotCard({
         </h3>
         <p className="font-mono text-[10px] text-muted-foreground">
           {asofQuery.data?.as_of ? `As of ${asofQuery.data.as_of} · ` : ""}
-          {asofQuery.data?.count != null && asofQuery.data.count > allRows.length
-            ? `Share of ${allRows.length.toLocaleString()} returned / ${asofQuery.data.count.toLocaleString()} matches`
-            : `Share of ${allRows.length.toLocaleString()} members`}
+          {serverSectorSummary
+            ? `Share of ${serverSectorSummary.count.toLocaleString()} members`
+            : sectorSummaryTruncated
+              ? `Share of ${allRows.length.toLocaleString()} returned / ${asofQuery.data!.count.toLocaleString()} matches`
+              : `Share of ${allRows.length.toLocaleString()} members`}
           {universeRs
-            ? ` · ${asofQuery.data?.count != null && asofQuery.data.count > allRows.length ? "Returned" : "Universe"} RS median ${formatRating(universeRs.median)}`
+            ? ` · ${sectorSummaryTruncated ? "Returned" : "Universe"} RS median ${formatRating(universeRs.median)}`
             : ""}
-          {sectorSort.key === "alpha" ? " · Alpha order" : ` · Sorted by ${SECTOR_METRIC_COLUMNS.find((column) => column.key === sectorSort.key)?.label ?? sectorSort.key} ${sectorSort.direction}`}
+          {sectorSort.key === "alpha" ? " · Rank order" : ` · Sorted by ${SECTOR_METRIC_COLUMNS.find((column) => column.key === sectorSort.key)?.label ?? sectorSort.key} ${sectorSort.direction}`}
         </p>
       </div>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -567,7 +626,7 @@ export function UniverseSlotCard({
             className="h-8 px-2 text-[10px]"
             onClick={() => setSectorSort({ key: "alpha", direction: "asc" })}
           >
-            Reset to Alpha order
+            Reset to rank order
           </Button>
         ) : null}
       </div>
