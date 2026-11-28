@@ -665,7 +665,7 @@ export function BoolExprEditor({
       title="Node kind"
       label="Condition kind"
       options={[
-        ...(!isCmpNode(node) && node.type !== "all" && node.type !== "any" && node.type !== "not"
+        ...(!isCmpNode(node) && node.type !== "all" && node.type !== "any" && node.type !== "not" && node.type !== "bool"
           ? [{ value: node.type as string, label: node.type as string }]
           : []),
         { value: "cmp", label: "cmp" },

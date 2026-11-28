@@ -212,6 +212,18 @@ def _columns_in(ast: Any) -> Iterator[str]:
         for arg in ast.args:
             yield from _columns_in(arg)
         return
+    if isinstance(ast, dict):
+        if ast.get("type") == "col" and isinstance(ast.get("name"), str):
+            yield ast["name"]
+        for value in ast.values():
+            yield from _columns_in(value)
+        return
+    if isinstance(ast, list):
+        for item in ast:
+            yield from _columns_in(item)
+        return
+    if not hasattr(ast, "__dict__"):
+        return
     for value in ast.__dict__.values():
         if isinstance(value, list):
             for item in value:
@@ -260,6 +272,18 @@ def _lint_expression(
         for err in (best or [])[:5]:
             loc = "/".join(str(x) for x in err.get("loc", ()))
             issues.append(LintIssue("error", "E100", f"{path}/{loc}", err.get("msg", "invalid")))
+        return issues
+
+    # Child fields are deliberately open to host-injected Pydantic nodes. The
+    # host catalog, rather than a process-global union, owns recursive binding
+    # and type checking. The static lint path uses only the built-in catalog.
+    try:
+        from .implementation_catalog import ImplementationCatalog
+
+        expected = "boolean" if type_name in bool_names else "number"
+        ast = ImplementationCatalog.builtins().bind(raw, result_type=expected, site=None)
+    except (TypeError, ValueError) as exc:
+        issues.append(LintIssue("error", "E100", path, str(exc)))
         return issues
 
     if type_name in bool_names:

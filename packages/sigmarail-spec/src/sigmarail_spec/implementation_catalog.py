@@ -37,6 +37,11 @@ class NodeCapabilities:
     backends: frozenset[str] = frozenset({"python"})
     terminal: bool = False
     implementation_revision: str = "1"
+    # Child AST paths and required result types. Paths ending in [] traverse
+    # each element of a list (for example ``items[]`` or ``args[]``). Declaring
+    # these edges lets the catalog recursively bind extension nodes without
+    # teaching built-in Pydantic unions about every host plugin.
+    child_types: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         allowed_slots = {"universe", "alpha", "pcm", "risk", "execution"}
@@ -70,6 +75,7 @@ class NodeCapabilities:
             "backends": sorted(self.backends),
             "terminal": self.terminal,
             "implementation_revision": self.implementation_revision,
+            "child_types": {path: result for path, result in self.child_types},
         }
 
 
@@ -91,6 +97,23 @@ class ImplementationCatalog:
     @classmethod
     def builtins(cls) -> "ImplementationCatalog":
         items: dict[str, Implementation] = {}
+        expression_children = {
+            "all": (("items[]", "boolean"),),
+            "any": (("items[]", "boolean"),),
+            "not": (("item", "boolean"),),
+            "gt": (("left", "number"), ("right", "number")),
+            "gte": (("left", "number"), ("right", "number")),
+            "lt": (("left", "number"), ("right", "number")),
+            "lte": (("left", "number"), ("right", "number")),
+            "eq": (("left", "number"), ("right", "number")),
+            "neq": (("left", "number"), ("right", "number")),
+            "formula": (("args[]", "number"),),
+            "min": (("args[]", "number"),),
+            "max": (("args[]", "number"),),
+            "abs": (("arg", "number"),),
+            "clamp": (("value", "number"), ("min", "number"), ("max", "number")),
+            "cond": (("when", "boolean"), ("then", "number"), ("otherwise", "number")),
+        }
         boolean = (
             expr.AllExpr, expr.AnyExpr, expr.NotExpr, expr.CmpGt, expr.CmpGte,
             expr.CmpLt, expr.CmpLte, expr.CmpEq, expr.CmpNeq, expr.ColGteExpr,
@@ -127,6 +150,7 @@ class ImplementationCatalog:
                         frozenset({"slot"}) if type_id == "bool" else frozenset({"universe_query", "slot"})
                     ),
                     required_contexts=required,
+                    child_types=expression_children.get(type_id, ()),
                     # SQL support is deliberately enumerated from the actual
                     # compile_bool_expr_sql visitor. A node is not SQL-capable
                     # merely because it contains ordinary Python values.
@@ -145,6 +169,7 @@ class ImplementationCatalog:
                     slots=frozenset({"alpha", "pcm", "risk", "execution"}) if runtime_binding else frozenset({"alpha", "pcm", "risk", "execution", "universe"}),
                     sites=frozenset({"slot"}) if runtime_binding else frozenset({"slot", "universe_query"}),
                     required_contexts=frozenset({"pos"}) if type_id == "pos" else frozenset(),
+                    child_types=expression_children.get(type_id, ()),
                     # The current SQL visitor supports only col/lit/formula
                     # operands; aggregate, clamp, abs and conditional operands
                     # are runtime-only until an equivalent lowering exists.
@@ -159,6 +184,7 @@ class ImplementationCatalog:
                     type_id, "action", result_scope="site_context",
                     missing_data="required_action_inputs_fail_closed",
                     slots=spec.slots, sites=frozenset({"slot"}), terminal=spec.terminal,
+                    child_types=tuple((name, "number") for name in sorted(spec.operand_args)),
                 ),
             )
         return cls(items)
@@ -198,7 +224,7 @@ class ImplementationCatalog:
             raise ValueError(f"unknown implementation ID: {type_id!r}") from exc
 
     def bind(
-        self, data: Any, *, result_type: str, site: str = "slot", slot: str | None = None,
+        self, data: Any, *, result_type: str, site: str | None = "slot", slot: str | None = None,
         allowed_namespaces: frozenset[str] | None = None,
     ) -> BaseModel:
         if isinstance(data, BaseModel):
@@ -206,7 +232,7 @@ class ImplementationCatalog:
             implementation = self.get(str(type_id))
             if not isinstance(data, implementation.model):
                 raise TypeError(f"node {type_id!r} is not an instance of its catalog class")
-            bound = data
+            raw: dict[str, Any] = data.model_dump(mode="python")
         else:
             if not isinstance(data, Mapping):
                 raise TypeError("expression/action node must be a JSON object")
@@ -214,22 +240,171 @@ class ImplementationCatalog:
             if not isinstance(type_id, str):
                 raise ValueError("node must declare a string type ID")
             implementation = self.get(type_id)
-            bound = implementation.model.model_validate(data)
+            raw = dict(data)
         caps = implementation.capabilities
         if caps.result_type != result_type:
             raise ValueError(f"node {caps.type_id!r} returns {caps.result_type}, expected {result_type}")
-        if site not in caps.sites:
+        if site is not None and site not in caps.sites:
             raise ValueError(f"node {caps.type_id!r} is unsupported at site {site!r}")
         if slot is not None and slot not in caps.slots:
             raise ValueError(f"node {caps.type_id!r} is unsupported in slot {slot!r}")
+        for path, child_result_type in caps.child_types:
+            raw = self._bind_child_path(
+                raw,
+                path.split("."),
+                result_type=child_result_type,
+                site=site,
+                slot=slot,
+                allowed_namespaces=allowed_namespaces,
+            )
+        # Validate the built-in node's own schema strictly while letting the
+        # active host catalog inject extension instances into declared child
+        # ports. The public JSON Schema remains the precise built-in union;
+        # extension availability is deployment/catalog specific.
+        child_values: list[tuple[str, Any]] = []
+        safe_raw = raw
+        for path, child_result_type in caps.child_types:
+            actual = self._get_child_path(raw, path.split("."))
+            if actual is None:
+                continue
+            child_values.append((path, actual))
+            safe_raw = self._replace_child_path(
+                safe_raw, path.split("."), child_result_type
+            )
+        bound = implementation.model.model_validate(safe_raw)
+        for path, value in child_values:
+            bound = self._replace_model_child_path(bound, path.split("."), value)
         tree = bound.model_dump(mode="python")
         self._validate_tree_capabilities(
             tree, site=site, slot=slot, allowed_namespaces=allowed_namespaces
         )
         return bound
 
+    @staticmethod
+    def _get_child_path(value: Any, path: list[str]) -> Any:
+        if not path:
+            return value
+        segment, *tail = path
+        is_list = segment.endswith("[]")
+        key = segment[:-2] if is_list else segment
+        if not isinstance(value, Mapping) or key not in value:
+            return None
+        child = value[key]
+        if is_list:
+            return [ImplementationCatalog._get_child_path(item, tail) for item in child]
+        return ImplementationCatalog._get_child_path(child, tail)
+
+    @staticmethod
+    def _replace_child_path(value: Any, path: list[str], result_type: str) -> Any:
+        if not path:
+            return expr.BoolLiteral(value=False) if result_type == "boolean" else expr.LitVal(value=0)
+        segment, *tail = path
+        is_list = segment.endswith("[]")
+        key = segment[:-2] if is_list else segment
+        if not isinstance(value, Mapping) or key not in value:
+            return value
+        updated = dict(value)
+        child = updated[key]
+        if is_list:
+            if not isinstance(child, list):
+                return value
+            updated[key] = [
+                ImplementationCatalog._replace_child_path(item, tail, result_type)
+                for item in child
+            ]
+        else:
+            updated[key] = ImplementationCatalog._replace_child_path(
+                child, tail, result_type
+            )
+        return updated
+
+    @staticmethod
+    def _replace_model_child_path(model: BaseModel, path: list[str], replacement: Any) -> BaseModel:
+        if not path:
+            return replacement
+        segment, *tail = path
+        is_list = segment.endswith("[]")
+        key = segment[:-2] if is_list else segment
+        current = getattr(model, key)
+        if is_list:
+            values = list(replacement)
+            if tail:
+                values = [
+                    ImplementationCatalog._replace_model_child_path(item, tail, child)
+                    for item, child in zip(current, values)
+                ]
+            return model.model_copy(update={key: values})
+        value = (
+            ImplementationCatalog._replace_model_child_path(current, tail, replacement)
+            if tail
+            else replacement
+        )
+        return model.model_copy(update={key: value})
+
+    def _bind_child_path(
+        self,
+        value: Any,
+        path: list[str],
+        *,
+        result_type: str,
+        site: str | None,
+        slot: str | None,
+        allowed_namespaces: frozenset[str] | None,
+    ) -> Any:
+        """Bind one declared child edge, including list-valued expression ports."""
+        if result_type == "number" and type(value) in (int, float):
+            value = {"type": "lit", "value": value}
+        if not path:
+            return self.bind(
+                value,
+                result_type=result_type,
+                site=site,
+                slot=slot,
+                allowed_namespaces=allowed_namespaces,
+            )
+        segment, *tail = path
+        is_list = segment.endswith("[]")
+        key = segment[:-2] if is_list else segment
+        if not isinstance(value, Mapping) or key not in value or value[key] is None:
+            return value
+        updated = dict(value)
+        child = updated[key]
+        if is_list:
+            if not isinstance(child, list):
+                raise ValueError(f"AST child {key!r} must be a list")
+            updated[key] = [
+                self._bind_child_path(
+                    item,
+                    tail,
+                    result_type=result_type,
+                    site=site,
+                    slot=slot,
+                    allowed_namespaces=allowed_namespaces,
+                )
+                for item in child
+            ]
+        elif tail:
+            updated[key] = self._bind_child_path(
+                child,
+                tail,
+                result_type=result_type,
+                site=site,
+                slot=slot,
+                allowed_namespaces=allowed_namespaces,
+            )
+        else:
+            updated[key] = self._bind_child_path(
+                child,
+                [],
+                result_type=result_type,
+                site=site,
+                slot=slot,
+                allowed_namespaces=allowed_namespaces,
+            )
+        return updated
+
     def _validate_tree_capabilities(
-        self, value: Any, *, site: str, slot: str | None,
+        self, value: Any, *, site: str | None, slot: str | None,
         allowed_namespaces: frozenset[str] | None,
     ) -> None:
         if isinstance(value, Mapping):
@@ -237,7 +412,7 @@ class ImplementationCatalog:
             if isinstance(type_id, str):
                 implementation = self.get(type_id)
                 caps = implementation.capabilities
-                if site not in caps.sites:
+                if site is not None and site not in caps.sites:
                     raise ValueError(f"node {type_id!r} is unsupported at site {site!r}")
                 if slot is not None and caps.slots and slot not in caps.slots:
                     raise ValueError(f"node {type_id!r} is unsupported in slot {slot!r}")
@@ -319,7 +494,16 @@ class ImplementationCatalog:
         raw_actions = data.get("then", [])
         if not isinstance(raw_actions, list) or (enabled and not raw_actions):
             raise ValueError("enabled rule then must be a non-empty list")
-        actions = tuple(self.bind(item, result_type="action", site="slot", slot=slot.lower()) for item in raw_actions)
+        actions = tuple(
+            self.bind(
+                item,
+                result_type="action",
+                site="slot",
+                slot=slot.lower(),
+                allowed_namespaces=namespaces,
+            )
+            for item in raw_actions
+        )
         return ExecutableRule(
             name=name,
             enabled=enabled,

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 import pytest
 from pydantic import BaseModel, ConfigDict
@@ -80,6 +80,60 @@ def test_risk_action_operands_can_be_composed_expressions() -> None:
                     ],
                 },
             }],
+        },
+        slot="risk",
+    )
+    context = StubRuleContext()
+    assert rule.execute(context) == {"matched": True, "terminal": True}
+    assert context.actions.effects == [("trim", pytest.approx(0.2))]
+
+
+def test_host_extension_composes_inside_boolean_tree_and_action_operand() -> None:
+    class DoubleValue(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        type: Literal["test_double_value"] = "test_double_value"
+        arg: Any
+
+        def evaluate(self, context: ExpressionContext) -> float | None:
+            value = self.arg.evaluate(context)
+            return None if value is None else value * 2
+
+    catalog = ImplementationCatalog.builtins().with_implementation(
+        "test_double_value",
+        DoubleValue,
+        NodeCapabilities(
+            "test_double_value",
+            "number",
+            frozenset({"risk"}),
+            frozenset({"slot"}),
+            child_types=(("arg", "number"),),
+        ),
+    )
+    rule = catalog.bind_rule(
+        {
+            "name": "nested_extension",
+            "when": {
+                "type": "all",
+                "items": [
+                    {
+                        "type": "gte",
+                        "left": {
+                            "type": "test_double_value",
+                            "arg": {"type": "col", "name": "x"},
+                        },
+                        "right": {"type": "lit", "value": 20},
+                    }
+                ],
+            },
+            "then": [
+                {
+                    "type": "trim",
+                    "fraction": {
+                        "type": "test_double_value",
+                        "arg": {"type": "lit", "value": 0.1},
+                    },
+                }
+            ],
         },
         slot="risk",
     )

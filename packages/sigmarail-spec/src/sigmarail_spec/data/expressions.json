@@ -2364,6 +2364,9 @@
         "backends": [
           "python"
         ],
+        "child_types": {
+          "arg": "number"
+        },
         "implementation_revision": "1",
         "missing_data": "propagate_none",
         "required_contexts": [],
@@ -2398,6 +2401,9 @@
           "clickhouse_sql",
           "python"
         ],
+        "child_types": {
+          "items[]": "boolean"
+        },
         "implementation_revision": "1",
         "missing_data": "unknown_fails_closed",
         "required_contexts": [],
@@ -2433,6 +2439,9 @@
           "clickhouse_sql",
           "python"
         ],
+        "child_types": {
+          "items[]": "boolean"
+        },
         "implementation_revision": "1",
         "missing_data": "unknown_fails_closed",
         "required_contexts": [],
@@ -2468,6 +2477,7 @@
           "clickhouse_sql",
           "python"
         ],
+        "child_types": {},
         "implementation_revision": "1",
         "missing_data": "unknown_fails_closed",
         "required_contexts": [],
@@ -2503,6 +2513,7 @@
         "backends": [
           "python"
         ],
+        "child_types": {},
         "implementation_revision": "1",
         "missing_data": "not_applicable",
         "required_contexts": [],
@@ -2535,6 +2546,11 @@
         "backends": [
           "python"
         ],
+        "child_types": {
+          "max": "number",
+          "min": "number",
+          "value": "number"
+        },
         "implementation_revision": "1",
         "missing_data": "propagate_none",
         "required_contexts": [],
@@ -2571,6 +2587,7 @@
           "clickhouse_sql",
           "python"
         ],
+        "child_types": {},
         "implementation_revision": "1",
         "missing_data": "propagate_none",
         "required_contexts": [],
@@ -2606,6 +2623,7 @@
           "clickhouse_sql",
           "python"
         ],
+        "child_types": {},
         "implementation_revision": "1",
         "missing_data": "unknown_fails_closed",
         "required_contexts": [],
@@ -2641,6 +2659,7 @@
           "clickhouse_sql",
           "python"
         ],
+        "child_types": {},
         "implementation_revision": "1",
         "missing_data": "unknown_fails_closed",
         "required_contexts": [],
@@ -2676,6 +2695,7 @@
           "clickhouse_sql",
           "python"
         ],
+        "child_types": {},
         "implementation_revision": "1",
         "missing_data": "unknown_fails_closed",
         "required_contexts": [],
@@ -2710,6 +2730,11 @@
         "backends": [
           "python"
         ],
+        "child_types": {
+          "otherwise": "number",
+          "then": "number",
+          "when": "boolean"
+        },
         "implementation_revision": "1",
         "missing_data": "propagate_none",
         "required_contexts": [],
@@ -2746,6 +2771,10 @@
           "clickhouse_sql",
           "python"
         ],
+        "child_types": {
+          "left": "number",
+          "right": "number"
+        },
         "implementation_revision": "1",
         "missing_data": "unknown_fails_closed",
         "required_contexts": [],
@@ -2781,6 +2810,9 @@
           "clickhouse_sql",
           "python"
         ],
+        "child_types": {
+          "args[]": "number"
+        },
         "implementation_revision": "1",
         "missing_data": "propagate_none",
         "required_contexts": [],
@@ -2816,6 +2848,10 @@
           "clickhouse_sql",
           "python"
         ],
+        "child_types": {
+          "left": "number",
+          "right": "number"
+        },
         "implementation_revision": "1",
         "missing_data": "unknown_fails_closed",
         "required_contexts": [],
@@ -2851,6 +2887,10 @@
           "clickhouse_sql",
           "python"
         ],
+        "child_types": {
+          "left": "number",
+          "right": "number"
+        },
         "implementation_revision": "1",
         "missing_data": "unknown_fails_closed",
         "required_contexts": [],
@@ -2886,6 +2926,7 @@
           "clickhouse_sql",
           "python"
         ],
+        "child_types": {},
         "implementation_revision": "1",
         "missing_data": "unknown_fails_closed",
         "required_contexts": [],
@@ -2920,6 +2961,7 @@
           "clickhouse_sql",
           "python"
         ],
+        "child_types": {},
         "implementation_revision": "1",
         "missing_data": "propagate_none",
         "required_contexts": [],
@@ -2954,6 +2996,10 @@
           "clickhouse_sql",
           "python"
         ],
+        "child_types": {
+          "left": "number",
+          "right": "number"
+        },
         "implementation_revision": "1",
         "missing_data": "unknown_fails_closed",
         "required_contexts": [],
@@ -2989,6 +3035,10 @@
           "clickhouse_sql",
           "python"
         ],
+        "child_types": {
+          "left": "number",
+          "right": "number"
+        },
         "implementation_revision": "1",
         "missing_data": "unknown_fails_closed",
         "required_contexts": [],
@@ -3023,6 +3073,9 @@
         "backends": [
           "python"
         ],
+        "child_types": {
+          "args[]": "number"
+        },
         "implementation_revision": "1",
         "missing_data": "propagate_none",
         "required_contexts": [],
@@ -3056,6 +3109,9 @@
         "backends": [
           "python"
         ],
+        "child_types": {
+          "args[]": "number"
+        },
         "implementation_revision": "1",
         "missing_data": "propagate_none",
         "required_contexts": [],
@@ -3089,6 +3145,10 @@
         "backends": [
           "python"
         ],
+        "child_types": {
+          "left": "number",
+          "right": "number"
+        },
         "implementation_revision": "1",
         "missing_data": "unknown_fails_closed",
         "required_contexts": [],
@@ -3124,6 +3184,9 @@
           "clickhouse_sql",
           "python"
         ],
+        "child_types": {
+          "item": "boolean"
+        },
         "implementation_revision": "1",
         "missing_data": "unknown_fails_closed",
         "required_contexts": [],
@@ -3157,6 +3220,7 @@
         "backends": [
           "python"
         ],
+        "child_types": {},
         "implementation_revision": "1",
         "missing_data": "propagate_none",
         "required_contexts": [
@@ -3190,6 +3254,7 @@
         "backends": [
           "python"
         ],
+        "child_types": {},
         "implementation_revision": "1",
         "missing_data": "propagate_none",
         "required_contexts": [],
@@ -3222,6 +3287,7 @@
         "backends": [
           "python"
         ],
+        "child_types": {},
         "implementation_revision": "1",
         "missing_data": "unknown_fails_closed",
         "required_contexts": [
@@ -3253,6 +3319,7 @@
         "backends": [
           "python"
         ],
+        "child_types": {},
         "implementation_revision": "1",
         "missing_data": "unknown_fails_closed",
         "required_contexts": [
@@ -3281,6 +3348,7 @@
         "backends": [
           "python"
         ],
+        "child_types": {},
         "implementation_revision": "1",
         "missing_data": "unknown_fails_closed",
         "required_contexts": [
@@ -3309,6 +3377,7 @@
         "backends": [
           "python"
         ],
+        "child_types": {},
         "implementation_revision": "1",
         "missing_data": "unknown_fails_closed",
         "required_contexts": [
@@ -3343,6 +3412,7 @@
         "backends": [
           "python"
         ],
+        "child_types": {},
         "implementation_revision": "1",
         "missing_data": "unknown_fails_closed",
         "required_contexts": [

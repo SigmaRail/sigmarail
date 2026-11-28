@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Annotated, Any, Literal, Optional, Protocol, Union
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, TypeAdapter, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, SerializeAsAny, TypeAdapter, model_validator
 
 from sigmarail_spec.expr import (
     BoolExprItem,
@@ -47,7 +47,10 @@ def _wrap_literal(v: Any) -> Any:
     return v
 
 
-CoercedOperand = Annotated[Operand, BeforeValidator(_wrap_literal)]
+# Operand children are resolved by the active implementation catalog. ``Any``
+# is intentional here: a host-approved operand extension must be usable as an
+# action argument without being added to this module's static Pydantic union.
+CoercedOperand = Annotated[SerializeAsAny[Operand], BeforeValidator(_wrap_literal)]
 
 
 class ActionBase(BaseModel):
@@ -158,7 +161,7 @@ class Enter(ActionBase):
     """Emit a buy target for the unit: size_expr × size_scale; consumes a slot."""
 
     type: Literal["enter"] = "enter"
-    size_scale: Operand | None = None
+    size_scale: SerializeAsAny[Operand] | None = None
 
     def apply(self, context: ActionExecutionContext) -> Any:
         return context.enter(1.0 if self.size_scale is None else context.number(self.size_scale))
@@ -168,7 +171,7 @@ class Add(ActionBase):
     """Pyramid add: advance the phase state, then size_expr × size_scale."""
 
     type: Literal["add"] = "add"
-    size_scale: Operand | None = None
+    size_scale: SerializeAsAny[Operand] | None = None
 
     def apply(self, context: ActionExecutionContext) -> Any:
         return context.add(1.0 if self.size_scale is None else context.number(self.size_scale))
@@ -221,7 +224,7 @@ class Displace(ActionBase):
     max_per_day: CoercedOperand = Field(
         default={"type": "lit", "value": 2}, validate_default=True
     )
-    incumbent_score: Optional[Operand] = None
+    incumbent_score: Optional[SerializeAsAny[Operand]] = None
 
     def apply(self, context: ActionExecutionContext) -> Any:
         return context.displace(self)

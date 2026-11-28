@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, TypeAdapter, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SerializeAsAny, StrictBool, StrictFloat, StrictInt, TypeAdapter, field_validator, model_validator
 
 from .expression_context import ExpressionContext
 
@@ -121,7 +121,7 @@ class FormulaExpr(BaseModel):
 
     type: Literal["formula"] = "formula"
     op: Literal["+", "-", "*", "/"]
-    args: list["Operand"]
+    args: list[SerializeAsAny["Operand"]]
 
     @model_validator(mode="after")
     def _arity(self) -> FormulaExpr:
@@ -148,7 +148,7 @@ class MinExpr(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["min"] = "min"
-    args: list["Operand"] = Field(min_length=1)
+    args: list[SerializeAsAny["Operand"]] = Field(min_length=1)
 
     def evaluate(self, context: ExpressionContext) -> float | None:
         values = [_number(arg, context) for arg in self.args]
@@ -161,7 +161,7 @@ class MaxExpr(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["max"] = "max"
-    args: list["Operand"] = Field(min_length=1)
+    args: list[SerializeAsAny["Operand"]] = Field(min_length=1)
 
     def evaluate(self, context: ExpressionContext) -> float | None:
         values = [_number(arg, context) for arg in self.args]
@@ -174,9 +174,9 @@ class ClampExpr(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["clamp"] = "clamp"
-    value: "Operand"
-    min: "Operand"
-    max: "Operand"
+    value: SerializeAsAny["Operand"]
+    min: SerializeAsAny["Operand"]
+    max: SerializeAsAny["Operand"]
 
     def evaluate(self, context: ExpressionContext) -> float | None:
         value = _number(self.value, context)
@@ -193,7 +193,7 @@ class AbsExpr(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["abs"] = "abs"
-    arg: "Operand"
+    arg: SerializeAsAny["Operand"]
 
     def evaluate(self, context: ExpressionContext) -> float | None:
         value = _number(self.arg, context)
@@ -204,8 +204,8 @@ class CmpGt(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["gt"] = "gt"
-    left: "Operand"
-    right: "Operand"
+    left: SerializeAsAny["Operand"]
+    right: SerializeAsAny["Operand"]
 
     def evaluate(self, context: ExpressionContext) -> bool:
         left, right = _number(self.left, context), _number(self.right, context)
@@ -216,8 +216,8 @@ class CmpGte(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["gte"] = "gte"
-    left: "Operand"
-    right: "Operand"
+    left: SerializeAsAny["Operand"]
+    right: SerializeAsAny["Operand"]
 
     def evaluate(self, context: ExpressionContext) -> bool:
         left, right = _number(self.left, context), _number(self.right, context)
@@ -228,8 +228,8 @@ class CmpLt(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["lt"] = "lt"
-    left: "Operand"
-    right: "Operand"
+    left: SerializeAsAny["Operand"]
+    right: SerializeAsAny["Operand"]
 
     def evaluate(self, context: ExpressionContext) -> bool:
         left, right = _number(self.left, context), _number(self.right, context)
@@ -240,8 +240,8 @@ class CmpLte(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["lte"] = "lte"
-    left: "Operand"
-    right: "Operand"
+    left: SerializeAsAny["Operand"]
+    right: SerializeAsAny["Operand"]
 
     def evaluate(self, context: ExpressionContext) -> bool:
         left, right = _number(self.left, context), _number(self.right, context)
@@ -252,8 +252,8 @@ class CmpEq(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["eq"] = "eq"
-    left: "Operand"
-    right: "Operand"
+    left: SerializeAsAny["Operand"]
+    right: SerializeAsAny["Operand"]
 
     def evaluate(self, context: ExpressionContext) -> bool:
         left, right = _number(self.left, context), _number(self.right, context)
@@ -264,8 +264,8 @@ class CmpNeq(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["neq"] = "neq"
-    left: "Operand"
-    right: "Operand"
+    left: SerializeAsAny["Operand"]
+    right: SerializeAsAny["Operand"]
 
     def evaluate(self, context: ExpressionContext) -> bool:
         left, right = _number(self.left, context), _number(self.right, context)
@@ -359,7 +359,7 @@ class AllExpr(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["all"] = "all"
-    items: list["BoolExprItem"] = Field(min_length=1)
+    items: list[SerializeAsAny["BoolExprItem"]] = Field(min_length=1)
     name: str | None = None
 
     def evaluate(self, context: ExpressionContext) -> bool | None:
@@ -376,7 +376,7 @@ class AnyExpr(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["any"] = "any"
-    items: list["BoolExprItem"] = Field(min_length=1)
+    items: list[SerializeAsAny["BoolExprItem"]] = Field(min_length=1)
     name: str | None = None
 
     def evaluate(self, context: ExpressionContext) -> bool | None:
@@ -393,7 +393,7 @@ class NotExpr(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["not"] = "not"
-    item: "BoolExprItem"
+    item: SerializeAsAny["BoolExprItem"]
 
     def evaluate(self, context: ExpressionContext) -> bool | None:
         value = self.item.evaluate(context)
@@ -496,9 +496,9 @@ class CondExpr(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["cond"] = "cond"
-    when: "BoolExprItem"
-    then: "Operand"
-    otherwise: "Operand"
+    when: SerializeAsAny["BoolExprItem"]
+    then: SerializeAsAny["Operand"]
+    otherwise: SerializeAsAny["Operand"]
 
     def evaluate(self, context: ExpressionContext) -> float | None:
         if self.when.evaluate(context) is True:
@@ -602,6 +602,7 @@ AllExpr.model_rebuild()
 AnyExpr.model_rebuild()
 NotExpr.model_rebuild()
 CondExpr.model_rebuild()
+
 
 _BOOL_ADAPTER = TypeAdapter(BoolExprItem)
 
