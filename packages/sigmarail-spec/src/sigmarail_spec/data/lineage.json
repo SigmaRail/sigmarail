@@ -17178,11 +17178,25 @@
           ],
           "name": "security_type",
           "type": "LowCardinality(String)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Close - raw as traded, not adjusted (daily_prices.closeunadj; ADR 0015 raw basis for price levels)",
+          "id": "sigmarail.field.screener_price_tech_daily.close_raw.close_raw",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "close_raw",
+          "type": "Nullable(Float64)"
         }
       ],
       "direct_inputs": [
         "daily_metrics",
         "daily_metrics_derived",
+        "daily_prices",
         "tickers",
         "relative_strength",
         "industry_group_strength",

@@ -81,6 +81,14 @@ entities:
     column: security_type
     table: screener_price_tech_daily
   computability: sigmarail_native
+- id: sigmarail.mart.screener_price_tech_daily.close_raw
+  kind: concept
+  title: close raw
+  definition: 'Close - raw as traded, not adjusted (daily_prices.closeunadj; ADR 0015 raw basis for price levels)'
+  binds:
+    column: close_raw
+    table: screener_price_tech_daily
+  computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.open
   kind: concept
   title: open

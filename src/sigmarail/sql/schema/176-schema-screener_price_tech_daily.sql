@@ -123,7 +123,8 @@ CREATE TABLE IF NOT EXISTS screener_price_tech_daily
     `minervini_tt_all_conditions_full` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_all_conditions_full',
     `minervini_tt_all_conditions_light` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_all_conditions_light',
     `minervini_tt_all_conditions_enhanced` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_all_conditions_enhanced',
-    `security_type` LowCardinality(String) DEFAULT 'unknown' COMMENT 'Instrument type mapped from tickers.category (ADR 0016 mapping v1): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown'
+    `security_type` LowCardinality(String) DEFAULT 'unknown' COMMENT 'Instrument type mapped from tickers.category (ADR 0016 mapping v1): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown',
+    `close_raw` Nullable(Float64) COMMENT 'Close - raw as traded, not adjusted (daily_prices.closeunadj; ADR 0015 raw basis for price levels)'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)
@@ -251,9 +252,10 @@ CREATE VIEW IF NOT EXISTS xform_screener_price_tech_daily (
     `minervini_tt_all_conditions_full`,
     `minervini_tt_all_conditions_light`,
     `minervini_tt_all_conditions_enhanced`,
-    `security_type`
+    `security_type`,
+    `close_raw`
 )
-COMMENT '{"order":120,"target":"screener_price_tech_daily","sources":["daily_metrics","daily_metrics_derived","tickers","relative_strength","industry_group_strength","minervini_trend_template"],"chunk_size":"1w"}'
+COMMENT '{"order":120,"target":"screener_price_tech_daily","sources":["daily_metrics","daily_metrics_derived","daily_prices","tickers","relative_strength","industry_group_strength","minervini_trend_template"],"chunk_size":"1w"}'
 AS
 SELECT
     dm.ticker AS ticker,
@@ -371,11 +373,15 @@ SELECT
         coalesce(t.category, '') = '', 'unknown',
         stc.security_type != '', stc.security_type,
         'other'
-    ) AS security_type
+    ) AS security_type,
+    dp.closeunadj AS close_raw
 FROM daily_metrics AS dm FINAL
 LEFT JOIN daily_metrics_derived AS dmd FINAL
     ON dm.ticker = dmd.ticker AND dm.date = dmd.date
    AND dmd.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+LEFT JOIN daily_prices AS dp FINAL
+    ON dm.ticker = dp.ticker AND dm.date = dp.date
+   AND dp.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
 LEFT JOIN tickers AS t FINAL
     ON dm.ticker = t.ticker
 LEFT JOIN (

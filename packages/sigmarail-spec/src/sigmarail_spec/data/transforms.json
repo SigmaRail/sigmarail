@@ -1817,6 +1817,7 @@
       "inputs": [
         "daily_metrics",
         "daily_metrics_derived",
+        "daily_prices",
         "industry_group_strength",
         "minervini_trend_template",
         "relative_strength",
@@ -1940,11 +1941,12 @@
         "minervini_tt_all_conditions_full",
         "minervini_tt_all_conditions_light",
         "minervini_tt_all_conditions_enhanced",
-        "security_type"
+        "security_type",
+        "close_raw"
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/176-schema-screener_price_tech_daily.sql",
-      "sql_sha256": "c85bf3d53e12be0fdcc584597c29533bc3c22b2935a95f0637e3b674d2ba9d31",
+      "sql_sha256": "f3e3746ed4e8aae493a71f39aa3c56f6507319b489fe2eed3325e8c864a2af7f",
       "target": "screener_price_tech_daily",
       "view": "xform_screener_price_tech_daily"
     },
