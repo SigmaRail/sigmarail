@@ -1,6 +1,6 @@
 # SPY buy-and-hold: five-slot trace of the current code
 
-Companion to [strategy-expression-architecture.md](strategy-expression-architecture.md). Reviewed `sigmarail` `main` at `7229471` (local), on 2026-11-28, read-only.
+Companion to [strategy-expression-architecture.md](strategy-expression-architecture.md). Reviewed `sigmarail` at `7229471`, preserved on branch `archive/codex-five-slot-2026-11`, on 2026-11-28, read-only.
 
 **Method:** code reading, plus in-memory parse, compile, admission and catalog-binding probes on Python 3.11. No LEAN backtest, API call or browser session. The saved strategy in the running app was not inspected: the SPY document here is the `spy_buy_and_hold_baseline` preset.
 

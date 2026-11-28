@@ -1,7 +1,7 @@
 # Strategy expression, metric and rule architecture
 
 **Status:** proposal for review. Not implemented.
-**Analyzed revision:** local `main` at `7229471` (2026-11-28), read-only. Evidence comes from source reading and in-memory probes; nothing was run in LEAN.
+**Analyzed revision:** `7229471` (2026-11-28), preserved on branch `archive/codex-five-slot-2026-11`, read-only. Paths in this document refer to that branch; the five-slot catalog, readiness and canonical editor files exist only there, while the legacy runtime also exists on `main`. Evidence comes from source reading and in-memory probes; nothing was run in LEAN.
 **Companion:** [SPY buy-and-hold trace](spy-buy-and-hold-trace.md), a slot-by-slot walk through the current code.
 
 ---
@@ -454,6 +454,7 @@ Each decision is a record in [`docs/adr/`](../adr/README.md); the record is auth
 | Metric registry lives with the module registry | [0008](../adr/0008-metric-registry-home.md) | Accepted |
 | Clean strategy document version 3 | [0009](../adr/0009-strategy-document-v3.md) | Accepted |
 | SQL lowering builds sqlglot trees; Ibis not adopted | [0010](../adr/0010-sql-lowering-with-sqlglot.md) | Proposed |
+| Version 1 scope: daily US equities, long only, one account, including live | [0011](../adr/0011-version-1-scope.md) | Accepted |
 
 ---
 
@@ -479,4 +480,4 @@ Paths are relative to the repository root.
 | Optimizer uses LEAN parameters | `studio/sigmarail_studio_mcp/backtest_runner/optimizer_runner.py` |
 | Run fallbacks | `src/sigmarail_lab/ir/evaluation_coalesce.py` |
 | Live requires a backtest | `studio/screens/live_runtime.py` |
-| Earlier gap analysis | `docs/strategy/five-slot-composable-rules-gap-analysis.md` |
+| Earlier gap analysis (archive branch) | `docs/strategy/five-slot-composable-rules-gap-analysis.md` |
