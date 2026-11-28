@@ -501,8 +501,7 @@
     },
     {
       "authoring_contracts": [
-        "legacy_rule",
-        "slot_rules_v1"
+        "legacy_rule"
       ],
       "backends": [
         "python"
@@ -536,7 +535,7 @@
       ],
       "state_effect": "order",
       "terminal": true,
-      "timing": "Portfolio Construction pass for each candidate or holding",
+      "timing": "Legacy Portfolio Construction pass for each candidate or holding",
       "version": 1
     },
     {
@@ -578,6 +577,45 @@
       "state_effect": "flag_state",
       "terminal": false,
       "timing": "Immediately after the matching rule action",
+      "version": 1
+    },
+    {
+      "authoring_contracts": [
+        "slot_rules_v1"
+      ],
+      "backends": [
+        "python"
+      ],
+      "description": "Set the current eligible candidate's signed target portfolio weight. The weight is an expression operand from -1 (full short) through 0 (flat) to 1 (full long).",
+      "example": {
+        "type": "set_target",
+        "weight": 0.1
+      },
+      "id": "set_target",
+      "label": "Set target weight",
+      "literal_args": [],
+      "operand_args": [
+        "weight"
+      ],
+      "parameters": [
+        {
+          "description": "",
+          "kind": "operand",
+          "label": "Weight",
+          "name": "weight",
+          "required": true,
+          "schema": {
+            "result_type": "number",
+            "type": "expression"
+          }
+        }
+      ],
+      "slots": [
+        "portfolio"
+      ],
+      "state_effect": "portfolio_target",
+      "terminal": true,
+      "timing": "Portfolio construction for each eligible candidate",
       "version": 1
     },
     {
@@ -2285,8 +2323,7 @@
         },
         {
           "authoring_contracts": [
-            "legacy_rule",
-            "slot_rules_v1"
+            "legacy_rule"
           ],
           "backends": [
             "python"
@@ -2320,7 +2357,7 @@
           ],
           "state_effect": "order",
           "terminal": true,
-          "timing": "Portfolio Construction pass for each candidate or holding",
+          "timing": "Legacy Portfolio Construction pass for each candidate or holding",
           "version": 1
         },
         {

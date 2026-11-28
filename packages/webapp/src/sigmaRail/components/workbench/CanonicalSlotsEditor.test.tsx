@@ -9,12 +9,13 @@ import type { UniverseQueryV1 } from "../../types";
 import { FieldPickerProvider } from "./FieldPickerProvider";
 import { irToFilterTrees, screenTreesForWhere } from "../../lib/filterTreeChips";
 
-function Harness({ onDocument, initial }: {
+function Harness({ onDocument, initial, activeSlot }: {
   onDocument?: (document: CanonicalStrategyDocument) => void;
   initial?: CanonicalStrategyDocument;
+  activeSlot?: "universe" | "alpha" | "portfolio" | "risk" | "execution";
 }) {
   const [document, setDocument] = useState(() => initial ?? emptyCanonicalStrategy("Test strategy"));
-  return <CanonicalSlotsEditor document={document} onChange={(next) => { setDocument(next); onDocument?.(next); }} />;
+  return <CanonicalSlotsEditor document={document} onChange={(next) => { setDocument(next); onDocument?.(next); }} activeSlot={activeSlot} />;
 }
 
 describe("canonical five-slot rule composition", () => {
@@ -50,6 +51,12 @@ describe("canonical five-slot rule composition", () => {
     const document: CanonicalStrategyDocument = emptyCanonicalStrategy("Empty");
     expect(Object.values(document.slots).every((slot) => slot.rules.length === 0)).toBe(true);
     expect(document.slots.risk.mode).toBeNull();
+  });
+
+  it("opens the slot requested by the strategy URL", () => {
+    render(<Harness activeSlot="portfolio" />);
+    expect(screen.getByRole("heading", { name: "Portfolio" })).toBeVisible();
+    expect(screen.getByText(/No rules configured/)).toBeVisible();
   });
 
   it("requires an explicit typed screener query and stores it beside Universe rules", () => {

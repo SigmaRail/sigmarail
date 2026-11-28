@@ -163,9 +163,11 @@ function RuleComposer({ slot, fields, initial, onApply, onCancel }: {
   </section>;
 }
 
-export function CanonicalSlotsEditor({ document, onChange }: {
+export function CanonicalSlotsEditor({ document, onChange, activeSlot: requestedSlot, onActiveSlotChange }: {
   document: CanonicalStrategyDocument;
   onChange: (document: CanonicalStrategyDocument) => void;
+  activeSlot?: CanonicalSlot;
+  onActiveSlotChange?: (slot: CanonicalSlot) => void;
 }) {
   const [fields, setFields] = useState<ScreenField[]>([]);
   useEffect(() => {
@@ -173,7 +175,10 @@ export function CanonicalSlotsEditor({ document, onChange }: {
     void fetchFields().then((items) => { if (active) setFields(items); }).catch(() => undefined);
     return () => { active = false; };
   }, []);
-  const [activeSlot, setActiveSlot] = useState<CanonicalSlot>("universe");
+  const [activeSlot, setActiveSlot] = useState<CanonicalSlot>(requestedSlot ?? "universe");
+  useEffect(() => {
+    if (requestedSlot) setActiveSlot(requestedSlot);
+  }, [requestedSlot]);
   const [editingRule, setEditingRule] = useState<CanonicalRule | null>(null);
   const [composing, setComposing] = useState(false);
   const slotConfig = document.slots[activeSlot];
@@ -201,7 +206,7 @@ export function CanonicalSlotsEditor({ document, onChange }: {
     updateRules(rules);
   };
   return <div className="space-y-3">
-    <nav className="grid grid-cols-5 gap-1" aria-label="Strategy slots">{SLOT_NAMES.map(([slot, label]) => <Button key={slot} type="button" variant={slot === activeSlot ? "default" : "outline"} onClick={() => { setActiveSlot(slot); setComposing(false); setEditingRule(null); }}>{label}</Button>)}</nav>
+    <nav className="grid grid-cols-5 gap-1" aria-label="Strategy slots">{SLOT_NAMES.map(([slot, label]) => <Button key={slot} type="button" variant={slot === activeSlot ? "default" : "outline"} onClick={() => { setActiveSlot(slot); onActiveSlotChange?.(slot); setComposing(false); setEditingRule(null); }}>{label}</Button>)}</nav>
     <section className="rounded border border-line p-3"><h2 className="text-sm font-semibold">{SLOT_NAMES.find(([slot]) => slot === activeSlot)?.[1]}</h2><p className="mt-1 text-xs text-muted-foreground">{SLOT_NAMES.find(([slot]) => slot === activeSlot)?.[2]}</p>
       {activeSlot === "universe" ? <Card className="mt-3 space-y-2 p-3 shadow-none" aria-label="Universe screener query">
         <div className="flex flex-wrap items-center justify-between gap-2">

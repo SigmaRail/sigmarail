@@ -14,6 +14,7 @@
     "ratchet_stop": false,
     "resize": true,
     "set_flag": false,
+    "set_target": true,
     "skip": true,
     "trim": true
   },
@@ -84,6 +85,11 @@
       "flag",
       "type",
       "v"
+    ],
+    "set_target": [
+      "type",
+      "v",
+      "weight"
     ],
     "skip": [
       "type",

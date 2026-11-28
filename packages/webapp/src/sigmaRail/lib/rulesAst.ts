@@ -12,6 +12,7 @@ export type ActionTypeId =
   | "include_candidate"
   | "emit_insight"
   | "market_order"
+  | "set_target"
   // C-FW-RULES Phase 2 — PCM allocation actions (PortfolioConstruction slot).
   | "enter"
   | "add"
@@ -53,6 +54,7 @@ export type RuleAction =
   | ({ type: "include_candidate" })
   | ({ type: "emit_insight" } & Partial<{ direction: "up" | "down" | "flat"; period_days: OperandAst; weight: OperandAst }>)
   | ({ type: "market_order" } & Partial<{ session: "moo" | "moc" }>)
+  | ({ type: "set_target" } & Partial<{ weight: OperandAst }>)
   // PCM actions (C-FW-RULES Phase 2) — PortfolioConstruction slot only.
   | ({ type: "enter" } & Partial<{ size_scale: OperandAst }>)
   | ({ type: "add" } & Partial<{ size_scale: OperandAst }>)
@@ -219,6 +221,8 @@ export function formatAction(action: RuleAction): string {
       return `emit ${action.direction ?? "?"} insight (${formulaText(action.period_days)}d)`;
     case "market_order":
       return `market order at ${(action.session ?? "?").toUpperCase()}`;
+    case "set_target":
+      return `target weight ${action.weight ? formulaText(action.weight) : "?"}`;
     case "exit":
       return `exit ${fractionText(action.fraction, 1)}`;
     case "trim":

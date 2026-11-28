@@ -32,6 +32,7 @@ class StubActionContext:
     def emit_insight(self, direction, period_days, weight):
         self.effects.append(("emit_insight", direction, period_days, weight))
     def set_market_order(self, session): self.effects.append(("market_order", session))
+    def set_target(self, weight): self.effects.append(("set_target", weight))
     def extension_effect(self, effect): self.effects.append(("extension_effect", effect))
 
 
@@ -168,7 +169,8 @@ def test_action_catalog_exposes_pydantic_parameter_schema_for_generic_editors() 
     assert trim["example"]["fraction"] == 0.25
     actions = {item["id"]: item for item in action_catalog()}
     assert "slot_rules_v1" not in actions["enter"]["authoring_contracts"]
-    assert "slot_rules_v1" in actions["resize"]["authoring_contracts"]
+    assert "slot_rules_v1" not in actions["resize"]["authoring_contracts"]
+    assert "slot_rules_v1" in actions["set_target"]["authoring_contracts"]
 
 
 def test_canonical_rule_binding_rejects_actions_with_hidden_legacy_sizing() -> None:
@@ -311,6 +313,48 @@ def test_catalog_rule_validator_uses_portfolio_alias_for_pcm_actions() -> None:
     context = StubRuleContext()
     assert rules[0].execute(context) == {"matched": True, "terminal": True}
     assert context.actions.effects == [("enter", 1.0)]
+
+
+def test_canonical_portfolio_target_weight_is_explicit_and_expression_composable() -> None:
+    catalog = ImplementationCatalog.builtins()
+    rule = catalog.bind_slot_rule({
+        "id": "target-weight",
+        "label": "Set target weight",
+        "priority": 0,
+        "once": False,
+        "once_scope": None,
+        "when": {"type": "bool", "value": True},
+        "then": [{
+            "type": "set_target",
+            "weight": {
+                "type": "formula",
+                "op": "+",
+                "args": [
+                    {"type": "lit", "value": 0.25},
+                    {"type": "lit", "value": 0.25},
+                ],
+            },
+        }],
+    }, slot="portfolio")
+    context = StubRuleContext()
+
+    assert rule.execute(context) == {"matched": True, "terminal": True}
+    assert context.actions.effects == [("set_target", pytest.approx(0.5))]
+
+
+@pytest.mark.parametrize("weight", [-1.1, 1.1])
+def test_canonical_portfolio_target_rejects_out_of_range_weight(weight: float) -> None:
+    rule = ImplementationCatalog.builtins().bind_slot_rule({
+        "id": "target-weight",
+        "label": "Set target weight",
+        "priority": 0,
+        "once": False,
+        "once_scope": None,
+        "when": {"type": "bool", "value": True},
+        "then": [{"type": "set_target", "weight": weight}],
+    }, slot="portfolio")
+    with pytest.raises(ValueError, match="must resolve"):
+        rule.execute(StubRuleContext())
 
 
 def test_canonical_slot_rules_bind_catalog_nodes_order_and_scope_once() -> None:

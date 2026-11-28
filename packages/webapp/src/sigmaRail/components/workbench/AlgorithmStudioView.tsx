@@ -673,7 +673,7 @@ export function AlgorithmStudioView({
       {slotRuntimeErrors.length ? <div className="rounded border border-danger/40 bg-danger/5 px-3 py-2 text-xs text-danger" role="alert"><strong>Not runnable yet:</strong><ul className="mt-1 list-disc pl-4">{slotRuntimeErrors.map((diagnostic) => <li key={diagnostic.slot}>{diagnostic.slot}: {diagnostic.message}</li>)}</ul></div> : null}
       <div className="rounded border border-info/40 bg-info/5 px-3 py-2 text-xs text-info" role="status">Canonical rules can be saved and validated as drafts. Backtests and live runs remain disabled until the five canonical slot interpreters are implemented in LEAN.</div>
       <label className="flex max-w-xl items-center gap-2 text-xs">Strategy name<Input aria-label="Strategy name" value={canonicalEditorDocument.strategy_name} onChange={(event) => applyCanonicalChange({ ...canonicalEditorDocument, strategy_name: event.target.value })} /></label>
-      <CanonicalSlotsEditor document={canonicalEditorDocument} onChange={applyCanonicalChange} />
+      <CanonicalSlotsEditor document={canonicalEditorDocument} onChange={applyCanonicalChange} activeSlot={activeSlot} onActiveSlotChange={selectStrategySlot} />
     </div>;
   }
 
