@@ -5,7 +5,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { BoolExprEditor, OperandEditor } from "./ExprPillEditor";
 import { boolText, canonicalSlotPresentation, catalogForCanonicalSlot, expressionNodeTypesForSlot, formatAction, type ActionMeta, type RuleAction } from "../../lib/rulesAst";
 import { fetchFields } from "../../api/screens";
-import type { ScreenField } from "../../types";
+import type { IrWhereNode, ScreenField, UniverseQueryV1 } from "../../types";
+import type { FilterTree } from "../strategy/StrategyDocument";
+import { FilterTreeSlotEditor } from "./FilterTreeSlotEditor";
+import { filterTreesToIr, irToFilterTrees, screenTreesForWhere } from "../../lib/filterTreeChips";
+import { Card } from "@sb/webapp-core/components/ui/card";
 
 export type CanonicalSlot = "universe" | "alpha" | "portfolio" | "risk" | "execution";
 export type CanonicalRule = {
@@ -23,6 +27,7 @@ export type CanonicalStrategyDocument = {
   expression_dialect_version: 3;
   slot_rules_version: 1;
   strategy_name: string;
+  universe_query?: UniverseQueryV1;
   slots: CanonicalSlots;
 };
 
@@ -47,6 +52,17 @@ export function emptyCanonicalStrategy(strategyName: string): CanonicalStrategyD
 
 function newId(): string {
   return globalThis.crypto?.randomUUID?.() ?? `rule-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function explicitScreenerQuery(): UniverseQueryV1 {
+  return {
+    version: 1,
+    from: "screener",
+    select: ["ticker", "close", "overall_score", "rs_rating", "atr_14_pct", "sector"],
+    where: filterTreesToIr([]),
+    order_by: [{ field: "overall_score", direction: "desc" }],
+    limit_per_day: 5000,
+  };
 }
 
 function initialAction(meta: ActionMeta): RuleAction {
@@ -161,6 +177,11 @@ export function CanonicalSlotsEditor({ document, onChange }: {
   const [editingRule, setEditingRule] = useState<CanonicalRule | null>(null);
   const [composing, setComposing] = useState(false);
   const slotConfig = document.slots[activeSlot];
+  const universeQuery = document.universe_query;
+  const queryFilters = universeQuery?.where ? irToFilterTrees(universeQuery.where as IrWhereNode) : [];
+  const queryIsEditable = universeQuery?.where
+    ? screenTreesForWhere(universeQuery.where as IrWhereNode) !== null
+    : true;
   const updateRules = (rules: CanonicalRule[]) => onChange({
     ...document,
     slots: {
@@ -182,6 +203,27 @@ export function CanonicalSlotsEditor({ document, onChange }: {
   return <div className="space-y-3">
     <nav className="grid grid-cols-5 gap-1" aria-label="Strategy slots">{SLOT_NAMES.map(([slot, label]) => <Button key={slot} type="button" variant={slot === activeSlot ? "default" : "outline"} onClick={() => { setActiveSlot(slot); setComposing(false); setEditingRule(null); }}>{label}</Button>)}</nav>
     <section className="rounded border border-line p-3"><h2 className="text-sm font-semibold">{SLOT_NAMES.find(([slot]) => slot === activeSlot)?.[1]}</h2><p className="mt-1 text-xs text-muted-foreground">{SLOT_NAMES.find(([slot]) => slot === activeSlot)?.[2]}</p>
+      {activeSlot === "universe" ? <Card className="mt-3 space-y-2 p-3 shadow-none" aria-label="Universe screener query">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div><h3 className="text-xs font-semibold">Screener query</h3><p className="text-[10px] text-muted-foreground">This typed query produces candidate rows. Universe membership rules below decide which candidates qualify for the strategy.</p></div>
+          {universeQuery ? <Button type="button" variant="ghost" size="sm" onClick={() => onChange({ ...document, universe_query: undefined })}>Remove query</Button> : null}
+        </div>
+        {universeQuery ? <>
+          <p className="text-[10px] text-muted-foreground">Source: {universeQuery.from ?? universeQuery.spine}. Fields: {universeQuery.select.join(", ")}. Sort: {(universeQuery.order_by ?? []).map((item) => `${item.field ?? "expression"} ${item.direction ?? "asc"}`).join(", ")}. Limit: {universeQuery.limit_per_day ?? "unspecified"} rows per day.</p>
+          {queryIsEditable ? <FilterTreeSlotEditor
+            filters={queryFilters}
+            fields={fields}
+            onChange={(filters: FilterTree[]) => onChange({
+              ...document,
+              universe_query: { ...universeQuery, where: filterTreesToIr(filters) },
+            })}
+          /> : <div className="rounded border border-warn/40 bg-warn/5 p-2 text-[10px] text-warn" role="alert">This screener expression contains nodes the visual query editor cannot represent losslessly. It is shown in the saved document but cannot be edited here.</div>}
+        </> : <>
+          <p className="text-[10px] text-warn" role="status">No screener query is configured. This Universe slot cannot run until its candidate query and membership rules are both explicit.</p>
+          <Button type="button" variant="outline" size="sm" onClick={() => onChange({ ...document, universe_query: explicitScreenerQuery() })}>Configure screener query</Button>
+          <p className="text-[10px] text-muted-foreground">The selected query is saved in the strategy: screener source, ticker/price/score/RS/ATR/sector fields, score descending, and a 5,000-row daily cap. Add filters below to narrow candidates.</p>
+        </>}
+      </Card> : null}
       {activeSlot === "risk" ? <label className="mt-3 flex items-center gap-2 text-xs"><input type="checkbox" checked={slotConfig.mode === "no_risk"} onChange={(event) => setNoRisk(event.target.checked)} />Explicitly select no risk rules</label> : null}
       {slotConfig.rules.length ? <ol className="mt-3 space-y-2">{slotConfig.rules.map((rule, index) => <li key={rule.id} className="flex items-center justify-between rounded border border-line px-3 py-2"><span><strong>{rule.label}</strong><span className="ml-2 font-mono text-xs text-muted-foreground">priority {rule.priority} · when {boolText(rule.when)} · then {rule.then.map(formatAction).join(", ")}</span></span><span className="flex gap-1"><Button type="button" variant="ghost" size="sm" aria-label={`Move ${rule.label} up`} disabled={index === 0} onClick={() => moveRule(index, -1)}>↑</Button><Button type="button" variant="ghost" size="sm" aria-label={`Move ${rule.label} down`} disabled={index === slotConfig.rules.length - 1} onClick={() => moveRule(index, 1)}>↓</Button><Button type="button" variant="outline" size="sm" aria-label={`Edit ${rule.label}`} onClick={() => { setEditingRule(rule); setComposing(true); }}>Edit</Button><Button type="button" variant="ghost" size="sm" aria-label={`Remove ${rule.label}`} onClick={() => updateRules(slotConfig.rules.filter((item) => item.id !== rule.id))}>Remove</Button></span></li>)}</ol> : <p className="mt-3 text-xs text-muted-foreground">No rules configured. This slot must be configured before a run can start.</p>}
       {composing ? <div className="mt-3"><RuleComposer key={editingRule?.id ?? "new-rule"} slot={activeSlot} fields={fields} initial={editingRule ?? undefined} onCancel={() => { setComposing(false); setEditingRule(null); }} onApply={(rule) => { updateRules(editingRule ? slotConfig.rules.map((item) => item.id === rule.id ? rule : item) : [...slotConfig.rules, rule]); setComposing(false); setEditingRule(null); }} /></div> : <Button type="button" variant="outline" className="mt-3" disabled={activeSlot === "risk" && slotConfig.mode === "no_risk"} onClick={() => { setEditingRule(null); setComposing(true); }}>+ Add rule</Button>}

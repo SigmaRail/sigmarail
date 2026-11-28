@@ -1,4 +1,4 @@
-import type { IrOperand } from "../../types";
+import type { IrOperand, UniverseQueryV1 } from "../../types";
 import type { RuleSpec } from "../../lib/rulesAst";
 
 /** Staged pipeline strategy document types (mirror of sigmarail_query_core.strategy.pipeline). */
@@ -346,6 +346,8 @@ export type PipelineDocumentation = {
 export type PipelineDocument = {
   schema_version?: 2;
   expression_dialect_version?: 3;
+  slot_rules_version?: 1;
+  slots?: Record<string, unknown>;
   strategy_name: string;
   stages: Stage[];
   gate_combine?: "union" | "count" | string;
@@ -353,6 +355,8 @@ export type PipelineDocument = {
   /** Alpha entry gate: skip names whose trailing ATR% exceeds this (0 = off). */
   max_entry_atr_pct?: number | null;
   universe?: UniverseConfig;
+  /** Typed screener candidate query, separate from canonical Universe membership rules. */
+  universe_query?: UniverseQueryV1;
   sizing?: SizingConfig;
   alpha?: AlphaConfig | null;
   hedge?: HedgeConfig | null;

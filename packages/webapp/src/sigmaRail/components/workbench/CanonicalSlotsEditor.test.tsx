@@ -1,12 +1,19 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { rest } from "msw";
 import { server } from "@sb/webapp-api-client/tests/mocks/server";
 import { CanonicalSlotsEditor, emptyCanonicalStrategy } from "./CanonicalSlotsEditor";
 import type { CanonicalStrategyDocument } from "./CanonicalSlotsEditor";
+import type { UniverseQueryV1 } from "../../types";
+import { FieldPickerProvider } from "./FieldPickerProvider";
+import { irToFilterTrees, screenTreesForWhere } from "../../lib/filterTreeChips";
 
-function Harness({ onDocument }: { onDocument?: (document: CanonicalStrategyDocument) => void }) {
-  const [document, setDocument] = useState(() => emptyCanonicalStrategy("Test strategy"));
+function Harness({ onDocument, initial }: {
+  onDocument?: (document: CanonicalStrategyDocument) => void;
+  initial?: CanonicalStrategyDocument;
+}) {
+  const [document, setDocument] = useState(() => initial ?? emptyCanonicalStrategy("Test strategy"));
   return <CanonicalSlotsEditor document={document} onChange={(next) => { setDocument(next); onDocument?.(next); }} />;
 }
 
@@ -43,6 +50,50 @@ describe("canonical five-slot rule composition", () => {
     const document: CanonicalStrategyDocument = emptyCanonicalStrategy("Empty");
     expect(Object.values(document.slots).every((slot) => slot.rules.length === 0)).toBe(true);
     expect(document.slots.risk.mode).toBeNull();
+  });
+
+  it("requires an explicit typed screener query and stores it beside Universe rules", () => {
+    let saved: CanonicalStrategyDocument | undefined;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><FieldPickerProvider><Harness onDocument={(document) => { saved = document; }} /></FieldPickerProvider></QueryClientProvider>);
+
+    expect(screen.getByRole("heading", { name: "Screener query" })).toBeVisible();
+    expect(screen.getByText(/No screener query is configured/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Configure screener query" }));
+
+    expect(saved?.universe_query).toMatchObject({
+      version: 1,
+      from: "screener",
+      select: ["ticker", "close", "overall_score", "rs_rating", "atr_14_pct", "sector"],
+      order_by: [{ field: "overall_score", direction: "desc" }],
+      limit_per_day: 5000,
+    });
+    expect(saved?.slots.universe.rules).toEqual([]);
+    expect(screen.getByText(/Source: screener/)).toBeVisible();
+  });
+
+  it("loads an authored screener expression into the Universe filter editor", () => {
+    const document = emptyCanonicalStrategy("Screened strategy");
+    const query = {
+      version: 1,
+      from: "screener",
+      select: ["ticker", "close", "overall_score"],
+      where: {
+        type: "gte",
+        left: { type: "col", name: "close" },
+        right: { type: "lit", value: 10 },
+      },
+      order_by: [{ field: "overall_score", direction: "desc" }],
+      limit_per_day: 100,
+    } satisfies UniverseQueryV1;
+    expect(irToFilterTrees(query.where)).toHaveLength(1);
+    expect(screenTreesForWhere(query.where)).not.toBeNull();
+    document.universe_query = query;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><FieldPickerProvider><Harness initial={document} /></FieldPickerProvider></QueryClientProvider>);
+
+    expect(screen.getByText(/Fields: ticker, close, overall_score/)).toBeVisible();
+    expect(screen.getAllByRole("button", { name: /close.*10/ })[0]).toBeVisible();
   });
 
   it("offers only canonical portfolio actions with explicit target sizing", () => {

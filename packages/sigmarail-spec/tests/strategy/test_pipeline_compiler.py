@@ -440,7 +440,11 @@ def test_canonical_slot_document_is_strict_and_warns_for_every_empty_slot() -> N
         "slots": {**raw["slots"], "risk": {"mode": "no_risk", "rules": []}},
     }) == [
         {"code": "slot_unconfigured", "slot": slot, "label": label,
-         "message": f"Add a rule or explicit selection for {label}."}
+         "message": (
+             "Configure the screener query and add a Universe membership rule."
+             if slot == "universe"
+             else f"Add a rule or explicit selection for {label}."
+         )}
         for slot, label in (
             ("universe", "Universe"), ("alpha", "Alpha"),
             ("portfolio", "Portfolio"), ("execution", "Execution"),
@@ -449,6 +453,8 @@ def test_canonical_slot_document_is_strict_and_warns_for_every_empty_slot() -> N
 
     with pytest.raises(ValidationError, match="cannot mix legacy behavior fields"):
         PipelineDocument.model_validate({**raw, "execution": {"fill_session": "moo"}})
+    with pytest.raises(ValidationError, match="cannot mix legacy behavior fields"):
+        PipelineDocument.model_validate({**raw, "universe": {"screen": []}})
     with pytest.raises(ValidationError, match="extra_forbidden"):
         PipelineDocument.model_validate({**raw, "slots": {**raw["slots"], "hedge": {"rules": []}}})
     with pytest.raises(ValidationError, match="risk rules require mode"):
@@ -463,6 +469,50 @@ def test_canonical_slot_document_is_strict_and_warns_for_every_empty_slot() -> N
                 }]},
             },
         })
+
+
+def test_canonical_universe_query_is_separate_typed_ast_and_required_for_universe_readiness() -> None:
+    from pydantic import ValidationError
+    from sigmarail_spec.strategy import (
+        PipelineDocument,
+        normalize_pipeline_document,
+        pipeline_slot_warnings,
+        validate_pipeline_document,
+    )
+
+    raw = _canonical_empty_slots_document()
+    query = {
+        "version": 1,
+        "from": "screener",
+        "select": ["ticker", "close", "overall_score"],
+        "where": {
+            "type": "gte",
+            "left": {"type": "col", "name": "close"},
+            "right": {"type": "lit", "value": 10},
+        },
+        "order_by": [{"field": "overall_score", "direction": "desc"}],
+        "limit_per_day": 100,
+    }
+    raw["universe_query"] = query
+    document = PipelineDocument.model_validate(raw)
+    assert document.universe_query is not None
+    assert document.universe_query.where.type == "gte"
+    normalized = document.model_dump(mode="json", by_alias=True, exclude_none=True, exclude_unset=True)
+    assert normalized["universe_query"] == query
+    normalized_service = normalize_pipeline_document(raw)
+    assert normalized_service["universe_query"] == query
+    assert "from_" not in normalized_service["universe_query"]
+    result = validate_pipeline_document(raw)
+    assert result["valid"] is True
+    assert result["normalized_document"]["universe_query"] == query
+    assert pipeline_slot_warnings(raw)[0]["message"] == "Add a rule or explicit selection for Universe."
+
+    raw["universe_query"] = {
+        **{key: value for key, value in query.items() if key != "where"},
+        "where_sql": "close > 10",
+    }
+    with pytest.raises(ValidationError, match="where_sql is unsupported"):
+        PipelineDocument.model_validate(raw)
 
 
 def test_canonical_rule_requires_typed_expression_actions_and_explicit_once_scope() -> None:

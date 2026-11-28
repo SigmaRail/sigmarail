@@ -143,6 +143,14 @@ def test_validate_endpoint_does_not_mark_fully_configured_canonical_slots_runnab
             "expression_dialect_version": 3,
             "slot_rules_version": 1,
             "strategy_name": "Configured but no LEAN adapters",
+                "universe_query": {
+                    "version": 1,
+                    "from": "screener",
+                    "select": ["ticker", "close", "overall_score"],
+                    "where": {"type": "gte", "left": {"type": "col", "name": "close"}, "right": {"type": "lit", "value": 10}},
+                    "order_by": [{"field": "overall_score", "direction": "desc"}],
+                    "limit_per_day": 100,
+                },
             "slots": {
                 "universe": {"rules": [{"id": "u", "label": "Include", "priority": 0, "once": False, "when": {"type": "bool", "value": True}, "then": [{"type": "include_candidate"}]}]},
                 "alpha": {"rules": [{"id": "a", "label": "Signal", "priority": 0, "once": False, "when": {"type": "bool", "value": True}, "then": [{"type": "emit_insight", "direction": "up", "period_days": 1}]}]},

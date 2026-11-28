@@ -943,6 +943,9 @@ class PipelineDocument(BaseModel):
     expression_dialect_version: Literal[3] = 3
     slot_rules_version: Literal[1] | None = None
     slots: StrategySlots | None = None
+    # The query envelope supplies candidate rows to Universe slot membership
+    # rules. It is deliberately separate from the five rule lists.
+    universe_query: UniverseQueryV1 | None = None
     strategy_name: str
     stages: list[Stage] = Field(default_factory=list)  # empty when alpha is a raw passthrough
     gate_combine: str | None = None
@@ -985,6 +988,10 @@ class PipelineDocument(BaseModel):
                 raise ValueError(
                     "canonical five-slot documents cannot mix legacy behavior fields: "
                     + ", ".join(mixed)
+                )
+            if self.universe_query is not None and self.universe_query.where is None:
+                raise ValueError(
+                    "canonical universe_query must use the typed where AST; where_sql is unsupported"
                 )
         elif self.slot_rules_version not in (None, 1):
             raise ValueError("canonical slots require slot_rules_version=1")

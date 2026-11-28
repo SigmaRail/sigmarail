@@ -34,6 +34,14 @@ def test_shared_validation_service_warns_for_each_empty_slot() -> None:
 
 def test_shared_validation_service_reports_configured_slots_as_runtime_errors() -> None:
     document = _empty_document()
+    document["universe_query"] = {
+        "version": 1,
+        "from": "screener",
+        "select": ["ticker", "close", "overall_score"],
+        "where": {"type": "gte", "left": {"type": "col", "name": "close"}, "right": {"type": "lit", "value": 10}},
+        "order_by": [{"field": "overall_score", "direction": "desc"}],
+        "limit_per_day": 100,
+    }
     document["slots"]["universe"]["rules"] = [{
         "id": "include-spy",
         "label": "Include SPY",

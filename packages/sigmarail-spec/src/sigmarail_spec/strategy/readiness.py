@@ -73,8 +73,18 @@ def pipeline_slot_warnings(document: Mapping[str, Any]) -> list[dict[str, str]]:
                 configured = isinstance(rules, list) and bool(rules)
                 if slot == "risk" and config.get("mode") == "no_risk":
                     configured = isinstance(rules, list) and not rules
+                if slot == "universe":
+                    # Candidate production is part of Universe configuration,
+                    # but the query envelope stays separate from membership
+                    # rules in the authored document.
+                    configured = configured and isinstance(
+                        document.get("universe_query"), Mapping
+                    )
             if not configured:
-                warnings.append(_warning(slot, f"Add a rule or explicit selection for {SLOT_LABELS[slot]}."))
+                message = f"Add a rule or explicit selection for {SLOT_LABELS[slot]}."
+                if slot == "universe" and not isinstance(document.get("universe_query"), Mapping):
+                    message = "Configure the screener query and add a Universe membership rule."
+                warnings.append(_warning(slot, message))
         return warnings
 
     universe = document.get("universe")
@@ -167,7 +177,7 @@ def normalize_pipeline_document(document: Mapping[str, Any]) -> dict[str, Any]:
     from .pipeline import PipelineDocument
 
     normalized = PipelineDocument.model_validate(document).model_dump(
-        mode="json", exclude_none=True, exclude_unset=True
+        mode="json", by_alias=True, exclude_none=True, exclude_unset=True
     )
     # Schema identifiers are contract metadata, not behavior choices. Persist
     # them even when older authoring clients omitted them.
