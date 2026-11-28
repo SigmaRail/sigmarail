@@ -331,21 +331,14 @@ def _strategy_admission_error(reference: WorkspaceStrategyReference) -> dict | N
             "detail": "Compiled strategy has no authored source document and cannot be verified.",
             "code": "authored_source_missing",
         }
-    from sigmarail_spec.strategy import pipeline_slot_runtime_diagnostics, pipeline_slot_warnings
+    from sigmarail_spec.strategy import pipeline_run_admission
 
-    diagnostics = pipeline_slot_warnings(reference.pipeline_document)
-    if diagnostics:
+    admission = pipeline_run_admission(reference.pipeline_document)
+    if not admission["ready"]:
         return {
-            "detail": "Strategy is missing required slot configuration.",
-            "code": "strategy_slots_incomplete",
-            "diagnostics": diagnostics,
-        }
-    runtime_errors = pipeline_slot_runtime_diagnostics(reference.pipeline_document)
-    if runtime_errors:
-        return {
-            "detail": "Canonical slot rules cannot run until their LEAN interpreters are registered.",
-            "code": "slot_runtime_unavailable",
-            "diagnostics": runtime_errors,
+            "detail": admission["message"],
+            "code": admission["code"],
+            "diagnostics": admission["diagnostics"],
         }
     if not isinstance(reference.spec, dict) or not reference.spec:
         return {

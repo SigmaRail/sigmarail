@@ -290,7 +290,7 @@ def _require_authored_strategy_ready(ir_id: str) -> None:
     staging a LEAN project.
     """
     from sigmarail_studio_mcp.backtest_runner.ch_client import get_client
-    from sigmarail_spec.strategy import pipeline_slot_runtime_diagnostics, pipeline_slot_warnings
+    from sigmarail_spec.strategy import pipeline_run_admission
     from screens.backtest_jobs import get_spec_by_ir_id
 
     client = get_client()
@@ -301,22 +301,9 @@ def _require_authored_strategy_ready(ir_id: str) -> None:
         if callable(close):
             close()
     pipeline = stored.get("pipeline_document") if isinstance(stored, dict) else None
-    warnings = pipeline_slot_warnings(
-        pipeline if isinstance(pipeline, dict) else {}
-    )
-    if warnings:
-        labels = ", ".join(item["label"] for item in warnings)
-        raise ValueError(
-            "Strategy cannot run until its authored pipeline configures all five slots; "
-            f"missing: {labels}."
-        )
-    runtime_errors = pipeline_slot_runtime_diagnostics(pipeline or {})
-    if runtime_errors:
-        labels = ", ".join(item["label"] if "label" in item else item["slot"] for item in runtime_errors)
-        raise ValueError(
-            "Strategy cannot run because canonical LEAN slot interpreters are unavailable: "
-            f"{labels}."
-        )
+    admission = pipeline_run_admission(pipeline)
+    if not admission["ready"]:
+        raise ValueError(admission["message"])
 
 
 def _uses_postgres_job_control(extra_env: dict[str, str] | None) -> bool:

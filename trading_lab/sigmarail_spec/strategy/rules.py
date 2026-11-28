@@ -96,6 +96,7 @@ class ActionExecutionContext(Protocol):
         self, direction: str, period_days: int | None, weight: float | None
     ) -> Any: ...
     def set_market_order(self, session: str) -> Any: ...
+    def set_target(self, weight: float | None) -> Any: ...
 
 
 class Exit(ActionBase):
@@ -192,6 +193,19 @@ class MarketOrder(ActionBase):
 
     def apply(self, context: ActionExecutionContext) -> Any:
         return context.set_market_order(self.session)
+
+
+class SetTarget(ActionBase):
+    """Set an explicit portfolio target weight for the current candidate."""
+
+    type: Literal["set_target"] = "set_target"
+    weight: CoercedOperand
+
+    def apply(self, context: ActionExecutionContext) -> Any:
+        weight = context.number(self.weight)
+        if weight is None or not -1.0 <= weight <= 1.0:
+            raise ValueError("set_target weight must resolve to a value in [-1, 1]")
+        return context.set_target(weight)
 
 
 # --- PCM actions (PortfolioConstruction decision units) ---
@@ -325,6 +339,7 @@ ACTION_REGISTRY: dict[str, ActionSpec] = {
     "include_candidate": ActionSpec(1, True, frozenset({"universe"}), frozenset(), frozenset(), "universe_membership", "Include candidate", "Include this universe row when the rule condition is true. Later lower-priority membership rules are not evaluated for the row.", "Universe candidate evaluation", {"type": "include_candidate"}),
     "emit_insight": ActionSpec(1, True, frozenset({"alpha"}), frozenset({"period_days", "weight"}), frozenset({"direction"}), "lean_insight", "Emit insight", "Emit a directional insight for the current eligible candidate for the configured number of days.", "Alpha evaluation after universe membership", {"type": "emit_insight", "direction": "up", "period_days": 1, "weight": 1.0}),
     "market_order": ActionSpec(1, True, frozenset({"execution"}), frozenset(), frozenset({"session"}), "order_intent", "Market order", "Apply a market-on-open or market-on-close intent to matching portfolio targets using prior completed data.", "Execution of a portfolio target", {"type": "market_order", "session": "moo"}),
+    "set_target": ActionSpec(1, True, frozenset({"portfolio"}), frozenset({"weight"}), frozenset(), "portfolio_target", "Set target weight", "Set the current eligible candidate's signed target portfolio weight. The weight is an expression operand from -1 (full short) through 0 (flat) to 1 (full long).", "Portfolio construction for each eligible candidate", {"type": "set_target", "weight": 0.1}, authoring_contracts=frozenset({"slot_rules_v1"})),
     "exit": ActionSpec(1, True, frozenset({"risk"}), frozenset({"fraction"}), frozenset(), "position_target", "Exit", "Sell the configured fraction of a holding; a full exit closes it and stops lower-priority rule evaluation.", "Risk rule evaluation for each open position", {"type": "exit", "fraction": 1.0}),
     "trim": ActionSpec(1, True, frozenset({"risk"}), frozenset({"fraction"}), frozenset(), "position_target", "Trim", "Sell the configured fraction of a holding, retain the remainder, and stop lower-priority rule evaluation for this position.", "Risk rule evaluation for each open position", {"type": "trim", "fraction": 0.25}),
     "ratchet_stop": ActionSpec(1, False, frozenset({"risk"}), frozenset({"to"}), frozenset({"mode"}), "stop_state", "Move stop", "Update the position stop. `max` only tightens it; `set` replaces it.", "Risk rule evaluation before exit checks", {"type": "ratchet_stop", "to": {"type": "col", "name": "sma50d"}, "mode": "max"}),
@@ -334,7 +349,7 @@ ACTION_REGISTRY: dict[str, ActionSpec] = {
     "enter": ActionSpec(1, True, frozenset({"pcm"}), frozenset({"size_scale"}), frozenset(), "order+slot+pyramid", "Enter position", "Emit a new position target using the legacy slot sizing expression multiplied by this scale.", "Legacy Portfolio Construction pass for each eligible candidate", {"type": "enter", "size_scale": 1.0}, authoring_contracts=frozenset({"legacy_rule"})),
     "add": ActionSpec(1, True, frozenset({"pcm"}), frozenset({"size_scale"}), frozenset(), "order+pyramid", "Add to position", "Advance the legacy configured pyramid phase and emit the sized add target.", "Legacy Portfolio Construction pass for an invested candidate", {"type": "add", "size_scale": 0.5}, authoring_contracts=frozenset({"legacy_rule"})),
     "skip": ActionSpec(1, True, frozenset({"pcm"}), frozenset(), frozenset(), "none", "Skip candidate", "Emit no target for this candidate in the current portfolio construction pass.", "Portfolio Construction pass for each candidate", {"type": "skip"}),
-    "resize": ActionSpec(1, True, frozenset({"pcm"}), frozenset({"to"}), frozenset(), "order", "Set target weight", "Set the symbol's absolute target portfolio weight; zero exits the position.", "Portfolio Construction pass for each candidate or holding", {"type": "resize", "to": 0.1}),
+    "resize": ActionSpec(1, True, frozenset({"pcm"}), frozenset({"to"}), frozenset(), "order", "Set target weight", "Set the symbol's absolute target portfolio weight; zero exits the position.", "Legacy Portfolio Construction pass for each candidate or holding", {"type": "resize", "to": 0.1}, authoring_contracts=frozenset({"legacy_rule"})),
     "displace": ActionSpec(
         1, False, frozenset({"pcm"}),
         frozenset({"min_incumbent_days", "max_incumbent_r", "immune_rs", "cooldown_days", "max_per_day", "incumbent_score"}),
@@ -458,6 +473,7 @@ _ACTION_CLASSES: dict[str, type[BaseModel]] = {
     "include_candidate": IncludeCandidate,
     "emit_insight": EmitInsight,
     "market_order": MarketOrder,
+    "set_target": SetTarget,
     "exit": Exit,
     "trim": Trim,
     "ratchet_stop": RatchetStop,

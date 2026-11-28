@@ -184,6 +184,7 @@ export type UniverseQueryV1 = {
   version?: number;
   from: string;
   select: string[];
+  /** Query-level empty `all` means no filter; this is distinct from slot-rule expressions. */
   where: IrWhereNode;
   order_by?: OrderByItemV1[];
   limit_per_day?: number;

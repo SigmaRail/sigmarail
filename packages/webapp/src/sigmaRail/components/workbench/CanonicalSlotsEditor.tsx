@@ -59,9 +59,9 @@ function explicitScreenerQuery(): UniverseQueryV1 {
   return {
     version: 1,
     from: "screener",
-    select: ["ticker", "close", "overall_score", "rs_rating", "atr_14_pct", "sector"],
+    select: ["ticker"],
     where: filterTreesToIr([]),
-    order_by: [{ field: "overall_score", direction: "desc" }],
+    order_by: [{ field: "ticker", direction: "asc" }],
     limit_per_day: 5000,
   };
 }
@@ -184,6 +184,10 @@ export function CanonicalSlotsEditor({ document, onChange, activeSlot: requested
   const [composing, setComposing] = useState(false);
   const slotConfig = document.slots[activeSlot];
   const universeQuery = document.universe_query;
+  const updateUniverseQuery = (patch: Partial<UniverseQueryV1>) => {
+    if (!universeQuery) return;
+    onChange({ ...document, universe_query: { ...universeQuery, ...patch } });
+  };
   const queryFilters = universeQuery?.where ? irToFilterTrees(universeQuery.where as IrWhereNode) : [];
   const queryIsEditable = universeQuery?.where
     ? screenTreesForWhere(universeQuery.where as IrWhereNode) !== null
@@ -216,19 +220,61 @@ export function CanonicalSlotsEditor({ document, onChange, activeSlot: requested
         </div>
         {universeQuery ? <>
           <p className="text-[10px] text-muted-foreground">Source: {universeQuery.from ?? universeQuery.spine}. Fields: {universeQuery.select.join(", ")}. Sort: {(universeQuery.order_by ?? []).map((item) => `${item.field ?? "expression"} ${item.direction ?? "asc"}`).join(", ")}. Limit: {universeQuery.limit_per_day ?? "unspecified"} rows per day.</p>
+          <div className="space-y-2 rounded border border-line/70 p-2" aria-label="Screener query settings">
+            <div className="space-y-1">
+              <h4 className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Output fields</h4>
+              <div className="flex flex-wrap items-center gap-1">
+                {universeQuery.select.map((field) => <span key={field} className="inline-flex items-center gap-1 rounded border border-line px-2 py-1 font-mono text-[10px]">
+                  {field}
+                  <Button type="button" variant="ghost" size="sm" className="h-5 px-1" aria-label={`Remove output field ${field}`} disabled={field === "ticker" || ((universeQuery.order_by ?? []).length === 1 && universeQuery.order_by?.[0]?.field === field)} onClick={() => updateUniverseQuery({ select: universeQuery.select.filter((selected) => selected !== field), order_by: (universeQuery.order_by ?? []).filter((item) => item.field !== field) })}>×</Button>
+                </span>)}
+                <Select value="" onValueChange={(field) => { if (!universeQuery.select.includes(field)) updateUniverseQuery({ select: [...universeQuery.select, field] }); }}>
+                  <SelectTrigger aria-label="Add output field" className="h-7 w-auto min-w-36"><SelectValue placeholder="+ output field" /></SelectTrigger>
+                  <SelectContent>{fields.filter((field) => !universeQuery.select.includes(field.name)).map((field) => <SelectItem key={field.name} value={field.name}>{field.label} · {field.name}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="flex flex-col gap-1 text-[10px]">Rows per day
+                <Input aria-label="Rows per day" type="number" min={1} max={5000} step={1} value={universeQuery.limit_per_day ?? ""} onChange={(event) => { const value = Number(event.target.value); if (Number.isInteger(value) && value >= 1 && value <= 5000) updateUniverseQuery({ limit_per_day: value }); }} className="h-7 w-28" />
+              </label>
+              <div className="flex flex-wrap items-center gap-1" aria-label="Screener ordering">
+                {(universeQuery.order_by ?? []).map((item, index) => <span key={`${item.field ?? "expression"}-${index}`} className="inline-flex items-center gap-1 rounded border border-line px-2 py-1 text-[10px]">
+                  {item.field ? <>
+                    <Select value={item.field} onValueChange={(field) => updateUniverseQuery({ order_by: (universeQuery.order_by ?? []).map((existing, itemIndex) => itemIndex === index ? { field, direction: item.direction ?? "asc" } : existing) })}>
+                      <SelectTrigger aria-label={`Sort field ${index + 1}`} className="h-6 w-36"><SelectValue /></SelectTrigger>
+                      <SelectContent>{universeQuery.select.map((field) => <SelectItem key={field} value={field}>{field}</SelectItem>)}</SelectContent>
+                    </Select>
+                    <Select value={item.direction ?? "asc"} onValueChange={(direction) => updateUniverseQuery({ order_by: (universeQuery.order_by ?? []).map((existing, itemIndex) => itemIndex === index ? { field: item.field!, direction } : existing) })}>
+                      <SelectTrigger aria-label={`Sort direction ${index + 1}`} className="h-6 w-24"><SelectValue /></SelectTrigger>
+                      <SelectContent><SelectItem value="asc">ascending</SelectItem><SelectItem value="desc">descending</SelectItem></SelectContent>
+                    </Select>
+                    <Button type="button" variant="ghost" size="sm" className="h-5 px-1" aria-label={`Remove sort ${index + 1}`} disabled={(universeQuery.order_by ?? []).length <= 1} onClick={() => updateUniverseQuery({ order_by: (universeQuery.order_by ?? []).filter((_existing, itemIndex) => itemIndex !== index) })}>×</Button>
+                  </> : <span>Expression sort is preserved read-only</span>}
+                </span>)}
+                {!(universeQuery.order_by ?? []).length ? <span className="text-[10px] text-muted-foreground">No explicit sort</span> : null}
+                <Select value="" onValueChange={(field) => updateUniverseQuery({ order_by: [...(universeQuery.order_by ?? []), { field, direction: "asc" }] })}>
+                  <SelectTrigger aria-label="Add sort" className="h-7 w-auto min-w-32"><SelectValue placeholder="+ sort by" /></SelectTrigger>
+                  <SelectContent>{universeQuery.select.filter((field) => !(universeQuery.order_by ?? []).some((item) => item.field === field)).map((field) => <SelectItem key={field} value={field}>{field}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+            </div>
+          </div>
+          {queryFilters.length === 0 ? <p className="text-[10px] text-muted-foreground">No screener filters are active. All rows from this query are candidates.</p> : null}
           {queryIsEditable ? <FilterTreeSlotEditor
             filters={queryFilters}
             fields={fields}
-            onChange={(filters: FilterTree[]) => onChange({
-              ...document,
-              universe_query: { ...universeQuery, where: filterTreesToIr(filters) },
-            })}
+            onChange={(filters: FilterTree[]) => {
+              const nextQuery = { ...universeQuery };
+              nextQuery.where = filterTreesToIr(filters);
+              onChange({ ...document, universe_query: nextQuery });
+            }}
           /> : <div className="rounded border border-warn/40 bg-warn/5 p-2 text-[10px] text-warn" role="alert">This screener expression contains nodes the visual query editor cannot represent losslessly. It is shown in the saved document but cannot be edited here.</div>}
           <ScreenerQueryPreview query={universeQuery} />
         </> : <>
           <p className="text-[10px] text-warn" role="status">No screener query is configured. This Universe slot cannot run until its candidate query and membership rules are both explicit.</p>
-          <Button type="button" variant="outline" size="sm" onClick={() => onChange({ ...document, universe_query: explicitScreenerQuery() })}>Configure screener query</Button>
-          <p className="text-[10px] text-muted-foreground">The selected query is saved in the strategy: screener source, ticker/price/score/RS/ATR/sector fields, score descending, and a 5,000-row daily cap. Add filters below to narrow candidates.</p>
+          <Button type="button" variant="outline" size="sm" onClick={() => onChange({ ...document, universe_query: explicitScreenerQuery() })}>Add screener query</Button>
+          <p className="text-[10px] text-muted-foreground">This adds only the required ticker output and a visible 5,000-row query cap. It adds no filter or ranking expression; author those explicitly after adding the query.</p>
         </>}
       </Card> : null}
       {activeSlot === "risk" ? <label className="mt-3 flex items-center gap-2 text-xs"><input type="checkbox" checked={slotConfig.mode === "no_risk"} onChange={(event) => setNoRisk(event.target.checked)} />Explicitly select no risk rules</label> : null}

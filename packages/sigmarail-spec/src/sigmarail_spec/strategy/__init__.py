@@ -57,6 +57,7 @@ from .regime_gate import RegimeGateEvaluator, RegimeGateV1
 from .readiness import (
     SLOT_LABELS,
     normalize_pipeline_document,
+    pipeline_run_admission,
     pipeline_slot_runtime_diagnostics,
     pipeline_slot_warnings,
 )
@@ -78,7 +79,7 @@ __all__ = [
     "PipelineDocument", "PolicyOverride", "PolicyRule", "PolicyRuleRole",
     "POLICY_OVERRIDE_KEYS", "PortfolioDocument", "PyramidPhase", "RegimeGateEvaluator",
     "RegimeGateV1", "RegimeOverlay", "RiskConfig", "RiskRule", "RiskRuleType",
-    "SLOT_LABELS", "normalize_pipeline_document", "pipeline_slot_runtime_diagnostics",
+    "SLOT_LABELS", "normalize_pipeline_document", "pipeline_run_admission", "pipeline_slot_runtime_diagnostics",
     "pipeline_slot_warnings", "validate_pipeline_document",
     "PCM_BINDING_NAMESPACES", "POSITION_BINDINGS",
     "PRESETS", "PRESET_METADATA",

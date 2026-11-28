@@ -6,6 +6,7 @@ import { server } from "@sb/webapp-api-client/tests/mocks/server";
 import { CanonicalSlotsEditor, emptyCanonicalStrategy } from "./CanonicalSlotsEditor";
 import type { CanonicalStrategyDocument } from "./CanonicalSlotsEditor";
 import type { UniverseQueryV1 } from "../../types";
+import { migrateLegacyUniverseToCanonical } from "./legacyUniverseMigration";
 import { FieldPickerProvider } from "./FieldPickerProvider";
 import { irToFilterTrees, screenTreesForWhere } from "../../lib/filterTreeChips";
 
@@ -72,24 +73,34 @@ describe("canonical five-slot rule composition", () => {
     expect(screen.getByText(/No rules configured/)).toBeVisible();
   });
 
-  it("requires an explicit typed screener query and stores it beside Universe rules", () => {
+  it("adds a minimal screener query and binds its outputs and row cap to the saved query", async () => {
     let saved: CanonicalStrategyDocument | undefined;
+    server.use(rest.get("*/api/screens/fields", (_request, response, context) => response(context.json({
+      fields: [{ name: "close", label: "Close", category: "price", type: "number" }],
+    }))));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={client}><FieldPickerProvider><Harness onDocument={(document) => { saved = document; }} /></FieldPickerProvider></QueryClientProvider>);
 
     expect(screen.getByRole("heading", { name: "Screener query" })).toBeVisible();
     expect(screen.getByText(/No screener query is configured/)).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Configure screener query" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add screener query" }));
 
     expect(saved?.universe_query).toMatchObject({
       version: 1,
       from: "screener",
-      select: ["ticker", "close", "overall_score", "rs_rating", "atr_14_pct", "sector"],
-      order_by: [{ field: "overall_score", direction: "desc" }],
+      select: ["ticker"],
+      where: { type: "all", items: [] },
+      order_by: [{ field: "ticker", direction: "asc" }],
       limit_per_day: 5000,
     });
+    expect(saved?.universe_query?.where).toEqual({ type: "all", items: [] });
     expect(saved?.slots.universe.rules).toEqual([]);
     expect(screen.getByText(/Source: screener/)).toBeVisible();
+    fireEvent.click(screen.getByRole("combobox", { name: "Add output field" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Close · close" }));
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Rows per day" }), { target: { value: "250" } });
+    expect(saved?.universe_query?.select).toEqual(["ticker", "close"]);
+    expect(saved?.universe_query?.limit_per_day).toBe(250);
   });
 
   it("loads and runs the authored screener expression from the saved Universe query", async () => {
@@ -130,6 +141,90 @@ describe("canonical five-slot rule composition", () => {
     expect(screen.getByText("SPY")).toBeVisible();
     await waitFor(() => expect(executedQuery?.where).toEqual(query.where));
     expect(executedQuery?.select).toEqual(query.select);
+  });
+
+  it("carries the legacy SPY screener AST into the canonical editor and executes the same AST", async () => {
+    let executedQuery: UniverseQueryV1 | undefined;
+    server.use(rest.post("*/api/screens/preview-ir", async (request, response, context) => {
+      const body = await request.json() as { spec: UniverseQueryV1 };
+      executedQuery = body.spec;
+      return response(context.json({
+        as_of: "2026-11-27",
+        count: 1,
+        rows: [{ ticker: "SPY", close: 728.32 }],
+        limit: body.spec.limit_per_day ?? 500,
+        spec: body.spec,
+      }));
+    }));
+    const migration = migrateLegacyUniverseToCanonical({
+      strategy_name: "SPY Buy and Hold",
+      stages: [],
+      universe: {
+        source: "screener",
+        screen: [{ op: "eq", left: "ticker", right: "SPY" }],
+        select: ["ticker", "close"],
+        limit_per_day: 100,
+      },
+    } as never, "migrated-spy-universe");
+    expect(migration).not.toBeNull();
+    const expectedWhere = migration!.document.universe_query?.where;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><FieldPickerProvider><Harness initial={migration!.document} /></FieldPickerProvider></QueryClientProvider>);
+
+    expect(await screen.findByTestId("canonical-universe-preview-table")).toBeVisible();
+    expect(screen.getByText("SPY")).toBeVisible();
+    expect(screen.getByRole("button", { name: /^ticker = "SPY"/ })).toBeVisible();
+    await waitFor(() => expect(executedQuery?.where).toEqual(expectedWhere));
+  });
+
+  it("shows the query-level empty filter sentinel as no active screener filters", async () => {
+    let executedQuery: UniverseQueryV1 | undefined;
+    server.use(rest.post("*/api/screens/preview-ir", async (request, response, context) => {
+      const body = await request.json() as { spec: UniverseQueryV1 };
+      executedQuery = body.spec;
+      return response(context.json({
+        as_of: "2026-11-27",
+        count: 1,
+        rows: [{ ticker: "SPY", close: 728.32 }],
+        limit: body.spec.limit_per_day ?? 500,
+        spec: body.spec,
+      }));
+    }));
+    const document = emptyCanonicalStrategy("Unfiltered screener");
+    document.universe_query = {
+      version: 1,
+      from: "screener",
+      select: ["ticker", "close"],
+      where: { type: "all", items: [] },
+      order_by: [{ field: "ticker", direction: "asc" }],
+      limit_per_day: 100,
+    };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><FieldPickerProvider><Harness initial={document} /></FieldPickerProvider></QueryClientProvider>);
+
+    expect(screen.getByText(/No screener filters are active/)).toBeVisible();
+    expect(await screen.findByTestId("canonical-universe-preview-table")).toBeVisible();
+    await waitFor(() => expect(executedQuery).toBeDefined());
+    expect(executedQuery?.where).toEqual({ type: "all", items: [] });
+  });
+
+  it("removing the last screener filter saves the query-level empty all sentinel", async () => {
+    let saved: CanonicalStrategyDocument | undefined;
+    const document = emptyCanonicalStrategy("Remove last screener filter");
+    document.universe_query = {
+      version: 1,
+      from: "screener",
+      select: ["ticker", "close"],
+      where: { type: "gte", left: { type: "col", name: "close" }, right: { type: "lit", value: 10 } },
+      order_by: [{ field: "ticker", direction: "asc" }],
+      limit_per_day: 100,
+    };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><FieldPickerProvider><Harness initial={document} onDocument={(next) => { saved = next; }} /></FieldPickerProvider></QueryClientProvider>);
+
+    expect(await screen.findByTestId("canonical-universe-preview-table")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /Remove filter/ }));
+    await waitFor(() => expect(saved?.universe_query?.where).toEqual({ type: "all", items: [] }));
   });
 
   it("shows a loading state while market dates are still being fetched", async () => {

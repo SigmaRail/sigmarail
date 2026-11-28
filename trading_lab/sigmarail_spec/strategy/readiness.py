@@ -165,6 +165,59 @@ def pipeline_slot_warnings(document: Mapping[str, Any]) -> list[dict[str, str]]:
     return warnings
 
 
+def pipeline_run_admission(document: Any) -> dict[str, Any]:
+    """Return the shared fail-closed admission result used before every run.
+
+    Draft validation warnings remain warnings in the authoring API. At a run
+    boundary, missing slots become errors, and configured canonical slots are
+    rejected until the active LEAN host registers their interpreters.
+    """
+    if not isinstance(document, Mapping):
+        message = "Compiled strategy has no authored PipelineDocument source and cannot be verified."
+        return {
+            "ready": False,
+            "code": "authored_source_missing",
+            "message": message,
+            "diagnostics": [{
+                "code": "authored_source_missing",
+                "path": "",
+                "severity": "error",
+                "message": message,
+            }],
+        }
+
+    warnings = pipeline_slot_warnings(document)
+    if warnings:
+        diagnostics = [
+            {
+                **warning,
+                "code": "strategy_slot_unconfigured",
+                "path": f"slots.{warning['slot']}",
+                "severity": "error",
+            }
+            for warning in warnings
+        ]
+        labels = ", ".join(item["label"] for item in warnings)
+        return {
+            "ready": False,
+            "code": "strategy_slots_incomplete",
+            "message": f"Strategy has unconfigured slots: {labels}.",
+            "diagnostics": diagnostics,
+        }
+
+    runtime_errors = pipeline_slot_runtime_diagnostics(document)
+    if runtime_errors:
+        slots = ", ".join(item["slot"] for item in runtime_errors)
+        return {
+            "ready": False,
+            "code": "slot_runtime_unavailable",
+            "message": f"Canonical five-slot rules cannot run until slot interpreters are registered: {slots}.",
+            "diagnostics": runtime_errors,
+        }
+
+    return {"ready": True, "code": None, "message": None, "diagnostics": []}
+
+
 def normalize_pipeline_document(document: Mapping[str, Any]) -> dict[str, Any]:
     """Normalize a draft without turning omitted fields into authored choices.
 

@@ -143,6 +143,12 @@ def test_runtime_pipeline_admission_rejects_configured_canonical_slots_without_i
         "expression_dialect_version": 3,
         "slot_rules_version": 1,
         "strategy_name": "Explicit but unsupported",
+        "universe_query": {
+            "version": 1,
+            "from": "screener",
+            "select": ["ticker"],
+            "limit_per_day": 100,
+        },
         "slots": {
             "universe": {"rules": [{"id": "u", "label": "Include", "priority": 0, "once": False, "when": {"type": "bool", "value": True}, "then": [{"type": "include_candidate"}]}]},
             "alpha": {"rules": [{"id": "a", "label": "Signal", "priority": 0, "once": False, "when": {"type": "bool", "value": True}, "then": [{"type": "emit_insight", "direction": "up", "period_days": 1}]}]},
