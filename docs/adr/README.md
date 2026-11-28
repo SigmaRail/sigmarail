@@ -31,3 +31,5 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0013](0013-portfolio-allocation.md) | Choose among candidates with a declared allocation step | Accepted | Portfolio slot, sizing, position limits |
 | [0014](0014-run-input-capture.md) | Capture run inputs for reproducibility | Accepted | run packages, backtest data loading, optimization |
 | [0015](0015-timing-price-basis-stops.md) | Decision timing, price basis and stops | Accepted | schedules, price fields, stops, Execution |
+| [0016](0016-security-type-universe.md) | Classify instruments by security type and make equity universes explicit | Accepted | universe queries, screen presets, sector summaries, instrument metadata |
+| [0017](0017-rs-rating-pool.md) | Rank relative strength within an instrument pool | Accepted | `rs_rating` and metrics built on it |
