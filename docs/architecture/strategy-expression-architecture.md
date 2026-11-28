@@ -207,7 +207,7 @@ class Node(BaseModel):                              # Pydantic: schema and valid
     result: ClassVar[ResultType]
     backends: ClassVar[frozenset[Backend]]          # {"sql"}, {"python"} or both
 
-    def lower_sql(self, ctx: SqlContext) -> SqlFragment: ...     # when "sql" in backends
+    def lower_sql(self, ctx: SqlContext) -> sqlglot.exp.Expression: ...  # when "sql" in backends
     def evaluate(self, ctx: EvalContext) -> Value | Unknown: ... # when "python" in backends
     def requirements(self) -> Requirements: ...    # fields, namespaces, warm-up, scopes
     def describe(self, ctx: DescribeContext) -> str: ...         # plain English
@@ -416,7 +416,7 @@ No single public system combines all of this, but each layer follows an establis
 
 - **Slots:** QuantConnect LEAN's Algorithm Framework; NautilusTrader for one definition across backtest and live.
 - **Expressions and metrics:** WorldQuant BRAIN formula alphas; Microsoft Qlib's expression engine; Zipline Pipeline's windowed and cross-sectional factors; dbt MetricFlow and Cube for define-once, store-or-compute metrics.
-- **SQL compilation:** Ibis and Substrait, which compile one expression tree to many SQL engines. Ibis has a ClickHouse backend worth evaluating instead of extending the in-house compiler.
+- **SQL compilation:** sqlglot, already used here for parsing and lineage, builds and renders SQL as expression trees ([ADR 0010](../adr/0010-sql-lowering-with-sqlglot.md)). Ibis and Substrait solve a multi-engine problem SigmaRail does not have.
 - **Safe rules:** Google CEL (typed, side-effect free, host-registered functions, explicit unknowns); Open Policy Agent and AWS Cedar (policy as data, decisions returned, decision logs and tests).
 - **No-code trading trees:** Composer.
 
@@ -453,8 +453,7 @@ Each decision is a record in [`docs/adr/`](../adr/README.md); the record is auth
 | Explicit run settings; optimization only over declared parameters | [0007](../adr/0007-explicit-run-settings.md) | Accepted |
 | Metric registry lives with the module registry | [0008](../adr/0008-metric-registry-home.md) | Accepted |
 | Clean strategy document version 3 | [0009](../adr/0009-strategy-document-v3.md) | Accepted |
-
-Evaluating Ibis for SQL lowering is a short investigation, tracked as an issue rather than a decision.
+| SQL lowering builds sqlglot trees; Ibis not adopted | [0010](../adr/0010-sql-lowering-with-sqlglot.md) | Proposed |
 
 ---
 

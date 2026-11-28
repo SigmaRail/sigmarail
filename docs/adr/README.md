@@ -25,3 +25,4 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0007](0007-explicit-run-settings.md) | Require explicit run settings | Accepted | backtest, optimization, live submission |
 | [0008](0008-metric-registry-home.md) | Keep the metric registry with the module registry | Accepted | metric or module registries |
 | [0009](0009-strategy-document-v3.md) | Start strategy document version 3 | Accepted | the strategy document schema |
+| [0010](0010-sql-lowering-with-sqlglot.md) | Lower expressions to SQL through sqlglot | Proposed | SQL compilation or query execution |
