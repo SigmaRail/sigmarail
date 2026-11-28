@@ -1,4 +1,4 @@
-"""Lower SigmaRail expression trees to ClickHouse SQL as sqlglot trees (ADR 0010, ADR 0016).
+"""Lower SigmaRail expression trees to ClickHouse SQL as sqlglot trees (ADR 0010, ADR 0018).
 
 Every literal becomes a typed ClickHouse query parameter, so no value is ever spliced into
 SQL text. Unknown values map to SQL ``NULL``; the lowering of each node keeps the Python

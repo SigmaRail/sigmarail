@@ -3,7 +3,7 @@
 Every node is a frozen Pydantic model that validates its own shape, checks its types and
 price bases against a :class:`FieldCatalog`, evaluates itself in Python with three-valued
 logic (ADR 0003) and describes itself in plain English. SQL lowering is registered in
-SigmaRail core by node type (ADR 0016), so this module depends on Pydantic only.
+SigmaRail core by node type (ADR 0018), so this module depends on Pydantic only.
 """
 
 from __future__ import annotations

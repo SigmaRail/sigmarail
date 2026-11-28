@@ -1,4 +1,4 @@
-"""SQL lowering of the expression language, without a database (ADR 0010, 0016)."""
+"""SQL lowering of the expression language, without a database (ADR 0010, 0018)."""
 
 from __future__ import annotations
 

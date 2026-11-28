@@ -1,4 +1,4 @@
-# 0016. SQL lowering lives in SigmaRail core, keyed by node type
+# 0018. SQL lowering lives in SigmaRail core, keyed by node type
 
 - **Status:** Accepted
 - **Date:** 2026-11-28

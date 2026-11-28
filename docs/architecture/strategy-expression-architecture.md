@@ -213,7 +213,7 @@ class Node(BaseModel):                              # Pydantic: schema and valid
     def children(self) -> Iterable["Node"]: ...                  # generic tree walking
 ```
 
-- **SQL lowering is registered in SigmaRail core by node type** ([ADR 0016](../adr/0016-sql-lowering-location.md)), so the Spec package stays free of sqlglot.
+- **SQL lowering is registered in SigmaRail core by node type** ([ADR 0018](../adr/0018-sql-lowering-location.md)), so the Spec package stays free of sqlglot.
 - **Backends are declared, not assumed.** Market-data nodes are SQL. State namespaces (`pos`, `order`, `acct`, `cand`) are Python only and are rejected in queries at bind time. Comparisons, arithmetic and boolean logic support both.
 - **Parity tests cover only nodes that claim both backends.** One shared harness generates rows, including missing values, and checks that the SQL and Python results agree. This set is small: comparisons, arithmetic and boolean logic.
 - `describe()` produces readable text, such as "close is above the 50-day average", instead of free-text descriptions.

@@ -37,7 +37,7 @@
       "revision": "affc63475717f5c9906a37618f2032c5ec428400"
     },
     "sigmarail": {
-      "content_sha256": "be0ea36dad24dc750806d6f8f4bebd797443bb0caca36636e57e1042126e4144",
+      "content_sha256": "8f44b3c0a4de5e2677f18fa7c9f5206b55769217489980911cfa4060eb4ab52b",
       "hashed_paths": [
         "tools/generate_lineage_manifest.py",
         "src/sigmarail/query.py",
@@ -65,7 +65,7 @@
       "revision": null
     },
     "trading_lab": {
-      "content_sha256": "51402fb98320fcd0b0b90ce7d220f75a330ee7a033222eac039fa514a4ea3f15",
+      "content_sha256": "e49d945ac6b05ca070d54ebe6ba8f62ac561fd8b505816167b7283f2df6f0cfb",
       "hashed_paths": [
         "src/sigmarail_lab/ir",
         "src/sigmarail_lab/runtime",
