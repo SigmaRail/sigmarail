@@ -64,6 +64,15 @@ def test_compile_momentum_single_factor() -> None:
     assert len(universe["where"]["items"]) == 2
 
 
+def test_compiler_does_not_add_an_implicit_alpha_stop_or_cooldown() -> None:
+    spec = compile_pipeline(_momentum_doc())
+    alpha = spec["Framework"]["Alpha"]["Parameters"]
+    # Exit policy belongs to the authored Risk slot. Keep the legacy Alpha
+    # constructor from silently activating its historical defaults.
+    assert alpha["stop_loss_pct"] == 0.0
+    assert alpha["stop_cooldown_days"] == 0
+
+
 def test_compile_composite_multi_factor() -> None:
     doc = PipelineDocument.model_validate(
         {
