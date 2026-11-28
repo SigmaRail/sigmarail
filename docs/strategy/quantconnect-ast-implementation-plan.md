@@ -46,7 +46,7 @@ Consolidate the rule envelope (`id`, label/description, priority/order, `once`, 
 
 - **Universe:** include/exclude a candidate, with explicit evaluation cadence and membership lifetime.
 - **Alpha:** emit/withdraw/expire a signed insight with direction, magnitude, confidence, weight and period expressions.
-- **Portfolio:** target weight/quantity, enter/add/skip/resize/flatten, ranking and capacity; sizing must be typed and explicit.
+- **Portfolio:** an explicit `set_target(weight)` action over a signed target-weight expression, plus typed quantity/ranking/capacity actions as their runtime semantics are defined. Legacy `enter`/`add`/`resize` are not canonical because they depend on separate sizing configuration.
 - **Risk:** stop, trim, exit, cooldown, exposure/position cap, account circuit breaker; persistent state is named and replayable.
 - **Execution:** order intent, timing/session, order type, linked legs, replace/cancel policy; fill constraints belong to the execution adapter, not alpha.
 
