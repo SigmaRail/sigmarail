@@ -501,13 +501,14 @@ def validate_rules(
         return []
     if not isinstance(rules, list):
         raise ValueError(f"{slot}: rules must be a list, got {type(rules).__name__}")
-    # Validate the slot before the empty-list fast path only when rules are
-    # present: an empty unsupported slot is a valid, no-behavior baseline.
-    allowed = _slot_actions(slot)
     if catalog is not None:
+        # The catalog path is intentionally open to any of the five fixed
+        # slots. A host may inject a trusted action implementation for Alpha,
+        # Universe, or Execution without adding it to this module's built-in
+        # Risk/Portfolio action union.
+        catalog_slot = _canonical_catalog_slot(slot)
         out = []
         seen: set[str] = set()
-        catalog_slot = "pcm" if allowed is PCM_ACTIONS else "risk"
         for idx, raw in enumerate(rules):
             if not isinstance(raw, dict):
                 raise ValueError(f"{slot}[{idx}]: rule must be a dict, got {type(raw).__name__}")
@@ -520,6 +521,10 @@ def validate_rules(
             except Exception as exc:
                 raise ValueError(f"{slot}[{idx}] ({name}): {exc}") from exc
         return out
+    # The static Pydantic union remains the compatibility path for built-in
+    # actions. It cannot execute injected actions and is intentionally limited
+    # to slots whose action vocabulary is part of that union.
+    allowed = _slot_actions(slot)
     out: list[Rule] = []
     seen_names: set[str] = set()
     for idx, raw in enumerate(rules):
@@ -561,6 +566,20 @@ def validate_rules(
                 )
         out.append(rule)
     return out
+
+
+def _canonical_catalog_slot(slot: str) -> str:
+    normalized = slot.strip().lower().replace("_", "")
+    aliases = {
+        "universeselection": "universe",
+        "portfolioconstruction": "portfolio",
+        "pcm": "portfolio",
+        "riskmanagement": "risk",
+    }
+    canonical = aliases.get(normalized, normalized)
+    if canonical not in {"universe", "alpha", "portfolio", "risk", "execution"}:
+        raise ValueError(f"unknown strategy slot {slot!r}")
+    return canonical
 
 
 # Re-export the action classes for convenience.

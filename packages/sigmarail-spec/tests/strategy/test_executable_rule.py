@@ -28,6 +28,7 @@ class StubActionContext:
     def skip(self): self.effects.append(("skip",))
     def resize(self, value): self.effects.append(("resize", value))
     def displace(self, action): self.effects.append(("displace", action.type))
+    def extension_effect(self, effect): self.effects.append(("extension_effect", effect))
 
 
 class StubRuleContext:
@@ -222,7 +223,7 @@ def test_disabled_rule_draft_is_valid_and_has_no_effect() -> None:
 
 
 @pytest.mark.parametrize("slot", ["universe", "alpha", "execution"])
-def test_rule_validator_rejects_slots_without_action_runtime(slot: str) -> None:
+def test_static_rule_validator_rejects_slots_without_builtin_action_union(slot: str) -> None:
     with pytest.raises(ValueError, match="does not have an executable rule action catalog"):
         validate_rules(
             [
@@ -235,6 +236,52 @@ def test_rule_validator_rejects_slots_without_action_runtime(slot: str) -> None:
             ],
             slot=slot,
         )
+
+
+@pytest.mark.parametrize("slot", ["universe", "alpha", "execution"])
+def test_catalog_rule_validator_accepts_explicitly_injected_slot_action(slot: str) -> None:
+    class HostEffect(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        type: Literal["host_effect"] = "host_effect"
+
+        def apply(self, context: StubActionContext) -> None:
+            context.extension_effect(slot)
+
+    catalog = ImplementationCatalog.builtins().with_implementation(
+        "host_effect",
+        HostEffect,
+        NodeCapabilities(
+            "host_effect", "action", frozenset({slot}), frozenset({"slot"})
+        ),
+    )
+    rules = validate_rules(
+        [{
+            "name": f"{slot}_rule",
+            "when": {"type": "bool", "value": True},
+            "then": [{"type": "host_effect"}],
+        }],
+        slot=slot,
+        catalog=catalog,
+    )
+    context = StubRuleContext()
+    assert rules[0].execute(context) == {"matched": True, "terminal": False}
+    assert context.actions.effects == [("extension_effect", slot)]
+
+
+def test_catalog_rule_validator_uses_portfolio_alias_for_pcm_actions() -> None:
+    catalog = ImplementationCatalog.builtins()
+    rules = validate_rules(
+        [{
+            "name": "enter_candidate",
+            "when": {"type": "bool", "value": True},
+            "then": [{"type": "enter"}],
+        }],
+        slot="portfolio",
+        catalog=catalog,
+    )
+    context = StubRuleContext()
+    assert rules[0].execute(context) == {"matched": True, "terminal": True}
+    assert context.actions.effects == [("enter", 1.0)]
 
 
 def test_boolean_literal_is_false_or_true_without_row_context() -> None:

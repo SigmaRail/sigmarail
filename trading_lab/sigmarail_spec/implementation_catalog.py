@@ -44,7 +44,7 @@ class NodeCapabilities:
     child_types: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
-        allowed_slots = {"universe", "alpha", "pcm", "risk", "execution"}
+        allowed_slots = {"universe", "alpha", "portfolio", "pcm", "risk", "execution"}
         allowed_sites = {"slot", "universe_query", "graph_policy"}
         allowed_backends = {"python", "clickhouse_sql", "lean"}
         if not self.type_id or self.type_id.strip() != self.type_id:
@@ -246,7 +246,7 @@ class ImplementationCatalog:
             raise ValueError(f"node {caps.type_id!r} returns {caps.result_type}, expected {result_type}")
         if site is not None and site not in caps.sites:
             raise ValueError(f"node {caps.type_id!r} is unsupported at site {site!r}")
-        if slot is not None and slot not in caps.slots:
+        if slot is not None and not self._supports_slot(caps.slots, slot):
             raise ValueError(f"node {caps.type_id!r} is unsupported in slot {slot!r}")
         for path, child_result_type in caps.child_types:
             raw = self._bind_child_path(
@@ -279,6 +279,13 @@ class ImplementationCatalog:
             tree, site=site, slot=slot, allowed_namespaces=allowed_namespaces
         )
         return bound
+
+    @staticmethod
+    def _supports_slot(implementation_slots: frozenset[str], slot: str) -> bool:
+        """Match canonical Portfolio to the historical ``pcm`` catalog ID."""
+        slot_aliases = {"portfolio", "pcm"} if slot.lower() in {"portfolio", "pcm"} else {slot.lower()}
+        normalized_implementation_slots = {item.lower() for item in implementation_slots}
+        return bool(slot_aliases & normalized_implementation_slots)
 
     @staticmethod
     def _get_child_path(value: Any, path: list[str]) -> Any:
@@ -414,7 +421,7 @@ class ImplementationCatalog:
                 caps = implementation.capabilities
                 if site is not None and site not in caps.sites:
                     raise ValueError(f"node {type_id!r} is unsupported at site {site!r}")
-                if slot is not None and caps.slots and slot not in caps.slots:
+                if slot is not None and caps.slots and not self._supports_slot(caps.slots, slot):
                     raise ValueError(f"node {type_id!r} is unsupported in slot {slot!r}")
                 if type_id == "pos" and allowed_namespaces is not None and "pos" not in allowed_namespaces:
                     raise ValueError(f"namespace 'pos' is unsupported in slot {slot!r}")
@@ -481,14 +488,25 @@ class ImplementationCatalog:
             raise ValueError("rule tag must be a string")
         if description is not None and not isinstance(description, str):
             raise ValueError("rule description must be a string")
+        normalized_slot = slot.strip().lower().replace("_", "")
         namespaces = {
             "risk": frozenset({"pos", "acct", "regime"}),
             "pcm": frozenset({"cand", "hold", "acct", "pyr", "regime"}),
+            "portfolio": frozenset({"cand", "hold", "acct", "pyr", "regime"}),
+            "portfolioconstruction": frozenset({"cand", "hold", "acct", "pyr", "regime"}),
             "alpha": frozenset({"cand", "hold", "acct", "regime"}),
+            "universe": frozenset({"row", "universe", "market"}),
+            "universeselection": frozenset({"row", "universe", "market"}),
             "execution": frozenset({"pos", "acct", "regime"}),
-        }.get(slot.lower(), frozenset())
+        }.get(normalized_slot, frozenset())
+        canonical_slot = {
+            "pcm": "portfolio",
+            "portfolioconstruction": "portfolio",
+            "universeselection": "universe",
+            "riskmanagement": "risk",
+        }.get(normalized_slot, normalized_slot)
         when = self.bind(
-            data.get("when"), result_type="boolean", site="slot", slot=slot.lower(),
+            data.get("when"), result_type="boolean", site="slot", slot=canonical_slot,
             allowed_namespaces=namespaces,
         )
         raw_actions = data.get("then", [])
@@ -499,7 +517,7 @@ class ImplementationCatalog:
                 item,
                 result_type="action",
                 site="slot",
-                slot=slot.lower(),
+                slot=canonical_slot,
                 allowed_namespaces=namespaces,
             )
             for item in raw_actions
