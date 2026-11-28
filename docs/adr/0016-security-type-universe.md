@@ -1,6 +1,6 @@
 # 0016. Classify instruments by security type and make equity universes explicit
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-28
 - **Context doc:** [strategy-expression-architecture.md §4.4 Queries](../architecture/strategy-expression-architecture.md#44-queries)
 - **Issue:** [#37](https://github.com/SigmaRail/sigmarail/issues/37)

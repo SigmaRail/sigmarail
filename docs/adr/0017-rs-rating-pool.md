@@ -1,6 +1,6 @@
 # 0017. Rank relative strength within an instrument pool
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-28
 - **Context doc:** [strategy-expression-architecture.md §4.3 Metrics](../architecture/strategy-expression-architecture.md#43-metrics)
 - **Issue:** [#37](https://github.com/SigmaRail/sigmarail/issues/37)
