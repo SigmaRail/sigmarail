@@ -11,6 +11,7 @@ from .core_data import (
     UniverseCompileSqlView,
     UniversePreviewView,
     UniverseSectorRangeView,
+    UniverseSectorSummaryView,
     UniverseSchemaView,
 )
 from .strategy_catalog import (
@@ -55,6 +56,11 @@ urlpatterns.extend(
         path("screens/compile-sql", UniverseCompileSqlView.as_view(), name="screen-compile-sql"),
         path("screens/preview-ir", UniversePreviewView.as_view(), name="screen-preview-ir"),
         path("screens/universe-sector-range", UniverseSectorRangeView.as_view(), name="screen-universe-sector-range"),
+        path(
+            "screens/universe-sector-summary",
+            UniverseSectorSummaryView.as_view(),
+            name="screen-universe-sector-summary",
+        ),
         path("screens/ir-schema", UniverseSchemaView.as_view(), name="screen-ir-schema"),
         re_path(r"^screens/templates/?$", UniverseScreenTemplatesView.as_view(), name="screen-templates"),
         re_path(

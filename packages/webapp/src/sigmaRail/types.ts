@@ -421,6 +421,29 @@ export type UniverseRangeSummary = {
   sector_counts?: Array<{ date: string; sector: string; count: number }>;
 };
 
+export type UniverseSectorMetricSummary = {
+  count: number;
+  mean: number;
+  q1: number;
+  median: number;
+  q3: number;
+};
+
+type UniverseSectorSummaryMetrics = {
+  count: number;
+  rs_rating: UniverseSectorMetricSummary | null;
+  overall_score: UniverseSectorMetricSummary | null;
+  atr_14_pct: UniverseSectorMetricSummary | null;
+};
+
+/** Complete (uncapped) per-sector membership summary for one as-of date. */
+export type UniverseSectorSummary = {
+  as_of: string;
+  count: number;
+  universe: UniverseSectorSummaryMetrics;
+  sectors: Array<UniverseSectorSummaryMetrics & { sector: string }>;
+};
+
 export type ComposeValidation = {
   ok: boolean;
   message?: string;

@@ -10,6 +10,7 @@ import type {
   TurnoverResponse,
   UniverseQueryV1,
   UniverseRangeSummary,
+  UniverseSectorSummary,
 } from "../types";
 import { toExternalChartSymbol } from "../lib/externalChartSymbol";
 import { authenticatedFetch } from "./authenticatedFetch";
@@ -379,6 +380,17 @@ export async function fetchUniverseSectorRangeSummary(body: {
   end_date: string;
 }): Promise<UniverseRangeSummary> {
   return request<UniverseRangeSummary>("/api/screens/universe-sector-range", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+/** Complete per-sector membership summary for one date (not limited to the preview page). */
+export async function fetchUniverseSectorSummary(body: {
+  spec: UniverseQueryV1;
+  as_of: string;
+}): Promise<UniverseSectorSummary> {
+  return request<UniverseSectorSummary>("/api/screens/universe-sector-summary", {
     method: "POST",
     body: JSON.stringify(body),
   });

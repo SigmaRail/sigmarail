@@ -207,13 +207,13 @@ class Node(BaseModel):                              # Pydantic: schema and valid
     result: ClassVar[ResultType]
     backends: ClassVar[frozenset[Backend]]          # {"sql"}, {"python"} or both
 
-    def lower_sql(self, ctx: SqlContext) -> sqlglot.exp.Expression: ...  # when "sql" in backends
     def evaluate(self, ctx: EvalContext) -> Value | Unknown: ... # when "python" in backends
     def requirements(self) -> Requirements: ...    # fields, namespaces, warm-up, scopes
     def describe(self, ctx: DescribeContext) -> str: ...         # plain English
     def children(self) -> Iterable["Node"]: ...                  # generic tree walking
 ```
 
+- **SQL lowering is registered in SigmaRail core by node type** ([ADR 0018](../adr/0018-sql-lowering-location.md)), so the Spec package stays free of sqlglot.
 - **Backends are declared, not assumed.** Market-data nodes are SQL. State namespaces (`pos`, `order`, `acct`, `cand`) are Python only and are rejected in queries at bind time. Comparisons, arithmetic and boolean logic support both.
 - **Parity tests cover only nodes that claim both backends.** One shared harness generates rows, including missing values, and checks that the SQL and Python results agree. This set is small: comparisons, arithmetic and boolean logic.
 - `describe()` produces readable text, such as "close is above the 50-day average", instead of free-text descriptions.
