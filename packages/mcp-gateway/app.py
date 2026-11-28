@@ -28,7 +28,7 @@ PROTECTED_RESOURCE_METADATA = f"/.well-known/oauth-protected-resource{MCP_PATH}"
 DCR_PATH = "/register"
 DCR_MAX_BODY_BYTES = 16 * 1024
 DCR_ALLOWED_GRANTS = {"authorization_code", "refresh_token"}
-DCR_ALLOWED_SCOPES = {"openid", "profile", "email"}
+DCR_ALLOWED_SCOPES = {"openid", "profile", "email", "offline_access"}
 DCR_ALLOWED_AUTH_METHODS = {"client_secret_basic", "client_secret_post", "none"}
 CHATGPT_CALLBACK_PATHS = (
     re.compile(r"^/connector/oauth/[A-Za-z0-9_-]{1,128}$"),
@@ -289,7 +289,12 @@ async def app(scope, receive, send):
             registration = None
         rejection = _dcr_rejection(registration)
         if rejection:
-            logger.warning("Rejected OAuth DCR request: %s", rejection)
+            requested_scope = registration.get("scope") if isinstance(registration, dict) else None
+            logger.warning(
+                "Rejected OAuth DCR request: %s (scope=%r)",
+                rejection,
+                requested_scope[:256] if isinstance(requested_scope, str) else type(requested_scope).__name__,
+            )
             status, headers, body = _json(400, {"error": "unsupported_client_metadata"})
             await _send(send, status, headers, body)
             return

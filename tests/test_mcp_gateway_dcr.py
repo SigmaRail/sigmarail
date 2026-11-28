@@ -61,6 +61,13 @@ def test_rejects_mixed_list_with_one_disallowed_callback() -> None:
     assert gateway._dcr_rejection(payload) == "redirect_uri_not_allowed"
 
 
+def test_accepts_offline_access_advertised_by_idp() -> None:
+    payload = _registration(
+        "https://claude.ai/api/mcp/auth_callback", scope="openid profile email offline_access"
+    )
+    assert gateway._dcr_rejection(payload) is None
+
+
 def test_claude_callback_still_enforces_scope_and_grants() -> None:
     uri = "https://claude.ai/api/mcp/auth_callback"
     assert gateway._dcr_rejection(_registration(uri, scope="openid admin")) == "scope"
