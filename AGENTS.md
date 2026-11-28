@@ -36,8 +36,17 @@ The root `spec/` contains SigmaRail implementation manifests. The package's
 
 ## Working and validation rules
 
-- Work in the primary checkout on `main`. Do not create Git worktrees. Preserve existing changes
-  and inspect status before editing or committing.
+- The primary checkout (`~/FinanceProjects/sigmarail`) stays clean on `main`: only fast-forward
+  it to `origin/main`. Do not edit, commit or switch branches there; the local Docker dev stack
+  builds from it, and several sessions may share it.
+- Do branch work in a per-task Git worktree outside the repository, at
+  `~/FinanceProjects/.worktrees/sigmarail-<branch>`, created from `origin/main`. Remove it with
+  `git worktree remove` once its PR merges or closes.
+- Change `main` only through a pull request; `main` requires the `ci-ok` check.
+- Nothing machine-wide may point into a worktree: no editable installs, launch agents or Compose
+  stacks run from one, and no absolute paths into one are committed.
+- Worktrees share the stash. Do not use bare `git stash`; set work aside with a temporary commit.
+- Preserve existing changes and inspect status before editing or committing.
 - Follow the nearest component guidance and existing focused validation commands. Use synthetic
   data for tests; do not write to production ClickHouse or perform live broker actions.
 - Regenerate Spec artifacts with `packages/sigmarail-spec/tools/build.py` and the LEAN subset with

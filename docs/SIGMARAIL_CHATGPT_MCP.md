@@ -5,8 +5,8 @@
 `mcp-gateway` is a separate Compose service on loopback port 8003. Tailscale Funnel
 routes `/sigmarail/mcp`, its OAuth protected-resource metadata path, and `/register`
 to this gateway.
-The existing `/` handler and `/mcp` and `/deepvue/mcp` paths continue through the old
-gateway on host port 8002. MCP calls go to the authenticated AppTension adapter at
+The Vera `/mcp` and DeepVue `/deepvue/mcp` routes are retired ([ADR 0019](adr/0019-retire-vera-mcp.md));
+the gateway answers them with `410 Gone` and a pointer to `/sigmarail/mcp`. MCP calls go to the authenticated AppTension adapter at
 `http://backend:80/api/ai-assistant/chatgpt/mcp/`. Apollo remains private on Compose
 port 4000.
 
