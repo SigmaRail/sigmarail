@@ -598,6 +598,31 @@ def universe_measure_series(
     }
 
 
+def universe_session_dates(*, through: str, limit: int = 10000, client: Any | None = None) -> list[str]:
+    """Distinct screener sessions on or before ``through``, newest first (as-of scrubber).
+
+    The screener has one row per ticker per session, so a plain date listing repeats
+    each session thousands of times; group by date before limiting.
+    """
+    n = min(max(int(limit), 1), 10000)
+    if client is None:
+        from sigmarail.database import get_client
+
+        client = get_client()
+    result = client.query(
+        f"""
+        SELECT date
+        FROM screener_price_tech_daily
+        WHERE date <= toDate(%(through)s)
+        GROUP BY date
+        ORDER BY date DESC
+        LIMIT {n}
+        """,
+        parameters={"through": str(through)},
+    )
+    return [row[0].isoformat() if hasattr(row[0], "isoformat") else str(row[0]) for row in result.result_rows]
+
+
 def universe_membership_by_ticker(
     spec: dict[str, Any],
     *,

@@ -361,18 +361,19 @@ def test_latest_trading_date_requires_active_tenant_membership(user, tenant):
     get_client.assert_not_called()
 
 
-def test_as_of_range_uses_typed_query_and_preserves_legacy_response(user, tenant, tenant_membership_factory):
+def test_as_of_range_lists_distinct_sessions_and_preserves_legacy_response(user, tenant, tenant_membership_factory):
     tenant_membership_factory(user=user, tenant=tenant)
     client = _client(user)
     readonly_client = object()
-    field_id = "sigmarail.field.screener_price_tech_daily.date.date"
-    rows = [{"date": "2026-11-16"}, {"date": "2026-11-13"}]
 
     with (
         override_settings(SIGMARAIL_CLICKHOUSE_ENABLED=True),
         patch("apps.sigmarail_bridge.core_data.timezone.localdate", return_value=date(2026, 11, 16)),
         patch("apps.sigmarail_bridge.core_data._clickhouse_client", return_value=readonly_client),
-        patch("apps.sigmarail_bridge.core_data.query_dataset", return_value={"rows": rows}) as execute_query,
+        patch(
+            "apps.sigmarail_bridge.core_data.universe_session_dates",
+            return_value=["2026-11-16", "2026-11-13"],
+        ) as sessions,
     ):
         response = client.get(
             "/api/screens/as-of-range?limit=10000",
@@ -381,16 +382,7 @@ def test_as_of_range_uses_typed_query_and_preserves_legacy_response(user, tenant
 
     assert response.status_code == 200, response.json()
     assert response.json() == {"dates": ["2026-11-16", "2026-11-13"], "count": 2}
-    query = execute_query.call_args.args[0]
-    assert query.dataset_id == "sigmarail.core.screener_price_tech_daily"
-    assert query.select[0].field_id == field_id
-    assert query.select[0].alias == "date"
-    assert query.order_by[0].field_id == field_id
-    assert query.order_by[0].direction == "desc"
-    assert query.where.op == "lte"
-    assert query.where.value == "2026-11-16"
-    assert query.limit == 1000
-    assert execute_query.call_args.kwargs == {"client": readonly_client, "total_limit": 10000}
+    assert sessions.call_args.kwargs == {"through": "2026-11-16", "limit": 10000, "client": readonly_client}
 
 
 def test_as_of_range_caps_limit_and_rejects_non_integer_before_clickhouse(user, tenant, tenant_membership_factory):
@@ -411,7 +403,7 @@ def test_as_of_range_caps_limit_and_rejects_non_integer_before_clickhouse(user, 
     with (
         override_settings(SIGMARAIL_CLICKHOUSE_ENABLED=True),
         patch("apps.sigmarail_bridge.core_data._clickhouse_client", return_value=object()),
-        patch("apps.sigmarail_bridge.core_data.query_dataset", return_value={"rows": []}) as execute_query,
+        patch("apps.sigmarail_bridge.core_data.universe_session_dates", return_value=[]) as sessions,
     ):
         capped = client.get(
             "/api/screens/as-of-range?limit=50000",
@@ -420,7 +412,7 @@ def test_as_of_range_caps_limit_and_rejects_non_integer_before_clickhouse(user, 
 
     assert capped.status_code == 200, capped.json()
     assert capped.json() == {"dates": [], "count": 0}
-    assert execute_query.call_args.kwargs["total_limit"] == 10000
+    assert sessions.call_args.kwargs["limit"] == 10000
 
 
 def test_as_of_range_requires_active_tenant_membership(user, tenant):
