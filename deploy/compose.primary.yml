@@ -239,7 +239,6 @@ services:
       - ${SIGMARAIL_WORKSPACE_ROOT:-../..}/.sigmarail/gateway.env
     environment:
       SIGMARAIL_MCP_UPSTREAM: http://backend:80/api/ai-assistant/chatgpt/mcp/
-      LEGACY_MCP_GATEWAY: http://host.docker.internal:8002
       SIGMARAIL_MCP_RESOURCE: https://turnip.tail850cb1.ts.net
       SIGMARAIL_MCP_IDP_ISSUER: https://vera-idp.tail850cb1.ts.net
       SIGMARAIL_BUILD_REVISION: ${SIGMARAIL_BUILD_REVISION:-unknown}

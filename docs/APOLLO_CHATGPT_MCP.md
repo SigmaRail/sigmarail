@@ -28,7 +28,7 @@ secret in the gateway's Keychain. Configure the issuer as
 `https://vera-idp.tail850cb1.ts.net` and resource audience as
 `https://turnip.tail850cb1.ts.net`. The gateway route must proxy the MCP stream
 to `http://127.0.0.1:5001/api/ai-assistant/chatgpt/mcp/`, not directly to
-Apollo. Protect the existing `/mcp` and `/deepvue/mcp` routes from changes.
+Apollo. The Vera `/mcp` and DeepVue `/deepvue/mcp` routes are retired (ADR 0019).
 
 ## ChatGPT custom MCP settings
 
