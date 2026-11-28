@@ -73,7 +73,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/007-schema-daily_prices.sql",
-      "sql_sha256": "e7855ff479a189016c8eac2679d83e254c87f38ddc1de7244c4c470ec66cdf1d",
+      "sql_sha256": "49c6c973f6949edb46a53932f24a9260f30dd971e50d394be933f1af9cbe78a2",
       "target": "daily_prices",
       "view": "xform_daily_prices"
     },
@@ -184,7 +184,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/02-schema-daily_metrics.sql",
-      "sql_sha256": "809f6e5f07719d5e82079bf53b8f2641d78eb3ca66c22311803bfefb39dd57cc",
+      "sql_sha256": "cab91711dddcee8eacc5ece681718251c55a5035cfbaebc6c4cf17f39e87f103",
       "target": "daily_metrics",
       "view": "xform_daily_metrics"
     },
@@ -272,7 +272,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/04-schema-weekly-metrics.sql",
-      "sql_sha256": "9370dde0334f6a3378caa0ae372d59f682e3a0700ae7c23b29d55eeafdb76e61",
+      "sql_sha256": "ee384a716127655710166c9c3ca7ad6631ad9bc6668ba782affcd0a43e65feab",
       "target": "weekly_metrics",
       "view": "xform_weekly_metrics"
     },
@@ -1939,11 +1939,12 @@
         "minervini_tt_score_enhanced",
         "minervini_tt_all_conditions_full",
         "minervini_tt_all_conditions_light",
-        "minervini_tt_all_conditions_enhanced"
+        "minervini_tt_all_conditions_enhanced",
+        "security_type"
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/176-schema-screener_price_tech_daily.sql",
-      "sql_sha256": "32df717dd34fb515fce2a6b03d3baf12d6947cc7cd76149ad3ff78be05cc7a8d",
+      "sql_sha256": "c85bf3d53e12be0fdcc584597c29533bc3c22b2935a95f0637e3b674d2ba9d31",
       "target": "screener_price_tech_daily",
       "view": "xform_screener_price_tech_daily"
     },

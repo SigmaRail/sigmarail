@@ -23853,6 +23853,27 @@
       "type": "String"
     },
     {
+      "column": "security_type",
+      "description": "Instrument type mapped from tickers.category (ADR 0016 mapping v1): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown",
+      "id": "sigmarail.field.screener_price_tech_daily.security_type.security_type",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Instrument type mapped from tickers.category (ADR 0016 mapping v1): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown",
+        "id": "sigmarail.mart.screener_price_tech_daily.security_type",
+        "kind": "concept",
+        "title": "security type"
+      },
+      "name": "security_type",
+      "sql": "screener_price_tech_daily.security_type",
+      "table": "screener_price_tech_daily",
+      "type": "LowCardinality(String)"
+    },
+    {
       "column": "sma10d",
       "description": "10-day SMA",
       "id": "sigmarail.field.screener_price_tech_daily.sma10d.sma10d",
@@ -33096,7 +33117,7 @@
     },
     {
       "column": "table",
-      "description": "Sharadar dataset label returned in TICKERS (for example SEP and SFP). API request filters stocks/funds are not the values stored here.",
+      "description": "Sharadar TICKERS label (typically stocks or funds; legacy rows may use SEP or SFP).",
       "id": "sigmarail.field.tickers.table.table",
       "lineage_roots": [
         "tickers"

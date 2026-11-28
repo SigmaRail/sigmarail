@@ -72,6 +72,7 @@
     "sigmarail.field.screener_price_tech_daily.rs_rating_3m.rs_rating_3m",
     "sigmarail.field.screener_price_tech_daily.rs_rating_6m.rs_rating_6m",
     "sigmarail.field.screener_price_tech_daily.sector.sector",
+    "sigmarail.field.screener_price_tech_daily.security_type.security_type",
     "sigmarail.field.screener_price_tech_daily.sma10d.sma10d",
     "sigmarail.field.screener_price_tech_daily.sma10d_rs_rating.sma10d_rs_rating",
     "sigmarail.field.screener_price_tech_daily.sma10d_trend.sma10d_trend",

@@ -73,6 +73,14 @@ entities:
     column: category
     table: screener_price_tech_daily
   computability: sigmarail_native
+- id: sigmarail.mart.screener_price_tech_daily.security_type
+  kind: concept
+  title: security type
+  definition: 'Instrument type mapped from tickers.category (ADR 0016 mapping v1): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown'
+  binds:
+    column: security_type
+    table: screener_price_tech_daily
+  computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.open
   kind: concept
   title: open
