@@ -439,14 +439,21 @@ Steps 2 to 4 need no LEAN. The old runtime keeps working throughout.
 
 ## 6. Decisions
 
-1. **Missing data:** three-valued logic with explicit `is_known` and `coalesce`. *Recommended.* Changes the meaning of some negated filters, which the converter reports.
-2. **One grammar:** retire the data-query and table-query grammars, with converters. *Recommended.*
-3. **Effects:** actions return effects instead of calling context methods. *Recommended.*
-4. **No match:** no change in Portfolio and Risk; Execution must match every target. *Recommended.*
-5. **Run settings:** remove the 2022 and $100,000 fallbacks. *Recommended.*
-6. **Metric registry home:** the registry belongs with the module and dataset registry, so metrics and their warehouse tables have one owner. *Recommended.*
-7. **SQL compiler:** evaluate Ibis against current queries before extending the in-house compiler. *Recommended as a short spike.*
-8. **Document version:** start a clean strategy version 3 instead of extending schema 2 with `slot_rules_version`. *Recommended.*
+Each decision is a record in [`docs/adr/`](../adr/README.md); the record is authoritative.
+
+| Decision | Record | Status |
+|---|---|---|
+| Design records live in the repository | [0001](../adr/0001-design-records-in-repo.md) | Accepted |
+| Metrics are computed SQL first; Python only when SQL or ClickHouse extensions are not feasible | [0002](../adr/0002-sql-first-metrics.md) | Accepted |
+| Missing data is unknown, with explicit `is_known` and `coalesce` | [0003](../adr/0003-three-valued-logic.md) | Proposed |
+| One expression and query grammar | [0004](../adr/0004-one-expression-grammar.md) | Proposed |
+| Rule actions return effects | [0005](../adr/0005-rules-return-effects.md) | Proposed |
+| No-match semantics per slot | [0006](../adr/0006-slot-no-match.md) | Proposed |
+| Explicit run settings; optimization only over declared parameters | [0007](../adr/0007-explicit-run-settings.md) | Proposed |
+| Metric registry lives with the module registry | [0008](../adr/0008-metric-registry-home.md) | Proposed |
+| Clean strategy document version 3 | [0009](../adr/0009-strategy-document-v3.md) | Proposed |
+
+Evaluating Ibis for SQL lowering is a short investigation, tracked as an issue rather than a decision.
 
 ---
 

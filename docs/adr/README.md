@@ -1,0 +1,27 @@
+# Decision records
+
+One decision per file. Read only the records your task touches; the index below says which.
+
+## Process
+
+1. **Propose:** copy [template.md](template.md) to the next number with status `Proposed`, link the section of `docs/architecture/` it implements, and open a PR.
+2. **Review:** the owner comments on the PR. Discussion and changes stay on the PR, not only in chat.
+3. **Accept:** change the status to `Accepted` with the date in the same or a follow-up PR.
+4. **Change:** never rewrite an accepted record's decision. Write a new record and set the old one to `Superseded by NNNN`.
+5. **Implement:** implementation work is a GitHub issue labeled `design` that names the records it implements; its PRs cite them.
+
+Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
+
+## Index
+
+| # | Decision | Status | Read when changing |
+|---|---|---|---|
+| [0001](0001-design-records-in-repo.md) | Record design decisions in the repository | Accepted | the design process |
+| [0002](0002-sql-first-metrics.md) | Compute metrics SQL first | Accepted | metrics, screener fields, transforms |
+| [0003](0003-three-valued-logic.md) | Treat missing data as unknown | Proposed | expression evaluation or SQL lowering |
+| [0004](0004-one-expression-grammar.md) | Use one expression and query grammar | Proposed | expression, query or rule node types |
+| [0005](0005-rules-return-effects.md) | Rule actions return effects | Proposed | rules, actions, rule execution |
+| [0006](0006-slot-no-match.md) | Define what no matching rule means per slot | Proposed | slot adapters, Portfolio, Risk, Execution |
+| [0007](0007-explicit-run-settings.md) | Require explicit run settings | Proposed | backtest, optimization, live submission |
+| [0008](0008-metric-registry-home.md) | Keep the metric registry with the module registry | Proposed | metric or module registries |
+| [0009](0009-strategy-document-v3.md) | Start strategy document version 3 | Proposed | the strategy document schema |

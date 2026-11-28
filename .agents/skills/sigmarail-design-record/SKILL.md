@@ -1,0 +1,37 @@
+---
+name: sigmarail-design-record
+description: Propose, update or apply SigmaRail architecture and design decisions. Use when a task changes or depends on a strategy, expression, metric, query, rule, slot or run contract, when the user makes a design decision, or when briefing a subagent on design work.
+---
+
+# SigmaRail design records
+
+Decisions live in `docs/adr/`; living design lives in `docs/architecture/`. Both are indexed by their `README.md`.
+
+## Load only what the task needs
+
+- Read `docs/adr/README.md` and only the records its index lists for the area you are changing.
+- Read only the cited section of an architecture document, not the whole document.
+- Treat `Proposed` records as direction under review, and `Accepted` records as binding. If code conflicts with an accepted record, report it rather than silently following either.
+
+## When the user makes or changes a decision
+
+1. Find the record it affects. Update a `Proposed` record in place; for an `Accepted` one, write a new record from `docs/adr/template.md` and mark the old one `Superseded by NNNN`.
+2. Add the record to the index in `docs/adr/README.md` with its "read when changing" area.
+3. Update the affected architecture section only if the design itself changed.
+4. Commit on a branch and open or update a PR. Decisions are not final until they are in the repository.
+
+Keep each record to one decision and under about 40 lines.
+
+## Briefing a subagent
+
+Give the subagent only:
+
+- the task and its definition of done;
+- the paths of the one to three relevant records and the architecture section number;
+- the files or directories to read or change.
+
+Do not paste whole design documents or conversation history into the brief. The subagent reads the cited files itself.
+
+## Implementation work
+
+Implementation is tracked by GitHub issues labeled `design`. Each issue and PR names the records it implements. Report any gap found during implementation as a proposed record or a PR comment, not as an undocumented code choice.
