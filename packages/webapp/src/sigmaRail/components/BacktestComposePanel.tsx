@@ -98,6 +98,7 @@ export function BacktestComposePanel({
   const [strategyNotes, setStrategyNotes] = useState(initialSpec?.notes ?? "");
   const [irId, setIrId] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
+  const [routeLoadError, setRouteLoadError] = useState<string | null>(null);
   const [queueFlash, setQueueFlash] = useState<string | null>(null);
 
   const [assembledFramework, setAssembledFramework] = useState<AssembledFrameworkSpec | null>(null);
@@ -216,18 +217,29 @@ export function BacktestComposePanel({
   // Hydrate from address bar `/strategies/:irId`.
   useEffect(() => {
     const id = (routeStrategyIrId || "").trim();
-    if (!id) return;
+    if (!id) {
+      setRouteLoadError(null);
+      return;
+    }
     if (irId === id && loadedSpec?.ir_id === id && (loadedSpec.spec || loadedSpec.algorithm_json || loadedSpec.pipeline_document)) {
+      setRouteLoadError(null);
       return;
     }
     let cancelled = false;
+    setRouteLoadError(null);
     void fetchBacktestSpecDetail(id)
       .then((detail) => {
-        if (cancelled || !detail) return;
+        if (cancelled) return;
+        if (!detail) {
+          setRouteLoadError(`Strategy “${id}” is not available in this workspace. It was not replaced with an empty draft.`);
+          return;
+        }
         applyLoadedDetail(detail as unknown as BacktestSpecSummary);
       })
-      .catch(() => {
-        /* keep canvas if 404 */
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        const detail = error instanceof Error ? error.message : "the strategy could not be fetched";
+        setRouteLoadError(`Could not load strategy “${id}”: ${detail}. The editor was not replaced with an empty draft.`);
       });
     return () => {
       cancelled = true;
@@ -571,7 +583,15 @@ export function BacktestComposePanel({
 
 
 
-        <AlgorithmStudioView
+        {routeLoadError ? (
+          <section className="rounded border border-danger/40 bg-danger/5 p-4 text-sm" role="alert" aria-label="Strategy load error">
+            <h2 className="font-semibold">Strategy could not be loaded</h2>
+            <p className="mt-2 text-xs text-muted-foreground">{routeLoadError}</p>
+            <Button type="button" className="mt-3" variant="outline" onClick={() => setSpecLibraryOpen(true)}>
+              Open strategy library
+            </Button>
+          </section>
+        ) : <AlgorithmStudioView
           universeTitle={
             linkedScreenName ||
             (universeChoice.kind === "preset"
@@ -634,7 +654,7 @@ export function BacktestComposePanel({
             setActiveFrameworkSpec(fw);
             setSaveTemplateOpen(true);
           }}
-        />
+        />}
 
         {pendingRemote ? (
           <div className="rounded border border-accent/40 bg-accent-soft px-3 py-2 text-[12px] text-ink">
