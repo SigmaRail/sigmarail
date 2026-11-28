@@ -260,6 +260,14 @@ def test_custom_lean_engine_loads_synthetic_universe_from_sigmarail_api(
             "--no-update",
             "--lean-config",
             str(config_path),
+            # State the regime source, as Studio does for new strategies. Without it the
+            # runtime falls back to "composed", whose regime_composed_daily table SigmaRail
+            # does not build, so every regime lookup misses and Alpha blocks all entries.
+            # AlgorithmParameters are not applied on this LEAN build (no SetParameter), so
+            # pass it as a job parameter like the dates.
+            "--parameter",
+            "regime-source",
+            "screener",
             "--parameter",
             "start-date",
             "2024-12-02",
@@ -292,7 +300,17 @@ def test_custom_lean_engine_loads_synthetic_universe_from_sigmarail_api(
         summaries = list(output.glob("*-summary.json"))
         assert len(summaries) == 1, f"expected one LEAN summary, found {summaries}"
         summary = json.loads(summaries[0].read_text(encoding="utf-8"))
-        assert int(summary["statistics"]["Total Orders"]) > 0, summary["statistics"]
+        if int(summary["statistics"]["Total Orders"]) == 0:
+            # Show why no entry happened: regime gate, subscriptions, insights, targets.
+            relevant = [
+                line for line in engine_text.splitlines()
+                if re.search(r"BEAR|RISK-OFF|INIT:|universe|skip|[Ii]nsight|[Oo]rder|[Tt]arget|rebalance|STOP|ERROR|[Ww]arning", line)
+            ]
+            pytest.fail(
+                "LEAN placed no orders. Relevant engine log lines:\n"
+                + "\n".join(relevant[-150:])
+                + f"\nstatistics: {summary['statistics']}"
+            )
     finally:
         server.terminate()
         try:

@@ -248,7 +248,20 @@ jobs:
           SIGMARAIL_LEAN_PYTHON: ${{ steps.local-python.outputs.python-path }}
           SIGMARAIL_LEAN_IMAGE: ${{ env.LEAN_IMAGE }}
         # The workstation keeps one database snapshot across runs (see db_snapshot.py).
-        run: SIGMARAIL_TEST_DB_CACHE="$HOME/.cache/sigmarail/test-db" python3.11 -m pytest -s -q tests/test_lean_smoke.py --sigmarail-clickhouse
+        run: SIGMARAIL_TEST_DB_CACHE="$HOME/.cache/sigmarail/test-db" python3.11 -m pytest -s -q tests/test_lean_smoke.py --sigmarail-clickhouse --basetemp="$RUNNER_TEMP/lean-smoke"
+
+      - name: Upload LEAN smoke logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lean-smoke-logs
+          path: |
+            ${{ runner.temp }}/lean-smoke/**/lean-backtest.log
+            ${{ runner.temp }}/lean-smoke/**/sigmarail-api.log
+            ${{ runner.temp }}/lean-smoke/**/backtests/**/log.txt
+            ${{ runner.temp }}/lean-smoke/**/backtests/**/*-summary.json
+          if-no-files-found: ignore
+          retention-days: 7
 
   # One check to require on main: passes when every job either passed or was
   # skipped because its area did not change.
