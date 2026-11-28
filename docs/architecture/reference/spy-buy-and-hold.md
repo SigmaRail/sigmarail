@@ -1,6 +1,6 @@
 # Reference strategy: SPY buy-and-hold, expected results
 
-**Status:** Proposed acceptance test for implementation step 5. The strategy document is section 4.7 of [strategy-expression-architecture.md](../strategy-expression-architecture.md), with the allocation block from [ADR 0013](../../adr/0013-portfolio-allocation.md).
+**Status:** Accepted acceptance test for implementation step 5. The strategy document is section 4.7 of [strategy-expression-architecture.md](../strategy-expression-architecture.md), with the allocation block from [ADR 0013](../../adr/0013-portfolio-allocation.md).
 
 ## Fixture assumptions
 

@@ -1,6 +1,6 @@
 # 0015. Decision timing, price basis and stops
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-28
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), sections 4.3 and 4.6
 

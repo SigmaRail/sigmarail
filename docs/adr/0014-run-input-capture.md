@@ -1,6 +1,6 @@
 # 0014. Capture run inputs for reproducibility
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-28
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.11
 

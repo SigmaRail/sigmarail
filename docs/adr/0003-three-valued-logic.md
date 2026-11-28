@@ -1,6 +1,6 @@
 # 0003. Distinguish unknown fields, insufficient history and missing data
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-28
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.2
 

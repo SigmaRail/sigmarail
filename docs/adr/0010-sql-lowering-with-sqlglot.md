@@ -1,6 +1,6 @@
 # 0010. Lower expressions to SQL through sqlglot
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-28
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), sections 4.2 to 4.4
 

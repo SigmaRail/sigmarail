@@ -1,6 +1,6 @@
 # Strategy expression, metric and rule architecture
 
-**Status:** proposal for review. Not implemented.
+**Status:** accepted design (2026-11-28). Not implemented; tracked in issue #33.
 **Analyzed revision:** `7229471` (2026-11-28), preserved on branch `archive/codex-five-slot-2026-11`, read-only. Paths in this document refer to that branch; the five-slot catalog, readiness and canonical editor files exist only there, while the legacy runtime also exists on `main`. Evidence comes from source reading and in-memory probes; nothing was run in LEAN.
 **Companion:** [SPY buy-and-hold trace](spy-buy-and-hold-trace.md), a slot-by-slot walk through the current code.
 
@@ -36,7 +36,7 @@ A metric gives the same answer for a date no matter what the strategy did, so th
 4. **Slots:** five thin, fixed SigmaRail framework classes that build a context, run rules, combine effects and create LEAN objects.
 5. **Runs:** backtest, optimization, paper and live all execute the same document through the same engine.
 
-Prove it with three reference strategies before migrating anything else.
+Prove it with three reference strategies before rewriting anything else: [SPY buy-and-hold](reference/spy-buy-and-hold.md), [liquid universe](reference/liquid-universe.md) and [daily momentum](reference/daily-momentum.md).
 
 ---
 

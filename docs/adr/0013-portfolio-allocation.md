@@ -1,6 +1,6 @@
 # 0013. Choose among candidates with a declared allocation step
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-28
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.6
 
@@ -36,5 +36,7 @@ All limits are expressions, so parameters can optimize them. Every field is requ
 "Top N within caps" is a decision across the whole candidate list, which per-symbol rules cannot express. A declared step keeps it visible, testable and free of hardcoded sizing logic.
 
 ## Consequences
+
+Every held symbol gets a row from the strategy's query fields even when the filter or limit drops it, with `row.in_universe` false, so exit rules can read it.
 
 Displacement, replacing a weak holding with a stronger candidate, is not in version 1; it can be written as an exit rule. The allocation step reports, per candidate, why it was added or skipped.

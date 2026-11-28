@@ -1,6 +1,6 @@
 # 0012. Position, order and account state
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-28
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), sections 4.5 and 4.6
 
