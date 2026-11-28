@@ -262,6 +262,19 @@ def test_lean_universe_reads_synthetic_rows_and_computed_values(global_client) -
 
 
 @pytest.mark.integration
+def test_universe_session_dates_are_distinct_and_newest_first(global_client) -> None:
+    """One entry per session; the screener repeats each date once per ticker (#37)."""
+    from sigmarail.universe import universe_session_dates
+
+    dates = universe_session_dates(through="2024-12-31", limit=30, client=global_client)
+
+    assert len(dates) == 30
+    assert len(set(dates)) == len(dates)
+    assert dates == sorted(dates, reverse=True)
+    assert dates[0] <= "2024-12-31"
+
+
+@pytest.mark.integration
 def test_universe_membership_by_ticker_runs_on_clickhouse(global_client) -> None:
     """Tenure binds its ticker list in the compiler's client-side style (Days in universe, #37)."""
     from sigmarail.universe import universe_membership_by_ticker

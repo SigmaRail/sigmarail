@@ -24,6 +24,7 @@ from sigmarail.universe import (
     universe_membership_by_ticker,
     universe_membership_sector_counts,
     universe_sector_summary,
+    universe_session_dates,
 )
 from sigmarail_spec.data_query import DataQueryV1
 
@@ -171,7 +172,7 @@ class LatestTradingDateView(APIView):
 
 
 class AsOfDateRangeView(APIView):
-    """List recent price-session dates through SigmaRail's typed query API."""
+    """List distinct recent screener sessions (newest first) for the as-of scrubber."""
 
     def get(self, request: Request) -> Response:
         fallback = _use_domain_api_when_native_data_is_disabled(request)
@@ -187,30 +188,6 @@ class AsOfDateRangeView(APIView):
             return Response({"detail": "limit must be an integer"}, status=status.HTTP_400_BAD_REQUEST)
         limit = min(max(limit, 1), 10000)
 
-        date_field = "sigmarail.field.screener_price_tech_daily.date.date"
-        try:
-            query = DataQueryV1.model_validate(
-                {
-                    "version": 1,
-                    "module_id": "sigmarail.core",
-                    "dataset_id": "sigmarail.core.screener_price_tech_daily",
-                    "select": [{"field_id": date_field, "alias": "date"}],
-                    "where": {
-                        "op": "lte",
-                        "field_id": date_field,
-                        "value": timezone.localdate().isoformat(),
-                    },
-                    "order_by": [{"field_id": date_field, "direction": "desc"}],
-                    # DataQueryV1's public per-query limit is 1,000. The typed
-                    # query API supports a separately bounded total limit for
-                    # this date-only listing, matching the existing 10,000 cap.
-                    "limit": min(limit, 1000),
-                }
-            )
-            compile_query(query, total_limit=limit)
-        except (ValidationError, ValueError) as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-
         try:
             client = _clickhouse_client()
         except Exception:
@@ -218,14 +195,14 @@ class AsOfDateRangeView(APIView):
                 {"detail": "SigmaRail ClickHouse query service is unavailable."},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
-        result = query_dataset(query, client=client, total_limit=limit)
-        if "error" in result:
-            response_status = (
-                status.HTTP_400_BAD_REQUEST if result.get("code") == "invalid_query" else status.HTTP_502_BAD_GATEWAY
+        try:
+            dates = universe_session_dates(through=timezone.localdate().isoformat(), limit=limit, client=client)
+        except Exception:
+            logger.exception("SigmaRail as-of session listing failed")
+            return Response(
+                {"detail": "SigmaRail ClickHouse query failed."},
+                status=status.HTTP_502_BAD_GATEWAY,
             )
-            return Response(result, status=response_status)
-
-        dates = [str(row["date"]) for row in result.get("rows", []) if row.get("date") is not None]
         return Response({"dates": dates, "count": len(dates)})
 
 
