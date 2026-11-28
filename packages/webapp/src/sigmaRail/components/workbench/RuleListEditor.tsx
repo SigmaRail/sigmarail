@@ -40,34 +40,19 @@ interface RuleListEditorProps {
 }
 
 /** Well-formed default for an action-type morph (stale fields never leak — E206). */
-function defaultAction(t: ActionTypeId, slot: RuleSlot): RuleAction {
-  if (t === "exit" || t === "trim") return { type: t, fraction: 0.5 } as RuleAction;
-  if (t === "ratchet_stop")
-    return { type: t, to: { type: "pos", field: "entry" }, mode: "max" } as RuleAction;
-  if (t === "cap_weight") return { type: t, to: { type: "lit", value: 0.15 } } as RuleAction;
-  if (t === "set_flag")
-    return { type: t, flag: slot === "pcm" ? "block_listed" : "tranche1_taken" } as RuleAction;
-  if (t === "arm_cooldown") return { type: t, days: 10 } as RuleAction;
-  if (t === "enter")
-    return {
-      type: t,
-      size_scale: { type: "ref", ns: "pyr", field: "entry_frac" },
-    } as RuleAction;
-  if (t === "add")
-    return {
-      type: t,
-      size_scale: { type: "ref", ns: "pyr", field: "add_frac" },
-    } as RuleAction;
-  if (t === "resize") return { type: t, to: { type: "lit", value: 0.1 } } as RuleAction;
-  if (t === "displace")
-    return {
-      type: t,
-      min_incumbent_days: 5,
-      max_incumbent_r: 1.0,
-      immune_rs: 95,
-      max_per_day: 2,
-    } as RuleAction;
-  return { type: "skip" } as RuleAction;
+function selectedAction(t: ActionTypeId, slot: RuleSlot): RuleAction {
+  const action = catalogForSlot(slot).find((candidate) => candidate.id === t);
+  if (!action) throw new Error(`Action ${t} is not available in ${slot}`);
+  // The selected catalog entry owns the visible example values. The rule is
+  // still inert until the user authors a condition and enables it.
+  const selected = structuredClone(action.example) as unknown as Record<string, unknown>;
+  for (const parameter of action.parameters) {
+    const value = selected[parameter.name];
+    if (parameter.kind === "operand" && typeof value === "number") {
+      selected[parameter.name] = { type: "lit", value };
+    }
+  }
+  return selected as unknown as RuleAction;
 }
 
 function ActionRow({
@@ -93,12 +78,18 @@ function ActionRow({
 }) {
   const catalog = catalogForSlot(slot);
   const meta = isActionTypeId(action.type) ? metaForAction(action.type, slot) ?? ACTION_META[action.type] : undefined;
+  const current = action as unknown as Record<string, unknown>;
+
+  function changeParameter(name: string, value: unknown) {
+    onChange({ ...action, [name]: value } as RuleAction);
+  }
+
   return (
     <div className="flex flex-wrap items-center gap-1.5 rounded border border-line bg-surface-sunk px-1.5 py-1">
       <span className="font-mono text-[10px] text-ink-muted">{index + 1}.</span>
       <Select
         value={action.type}
-        onValueChange={(value) => onChange(defaultAction(value as ActionTypeId, slot))}
+        onValueChange={(value) => onChange(selectedAction(value as ActionTypeId, slot))}
       >
         <SelectTrigger aria-label="Action" title={meta?.hint} className="h-8 w-auto min-w-32 px-2 text-xs font-semibold">
           <SelectValue />
@@ -126,116 +117,53 @@ function ActionRow({
           {meta.terminal ? "T" : "n"}
         </span>
       )}
-      {action.type === "exit" || action.type === "trim" ? (
-        <label className="flex items-center gap-1 text-[10px] text-ink-muted">
-          frac
-          <Input
-            type="number"
-            min={0.01}
-            max={1}
-            step={0.01}
-            value={action.fraction ?? 1}
-            onChange={(e) =>
-              onChange({ ...action, fraction: Number(e.target.value) } as RuleAction)
-            }
-            aria-label="Action fraction"
-            className="h-8 w-16 px-2 py-1 text-xs"
-          />
-        </label>
-      ) : null}
-      {action.type === "ratchet_stop" || action.type === "cap_weight" || action.type === "resize" ? (
-        <span className="inline-flex items-center gap-1 text-[10px] text-ink-muted">
-          to
-          <OperandEditor
-            value={(action.to ?? null) as OperandAst | null}
-            onChange={(to) => onChange({ ...action, to } as RuleAction)}
-            fields={fields}
-            posBindings={posBindings}
-            posContext={posContext}
-            pcmBindings={pcmBindings}
-          />
-        </span>
-      ) : null}
-      {action.type === "enter" || action.type === "add" ? (
-        <span className="inline-flex items-center gap-1 text-[10px] text-ink-muted">
-          ×scale
-          <OperandEditor
-            value={(action.size_scale ?? null) as OperandAst | null}
-            onChange={(size_scale) => onChange({ ...action, size_scale } as RuleAction)}
-            fields={fields}
-            posBindings={posBindings}
-            posContext={posContext}
-            pcmBindings={pcmBindings}
-          />
-        </span>
-      ) : null}
-      {action.type === "displace" ? (
-        <>
-          {(
-            [
-              ["min_incumbent_days", "min days"],
-              ["max_incumbent_r", "max open R"],
-              ["immune_rs", "immune rs"],
-              ["max_per_day", "max/day"],
-            ] as const
-          ).map(([key, lab]) => (
-            <label key={key} className="flex items-center gap-1 text-[10px] text-ink-muted">
-              {lab}
-              <Input
-                type="number"
-                step="any"
-                value={(action as Record<string, unknown>)[key] as number | undefined ?? 0}
-                onChange={(e) =>
-                  onChange({ ...action, [key]: Number(e.target.value) } as RuleAction)
-                }
-                aria-label={lab}
-                className="h-8 w-16 px-2 py-1 text-xs"
+      {meta?.parameters.map((parameter) => {
+        const value = current[parameter.name];
+        if (parameter.kind === "operand") {
+          return (
+            <label key={parameter.name} className="inline-flex items-center gap-1 text-[10px] text-ink-muted" title={parameter.description}>
+              {parameter.label}
+              <OperandEditor
+                value={(value ?? null) as OperandAst | null}
+                onChange={(next) => changeParameter(parameter.name, next)}
+                fields={fields}
+                posBindings={posBindings}
+                posContext={posContext}
+                pcmBindings={pcmBindings}
               />
             </label>
-          ))}
-        </>
-      ) : null}
-      {action.type === "ratchet_stop" ? (
-        <Select
-          value={action.mode ?? "max"}
-          onValueChange={(value) => onChange({ ...action, mode: value as "max" | "set" })}
-        >
-          <SelectTrigger aria-label="Stop update mode" className="h-8 w-24 px-2 text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="max">max</SelectItem>
-            <SelectItem value="set">set</SelectItem>
-          </SelectContent>
-        </Select>
-      ) : null}
-      {action.type === "arm_cooldown" ? (
-        <label className="flex items-center gap-1 text-[10px] text-ink-muted">
-          days
-          <Input
-            type="number"
-            min={0}
-            step={1}
-            value={action.days ?? 0}
-            onChange={(e) => onChange({ ...action, days: Number(e.target.value) } as RuleAction)}
-            aria-label="Cooldown days"
-            className="h-8 w-16 px-2 py-1 text-xs"
-          />
-        </label>
-      ) : null}
-      {action.type === "set_flag" ? (
-        <label className="flex items-center gap-1 text-[10px] text-ink-muted">
-          flag
-          <Input
-            type="text"
-            value={action.flag ?? ""}
-            onChange={(e) => onChange({ ...action, flag: e.target.value } as RuleAction)}
-            placeholder="tranche1_taken"
-            aria-label="Flag name"
-            className="h-8 w-36 px-2 py-1 font-mono text-xs"
-          />
-        </label>
-      ) : null}
+          );
+        }
+        const enumValues = parameter.schema.enum;
+        if (Array.isArray(enumValues)) {
+          return (
+            <label key={parameter.name} className="inline-flex items-center gap-1 text-[10px] text-ink-muted" title={parameter.description}>
+              {parameter.label}
+              <Select value={String(value ?? enumValues[0] ?? "")} onValueChange={(next) => changeParameter(parameter.name, next)}>
+                <SelectTrigger aria-label={parameter.label} className="h-8 w-auto min-w-20 px-2 text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>{enumValues.map((option) => <SelectItem key={String(option)} value={String(option)}>{String(option)}</SelectItem>)}</SelectContent>
+              </Select>
+            </label>
+          );
+        }
+        const schemaType = parameter.schema.type;
+        return (
+          <label key={parameter.name} className="inline-flex items-center gap-1 text-[10px] text-ink-muted" title={parameter.description}>
+            {parameter.label}
+            <Input
+              type={schemaType === "string" ? "text" : "number"}
+              min={typeof parameter.schema.minimum === "number" ? parameter.schema.minimum : undefined}
+              max={typeof parameter.schema.maximum === "number" ? parameter.schema.maximum : undefined}
+              step={schemaType === "integer" ? 1 : "any"}
+              value={String(value ?? "")}
+              onChange={(e) => changeParameter(parameter.name, schemaType === "string" ? e.target.value : Number(e.target.value))}
+              aria-label={parameter.label}
+              placeholder={parameter.required ? "required" : ""}
+              className="h-8 w-24 px-2 py-1 text-xs"
+            />
+          </label>
+        );
+      })}
       <Button
         type="button"
         onClick={onRemove}
@@ -539,25 +467,27 @@ export function RuleListEditor({
                   }}
                 />
               ))}
-              <Button
-                type="button"
-                onClick={() =>
+              <Select
+                value=""
+                onValueChange={(type) => {
+                  if (!isActionTypeId(type) || !metaForAction(type, slot)) return;
                   patchRule(i, {
-                    then: [
-                      ...rule.then,
-                      (slot === "pcm"
-                        ? { type: "skip" }
-                        : { type: "exit", fraction: 1 }) as RuleAction,
-                    ],
+                    then: [...rule.then, selectedAction(type, slot)],
                     enabled: false,
-                  })
-                }
-                variant="outline"
-                size="sm"
-                className="h-8 border-dashed px-2 text-xs text-ink-muted"
+                  });
+                }}
               >
-                + {slot === "pcm" ? "portfolio effect" : "risk effect"}
-              </Button>
+                <SelectTrigger aria-label={slot === "pcm" ? "Add portfolio effect" : "Add risk effect"} className="h-8 w-auto min-w-36 border-dashed px-2 text-xs text-ink-muted">
+                  <SelectValue placeholder={slot === "pcm" ? "+ portfolio effect" : "+ risk effect"} />
+                </SelectTrigger>
+                <SelectContent>
+                  {catalogForSlot(slot).map((candidate) => (
+                    <SelectItem key={candidate.id} value={candidate.id}>
+                      {candidate.label}{candidate.terminal ? " ■" : " ▫"}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
           );

@@ -41,11 +41,11 @@ export type OperandAst =
     };
 
 export type RuleAction =
-  | ({ type: "exit" } & Partial<{ fraction: number }>)
-  | ({ type: "trim" } & Partial<{ fraction: number }>)
+  | ({ type: "exit" } & Partial<{ fraction: OperandAst }>)
+  | ({ type: "trim" } & Partial<{ fraction: OperandAst }>)
   | ({ type: "ratchet_stop" } & Partial<{ to: OperandAst; mode: "max" | "set" }>)
   | ({ type: "cap_weight" } & Partial<{ to: OperandAst }>)
-  | ({ type: "arm_cooldown" } & Partial<{ days: number }>)
+  | ({ type: "arm_cooldown" } & Partial<{ days: OperandAst }>)
   | ({ type: "set_flag" } & Partial<{ flag: string }>)
   // PCM actions (C-FW-RULES Phase 2) — PortfolioConstruction slot only.
   | ({ type: "enter" } & Partial<{ size_scale: OperandAst }>)
@@ -53,10 +53,12 @@ export type RuleAction =
   | ({ type: "skip" })
   | ({ type: "resize" } & Partial<{ to: OperandAst }>)
   | ({ type: "displace" } & Partial<{
-      min_incumbent_days: number;
-      max_incumbent_r: number;
-      immune_rs: number;
-      max_per_day: number;
+      min_incumbent_days: OperandAst;
+      max_incumbent_r: OperandAst;
+      immune_rs: OperandAst;
+      max_per_day: OperandAst;
+      cooldown_days: OperandAst;
+      incumbent_score: OperandAst;
     }>);
 
 export type RuleSpec = {
@@ -78,11 +80,24 @@ export type ActionMeta = {
   terminal: boolean;
   fields: readonly string[];
   hint: string;
+  parameters: readonly ActionParameterMeta[];
+  example: RuleAction;
+};
+
+export type ActionParameterMeta = {
+  name: string;
+  kind: "operand" | "literal";
+  required: boolean;
+  label: string;
+  description: string;
+  schema: Record<string, unknown>;
 };
 
 const actionMetadata = strategyCapabilities.actions as Array<{
   id: string; slots: string[]; label: string; terminal: boolean;
   operand_args: string[]; literal_args: string[]; description: string;
+  example: RuleAction;
+  parameters: ActionParameterMeta[];
 }>;
 
 function actionMeta(action: (typeof actionMetadata)[number]): ActionMeta {
@@ -92,6 +107,8 @@ function actionMeta(action: (typeof actionMetadata)[number]): ActionMeta {
     terminal: action.terminal,
     fields: [...action.operand_args, ...action.literal_args],
     hint: action.description,
+    parameters: action.parameters,
+    example: action.example,
   };
 }
 
@@ -134,17 +151,24 @@ export function isActionTypeId(v: unknown): v is ActionTypeId {
 
 /** Format one action for a compact summary chip, e.g. `trim × 33%`. */
 export function formatAction(action: RuleAction): string {
+  const fractionText = (value: OperandAst | undefined, fallback: number) => {
+    const operand = value ?? { type: "lit", value: fallback } as OperandAst;
+    if (operand.type === "lit" && typeof operand.value === "number") {
+      return `${Math.round(operand.value * 100)}%`;
+    }
+    return formulaText(operand);
+  };
   switch (action.type) {
     case "exit":
-      return `exit ${(action.fraction ?? 1) * 100}%`;
+      return `exit ${fractionText(action.fraction, 1)}`;
     case "trim":
-      return `trim × ${Math.round((action.fraction ?? 0) * 100)}%`;
+      return `trim × ${fractionText(action.fraction, 0)}`;
     case "ratchet_stop":
       return `stop → ${formulaText(action.to)} (${action.mode ?? "max"})`;
     case "cap_weight":
       return `cap ≤ ${formulaText(action.to)}`;
     case "arm_cooldown":
-      return `cooldown ${action.days ?? 0}d`;
+      return `cooldown ${formulaText(action.days)}`;
     case "enter":
       return `enter × ${formulaText(action.size_scale)}`;
     case "add":
@@ -299,16 +323,24 @@ function naturalCondition(node: Record<string, unknown> | undefined | null): str
 
 function naturalAction(action: RuleAction): string {
   switch (action.type) {
-    case "exit":
-      return (action.fraction ?? 1) >= 1 ? "close the position" : `sell ${Math.round((action.fraction ?? 1) * 100)}% of the position`;
-    case "trim":
-      return `sell ${Math.round((action.fraction ?? 0) * 100)}% of the position`;
+    case "exit": {
+      const fraction = action.fraction;
+      const numeric = fraction?.type === "lit" && typeof fraction.value === "number" ? fraction.value : null;
+      return numeric === 1
+        ? "close the position"
+        : `sell ${numeric == null ? formulaText(fraction) : `${Math.round(numeric * 100)}%`} of the position`;
+    }
+    case "trim": {
+      const fraction = action.fraction;
+      const numeric = fraction?.type === "lit" && typeof fraction.value === "number" ? fraction.value : null;
+      return `sell ${numeric == null ? formulaText(fraction) : `${Math.round(numeric * 100)}%`} of the position`;
+    }
     case "ratchet_stop":
       return `${action.mode === "set" ? "set" : "raise (never lower)"} the protective stop to ${naturalOperand(action.to)}`;
     case "cap_weight":
       return `cap the position at ${naturalOperand(action.to)} of the portfolio`;
     case "arm_cooldown":
-      return `block re-entry for ${action.days ?? 0} days`;
+      return `block re-entry for ${formulaText(action.days)} days`;
     case "set_flag":
       return `mark the position ${String(action.flag ?? "flagged").replaceAll("_", " ")}`;
     case "enter":
@@ -320,7 +352,7 @@ function naturalAction(action: RuleAction): string {
     case "resize":
       return `set the position to ${naturalOperand(action.to)} of the portfolio`;
     case "displace":
-      return `replace a qualifying holding after ${action.min_incumbent_days ?? 0} days if its open profit is below ${action.max_incumbent_r ?? 0}R`;
+      return `replace a qualifying holding after ${formulaText(action.min_incumbent_days)} days if its open profit is below ${formulaText(action.max_incumbent_r)}R`;
     default:
       return formatAction(action);
   }
@@ -352,8 +384,16 @@ export function parseRules(raw: unknown): RuleSpec[] {
       then: then.map((a) => {
         if (!a || typeof a !== "object") return a;
         const next = { ...a } as Record<string, unknown>;
-        if ("to" in next) next.to = normalizeOperandAst(next.to);
-        if ("size_scale" in next) next.size_scale = normalizeOperandAst(next.size_scale);
+        const parameters = isActionTypeId(next.type)
+          ? ALL_ACTION_META[next.type]?.parameters ?? []
+          : [];
+        for (const parameter of parameters) {
+          if (parameter.kind !== "operand" || !(parameter.name in next)) continue;
+          const value = next[parameter.name];
+          next[parameter.name] = typeof value === "number"
+            ? { type: "lit", value }
+            : normalizeOperandAst(value);
+        }
         return next as RuleAction;
       }),
       tag: typeof r.tag === "string" ? r.tag : null,

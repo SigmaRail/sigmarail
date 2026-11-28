@@ -325,8 +325,42 @@ def action_vocabulary() -> dict[str, list[str]]:
 
 def action_catalog() -> list[dict[str, Any]]:
     """Return the human- and agent-readable action contract from the registry."""
-    return [
-        {
+    catalog: list[dict[str, Any]] = []
+    for name, spec in sorted(ACTION_REGISTRY.items()):
+        model = _ACTION_CLASSES[name]
+        json_schema = model.model_json_schema()
+        properties = json_schema.get("properties", {})
+        parameters = []
+        for field_name, field in model.model_fields.items():
+            if field_name in {"type", "v"}:
+                continue
+            field_schema = dict(properties.get(field_name, {}))
+            kind = "operand" if field_name in spec.operand_args else "literal"
+            # The operand AST's full schema is already published once in the
+            # expression-node catalog. Duplicating its recursive $defs for
+            # every action argument made the generated capability document
+            # needlessly large. Action parameters only need the editor-facing
+            # type contract; Pydantic remains the validation authority.
+            parameter_schema = (
+                {"type": "expression", "result_type": "number"}
+                if kind == "operand"
+                else {
+                    key: field_schema[key]
+                    for key in ("type", "enum", "minimum", "maximum", "minLength", "maxLength", "pattern")
+                    if key in field_schema
+                }
+            )
+            parameters.append(
+                {
+                    "name": field_name,
+                    "kind": kind,
+                    "required": field.is_required(),
+                    "label": field_schema.get("title") or field_name.replace("_", " ").title(),
+                    "description": field_schema.get("description", ""),
+                    "schema": parameter_schema,
+                }
+            )
+        catalog.append({
             "id": name,
             "version": spec.version,
             "slots": sorted(spec.slots),
@@ -338,9 +372,9 @@ def action_catalog() -> list[dict[str, Any]]:
             "description": spec.description,
             "timing": spec.timing,
             "example": dict(spec.example),
-        }
-        for name, spec in sorted(ACTION_REGISTRY.items())
-    ]
+            "parameters": parameters,
+        })
+    return catalog
 
 
 _ACTION_CLASSES: dict[str, type[BaseModel]] = {

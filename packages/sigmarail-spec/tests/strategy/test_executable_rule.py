@@ -6,7 +6,7 @@ import pytest
 from pydantic import BaseModel, ConfigDict
 
 from sigmarail_spec import ImplementationCatalog, NodeCapabilities
-from sigmarail_spec.strategy.rules import validate_rules
+from sigmarail_spec.strategy.rules import action_catalog, validate_rules
 from sigmarail_spec.expression_context import ExpressionContext
 
 
@@ -64,6 +64,30 @@ def test_bound_rule_composes_injected_expression_and_typed_action_instances() ->
     assert rule.execute(context) == {"matched": False, "terminal": False, "skipped": "once"}
 
 
+def test_risk_action_operands_can_be_composed_expressions() -> None:
+    rule = ImplementationCatalog.builtins().bind_rule(
+        {
+            "name": "composed_trim",
+            "when": {"type": "bool", "value": True},
+            "then": [{
+                "type": "trim",
+                "fraction": {
+                    "type": "formula",
+                    "op": "+",
+                    "args": [
+                        {"type": "lit", "value": 0.10},
+                        {"type": "lit", "value": 0.10},
+                    ],
+                },
+            }],
+        },
+        slot="risk",
+    )
+    context = StubRuleContext()
+    assert rule.execute(context) == {"matched": True, "terminal": True}
+    assert context.actions.effects == [("trim", pytest.approx(0.2))]
+
+
 def test_rule_binding_rejects_python_paths_and_wrong_slot_actions() -> None:
     catalog = ImplementationCatalog.builtins()
     base = {"name": "safe", "when": {"type": "all", "items": [{"type": "eq", "left": {"type": "col", "name": "x"}, "right": {"type": "lit", "value": 1}}]}, "then": [{"type": "exit", "fraction": 1}]}
@@ -72,6 +96,17 @@ def test_rule_binding_rejects_python_paths_and_wrong_slot_actions() -> None:
         catalog.bind_rule(bad_type, slot="risk")
     with pytest.raises(ValueError, match="unsupported in slot"):
         catalog.bind_rule(base, slot="pcm")
+
+
+def test_action_catalog_exposes_pydantic_parameter_schema_for_generic_editors() -> None:
+    actions = {item["id"]: item for item in action_catalog()}
+    trim = actions["trim"]
+    fraction = trim["parameters"][0]
+    assert fraction["name"] == "fraction"
+    assert fraction["kind"] == "operand"
+    assert fraction["required"] is True
+    assert fraction["schema"] == {"type": "expression", "result_type": "number"}
+    assert trim["example"]["fraction"] == 0.25
 
 
 def test_custom_implementation_must_be_strict_and_catalog_digest_is_stable() -> None:

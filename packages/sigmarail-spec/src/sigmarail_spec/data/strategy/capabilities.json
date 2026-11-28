@@ -12,6 +12,19 @@
       "operand_args": [
         "size_scale"
       ],
+      "parameters": [
+        {
+          "description": "",
+          "kind": "operand",
+          "label": "Size Scale",
+          "name": "size_scale",
+          "required": false,
+          "schema": {
+            "result_type": "number",
+            "type": "expression"
+          }
+        }
+      ],
       "slots": [
         "pcm"
       ],
@@ -31,6 +44,19 @@
       "literal_args": [],
       "operand_args": [
         "days"
+      ],
+      "parameters": [
+        {
+          "description": "",
+          "kind": "operand",
+          "label": "Days",
+          "name": "days",
+          "required": true,
+          "schema": {
+            "result_type": "number",
+            "type": "expression"
+          }
+        }
       ],
       "slots": [
         "pcm",
@@ -52,6 +78,19 @@
       "literal_args": [],
       "operand_args": [
         "to"
+      ],
+      "parameters": [
+        {
+          "description": "",
+          "kind": "operand",
+          "label": "To",
+          "name": "to",
+          "required": true,
+          "schema": {
+            "result_type": "number",
+            "type": "expression"
+          }
+        }
       ],
       "slots": [
         "risk"
@@ -81,6 +120,74 @@
         "max_per_day",
         "min_incumbent_days"
       ],
+      "parameters": [
+        {
+          "description": "",
+          "kind": "operand",
+          "label": "Min Incumbent Days",
+          "name": "min_incumbent_days",
+          "required": false,
+          "schema": {
+            "result_type": "number",
+            "type": "expression"
+          }
+        },
+        {
+          "description": "",
+          "kind": "operand",
+          "label": "Max Incumbent R",
+          "name": "max_incumbent_r",
+          "required": false,
+          "schema": {
+            "result_type": "number",
+            "type": "expression"
+          }
+        },
+        {
+          "description": "",
+          "kind": "operand",
+          "label": "Immune Rs",
+          "name": "immune_rs",
+          "required": false,
+          "schema": {
+            "result_type": "number",
+            "type": "expression"
+          }
+        },
+        {
+          "description": "",
+          "kind": "operand",
+          "label": "Cooldown Days",
+          "name": "cooldown_days",
+          "required": false,
+          "schema": {
+            "result_type": "number",
+            "type": "expression"
+          }
+        },
+        {
+          "description": "",
+          "kind": "operand",
+          "label": "Max Per Day",
+          "name": "max_per_day",
+          "required": false,
+          "schema": {
+            "result_type": "number",
+            "type": "expression"
+          }
+        },
+        {
+          "description": "",
+          "kind": "operand",
+          "label": "Incumbent Score",
+          "name": "incumbent_score",
+          "required": false,
+          "schema": {
+            "result_type": "number",
+            "type": "expression"
+          }
+        }
+      ],
       "slots": [
         "pcm"
       ],
@@ -101,6 +208,19 @@
       "operand_args": [
         "size_scale"
       ],
+      "parameters": [
+        {
+          "description": "",
+          "kind": "operand",
+          "label": "Size Scale",
+          "name": "size_scale",
+          "required": false,
+          "schema": {
+            "result_type": "number",
+            "type": "expression"
+          }
+        }
+      ],
       "slots": [
         "pcm"
       ],
@@ -120,6 +240,19 @@
       "literal_args": [],
       "operand_args": [
         "fraction"
+      ],
+      "parameters": [
+        {
+          "description": "",
+          "kind": "operand",
+          "label": "Fraction",
+          "name": "fraction",
+          "required": true,
+          "schema": {
+            "result_type": "number",
+            "type": "expression"
+          }
+        }
       ],
       "slots": [
         "risk"
@@ -147,6 +280,33 @@
       "operand_args": [
         "to"
       ],
+      "parameters": [
+        {
+          "description": "",
+          "kind": "operand",
+          "label": "To",
+          "name": "to",
+          "required": true,
+          "schema": {
+            "result_type": "number",
+            "type": "expression"
+          }
+        },
+        {
+          "description": "",
+          "kind": "literal",
+          "label": "Mode",
+          "name": "mode",
+          "required": false,
+          "schema": {
+            "enum": [
+              "max",
+              "set"
+            ],
+            "type": "string"
+          }
+        }
+      ],
       "slots": [
         "risk"
       ],
@@ -166,6 +326,19 @@
       "literal_args": [],
       "operand_args": [
         "to"
+      ],
+      "parameters": [
+        {
+          "description": "",
+          "kind": "operand",
+          "label": "To",
+          "name": "to",
+          "required": true,
+          "schema": {
+            "result_type": "number",
+            "type": "expression"
+          }
+        }
       ],
       "slots": [
         "pcm"
@@ -187,6 +360,19 @@
         "flag"
       ],
       "operand_args": [],
+      "parameters": [
+        {
+          "description": "",
+          "kind": "literal",
+          "label": "Flag",
+          "name": "flag",
+          "required": true,
+          "schema": {
+            "minLength": 1,
+            "type": "string"
+          }
+        }
+      ],
       "slots": [
         "pcm",
         "risk"
@@ -205,6 +391,7 @@
       "label": "Skip candidate",
       "literal_args": [],
       "operand_args": [],
+      "parameters": [],
       "slots": [
         "pcm"
       ],
@@ -224,6 +411,19 @@
       "literal_args": [],
       "operand_args": [
         "fraction"
+      ],
+      "parameters": [
+        {
+          "description": "",
+          "kind": "operand",
+          "label": "Fraction",
+          "name": "fraction",
+          "required": true,
+          "schema": {
+            "result_type": "number",
+            "type": "expression"
+          }
+        }
       ],
       "slots": [
         "risk"
@@ -1331,6 +1531,19 @@
           "operand_args": [
             "size_scale"
           ],
+          "parameters": [
+            {
+              "description": "",
+              "kind": "operand",
+              "label": "Size Scale",
+              "name": "size_scale",
+              "required": false,
+              "schema": {
+                "result_type": "number",
+                "type": "expression"
+              }
+            }
+          ],
           "slots": [
             "pcm"
           ],
@@ -1350,6 +1563,19 @@
           "literal_args": [],
           "operand_args": [
             "days"
+          ],
+          "parameters": [
+            {
+              "description": "",
+              "kind": "operand",
+              "label": "Days",
+              "name": "days",
+              "required": true,
+              "schema": {
+                "result_type": "number",
+                "type": "expression"
+              }
+            }
           ],
           "slots": [
             "pcm",
@@ -1380,6 +1606,74 @@
             "max_per_day",
             "min_incumbent_days"
           ],
+          "parameters": [
+            {
+              "description": "",
+              "kind": "operand",
+              "label": "Min Incumbent Days",
+              "name": "min_incumbent_days",
+              "required": false,
+              "schema": {
+                "result_type": "number",
+                "type": "expression"
+              }
+            },
+            {
+              "description": "",
+              "kind": "operand",
+              "label": "Max Incumbent R",
+              "name": "max_incumbent_r",
+              "required": false,
+              "schema": {
+                "result_type": "number",
+                "type": "expression"
+              }
+            },
+            {
+              "description": "",
+              "kind": "operand",
+              "label": "Immune Rs",
+              "name": "immune_rs",
+              "required": false,
+              "schema": {
+                "result_type": "number",
+                "type": "expression"
+              }
+            },
+            {
+              "description": "",
+              "kind": "operand",
+              "label": "Cooldown Days",
+              "name": "cooldown_days",
+              "required": false,
+              "schema": {
+                "result_type": "number",
+                "type": "expression"
+              }
+            },
+            {
+              "description": "",
+              "kind": "operand",
+              "label": "Max Per Day",
+              "name": "max_per_day",
+              "required": false,
+              "schema": {
+                "result_type": "number",
+                "type": "expression"
+              }
+            },
+            {
+              "description": "",
+              "kind": "operand",
+              "label": "Incumbent Score",
+              "name": "incumbent_score",
+              "required": false,
+              "schema": {
+                "result_type": "number",
+                "type": "expression"
+              }
+            }
+          ],
           "slots": [
             "pcm"
           ],
@@ -1399,6 +1693,19 @@
           "literal_args": [],
           "operand_args": [
             "size_scale"
+          ],
+          "parameters": [
+            {
+              "description": "",
+              "kind": "operand",
+              "label": "Size Scale",
+              "name": "size_scale",
+              "required": false,
+              "schema": {
+                "result_type": "number",
+                "type": "expression"
+              }
+            }
           ],
           "slots": [
             "pcm"
@@ -1420,6 +1727,19 @@
           "operand_args": [
             "to"
           ],
+          "parameters": [
+            {
+              "description": "",
+              "kind": "operand",
+              "label": "To",
+              "name": "to",
+              "required": true,
+              "schema": {
+                "result_type": "number",
+                "type": "expression"
+              }
+            }
+          ],
           "slots": [
             "pcm"
           ],
@@ -1440,6 +1760,19 @@
             "flag"
           ],
           "operand_args": [],
+          "parameters": [
+            {
+              "description": "",
+              "kind": "literal",
+              "label": "Flag",
+              "name": "flag",
+              "required": true,
+              "schema": {
+                "minLength": 1,
+                "type": "string"
+              }
+            }
+          ],
           "slots": [
             "pcm",
             "risk"
@@ -1458,6 +1791,7 @@
           "label": "Skip candidate",
           "literal_args": [],
           "operand_args": [],
+          "parameters": [],
           "slots": [
             "pcm"
           ],
@@ -1524,6 +1858,19 @@
           "operand_args": [
             "days"
           ],
+          "parameters": [
+            {
+              "description": "",
+              "kind": "operand",
+              "label": "Days",
+              "name": "days",
+              "required": true,
+              "schema": {
+                "result_type": "number",
+                "type": "expression"
+              }
+            }
+          ],
           "slots": [
             "pcm",
             "risk"
@@ -1545,6 +1892,19 @@
           "operand_args": [
             "to"
           ],
+          "parameters": [
+            {
+              "description": "",
+              "kind": "operand",
+              "label": "To",
+              "name": "to",
+              "required": true,
+              "schema": {
+                "result_type": "number",
+                "type": "expression"
+              }
+            }
+          ],
           "slots": [
             "risk"
           ],
@@ -1564,6 +1924,19 @@
           "literal_args": [],
           "operand_args": [
             "fraction"
+          ],
+          "parameters": [
+            {
+              "description": "",
+              "kind": "operand",
+              "label": "Fraction",
+              "name": "fraction",
+              "required": true,
+              "schema": {
+                "result_type": "number",
+                "type": "expression"
+              }
+            }
           ],
           "slots": [
             "risk"
@@ -1591,6 +1964,33 @@
           "operand_args": [
             "to"
           ],
+          "parameters": [
+            {
+              "description": "",
+              "kind": "operand",
+              "label": "To",
+              "name": "to",
+              "required": true,
+              "schema": {
+                "result_type": "number",
+                "type": "expression"
+              }
+            },
+            {
+              "description": "",
+              "kind": "literal",
+              "label": "Mode",
+              "name": "mode",
+              "required": false,
+              "schema": {
+                "enum": [
+                  "max",
+                  "set"
+                ],
+                "type": "string"
+              }
+            }
+          ],
           "slots": [
             "risk"
           ],
@@ -1611,6 +2011,19 @@
             "flag"
           ],
           "operand_args": [],
+          "parameters": [
+            {
+              "description": "",
+              "kind": "literal",
+              "label": "Flag",
+              "name": "flag",
+              "required": true,
+              "schema": {
+                "minLength": 1,
+                "type": "string"
+              }
+            }
+          ],
           "slots": [
             "pcm",
             "risk"
@@ -1631,6 +2044,19 @@
           "literal_args": [],
           "operand_args": [
             "fraction"
+          ],
+          "parameters": [
+            {
+              "description": "",
+              "kind": "operand",
+              "label": "Fraction",
+              "name": "fraction",
+              "required": true,
+              "schema": {
+                "result_type": "number",
+                "type": "expression"
+              }
+            }
           ],
           "slots": [
             "risk"

@@ -77,6 +77,14 @@ describe("PCM action vocabulary", () => {
     expect(metaForAction("displace", "pcm")?.terminal).toBe(false);
     expect(metaForAction("enter", "risk")).toBeUndefined();
   });
+
+  it("exposes typed parameter metadata from the Spec action catalog", () => {
+    const trim = catalogForSlot("risk").find((action) => action.id === "trim");
+    expect(trim?.parameters).toEqual([
+      expect.objectContaining({ name: "fraction", kind: "operand", required: true }),
+    ]);
+    expect(trim?.example).toEqual({ type: "trim", fraction: 0.25 });
+  });
 });
 
 describe("generated natural-language rule summaries", () => {
@@ -144,6 +152,15 @@ describe("parseRules — PCM", () => {
   it("still canonicalizes __position.* into pos operands", () => {
     const out = normalizeOperandAst({ type: "col", name: "__position.r" });
     expect(out).toEqual({ type: "pos", field: "r" });
+  });
+
+  it("normalizes numeric legacy action values to composable literal operands", () => {
+    const [rule] = parseRules([{
+      name: "take_profit",
+      when: { type: "gte", left: { type: "pos", field: "r" }, right: { type: "lit", value: 2.5 } },
+      then: [{ type: "trim", fraction: 0.2 }],
+    }]);
+    expect(rule?.then[0]).toEqual({ type: "trim", fraction: { type: "lit", value: 0.2 } });
   });
 });
 

@@ -20,7 +20,7 @@
     "strategy/readiness.py": "48ecafcfd32f56d0f355cfb40ce50595c376a16070fcb8067b47300cd3f0de8f",
     "strategy/regime_gate.py": "8ec5ded044f20c04e66c235be21bba510f36a416ecf94c1b9e07d221f30c7919",
     "strategy/risk_ladder.py": "3b1ddb69226fde592051d4118f19578691d824ec915bd46e014b7a17832600e5",
-    "strategy/rules.py": "aa0b279376505fefb3c43165a87f66595f3a9a2bb8657128d6664ae3b7da358b",
+    "strategy/rules.py": "968967744ade43d472310c6440a52a21e48224ef75653273d1e6d129a0bf33d7",
     "strategy/setup_recipes.py": "ea523e30e22b4a4173c492319b1e85e1d00331c30d7bbdda0e93659d9e9aaea2",
     "universe_query.py": "3c48585c94a4262c83cc96ab0170bfdd120c0563f53cc2a127fca3a99d29e9d3",
     "versioning.py": "dace44b2ba1eea5c09571681140053fc0f92e5d515e422810fa456ef1e0f3be4"
