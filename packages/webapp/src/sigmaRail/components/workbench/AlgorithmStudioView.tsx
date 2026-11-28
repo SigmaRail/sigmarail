@@ -5,6 +5,7 @@ import { RiskSlotCard } from "./RiskSlotCard";
 import { upsertPolicyRuleForBinding } from "./PolicyRulesPanel";
 import { ExecutionSlotCard } from "./ExecutionSlotCard";
 import { CanonicalSlotsEditor, emptyCanonicalStrategy, type CanonicalStrategyDocument } from "./CanonicalSlotsEditor";
+import { authoredPipelineFromLoadedSpec } from "./authoredPipeline";
 import { migrateLegacyUniverseToCanonical } from "./legacyUniverseMigration";
 import { studioAgentBridge, setPathValue } from "../../lib/studioAgentBridge";
 import { StrategyEditorView } from "../strategy/StrategyEditorView";
@@ -414,12 +415,6 @@ export function AlgorithmStudioView({
       });
     };
 
-    const authored = loadedSpec.pipeline_document;
-    if (authored && typeof authored === "object" && ("stages" in authored || (authored as Record<string, unknown>).slot_rules_version === 1)) {
-      applyAuthored(authored as PipelineDocument);
-      return;
-    }
-
     const specData = specDataFromLoadedSpec(loadedSpec);
     if (!specData) {
       setPipelineDoc(null);
@@ -427,9 +422,9 @@ export function AlgorithmStudioView({
       return;
     }
 
-    const vb = (specData.SigmaRail || specData.sigmarail_base || {}) as Record<string, unknown>;
-    if (vb.Pipeline && typeof vb.Pipeline === "object" && "stages" in (vb.Pipeline as Record<string, unknown>)) {
-      applyAuthored(vb.Pipeline as PipelineDocument);
+    const authored = authoredPipelineFromLoadedSpec(loadedSpec, specData);
+    if (authored) {
+      applyAuthored(authored);
       return;
     }
 
