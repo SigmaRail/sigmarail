@@ -56,9 +56,9 @@ import {
   patchStopCooldown,
   patchExitRules,
   exitRulesFromDoc,
+  emptyPipelineDocument,
   initStopFromDoc,
   patchInitStop,
-  pinChampionPipeline,
   progressiveFromDoc,
   stopCooldownFromDoc,
 } from "../../lib/pipelineSlotBindings";
@@ -261,7 +261,7 @@ export function AlgorithmStudioView({
 
   useEffect(() => {
     let cancelled = false;
-    const draft = pipelineDoc ?? { strategy_name: composeTitle || "Untitled strategy", stages: [] };
+    const draft = pipelineDoc ?? emptyPipelineDocument(composeTitle || "Untitled strategy");
     void validatePipeline(draft).then((result) => {
       if (!cancelled) setSlotWarnings(result.valid ? (result.warnings ?? []) : []);
     }).catch(() => {
@@ -280,10 +280,7 @@ export function AlgorithmStudioView({
         const base =
           prev ??
           (!loadedSpec && typeof update === "function"
-            ? {
-                strategy_name: composeTitle.trim() || "Untitled strategy",
-                stages: [],
-              }
+            ? emptyPipelineDocument(composeTitle.trim() || "Untitled strategy")
             : prev);
         const raw = typeof update === "function" ? update(base) : update;
         const next = normalizePipeline(raw);
@@ -334,19 +331,10 @@ export function AlgorithmStudioView({
     }
 
     const applyAuthored = (raw: PipelineDocument) => {
-      let doc = pinChampionPipeline({
+      let doc: PipelineDocument = {
         ...raw,
-        universe: {
-          ...(raw.universe ?? {}),
-          source: raw.universe?.source ?? "screener",
-          screen: raw.universe?.screen ?? [],
-        },
         stages: (raw.stages ?? []).filter((s) => s.name !== HYGIENE_STAGE_NAME),
-        sizing: {
-          ...(raw.sizing ?? {}),
-          policy: "risk_budgeted",
-        },
-      });
+      };
       // Read-side mirror: specs persisted before save-time materialization carry the
       // generated ladder only in Framework.RiskManagement.Parameters — hydrate the
       // exit stage (rules + init_stop) so the Risk card renders what actually ran.
@@ -434,7 +422,7 @@ export function AlgorithmStudioView({
       const name = composeTitle.trim()
         || (universeTitle ? `${universeTitle} Strategy` : "Screen Strategy");
       setPipelineDoc(
-        pinChampionPipeline({
+        {
           strategy_name: name,
           stages: [],
           universe: {
@@ -447,11 +435,7 @@ export function AlgorithmStudioView({
                   ? (inlineSpec.limit as number)
                   : 100,
           },
-          sizing: { policy: "risk_budgeted", max_positions: 10, risk_per_trade_pct: 0.005, max_weight: 0.25 },
-          risk: { max_positions: 10, max_sector_exposure: 0.25 },
-          alpha: { mode: "screen", insight_period_days: 5 },
-          execution: { type: "market_order", fill_session: "moo" },
-        }),
+        },
       );
       onChangeTitle?.(name);
     }
@@ -463,6 +447,12 @@ export function AlgorithmStudioView({
 
   const strategyNameValue = pipelineDoc?.strategy_name ?? composeTitle;
   const pcm = pcmFromDoc(pipelineDoc ?? { strategy_name: "", stages: [] });
+  const portfolioRules = pipelineDoc ? pcmRulesFromDoc(pipelineDoc) : [];
+  const portfolioConfigured = Boolean(
+    pipelineDoc?.sizing?.policy ||
+    pipelineDoc?.sizing?.size_expr ||
+    portfolioRules.some((rule) => rule.enabled !== false && rule.then.length > 0),
+  );
   const pyramid = pyramidFromDoc(pipelineDoc ?? { strategy_name: "", stages: [] });
   const progressive = progressiveFromDoc(
     pipelineDoc ?? { strategy_name: "", stages: [] },
@@ -472,11 +462,11 @@ export function AlgorithmStudioView({
     pipelineDoc && (
       pipelineDoc.risk?.mode === "none" ||
       pipelineDoc.risk?.circuit_breaker != null ||
-      (pipelineDoc.risk?.rules?.length ?? 0) > 0 ||
+      (pipelineDoc.risk?.rules ?? []).some((rule) => Boolean(rule.type)) ||
       pipelineDoc.risk?.time_stop_skip_if != null ||
       (pipelineDoc.stages ?? []).some((stage) =>
         stage.mode === "exit" && (
-          (stage.rules?.length ?? 0) > 0 ||
+          (stage.rules ?? []).some((rule) => rule.enabled !== false && Boolean(rule.then?.length)) ||
           stage.init_stop != null ||
           stage.stop_loss != null ||
           stage.tranches?.length ||
@@ -678,14 +668,7 @@ export function AlgorithmStudioView({
           setPipelineDoc((doc) =>
             doc
               ? { ...doc, strategy_name: name }
-              : pinChampionPipeline({
-                  strategy_name: name,
-                  stages: [],
-                  universe: { source: "screener" },
-                  sizing: { policy: "risk_budgeted", max_positions: 10, risk_per_trade_pct: 0.005, max_weight: 0.25 },
-                  risk: { max_positions: 10 },
-                  execution: { type: "market_order" },
-                }),
+              : emptyPipelineDocument(name),
           );
         }}
         loadedSpec={loadedSpec}
@@ -745,14 +728,11 @@ export function AlgorithmStudioView({
                           screen: nextScreen,
                         },
                       }
-                    : pinChampionPipeline({
+                    : {
                         strategy_name: composeTitle.trim() || "Untitled Strategy",
                         stages: [],
                         universe: { source: "screener", screen: nextScreen },
-                        sizing: { policy: "risk_budgeted", max_positions: 10, risk_per_trade_pct: 0.005, max_weight: 0.25 },
-                        risk: { max_positions: 10, max_sector_exposure: 0.25 },
-                        execution: { type: "market_order" },
-                      }),
+                      },
                 );
               }}
             />
@@ -805,21 +785,17 @@ export function AlgorithmStudioView({
                 asOf={asOfDate}
                 startDate={startDate}
                 prepareRevision={JSON.stringify(pipelineDoc?.universe?.screen ?? [])}
-                prepareDocument={(doc) =>
-                  pinChampionPipeline({
+                prepareDocument={(doc) => {
+                  const prepared: PipelineDocument = {
                     ...doc,
-                    universe: {
-                      ...(doc.universe ?? {}),
-                      source: doc.universe?.source ?? "screener",
-                      screen: pipelineDoc?.universe?.screen ?? doc.universe?.screen ?? [],
-                    },
                     stages: (doc.stages ?? []).filter((s) => s.name !== HYGIENE_STAGE_NAME),
-                    sizing: {
-                      ...(doc.sizing ?? {}),
-                      policy: "risk_budgeted",
-                    },
-                  })
-                }
+                  };
+                  const universe = pipelineDoc?.universe ?? doc.universe;
+                  if (universe) {
+                    prepared.universe = { ...universe };
+                  }
+                  return prepared;
+                }}
                 onChangeDocument={commitPipelineDoc}
                 onChangeSpec={(spec) => {
                   const framework = (spec as { Framework?: AssembledFrameworkSpec })?.Framework;
@@ -835,6 +811,7 @@ export function AlgorithmStudioView({
 
           <TabsContent value="portfolio" forceMount className={cn("mt-3", activeSlot === "portfolio" ? "block" : "hidden")}>
             <PcmSlotCard
+              configured={portfolioConfigured}
               phases={pyramid.phases}
               onChangePhases={(phases) =>
                 setPipelineDoc((doc) => (doc ? patchPyramid(doc, { phases }) : doc))
@@ -860,7 +837,7 @@ export function AlgorithmStudioView({
                 setPipelineDoc((doc) => (doc ? patchPcm(doc, { minSurrogateAdv: v }) : doc))
               }
               slotFields={pcmSlotFields}
-              rules={pipelineDoc ? pcmRulesFromDoc(pipelineDoc) : []}
+              rules={portfolioRules}
               testIrId={loadedSpec?.ir_id ?? null}
               onChangeRules={(next) =>
                 setPipelineDoc((doc) => (doc ? patchPcmRules(doc, next) : doc))

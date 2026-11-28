@@ -14,6 +14,7 @@ import { Checkbox } from "@sb/webapp-core/components/forms/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@sb/webapp-core/components/ui/select";
 
 interface PcmSlotCardProps {
+  configured: boolean;
   /** Pyramid phase geometry — the state machine definition (pyr.entry_frac/add_frac). */
   phases: PyramidPhase[];
   onChangePhases: (phases: PyramidPhase[]) => void;
@@ -52,6 +53,7 @@ interface PcmSlotCardProps {
     engine's structural plumbing (pyramid geometry, surrogate routing, regime
     DataSource wiring) in the drawer at the bottom. */
 export function PcmSlotCard({
+  configured,
   phases,
   onChangePhases,
   slotFields = [],
@@ -74,6 +76,29 @@ export function PcmSlotCard({
   onChangeBookExpr,
 }: PcmSlotCardProps) {
   const pcmBindings = usePcmBindings();
+
+  if (!configured) {
+    return (
+      <Card className="space-y-3 p-3.5 shadow-sm">
+        <div className="space-y-1">
+          <h3 className="text-xs font-semibold text-ink">Portfolio construction is unconfigured</h3>
+          <p className="text-[10.5px] text-ink-muted">
+            Add an allocation rule to describe when a security receives a target and how it is sized.
+            This slot must be configured before a run can start.
+          </p>
+        </div>
+        {onChangeRules ? (
+          <RuleListEditor
+            rules={rules ?? []}
+            onChangeRules={onChangeRules}
+            label="Allocation rules"
+            fields={slotFields}
+            slot="pcm"
+          />
+        ) : null}
+      </Card>
+    );
+  }
 
   return (
     <Card className="space-y-3 p-3.5 shadow-sm">

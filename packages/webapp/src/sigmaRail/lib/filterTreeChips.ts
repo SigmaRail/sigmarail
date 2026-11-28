@@ -23,7 +23,7 @@ function leftToOperand(left: FilterCondition["left"]): IrOperand {
 
 function rightToOperand(
   right: FilterCondition["right"],
-  rightKind: FilterCondition["right_kind"],
+  rightKind: FilterCondition["right_kind"] = "lit",
 ): IrOperand {
   if (right && typeof right === "object" && "type" in right) {
     return cloneOperand(right as IrOperand);

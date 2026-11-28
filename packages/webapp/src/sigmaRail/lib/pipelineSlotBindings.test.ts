@@ -8,15 +8,14 @@ import {
   patchPcm,
   patchProgressive,
   patchStopCooldown,
-  pinChampionGateRanking,
-  pinChampionPipeline,
-  pinDailyMarketExecution,
   progressiveFromDoc,
   stopCooldownFromDoc,
   scoreRankingEditorsHidden,
   exitRulesFromDoc,
   patchExitRules,
+  emptyPipelineDocument,
 } from "./pipelineSlotBindings";
+import { emptyRule } from "./rulesAst";
 
 const base: PipelineDocument = {
   strategy_name: "Test",
@@ -70,26 +69,26 @@ describe("pipelineSlotBindings", () => {
     expect(pcmFromDoc(next).regimeNeutralFraction).toBe(0.67);
   });
 
-  it("edits stop cooldown through the signal stage from the Risk card", () => {
+  it("does not invent stop cooldown and edits it only after it is authored", () => {
     const withSignal = {
       ...base,
       stages: [...base.stages, { name: "Setup", mode: "signal" as const }],
     };
-    expect(stopCooldownFromDoc(withSignal)).toBe(10);
+    expect(stopCooldownFromDoc(withSignal)).toBeUndefined();
     const next = patchStopCooldown(withSignal, 7);
     expect(next.stages.find((s) => s.mode === "signal")?.stop_cooldown_days).toBe(7);
     expect(stopCooldownFromDoc(next)).toBe(7);
   });
 
-  it("patches PCM onto risk_budgeted sizing and pins daily market fill", () => {
+  it("patches PCM without changing the authored execution slot", () => {
     const next = patchPcm(base, { riskPerTrade: 0.005, maxWeight: 0.25, maxPositions: 10 });
     expect(next.sizing?.policy).toBe("risk_budgeted");
     expect(pcmFromDoc(next).riskPerTrade).toBe(0.005);
     expect(pcmFromDoc(next).maxWeight).toBe(0.25);
     expect(pcmFromDoc(next).maxPositions).toBe(10);
     expect(next.sizing?.honor_insight_confidence).toBe(true);
-    expect(next.execution?.type).toBe("market_order");
-    expect(next.risk?.max_positions).toBe(10);
+    expect(next.execution).toEqual(base.execution);
+    expect(next.risk).toEqual(base.risk);
   });
 
   it("writes Champion T1/T2/T3 onto an exit stage the compiler already maps", () => {
@@ -103,17 +102,36 @@ describe("pipelineSlotBindings", () => {
     expect(exit?.trailing_stop_pct).toBe(0.15);
     expect(exit?.max_hold_days).toBe(63);
     expect(progressiveFromDoc(next).tranches[0]?.sell_pct).toBe(0.2);
-    expect(next.execution?.type).toBe("market_order");
+    expect(next.execution).toEqual(base.execution);
   });
 
-  it("pins VWAP authored execution to daily market fill", () => {
-    expect(pinDailyMarketExecution(base).execution?.type).toBe("market_order");
+  it("does not materialize missing Risk fields when editing one field", () => {
+    const empty = emptyPipelineDocument("Empty");
+    const read = progressiveFromDoc(empty);
+    expect(read.tranches).toEqual([]);
+    expect(read.trailingStopPct).toBeUndefined();
+    expect(read.maxHoldDays).toBeUndefined();
+    expect(read.atrStopMultiplier).toBeUndefined();
+    const edited = patchProgressive(empty, { maxHoldDays: 20 });
+    const exit = edited.stages.find((stage) => stage.mode === "exit");
+    expect(exit?.max_hold_days).toBe(20);
+    expect(exit?.tranches).toBeUndefined();
+    expect(exit?.trailing_stop_pct).toBeUndefined();
+    expect(exit?.atr_stop_multiplier).toBeUndefined();
+    expect(exit?.use_atr_stops).toBeUndefined();
   });
 
-  it("pins Champion pipeline to moo fill_session", () => {
-    const next = pinChampionPipeline({ ...base, execution: { type: "vwap", fill_session: "moc" } });
-    expect(next.execution?.type).toBe("market_order");
-    expect(next.execution?.fill_session).toBe("moo");
+  it("adding an unfinished Risk rule does not seed the legacy Risk preset", () => {
+    const empty = emptyPipelineDocument("Empty");
+    const next = patchExitRules(empty, [emptyRule(0)]);
+    const exit = next.stages.find((stage) => stage.mode === "exit");
+    expect(exit?.rules).toHaveLength(1);
+    expect(exit?.rules?.[0]?.enabled).toBe(false);
+    expect(exit?.tranches).toBeUndefined();
+    expect(exit?.trailing_stop_pct).toBeUndefined();
+    expect(exit?.max_hold_days).toBeUndefined();
+    expect(exit?.atr_stop_multiplier).toBeUndefined();
+    expect(exit?.use_atr_stops).toBeUndefined();
   });
 
   it("round-trips fill_session without collapsing moc to moo on PCM patch", () => {
@@ -121,6 +139,21 @@ describe("pipelineSlotBindings", () => {
     expect(fillSessionFromDoc(moc)).toBe("moc");
     const afterPcm = patchPcm(moc, { maxPositions: 12 });
     expect(fillSessionFromDoc(afterPcm)).toBe("moc");
+  });
+
+  it("keeps the execution session unselected until an author configures the slot", () => {
+    const empty = emptyPipelineDocument("x");
+    expect(empty).toEqual({
+      schema_version: 2,
+      expression_dialect_version: 3,
+      strategy_name: "x",
+      stages: [],
+    });
+    expect(fillSessionFromDoc(empty)).toBeUndefined();
+    expect(patchFillSession(empty, "moc").execution).toEqual({
+      type: "market_order",
+      fill_session: "moc",
+    });
   });
 
   it("hides Score ranking editors when gate_combine is count", () => {
@@ -149,13 +182,6 @@ describe("pipelineSlotBindings", () => {
     expect(exit?.breakeven_time_stop_days).toBe(8);
     expect(exit?.max_single_weight).toBe(0.18);
     expect(exit?.breakeven_r_trigger).toBe(1.25);
-  });
-
-  it("pins union gate_combine to Champion count ranking", () => {
-    const next = pinChampionGateRanking({ ...base, gate_combine: "union", min_screens: 2 });
-    expect(next.gate_combine).toBe("count");
-    expect(next.min_screens).toBe(2);
-    expect(pinChampionGateRanking(base).min_screens).toBe(1);
   });
 
   it("round-trips exit-stage rules and survives progressive knob edits", () => {

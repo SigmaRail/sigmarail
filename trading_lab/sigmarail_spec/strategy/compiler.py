@@ -1141,7 +1141,10 @@ def _risk_model(doc: PipelineDocument, exit_stage: Stage | None) -> tuple[str, d
         return "NullRiskManagementModel", {}
     rules = doc.risk.rules
     if not rules and exit_stage is not None:
-        params: dict = {"take_profit_r": 2.5, "trailing_stop_pct": 0.15}
+        # Do not turn the mere existence of an exit stage into a trading policy.
+        # Values must come from authored fields; constructor defaults in the
+        # legacy LEAN risk model must not complete an otherwise empty slot.
+        params: dict = {}
         if exit_stage.tranches:
             t1 = exit_stage.tranches[0]
             params["take_profit_r"] = t1.trigger_r
@@ -1168,7 +1171,9 @@ def _risk_model(doc: PipelineDocument, exit_stage: Stage | None) -> tuple[str, d
             params["breakeven_r_trigger"] = exit_stage.breakeven_r_trigger
         if doc.risk.time_stop_skip_if:
             params["time_stop_skip_if"] = dict(doc.risk.time_stop_skip_if)
-        return "SwingProgressiveRiskManagementModel", params
+        if params:
+            return "SwingProgressiveRiskManagementModel", params
+        return "NullRiskManagementModel", {}
     if len(rules) == 1:
         return _risk_rule_model(rules[0])
     if len(rules) > 1:
@@ -1449,10 +1454,14 @@ def _build_data_sources(
 
 def _execution_model(execution: ExecutionConfig) -> tuple[str, dict]:
     """Execution mode → internal policy and configuration."""
-    type_id = _EXECUTION_MODELS.get(execution.type, "SigmaRailScreenerExecutionModel")
+    type_id = _EXECUTION_MODELS.get(execution.type)
+    if type_id is None:
+        raise ValueError(f"unsupported execution type: {execution.type!r}")
     params: dict = {}
     if type_id == "SigmaRailScreenerExecutionModel":
-        params["fill_session"] = execution.fill_session or "moo"
+        if execution.fill_session not in ("moo", "moc"):
+            raise ValueError("market_order execution requires an explicit fill_session ('moo' or 'moc')")
+        params["fill_session"] = execution.fill_session
     return type_id, params
 
 
@@ -2007,12 +2016,18 @@ def compile_pipeline(doc: PipelineDocument) -> dict:
         "AlgorithmParameters": algo_params,
     }
     sigmarail_base: dict = {
+        # Keep the exact authoring document beside the compiled LEAN slots.
+        # Runtime admission uses it to reject missing slots instead of letting
+        # model constructor defaults silently complete an incomplete strategy.
+        "Pipeline": _authored_pipeline_document(doc),
         "DataSources": _build_data_sources(
             select_cols=select_cols,
             regime_gate_payload=regime_gate_payload,
         ),
     }
-    # Score document only (not a second strategy copy). Pipeline not persisted as SSOT.
+    # The compiled contract retains its authored source for LEAN admission and
+    # lossless Studio/MCP decompilation. DataSources and Regime remain compiler
+    # outputs rather than another authored strategy document.
     if regime_gate_payload:
         sigmarail_base["Regime"] = {
             k: v
@@ -2023,6 +2038,16 @@ def compile_pipeline(doc: PipelineDocument) -> dict:
     if doc.universe.source == UniverseSource.MANUAL:
         _bound_manual_store_spec(out, doc.universe.symbols or [])
     return out
+
+
+def _authored_pipeline_document(doc: PipelineDocument) -> dict:
+    """Serialize explicit authoring fields without materializing model defaults."""
+    authored = doc.model_dump(mode="json", exclude_none=True, exclude_unset=True)
+    authored.setdefault("schema_version", 2)
+    authored.setdefault("expression_dialect_version", 3)
+    authored.setdefault("strategy_name", doc.strategy_name)
+    authored.setdefault("stages", [])
+    return authored
 
 
 def _has_dynamic_allocation(policy: AllocationPolicy) -> bool:

@@ -3,7 +3,7 @@ import { Card } from "@sb/webapp-core/components/ui/card";
 import { Button } from "@sb/webapp-core/components/ui/button";
 
 interface ExecutionSlotCardProps {
-  fillSession: FillSession;
+  fillSession: FillSession | undefined;
   onChangeFillSession: (v: FillSession) => void;
 }
 
@@ -32,7 +32,7 @@ export function ExecutionSlotCard({
         </Button>
       ))}
       <p className="col-span-full text-[10px] text-ink-faint">
-        Uses the prior completed daily data. Orders are submitted before the selected open or close.
+        Select a session to configure market orders. The strategy uses the prior completed daily data.
       </p>
     </Card>
   );

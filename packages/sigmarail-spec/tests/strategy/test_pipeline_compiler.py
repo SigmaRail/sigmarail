@@ -298,6 +298,18 @@ def test_explicit_no_risk_cannot_coexist_with_risk_controls() -> None:
         })
 
 
+def test_empty_exit_stage_does_not_compile_implicit_progressive_risk() -> None:
+    doc = PipelineDocument.model_validate({
+        "strategy_name": "Empty exit stage",
+        "stages": [{"name": "Exit rules", "mode": "exit"}],
+    })
+    spec = compile_pipeline(doc)
+    risk = spec["Framework"]["RiskManagement"]
+    assert risk["Parameters"].get("rules") == []
+    assert risk["Parameters"].get("take_profit_r") is None
+    assert risk["Parameters"].get("trailing_stop_pct") is None
+
+
 def test_slot_readiness_warnings_distinguish_incomplete_draft_from_explicit_no_ops() -> None:
     from sigmarail_spec.strategy import normalize_pipeline_document, pipeline_slot_warnings
 
@@ -312,6 +324,11 @@ def test_slot_readiness_warnings_distinguish_incomplete_draft_from_explicit_no_o
         "execution": {"type": "market_order", "fill_session": "moo"},
     }
     assert pipeline_slot_warnings(ready) == []
+
+    screen_without_rule = {**ready, "alpha": {"mode": "screen"}}
+    assert "alpha" in {warning["slot"] for warning in pipeline_slot_warnings(screen_without_rule)}
+    execution_without_session = {**ready, "execution": {"type": "market_order"}}
+    assert "execution" in {warning["slot"] for warning in pipeline_slot_warnings(execution_without_session)}
 
     normalized = normalize_pipeline_document({
         "strategy_name": "Draft",
@@ -333,6 +350,32 @@ def test_exit_only_stage_does_not_satisfy_alpha_slot() -> None:
         "risk": {"rules": [{"type": "max_hold"}]},
     })
     assert "alpha" in {warning["slot"] for warning in warnings}
+
+
+def test_empty_alpha_and_unfinished_risk_rule_do_not_satisfy_slots() -> None:
+    from sigmarail_spec.strategy import pipeline_slot_warnings
+
+    warnings = pipeline_slot_warnings({
+        "universe": {"source": "manual", "symbols": ["SPY"]},
+        "stages": [
+            {"name": "Entry", "mode": "signal", "entry_triggers": []},
+            {
+                "name": "Exit",
+                "mode": "exit",
+                "rules": [{
+                    "name": "unfinished",
+                    "enabled": False,
+                    "priority": 0,
+                    "once": False,
+                    "when": {"type": "bool", "value": False},
+                    "then": [],
+                }],
+            },
+        ],
+        "sizing": {"policy": "equal_weight"},
+        "execution": {"type": "market_order", "fill_session": "moo"},
+    })
+    assert {item["slot"] for item in warnings} == {"alpha", "risk"}
 
 
 def test_presets_compile() -> None:
@@ -363,6 +406,11 @@ def test_spy_buy_and_hold_baseline_configures_all_five_slots_explicitly() -> Non
     assert where["items"][0]["right"]["value"] == "SPY"
     assert framework["Alpha"]["Parameters"]["signal_mode"] == "always_long"
     assert framework["PortfolioConstruction"]["Parameters"]["target_exposure"] == 0.95
+    persisted = doc.model_dump(mode="json", exclude_none=True, exclude_unset=True)
+    persisted.setdefault("schema_version", 2)
+    persisted.setdefault("expression_dialect_version", 3)
+    persisted.setdefault("stages", [])
+    assert spec["SigmaRail"]["Pipeline"] == persisted
     assert framework["RiskManagement"]["Parameters"]["rules"] == []
     assert framework["Execution"]["Parameters"]["fill_session"] == "moo"
 

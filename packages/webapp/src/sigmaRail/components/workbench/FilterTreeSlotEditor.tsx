@@ -2,8 +2,7 @@
  * A strategy document's filter slot (Universe hygiene tree, Alpha measure filters) edited by
  * the shared `UniverseTreeEditor`.
  *
- * The document stores `FilterTree[]` — a model that can express `not(eq(...))` as `neq` and
- * nothing else negated — while the editor speaks the API's where-AST. This adapter is the one
+ * The document stores `FilterTree[]` while the editor speaks the API's where-AST. This adapter is the one
  * place those two meet, so every strategy slot gets the screener's editing power (any nesting
  * depth, `not`, arithmetic) without each card reimplementing the bridge:
  *
@@ -61,7 +60,7 @@ export function FilterTreeSlotEditor({ filters, fields, onChange }: FilterTreeSl
     const trees = screenTreesForWhere(stripIds(next));
     if (trees === null) {
       setRefusal(
-        "Not stored: the strategy document holds `not` only as `≠`, so this condition cannot be saved yet. Nothing was changed.",
+        "Not stored: this filter cannot be represented losslessly in the strategy document. Nothing was changed.",
       );
       return;
     }

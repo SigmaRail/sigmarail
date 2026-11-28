@@ -37,9 +37,10 @@ class BoundSigmaRailStrategyV1:
 
 @dataclass
 class _SigmaRailShim:
-    """Shim to expose SigmaRail data_sources and Evaluation to store / Initialize."""
+    """Shim to expose authored source and data metadata to store / Initialize."""
     data_sources: list
     evaluation: Any = None
+    pipeline: Any = None
 
     def get(self, name: str):
         for spec in self.data_sources:
@@ -156,6 +157,7 @@ def bind_sigmarail_lab_v1(doc: SigmaRailStrategyV1Document) -> BoundSigmaRailStr
     sigmarail_base_shim = _SigmaRailShim(
         doc.sigmarail_base.data_sources,
         evaluation=doc.sigmarail_base.evaluation,
+        pipeline=doc.sigmarail_base.pipeline,
     )
 
     return BoundSigmaRailStrategyV1(
@@ -180,6 +182,7 @@ def bind_sigmarail_lab_v1_with_graph(doc: SigmaRailStrategyV1Document) -> tuple[
     sigmarail_base_shim = _SigmaRailShim(
         doc.sigmarail_base.data_sources,
         evaluation=doc.sigmarail_base.evaluation,
+        pipeline=doc.sigmarail_base.pipeline,
     )
 
     bound = BoundSigmaRailStrategyV1(

@@ -84,11 +84,14 @@ def test_compiled_spec_has_datasources_no_regime_gate_blob() -> None:
     assert "score" in regime or regime.get("table")
 
 
-def test_compiled_spec_does_not_persist_full_pipeline_as_strategy_ssot() -> None:
-    """SigmaRail.Pipeline must not re-own the whole strategy (exit/sizing/regime)."""
+def test_compiled_spec_preserves_authored_pipeline_for_runtime_admission() -> None:
+    """The compiled strategy retains its authoring source without default materialization."""
     spec = compile_pipeline(get_preset("minervini_sepa"))
     pipeline = spec["SigmaRail"].get("Pipeline")
-    assert pipeline is None or pipeline.get("deprecated") is True
+    assert pipeline["schema_version"] == 2
+    assert pipeline["expression_dialect_version"] == 3
+    assert pipeline["strategy_name"] == "Minervini SEPA"
+    assert "sizing" in pipeline
     alpha = spec["Framework"]["Alpha"]["Parameters"]
     assert "stages" in alpha
 
@@ -194,7 +197,10 @@ def test_champion_decompile_round_trips_honesty_knobs() -> None:
     assert back.execution.fill_session == "moo"
     assert back.sizing.policy.value == "risk_budgeted"
     assert back.sizing.honor_insight_confidence is True
-    assert back.sizing.use_regime_scaling is True
+    # The source leaves this derived knob unset; recompilation must reproduce
+    # the same effective LEAN behavior without pretending it was authored.
+    assert back.sizing.use_regime_scaling is None
+    assert compile_pipeline(back)["Framework"] == spec["Framework"]
     pyr = next(s for s in back.stages if s.mode.value == "pyramid")
     assert pyr.add_trigger_pct == 0.08
     ex = next(s for s in back.stages if s.mode.value == "exit")

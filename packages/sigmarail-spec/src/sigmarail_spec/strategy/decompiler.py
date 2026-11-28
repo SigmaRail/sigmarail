@@ -609,10 +609,14 @@ def _decompile_from_alpha_stages(
 def decompile_pipeline(spec: dict[str, Any]) -> PipelineDocument:
     """Decompile a supported compiled strategy JSON dict to a PipelineDocument.
 
-    Prefer ``Framework.Alpha.Parameters.stages``. Otherwise reconstruct from
+    Prefer the preserved authored PipelineDocument. Otherwise reconstruct from
     the fixed SigmaRail slots and the UniverseSelection query AST.
     """
     vb = spec.get("SigmaRail") or {}
+    pipeline_raw = vb.get("Pipeline")
+    if isinstance(pipeline_raw, dict) and "stages" in pipeline_raw:
+        return PipelineDocument.model_validate(pipeline_raw)
+
     framework = spec.get("Framework", {})
     alpha = framework.get("Alpha", {})
     alpha_params = alpha.get("Parameters", {}) or {}
@@ -621,14 +625,6 @@ def decompile_pipeline(spec: dict[str, Any]) -> PipelineDocument:
     alpha_stages_raw = alpha_params.get("stages")
     if isinstance(alpha_stages_raw, list) and alpha_stages_raw:
         return _decompile_from_alpha_stages(spec, alpha_stages_raw)
-
-    # Legacy: full Pipeline blob (deprecated)
-    pipeline_raw = vb.get("Pipeline")
-    if isinstance(pipeline_raw, dict) and "stages" in pipeline_raw:
-        try:
-            return PipelineDocument.model_validate(pipeline_raw)
-        except Exception:
-            pass
 
     risk = framework.get("RiskManagement", {})
     pcm = framework.get("PortfolioConstruction", {})

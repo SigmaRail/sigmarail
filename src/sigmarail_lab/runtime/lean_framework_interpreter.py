@@ -22,6 +22,21 @@ class LeanFrameworkInterpreterError(RuntimeError):
     """Unknown Type, bad parameters, or missing AlgorithmImports (non-Lean host)."""
 
 
+def require_authored_pipeline(pipeline: Any) -> dict[str, Any]:
+    """Reject LEAN strategies that rely on slot defaults instead of authored rules."""
+    if not isinstance(pipeline, dict):
+        raise LeanFrameworkInterpreterError(
+            "SigmaRail strategy has no authored PipelineDocument; migrate or re-author it before running."
+        )
+    from sigmarail_spec.strategy import pipeline_slot_warnings
+
+    missing_slots = pipeline_slot_warnings(pipeline)
+    if missing_slots:
+        labels = ", ".join(item["label"] for item in missing_slots)
+        raise LeanFrameworkInterpreterError(f"SigmaRail strategy has unconfigured slots: {labels}.")
+    return pipeline
+
+
 @dataclass(frozen=True)
 class WiredFrameworkV1:
     """Concrete framework instances after wiring (for custom schedules / debugging)."""

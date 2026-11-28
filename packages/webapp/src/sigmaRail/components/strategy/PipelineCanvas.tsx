@@ -7,7 +7,7 @@ import type {
   StageMode,
 } from "./StrategyDocument";
 import type { PolicyRuleRole } from "./StrategyDocument";
-import { ALPHA_ADD_MODES, CHAMPION_EXIT_TRANCHES } from "../../lib/pipelineSlotBindings";
+import { ALPHA_ADD_MODES } from "../../lib/pipelineSlotBindings";
 import { StageBlock, STAGE_MODE_LABELS } from "./StageBlock";
 import { AlphaMembershipProbe } from "../AlphaMembershipProbe";
 import { AlphaMeasuresPanel } from "../workbench/AlphaMeasuresPanel";
@@ -22,22 +22,14 @@ const ALPHA_MODES: StageMode[] = [...ALPHA_ADD_MODES];
 const ALL_MODES: StageMode[] = [...ALPHA_MODES, "hedge", "exit"];
 
 const EMPTY_STAGE: Record<StageMode, Omit<Stage, "mode">> = {
-  filter: { name: "Filter", filters: [], max_candidates: 101 },
-  score: { name: "Rank", factors: [], selection: { method: "top_n", n: 10 } },
+  filter: { name: "Filter", filters: [] },
+  score: { name: "Rank", factors: [] },
   signal: { name: "Entry Signal", entry_triggers: [] },
-  confirm: { name: "Confirm Gate", filters: [], max_candidates: 50 },
-  watch: { name: "Watchlist", factors: [], selection: { method: "top_n", n: 30 } },
-  pyramid: {
-    name: "Progressive Exposure",
-    add_trigger_pct: 0.02,
-    phases: [
-      { name: "test", size_pct: 0.5 },
-      { name: "add", size_pct: 0.25 },
-      { name: "full", size_pct: 0.25 },
-    ],
-  },
-  hedge: { name: "Market Hedge", instruments: [{ ticker: "SH", max_allocation: 0.25 }] },
-  exit: { name: "Sell Into Strength", tranches: CHAMPION_EXIT_TRANCHES },
+  confirm: { name: "Confirm Gate", filters: [] },
+  watch: { name: "Watchlist", factors: [] },
+  pyramid: { name: "Progressive Exposure", phases: [] },
+  hedge: { name: "Market Hedge", instruments: [] },
+  exit: { name: "Exit rules", tranches: [] },
 };
 
 function patchAlphaBinding(
@@ -94,6 +86,7 @@ export function PipelineCanvas({
 }: PipelineCanvasProps) {
   const membershipPipeline = probePipeline ?? document;
   const [addOpen, setAddOpen] = useState(false);
+  const [alphaEditorOpen, setAlphaEditorOpen] = useState(false);
   const stages = document.stages ?? [];
   const addModes = alphaOnly ? ALPHA_MODES : ALL_MODES;
   const screenFields = fields ?? [];
@@ -104,6 +97,23 @@ export function PipelineCanvas({
         ? screenFields
         : insightsFieldCatalog(stages),
     [screenFields, stages],
+  );
+
+  const alphaConfigured = Boolean(
+    document.alpha?.mode === "always_long" ||
+    document.policy_rules?.some((rule) =>
+      ["alpha_eligibility", "alpha_setup", "alpha_confidence"].includes(rule.role),
+    ) ||
+    document.bindings?.alpha_eligibility ||
+    document.bindings?.alpha_setup ||
+    document.bindings?.alpha_confidence ||
+    stages.some((stage) => {
+      if (stage.mode === "filter" || stage.mode === "confirm") return Boolean(stage.filters?.length);
+      if (stage.mode === "score" || stage.mode === "watch") return Boolean(stage.factors?.length);
+      if (stage.mode === "signal") return Boolean(stage.entry_triggers?.length);
+      if (stage.mode === "pyramid") return Boolean(stage.phases?.length);
+      return Boolean(stage.rules?.some((rule) => rule.enabled !== false && rule.then?.length));
+    }),
   );
 
   const addStage = useCallback(
@@ -117,6 +127,26 @@ export function PipelineCanvas({
   const strategyName = document.strategy_name ?? "Untitled Strategy";
 
   if (alphaOnly) {
+    if (!alphaConfigured && !alphaEditorOpen) {
+      return (
+        <div className="rounded border border-line bg-surface p-3.5 shadow-sm">
+          <h3 className="text-xs font-semibold text-ink">Alpha slot is unconfigured</h3>
+          <p className="mt-1 text-[10.5px] text-ink-muted">
+            Add an Alpha rule to define when the strategy emits an insight and what the insight means.
+            This slot must be configured before a run can start.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="mt-2 h-7 px-2 text-xs"
+            onClick={() => setAlphaEditorOpen(true)}
+          >
+            Add rule
+          </Button>
+        </div>
+      );
+    }
     return (
       <div className="space-y-4">
         <AlphaMeasuresPanel document={document} onChange={onChange} fields={screenFields} />

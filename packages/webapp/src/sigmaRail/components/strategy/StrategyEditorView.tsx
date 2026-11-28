@@ -6,6 +6,7 @@ import type { ScreenField } from "../../types";
 import type { FilterTree, PipelineDocument } from "./StrategyDocument";
 import { isFilterGroup, isFilterNot } from "./StrategyDocument";
 import { PipelineCanvas } from "./PipelineCanvas";
+import { emptyPipelineDocument } from "../../lib/pipelineSlotBindings";
 
 interface StrategyEditorViewProps {
   initialDocument?: PipelineDocument | null;
@@ -21,18 +22,7 @@ interface StrategyEditorViewProps {
   startDate?: string;
 }
 
-const EMPTY_DOCUMENT: PipelineDocument = {
-  schema_version: 2,
-  expression_dialect_version: 3,
-  strategy_name: "Untitled Strategy",
-  stages: [],
-  gate_combine: "count",
-  min_screens: 1,
-  sizing: { policy: "risk_budgeted", max_positions: 10, risk_per_trade_pct: 0.005, max_weight: 0.25 },
-  risk: { max_positions: 10 },
-  alpha: { mode: "screen", insight_period_days: 5 },
-  execution: { type: "market_order", fill_session: "moo" },
-};
+const EMPTY_DOCUMENT = emptyPipelineDocument("Untitled Strategy");
 
 export function StrategyEditorView({
   initialDocument,

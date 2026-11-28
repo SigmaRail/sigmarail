@@ -79,3 +79,78 @@ def test_store_backed_rebalance_uses_compiled_execution_slot_type() -> None:
     assert ast.unparse(assignments[0].value) == (
         "fb.execution.type in STORE_BACKED_EXECUTION_TYPES"
     )
+
+
+def test_qcalgorithm_checks_authored_five_slot_pipeline_before_wiring() -> None:
+    algorithm_path = ROOT / "src" / "sigmarail_lab" / "lean" / "algorithm.py"
+    tree = ast.parse(algorithm_path.read_text(encoding="utf-8"))
+    algorithm = next(
+        node for node in tree.body
+        if isinstance(node, ast.ClassDef) and node.name == "ClickHouseUniverseAlgorithm"
+    )
+    initialize = next(
+        node for node in algorithm.body
+        if isinstance(node, ast.FunctionDef) and node.name == "Initialize"
+    )
+    guard = next(
+        call for call in ast.walk(initialize)
+        if isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Name)
+        and call.func.id == "require_authored_pipeline"
+    )
+    wire = next(
+        call for call in ast.walk(initialize)
+        if isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Name)
+        and call.func.id == "wire_framework_bundle_v1"
+    )
+    assert guard.lineno < wire.lineno
+
+
+def test_runtime_pipeline_admission_rejects_empty_or_missing_slots() -> None:
+    import pytest
+
+    from sigmarail_lab.runtime.lean_framework_interpreter import (
+        LeanFrameworkInterpreterError,
+        require_authored_pipeline,
+    )
+
+    with pytest.raises(LeanFrameworkInterpreterError, match="no authored PipelineDocument"):
+        require_authored_pipeline(None)
+    with pytest.raises(LeanFrameworkInterpreterError, match="Universe.*Alpha.*Portfolio.*Risk.*Execution"):
+        require_authored_pipeline({"strategy_name": "Empty"})
+
+    ready = {
+        "universe": {"source": "manual", "symbols": ["SPY"]},
+        "alpha": {"mode": "always_long"},
+        "sizing": {"policy": "equal_weight"},
+        "risk": {"mode": "none"},
+        "execution": {"type": "market_order", "fill_session": "moo"},
+    }
+    assert require_authored_pipeline(ready) is ready
+
+
+def test_compiler_resolver_binder_preserves_authored_pipeline_for_admission() -> None:
+    """The LEAN startup guard must receive source through the real bind path."""
+    import json
+    import pytest
+
+    from sigmarail_spec.strategy import compile_pipeline
+    from sigmarail_spec.strategy.presets import get_preset
+    from sigmarail_lab.ir.resolver import parse_algorithm_spec_for_main_py
+    from sigmarail_lab.runtime.lean_framework_interpreter import (
+        LeanFrameworkInterpreterError,
+        require_authored_pipeline,
+    )
+
+    compiled = compile_pipeline(get_preset("spy_buy_and_hold_baseline"))
+    bound = parse_algorithm_spec_for_main_py(json.dumps(compiled))
+    authored = bound.sigmarail_base.pipeline
+    assert authored["strategy_name"] == "SPY Buy and Hold (Baseline)"
+    assert require_authored_pipeline(authored) is authored
+
+    incomplete = dict(compiled)
+    incomplete["SigmaRail"] = {**compiled["SigmaRail"], "Pipeline": {"strategy_name": "Draft"}}
+    incomplete_bound = parse_algorithm_spec_for_main_py(json.dumps(incomplete))
+    with pytest.raises(LeanFrameworkInterpreterError, match="Universe.*Alpha.*Portfolio.*Risk.*Execution"):
+        require_authored_pipeline(incomplete_bound.sigmarail_base.pipeline)

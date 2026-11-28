@@ -65,7 +65,7 @@
       "revision": null
     },
     "trading_lab": {
-      "content_sha256": "dfc3a5ce58aab858c6baf568bd9435f39fe9d52670d1d1e9a5f286ee3cda2213",
+      "content_sha256": "feaa4210323a45d1ac9cc21bacd88ef19fed9dd9fa8dd2fefeea7c9ffd1c9f36",
       "hashed_paths": [
         "src/sigmarail_lab/ir",
         "src/sigmarail_lab/runtime",

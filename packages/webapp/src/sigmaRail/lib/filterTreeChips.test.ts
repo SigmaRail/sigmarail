@@ -131,6 +131,21 @@ describe("what the strategy document's model can hold — and the refusal when i
     expect(filterTreesToIr(trees!)).toMatchObject({ type: "not", item: { type: "eq" } });
   });
 
+  it("treats a string right operand with omitted right_kind as a literal", () => {
+    // PipelineDocument defaults right_kind to `lit`; older serialized documents omit the
+    // default. Preserve that contract when the UI reconstructs its Universe AST.
+    const screen: FilterTree[] = [
+      { op: "eq", left: "ticker", right: "SPY" },
+    ];
+    const where = filterTreesToIr(screen);
+    expect(where).toEqual({
+      type: "eq",
+      left: { type: "col", name: "ticker" },
+      right: { type: "lit", value: "SPY" },
+    });
+    expect(screenTreesForWhere(where)).not.toBeNull();
+  });
+
   it("stores a general negation instead of dropping it (was: an EMPTY AND group)", () => {
     const notGt = { type: "not", item: cmpIr("close", "sma50d") } as unknown as IrWhereNode;
     const trees = irToFilterTrees(notGt);

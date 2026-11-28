@@ -163,10 +163,14 @@ def test_decompile_restores_stage_documentation() -> None:
 
 
 def test_ssot_pipeline_round_trip() -> None:
-    """Alpha.Parameters.stages restores authored Alpha-card stages (not SigmaRail.Pipeline)."""
+    """The preserved authoring source round-trips without relying on LEAN defaults."""
     doc = get_preset("minervini_sepa")
     spec = compile_pipeline(doc)
-    assert "Pipeline" not in spec["SigmaRail"] or spec["SigmaRail"].get("Pipeline") is None
+    assert spec["SigmaRail"]["Pipeline"]["strategy_name"] == doc.strategy_name
+    assert spec["SigmaRail"]["Pipeline"]["stages"] == [
+        stage.model_dump(mode="json", exclude_none=True, exclude_unset=True)
+        for stage in doc.stages
+    ]
     alpha_stages = spec["Framework"]["Alpha"]["Parameters"]["stages"]
     assert len(alpha_stages) >= 3
     decompiled = decompile_pipeline(spec)

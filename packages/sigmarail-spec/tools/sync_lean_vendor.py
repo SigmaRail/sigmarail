@@ -19,6 +19,7 @@ RUNTIME_FILES = (
     "entry_trigger_ast.py",
     "universe_query.py",
     "lean_framework_parameters.py",
+    "versioning.py",
 )
 
 
@@ -45,6 +46,7 @@ def expected_files(destination: Path) -> dict[str, bytes]:
         ")\n"
         "from .strategy import *  # noqa: F403\n"
         "from .universe_query import UniverseQueryV1, universe_v1_allowed_columns\n"
+        "from .versioning import MigrationReport, migrate_pipeline_document, migrate_strategy_v1_to_v2\n"
     ).encode()
     hashes = {name: hashlib.sha256(data).hexdigest() for name, data in sorted(content.items())}
     content[".vendored.json"] = _json_bytes(

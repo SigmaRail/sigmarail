@@ -18,21 +18,21 @@ interface RiskSlotCardProps {
   onChangeRiskMode: (mode: "none" | null) => void;
   tranches: ExitTranche[];
   onChangeTranches: (next: ExitTranche[]) => void;
-  trailingStopPct: number;
+  trailingStopPct?: number;
   onChangeTrailingStopPct: (v: number) => void;
-  maxHoldDays: number;
+  maxHoldDays?: number;
   onChangeMaxHoldDays: (v: number) => void;
-  atrStopMultiplier: number;
+  atrStopMultiplier?: number;
   onChangeAtrStopMultiplier: (v: number) => void;
-  maxStopLossPct: number;
+  maxStopLossPct?: number;
   onChangeMaxStopLossPct: (v: number) => void;
-  useAtrStops: boolean;
+  useAtrStops?: boolean;
   onChangeUseAtrStops: (v: boolean) => void;
-  breakevenTimeStopDays: number;
+  breakevenTimeStopDays?: number;
   onChangeBreakevenTimeStopDays: (v: number) => void;
-  breakevenRTrigger: number;
+  breakevenRTrigger?: number;
   onChangeBreakevenRTrigger: (v: number) => void;
-  stopCooldownDays: number;
+  stopCooldownDays?: number;
   onChangeStopCooldownDays: (v: number) => void;
   slotFields?: ScreenField[];
   skipTimeStopExpr?: SlotExpr | null;
@@ -78,21 +78,35 @@ export function RiskSlotCard({
   onChangeInitStop,
   testIrId,
 }: RiskSlotCardProps) {
-  const t1 = tranches[0] ?? { trigger_r: 2.5, sell_pct: 0.2 };
-  const t2 = tranches[1] ?? { trigger_r: 4.5, sell_pct: 0.33 };
-  const t3 = tranches[2] ?? { trigger_r: 8.0, sell_pct: 0.33 };
-  // C-FW-RULES: once the spec carries rules, defaults no longer consume the
-  // tranche/time-stop/weight-cap knobs — they are inert and must not fake
-  // control. Pre-rule protective layers stay live (ATR stop, trail, cooldown).
+  // Rules and pre-rule Risk settings are separate serialized representations.
+  // Keep both visible when both exist so the editor never implies that adding
+  // a rule removed or replaced legacy behavior.
   const hasRules = onChangeRules != null && rules.length > 0;
   // C-SIGMARAIL-EXPR-V2: when the spec carries an init_stop Operand AST the runtime
   // evaluates it at fill — the ATR/max-stop knobs are generation inputs baked
   // into that expression, so they are inert and hidden while the AST exists.
   const hasInitStop = initStop != null;
+  // These fields belong to the pre-rule exit-stage contract. Keep imported
+  // strategies inspectable, but do not present the legacy parameter panel as
+  // the Risk slot's default rule authoring experience. A new rule is authored
+  // only in RuleListEditor and never manufactures these settings.
+  const hasLegacyRiskSettings = Boolean(
+    tranches.length > 0 ||
+    trailingStopPct !== undefined ||
+    maxHoldDays !== undefined ||
+    atrStopMultiplier !== undefined ||
+    maxStopLossPct !== undefined ||
+    useAtrStops !== undefined ||
+    breakevenTimeStopDays !== undefined ||
+    breakevenRTrigger !== undefined ||
+    stopCooldownDays !== undefined ||
+    hasInitStop ||
+    skipTimeStopExpr != null,
+  );
   const posBindings = usePositionBindings();
 
   function setTranche(i: number, patch: Partial<ExitTranche>) {
-    const next = [t1, t2, t3].map((t, idx) => (idx === i ? { ...t, ...patch } : t));
+    const next = tranches.map((t, idx) => (idx === i ? { ...t, ...patch } : t));
     onChangeTranches(next);
   }
 
@@ -130,7 +144,7 @@ export function RiskSlotCard({
       {onChangeRules ? (
         <>
           <RuleListEditor
-            label="Exit rules"
+            label="Risk rules"
             rules={rules}
             onChangeRules={onChangeRules}
             fields={slotFields}
@@ -139,10 +153,23 @@ export function RiskSlotCard({
         </>
       ) : null}
 
-      {riskConfigured && riskMode !== "none" && !hasRules ? (
-        <div className="rounded border border-accent/40 bg-accent/5 p-2.5 space-y-2.5">
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            {([t1, t2, t3] as const).map((t, i) => (
+      {riskConfigured && riskMode !== "none" && hasLegacyRiskSettings ? (
+        <details className="rounded border border-warn/40 bg-warn/5 p-2.5">
+          <summary className="cursor-pointer text-[10.5px] font-semibold text-ink">
+            Existing legacy Risk settings
+            <span className="ml-2 font-normal text-ink-muted">
+              Saved on this strategy; adding a rule does not create these settings.
+            </span>
+          </summary>
+          <div className="mt-2.5 space-y-2.5">
+            {hasRules ? (
+              <p className="rounded border border-warn/40 bg-warn/10 p-2 text-[10px] text-warn" role="status">
+                This document contains both legacy Risk settings and expression rules. The legacy settings remain part of the saved strategy until explicitly removed or migrated.
+              </p>
+            ) : null}
+            <div className="rounded border border-accent/40 bg-accent/5 p-2.5 space-y-2.5">
+          {tranches.length > 0 ? <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {tranches.map((t, i) => (
               <div key={i} className="space-y-1.5 rounded border border-line/60 bg-surface/50 p-2">
                 <span className="text-[10px] font-semibold text-ink">T{i + 1}</span>
                 <UnitNumberField
@@ -172,13 +199,12 @@ export function RiskSlotCard({
                 />
               </div>
             ))}
-          </div>
+          </div> : null}
         </div>
-      ) : null}
 
-      {riskConfigured && riskMode !== "none" ? <div className="rounded border border-accent/40 bg-accent/5 p-2.5 space-y-2.5">
+            <div className="rounded border border-accent/40 bg-accent/5 p-2.5 space-y-2.5">
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
-          {!hasRules ? (
+          {trailingStopPct !== undefined ? (
             <UnitNumberField
               layout="card"
               label="Chandelier trail (under high)"
@@ -192,7 +218,7 @@ export function RiskSlotCard({
               max={0.25}
             />
           ) : null}
-          {!hasRules ? (
+          {maxHoldDays !== undefined ? (
             <UnitNumberField
               layout="card"
               label="Max hold"
@@ -243,7 +269,7 @@ export function RiskSlotCard({
               </div>
             </div>
           ) : null}
-          {!hasInitStop ? (
+          {!hasInitStop && useAtrStops !== undefined ? (
             <div className="space-y-1.5 rounded border border-line/60 bg-surface/50 p-2">
               <div title="Place the initial protective stop at ATR × multiplier under entry instead of a fixed percent.">
                 <Checkbox
@@ -255,7 +281,7 @@ export function RiskSlotCard({
               </div>
             </div>
           ) : null}
-          {!hasInitStop ? (
+          {!hasInitStop && atrStopMultiplier !== undefined ? (
             <UnitNumberField
               layout="card"
               label="Risk ATR"
@@ -269,7 +295,7 @@ export function RiskSlotCard({
               inputClassName="w-14"
             />
           ) : null}
-          {!hasInitStop ? (
+          {!hasInitStop && maxStopLossPct !== undefined ? (
             <UnitNumberField
               layout="card"
               label="Max stop"
@@ -283,7 +309,7 @@ export function RiskSlotCard({
               max={0.12}
             />
           ) : null}
-          {!hasRules ? (
+          {breakevenTimeStopDays !== undefined ? (
             <UnitNumberField
               layout="card"
               label="Time-stop days"
@@ -297,7 +323,7 @@ export function RiskSlotCard({
               inputClassName="w-16"
             />
           ) : null}
-          {!hasRules ? (
+          {breakevenRTrigger !== undefined ? (
             <UnitNumberField
               layout="card"
               label="Breakeven at"
@@ -311,7 +337,7 @@ export function RiskSlotCard({
               inputClassName="w-14"
             />
           ) : null}
-          {!hasRules ? (
+          {stopCooldownDays !== undefined ? (
             <UnitNumberField
               layout="card"
               label="Stop-out cooldown"
@@ -326,10 +352,10 @@ export function RiskSlotCard({
             />
           ) : null}
         </div>
-      </div> : null}
+            </div>
 
 
-      {riskConfigured && riskMode !== "none" && !hasRules && onChangeSkipTimeStopExpr && slotFields.length > 0 ? (
+      {hasLegacyRiskSettings && skipTimeStopExpr != null && onChangeSkipTimeStopExpr && slotFields.length > 0 ? (
         <SlotBoolExprRow
           label="Skip time-stop if"
           hint="Condition (over measures / L7, plus pos.*) under which the breakeven time-stop does not fire. Missing columns fail closed — the time-stop applies."
@@ -338,7 +364,9 @@ export function RiskSlotCard({
           onChange={onChangeSkipTimeStopExpr}
         />
       ) : null}
-
+          </div>
+        </details>
+      ) : null}
     </Card>
   );
 }

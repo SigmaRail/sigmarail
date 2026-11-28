@@ -24,7 +24,11 @@ from sigmarail_lab.ir.evaluation_coalesce import coalesce_research_evaluation
 from sigmarail_lab.ir.resolver import resolve_sigmarail_lab
 from sigmarail_lab.ir.sigmarail_lab_v1_bind import SigmaRailStrategyV1BindingProxy
 from sigmarail_lab.ir.sigmarail_screener_framework_types import STORE_BACKED_EXECUTION_TYPES
-from sigmarail_lab.runtime.lean_framework_interpreter import wire_framework_bundle_v1
+from sigmarail_lab.runtime.lean_framework_interpreter import (
+    LeanFrameworkInterpreterError,
+    require_authored_pipeline,
+    wire_framework_bundle_v1,
+)
 from sigmarail_lab.runtime.bar_requirements import (
     collect_bar_requirements,
     ensure_select_columns,
@@ -75,6 +79,19 @@ class ClickHouseUniverseAlgorithm(QCAlgorithm):
             return
 
         _spec = _resolved.spec
+        # Guard direct LEAN runs as well as Studio/MCP admission: runtime model
+        # defaults cannot make an incomplete authored strategy executable.
+        sigmarail_base = getattr(_spec, "sigmarail_base", None)
+        authored_pipeline = getattr(sigmarail_base, "pipeline", None)
+        if authored_pipeline is None and isinstance(sigmarail_base, dict):
+            authored_pipeline = sigmarail_base.get("Pipeline")
+        try:
+            require_authored_pipeline(authored_pipeline)
+        except LeanFrameworkInterpreterError as exc:
+            # Quit() is a normal LEAN completion path and may leave a job marked
+            # completed. Raise during Initialize so direct worker runs surface a
+            # failed initialization before subscriptions or orders are created.
+            raise RuntimeError(f"strategy admission rejected: {exc}") from exc
         self._strategy_content_hash = _resolved.content_hash_sha256
         self._strategy_decision_events = []
         self._strategy_decision_sequence = 0

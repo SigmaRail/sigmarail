@@ -39,13 +39,15 @@ def pipeline_slot_warnings(document: Mapping[str, Any]) -> list[dict[str, str]]:
     # Pipeline stages are a legacy shared representation. Only stages consumed
     # by the Alpha compiler can satisfy this slot; an exit or hedge stage must
     # not make an otherwise empty Alpha slot look configured.
-    alpha_stage_modes = {"filter", "score", "signal", "confirm", "watch", "pyramid"}
     has_alpha_stage = any(
-        isinstance(stage, Mapping) and stage.get("mode") in alpha_stage_modes
+        _alpha_stage_is_configured(stage)
         for stage in (stages if isinstance(stages, list) else [])
     )
+    # Selecting the generic `screen` adapter is not itself an Alpha rule. The
+    # adapter needs an authored predicate/score/signal stage before it can emit
+    # an insight. `always_long` is a complete, explicit signal action.
     alpha_ok = (
-        isinstance(alpha, Mapping) and bool(alpha.get("mode"))
+        isinstance(alpha, Mapping) and alpha.get("mode") == "always_long"
     ) or has_alpha_stage
     if not alpha_ok:
         warnings.append(_warning("alpha", "Choose an Alpha mode or add an Alpha rule."))
@@ -59,7 +61,7 @@ def pipeline_slot_warnings(document: Mapping[str, Any]) -> list[dict[str, str]]:
     if isinstance(risk, Mapping):
         risk_ok = (
             risk.get("mode") == "none"
-            or bool(risk.get("rules"))
+            or _has_legacy_risk_rules(risk.get("rules"))
             or risk.get("circuit_breaker") is not None
             or risk.get("time_stop_skip_if") is not None
         )
@@ -68,7 +70,7 @@ def pipeline_slot_warnings(document: Mapping[str, Any]) -> list[dict[str, str]]:
             isinstance(stage, Mapping)
             and stage.get("mode") == "exit"
             and (
-                bool(stage.get("rules"))
+                _has_executable_rule(stage.get("rules"))
                 or bool(stage.get("tranches"))
                 or any(
                     stage.get(field) is not None
@@ -92,7 +94,12 @@ def pipeline_slot_warnings(document: Mapping[str, Any]) -> list[dict[str, str]]:
         warnings.append(_warning("risk", "Choose risk rules or explicitly select no risk rules."))
 
     execution = document.get("execution")
-    if not isinstance(execution, Mapping) or not execution.get("type"):
+    execution_ok = isinstance(execution, Mapping) and bool(execution.get("type"))
+    if execution_ok and execution.get("type") == "market_order":
+        # The LEAN adapter cannot infer whether the strategy means next-open or
+        # next-close. Do not let the Pydantic MOO default mask that omission.
+        execution_ok = execution.get("fill_session") in {"moo", "moc"}
+    if not execution_ok:
         warnings.append(_warning("execution", "Choose an execution method."))
 
     return warnings
@@ -123,6 +130,47 @@ def _warning(slot: str, message: str) -> dict[str, str]:
         "label": SLOT_LABELS[slot],
         "message": message,
     }
+
+
+def _has_executable_rule(rules: Any) -> bool:
+    """A visible but unfinished/disabled rule does not configure a slot."""
+    return isinstance(rules, list) and any(
+        isinstance(rule, Mapping)
+        and rule.get("enabled", True) is not False
+        and isinstance(rule.get("when"), Mapping)
+        and isinstance(rule.get("then"), list)
+        and bool(rule["then"])
+        for rule in rules
+    )
+
+
+def _has_legacy_risk_rules(rules: Any) -> bool:
+    """Legacy typed risk choices are configured records, not generic rule envelopes."""
+    if not isinstance(rules, list):
+        return False
+    return any(
+        isinstance(rule, Mapping)
+        and bool(rule.get("type"))
+        and rule.get("enabled", True) is not False
+        for rule in rules
+    )
+
+
+def _alpha_stage_is_configured(stage: Any) -> bool:
+    if not isinstance(stage, Mapping):
+        return False
+    mode = stage.get("mode")
+    if _has_executable_rule(stage.get("rules")):
+        return mode in {"filter", "score", "signal", "confirm", "watch", "pyramid"}
+    if mode in {"filter", "confirm"}:
+        return bool(stage.get("filters"))
+    if mode in {"score", "watch"}:
+        return bool(stage.get("factors")) and isinstance(stage.get("selection"), Mapping)
+    if mode == "signal":
+        return bool(stage.get("entry_triggers"))
+    if mode == "pyramid":
+        return bool(stage.get("phases")) or stage.get("add_trigger_pct") is not None
+    return False
 
 
 __all__ = ["SLOT_LABELS", "normalize_pipeline_document", "pipeline_slot_warnings"]

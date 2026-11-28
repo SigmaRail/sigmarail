@@ -8,7 +8,14 @@ export const ALPHA_ADD_MODES = ["score", "signal", "pyramid"] as const;
 
 export type FillSession = "moo" | "moc";
 
-export const DAILY_MARKET_EXECUTION = { type: "market_order" as const };
+export function emptyPipelineDocument(strategyName: string): PipelineDocument {
+  return {
+    schema_version: 2,
+    expression_dialect_version: 3,
+    strategy_name: strategyName,
+    stages: [],
+  };
+}
 
 export const CHAMPION_EXIT_TRANCHES: ExitTranche[] = [
   { trigger_r: 2.5, sell_pct: 0.2 },
@@ -68,25 +75,18 @@ export function scoreRankingEditorsHidden(gateCombine?: string | null): boolean 
   return gateCombine === "count";
 }
 
-export function fillSessionFromDoc(doc: PipelineDocument): FillSession {
-  return doc.execution?.fill_session === "moc" ? "moc" : "moo";
-}
-
-function withDailyMarket(
-  doc: PipelineDocument,
-  fillSession?: FillSession,
-): PipelineDocument["execution"] {
-  return {
-    ...(doc.execution ?? {}),
-    ...DAILY_MARKET_EXECUTION,
-    fill_session: fillSession ?? fillSessionFromDoc(doc),
-  };
+export function fillSessionFromDoc(doc: PipelineDocument): FillSession | undefined {
+  return doc.execution?.fill_session;
 }
 
 export function patchFillSession(doc: PipelineDocument, fillSession: FillSession): PipelineDocument {
   return {
     ...doc,
-    execution: withDailyMarket(doc, fillSession),
+    execution: {
+      ...(doc.execution ?? {}),
+      type: doc.execution?.type ?? "market_order",
+      fill_session: fillSession,
+    },
   };
 }
 
@@ -155,26 +155,21 @@ export function patchPcm(doc: PipelineDocument, patch: Partial<PcmKnobs>): Pipel
       prefer_capital_efficient_surrogates: next.preferCapitalEfficientSurrogates,
       min_surrogate_adv: next.minSurrogateAdv,
     },
-    risk: {
-      ...(doc.risk ?? {}),
-      max_positions: next.maxPositions,
-    },
-    execution: withDailyMarket(doc),
   };
 }
 
 export type ProgressiveKnobs = {
   tranches: ExitTranche[];
-  trailingStopPct: number;
-  maxHoldDays: number;
+  trailingStopPct?: number;
+  maxHoldDays?: number;
   regimeOn: boolean;
   regimeUses: string[];
-  atrStopMultiplier: number;
-  maxStopLossPct: number;
-  useAtrStops: boolean;
-  breakevenTimeStopDays: number;
-  maxSingleWeight: number;
-  breakevenRTrigger: number;
+  atrStopMultiplier?: number;
+  maxStopLossPct?: number;
+  useAtrStops?: boolean;
+  breakevenTimeStopDays?: number;
+  maxSingleWeight?: number;
+  breakevenRTrigger?: number;
 };
 
 function exitStage(doc: PipelineDocument): Stage | undefined {
@@ -186,20 +181,17 @@ export function progressiveFromDoc(doc: PipelineDocument): ProgressiveKnobs {
   const gate = doc.regime_gate ?? doc.risk?.regime_gate;
   const uses = Array.isArray(gate?.uses) ? (gate.uses as string[]) : [];
   return {
-    tranches:
-      exit?.tranches && exit.tranches.length > 0
-        ? exit.tranches
-        : CHAMPION_EXIT_TRANCHES,
-    trailingStopPct: exit?.trailing_stop_pct ?? 0.15,
-    maxHoldDays: exit?.max_hold_days ?? 63,
+    tranches: exit?.tranches ?? [],
+    trailingStopPct: exit?.trailing_stop_pct ?? undefined,
+    maxHoldDays: exit?.max_hold_days ?? undefined,
     regimeOn: Boolean(gate),
     regimeUses: uses,
-    atrStopMultiplier: exit?.atr_stop_multiplier ?? 2.0,
-    maxStopLossPct: exit?.max_stop_loss_pct ?? 0.05,
-    useAtrStops: exit?.use_atr_stops ?? true,
-    breakevenTimeStopDays: exit?.breakeven_time_stop_days ?? 10,
-    maxSingleWeight: exit?.max_single_weight ?? 0.2,
-    breakevenRTrigger: exit?.breakeven_r_trigger ?? 1.5,
+    atrStopMultiplier: exit?.atr_stop_multiplier ?? undefined,
+    maxStopLossPct: exit?.max_stop_loss_pct ?? undefined,
+    useAtrStops: exit?.use_atr_stops ?? undefined,
+    breakevenTimeStopDays: exit?.breakeven_time_stop_days ?? undefined,
+    maxSingleWeight: exit?.max_single_weight ?? undefined,
+    breakevenRTrigger: exit?.breakeven_r_trigger ?? undefined,
   };
 }
 
@@ -207,54 +199,70 @@ export function patchProgressive(
   doc: PipelineDocument,
   patch: Partial<ProgressiveKnobs>,
 ): PipelineDocument {
-  const cur = progressiveFromDoc(doc);
-  const next = { ...cur, ...patch };
   const stages = [...(doc.stages ?? [])];
   const idx = stages.findIndex((s) => s.mode === "exit");
-  const exit: Stage = {
-    ...(idx >= 0 ? stages[idx]! : { name: "Sell Into Strength", mode: "exit" }),
-    mode: "exit",
-    name: idx >= 0 ? stages[idx]!.name : "Sell Into Strength",
-    tranches: next.tranches,
-    trailing_stop_pct: next.trailingStopPct,
-    max_hold_days: next.maxHoldDays,
-    atr_stop_multiplier: next.atrStopMultiplier,
-    max_stop_loss_pct: next.maxStopLossPct,
-    use_atr_stops: next.useAtrStops,
-    breakeven_time_stop_days: next.breakevenTimeStopDays,
-    max_single_weight: next.maxSingleWeight,
-    breakeven_r_trigger: next.breakevenRTrigger,
-  };
-  if (idx >= 0) stages[idx] = exit;
-  else stages.push(exit);
+  const fields: Array<[keyof ProgressiveKnobs, keyof Stage]> = [
+    ["tranches", "tranches"],
+    ["trailingStopPct", "trailing_stop_pct"],
+    ["maxHoldDays", "max_hold_days"],
+    ["atrStopMultiplier", "atr_stop_multiplier"],
+    ["maxStopLossPct", "max_stop_loss_pct"],
+    ["useAtrStops", "use_atr_stops"],
+    ["breakevenTimeStopDays", "breakeven_time_stop_days"],
+    ["maxSingleWeight", "max_single_weight"],
+    ["breakevenRTrigger", "breakeven_r_trigger"],
+  ];
+  const hasRiskFieldPatch = fields.some(([source]) =>
+    Object.prototype.hasOwnProperty.call(patch, source),
+  );
+  if (hasRiskFieldPatch) {
+    const current = idx >= 0
+      ? stages[idx]!
+      : { name: "Exit rules", mode: "exit" as const };
+    const exit: Stage = { ...current, mode: "exit" };
+    for (const [source, target] of fields) {
+      if (Object.prototype.hasOwnProperty.call(patch, source)) {
+        (exit as Record<string, unknown>)[target] = patch[source];
+      }
+    }
+    if (idx >= 0) stages[idx] = exit;
+    else stages.push(exit);
+  }
 
   const defaultUses = ["scale_exposure", "skip_pyramid_adds", "block_new_longs"];
   const prevGateRaw = doc.regime_gate ?? doc.risk?.regime_gate;
   const prevGate =
     typeof prevGateRaw === "object" && prevGateRaw !== null ? prevGateRaw : {};
-  const regime_gate = next.regimeOn
-    ? {
-        source: "regime_signals_canonical",
-        threshold: 0.5,
-        ...prevGate,
-        uses: next.regimeUses.length > 0 ? next.regimeUses : defaultUses,
-      }
-    : null;
+  const regime_gate =
+    patch.regimeOn === undefined && patch.regimeUses === undefined
+      ? (doc.regime_gate ?? doc.risk?.regime_gate)
+      : (patch.regimeOn ?? Boolean(prevGate))
+        ? {
+            source: "regime_signals_canonical",
+            threshold: 0.5,
+            ...prevGate,
+            uses: patch.regimeUses?.length
+              ? patch.regimeUses
+              : (Array.isArray(prevGate.uses) && prevGate.uses.length
+                  ? prevGate.uses
+                  : defaultUses),
+          }
+        : null;
 
   // Regime policy is cross-slot — lives at doc level, compiles to
   // DataSources.regime; uses[] routes effects to PCM (scale_exposure,
   // skip_pyramid_adds) and Alpha (block_new_longs). Clear any legacy
   // risk.regime_gate copy so reads can't disagree on which path is current.
+  const editingRegime = patch.regimeOn !== undefined || patch.regimeUses !== undefined;
   const risk = doc.risk ? { ...doc.risk } : undefined;
-  if (risk && risk.regime_gate !== undefined) {
+  if (editingRegime && risk && risk.regime_gate !== undefined) {
     delete risk.regime_gate;
   }
   return {
     ...doc,
     stages,
     risk,
-    regime_gate,
-    execution: withDailyMarket(doc),
+    ...(editingRegime ? { regime_gate } : {}),
   };
 }
 
@@ -361,17 +369,10 @@ export function patchInitStop(
   return { ...doc, stages };
 }
 
-export function pinDailyMarketExecution(doc: PipelineDocument): PipelineDocument {
-  return {
-    ...doc,
-    execution: withDailyMarket(doc),
-  };
-}
-
 /** Stop-out cooldown (days) lives on the Alpha signal stage; edited from the Risk card. */
-export function stopCooldownFromDoc(doc: PipelineDocument): number {
+export function stopCooldownFromDoc(doc: PipelineDocument): number | undefined {
   const signal = (doc.stages ?? []).find((s) => s.mode === "signal");
-  return signal?.stop_cooldown_days ?? 10;
+  return signal?.stop_cooldown_days ?? undefined;
 }
 
 export function patchStopCooldown(doc: PipelineDocument, days: number): PipelineDocument {
@@ -380,21 +381,4 @@ export function patchStopCooldown(doc: PipelineDocument, days: number): Pipeline
   if (idx < 0) return doc;
   stages[idx] = { ...stages[idx]!, stop_cooldown_days: days };
   return { ...doc, stages };
-}
-
-/** Champion Alpha ranks boolean screens by screens_hit. Union is not authored here. */
-export function pinChampionGateRanking(doc: PipelineDocument): PipelineDocument {
-  const floor = doc.min_screens != null && doc.min_screens >= 1 ? doc.min_screens : 1;
-  return {
-    ...doc,
-    gate_combine: "count",
-    min_screens: floor,
-  };
-}
-
-export function pinChampionPipeline(doc: PipelineDocument): PipelineDocument {
-  return pinChampionGateRanking({
-    ...doc,
-    execution: { ...(doc.execution ?? {}), ...DAILY_MARKET_EXECUTION, fill_session: "moo" },
-  });
 }

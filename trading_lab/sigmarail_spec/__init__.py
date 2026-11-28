@@ -11,3 +11,4 @@ from .implementation_catalog import (
 )
 from .strategy import *  # noqa: F403
 from .universe_query import UniverseQueryV1, universe_v1_allowed_columns
+from .versioning import MigrationReport, migrate_pipeline_document, migrate_strategy_v1_to_v2
