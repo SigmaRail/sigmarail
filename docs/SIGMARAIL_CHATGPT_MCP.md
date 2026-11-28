@@ -43,13 +43,16 @@ checks accepted tenant membership on every tenant-scoped call.
 - Token endpoint: `https://vera-idp.tail850cb1.ts.net/token`
 - Registration URL override: `https://turnip.tail850cb1.ts.net/register`
 - Discovery: `https://vera-idp.tail850cb1.ts.net/.well-known/openid-configuration`
-- Scopes: `openid profile email`; request `offline_access` only if the provider adds it
-  to discovery and issues refresh tokens for it.
+- Scopes: `openid profile email`, optionally `offline_access` (now advertised in
+  discovery; the DCR relay accepts it).
 
 Tailscale Funnel intentionally rejects direct requests to tsidp's `/register`
 endpoint. Its public discovery metadata now advertises the SigmaRail gateway's
-`/register` relay instead. The gateway forwards allowed ChatGPT DCR requests to tsidp
-from inside the tailnet. It accepts only HTTPS ChatGPT callback URLs,
+`/register` relay instead. The gateway forwards allowed DCR requests to tsidp
+from inside the tailnet. It accepts only these callback URLs: HTTPS ChatGPT connector
+callbacks, Claude's `https://claude.ai/api/mcp/auth_callback` and
+`https://claude.com/api/mcp/auth_callback`, and Claude Code's loopback
+`http://localhost:<port>/callback` or `http://127.0.0.1:<port>/callback`. It also requires
 authorization-code clients, and the client-auth methods and scopes advertised by
 tsidp. Keep the authorization and token endpoints pointed at the issuer above.
 
@@ -61,10 +64,10 @@ When replacing `vera-tsidp`, preserve its `vera-tsidp-state` volume and existing
 environment (`TSIDP_ENABLE_STS=1`, `TSIDP_USE_FUNNEL=1`, `TAILSCALE_USE_WIP_CODE=1`,
 `TS_STATE_DIR=/data`, `TS_HOSTNAME=vera-idp`).
 
-The IdP advertises authorization-code and refresh-token grants and DCR. It does not
-advertise `offline_access`, but its authorization-code flow issues refresh tokens and
-its refresh-token grant is available. Use `openid profile email`; confirm ChatGPT
-actually renews a token after connector authorization before relying on long-lived access.
+The IdP advertises authorization-code and refresh-token grants, DCR, and
+`offline_access`. Claude requests `offline_access` when registering; ChatGPT uses
+`openid profile email`. Confirm each client actually renews a token after connector
+authorization before relying on long-lived access.
 
 ## SigmaRail read tool
 

@@ -28,12 +28,16 @@ PROTECTED_RESOURCE_METADATA = f"/.well-known/oauth-protected-resource{MCP_PATH}"
 DCR_PATH = "/register"
 DCR_MAX_BODY_BYTES = 16 * 1024
 DCR_ALLOWED_GRANTS = {"authorization_code", "refresh_token"}
-DCR_ALLOWED_SCOPES = {"openid", "profile", "email"}
+DCR_ALLOWED_SCOPES = {"openid", "profile", "email", "offline_access"}
 DCR_ALLOWED_AUTH_METHODS = {"client_secret_basic", "client_secret_post", "none"}
 CHATGPT_CALLBACK_PATHS = (
     re.compile(r"^/connector/oauth/[A-Za-z0-9_-]{1,128}$"),
     re.compile(r"^/connector_platform_oauth_redirect$"),
 )
+CLAUDE_CALLBACK_HOSTS = {"claude.ai", "claude.com"}
+CLAUDE_CALLBACK_PATH = "/api/mcp/auth_callback"
+LOOPBACK_CALLBACK_HOSTS = {"localhost", "127.0.0.1"}
+LOOPBACK_CALLBACK_PATH = "/callback"
 logger = logging.getLogger(__name__)
 HOP_BY_HOP = {
     b"connection", b"keep-alive", b"proxy-authenticate", b"proxy-authorization",
@@ -152,7 +156,11 @@ async def _proxy(
     body = await _body(receive) if body_override is None else body_override
     headers = []
     for key, value in scope.get("headers", []):
-        if key.lower() in HOP_BY_HOP or key.lower() in {b"host", b"authorization", b"x-mcp-gateway-identity", b"tailscale-funnel-request"}:
+        # httpx derives Content-Length from the buffered body, which may be a
+        # rewritten body_override with a different length than the original.
+        if key.lower() in HOP_BY_HOP or key.lower() in {
+            b"host", b"authorization", b"content-length", b"x-mcp-gateway-identity", b"tailscale-funnel-request"
+        }:
             continue
         headers.append((key.decode("latin-1"), value.decode("latin-1")))
     if identity:
@@ -179,7 +187,23 @@ async def _proxy(
         await send({"type": "http.response.body", "body": b"", "more_body": False})
 
 
-def _chatgpt_dcr_rejection(payload: object) -> str | None:
+def _is_allowed_callback(scheme: str, host: str | None, port: int | None, path: str) -> bool:
+    if scheme == "https" and port is None:
+        if host == "chatgpt.com":
+            return any(pattern.fullmatch(path) for pattern in CHATGPT_CALLBACK_PATHS)
+        if host in CLAUDE_CALLBACK_HOSTS:
+            return path == CLAUDE_CALLBACK_PATH
+        return False
+    # Claude Code completes OAuth on a loopback listener (RFC 8252 section 7.3).
+    return (
+        scheme == "http"
+        and host in LOOPBACK_CALLBACK_HOSTS
+        and port is not None
+        and path == LOOPBACK_CALLBACK_PATH
+    )
+
+
+def _dcr_rejection(payload: object) -> str | None:
     if not isinstance(payload, dict):
         return "body_not_object"
     redirect_uris = payload.get("redirect_uris")
@@ -194,16 +218,13 @@ def _chatgpt_dcr_rejection(payload: object) -> str | None:
         except ValueError:
             return "redirect_uri_invalid"
         if (
-            parsed.scheme != "https"
-            or parsed.hostname != "chatgpt.com"
-            or port is not None
-            or parsed.username is not None
+            parsed.username is not None
             or parsed.password is not None
             or parsed.query
             or parsed.fragment
-            or not any(pattern.fullmatch(parsed.path) for pattern in CHATGPT_CALLBACK_PATHS)
+            or not _is_allowed_callback(parsed.scheme, parsed.hostname, port, parsed.path)
         ):
-            return "redirect_uri_not_chatgpt"
+            return "redirect_uri_not_allowed"
     grants = payload.get("grant_types", ["authorization_code"])
     if (
         not isinstance(grants, list)
@@ -242,7 +263,7 @@ async def app(scope, receive, send):
         return
     # tsidp deliberately blocks DCR requests arriving through its Funnel. Relay
     # registration from this public gateway over the tailnet, and constrain it
-    # to ChatGPT callback URLs and the OAuth methods/scopes advertised by tsidp.
+    # to ChatGPT/Claude callback URLs and the OAuth methods/scopes advertised by tsidp.
     if path == DCR_PATH:
         if method == "OPTIONS":
             headers = [
@@ -270,9 +291,14 @@ async def app(scope, receive, send):
             registration = json.loads(request_body)
         except (UnicodeDecodeError, json.JSONDecodeError):
             registration = None
-        rejection = _chatgpt_dcr_rejection(registration)
+        rejection = _dcr_rejection(registration)
         if rejection:
-            logger.warning("Rejected OAuth DCR request: %s", rejection)
+            requested_scope = registration.get("scope") if isinstance(registration, dict) else None
+            logger.warning(
+                "Rejected OAuth DCR request: %s (scope=%r)",
+                rejection,
+                requested_scope[:256] if isinstance(requested_scope, str) else type(requested_scope).__name__,
+            )
             status, headers, body = _json(400, {"error": "unsupported_client_metadata"})
             await _send(send, status, headers, body)
             return
