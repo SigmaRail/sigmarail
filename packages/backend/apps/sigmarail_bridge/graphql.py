@@ -553,50 +553,11 @@ class Query(graphene.ObjectType):
         _authorize_tenant(info, tenant_id)
         pipeline_data = _json_object(pipeline, "pipeline")
 
-        from sigmarail_spec.strategy import PipelineDocument, compile_pipeline, pipeline_slot_warnings
+        from sigmarail_spec.strategy import validate_pipeline_document
 
-        try:
-            document = PipelineDocument.model_validate(pipeline_data)
-            catalog_digest = None
-            diagnostics = []
-            if document.slot_rules_version == 1:
-                from sigmarail_spec import DEFAULT_IMPLEMENTATION_CATALOG
-
-                DEFAULT_IMPLEMENTATION_CATALOG.bind_pipeline_document(document)
-                catalog_digest = DEFAULT_IMPLEMENTATION_CATALOG.digest
-                slots = document.slots.model_dump()
-                configured = {
-                    name for name, config in slots.items()
-                    if config.get("rules") or (name == "risk" and config.get("mode") == "no_risk")
-                }
-                diagnostics = [
-                    {
-                        "code": "slot_runtime_unavailable",
-                        "slot": name,
-                        "path": f"slots.{name}",
-                        "severity": "error",
-                        "message": f"The {name} slot has no canonical LEAN interpreter yet.",
-                    }
-                    for name in ("universe", "alpha", "portfolio", "risk", "execution")
-                    if name in configured
-                ]
-            else:
-                compile_pipeline(document)
-            warnings = pipeline_slot_warnings(pipeline_data)
-            diagnostics.extend(
-                {**warning, "severity": "warning", "path": f"slots.{warning['slot']}"}
-                for warning in warnings
-            )
-            return {
-                "valid": True,
-                "warnings": warnings,
-                "runnable": document.slot_rules_version != 1 and not warnings,
-                "compile_supported": document.slot_rules_version != 1,
-                "diagnostics": diagnostics,
-                "catalog_digest": catalog_digest,
-            }
-        except Exception as exc:  # Pydantic/spec compiler can raise validation or semantic errors.
-            return {"valid": False, "code": "validation_failed", "error": str(exc)}
+        # This is also the REST and MCP validation contract. Avoid parallel
+        # slot-readiness implementations drifting as capabilities are added.
+        return validate_pipeline_document(pipeline_data)
 
     @staticmethod
     def resolve_sigmarail_strategy_compile_pipeline(root, info, pipeline, tenant_id):

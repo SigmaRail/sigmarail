@@ -64,6 +64,8 @@ def validate_pipeline_document(document: Mapping[str, Any]) -> dict[str, Any]:
         warnings = pipeline_slot_warnings(migrated)
         runtime_errors = pipeline_slot_runtime_diagnostics(migrated)
         canonical = parsed.slot_rules_version == 1
+        migration_data = dict(migration.__dict__)
+        migration_data["operations"] = list(migration.operations)
         diagnostics = [
             *runtime_errors,
             *[
@@ -75,7 +77,7 @@ def validate_pipeline_document(document: Mapping[str, Any]) -> dict[str, Any]:
             "valid": True,
             "warnings": warnings,
             "normalized_document": normalize_pipeline_document(migrated),
-            "migration": migration.__dict__,
+            "migration": migration_data,
             "catalog_digest": catalog_digest,
             "runnable": not warnings and not runtime_errors and not canonical,
             "compile_supported": not canonical,

@@ -183,6 +183,50 @@ def test_canonical_pipeline_validation_returns_slot_warnings_without_claiming_ru
     }
 
 
+def test_rest_pipeline_validation_returns_shared_diagnostics_for_populated_slots(
+    user, tenant, tenant_membership_factory
+):
+    from sigmarail_spec.strategy import validate_pipeline_document
+
+    tenant_membership_factory(user=user, tenant=tenant)
+    client = _client(user)
+    draft = {
+        "schema_version": 2,
+        "expression_dialect_version": 3,
+        "slot_rules_version": 1,
+        "strategy_name": "Universe only",
+        "universe_query": {
+            "version": 1,
+            "from": "screener",
+            "select": ["ticker", "close"],
+            "where": {"type": "gte", "left": {"type": "col", "name": "close"}, "right": {"type": "lit", "value": 0}},
+            "order_by": [{"field": "ticker", "direction": "asc"}],
+            "limit_per_day": 100,
+        },
+        "slots": {
+            "universe": {"rules": [{
+                "id": "include-all", "label": "Include all", "priority": 0,
+                "once": False, "once_scope": None,
+                "when": {"type": "bool", "value": True},
+                "then": [{"type": "include_candidate"}],
+            }]},
+            "alpha": {"rules": []}, "portfolio": {"rules": []},
+            "risk": {"mode": None, "rules": []}, "execution": {"rules": []},
+        },
+    }
+    with patch("apps.sigmarail_bridge.strategy_catalog._workspace_for_request", return_value=(tenant, None)):
+        response = client.post("/api/strategy/pipelines/validate", draft, format="json")
+
+    assert response.status_code == 200
+    assert response.json() == validate_pipeline_document(draft)
+    assert response.json()["runnable"] is False
+    assert any(
+        diagnostic["code"] == "slot_runtime_unavailable"
+        and diagnostic["slot"] == "universe"
+        for diagnostic in response.json()["diagnostics"]
+    )
+
+
 def test_strategy_portfolio_compiler_and_decompiler_use_sigma_rail_spec_without_proxy(
     user, tenant, tenant_membership_factory
 ):

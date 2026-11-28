@@ -167,6 +167,52 @@ def test_graphql_validate_canonical_draft_returns_warnings_without_compiling():
     }
 
 
+def test_graphql_validate_uses_shared_spec_diagnostics_for_populated_slots():
+    from sigmarail_spec.strategy import validate_pipeline_document
+
+    tenant = SimpleNamespace(pk="tenant-1")
+    pipeline = {
+        "schema_version": 2,
+        "expression_dialect_version": 3,
+        "slot_rules_version": 1,
+        "strategy_name": "Universe only",
+        "universe_query": {
+            "version": 1,
+            "from": "screener",
+            "select": ["ticker", "close"],
+            "where": {"type": "gte", "left": {"type": "col", "name": "close"}, "right": {"type": "lit", "value": 0}},
+            "order_by": [{"field": "ticker", "direction": "asc"}],
+            "limit_per_day": 100,
+        },
+        "slots": {
+            "universe": {"rules": [{
+                "id": "include-all", "label": "Include all", "priority": 0,
+                "once": False, "once_scope": None,
+                "when": {"type": "bool", "value": True},
+                "then": [{"type": "include_candidate"}],
+            }]},
+            "alpha": {"rules": []}, "portfolio": {"rules": []},
+            "risk": {"mode": None, "rules": []}, "execution": {"rules": []},
+        },
+    }
+    expected = validate_pipeline_document(pipeline)
+    with patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=tenant):
+        actual = Query.resolve_sigmarail_strategy_validate_pipeline(
+            None,
+            SimpleNamespace(context=SimpleNamespace(user=object())),
+            pipeline,
+            "tenant-relay-id",
+        )
+
+    assert actual == expected
+    assert actual["runnable"] is False
+    assert any(
+        diagnostic["code"] == "slot_runtime_unavailable"
+        and diagnostic["slot"] == "universe"
+        for diagnostic in actual["diagnostics"]
+    )
+
+
 def test_invalid_strategy_ast_is_rejected_without_writing():
     tenant = SimpleNamespace(pk="tenant-1")
     with (

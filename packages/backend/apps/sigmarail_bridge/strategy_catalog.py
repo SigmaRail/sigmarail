@@ -119,42 +119,13 @@ class StrategyPipelineValidateView(APIView):
         if error:
             return error
         body = request.data if isinstance(request.data, dict) else {}
-        try:
-            document = PipelineDocument.model_validate(body)
-            from sigmarail_spec.strategy import pipeline_slot_warnings
+        from sigmarail_spec.strategy import validate_pipeline_document
 
-            warnings = pipeline_slot_warnings(body)
-            if document.slot_rules_version == 1:
-                from sigmarail_spec import DEFAULT_IMPLEMENTATION_CATALOG
-
-                DEFAULT_IMPLEMENTATION_CATALOG.bind_pipeline_document(document)
-                configured = {
-                    name for name, config in document.slots.model_dump().items()
-                    if config.get("rules") or (name == "risk" and config.get("mode") == "no_risk")
-                }
-                diagnostics = [
-                    {
-                        "code": "slot_runtime_unavailable",
-                        "slot": name,
-                        "path": f"slots.{name}",
-                        "severity": "error",
-                        "message": f"The {name} slot has no canonical LEAN interpreter yet.",
-                    }
-                    for name in ("universe", "alpha", "portfolio", "risk", "execution")
-                    if name in configured
-                ]
-                diagnostics.extend({**warning, "severity": "warning", "path": f"slots.{warning['slot']}"} for warning in warnings)
-                return Response({
-                    "valid": True,
-                    "runnable": False,
-                    "compile_supported": False,
-                    "warnings": warnings,
-                    "diagnostics": diagnostics,
-                })
-            compile_pipeline(document)
-            return Response({"valid": True, "runnable": not warnings, "warnings": warnings, "diagnostics": []})
-        except Exception as exc:
-            return Response({"valid": False, "error": str(exc)})
+        # Keep REST validation byte-for-byte aligned with GraphQL/MCP and the
+        # Spec contract. In particular, populated canonical slots must report
+        # runtime errors instead of appearing runnable merely because binding
+        # succeeded.
+        return Response(validate_pipeline_document(body))
 
 
 class StrategyPortfolioCompileView(APIView):
