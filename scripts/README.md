@@ -40,7 +40,7 @@ commands. The SigmaRail loader also accepts mounted secret-file paths through
 ./scripts/data-updater.sh build
 ./scripts/data-updater.sh up
 ./scripts/data-updater.sh logs
-SIGMARAIL_RUN_ACK='I understand this runs a production data update' ./scripts/data-updater.sh run
+./scripts/data-updater.sh run
 ./scripts/data-updater.sh stop
 ```
 
