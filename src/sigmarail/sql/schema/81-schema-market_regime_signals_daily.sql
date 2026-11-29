@@ -332,13 +332,14 @@ br_feat AS (
 ),
 spy AS (
   SELECT date, `close` AS spy_close, sma50d AS spy_sma50d, sma200d AS spy_sma200d, volume AS spy_volume
-  FROM daily_metrics
+  -- FINAL: unmerged duplicate rows would make lagInFrame read the same session.
+  FROM daily_metrics FINAL
   WHERE ticker = 'SPY'
     AND date BETWEEN addDays(toDate({chunk_start_date:String}), -252) AND toDate({chunk_end_date:String})
 ),
 vix AS (
   SELECT date, `close` AS vix_close, sma50d AS vix_sma50d, sma200d AS vix_sma200d
-  FROM daily_metrics
+  FROM daily_metrics FINAL
   WHERE ticker = '^VIX'
     AND date BETWEEN addDays(toDate({chunk_start_date:String}), -252) AND toDate({chunk_end_date:String})
 ),

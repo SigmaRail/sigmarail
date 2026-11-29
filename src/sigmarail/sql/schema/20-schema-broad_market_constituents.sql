@@ -34,13 +34,13 @@ WITH volume_20d AS (
         volume,
         avg(volume) OVER (PARTITION BY ticker ORDER BY date ROWS BETWEEN 19 PRECEDING AND CURRENT ROW) AS avg_vol_20d,
         avg(`close` * volume) OVER (PARTITION BY ticker ORDER BY date ROWS BETWEEN 19 PRECEDING AND CURRENT ROW) AS adv20_dollar
-    FROM sep
+    FROM sep FINAL
 )
 SELECT
     v.date,
     v.ticker
 FROM volume_20d AS v
-JOIN tickers AS t ON v.ticker = t.ticker
+JOIN tickers AS t FINAL ON v.ticker = t.ticker
 WHERE
     v.`close` >= 10.0
     AND v.avg_vol_20d >= 400000

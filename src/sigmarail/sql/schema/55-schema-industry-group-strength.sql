@@ -68,10 +68,10 @@ industry_daily_rs AS (
         c.sicindustry AS industry,
         rs.date AS date,
         avg(rs.rs_rating) AS avg_daily_rs_rating
-    FROM relative_strength AS rs
+    FROM relative_strength AS rs FINAL
     -- PIT labels via daily classification snapshots (#164) — no lookahead
     -- from current-state tickers.
-    ASOF LEFT JOIN ticker_classification_daily AS c
+    ASOF LEFT JOIN ticker_classification_daily AS c FINAL
         ON c.ticker = rs.ticker AND rs.date >= c.date
     -- NEW: Only process dates that need updating
     INNER JOIN dates_needing_update dnu ON rs.date = dnu.date

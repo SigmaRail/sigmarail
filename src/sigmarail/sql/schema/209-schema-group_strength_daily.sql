@@ -88,7 +88,7 @@ members AS (
         c.industry
     FROM relative_strength_ranks r FINAL
     INNER JOIN updates_dates ud ON r.date = ud.date
-    ASOF LEFT JOIN ticker_classification_daily c
+    ASOF LEFT JOIN ticker_classification_daily c FINAL
         ON c.ticker = r.ticker AND r.date >= c.date
     INNER JOIN daily_metrics dm FINAL
         ON dm.ticker = r.ticker AND dm.date = r.date

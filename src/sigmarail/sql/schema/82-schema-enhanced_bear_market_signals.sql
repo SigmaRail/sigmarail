@@ -177,9 +177,9 @@ SELECT
         'no_confirmation'
     ) AS confirmation_conditions
 
-FROM daily_metrics spy
-LEFT JOIN daily_metrics_derived derived ON spy.date = derived.date AND spy.ticker = derived.ticker
-LEFT JOIN broad_market_breadth breadth ON spy.date = breadth.date
+FROM daily_metrics spy FINAL
+LEFT JOIN daily_metrics_derived derived FINAL ON spy.date = derived.date AND spy.ticker = derived.ticker
+LEFT JOIN broad_market_breadth breadth FINAL ON spy.date = breadth.date
 -- NEW: Only process dates that need updating
 INNER JOIN dates_needing_update dnu ON spy.date = dnu.date
 WHERE spy.ticker = 'SPY'

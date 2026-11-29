@@ -18,7 +18,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/20-schema-broad_market_constituents.sql",
-      "sql_sha256": "055eb7422842a808791edcbdffce7198eeed8fb8825c3665d378469641883de2",
+      "sql_sha256": "a8843eb7a6df10bbf34f3d6e2608af8bc496b33dec4502d6a4d1d66cbcee57b6",
       "target": "broad_market_constituents",
       "view": "xform_broad_market_constituents"
     },
@@ -122,7 +122,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/21-schema-sp500_membership_periods.sql",
-      "sql_sha256": "3a93b276304a96116deb0d33d7467ea2ccc812ea675536af69bc2737d36b2608",
+      "sql_sha256": "cd466e03f917f7fb927b87442637cd1a37574914fcd7b28521bd897622762489",
       "target": "sp500_membership_periods",
       "view": "xform_sp500_membership_periods"
     },
@@ -725,7 +725,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/168-schema-ary_derived.sql",
-      "sql_sha256": "e40756f58eac808d82f1dbd8c181940c187fe02ed7d382b4efe911c4ec219802",
+      "sql_sha256": "21a68ac76d48faf0e177a1aca115910461987207e3ef7255b28c836cc183ba3a",
       "target": "ary_derived",
       "view": "xform_ary_derived"
     },
@@ -754,7 +754,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/169-schema-mrq_derived.sql",
-      "sql_sha256": "0d63cfab7b8336f98baca3e085c69cee025053302d958d79cc97c9a9f82cff69",
+      "sql_sha256": "76f4d1f1f2bd465ed31c6b7dcd3b35eefad424325ddf9362af34f5f3bf0c8821",
       "target": "mrq_derived",
       "view": "xform_mrq_derived"
     },
@@ -797,7 +797,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/170-schema-mrt_derived.sql",
-      "sql_sha256": "a62bce8d1e719ee29f21d842268b40ba543425dafdc9d1537beea31fd941f845",
+      "sql_sha256": "6b2f30a727fbc926ec52fee3c9f65a3af0ae7131ae528c81ac98b09ef6a3571f",
       "target": "mrt_derived",
       "view": "xform_mrt_derived"
     },
@@ -827,7 +827,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/171-schema-mry_derived.sql",
-      "sql_sha256": "4008c3715c4b4e511757357bbb8862b5bfaa0c32661fdc7875f7f59c7509b1cc",
+      "sql_sha256": "0b941bde6a7fc3d375fa7b99ce6234736a227859ea5da2459b1e4edfff1dadcf",
       "target": "mry_derived",
       "view": "xform_mry_derived"
     },
@@ -863,7 +863,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/175-schema-art_derived.sql",
-      "sql_sha256": "01e61bf3b3b4e5b7bb9b616de0dd0a1bdf83592ca07cfaacbdb7119a2a9d23be",
+      "sql_sha256": "014a8152ce5bd12549c6fd1aa32180650af9c7e17bd207f9d29bb582e1b574db",
       "target": "art_derived",
       "view": "xform_art_derived"
     },
@@ -1194,7 +1194,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/54-schema-broad_market_breadth.sql",
-      "sql_sha256": "1db23adde5591bf8f0988b3e77b2cb593d3899725b39081e513064042a48b484",
+      "sql_sha256": "e7acd6d268f6006ceb14c963eea15d7d99f3a6070ca772bbe5b07251d9f74601",
       "target": "broad_market_breadth",
       "view": "xform_broad_market_breadth"
     },
@@ -1219,7 +1219,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/55-schema-industry-group-strength.sql",
-      "sql_sha256": "229371f6748e6492bd9e636b7b95e02b75ef1261b1b16f6d1c6a9bbf0864ae20",
+      "sql_sha256": "295b324ad415408ddd6a2f7c3494d5167a8572d332c75fef84511f51ce2176ba",
       "target": "industry_group_strength",
       "view": "xform_industry_group_strength"
     },
@@ -1244,7 +1244,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/56-schema-broad-market-breadth-weekly.sql",
-      "sql_sha256": "6b1686f9f9219b66339294cfe1fece51c4a1df2a1b10225911cade6f376da45d",
+      "sql_sha256": "dd64251ce63706be3d347f4f1022cf657c52fc0ee70feed8f2b2e4b7b9d67f5e",
       "target": "broad_market_breadth_weekly",
       "view": "xform_broad_market_breadth_weekly"
     },
@@ -1269,7 +1269,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/61-schema-sata-score.sql",
-      "sql_sha256": "a2e5eab8c4b4c2cfce4048911b90ebd73b6e7d2fcfbd1af8bb7cfd52a20cc5bd",
+      "sql_sha256": "2ff7bf64525062961babf140a776d1d0285ca1120d74305aa5f0b6eeb14526cf",
       "target": "sata_score",
       "view": "xform_sata_score"
     },
@@ -1405,7 +1405,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/82-schema-enhanced_bear_market_signals.sql",
-      "sql_sha256": "b1d70e2b92d958885e6cd8ac0524bafc087730254456bab91cd2562ea03ed133",
+      "sql_sha256": "ddf14a03a8ace7ec58c79f40176ea4a81af852d029678faf55e38a4a3ff13526",
       "target": "enhanced_bear_market_signals",
       "view": "xform_enhanced_bear_market_signals"
     },
@@ -1446,7 +1446,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/80-schema-market_regime_signals.sql",
-      "sql_sha256": "6d004cfe59f9ff6d37a8e74ff04d632c9f39597dc0f34bf9a67fa60e6303bdab",
+      "sql_sha256": "af2b6b87bc6fa24fd3afd7421a2880dc87197a4b33efb2ea6346308d26f48ec4",
       "target": "market_regime_signals",
       "view": "xform_market_regime_signals"
     },
@@ -1511,7 +1511,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/81-schema-market_regime_signals_daily.sql",
-      "sql_sha256": "f6893abe338b93aa5234f14320677778f79dae6f0b49959cf36d574f38a75e72",
+      "sql_sha256": "5df279309d963feecd0d5c5eaefc3a59e255c3072325a2513cf781ad2dcf3111",
       "target": "market_regime_signals_daily",
       "view": "xform_market_regime_signals_daily"
     },
@@ -2381,7 +2381,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/186-schema-screener_forecast_models_daily.sql",
-      "sql_sha256": "a28ded503d6a6edec3479279bb47b1475a1215db9dcf8c3fc792ffe473558674",
+      "sql_sha256": "b34c0da709ebbdbb5aa90a4664e1dd4d4fcfc86d3dc56a97a0c0d2f15b043729",
       "target": "screener_forecast_models_daily",
       "view": "xform_screener_forecast_models_daily"
     },
@@ -2510,7 +2510,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/209-schema-group_strength_daily.sql",
-      "sql_sha256": "ebe8f93c8dc62dd2a4cb2ee061f4d3fa9d8441d932df5246e8dc636149a9f2c8",
+      "sql_sha256": "f11a7660d651cab6a06375d3d66a816e5ae23c4168bf78dc63e9f1abdadaac32",
       "target": "group_strength_daily",
       "view": "xform_group_strength_daily"
     }

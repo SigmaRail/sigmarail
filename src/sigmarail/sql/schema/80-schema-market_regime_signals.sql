@@ -192,13 +192,13 @@ all_weeks AS (
             price_vs_sma40w_pct,
             sma40w_slope_pct,
             is_sma30w_above_sma40w_duration
-        FROM market_trend_template
+        FROM market_trend_template FINAL
     ) AS t
     LEFT JOIN (
         SELECT
             date,
             pct_sp500_above_sma40w
-        FROM broad_market_breadth_weekly
+        FROM broad_market_breadth_weekly FINAL
     ) AS b ON t.date = b.date
     WHERE t.date + toIntervalDay(4) <= (SELECT max(date) FROM daily_price_sequence FINAL)
 ),

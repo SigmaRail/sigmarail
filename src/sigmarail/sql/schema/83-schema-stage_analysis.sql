@@ -461,7 +461,7 @@ LEFT JOIN relative_strength AS rs FINAL ON (stock.ticker = rs.ticker) AND (stock
 -- from current-state tickers.
 ASOF LEFT JOIN (
     SELECT ticker, date, sector
-    FROM ticker_classification_daily
+    FROM ticker_classification_daily FINAL
     WHERE date <= toDate({chunk_end_date:String})
 ) AS cls ON (cls.ticker = stock.ticker) AND (stock.date >= cls.date)
 -- Read 10 trading-day lookback beyond the chunk so the 5-day smoothing window

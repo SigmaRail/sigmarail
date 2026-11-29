@@ -87,7 +87,7 @@ MarketBreadthDaily AS (
         countIf(dm.sma20d IS NOT NULL AND dm.`close` > dm.sma20d) / nullIf(countIf(dm.sma20d IS NOT NULL), 0) AS pct_above_sma20d,
         countIf(dm.sma50d IS NOT NULL AND dm.`close` > dm.sma50d) / nullIf(countIf(dm.sma50d IS NOT NULL), 0) AS pct_above_sma50d,
         countIf(dm.sma200d IS NOT NULL AND dm.`close` > dm.sma200d) / nullIf(countIf(dm.sma200d IS NOT NULL), 0) AS pct_above_sma200d
-    FROM daily_metrics AS dm
+    FROM daily_metrics AS dm FINAL
     JOIN broad_market_constituents AS bmc ON dm.ticker = bmc.ticker AND dm.date = bmc.date
     -- NEW: Only process dates that need updating
     INNER JOIN dates_needing_update dnu ON dm.date = dnu.date

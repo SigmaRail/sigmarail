@@ -66,8 +66,8 @@ sp500_weekly_metrics AS (
         wm.date AS date,
         wm.close,
         wm.sma40w
-    FROM weekly_metrics AS wm
-    INNER JOIN sp500_membership_periods AS sp ON wm.ticker = sp.ticker
+    FROM weekly_metrics AS wm FINAL
+    INNER JOIN sp500_membership_periods AS sp FINAL ON wm.ticker = sp.ticker
         AND wm.date >= sp.member_start_date AND wm.date < sp.member_end_date
     -- NEW: Only process dates that need updating
     INNER JOIN dates_needing_update dnu ON wm.date = dnu.date
