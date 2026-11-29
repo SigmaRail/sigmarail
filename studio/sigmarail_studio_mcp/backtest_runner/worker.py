@@ -122,6 +122,16 @@ def _claim_pending_job() -> dict[str, Any] | None:
             reference.save(update_fields=["status", "error_message", "updated_at"])
             return {"invalid": True, "job_id": reference.job_id, "error": reference.error_message}
 
+        schema_version = configuration.get("strategy_schema_version") or 1
+        v3_run_spec = configuration.get("v3_run_spec")
+        is_v3 = str(schema_version) == "3" and strategy.get("kind") == "sigmarail.strategy"
+        if is_v3 and not isinstance(v3_run_spec, dict):
+            # ADR 0007: a version 3 run states its run spec; never fill one in here.
+            reference.status = "failed"
+            reference.error_message = "Queued version 3 backtest is missing its run spec."
+            reference.save(update_fields=["status", "error_message", "updated_at"])
+            return {"invalid": True, "job_id": reference.job_id, "error": reference.error_message}
+
         strategy_json = json.dumps(strategy, separators=(",", ":"), sort_keys=True)
         evaluation = configuration.get("evaluation")
         if not isinstance(evaluation, dict):
@@ -137,14 +147,14 @@ def _claim_pending_job() -> dict[str, Any] | None:
         })
         reference.progress = progress
         reference.save(update_fields=["status", "progress", "updated_at"])
-        return {
+        claimed = {
             "job_id": reference.job_id,
             "ir_id": reference.ir_id,
             "start_date": start_date,
             "end_date": end_date,
             "lean_project": str(configuration.get("lean_project") or "SigmaRailTradingLab"),
             "strategy_content_hash": reference.strategy_content_hash,
-            "strategy_schema_version": configuration.get("strategy_schema_version") or 1,
+            "strategy_schema_version": schema_version,
             "strategy_base64": base64.b64encode(strategy_json.encode("utf-8")).decode("ascii"),
             "evaluation": {
                 key: str(value)
@@ -152,6 +162,9 @@ def _claim_pending_job() -> dict[str, Any] | None:
                 if key in {"initial-cash", "benchmark", "run-costs"} and value is not None
             },
         }
+        if is_v3:
+            claimed["v3_run_spec"] = v3_run_spec
+        return claimed
 
 
 def _run_claimed_job(job: dict[str, Any]) -> dict[str, Any]:
@@ -165,6 +178,10 @@ def _run_claimed_job(job: dict[str, Any]) -> dict[str, Any]:
         "SIGMARAIL_STRATEGY_SCHEMA_VERSION": str(job["strategy_schema_version"]),
         **job.get("evaluation", {}),
     }
+    if job.get("v3_run_spec") is not None:
+        from sigmarail_studio_mcp.backtest_runner.v3 import V3_RUN_SPEC_ENV
+
+        extra_env[V3_RUN_SPEC_ENV] = json.dumps(job["v3_run_spec"], sort_keys=True, separators=(",", ":"))
     run_finished = threading.Event()
     shutdown_watcher = threading.Thread(
         target=_cancel_job_on_shutdown,

@@ -1,0 +1,230 @@
+"""Saving and submitting version 3 strategy documents (ADR 0007, ADR 0009; issue #33 M1)."""
+
+import copy
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+from graphql_relay import to_global_id
+from rest_framework.test import APIClient
+
+from apps.sigmarail_bridge.graphql import Mutation
+from apps.sigmarail_bridge.models import WorkspaceBacktestReference, WorkspaceStrategyReference
+from sigmarail_studio_mcp.backtest_runner.worker import _claim_pending_job
+
+pytestmark = pytest.mark.django_db
+
+STATED_COSTS = {"commission_per_share": 0.005, "commission_minimum": 1.0, "slippage_bps": 5.0}
+
+
+def _spy_document() -> dict:
+    import sigmarail_spec
+
+    root = Path(sigmarail_spec.__file__).resolve().parents[2]
+    path = root / "examples" / "v3" / "spy-buy-and-hold.json"
+    if path.is_file():
+        return json.loads(path.read_text(encoding="utf-8"))
+    pytest.skip("the Spec examples are not mounted")
+
+
+def _client(user, tenant, tenant_membership_factory):
+    tenant_membership_factory(user=user, tenant=tenant)
+    client = APIClient()
+    client.force_authenticate(user=user)
+    return client
+
+
+def _post(client, tenant, path, body):
+    return client.post(path, body, format="json", HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id))
+
+
+# --- saving -----------------------------------------------------------------------------------
+
+def test_valid_v3_document_is_saved_as_schema_version_3(user, tenant, tenant_membership_factory):
+    client = _client(user, tenant, tenant_membership_factory)
+    document = _spy_document()
+    response = _post(client, tenant, "/api/backtests/specs", {"ir_id": "spy-v3", "title": "SPY", "spec": document})
+
+    assert response.status_code == 201, response.json()
+    assert response.json()["spec_schema_version"] == 3
+    reference = WorkspaceStrategyReference.objects.get(ir_id="spy-v3")
+    assert reference.spec == document
+    assert reference.spec_schema_version == 3
+    assert reference.pipeline_document is None
+
+
+@pytest.mark.parametrize("mutate, code", [
+    (lambda d: d.pop("execution"), "invalid_document"),
+    (lambda d: d["universe"]["query"].update(fields={"symbol": {"type": "ref", "ns": "row", "field": "ticker"}}),
+     "missing_ticker"),
+    (lambda d: d.update(version=2), "unsupported_version"),
+])
+def test_invalid_v3_document_is_rejected_with_diagnostics(user, tenant, tenant_membership_factory, mutate, code):
+    client = _client(user, tenant, tenant_membership_factory)
+    document = _spy_document()
+    mutate(document)
+    response = _post(client, tenant, "/api/backtests/specs", {"ir_id": "bad-v3", "title": "Bad", "spec": document})
+
+    assert response.status_code == 400
+    body = response.json()
+    assert body["code"] == "invalid_strategy_document"
+    assert code in {d["code"] for d in body["diagnostics"]}, body
+    assert not WorkspaceStrategyReference.objects.filter(ir_id="bad-v3").exists()
+
+
+def test_legacy_spec_with_schema_version_3_stays_legacy(user, tenant, tenant_membership_factory):
+    """Legacy algorithm specs also say SchemaVersion 3; only the document kind selects v3."""
+    client = _client(user, tenant, tenant_membership_factory)
+    legacy = {"SchemaVersion": 3, "Kind": "SigmaRailStrategyV1"}
+    response = _post(client, tenant, "/api/backtests/specs",
+                     {"ir_id": "legacy-3", "title": "Legacy", "spec": legacy, "spec_schema_version": 3})
+    assert response.status_code == 201
+    assert WorkspaceStrategyReference.objects.get(ir_id="legacy-3").spec_schema_version == 3
+    response = _post(client, tenant, "/api/backtests/jobs", {
+        "ir_id": "legacy-3", "start_date": "2024-12-02", "end_date": "2024-12-05", "cost_assumptions": STATED_COSTS,
+    })
+    assert response.status_code == 202
+    reference = WorkspaceBacktestReference.objects.get(job_id=response.json()["job_id"])
+    assert "v3_run_spec" not in reference.configuration
+    assert "v3_run_spec" not in _claim_pending_job()
+
+
+def test_v3_document_cannot_carry_a_legacy_pipeline(user, tenant, tenant_membership_factory):
+    client = _client(user, tenant, tenant_membership_factory)
+    response = _post(client, tenant, "/api/backtests/specs",
+                     {"ir_id": "spy-v3", "title": "SPY", "spec": _spy_document(), "pipeline_document": {}})
+    assert response.status_code == 400
+    assert response.json()["code"] == "invalid_strategy_document"
+
+
+def test_legacy_save_is_unchanged(user, tenant, tenant_membership_factory):
+    client = _client(user, tenant, tenant_membership_factory)
+    response = _post(client, tenant, "/api/backtests/specs",
+                     {"ir_id": "legacy", "title": "Legacy", "spec": {"SchemaVersion": 2}, "spec_schema_version": 2})
+    assert response.status_code == 201
+    assert WorkspaceStrategyReference.objects.get(ir_id="legacy").spec_schema_version == 2
+
+
+def test_save_strategy_mutation_validates_and_saves_v3_documents_whole():
+    tenant = SimpleNamespace(pk="tenant-1")
+    info = SimpleNamespace(context=SimpleNamespace(user=object()))
+    document = _spy_document()
+    expected = {"ok": True, "result": {"ir_id": "spy-v3"}}
+    with (
+        patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=tenant),
+        patch("apps.sigmarail_bridge.graphql._workspace_api_call", return_value=expected) as api_call,
+        patch("sigmarail_spec.strategy.compile_pipeline") as compile_pipeline,
+    ):
+        result = Mutation.resolve_sigmarail_save_strategy(None, info, "tenant-relay-id", "spy-v3", "SPY", document)
+        broken = copy.deepcopy(document)
+        del broken["risk"]
+        rejected = Mutation.resolve_sigmarail_save_strategy(None, info, "tenant-relay-id", "bad", "Bad", broken)
+
+    assert result is expected
+    payload = api_call.call_args.args[4]
+    assert api_call.call_count == 1
+    assert payload["spec"] == document and payload["spec_schema_version"] == 3
+    assert "pipeline_document" not in payload
+    compile_pipeline.assert_not_called()
+    assert rejected["ok"] is False and rejected["code"] == "INVALID_STRATEGY_DOCUMENT"
+    assert rejected["diagnostics"]
+
+
+# --- submitting -------------------------------------------------------------------------------
+
+def _saved_v3(user, tenant):
+    return WorkspaceStrategyReference.objects.create(
+        tenant=tenant, owner_user=user, created_by=user, ir_id="spy-v3",
+        spec=_spy_document(), spec_schema_version=3, content_hash="e" * 64, synced=True,
+    )
+
+
+@pytest.mark.parametrize("extra_env, missing", [
+    ({}, "initial-cash, benchmark"),
+    ({"initial-cash": "100000"}, "benchmark"),
+    ({"benchmark": "SPY"}, "initial-cash"),
+])
+def test_v3_submit_requires_cash_and_benchmark(user, tenant, tenant_membership_factory, extra_env, missing):
+    client = _client(user, tenant, tenant_membership_factory)
+    _saved_v3(user, tenant)
+    response = _post(client, tenant, "/api/backtests/jobs", {
+        "ir_id": "spy-v3", "start_date": "2024-12-02", "end_date": "2024-12-05",
+        "cost_assumptions": STATED_COSTS, "extra_env": extra_env,
+    })
+    assert response.status_code == 400
+    assert response.json()["code"] == "invalid_run_settings"
+    assert f"missing {missing}" in response.json()["detail"]
+    assert not WorkspaceBacktestReference.objects.filter(tenant=tenant).exists()
+
+
+def test_v3_submit_queues_a_complete_run_spec_for_the_worker(user, tenant, tenant_membership_factory):
+    client = _client(user, tenant, tenant_membership_factory)
+    _saved_v3(user, tenant)
+    response = _post(client, tenant, "/api/backtests/jobs", {
+        "ir_id": "spy-v3", "start_date": "2024-12-02", "end_date": "2024-12-05",
+        "cost_assumptions": STATED_COSTS, "extra_env": {"initial-cash": "250000", "benchmark": "spy"},
+    })
+
+    assert response.status_code == 202, response.json()
+    reference = WorkspaceBacktestReference.objects.get(job_id=response.json()["job_id"])
+    expected = {
+        "start": "2024-12-02", "end": "2024-12-05", "cash": 250000.0, "benchmark": "SPY",
+        "costs": STATED_COSTS, "brokerage": {"model": "default", "account_type": "cash"},
+    }
+    assert reference.configuration["v3_run_spec"] == expected
+    assert reference.configuration["strategy_schema_version"] == 3
+    claimed = _claim_pending_job()
+    assert claimed["job_id"] == reference.job_id
+    assert claimed["strategy_schema_version"] == 3
+    assert claimed["v3_run_spec"] == expected
+
+
+def test_legacy_submit_carries_no_v3_run_spec(user, tenant, tenant_membership_factory):
+    client = _client(user, tenant, tenant_membership_factory)
+    WorkspaceStrategyReference.objects.create(
+        tenant=tenant, owner_user=user, created_by=user, ir_id="legacy",
+        spec={"SchemaVersion": 2}, spec_schema_version=2, content_hash="f" * 64, synced=True,
+    )
+    response = _post(client, tenant, "/api/backtests/jobs", {
+        "ir_id": "legacy", "start_date": "2024-12-02", "end_date": "2024-12-05", "cost_assumptions": STATED_COSTS,
+    })
+    assert response.status_code == 202
+    reference = WorkspaceBacktestReference.objects.get(job_id=response.json()["job_id"])
+    assert "v3_run_spec" not in reference.configuration
+    assert "v3_run_spec" not in _claim_pending_job()
+
+
+def test_worker_fails_a_v3_job_without_its_run_spec(user, tenant):
+    reference = WorkspaceBacktestReference.objects.create(
+        tenant=tenant, created_by=user, ir_id="spy-v3", job_id="v3-no-spec", run_id="v3-no-spec",
+        strategy_snapshot=_spy_document(),
+        configuration={"start_date": "2024-12-02", "end_date": "2024-12-05", "strategy_schema_version": 3},
+    )
+    claimed = _claim_pending_job()
+    assert claimed["invalid"] is True and claimed["job_id"] == reference.job_id
+    reference.refresh_from_db()
+    assert reference.status == "failed"
+    assert "run spec" in reference.error_message
+
+
+def test_submit_mutation_forwards_run_settings(user, tenant):
+    _saved_v3(user, tenant)
+    info = SimpleNamespace(context=SimpleNamespace(user=user))
+    with (
+        patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=tenant),
+        patch("apps.sigmarail_bridge.graphql._workspace_api_call", return_value={"ok": True}) as api_call,
+    ):
+        Mutation.resolve_sigmarail_submit_backtest(
+            None, info, "tenant-relay-id", "spy-v3", "2024-12-02", "2024-12-05", "v3-submit-key-1",
+            cost_assumptions=STATED_COSTS, initial_cash=100000.0, benchmark="spy",
+        )
+        Mutation.resolve_sigmarail_submit_backtest(
+            None, info, "tenant-relay-id", "spy-v3", "2024-12-02", "2024-12-05", "v3-submit-key-2",
+            cost_assumptions=STATED_COSTS,
+        )
+
+    with_settings, without = (call.args[4] for call in api_call.call_args_list)
+    assert with_settings["extra_env"] == {"initial-cash": 100000.0, "benchmark": "SPY"}
+    assert "extra_env" not in without

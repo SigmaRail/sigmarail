@@ -1520,8 +1520,11 @@ class Mutation(graphene.ObjectType):
         tenant_id=graphene.ID(required=True),
         description=(
             "Save a private versioned strategy in the active tenant. Validate and compile the canonical "
-            "PipelineDocument before saving. Writes AppTension PostgreSQL; never launches a backtest or trades. "
-            "Use expectedHash when updating an existing strategy to prevent overwriting newer edits."
+            "PipelineDocument before saving. A version 3 strategy document ({kind: sigmarail.strategy, "
+            "version: 3}) passed as pipelineDocument is validated as a whole and saved as schema version 3; "
+            "invalid documents are rejected with diagnostics. Writes AppTension PostgreSQL; never launches a "
+            "backtest or trades. Use expectedHash when updating an existing strategy to prevent overwriting "
+            "newer edits."
         ),
     )
     sigmarail_submit_backtest = GenericScalar(
@@ -1531,6 +1534,8 @@ class Mutation(graphene.ObjectType):
         idempotency_key=graphene.String(required=True),
         cost_assumptions=GenericScalar(required=True),
         out_of_sample_period=GenericScalar(),
+        initial_cash=graphene.Float(),
+        benchmark=graphene.String(),
         tenant_id=graphene.ID(required=True),
         description=(
             "Submit an asynchronous historical backtest for a saved, tenant-owned strategy. "
@@ -1538,7 +1543,8 @@ class Mutation(graphene.ObjectType):
             "{commission_per_share, commission_minimum, slippage_bps} (all numbers >= 0; there are no "
             "defaults; unknown keys are rejected). Costs are applied to the LEAN fee and slippage models "
             "and reported as the run's effective cost model. outOfSamplePeriod is recorded as experiment "
-            "metadata only and does not create a second run. Inspect the resulting run before conclusions."
+            "metadata only and does not create a second run. A version 3 strategy also requires initialCash "
+            "and benchmark (ADR 0007: no defaults). Inspect the resulting run before conclusions."
         ),
     )
     sigmarail_cancel_backtest = GenericScalar(
@@ -1595,6 +1601,24 @@ class Mutation(graphene.ObjectType):
     ):
         tenant = _authorize_tenant(info, tenant_id)
         pipeline_data = _json_object(pipeline_document, "pipelineDocument")
+        if pipeline_data.get("kind") == "sigmarail.strategy":
+            from .views import v3_document_diagnostics
+
+            diagnostics = v3_document_diagnostics(pipeline_data)
+            if diagnostics is not None:
+                first = diagnostics[0]
+                return {"ok": False, "code": "INVALID_STRATEGY_DOCUMENT",
+                        "message": f"{first['path']}: {first['message']}", "diagnostics": diagnostics}
+            return _workspace_api_call(info, tenant, "POST", "/api/backtests/specs", {
+                "ir_id": str(ir_id).strip(),
+                "title": str(title).strip(),
+                "spec": pipeline_data,
+                "spec_schema_version": 3,
+                "notes": str(notes or ""),
+                "category": str(category or ""),
+                "tags": tags or [],
+                "expected_hash": str(expected_hash or ""),
+            })
         try:
             from sigmarail_spec.strategy import PipelineDocument, compile_pipeline
             from screens.risk_rules import materialize_swing_risk_rules
@@ -1618,7 +1642,7 @@ class Mutation(graphene.ObjectType):
     @staticmethod
     def resolve_sigmarail_submit_backtest(
         root, info, tenant_id, ir_id, start_date, end_date, idempotency_key,
-        cost_assumptions=None, out_of_sample_period=None,
+        cost_assumptions=None, out_of_sample_period=None, initial_cash=None, benchmark=None,
     ):
         tenant = _authorize_tenant(info, tenant_id)
         try:
@@ -1639,6 +1663,13 @@ class Mutation(graphene.ObjectType):
             raise ValidationError(f"costAssumptions: {exc}") from exc
         if out_of_sample_period is not None and not isinstance(out_of_sample_period, dict):
             raise ValidationError("outOfSamplePeriod must be a JSON object.")
+        # Run settings travel as the jobs API's extra_env; the API validates them and,
+        # for a version 3 strategy, requires both (ADR 0007).
+        settings = {}
+        if initial_cash is not None:
+            settings["initial-cash"] = initial_cash
+        if benchmark is not None:
+            settings["benchmark"] = str(benchmark).strip().upper()
 
         from .models import WorkspaceBacktestReference
         from .views import _accessible_strategy
@@ -1658,6 +1689,8 @@ class Mutation(graphene.ObjectType):
             "cost_assumptions": cost_assumptions or {},
             "out_of_sample_period": out_of_sample_period or {},
         }
+        if settings:
+            request_data["settings"] = settings
         request_hash = hashlib.sha256(
             json.dumps(request_data, separators=(",", ":"), sort_keys=True).encode("utf-8")
         ).hexdigest()
@@ -1701,6 +1734,7 @@ class Mutation(graphene.ObjectType):
                 "request_hash": request_hash,
                 "cost_assumptions": cost_assumptions or {},
                 "out_of_sample_period": out_of_sample_period or {},
+                **({"extra_env": settings} if settings else {}),
             },
         )
         if result.get("ok"):

@@ -1,0 +1,129 @@
+"""Capture a version 3 strategy's Universe query results for one run (ADR 0014, ADR 0015).
+
+Decisions for session D use data through the session before D (ADR 0015), so the
+decision data dates of a run over ``[start, end]`` are the screener sessions before
+each screener session in that range: the latest session before ``start`` (when the
+screener has one) and every session from ``start`` up to, but not including, ``end``.
+
+For each decision date the document's Universe query runs once; its rows, in query
+order, are that date's ``members``. Every ticker that is a member on any date may be
+held, so for each date where such a ticker is not a member its query fields are read
+with a second query that keeps the same fields, filters on ``ticker IN (...)`` and
+has no limit. Those rows are ``others``; held symbols that leave the universe keep a
+row (``row.in_universe`` false). A ticker with no screener row on a date has none.
+
+The result is the ``sigmarail.universe_capture`` version 1 document the run package
+carries (``sigmarail_lab.v3.runtime.Capture``)::
+
+    {"kind": "sigmarail.universe_capture", "version": 1, "fields": [...],
+     "members": {as_of: [row, ...]}, "others": {as_of: {ticker: row}},
+     "query_sql_hash": "sha256:..."}
+
+Output is deterministic: dates ascending, members in query order (the compiled query
+always ends its ordering with ``ticker``), others keyed by ticker in ascending order.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from datetime import date, timedelta
+from typing import Any
+
+from sigmarail_spec.document import load_document, param_values
+from sigmarail_spec.lang.query import dump_query
+
+from sigmarail.universe import universe_session_dates
+from sigmarail.universe_v3 import execute_universe_query
+
+CAPTURE_KIND = "sigmarail.universe_capture"
+CAPTURE_VERSION = 1
+
+#: ``in`` expressions accept at most this many items (sigmarail_spec.lang.nodes.In).
+MAX_IN_ITEMS = 1000
+
+
+def _iso(value: date | str) -> date:
+    return value if isinstance(value, date) else date.fromisoformat(str(value))
+
+
+def decision_dates(sessions: Iterable[str], *, start: date | str, end: date | str) -> list[str]:
+    """Decision data dates for a run over ``[start, end]``, given screener sessions.
+
+    ``sessions`` are distinct screener dates (ISO strings, any order). The result is the
+    latest session before ``start`` (if any) followed by every session in ``[start, end)``,
+    ascending.
+    """
+    start_d, end_d = _iso(start), _iso(end)
+    if end_d < start_d:
+        raise ValueError("end is before start")
+    ordered = sorted({date.fromisoformat(s) for s in sessions})
+    before = [d for d in ordered if d < start_d]
+    inside = [d for d in ordered if start_d <= d < end_d]
+    return [d.isoformat() for d in (before[-1:] + inside)]
+
+
+def _others_query(query_json: dict[str, Any], tickers: list[str]) -> dict[str, Any]:
+    """The Universe query's fields for the listed tickers: no filter, order or limit."""
+    return {
+        **query_json,
+        "where": {"type": "in", "value": {"type": "ref", "ns": "row", "field": "ticker"}, "items": tickers},
+        "order_by": [],
+        "limit": None,
+    }
+
+
+def build_capture(
+    document: Mapping[str, Any], params: Mapping[str, Any] | None, *, start: date | str, end: date | str, client: Any,
+) -> dict[str, Any]:
+    """Run the document's Universe query for every decision date of ``[start, end]``.
+
+    ``params`` are overrides of the document's declared parameters (``{}`` for the
+    declared values). ``client`` is a clickhouse-connect client for the screener's
+    database. Read-only.
+    """
+    doc = load_document(dict(document))
+    values = param_values(doc, dict(params or {}))
+    query_json = dump_query(doc.universe.query)
+    fields = list(doc.universe.query.fields)
+
+    end_d = _iso(end)
+    sessions = universe_session_dates(through=(end_d - timedelta(days=1)).isoformat(), client=client)
+    dates = decision_dates(sessions, start=start, end=end_d)
+
+    members: dict[str, list[dict[str, Any]]] = {}
+    query_sql_hash: str | None = None
+    for as_of in dates:
+        result = execute_universe_query(query_json, as_of, values, client=client)
+        members[as_of] = result["rows"]
+        query_sql_hash = query_sql_hash or result["sql_hash"]
+
+    universe = sorted({str(row["ticker"]) for rows in members.values() for row in rows})
+    others: dict[str, dict[str, dict[str, Any]]] = {}
+    for as_of in dates:
+        present = {str(row["ticker"]) for row in members[as_of]}
+        missing = [t for t in universe if t not in present]
+        found: dict[str, dict[str, Any]] = {}
+        for i in range(0, len(missing), MAX_IN_ITEMS):
+            chunk = missing[i:i + MAX_IN_ITEMS]
+            rows = execute_universe_query(_others_query(query_json, chunk), as_of, values, client=client)["rows"]
+            for row in rows:
+                found[str(row["ticker"])] = row
+        if found:
+            others[as_of] = {t: found[t] for t in sorted(found)}
+
+    if query_sql_hash is None:
+        # No decision date: still state which statement the capture is for.
+        from sigmarail.universe_v3 import compile_universe_query, sql_hash
+
+        query_sql_hash = sql_hash(compile_universe_query(query_json, start, values)[1])
+    return {
+        "kind": CAPTURE_KIND,
+        "version": CAPTURE_VERSION,
+        "fields": fields,
+        "members": members,
+        "others": others,
+        "query_sql_hash": query_sql_hash,
+    }
+
+
+__all__ = ["CAPTURE_KIND", "CAPTURE_VERSION", "build_capture", "decision_dates"]
