@@ -72,10 +72,6 @@ compose() {
 
 case "${1:-}" in
   up)
-    if [[ "${SIGMARAIL_INSTALL_ACK:-}" != "I understand this starts the scheduled data updater" ]]; then
-      echo "Starting this service schedules production data writes. Set SIGMARAIL_INSTALL_ACK='I understand this starts the scheduled data updater' after reviewing the target." >&2
-      exit 2
-    fi
     load_keychain_secrets
     compose up -d --build data-updater
     ;;
