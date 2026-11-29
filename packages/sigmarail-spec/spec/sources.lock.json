@@ -33,7 +33,7 @@
       "revision": null
     },
     "studio": {
-      "content_sha256": "499f39c0846b70ad36170472cac98b0dd5c3338ee5df5a40fb69cac4b213ab89",
+      "content_sha256": "c0676f64f9048f0aa16bf6b03955aa80657ea4a302db09ed78b9d90a7dc8e11f",
       "hashed_paths": [
         "studio/api/lean_universe.py",
         "studio/config/urls.py",
@@ -47,7 +47,7 @@
       "revision": null
     },
     "trading_lab": {
-      "content_sha256": "e49d945ac6b05ca070d54ebe6ba8f62ac561fd8b505816167b7283f2df6f0cfb",
+      "content_sha256": "11ea3150a185ec4e3b6d31781f15d5182c142ba54255b0c7020b8745e46ec960",
       "hashed_paths": [
         "src/sigmarail_lab/ir",
         "src/sigmarail_lab/runtime",

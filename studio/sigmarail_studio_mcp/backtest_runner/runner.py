@@ -923,7 +923,7 @@ def _build_lean_cmd(
     # Forward the immutable strategy snapshot's parameters explicitly.
     for key, value in (algorithm_parameters or {}).items():
         if value is None or str(key) in {
-            "start-date", "end-date", "run-id", "sigmarail-strategy-id"
+            "start-date", "end-date", "run-id", "sigmarail-strategy-id", "run-costs"
         }:
             continue
         parameter_value = (
@@ -937,7 +937,7 @@ def _build_lean_cmd(
     if data_mode:
         cmd.extend(["--parameter", "clickhouse-data-mode", data_mode])
     env = extra_env or {}
-    for key in ("initial-cash", "benchmark"):
+    for key in ("initial-cash", "benchmark", "run-costs"):
         val = env.get(key)
         if val is not None and str(val).strip():
             cmd.extend(["--parameter", key, str(val).strip()])

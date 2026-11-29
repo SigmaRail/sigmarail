@@ -313,6 +313,39 @@ def test_strategy_execution_writes_cannot_reference_another_workspace_strategy(
     upstream.assert_not_called()
 
 
+STATED_COSTS = {"commission_per_share": 0.005, "commission_minimum": 1.0, "slippage_bps": 5.0}
+STATED_COSTS_JSON = '{"commission_minimum":1.0,"commission_per_share":0.005,"slippage_bps":5.0}'
+
+
+@pytest.mark.parametrize(
+    "costs, message",
+    [
+        (None, "costs must be an object"),
+        ({"commission_per_share": 0.005, "commission_minimum": 1.0}, "slippage_bps is required"),
+        ({**STATED_COSTS, "fee_bps": 2}, "unknown cost fields: fee_bps"),
+    ],
+)
+def test_backtest_submit_requires_stated_costs(user, tenant, tenant_membership_factory, costs, message):
+    tenant_membership_factory(user=user, tenant=tenant)
+    WorkspaceStrategyReference.objects.create(
+        tenant=tenant, owner_user=user, created_by=user, ir_id="strategy-a",
+        spec={"SchemaVersion": 2}, spec_schema_version=2, content_hash="f" * 64, synced=True,
+    )
+    client = APIClient()
+    client.force_authenticate(user=user)
+    payload = {"ir_id": "strategy-a", "start_date": "2025-01-01", "end_date": "2026-01-01"}
+    if costs is not None:
+        payload["cost_assumptions"] = costs
+    response = client.post(
+        "/api/backtests/jobs", payload, format="json",
+        HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id),
+    )
+    assert response.status_code == 400
+    assert message in response.json()["detail"]
+    assert response.json()["code"] == "invalid_costs"
+    assert not WorkspaceBacktestReference.objects.filter(tenant=tenant).exists()
+
+
 def test_submitted_backtest_is_assigned_to_the_active_workspace(user, tenant, tenant_membership_factory):
     tenant_membership_factory(user=user, tenant=tenant)
     WorkspaceStrategyReference.objects.create(
@@ -329,6 +362,7 @@ def test_submitted_backtest_is_assigned_to_the_active_workspace(user, tenant, te
                 "start_date": "2025-01-01",
                 "end_date": "2026-01-01",
                 "extra_env": {"initial-cash": "250000", "benchmark": "SPY"},
+                "cost_assumptions": STATED_COSTS,
             },
             format="json",
             HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id),
@@ -348,11 +382,15 @@ def test_submitted_backtest_is_assigned_to_the_active_workspace(user, tenant, te
     assert reference.configuration["evaluation"] == {
         "initial-cash": "250000",
         "benchmark": "SPY",
+        "run-costs": STATED_COSTS_JSON,
     }
+    assert reference.configuration["cost_assumptions"] == STATED_COSTS
     upstream.assert_not_called()
     claimed = _claim_pending_job()
     assert claimed["job_id"] == reference.job_id
-    assert claimed["evaluation"] == {"initial-cash": "250000", "benchmark": "SPY"}
+    assert claimed["evaluation"] == {
+        "initial-cash": "250000", "benchmark": "SPY", "run-costs": STATED_COSTS_JSON,
+    }
     assert claimed["strategy_content_hash"] == "f" * 64
     reference.refresh_from_db()
     assert reference.status == "running"

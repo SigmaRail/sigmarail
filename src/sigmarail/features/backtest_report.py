@@ -287,9 +287,20 @@ def _metric_highlights(run: dict[str, Any], stats: dict[str, Any]) -> list[str]:
     return highlights
 
 
+def _run_costs(ledger: Any) -> dict[str, Any]:
+    """Effective cost model recorded by the runtime, or an explicit 'not stated'."""
+    costs = ledger.get("costs") if isinstance(ledger, dict) else None
+    if isinstance(costs, dict) and costs.get("stated") is True:
+        return costs
+    return {
+        "stated": False,
+        "reason": "The run recorded no cost model; fees and slippage are unknown and results are not cost-adjusted.",
+    }
+
+
 def _validity_warnings(
     run: dict[str, Any], artifact_types: list[str], benchmark: dict[str, Any],
-    accounting: dict[str, Any], lineage: dict[str, Any],
+    accounting: dict[str, Any], lineage: dict[str, Any], costs: dict[str, Any] | None = None,
 ) -> list[dict[str, str]]:
     """Return fixed, actionable warnings for unresolved validity dimensions."""
     warnings: list[dict[str, str]] = []
@@ -305,6 +316,9 @@ def _validity_warnings(
     if benchmark.get("status") != "available":
         add("benchmark_invalid_or_unavailable", "Benchmark-relative metrics are unavailable.",
             "Review metric_metadata.benchmark.reason and provide valid, aligned benchmark evidence for the run period.")
+    if costs is not None and costs.get("stated") is not True:
+        add("costs_unstated", "The run did not state fees and slippage; results are not cost-adjusted.",
+            "Re-run with explicit costAssumptions (commission_per_share, commission_minimum, slippage_bps).")
     if lineage.get("exact_reproduction_available") is not True:
         add("historical_snapshot_incomplete", "Historical strategy or data-version evidence is incomplete.",
             "Review provenance.strategy_lineage.missing_evidence and preserve a verified run-bound snapshot with frozen data versions.")
@@ -707,9 +721,10 @@ def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
         "beta": run.get("beta") if benchmark["status"] == "available" else None,
         "information_ratio": run.get("information_ratio") if benchmark["status"] == "available" else None,
     }
+    costs = _run_costs(accounting_ledger)
     validity_warnings = _validity_warnings(
         run, artifact_types, benchmark,
-        reconcile_accounting(evidence), lineage,
+        reconcile_accounting(evidence), lineage, costs,
     )
 
     return {
@@ -725,6 +740,7 @@ def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
         "trigger": run.get("trigger"),
         "run_timestamp": str(run.get("run_timestamp") or ""),
         "metrics": metrics,
+        "costs": costs,
         "accounting_reconciliation": reconcile_accounting(evidence),
         "metric_metadata": {
             "profit_factor": derived,

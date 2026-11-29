@@ -21,6 +21,8 @@ import requests
 
 from sigmarail_studio_mcp.backtest_runner.project_staging import stage_lean_project
 
+RUN_COSTS = {"commission_per_share": 0.01, "commission_minimum": 2.75, "slippage_bps": 10}
+
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("SIGMARAIL_LEAN_SMOKE") != "1",
@@ -268,6 +270,11 @@ def test_custom_lean_engine_loads_synthetic_universe_from_sigmarail_api(
             "--parameter",
             "regime-source",
             "screener",
+            # ADR 0007: the run states its costs. A distinctive minimum lets the
+            # test prove LEAN charged the stated fee model, not a default.
+            "--parameter",
+            "run-costs",
+            json.dumps(RUN_COSTS),
             "--parameter",
             "start-date",
             "2024-12-02",
@@ -311,6 +318,14 @@ def test_custom_lean_engine_loads_synthetic_universe_from_sigmarail_api(
                 + "\n".join(relevant[-150:])
                 + f"\nstatistics: {summary['statistics']}"
             )
+        assert "SigmaRail run costs: " in engine_text, engine_text[-12000:]
+        orders = int(summary["statistics"]["Total Orders"])
+        fees = float(re.sub(r"[^0-9.]", "", summary["statistics"]["Total Fees"]))
+        # Each order pays at least the stated minimum; LEAN's default model would not.
+        assert fees >= RUN_COSTS["commission_minimum"] * orders - 1e-9, summary["statistics"]
+        accounting = json.loads((output / "backtest_accounting.json").read_text(encoding="utf-8"))
+        assert accounting["costs"]["stated"] is True
+        assert accounting["costs"]["commission_minimum"] == RUN_COSTS["commission_minimum"]
     finally:
         server.terminate()
         try:

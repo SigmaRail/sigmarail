@@ -161,9 +161,14 @@ def create_and_launch_optimization_session(
     constraints: list[dict[str, Any]] | None = None,
     max_concurrent: int = 4,
     lean_project: str = "SigmaRailTradingLab",
+    cost_assumptions: Any = None,
     client: Any = None,
 ) -> dict[str, Any]:
     """Create an optimization session and submit all grid backtests concurrently."""
+    from sigmarail_spec.run_costs import parse_run_costs
+
+    # ADR 0007: every candidate run states its costs; RunCostsError is a ValueError.
+    run_costs = parse_run_costs(cost_assumptions)
     if client is None:
         client = get_ch_client()
 
@@ -269,6 +274,7 @@ def create_and_launch_optimization_session(
             immediate=False,
             extra_env={
                 **evaluation_extra_env(variant_spec if isinstance(variant_spec, dict) else None),
+                "run-costs": run_costs.to_json(),
                 "OPTIMIZER_SESSION_ID": session_id,
                 "OPTIMIZER_COMBO": json.dumps(combo),
                 "OPTIMIZER_EULER_GEN": str(euler_gen),

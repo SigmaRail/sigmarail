@@ -1,3 +1,4 @@
+import type { RunCosts } from "./lib/runCosts";
 export type StudioMode = "screen" | "research" | "deploy" | "monitor";
 export type WorkbenchTab = "screens" | "charts" | "watchlists" | "compose" | "runs" | "optimize" | "deploy" | "monitor" | "market";
 export type BacktestSubTab = "compose" | "runs" | "optimize" | "paper";
@@ -585,6 +586,8 @@ export type SubmitBacktestRequest = {
   immediate?: boolean;
   lean_project?: string;
   extra_env?: Record<string, string>;
+  /** Stated fees and slippage (ADR 0007); required by the backend. */
+  cost_assumptions: RunCosts;
 };
 
 export type SubmitBacktestResponse = {
