@@ -7,6 +7,10 @@ prior completed session's raw bar (ADR 0015), calls a pluggable
 ``decide(context)`` hook, submits market-on-open orders, and records per-session
 state to ``/Results/sigmarail-v3-sessions.json``.
 
+Securities use ``DataNormalizationMode.Raw``: LEAN applies splits (quantity) and cash
+dividends (cash) itself from the provider's factor files, and the artifact lists each
+applied event under ``corporate_actions``.
+
 This module does not change the legacy ``sigmarail_lab.lean.algorithm`` runtime.
 """
 
@@ -140,6 +144,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._orders = {}
         self._decisions = []
         self._sessions = []
+        self._corporate_actions = []
         self.Schedule.On(
             self.DateRules.EveryDay(anchor),
             self.TimeRules.BeforeMarketOpen(anchor, DECISION_MINUTES_BEFORE_OPEN),
@@ -285,9 +290,12 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         )
 
     def OnData(self, data):
+        self._record_corporate_actions(data)
+        has_bars = False
         for ticker, symbol in self._symbols.items():
             if not data.Bars.ContainsKey(symbol):
                 continue
+            has_bars = True
             bar = data.Bars[symbol]
             self._last_bars[ticker] = Bar(
                 session=_as_date(bar.Time),
@@ -297,7 +305,41 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 close=float(bar.Close),
                 volume=float(bar.Volume),
             )
-        self._record_session()
+        # Split and dividend slices arrive before the session's bar; record one state per session.
+        if has_bars:
+            self._record_session()
+
+    def _record_corporate_actions(self, data):
+        """Record splits and dividends LEAN applied before this slice reached OnData."""
+        for ticker, symbol in self._symbols.items():
+            holding = self.Portfolio[symbol]
+            if data.Splits.ContainsKey(symbol):
+                split = data.Splits[symbol]
+                if split.Type == SplitType.SplitOccurred:
+                    self._corporate_actions.append(
+                        {
+                            "session": _as_date(self.Time).isoformat(),
+                            "symbol": ticker,
+                            "type": "split",
+                            "split_factor": float(split.SplitFactor),
+                            "reference_price": float(split.ReferencePrice),
+                            "quantity_after": int(holding.Quantity),
+                            "cash_after": float(self.Portfolio.Cash),
+                        }
+                    )
+            if data.Dividends.ContainsKey(symbol):
+                dividend = data.Dividends[symbol]
+                self._corporate_actions.append(
+                    {
+                        "session": _as_date(self.Time).isoformat(),
+                        "symbol": ticker,
+                        "type": "dividend",
+                        "distribution": float(dividend.Distribution),
+                        "reference_price": float(dividend.ReferencePrice),
+                        "quantity_after": int(holding.Quantity),
+                        "cash_after": float(self.Portfolio.Cash),
+                    }
+                )
 
     def _record_session(self):
         session = _as_date(self.Time).isoformat()
@@ -309,6 +351,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 "quantity": int(holding.Quantity),
                 "average_price": float(holding.AveragePrice),
                 "close": last.close if last is not None else None,
+                "volume": last.volume if last is not None else None,
                 "close_session": last.session.isoformat() if last is not None else None,
                 "value": float(holding.HoldingsValue),
             }
@@ -337,6 +380,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             "decisions": self._decisions,
             "slot_records": self._runtime.records,
             "sessions": self._sessions,
+            "corporate_actions": self._corporate_actions,
             "orders": [r for _, r in sorted(self._orders.items())],
         }
         results = Path("/Results")
