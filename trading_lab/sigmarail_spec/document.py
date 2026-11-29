@@ -1,0 +1,316 @@
+"""SigmaRail strategy document, version 3 (ADR 0009, design section 4.7).
+
+A document has ``params``, ``defs``, a ``schedule`` and the five fixed slots. Every slot is
+a rule list (ADR 0005); Universe adds its SQL query and Portfolio its allocation block
+(ADR 0013). Every field is required: there are no defaults (ADR 0007), and ``risk`` states
+``{"mode": "none"}`` explicitly when the strategy has no risk rules.
+
+``defs`` are named expressions referenced as ``{"type": "ref", "ns": "def", "field": ...}``.
+They are inlined before validation and execution, so SQL and Python see one tree.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import math
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from .lang import CheckContext, Diagnostic, FieldCatalog, FieldSpec, Node, check_expr, parse_expr
+from .lang.query import Query, check_query
+from .lang.screener import screener_catalog
+from .rules import Rule, validate_rules
+
+DOCUMENT_KIND = "sigmarail.strategy"
+DOCUMENT_VERSION = 3
+
+#: State fields rules may read (ADR 0012). Prices are raw (ADR 0015). Python backend only:
+#: state never reaches SQL.
+_PY = frozenset({"python"})
+STATE_FIELDS: tuple[FieldSpec, ...] = (
+    FieldSpec("pos", "is_open", "bool", backends=_PY),
+    FieldSpec("pos", "quantity", "number", backends=_PY),
+    FieldSpec("pos", "entry_price", "number", "raw", _PY),
+    FieldSpec("pos", "entry_date", "string", backends=_PY),
+    FieldSpec("pos", "days_held", "number", backends=_PY),
+    FieldSpec("pos", "last_price", "number", "raw", _PY),
+    FieldSpec("pos", "highest_price", "number", "raw", _PY),
+    FieldSpec("pos", "lowest_price", "number", "raw", _PY),
+    FieldSpec("pos", "return", "number", backends=_PY),
+    FieldSpec("pos", "weight", "number", backends=_PY),
+    FieldSpec("pos", "initial_stop", "number", "raw", _PY),
+    FieldSpec("pos", "stop", "number", "raw", _PY),
+    FieldSpec("pos", "r", "number", backends=_PY),
+    FieldSpec("sym", "cooldown_active", "bool", backends=_PY),
+    FieldSpec("sym", "days_since_exit", "number", backends=_PY),
+    FieldSpec("sym", "exit_count", "number", backends=_PY),
+    FieldSpec("order", "is_pending", "bool", backends=_PY),
+    FieldSpec("order", "pending_quantity", "number", backends=_PY),
+    FieldSpec("order", "last_status", "string", backends=_PY),
+    FieldSpec("order", "days_since_reject", "number", backends=_PY),
+    FieldSpec("acct", "equity", "number", backends=_PY),
+    FieldSpec("acct", "cash", "number", backends=_PY),
+    FieldSpec("acct", "cash_pct", "number", backends=_PY),
+    FieldSpec("acct", "buying_power", "number", backends=_PY),
+    FieldSpec("acct", "invested_weight", "number", backends=_PY),
+    FieldSpec("acct", "positions_count", "number", backends=_PY),
+    FieldSpec("acct", "slots_free", "number", backends=_PY),
+    # The candidate's latest Alpha insight, for Portfolio rules. Not named in ADR 0012;
+    # these are the Insight effect's fields (ADR 0005).
+    FieldSpec("cand", "direction", "string", backends=_PY),
+    FieldSpec("cand", "period_days", "number", backends=_PY),
+    FieldSpec("cand", "confidence", "number", backends=_PY),
+    FieldSpec("cand", "weight", "number", backends=_PY),
+)
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
+
+
+class ParamSpec(_Model):
+    """A declared, tunable value (design section 4.10). Optimization varies only these."""
+
+    type: Literal["number", "bool", "string"]
+    value: float | bool | str
+    min: float | None = None
+    max: float | None = None
+
+    @model_validator(mode="after")
+    def _consistent(self) -> ParamSpec:
+        check_param_value(self, self.value, "value")
+        if self.type != "number" and (self.min is not None or self.max is not None):
+            raise ValueError("min and max apply only to number parameters")
+        if self.min is not None and self.max is not None and self.min > self.max:
+            raise ValueError("min is above max")
+        return self
+
+
+def check_param_value(spec: ParamSpec, value: Any, what: str) -> None:
+    if spec.type == "number":
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ValueError(f"{what} must be a finite number")
+        if spec.min is not None and value < spec.min:
+            raise ValueError(f"{what} {value} is below min {spec.min}")
+        if spec.max is not None and value > spec.max:
+            raise ValueError(f"{what} {value} is above max {spec.max}")
+    elif spec.type == "bool" and not isinstance(value, bool):
+        raise ValueError(f"{what} must be true or false")
+    elif spec.type == "string" and not isinstance(value, str):
+        raise ValueError(f"{what} must be a string")
+
+
+class Schedule(_Model):
+    """Decision timing (ADR 0015): before the session's open, on the prior session's data."""
+
+    decide: Literal["before_open"]
+    minutes: int = Field(ge=1, le=360)
+
+
+class UniverseSlot(_Model):
+    query: Query
+    rules: list[Rule]
+
+
+class RuleSlot(_Model):
+    rules: list[Rule]
+
+
+class AllocationKey(_Model):
+    expr: Any
+    direction: Literal["asc", "desc"]
+
+
+class Allocation(_Model):
+    """The Portfolio allocation step (ADR 0013). Every field is required."""
+
+    order_by: list[AllocationKey]
+    max_positions: Any
+    max_weight: Any
+    max_exposure: Any
+    cash_buffer: Any
+    overflow: Literal["skip", "scale"]
+
+
+class PortfolioSlot(_Model):
+    rules: list[Rule]
+    allocation: Allocation
+
+
+class NoRisk(_Model):
+    mode: Literal["none"]
+
+
+class StrategyDocument(_Model):
+    kind: Literal["sigmarail.strategy"]
+    version: Literal[3]
+    name: str = Field(min_length=1, max_length=200)
+    params: dict[str, ParamSpec]
+    defs: dict[str, Any]
+    schedule: Schedule
+    universe: UniverseSlot
+    alpha: RuleSlot
+    portfolio: PortfolioSlot
+    risk: RuleSlot | NoRisk
+    execution: RuleSlot
+
+
+class DocumentError(ValueError):
+    def __init__(self, message: str, diagnostics: list[Diagnostic] | None = None) -> None:
+        super().__init__(message)
+        self.diagnostics = diagnostics or []
+
+
+# ----- defs -----------------------------------------------------------------------------
+
+MAX_DEF_DEPTH = 16
+
+
+def inline_defs(data: Any, defs: dict[str, Any]) -> Any:
+    """Return ``data`` with every ``def`` reference replaced by its expression."""
+
+    def walk(node: Any, stack: tuple[str, ...]) -> Any:
+        if isinstance(node, dict):
+            if node.get("type") == "ref" and node.get("ns") == "def":
+                name = node.get("field")
+                if name not in defs:
+                    raise DocumentError(f"unknown def {name!r}",
+                                        [Diagnostic("unknown_def", "$", f"def {name!r} is not declared")])
+                if name in stack or len(stack) >= MAX_DEF_DEPTH:
+                    raise DocumentError(f"def cycle through {' -> '.join(stack + (name,))}",
+                                        [Diagnostic("def_cycle", f"defs.{name}", "defs refer to each other in a cycle")])
+                return walk(copy.deepcopy(defs[name]), stack + (name,))
+            return {k: walk(v, stack) for k, v in node.items()}
+        if isinstance(node, list):
+            return [walk(v, stack) for v in node]
+        return node
+
+    return walk(data, ())
+
+
+# ----- parsing and validation -------------------------------------------------------------
+
+def parse_document(data: dict[str, Any]) -> StrategyDocument:
+    """Validate a raw document, inlining ``defs`` first. Raises DocumentError."""
+    if not isinstance(data, dict):
+        raise DocumentError("a strategy document must be a JSON object")
+    defs = data.get("defs")
+    if not isinstance(defs, dict):
+        raise DocumentError("defs is required and must be an object (use {} for none)")
+    body = {k: v for k, v in data.items() if k != "defs"}
+    try:
+        resolved = inline_defs(body, defs)
+        return StrategyDocument.model_validate({**resolved, "defs": defs})
+    except DocumentError:
+        raise
+    except ValueError as exc:
+        raise DocumentError(f"invalid strategy document: {exc}") from exc
+
+
+def param_values(doc: StrategyDocument, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The run's parameter values: declared values, replaced by valid overrides only."""
+    overrides = dict(overrides or {})
+    unknown = sorted(set(overrides) - set(doc.params))
+    if unknown:
+        raise DocumentError(f"undeclared parameters: {', '.join(unknown)}")
+    values: dict[str, Any] = {}
+    for name, spec in doc.params.items():
+        value = overrides.get(name, spec.value)
+        try:
+            check_param_value(spec, value, f"param.{name}")
+        except ValueError as exc:
+            raise DocumentError(str(exc)) from exc
+        values[name] = value
+    return values
+
+
+def _param_specs(doc: StrategyDocument) -> list[FieldSpec]:
+    return [FieldSpec("param", n, p.type) for n, p in doc.params.items()]
+
+
+def row_catalog(doc: StrategyDocument, screener: FieldCatalog | None = None) -> list[FieldSpec]:
+    """``row`` fields rules can read: the query's declared fields plus ``in_universe``."""
+    screener = screener or screener_catalog()
+    catalog = FieldCatalog(list(screener) + _param_specs(doc))
+    specs = []
+    for name, expr in doc.universe.query.fields.items():
+        typed = expr.check(CheckContext(catalog, frozenset({"row", "param"}), "sql"), f"fields.{name}")
+        if typed is not None:
+            specs.append(FieldSpec("row", name, typed.type, typed.basis, frozenset({"python"})))
+    specs.append(FieldSpec("row", "in_universe", "bool", backends=frozenset({"python"})))
+    return specs
+
+
+def validate_document(doc: StrategyDocument, *, screener: FieldCatalog | None = None) -> list[Diagnostic]:
+    """Every problem with a parsed document; an empty list means it can run."""
+    screener = screener or screener_catalog()
+    params = _param_specs(doc)
+    out: list[Diagnostic] = []
+
+    def prefixed(prefix: str, diags: list[Diagnostic]) -> list[Diagnostic]:
+        return [Diagnostic(d.code, prefix if d.path in ("", "$") else f"{prefix}.{d.path}", d.message) for d in diags]
+
+    query = doc.universe.query
+    out += prefixed("universe.query", check_query(query, FieldCatalog(list(screener) + params)))
+    ticker = query.fields.get("ticker")
+    if ticker is None or not (getattr(ticker, "type", None) == "ref" and ticker.ns == "row" and ticker.field == "ticker"):
+        out.append(Diagnostic("missing_ticker", "universe.query.fields",
+                              "the query must return ticker as {type: ref, ns: row, field: ticker}"))
+
+    rules_catalog = FieldCatalog(row_catalog(doc, screener) + list(STATE_FIELDS) + params)
+    slots = {"universe": doc.universe.rules, "alpha": doc.alpha.rules, "portfolio": doc.portfolio.rules,
+             "execution": doc.execution.rules}
+    if isinstance(doc.risk, RuleSlot):
+        slots["risk"] = doc.risk.rules
+    for slot, rules in slots.items():
+        out += prefixed(slot, validate_rules(rules, slot, rules_catalog))
+    for slot in ("universe", "alpha", "portfolio", "execution"):
+        if not slots[slot]:
+            out.append(Diagnostic("empty_slot", f"{slot}.rules",
+                                  "every slot needs at least one rule; defaults exist only when written"))
+
+    alloc = doc.portfolio.allocation
+    limit_catalog = FieldCatalog(params)
+    for name in ("max_positions", "max_weight", "max_exposure", "cash_buffer"):
+        try:
+            node = parse_expr(getattr(alloc, name))
+        except ValueError as exc:
+            out.append(Diagnostic("invalid_expression", f"portfolio.allocation.{name}", str(exc)))
+            continue
+        out += prefixed(f"portfolio.allocation.{name}",
+                        check_expr(node, limit_catalog, namespaces={"param"}, expected="number", backend="python"))
+    order_catalog = FieldCatalog(row_catalog(doc, screener) + params)
+    for i, key in enumerate(alloc.order_by):
+        try:
+            node = parse_expr(key.expr)
+        except ValueError as exc:
+            out.append(Diagnostic("invalid_expression", f"portfolio.allocation.order_by[{i}].expr", str(exc)))
+            continue
+        out += prefixed(f"portfolio.allocation.order_by[{i}].expr",
+                        check_expr(node, order_catalog, namespaces={"row", "param"}, backend="python"))
+    return out
+
+
+def load_document(data: dict[str, Any], *, screener: FieldCatalog | None = None) -> StrategyDocument:
+    """Parse and validate; raise DocumentError listing every problem."""
+    doc = parse_document(data)
+    diags = validate_document(doc, screener=screener)
+    if diags:
+        raise DocumentError("; ".join(f"{d.path}: {d.message}" for d in diags[:20]), diags)
+    return doc
+
+
+def document_hash(data: dict[str, Any]) -> str:
+    raw = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return "sha256:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+__all__ = [
+    "DOCUMENT_KIND", "DOCUMENT_VERSION", "STATE_FIELDS", "Allocation", "DocumentError", "NoRisk",
+    "ParamSpec", "PortfolioSlot", "RuleSlot", "Schedule", "StrategyDocument", "UniverseSlot",
+    "document_hash", "inline_defs", "load_document", "param_values", "parse_document", "row_catalog",
+    "validate_document",
+]

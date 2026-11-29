@@ -18,6 +18,7 @@ RUNTIME_FILES = (
     "universe_query.py",
     "lean_framework_parameters.py",
     "run_costs.py",
+    "document.py",
 )
 RUNTIME_PACKAGES = ("strategy", "lang", "rules")
 """Subpackages copied whole; ``rules`` imports ``lang``."""

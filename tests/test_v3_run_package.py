@@ -35,10 +35,12 @@ RUN_SPEC = {
     "brokerage": {"model": "default", "account_type": "cash"},
 }
 STRATEGY = {"kind": "sigmarail.strategy", "version": 3, "name": "SPY buy and hold"}
+CAPTURE = {"kind": "sigmarail.universe_capture", "version": 1, "fields": ["ticker"],
+           "members": {"2024-12-02": [{"ticker": "SPY"}]}}
 
 
 def _package() -> dict:
-    return build_run_package(STRATEGY, {"target": 0.95}, RUN_SPEC)
+    return build_run_package(STRATEGY, {"target": 0.95}, RUN_SPEC, CAPTURE)
 
 
 def test_package_round_trips_and_hashes_canonical_json():
@@ -56,16 +58,27 @@ def test_package_round_trips_and_hashes_canonical_json():
 def test_every_run_spec_field_is_required(field):
     spec = {k: v for k, v in RUN_SPEC.items() if k != field}
     with pytest.raises(RunPackageError, match=field):
-        build_run_package(STRATEGY, {}, spec)
+        build_run_package(STRATEGY, {}, spec, CAPTURE)
+
+
+def test_capture_is_part_of_the_run_identity():
+    package = _package()
+    other = build_run_package(STRATEGY, {"target": 0.95}, RUN_SPEC, {**CAPTURE, "members": {}})
+    assert other["hashes"]["capture"] != package["hashes"]["capture"]
+    assert other["hashes"]["package"] != package["hashes"]["package"]
+    tampered = json.loads(json.dumps(package))
+    tampered["capture"]["members"] = {}
+    with pytest.raises(RunPackageError, match="capture"):
+        parse_run_package(tampered)
 
 
 def test_unknown_and_invalid_fields_are_rejected():
     with pytest.raises(RunPackageError, match="unknown fields"):
-        build_run_package(STRATEGY, {}, {**RUN_SPEC, "slippage": 1})
+        build_run_package(STRATEGY, {}, {**RUN_SPEC, "slippage": 1}, CAPTURE)
     with pytest.raises(RunPackageError, match="commission_minimum is required"):
-        build_run_package(STRATEGY, {}, {**RUN_SPEC, "costs": {"commission_per_share": 0, "slippage_bps": 0}})
+        build_run_package(STRATEGY, {}, {**RUN_SPEC, "costs": {"commission_per_share": 0, "slippage_bps": 0}}, CAPTURE)
     with pytest.raises(RunPackageError, match="before"):
-        build_run_package(STRATEGY, {}, {**RUN_SPEC, "end": "2024-12-01"})
+        build_run_package(STRATEGY, {}, {**RUN_SPEC, "end": "2024-12-01"}, CAPTURE)
 
 
 def test_tampered_content_or_wrong_identity_fails_verification():

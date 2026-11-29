@@ -35,7 +35,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 DATABASE = "sigmarail_v3_spy_reference"
-FIXTURES = Path(__file__).parent / "fixtures" / "v3"
+SPY_DOCUMENT = Path(__file__).resolve().parents[1] / "packages" / "sigmarail-spec" / "examples" / "v3" / "spy-buy-and-hold.json"
 
 # Reference prices (raw). D0..D3 are consecutive NYSE sessions.
 D0, D1, D2, D3 = "2024-12-02", "2024-12-03", "2024-12-04", "2024-12-05"
@@ -118,8 +118,11 @@ def test_spy_buy_and_hold_case_1_in_lean(request, pytestconfig, sigmarail_clickh
     assert ch is not None, "requires --sigmarail-clickhouse"
     _seed_reference_bars(ch)
 
-    strategy = json.loads((FIXTURES / "spy-buy-and-hold.strategy.json").read_text(encoding="utf-8"))
-    package = build_run_package(strategy, {"target": 0.95}, RUN_SPEC)
+    strategy = json.loads(SPY_DOCUMENT.read_text(encoding="utf-8"))
+    # ADR 0014: the Universe rows for every decision date travel in the run package.
+    capture = {"kind": "sigmarail.universe_capture", "version": 1, "fields": ["ticker"],
+               "members": {day: [{"ticker": "SPY"}] for day in (D0, D1, D2)}}
+    package = build_run_package(strategy, {"target": 0.95}, RUN_SPEC, capture)
     package_hash = parse_run_package(package).package_hash
 
     workspace = tmp_path / "lean-workspace"
@@ -184,7 +187,13 @@ def test_spy_buy_and_hold_case_1_in_lean(request, pytestconfig, sigmarail_clickh
     decisions = {d["session"]: d for d in artifact["decisions"]}
     assert decisions[D0]["skipped"] is True
     assert [i["quantity"] for i in decisions[D1]["intents"]] == [190]
-    assert decisions[D1]["intents"][0]["reason"]["price"] == 500.00
+    assert decisions[D1]["intents"][0]["reason"]["target_quantity"] == 190
+    # The five-slot runtime decided it: Portfolio rule p1 matched, allocation gave 0.95.
+    slots = {r["session"]: r for r in artifact["slot_records"]}
+    assert slots[D1]["portfolio"][0]["rules"][0] == {**slots[D1]["portfolio"][0]["rules"][0], "id": "p1", "status": "matched"}
+    assert slots[D1]["allocation"]["targets"] == {"SPY": 0.95}
+    assert slots[D2]["portfolio"][0]["rules"][0]["status"] == "false"
+    assert [e["rules"][0]["id"] for e in slots[D1]["execution"]] == ["e1"]
     assert decisions[D2]["intents"] == [] and decisions[D3]["intents"] == []
 
     # Exactly one order, filled at D1's open, with zero stated fees.

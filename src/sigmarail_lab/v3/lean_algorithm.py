@@ -22,8 +22,8 @@ from sigmarail_lab.v3.decision import (
     DecisionContext,
     OrderState,
     Position,
-    spy_reference_decide,
 )
+from sigmarail_lab.v3.runtime import Capture, StrategyRuntime
 from sigmarail_lab.v3.run_package import (
     LEAN_PARAMETER_PATH,
     LEAN_PARAMETER_SHA256,
@@ -35,8 +35,6 @@ from sigmarail_lab.v3.run_package import (
 DECISION_MINUTES_BEFORE_OPEN = 30
 SESSIONS_ARTIFACT = "sigmarail-v3-sessions.json"
 ARTIFACT_KIND = "sigmarail.v3.sessions"
-#: Symbols the harness subscribes; later steps derive these from the universe.
-HARNESS_SYMBOLS = ("SPY",)
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -91,8 +89,9 @@ def _status_name(status) -> str:
 class SigmaRailV3Algorithm(QCAlgorithm):
     """Run-package-driven harness for the version 3 slot framework."""
 
-    #: Pluggable decision hook: ``decide(context) -> list[OrderIntent]``.
-    decide = staticmethod(spy_reference_decide)
+    #: Decision hook ``decide(context) -> list[OrderIntent]``. Initialize binds the
+    #: five-slot runtime for the package's strategy document unless a test replaced it.
+    decide = None
 
     def Initialize(self):
         package_path = resolve_package_path(_PROJECT_ROOT, self.GetParameter(LEAN_PARAMETER_PATH) or "")
@@ -112,13 +111,29 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self.SetBrokerageModel(BrokerageName.Default, account_type)
         self.SetSecurityInitializer(_security_initializer_for(spec.costs))
 
+        capture = Capture.from_json(self._package.capture)
+        self._runtime = StrategyRuntime(
+            self._package.strategy, self._package.params, capture, initial_cash=float(spec.cash)
+        )
+        self._decide = type(self).decide or self._runtime.decide
+        # Subscribe every symbol the run could hold: the captured members and others.
+        tickers = sorted(
+            {str(r["ticker"]) for rows in capture.members.values() for r in rows}
+            | {t for rows in capture.others.values() for t in rows}
+        )
         self._symbols = {}
-        for ticker in HARNESS_SYMBOLS:
+        for ticker in tickers:
             equity = self.AddEquity(ticker, Resolution.Daily)
             equity.SetDataNormalizationMode(DataNormalizationMode.Raw)
             self._symbols[ticker] = equity.Symbol
-        anchor = self._symbols[HARNESS_SYMBOLS[0]]
-        # The benchmark is a run setting, never a universe member or an order source.
+        # The benchmark is a run setting and the schedule anchor; it never trades on its own.
+        if spec.benchmark not in self._symbols:
+            bench = self.AddEquity(spec.benchmark, Resolution.Daily)
+            bench.SetDataNormalizationMode(DataNormalizationMode.Raw)
+            self._anchor = bench.Symbol
+        else:
+            self._anchor = self._symbols[spec.benchmark]
+        anchor = self._anchor
         self.SetBenchmark(spec.benchmark)
 
         self._last_bars = {}
@@ -151,13 +166,16 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
     def _decide_session(self):
         session = _as_date(self.Time)
-        anchor = self._symbols[HARNESS_SYMBOLS[0]]
+        anchor = self._anchor
         previous = _as_date(self.Securities[anchor].Exchange.Hours.GetPreviousTradingDay(self.Time))
         record = {"session": session.isoformat(), "data_through": previous.isoformat()}
+        held = [t for t, sym in self._symbols.items() if self.Portfolio[sym].Quantity != 0]
         stale = sorted(
-            t for t in HARNESS_SYMBOLS
+            t for t in held
             if t not in self._last_bars or self._last_bars[t].session != previous
         )
+        if not self._last_bars or all(b.session != previous for b in self._last_bars.values()):
+            stale = stale or ["all symbols"]
         if stale:
             # ADR 0015: never decide on stale data; skip the session.
             record.update({"skipped": True, "reason": f"no completed {previous.isoformat()} bar for {', '.join(stale)}"})
@@ -181,12 +199,12 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             params=self._package.params,
             cash=float(self.Portfolio.Cash),
             equity=float(self.Portfolio.TotalPortfolioValue),
-            bars=dict(self._last_bars),
+            bars={t: b for t, b in self._last_bars.items() if b.session == previous},
             positions=positions,
             open_orders=tuple(o for o in orders if o.is_pending),
             last_orders=last_orders,
         )
-        intents = list(type(self).decide(context))
+        intents = list(self._decide(context))
         record.update(
             {
                 "skipped": False,
@@ -317,6 +335,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             "run_spec": self._package.run_spec.to_dict(),
             "decision_minutes_before_open": DECISION_MINUTES_BEFORE_OPEN,
             "decisions": self._decisions,
+            "slot_records": self._runtime.records,
             "sessions": self._sessions,
             "orders": [r for _, r in sorted(self._orders.items())],
         }
