@@ -1,0 +1,273 @@
+"""Rule actions, version 1 (ADR 0005, design section 4.5).
+
+Each action is a frozen Pydantic model discriminated by ``type``. Numeric inputs are
+expression nodes, evaluated against the rule context when the rule matches. ``effects``
+is pure: it returns typed effects and never changes state. When a numeric input is
+``UNKNOWN`` (ADR 0003) the action returns no effect; :meth:`Action.unknown_inputs`
+names the inputs that were unknown so the rule trace can say why.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Annotated, ClassVar, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from ..lang import UNKNOWN, EvalContext, Expr, Node
+from ..lang.values import Basis
+from . import effects as fx
+
+
+@dataclass(frozen=True)
+class RuleContext(EvalContext):
+    """An :class:`EvalContext` for one decision unit, with the ``symbol`` it is about."""
+
+    symbol: str
+
+
+@dataclass(frozen=True)
+class NumericInput:
+    """Declares one numeric input of an action and the price bases it accepts."""
+
+    name: str
+    bases: frozenset[Basis]
+
+
+SCALE_FREE: frozenset[Basis] = frozenset({"none"})
+RAW_PRICE: frozenset[Basis] = frozenset({"raw", "none"})
+
+
+class Action(BaseModel):
+    """Base class of every action."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    numeric_inputs: ClassVar[tuple[NumericInput, ...]] = ()
+
+    def inputs(self) -> tuple[tuple[str, Node, frozenset[Basis]], ...]:
+        """The numeric inputs that are present on this action."""
+        out = []
+        for spec in self.numeric_inputs:
+            node = getattr(self, spec.name)
+            if node is not None:
+                out.append((spec.name, node, spec.bases))
+        return tuple(out)
+
+    def _numbers(self, ctx: RuleContext) -> dict[str, float] | None:
+        numbers: dict[str, float] = {}
+        for name, node, _ in self.inputs():
+            value = node.evaluate(ctx)
+            if value is UNKNOWN:
+                return None
+            numbers[name] = float(value)
+        return numbers
+
+    def unknown_inputs(self, ctx: RuleContext) -> tuple[str, ...]:
+        """Names of numeric inputs that evaluate to ``UNKNOWN`` in ``ctx``."""
+        return tuple(name for name, node, _ in self.inputs() if node.evaluate(ctx) is UNKNOWN)
+
+    def effects(self, ctx: RuleContext) -> list[fx.Effect]:
+        numbers = self._numbers(ctx)
+        return [] if numbers is None else [self._effect(ctx.symbol, numbers)]
+
+    def _effect(self, symbol: str, numbers: dict[str, float]) -> fx.Effect:
+        raise NotImplementedError
+
+    def describe(self) -> str:
+        raise NotImplementedError
+
+
+# --- Universe ---------------------------------------------------------------------------
+
+
+class IncludeAction(Action):
+    type: Literal["include"] = "include"
+
+    def _effect(self, symbol, numbers):
+        return fx.Include(symbol)
+
+    def describe(self) -> str:
+        return "include the symbol"
+
+
+class ExcludeAction(Action):
+    type: Literal["exclude"] = "exclude"
+
+    def _effect(self, symbol, numbers):
+        return fx.Exclude(symbol)
+
+    def describe(self) -> str:
+        return "exclude the symbol"
+
+
+# --- Alpha ------------------------------------------------------------------------------
+
+
+class InsightAction(Action):
+    type: Literal["insight"] = "insight"
+    direction: fx.Direction
+    period_days: Expr
+    confidence: Expr | None = None
+    weight: Expr | None = None
+    numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (
+        NumericInput("period_days", SCALE_FREE),
+        NumericInput("confidence", SCALE_FREE),
+        NumericInput("weight", SCALE_FREE),
+    )
+
+    def _effect(self, symbol, numbers):
+        return fx.Insight(
+            symbol, self.direction, numbers["period_days"], numbers.get("confidence"), numbers.get("weight"),
+        )
+
+    def describe(self) -> str:
+        text = f"emit a {self.direction} insight for {self.period_days.describe()} days"
+        if self.confidence is not None:
+            text += f" with confidence {self.confidence.describe()}"
+        if self.weight is not None:
+            text += f" and weight {self.weight.describe()}"
+        return text
+
+
+# --- Portfolio --------------------------------------------------------------------------
+
+
+class TargetWeightAction(Action):
+    type: Literal["target_weight"] = "target_weight"
+    weight: Expr
+    numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (NumericInput("weight", SCALE_FREE),)
+
+    def _effect(self, symbol, numbers):
+        return fx.TargetWeight(symbol, numbers["weight"])
+
+    def describe(self) -> str:
+        return f"target a weight of {self.weight.describe()}"
+
+
+class TargetQuantityAction(Action):
+    type: Literal["target_quantity"] = "target_quantity"
+    quantity: Expr
+    numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (NumericInput("quantity", SCALE_FREE),)
+
+    def _effect(self, symbol, numbers):
+        return fx.TargetQuantity(symbol, numbers["quantity"])
+
+    def describe(self) -> str:
+        return f"target a quantity of {self.quantity.describe()}"
+
+
+class ExitAction(Action):
+    """Exit the whole position. Terminal."""
+
+    type: Literal["exit"] = "exit"
+
+    def _effect(self, symbol, numbers):
+        return fx.Exit(symbol)
+
+    def describe(self) -> str:
+        return "exit the whole position"
+
+
+# --- Risk -------------------------------------------------------------------------------
+
+
+class ExitFractionAction(Action):
+    """Exit a fraction of the position. A fraction of 1 is terminal."""
+
+    type: Literal["exit_fraction"] = "exit_fraction"
+    fraction: Expr
+    numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (NumericInput("fraction", SCALE_FREE),)
+
+    def _effect(self, symbol, numbers):
+        return fx.ExitFraction(symbol, numbers["fraction"])
+
+    def describe(self) -> str:
+        return f"exit {self.fraction.describe()} of the position"
+
+
+class SetStopAction(Action):
+    """Set the protective stop. The price is a raw traded price (ADR 0015)."""
+
+    type: Literal["set_stop"] = "set_stop"
+    price: Expr
+    numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (NumericInput("price", RAW_PRICE),)
+
+    def _effect(self, symbol, numbers):
+        return fx.SetStop(symbol, numbers["price"])
+
+    def describe(self) -> str:
+        return f"set the stop at {self.price.describe()}"
+
+
+class CooldownAction(Action):
+    type: Literal["cooldown"] = "cooldown"
+    sessions: Expr
+    numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (NumericInput("sessions", SCALE_FREE),)
+
+    def _effect(self, symbol, numbers):
+        return fx.Cooldown(symbol, numbers["sessions"])
+
+    def describe(self) -> str:
+        return f"start a cooldown of {self.sessions.describe()} sessions"
+
+
+# --- Execution --------------------------------------------------------------------------
+
+
+class OrderAction(Action):
+    """Order instructions for a target. ``limit`` is required for, and only for, limit orders."""
+
+    type: Literal["order"] = "order"
+    order_type: fx.OrderType
+    session: fx.OrderSession
+    limit: Expr | None = None
+    tif: fx.TimeInForce = "day"
+    numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (NumericInput("limit", RAW_PRICE),)
+
+    @model_validator(mode="after")
+    def _limit_matches_type(self) -> OrderAction:
+        if self.order_type == "limit" and self.limit is None:
+            raise ValueError("a limit order needs a limit price")
+        if self.order_type == "market" and self.limit is not None:
+            raise ValueError("a market order has no limit price")
+        return self
+
+    def _effect(self, symbol, numbers):
+        return fx.Order(symbol, self.order_type, self.session, numbers.get("limit"), self.tif)
+
+    def describe(self) -> str:
+        text = f"place a {self.order_type} order at the {self.session}"
+        if self.limit is not None:
+            text += f" limited to {self.limit.describe()}"
+        return text + f", good for the {self.tif}"
+
+
+ActionModel = Annotated[
+    IncludeAction | ExcludeAction | InsightAction | TargetWeightAction | TargetQuantityAction | ExitAction
+    | ExitFractionAction | SetStopAction | CooldownAction | OrderAction,
+    Field(discriminator="type"),
+]
+"""Any version 1 action."""
+
+ACTION_TYPES: tuple[type[Action], ...] = (
+    IncludeAction, ExcludeAction, InsightAction, TargetWeightAction, TargetQuantityAction, ExitAction,
+    ExitFractionAction, SetStopAction, CooldownAction, OrderAction,
+)
+
+__all__ = [
+    "ACTION_TYPES",
+    "Action",
+    "ActionModel",
+    "CooldownAction",
+    "ExcludeAction",
+    "ExitAction",
+    "ExitFractionAction",
+    "IncludeAction",
+    "InsightAction",
+    "NumericInput",
+    "OrderAction",
+    "RuleContext",
+    "SetStopAction",
+    "TargetQuantityAction",
+    "TargetWeightAction",
+]
