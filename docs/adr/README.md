@@ -35,3 +35,5 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0017](0017-rs-rating-pool.md) | Rank relative strength within an instrument pool | Accepted | `rs_rating` and metrics built on it |
 | [0018](0018-sql-lowering-location.md) | SQL lowering lives in SigmaRail core, keyed by node type | Accepted | SQL lowering, adding expression nodes |
 | [0019](0019-retire-vera-mcp.md) | Retire the Vera MCP stack; SigmaRail MCP is the only MCP | Accepted | MCP routing, gateway, Funnel, broker data, `vera` imports |
+| [0020](0020-membership-floors.md) | Membership price floors use closeunadj; compare size floors | Accepted | universe membership filters, screen presets, screener price and size fields |
+| [0021](0021-source-field-names.md) | Exposed fields keep their source field name | Accepted | adding or renaming screener, catalog or MCP fields |

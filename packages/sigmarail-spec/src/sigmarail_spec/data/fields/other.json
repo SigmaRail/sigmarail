@@ -18170,6 +18170,7 @@
       "description": "Row creation timestamp",
       "id": "sigmarail.field.screener_forecast_models_daily.created_at.created_at",
       "lineage_roots": [
+        "daily",
         "sep",
         "sf1",
         "sfp",
@@ -18186,6 +18187,7 @@
       "description": "Point-in-time calculation date",
       "id": "sigmarail.field.screener_forecast_models_daily.date.date",
       "lineage_roots": [
+        "daily",
         "sep",
         "sf1",
         "sfp",
@@ -18202,6 +18204,7 @@
       "description": "Expected 2-year annualized rate of return (CAGR %) if price converges to normal P/E",
       "id": "sigmarail.field.screener_forecast_models_daily.fwd_cagr_2y_normal_pe.fwd_cagr_2y_normal_pe",
       "lineage_roots": [
+        "daily",
         "sep",
         "sf1",
         "sfp",
@@ -18218,6 +18221,7 @@
       "description": "1-year forward projected diluted EPS",
       "id": "sigmarail.field.screener_forecast_models_daily.fwd_eps_1y.fwd_eps_1y",
       "lineage_roots": [
+        "daily",
         "sep",
         "sf1",
         "sfp",
@@ -18234,6 +18238,7 @@
       "description": "2-year forward projected diluted EPS",
       "id": "sigmarail.field.screener_forecast_models_daily.fwd_eps_2y.fwd_eps_2y",
       "lineage_roots": [
+        "daily",
         "sep",
         "sf1",
         "sfp",
@@ -18250,6 +18255,7 @@
       "description": "Forward PEG ratio (Trailing P/E / Growth Rate)",
       "id": "sigmarail.field.screener_forecast_models_daily.fwd_peg_ratio.fwd_peg_ratio",
       "lineage_roots": [
+        "daily",
         "sep",
         "sf1",
         "sfp",
@@ -18266,6 +18272,7 @@
       "description": "Estimated annual fundamental growth rate percentage (clamped between -20% and +35% max)",
       "id": "sigmarail.field.screener_forecast_models_daily.growth_rate_pct.growth_rate_pct",
       "lineage_roots": [
+        "daily",
         "sep",
         "sf1",
         "sfp",
@@ -18282,6 +18289,7 @@
       "description": "Historical normal median P/E multiple baseline (bounded between 10x and 30x)",
       "id": "sigmarail.field.screener_forecast_models_daily.historical_median_pe.historical_median_pe",
       "lineage_roots": [
+        "daily",
         "sep",
         "sf1",
         "sfp",
@@ -18298,6 +18306,7 @@
       "description": "Forecast model methodology identifier",
       "id": "sigmarail.field.screener_forecast_models_daily.model_type.model_type",
       "lineage_roots": [
+        "daily",
         "sep",
         "sf1",
         "sfp",
@@ -18314,6 +18323,7 @@
       "description": "Graham 15x Fair Value target price based on forward EPS",
       "id": "sigmarail.field.screener_forecast_models_daily.target_price_15x.target_price_15x",
       "lineage_roots": [
+        "daily",
         "sep",
         "sf1",
         "sfp",
@@ -18330,6 +18340,7 @@
       "description": "2-year target price at historical normal median P/E multiple",
       "id": "sigmarail.field.screener_forecast_models_daily.target_price_normal_pe.target_price_normal_pe",
       "lineage_roots": [
+        "daily",
         "sep",
         "sf1",
         "sfp",
@@ -18346,6 +18357,7 @@
       "description": "Stock ticker symbol",
       "id": "sigmarail.field.screener_forecast_models_daily.ticker.ticker",
       "lineage_roots": [
+        "daily",
         "sep",
         "sf1",
         "sfp",
@@ -18362,6 +18374,7 @@
       "description": "Valuation spread % vs fair value baseline",
       "id": "sigmarail.field.screener_forecast_models_daily.valuation_spread_pct.valuation_spread_pct",
       "lineage_roots": [
+        "daily",
         "sep",
         "sf1",
         "sfp",
@@ -18378,6 +18391,7 @@
       "description": "Categorical valuation tier (Significantly Undervalued, etc.)",
       "id": "sigmarail.field.screener_forecast_models_daily.valuation_status.valuation_status",
       "lineage_roots": [
+        "daily",
         "sep",
         "sf1",
         "sfp",
@@ -18394,6 +18408,7 @@
       "description": "Split-adjusted close on date t (informational)",
       "id": "sigmarail.field.screener_forward_returns_daily.close.close",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -18409,6 +18424,7 @@
       "description": "Signal date t",
       "id": "sigmarail.field.screener_forward_returns_daily.date.date",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -18424,6 +18440,7 @@
       "description": "Equal-weight mean of fwd_ret_21d across active universe on date",
       "id": "sigmarail.field.screener_forward_returns_daily.ew_universe_ret_21d.ew_universe_ret_21d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -18439,6 +18456,7 @@
       "description": "Equal-weight mean of fwd_ret_5d across active universe on date",
       "id": "sigmarail.field.screener_forward_returns_daily.ew_universe_ret_5d.ew_universe_ret_5d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -18454,6 +18472,7 @@
       "description": "21-bar forward total return (closeadj basis)",
       "id": "sigmarail.field.screener_forward_returns_daily.fwd_ret_21d.fwd_ret_21d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -18469,6 +18488,7 @@
       "description": "5-bar forward total return (closeadj basis)",
       "id": "sigmarail.field.screener_forward_returns_daily.fwd_ret_5d.fwd_ret_5d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -18495,6 +18515,7 @@
       "description": "Ticker symbol",
       "id": "sigmarail.field.screener_forward_returns_daily.ticker.ticker",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"

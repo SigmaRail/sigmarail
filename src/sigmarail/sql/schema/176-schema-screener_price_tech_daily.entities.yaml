@@ -89,6 +89,22 @@ entities:
     column: closeunadj
     table: screener_price_tech_daily
   computability: sigmarail_native
+- id: sigmarail.mart.screener_price_tech_daily.marketcap
+  kind: concept
+  title: marketcap
+  definition: 'Market capitalization in USD millions (Sharadar DAILY marketcap); NULL where DAILY has no row'
+  binds:
+    column: marketcap
+    table: screener_price_tech_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.screener_price_tech_daily.adv20_dollar
+  kind: concept
+  title: adv20_dollar
+  definition: 'Average daily dollar volume over the last 20 sessions: avg(daily_metrics.close * daily_metrics.volume)'
+  binds:
+    column: adv20_dollar
+    table: screener_price_tech_daily
+  computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.open
   kind: concept
   title: open

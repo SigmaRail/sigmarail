@@ -641,6 +641,7 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "daily",
         "sep",
         "sf1",
         "sfp",
@@ -657,6 +658,7 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -714,6 +716,7 @@
       "as_of_semantics": "observation_time",
       "completion": "completed",
       "source_ids": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -786,6 +789,7 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -994,6 +998,7 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "daily",
         "sep",
         "sfp",
         "tickers"

@@ -2,10 +2,33 @@
   "domain": "price_technical",
   "fields": [
     {
+      "column": "adv20_dollar",
+      "description": "Average daily dollar volume over the last 20 sessions: avg(daily_metrics.close * daily_metrics.volume); split-adjusted price x split-adjusted volume equals traded dollars",
+      "id": "sigmarail.field.screener_price_tech_daily.adv20_dollar.adv20_dollar",
+      "lineage_roots": [
+        "daily",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Average daily dollar volume over the last 20 sessions: avg(daily_metrics.close * daily_metrics.volume)",
+        "id": "sigmarail.mart.screener_price_tech_daily.adv20_dollar",
+        "kind": "concept",
+        "title": "adv20_dollar"
+      },
+      "name": "adv20_dollar",
+      "sql": "screener_price_tech_daily.adv20_dollar",
+      "table": "screener_price_tech_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
       "column": "atr_14",
       "description": "ATR 14",
       "id": "sigmarail.field.screener_price_tech_daily.atr_14.atr_14",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -27,6 +50,7 @@
       "description": "ATR_14 as percentage of closing price (e.g. 1.54 = 1.54%)",
       "id": "sigmarail.field.screener_price_tech_daily.atr_14_pct.atr_14_pct",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -48,6 +72,7 @@
       "description": "ATR 21",
       "id": "sigmarail.field.screener_price_tech_daily.atr_21.atr_21",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -69,6 +94,7 @@
       "description": "ATR 5",
       "id": "sigmarail.field.screener_price_tech_daily.atr_5.atr_5",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -90,6 +116,7 @@
       "description": "From industry_group_strength",
       "id": "sigmarail.field.screener_price_tech_daily.avg_rs_rating.avg_rs_rating",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -111,6 +138,7 @@
       "description": "Average volume 20d",
       "id": "sigmarail.field.screener_price_tech_daily.avg_vol_20d.avg_vol_20d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -132,6 +160,7 @@
       "description": "Average volume 30d",
       "id": "sigmarail.field.screener_price_tech_daily.avg_vol_30d.avg_vol_30d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -153,6 +182,7 @@
       "description": "Average volume 50d",
       "id": "sigmarail.field.screener_price_tech_daily.avg_vol_50d.avg_vol_50d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -174,6 +204,7 @@
       "description": "Average volume 5d",
       "id": "sigmarail.field.screener_price_tech_daily.avg_vol_5d.avg_vol_5d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -195,6 +226,7 @@
       "description": "Average volume 60d",
       "id": "sigmarail.field.screener_price_tech_daily.avg_vol_60d.avg_vol_60d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -216,6 +248,7 @@
       "description": "Average volume 90d",
       "id": "sigmarail.field.screener_price_tech_daily.avg_vol_90d.avg_vol_90d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -237,6 +270,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.breakout_signal.breakout_signal",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -258,6 +292,7 @@
       "description": "Security category (from tickers)",
       "id": "sigmarail.field.screener_price_tech_daily.category.category",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -279,6 +314,7 @@
       "description": "Close - split adjusted (daily_metrics.close)",
       "id": "sigmarail.field.screener_price_tech_daily.close.close",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -300,6 +336,7 @@
       "description": "Close - fully adjusted (daily_metrics.closeadj)",
       "id": "sigmarail.field.screener_price_tech_daily.closeadj.closeadj",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -321,6 +358,7 @@
       "description": "Close - unadjusted, as traded (Sharadar SEP/SFP closeunadj via daily_prices)",
       "id": "sigmarail.field.screener_price_tech_daily.closeunadj.closeunadj",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -342,6 +380,7 @@
       "description": "Company name (from tickers)",
       "id": "sigmarail.field.screener_price_tech_daily.company_name.company_name",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -363,6 +402,7 @@
       "description": "Trading currency (from tickers)",
       "id": "sigmarail.field.screener_price_tech_daily.currency.currency",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -384,6 +424,7 @@
       "description": "Trading date",
       "id": "sigmarail.field.screener_price_tech_daily.date.date",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -405,6 +446,7 @@
       "description": "130-day EMA",
       "id": "sigmarail.field.screener_price_tech_daily.ema130d.ema130d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -426,6 +468,7 @@
       "description": "21-day EMA",
       "id": "sigmarail.field.screener_price_tech_daily.ema21d.ema21d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -447,6 +490,7 @@
       "description": "30-day EMA",
       "id": "sigmarail.field.screener_price_tech_daily.ema30d.ema30d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -468,6 +512,7 @@
       "description": "Primary exchange (from tickers)",
       "id": "sigmarail.field.screener_price_tech_daily.exchange.exchange",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -489,6 +534,7 @@
       "description": "High - split adjusted (daily_metrics.high)",
       "id": "sigmarail.field.screener_price_tech_daily.high.high",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -510,6 +556,7 @@
       "description": "Highest closeadj over last 30d",
       "id": "sigmarail.field.screener_price_tech_daily.high_30d.high_30d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -531,6 +578,7 @@
       "description": "52-week high (daily_metrics.high_52w)",
       "id": "sigmarail.field.screener_price_tech_daily.high_52w.high_52w",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -552,6 +600,7 @@
       "description": "Highest closeadj over last 5d",
       "id": "sigmarail.field.screener_price_tech_daily.high_5d.high_5d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -573,6 +622,7 @@
       "description": "Highest closeadj over last 90d",
       "id": "sigmarail.field.screener_price_tech_daily.high_90d.high_90d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -594,6 +644,7 @@
       "description": "High - fully adjusted",
       "id": "sigmarail.field.screener_price_tech_daily.highadj.highadj",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -615,6 +666,7 @@
       "description": "Industry (from tickers)",
       "id": "sigmarail.field.screener_price_tech_daily.industry.industry",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -636,6 +688,7 @@
       "description": "From industry_group_strength",
       "id": "sigmarail.field.screener_price_tech_daily.industry_group_rank.industry_group_rank",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -674,6 +727,7 @@
       "description": "Low - split adjusted (daily_metrics.low)",
       "id": "sigmarail.field.screener_price_tech_daily.low.low",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -695,6 +749,7 @@
       "description": "Lowest closeadj over last 30d",
       "id": "sigmarail.field.screener_price_tech_daily.low_30d.low_30d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -716,6 +771,7 @@
       "description": "52-week low (daily_metrics.low_52w)",
       "id": "sigmarail.field.screener_price_tech_daily.low_52w.low_52w",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -737,6 +793,7 @@
       "description": "Lowest closeadj over last 5d",
       "id": "sigmarail.field.screener_price_tech_daily.low_5d.low_5d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -758,6 +815,7 @@
       "description": "Lowest closeadj over last 90d",
       "id": "sigmarail.field.screener_price_tech_daily.low_90d.low_90d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -779,6 +837,7 @@
       "description": "Low - fully adjusted",
       "id": "sigmarail.field.screener_price_tech_daily.lowadj.lowadj",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -796,10 +855,33 @@
       "type": "Nullable(Float64)"
     },
     {
+      "column": "marketcap",
+      "description": "Market capitalization in USD millions (Sharadar DAILY marketcap); NULL where DAILY has no row",
+      "id": "sigmarail.field.screener_price_tech_daily.marketcap.marketcap",
+      "lineage_roots": [
+        "daily",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Market capitalization in USD millions (Sharadar DAILY marketcap); NULL where DAILY has no row",
+        "id": "sigmarail.mart.screener_price_tech_daily.marketcap",
+        "kind": "concept",
+        "title": "marketcap"
+      },
+      "name": "marketcap",
+      "sql": "screener_price_tech_daily.marketcap",
+      "table": "screener_price_tech_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
       "column": "minervini_tt_all_conditions_enhanced",
       "description": "From minervini_trend_template.tt_all_conditions_enhanced",
       "id": "sigmarail.field.screener_price_tech_daily.minervini_tt_all_conditions_enhanced.minervini_tt_all_conditions_enhanced",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -821,6 +903,7 @@
       "description": "From minervini_trend_template.tt_all_conditions_full",
       "id": "sigmarail.field.screener_price_tech_daily.minervini_tt_all_conditions_full.minervini_tt_all_conditions_full",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -842,6 +925,7 @@
       "description": "From minervini_trend_template.tt_all_conditions_light",
       "id": "sigmarail.field.screener_price_tech_daily.minervini_tt_all_conditions_light.minervini_tt_all_conditions_light",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -863,6 +947,7 @@
       "description": "From minervini_trend_template.tt_score_enhanced",
       "id": "sigmarail.field.screener_price_tech_daily.minervini_tt_score_enhanced.minervini_tt_score_enhanced",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -884,6 +969,7 @@
       "description": "From minervini_trend_template.tt_score_full",
       "id": "sigmarail.field.screener_price_tech_daily.minervini_tt_score_full.minervini_tt_score_full",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -905,6 +991,7 @@
       "description": "From minervini_trend_template.tt_score_light",
       "id": "sigmarail.field.screener_price_tech_daily.minervini_tt_score_light.minervini_tt_score_light",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -926,6 +1013,7 @@
       "description": "Open - split adjusted (daily_metrics.open)",
       "id": "sigmarail.field.screener_price_tech_daily.open.open",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -947,6 +1035,7 @@
       "description": "Open - fully adjusted",
       "id": "sigmarail.field.screener_price_tech_daily.openadj.openadj",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -968,6 +1057,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.perf_10d.perf_10d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -989,6 +1079,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.perf_1m.perf_1m",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1010,6 +1101,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.perf_1y.perf_1y",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1031,6 +1123,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.perf_3m.perf_3m",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1052,6 +1145,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.perf_5d.perf_5d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1073,6 +1167,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.perf_6m.perf_6m",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1094,6 +1189,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.price_30pct_above_52w_low.price_30pct_above_52w_low",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1115,6 +1211,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.price_70pct_above_52w_low.price_70pct_above_52w_low",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1136,6 +1233,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.price_above_sma150d.price_above_sma150d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1157,6 +1255,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.price_above_sma200d.price_above_sma200d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1178,6 +1277,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.price_above_sma20d.price_above_sma20d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1199,6 +1299,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.price_above_sma50d.price_above_sma50d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1220,6 +1321,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.price_vs_52w_high.price_vs_52w_high",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1241,6 +1343,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.price_vs_52w_low.price_vs_52w_low",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1262,6 +1365,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.price_vs_sma150.price_vs_sma150",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1283,6 +1387,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.price_vs_sma20.price_vs_sma20",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1304,6 +1409,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.price_vs_sma200.price_vs_sma200",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1325,6 +1431,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.price_vs_sma50.price_vs_sma50",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1346,6 +1453,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.price_within_25pct_52w_high.price_within_25pct_52w_high",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1367,6 +1475,7 @@
       "description": "From relative_strength.rs_rating",
       "id": "sigmarail.field.screener_price_tech_daily.rs_rating.rs_rating",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1388,6 +1497,7 @@
       "description": "From relative_strength.rs_rating_12m (12-month horizon RS rating, shared universe)",
       "id": "sigmarail.field.screener_price_tech_daily.rs_rating_12m.rs_rating_12m",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1409,6 +1519,7 @@
       "description": "From relative_strength.rs_rating_1m (1-month horizon RS rating, shared universe)",
       "id": "sigmarail.field.screener_price_tech_daily.rs_rating_1m.rs_rating_1m",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1430,6 +1541,7 @@
       "description": "From relative_strength.rs_rating_3m (3-month horizon RS rating, shared universe)",
       "id": "sigmarail.field.screener_price_tech_daily.rs_rating_3m.rs_rating_3m",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1451,6 +1563,7 @@
       "description": "From relative_strength.rs_rating_6m (6-month horizon RS rating, shared universe)",
       "id": "sigmarail.field.screener_price_tech_daily.rs_rating_6m.rs_rating_6m",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1472,6 +1585,7 @@
       "description": "Sector (from tickers)",
       "id": "sigmarail.field.screener_price_tech_daily.sector.sector",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1493,6 +1607,7 @@
       "description": "Instrument type mapped from tickers.category (ADR 0016 mapping v1): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown",
       "id": "sigmarail.field.screener_price_tech_daily.security_type.security_type",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1514,6 +1629,7 @@
       "description": "10-day SMA",
       "id": "sigmarail.field.screener_price_tech_daily.sma10d.sma10d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1535,6 +1651,7 @@
       "description": "From relative_strength",
       "id": "sigmarail.field.screener_price_tech_daily.sma10d_rs_rating.sma10d_rs_rating",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1556,6 +1673,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.sma10d_trend.sma10d_trend",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1577,6 +1695,7 @@
       "description": "150-day SMA",
       "id": "sigmarail.field.screener_price_tech_daily.sma150d.sma150d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1598,6 +1717,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.sma150d_above_sma200d.sma150d_above_sma200d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1619,6 +1739,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.sma150d_trend.sma150d_trend",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1640,6 +1761,7 @@
       "description": "200-day SMA lagged 30 sessions (soft TT rising)",
       "id": "sigmarail.field.screener_price_tech_daily.sma200_lag_30d.sma200_lag_30d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1661,6 +1783,7 @@
       "description": "200-day SMA",
       "id": "sigmarail.field.screener_price_tech_daily.sma200d.sma200d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1682,6 +1805,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.sma200d_rising_150d.sma200d_rising_150d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1703,6 +1827,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.sma200d_rising_30d.sma200d_rising_30d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1724,6 +1849,7 @@
       "description": "From relative_strength",
       "id": "sigmarail.field.screener_price_tech_daily.sma200d_rs_rating.sma200d_rs_rating",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1745,6 +1871,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.sma200d_slope_20d.sma200d_slope_20d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1766,6 +1893,7 @@
       "description": "From daily_metrics_derived.sma200d_trend",
       "id": "sigmarail.field.screener_price_tech_daily.sma200d_trend.sma200d_trend",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1787,6 +1915,7 @@
       "description": "20-day SMA",
       "id": "sigmarail.field.screener_price_tech_daily.sma20d.sma20d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1808,6 +1937,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.sma20d_crossover_up.sma20d_crossover_up",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1829,6 +1959,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.sma20d_trend.sma20d_trend",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1850,6 +1981,7 @@
       "description": "From relative_strength",
       "id": "sigmarail.field.screener_price_tech_daily.sma21d_rs_rating.sma21d_rs_rating",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1871,6 +2003,7 @@
       "description": "50-day SMA",
       "id": "sigmarail.field.screener_price_tech_daily.sma50d.sma50d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1892,6 +2025,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.sma50d_above_sma150d.sma50d_above_sma150d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1913,6 +2047,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.sma50d_above_sma200d.sma50d_above_sma200d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1934,6 +2069,7 @@
       "description": "From relative_strength",
       "id": "sigmarail.field.screener_price_tech_daily.sma50d_rs_rating.sma50d_rs_rating",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1955,6 +2091,7 @@
       "description": "From daily_metrics_derived.sma50d_slope_20d",
       "id": "sigmarail.field.screener_price_tech_daily.sma50d_slope_20d.sma50d_slope_20d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1976,6 +2113,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.sma50d_trend.sma50d_trend",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1997,6 +2135,7 @@
       "description": "Canonical detailed daily stage token projected from daily_metrics_derived.stage_code (1A, 1B, 2A, 2B, 3A, 3B, 4A, 4B); NULL until the daily moving-average inputs are available.",
       "id": "sigmarail.field.screener_price_tech_daily.stage_code.stage_code",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -2018,6 +2157,7 @@
       "description": "Consecutive valid daily observations in the current detailed stage_code, projected from daily_metrics_derived.stage_duration.",
       "id": "sigmarail.field.screener_price_tech_daily.stage_duration.stage_duration",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -2039,6 +2179,7 @@
       "description": "Legacy 150-day spine slope diagnostic from daily_metrics_derived.stage_slope30_atr.",
       "id": "sigmarail.field.screener_price_tech_daily.stage_slope30_atr.stage_slope30_atr",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -2060,6 +2201,7 @@
       "description": "Stock ticker symbol",
       "id": "sigmarail.field.screener_price_tech_daily.ticker.ticker",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -2081,6 +2223,7 @@
       "description": "Dividend-adjusted total return from daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.total_return_10d.total_return_10d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -2102,6 +2245,7 @@
       "description": "Dividend-adjusted total return from daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.total_return_1m.total_return_1m",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -2123,6 +2267,7 @@
       "description": "Dividend-adjusted total return from daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.total_return_1y.total_return_1y",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -2144,6 +2289,7 @@
       "description": "Dividend-adjusted total return from daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.total_return_3m.total_return_3m",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -2165,6 +2311,7 @@
       "description": "Dividend-adjusted total return from daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.total_return_5d.total_return_5d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -2186,6 +2333,7 @@
       "description": "Dividend-adjusted total return from daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.total_return_6m.total_return_6m",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -2207,6 +2355,7 @@
       "description": "True range",
       "id": "sigmarail.field.screener_price_tech_daily.true_range.true_range",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -2228,6 +2377,7 @@
       "description": "From daily_metrics_derived.vcp_atr_compression_5d_90d",
       "id": "sigmarail.field.screener_price_tech_daily.vcp_atr_compression_5d_90d.vcp_atr_compression_5d_90d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -2249,6 +2399,7 @@
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_price_tech_daily.vcp_consolidation_days_5pct_30d.vcp_consolidation_days_5pct_30d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -2270,6 +2421,7 @@
       "description": "From daily_metrics_derived.vcp_max_drawdown_90d",
       "id": "sigmarail.field.screener_price_tech_daily.vcp_max_drawdown_90d.vcp_max_drawdown_90d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -2291,6 +2443,7 @@
       "description": "From daily_metrics_derived.vcp_proximity_90d",
       "id": "sigmarail.field.screener_price_tech_daily.vcp_proximity_90d.vcp_proximity_90d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -2312,6 +2465,7 @@
       "description": "From daily_metrics_derived.vcp_tightness_5d_90d",
       "id": "sigmarail.field.screener_price_tech_daily.vcp_tightness_5d_90d.vcp_tightness_5d_90d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -2333,6 +2487,7 @@
       "description": "From daily_metrics_derived.vcp_volume_dryup_5d_90d",
       "id": "sigmarail.field.screener_price_tech_daily.vcp_volume_dryup_5d_90d.vcp_volume_dryup_5d_90d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -2354,6 +2509,7 @@
       "description": "Volume - split adjusted (daily_metrics.volume)",
       "id": "sigmarail.field.screener_price_tech_daily.volume.volume",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3064,6 +3220,7 @@
       "description": "Per-leg ATR envelope shrinking (independent of % depth)",
       "id": "sigmarail.field.screener_vcp_pivot_daily.atr_contracting.atr_contracting",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3079,6 +3236,7 @@
       "description": "base_high to the newest confirmed low, as a fraction",
       "id": "sigmarail.field.screener_vcp_pivot_daily.base_depth.base_depth",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3094,6 +3252,7 @@
       "description": "High that opened the counted base",
       "id": "sigmarail.field.screener_vcp_pivot_daily.base_high.base_high",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3109,6 +3268,7 @@
       "description": "Base >= 30 sessions",
       "id": "sigmarail.field.screener_vcp_pivot_daily.base_long_enough.base_long_enough",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3124,6 +3284,7 @@
       "description": "Depth and duration within limits, at least two legs",
       "id": "sigmarail.field.screener_vcp_pivot_daily.base_qualified.base_qualified",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3139,6 +3300,7 @@
       "description": "close > pivot_line",
       "id": "sigmarail.field.screener_vcp_pivot_daily.breakout.breakout",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3154,6 +3316,7 @@
       "description": "close > pivot_line * 1.005 — clearance, not a hair",
       "id": "sigmarail.field.screener_vcp_pivot_daily.breakout_clear.breakout_clear",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3169,6 +3332,7 @@
       "description": "The cross itself: close > pivot_line AND prev_close <= pivot_line",
       "id": "sigmarail.field.screener_vcp_pivot_daily.breakout_event.breakout_event",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3184,6 +3348,7 @@
       "description": "breakout with volume >= breakout_volume_mult x avg_vol_50d",
       "id": "sigmarail.field.screener_vcp_pivot_daily.breakout_on_volume.breakout_on_volume",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3199,6 +3364,7 @@
       "description": "volume / avg_vol_50d at this date",
       "id": "sigmarail.field.screener_vcp_pivot_daily.breakout_volume_ratio.breakout_volume_ratio",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3214,6 +3380,7 @@
       "description": "Counted contractions (<= max_contractions, newest last)",
       "id": "sigmarail.field.screener_vcp_pivot_daily.contraction_count.contraction_count",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3229,6 +3396,7 @@
       "description": "Most recent counted leg depth",
       "id": "sigmarail.field.screener_vcp_pivot_daily.contraction_depth_last.contraction_depth_last",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3244,6 +3412,7 @@
       "description": "Previous counted leg depth",
       "id": "sigmarail.field.screener_vcp_pivot_daily.contraction_depth_prev.contraction_depth_prev",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3259,6 +3428,7 @@
       "description": "Counted leg depths, newest last: (H_i - L_i) / H_i",
       "id": "sigmarail.field.screener_vcp_pivot_daily.contraction_depths.contraction_depths",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3274,6 +3444,7 @@
       "description": "last / prev; <= 1 compressing, ~0.5 is Node D halving",
       "id": "sigmarail.field.screener_vcp_pivot_daily.contraction_ratio.contraction_ratio",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3289,6 +3460,7 @@
       "description": "Trading session (matches screener_price_tech_daily.date)",
       "id": "sigmarail.field.screener_vcp_pivot_daily.date.date",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3304,6 +3476,7 @@
       "description": "Sessions from the base-opening high to this date",
       "id": "sigmarail.field.screener_vcp_pivot_daily.days_in_base.days_in_base",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3319,6 +3492,7 @@
       "description": "Sessions since that high",
       "id": "sigmarail.field.screener_vcp_pivot_daily.days_since_pivot.days_since_pivot",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3334,6 +3508,7 @@
       "description": "Strictly shallower each leg",
       "id": "sigmarail.field.screener_vcp_pivot_daily.depths_descending.depths_descending",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3349,6 +3524,7 @@
       "description": "Shallower within level_tolerance (Lo-Mamaysky-Wang style)",
       "id": "sigmarail.field.screener_vcp_pivot_daily.depths_descending_tol.depths_descending_tol",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3364,6 +3540,7 @@
       "description": "close / pivot_line - 1 at this date",
       "id": "sigmarail.field.screener_vcp_pivot_daily.dist_to_pivot_pct.dist_to_pivot_pct",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3379,6 +3556,7 @@
       "description": "pre_breakout | breakout | early_post_breakout | extended | overextended | damaged | forming | none",
       "id": "sigmarail.field.screener_vcp_pivot_daily.execution_state.execution_state",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3394,6 +3572,7 @@
       "description": "First leg >= 10%",
       "id": "sigmarail.field.screener_vcp_pivot_daily.first_leg_deep_enough.first_leg_deep_enough",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3409,6 +3588,7 @@
       "description": "Depth of the first counted leg — the base opener",
       "id": "sigmarail.field.screener_vcp_pivot_daily.first_leg_depth.first_leg_depth",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3424,6 +3604,7 @@
       "description": "Newest leg within 0.40-1.60x the previous (Node D \"roughly half\")",
       "id": "sigmarail.field.screener_vcp_pivot_daily.halving.halving",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3439,6 +3620,7 @@
       "description": "A leg 1.25x deeper than its predecessor",
       "id": "sigmarail.field.screener_vcp_pivot_daily.has_shakeout.has_shakeout",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3454,6 +3636,7 @@
       "description": "Strictly lower highs",
       "id": "sigmarail.field.screener_vcp_pivot_daily.highs_descending.highs_descending",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3469,6 +3652,7 @@
       "description": "Lower highs within tolerance",
       "id": "sigmarail.field.screener_vcp_pivot_daily.highs_descending_tol.highs_descending_tol",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3484,6 +3668,7 @@
       "description": "Legs below the noise floor: reported in leg_depths, not counted",
       "id": "sigmarail.field.screener_vcp_pivot_daily.ignored_legs.ignored_legs",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3499,6 +3684,7 @@
       "description": "Newest confirmed swing low",
       "id": "sigmarail.field.screener_vcp_pivot_daily.last_pivot_low.last_pivot_low",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3525,6 +3711,7 @@
       "description": "Per counted leg: leg mean ATR / 50d baseline — the Substack envelope read",
       "id": "sigmarail.field.screener_vcp_pivot_daily.leg_atr_ratios.leg_atr_ratios",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3540,6 +3727,7 @@
       "description": "Sessions per counted leg, newest last",
       "id": "sigmarail.field.screener_vcp_pivot_daily.leg_days.leg_days",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3555,6 +3743,7 @@
       "description": "Every completed leg including noise below the floor — the raw facts",
       "id": "sigmarail.field.screener_vcp_pivot_daily.leg_depths.leg_depths",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3570,6 +3759,7 @@
       "description": "High pivot price per counted leg, newest last",
       "id": "sigmarail.field.screener_vcp_pivot_daily.leg_highs.leg_highs",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3585,6 +3775,7 @@
       "description": "Per counted leg: leg mean volume / 50d baseline, market-neutral",
       "id": "sigmarail.field.screener_vcp_pivot_daily.leg_volume_ratios.leg_volume_ratios",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3600,6 +3791,7 @@
       "description": "Every leg >= 5 sessions",
       "id": "sigmarail.field.screener_vcp_pivot_daily.legs_long_enough.legs_long_enough",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3615,6 +3807,7 @@
       "description": "Strictly higher lows",
       "id": "sigmarail.field.screener_vcp_pivot_daily.lows_ascending.lows_ascending",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3630,6 +3823,7 @@
       "description": "Higher lows within tolerance — the measured split discriminant",
       "id": "sigmarail.field.screener_vcp_pivot_daily.lows_ascending_tol.lows_ascending_tol",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3645,6 +3839,7 @@
       "description": "Every leg <= 0.70x the previous",
       "id": "sigmarail.field.screener_vcp_pivot_daily.max_contraction_ratio_ok.max_contraction_ratio_ok",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3660,6 +3855,7 @@
       "description": "Date it became knowable (always after pivot_line_date): the point-in-time proof",
       "id": "sigmarail.field.screener_vcp_pivot_daily.pivot_confirm_date.pivot_confirm_date",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3675,6 +3871,7 @@
       "description": "Most recent *confirmed* swing high — the level to break",
       "id": "sigmarail.field.screener_vcp_pivot_daily.pivot_line.pivot_line",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3690,6 +3887,7 @@
       "description": "Date of that high",
       "id": "sigmarail.field.screener_vcp_pivot_daily.pivot_line_date.pivot_line_date",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3705,6 +3903,7 @@
       "description": "2 = within 4% of the pivot, 1 = within 8%, else 0",
       "id": "sigmarail.field.screener_vcp_pivot_daily.pivot_proximity_band.pivot_proximity_band",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3720,6 +3919,7 @@
       "description": "Stock or ETF ticker symbol",
       "id": "sigmarail.field.screener_vcp_pivot_daily.ticker.ticker",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3735,6 +3935,7 @@
       "description": "Per-leg volume ratios declining",
       "id": "sigmarail.field.screener_vcp_pivot_daily.volume_dryup_compressing.volume_dryup_compressing",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3750,6 +3951,7 @@
       "description": "Newest leg volume ratio — supply absorbed when falling",
       "id": "sigmarail.field.screener_vcp_pivot_daily.volume_dryup_ratio.volume_dryup_ratio",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3765,6 +3967,7 @@
       "description": "Final contraction > 15% — not a tight pivot",
       "id": "sigmarail.field.screener_vcp_pivot_daily.wide_and_loose.wide_and_loose",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -3780,6 +3983,7 @@
       "description": "Reversal threshold that confirmed the last swing at this date (ATR-scaled when configured, so it varies)",
       "id": "sigmarail.field.screener_vcp_pivot_daily.zigzag_threshold_pct.zigzag_threshold_pct",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -4142,6 +4346,7 @@
       "description": "1 when closeadj > ema21d",
       "id": "sigmarail.field.ticker_rvab_daily.above_21ema.above_21ema",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -4157,6 +4362,7 @@
       "description": "ATR(14) from daily_screener",
       "id": "sigmarail.field.ticker_rvab_daily.atr_14.atr_14",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -4172,6 +4378,7 @@
       "description": "closeadj - atr_14 (ATR trailing stop)",
       "id": "sigmarail.field.ticker_rvab_daily.atr_stop_baseline.atr_stop_baseline",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -4187,6 +4394,7 @@
       "description": "Fully adjusted close (daily_screener dm.closeadj)",
       "id": "sigmarail.field.ticker_rvab_daily.closeadj.closeadj",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -4202,6 +4410,7 @@
       "description": "Trading session (matches daily_screener.date)",
       "id": "sigmarail.field.ticker_rvab_daily.date.date",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -4217,6 +4426,7 @@
       "description": "21-day EMA of closeadj",
       "id": "sigmarail.field.ticker_rvab_daily.ema21d.ema21d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -4232,6 +4442,7 @@
       "description": "252d market beta from factor residuals",
       "id": "sigmarail.field.ticker_rvab_daily.factor_beta_mkt_252d.factor_beta_mkt_252d",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -4258,6 +4469,7 @@
       "description": "Revere RVAB: (atr_14/spy_atr_14)*coalesce(beta,1)",
       "id": "sigmarail.field.ticker_rvab_daily.rvab_score.rvab_score",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -4273,6 +4485,7 @@
       "description": "SPY ATR(14) for same session",
       "id": "sigmarail.field.ticker_rvab_daily.spy_atr_14.spy_atr_14",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -4288,6 +4501,7 @@
       "description": "1 when SPY ATR missing or non-positive",
       "id": "sigmarail.field.ticker_rvab_daily.spy_atr_missing.spy_atr_missing",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -4303,6 +4517,7 @@
       "description": "Stock or ETF ticker symbol",
       "id": "sigmarail.field.ticker_rvab_daily.ticker.ticker",
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
