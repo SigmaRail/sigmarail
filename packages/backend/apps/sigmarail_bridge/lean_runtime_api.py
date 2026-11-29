@@ -82,3 +82,16 @@ class LeanRuntimeUniverseRunView(LeanRuntimeAPIView):
             )
             return Response(result, status=response_status)
         return Response(result)
+
+
+class LeanRuntimeUniverseQueryV3View(LeanRuntimeAPIView):
+    """Run a version 3 Universe query for one session. Read-only."""
+
+    def post(self, request: Request) -> Response:
+        error = self._authorize(request)
+        if error:
+            return error
+        from sigmarail.universe_v3 import universe_query_request
+
+        payload, code = universe_query_request(request.data)
+        return Response(payload, status=code)

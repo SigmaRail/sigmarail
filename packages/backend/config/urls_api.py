@@ -11,6 +11,7 @@ from apps.sigmarail_bridge.lean_runtime_api import (
     LeanRuntimeMetaView,
     LeanRuntimeSourceFieldsView,
     LeanRuntimeSourcesView,
+    LeanRuntimeUniverseQueryV3View,
     LeanRuntimeUniverseRunView,
 )
 
@@ -37,6 +38,7 @@ urlpatterns = [
     path("v1/schema/sources", LeanRuntimeSourcesView.as_view(), name="lean-runtime-sources"),
     path("v1/schema/sources/<str:source>/fields", LeanRuntimeSourceFieldsView.as_view(), name="lean-runtime-source-fields"),
     path("v1/universe/run", LeanRuntimeUniverseRunView.as_view(), name="lean-runtime-universe-run"),
+    path("v3/universe/query", LeanRuntimeUniverseQueryV3View.as_view(), name="lean-runtime-universe-query-v3"),
     # Django Admin - accessible via path for deployments without subdomain support
     path("admin/", admin.site.urls),
     re_path(r"^swagger(?P<format>\.json|\.yaml)$", schema_view.without_ui(cache_timeout=0), name="schema-json"),
