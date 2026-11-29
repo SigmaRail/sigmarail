@@ -16987,10 +16987,10 @@
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
         },
         {
-          "name": "close_raw",
+          "name": "closeunadj",
           "type": "Nullable(Float64)",
-          "comment": "Close - raw as traded, not adjusted (daily_prices.closeunadj; ADR 0015 raw basis for price levels)",
-          "id": "sigmarail.field.screener_price_tech_daily.close_raw.close_raw",
+          "comment": "Close - unadjusted, as traded (Sharadar SEP/SFP closeunadj via daily_prices)",
+          "id": "sigmarail.field.screener_price_tech_daily.closeunadj.closeunadj",
           "classification": "sharadar_derived",
           "lineage_roots": [
             "sep",

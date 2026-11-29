@@ -20,7 +20,7 @@ ALL_BACKENDS: frozenset[Backend] = frozenset({"python", "sql"})
 
 @dataclass(frozen=True)
 class FieldSpec:
-    """One referenceable field, such as ``row.close_raw`` or ``pos.entry_price``."""
+    """One referenceable field, such as ``row.closeunadj`` or ``pos.entry_price``."""
 
     ns: str
     name: str

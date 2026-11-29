@@ -26,7 +26,7 @@ def test_literals_are_parameters_never_sql_text():
     text, params = sql({"type": "all", "items": [
         {"type": "eq", "left": {"type": "ref", "ns": "row", "field": "ticker"},
          "right": {"type": "lit", "value": "SPY'; DROP TABLE t; --"}},
-        {"type": "gte", "left": {"type": "ref", "ns": "row", "field": "close_raw"},
+        {"type": "gte", "left": {"type": "ref", "ns": "row", "field": "closeunadj"},
          "right": {"type": "lit", "value": 10}},
     ]})
     assert "SPY" not in text and "10" not in text

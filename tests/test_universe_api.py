@@ -327,13 +327,13 @@ def test_screener_security_type_maps_synthetic_categories(global_client) -> None
 
 
 @pytest.mark.integration
-def test_screener_close_raw_is_the_unadjusted_close(global_client) -> None:
-    """ADR 0015: price levels use the raw (as traded) basis, exposed as close_raw."""
+def test_screener_closeunadj_is_the_unadjusted_close(global_client) -> None:
+    """The screener carries Sharadar closeunadj (as traded) under its source name."""
     total, matched = global_client.query(
         """
         SELECT
             count(),
-            countIf(s.close_raw IS NOT NULL AND s.close_raw = p.closeunadj)
+            countIf(s.closeunadj IS NOT NULL AND s.closeunadj = p.closeunadj)
         FROM screener_price_tech_daily AS s FINAL
         INNER JOIN daily_prices AS p FINAL ON s.ticker = p.ticker AND s.date = p.date
         WHERE p.closeunadj IS NOT NULL

@@ -132,7 +132,7 @@ class Lit(Node):
 
 
 class Ref(Node):
-    """A named value in a namespace, such as ``row.close_raw`` or ``pos.entry_price``."""
+    """A named value in a namespace, such as ``row.closeunadj`` or ``pos.entry_price``."""
 
     type: Literal["ref"] = "ref"
     ns: str = Field(pattern=_NAME)

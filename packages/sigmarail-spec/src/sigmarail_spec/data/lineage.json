@@ -17181,15 +17181,15 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Close - raw as traded, not adjusted (daily_prices.closeunadj; ADR 0015 raw basis for price levels)",
-          "id": "sigmarail.field.screener_price_tech_daily.close_raw.close_raw",
+          "comment": "Close - unadjusted, as traded (Sharadar SEP/SFP closeunadj via daily_prices)",
+          "id": "sigmarail.field.screener_price_tech_daily.closeunadj.closeunadj",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
             "sep",
             "sfp",
             "tickers"
           ],
-          "name": "close_raw",
+          "name": "closeunadj",
           "type": "Nullable(Float64)"
         }
       ],

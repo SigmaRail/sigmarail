@@ -124,7 +124,7 @@ CREATE TABLE IF NOT EXISTS screener_price_tech_daily
     `minervini_tt_all_conditions_light` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_all_conditions_light',
     `minervini_tt_all_conditions_enhanced` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_all_conditions_enhanced',
     `security_type` LowCardinality(String) DEFAULT 'unknown' COMMENT 'Instrument type mapped from tickers.category (ADR 0016 mapping v1): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown',
-    `close_raw` Nullable(Float64) COMMENT 'Close - raw as traded, not adjusted (daily_prices.closeunadj; ADR 0015 raw basis for price levels)'
+    `closeunadj` Nullable(Float64) COMMENT 'Close - unadjusted, as traded (Sharadar SEP/SFP closeunadj via daily_prices)'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)
@@ -253,7 +253,7 @@ CREATE VIEW IF NOT EXISTS xform_screener_price_tech_daily (
     `minervini_tt_all_conditions_light`,
     `minervini_tt_all_conditions_enhanced`,
     `security_type`,
-    `close_raw`
+    `closeunadj`
 )
 COMMENT '{"order":120,"target":"screener_price_tech_daily","sources":["daily_metrics","daily_metrics_derived","daily_prices","tickers","relative_strength","industry_group_strength","minervini_trend_template"],"chunk_size":"1w"}'
 AS
@@ -374,7 +374,7 @@ SELECT
         stc.security_type != '', stc.security_type,
         'other'
     ) AS security_type,
-    dp.closeunadj AS close_raw
+    dp.closeunadj
 FROM daily_metrics AS dm FINAL
 LEFT JOIN daily_metrics_derived AS dmd FINAL
     ON dm.ticker = dmd.ticker AND dm.date = dmd.date
