@@ -70,16 +70,48 @@ compose() {
     docker compose --project-directory "$REPO_ROOT/deploy" -f "$COMPOSE_FILE" --profile data-update "$@"
 }
 
+# List SigmaRail load/populate processes in any data-updater container (the scheduler or
+# a one-off `run`), including ones started with `docker exec`. Prints one line per process.
+updates_in_progress() {
+  local id
+  for id in $(docker ps -q \
+      --filter label=com.docker.compose.project=sigmarail \
+      --filter label=com.docker.compose.service=data-updater); do
+    docker exec "$id" python -c '
+import os
+me = os.getpid()
+keys = ("sigmarail.populate", "sigmarail-populate", "sigmarail.load", "sigmarail-load", "daily-update.sh")
+for pid in os.listdir("/proc"):
+    if not pid.isdigit() or int(pid) == me:
+        continue
+    try:
+        cmd = open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ").decode().strip()
+    except OSError:
+        continue
+    if any(key in cmd for key in keys):
+        print(pid, cmd)
+' 2>/dev/null | sed "s/^/$id /"
+  done
+}
+
+refuse_if_busy() {
+  local busy
+  busy="$(updates_in_progress)"
+  if [[ -n "$busy" ]]; then
+    echo "A SigmaRail data update is running; not going to $1 now:" >&2
+    sed 's/^/  /' <<<"$busy" >&2
+    exit 3
+  fi
+}
+
 case "${1:-}" in
   up)
-    if [[ "${SIGMARAIL_INSTALL_ACK:-}" != "I understand this starts the scheduled data updater" ]]; then
-      echo "Starting this service schedules production data writes. Set SIGMARAIL_INSTALL_ACK='I understand this starts the scheduled data updater' after reviewing the target." >&2
-      exit 2
-    fi
+    refuse_if_busy "recreate the updater container"
     load_keychain_secrets
     compose up -d --build data-updater
     ;;
   stop)
+    refuse_if_busy "stop the updater"
     SIGMARAIL_DATA_UPDATER_CLICKHOUSE_PASSWORD=unused SIGMARAIL_DATA_UPDATER_SHARADAR_API_KEY=unused compose stop data-updater
     SIGMARAIL_DATA_UPDATER_CLICKHOUSE_PASSWORD=unused SIGMARAIL_DATA_UPDATER_SHARADAR_API_KEY=unused compose rm -f data-updater
     ;;
@@ -90,10 +122,7 @@ case "${1:-}" in
     SIGMARAIL_DATA_UPDATER_CLICKHOUSE_PASSWORD=unused SIGMARAIL_DATA_UPDATER_SHARADAR_API_KEY=unused compose logs -f --tail=100 data-updater
     ;;
   run)
-    if [[ "${SIGMARAIL_RUN_ACK:-}" != "I understand this runs a production data update" ]]; then
-      echo "This runs a production load and populate. Set SIGMARAIL_RUN_ACK='I understand this runs a production data update' to proceed." >&2
-      exit 2
-    fi
+    refuse_if_busy "start another update"
     load_keychain_secrets
     compose run --rm --no-deps data-updater /app/scripts/daily-update.sh
     ;;
