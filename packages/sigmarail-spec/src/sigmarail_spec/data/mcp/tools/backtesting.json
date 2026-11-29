@@ -671,13 +671,25 @@
       }
     },
     {
-      "description": "Launch a 1D or 2D hyperparameter sweep session.",
+      "description": "Launch a 1D or 2D hyperparameter sweep session.\n\ncost_assumptions {commission_per_share, commission_minimum, slippage_bps} is required;\nuse 0 for none.",
       "id": "studio.mcp.tool.optimize_launch_sweep",
       "input_schema": {
         "properties": {
           "base_ir_id": {
             "title": "Base Ir Id",
             "type": "string"
+          },
+          "cost_assumptions": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Assumptions"
           },
           "end_date": {
             "title": "End Date",

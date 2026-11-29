@@ -149,7 +149,7 @@ def _claim_pending_job() -> dict[str, Any] | None:
             "evaluation": {
                 key: str(value)
                 for key, value in evaluation.items()
-                if key in {"initial-cash", "benchmark"} and value is not None
+                if key in {"initial-cash", "benchmark", "run-costs"} and value is not None
             },
         }
 

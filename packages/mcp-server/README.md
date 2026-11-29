@@ -85,9 +85,12 @@ validate or lint before compile/decompile/diff. To persist a screen or strategy,
 write only tenant-owned AppTension PostgreSQL records. For backtests, use
 `SubmitSigmaRailBacktest` with an explicit date range and stable idempotency key; the strategy
 content hash is pinned at queue time, and retries with the same key/request return the same job.
-Poll jobs and inspect tenant-owned reports before reaching a conclusion. `costAssumptions` and
-`outOfSamplePeriod` are recorded as request metadata only: the current runner does not apply a
-custom fee/slippage model or automatically run a second OOS period. Regime tools provide
+Every backtest states its costs in `costAssumptions` as
+`{commission_per_share, commission_minimum, slippage_bps}`; there are no defaults, and zero is a
+valid stated value. The runner applies them to LEAN's fee and slippage models, and the run report's
+`costs` section shows the effective model. Poll jobs and inspect tenant-owned reports before reaching
+a conclusion. `outOfSamplePeriod` is recorded as request metadata only; it does not run a second
+period. Regime tools provide
 date-scoped context. After a completed run has been reviewed, `RecordSigmaRailExperimentDecision`
 can append a tenant-owned retain/revise/discard/defer verdict with rationale and evidence.
 

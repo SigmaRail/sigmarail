@@ -43,10 +43,29 @@ from sigmarail_lab.runtime.store_backed_loop import (
 from sigmarail_lab.runtime.ast_universe_alpha import SigmaRailQueryUniverseAlphaModel
 
 
-def _backtest_security_initializer(sec):
-    """Module-level initializer (LEAN ToAction requires exactly one parameter)."""
-    sec.SetLeverage(1.0)
-    sec.SetDataNormalizationMode(DataNormalizationMode.Raw)
+class SigmaRailStatedFeeModel(FeeModel):
+    """Fee model built from the run's stated costs (ADR 0007)."""
+
+    def __init__(self, run_costs):
+        super().__init__()
+        self._run_costs = run_costs
+
+    def GetOrderFee(self, parameters):
+        fee = self._run_costs.commission(float(parameters.Order.AbsoluteQuantity))
+        return OrderFee(CashAmount(fee, "USD"))
+
+
+def _backtest_security_initializer_for(run_costs):
+    """Initializer applying stated costs (LEAN ToAction requires exactly one parameter)."""
+    slippage = run_costs.slippage_fraction
+
+    def _initialize(sec):
+        sec.SetLeverage(1.0)
+        sec.SetDataNormalizationMode(DataNormalizationMode.Raw)
+        sec.SetFeeModel(SigmaRailStatedFeeModel(run_costs))
+        sec.SetSlippageModel(ConstantSlippageModel(slippage))
+
+    return _initialize
 
 
 class ClickHouseUniverseAlgorithm(QCAlgorithm):
@@ -116,8 +135,21 @@ class ClickHouseUniverseAlgorithm(QCAlgorithm):
 
         # Brokerage model: not set here — use QC project / live brokerage link / LEAN job / lean.json.
 
+        self._run_costs = None
         if not self.LiveMode:
-            self.SetSecurityInitializer(_backtest_security_initializer)
+            from sigmarail_spec.run_costs import RunCostsError, parse_run_costs
+
+            stated = (self.GetParameter("run-costs") or "").strip()
+            if not stated:
+                self.Quit("SigmaRail run costs are not stated: pass the run-costs parameter (ADR 0007).")
+                return
+            try:
+                self._run_costs = parse_run_costs(stated)
+            except RunCostsError as exc:
+                self.Quit(f"SigmaRail run costs are invalid: {exc}")
+                return
+            self.Log(f"SigmaRail run costs: {self._run_costs.to_json()}")
+            self.SetSecurityInitializer(_backtest_security_initializer_for(self._run_costs))
 
         # Tickers that must be subscribed regardless of screener score (e.g. ETFs for sector models).
         if isinstance(uspec, dict):
@@ -560,6 +592,7 @@ class ClickHouseUniverseAlgorithm(QCAlgorithm):
                     "end": self._accounting_period["end"],
                     "ir_id": os.environ.get("SIGMARAIL_STRATEGY_ID") or self.GetParameter("sigmarail-strategy-id") or None,
                 },
+                "costs": self._run_costs.describe() if self._run_costs is not None else None,
                 "initial": self._accounting_start,
                 "orders": [
                     {

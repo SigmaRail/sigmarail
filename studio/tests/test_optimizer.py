@@ -1,3 +1,4 @@
+import json
 from unittest.mock import MagicMock, patch
 import pytest
 
@@ -77,6 +78,7 @@ def test_create_and_launch_optimization_session():
             param_x_values=[0.05, 0.08],
             param_y_name="target_atr_risk",
             param_y_values=[0.002, 0.004],
+            cost_assumptions={"commission_per_share": 0.005, "commission_minimum": 1, "slippage_bps": 5},
             client=mock_client,
         )
 
@@ -87,7 +89,26 @@ def test_create_and_launch_optimization_session():
         assert extra["initial-cash"] == "50000"
         assert extra["benchmark"] == "QQQ"
         assert extra["OPTIMIZER_SESSION_ID"]
+        assert json.loads(extra["run-costs"]) == {
+            "commission_per_share": 0.005, "commission_minimum": 1.0, "slippage_bps": 5.0,
+        }
         assert mock_client.command.call_count == 1
+
+
+def test_optimization_session_requires_stated_costs():
+    mock_client = MagicMock()
+    with patch("screens.optimizer.submit_backtest_job") as mock_submit:
+        with pytest.raises(ValueError, match="costs must be an object"):
+            create_and_launch_optimization_session(
+                base_ir_id="studio-test-spec",
+                start_date="2025-01-01",
+                end_date="2026-01-01",
+                param_x_name="stop_loss_pct",
+                param_x_values=[0.05],
+                client=mock_client,
+            )
+    mock_submit.assert_not_called()
+    mock_client.query.assert_not_called()
 
 
 def test_get_optimizer_session_heatmap_and_pareto():

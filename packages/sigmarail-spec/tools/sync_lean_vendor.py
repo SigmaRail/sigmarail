@@ -17,6 +17,7 @@ RUNTIME_FILES = (
     "entry_trigger_ast.py",
     "universe_query.py",
     "lean_framework_parameters.py",
+    "run_costs.py",
 )
 
 

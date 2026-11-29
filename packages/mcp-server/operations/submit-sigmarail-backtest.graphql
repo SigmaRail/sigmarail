@@ -1,11 +1,11 @@
-# Submit an async historical backtest. A repeated key replays the existing job; it never submits a second run.
+# Submit an async historical backtest with explicit costs (commission_per_share, commission_minimum, slippage_bps). A repeated key replays the existing job; it never submits a second run.
 mutation SubmitSigmaRailBacktest(
   $tenantId: ID!
   $irId: String!
   $startDate: String!
   $endDate: String!
   $idempotencyKey: String!
-  $costAssumptions: GenericScalar
+  $costAssumptions: GenericScalar!
   $outOfSamplePeriod: GenericScalar
 ) {
   sigmarailSubmitBacktest(

@@ -1002,6 +1002,16 @@ class DomainAPIRouteView(APIView):
                         return Response({"detail": "benchmark must be a valid ticker or index symbol."},
                                         status=status.HTTP_400_BAD_REQUEST)
                     evaluation["benchmark"] = benchmark
+                # ADR 0007: every run states its fees and slippage; no defaults.
+                from sigmarail_spec.run_costs import RunCostsError, parse_run_costs
+
+                try:
+                    run_costs = parse_run_costs(request_payload.get("cost_assumptions"))
+                except RunCostsError as exc:
+                    return Response({"detail": str(exc), "code": "invalid_costs"},
+                                    status=status.HTTP_400_BAD_REQUEST)
+                request_payload["cost_assumptions"] = run_costs.to_dict()
+                evaluation["run-costs"] = run_costs.to_json()
                 try:
                     backtest_reference = WorkspaceBacktestReference.objects.create(
                         tenant=workspace,

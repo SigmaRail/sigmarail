@@ -2582,6 +2582,7 @@ class OptimizerLaunchView(APIView):
                 constraints=constraints,
                 max_concurrent=max_concurrent,
                 lean_project=lean_project,
+                cost_assumptions=body.get("cost_assumptions"),
                 client=client,
             )
         except ValueError as exc:

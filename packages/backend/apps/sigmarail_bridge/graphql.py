@@ -1529,14 +1529,16 @@ class Mutation(graphene.ObjectType):
         start_date=graphene.String(required=True),
         end_date=graphene.String(required=True),
         idempotency_key=graphene.String(required=True),
-        cost_assumptions=GenericScalar(),
+        cost_assumptions=GenericScalar(required=True),
         out_of_sample_period=GenericScalar(),
         tenant_id=graphene.ID(required=True),
         description=(
             "Submit an asynchronous historical backtest for a saved, tenant-owned strategy. "
-            "Requires a stable idempotencyKey and explicit date bounds. costAssumptions and "
-            "outOfSamplePeriod are recorded as experiment metadata only; they do not change the "
-            "LEAN fee/slippage model or create a second run. Inspect the resulting run before conclusions."
+            "Requires a stable idempotencyKey, explicit date bounds and explicit costAssumptions "
+            "{commission_per_share, commission_minimum, slippage_bps} (all numbers >= 0; there are no "
+            "defaults; unknown keys are rejected). Costs are applied to the LEAN fee and slippage models "
+            "and reported as the run's effective cost model. outOfSamplePeriod is recorded as experiment "
+            "metadata only and does not create a second run. Inspect the resulting run before conclusions."
         ),
     )
     sigmarail_cancel_backtest = GenericScalar(
@@ -1629,8 +1631,12 @@ class Mutation(graphene.ObjectType):
         key = str(idempotency_key or "").strip()
         if len(key) < 8 or len(key) > 200:
             raise ValidationError("idempotencyKey must contain 8 to 200 characters.")
-        if cost_assumptions is not None and not isinstance(cost_assumptions, dict):
-            raise ValidationError("costAssumptions must be a JSON object.")
+        from sigmarail_spec.run_costs import RunCostsError, parse_run_costs
+
+        try:
+            cost_assumptions = parse_run_costs(cost_assumptions).to_dict()
+        except RunCostsError as exc:
+            raise ValidationError(f"costAssumptions: {exc}") from exc
         if out_of_sample_period is not None and not isinstance(out_of_sample_period, dict):
             raise ValidationError("outOfSamplePeriod must be a JSON object.")
 

@@ -605,13 +605,19 @@ def _build() -> FastMCP:
         objective: str = "sharpe_ratio",
         title: str | None = None,
         max_concurrent: int = 4,
+        cost_assumptions: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Launch a 1D or 2D hyperparameter sweep session."""
+        """Launch a 1D or 2D hyperparameter sweep session.
+
+        cost_assumptions {commission_per_share, commission_minimum, slippage_bps} is required;
+        use 0 for none.
+        """
         return optimize.launch_sweep(
             base_ir_id, param_x_name, param_x_values,
             param_y_name=param_y_name, param_y_values=param_y_values,
             start_date=start_date, end_date=end_date, strategy_type=strategy_type,
             oos_days=oos_days, objective=objective, title=title, max_concurrent=max_concurrent,
+            cost_assumptions=cost_assumptions,
         )
 
     @_tool("backtesting")

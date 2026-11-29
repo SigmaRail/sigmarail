@@ -49,8 +49,12 @@ def launch_sweep(
     title: str | None = None,
     max_concurrent: int = 4,
     lean_project: str = "SigmaRailTradingLab",
+    cost_assumptions: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Launch a 1D or 2D hyperparameter sweep session (Euler or grid)."""
+    """Launch a 1D or 2D hyperparameter sweep session (Euler or grid).
+
+    cost_assumptions {commission_per_share, commission_minimum, slippage_bps} is required.
+    """
     from screens.optimizer import create_and_launch_optimization_session
 
     def _launch(client: Any) -> dict[str, Any]:
@@ -78,6 +82,7 @@ def launch_sweep(
             oos_days=oos_days,
             max_concurrent=max_concurrent,
             lean_project=lean_project,
+            cost_assumptions=cost_assumptions,
         )
 
     return call(_launch)
