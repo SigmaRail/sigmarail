@@ -278,6 +278,81 @@ def _strategy_json(reference: WorkspaceStrategyReference) -> dict:
     }
 
 
+V3_DOCUMENT_KIND = "sigmarail.strategy"
+V3_DOCUMENT_VERSION = 3
+
+
+def _is_v3_document(body: dict) -> bool:
+    """A save is version 3 when its spec is a ``sigmarail.strategy`` document.
+
+    ``spec_schema_version`` alone does not decide it: legacy algorithm specs also carry
+    ``SchemaVersion: 3`` and imported legacy rows may store schema version 3.
+    """
+    spec = body.get("spec") if isinstance(body.get("spec"), dict) else {}
+    return spec.get("kind") == V3_DOCUMENT_KIND
+
+
+def is_v3_strategy(reference) -> bool:
+    """A saved strategy runs on the version 3 path only when it is a v3 document."""
+    spec = reference.spec if isinstance(reference.spec, dict) else {}
+    return (reference.spec_schema_version or 1) == V3_DOCUMENT_VERSION and spec.get("kind") == V3_DOCUMENT_KIND
+
+
+def v3_document_diagnostics(document) -> list[dict] | None:
+    """Validate a version 3 strategy document (ADR 0009); None when it can run."""
+    if not isinstance(document, dict):
+        return [{"code": "invalid_shape", "path": "$", "message": "a strategy document must be a JSON object"}]
+    if document.get("kind") != V3_DOCUMENT_KIND or document.get("version") != V3_DOCUMENT_VERSION:
+        return [{"code": "unsupported_version", "path": "$",
+                 "message": f"a version 3 document has kind {V3_DOCUMENT_KIND!r} and version 3"}]
+    from sigmarail_spec.document import DocumentError, load_document
+
+    try:
+        load_document(document)
+    except DocumentError as exc:
+        diagnostics = [{"code": d.code, "path": d.path, "message": d.message} for d in exc.diagnostics]
+        return diagnostics or [{"code": "invalid_document", "path": "$", "message": str(exc)}]
+    return None
+
+
+def _v3_document_error(body: dict) -> Response | None:
+    if not _is_v3_document(body):
+        return None
+    diagnostics = v3_document_diagnostics(body.get("spec"))
+    if diagnostics is None:
+        return None
+    first = diagnostics[0]
+    return Response(
+        {"detail": f"Invalid version 3 strategy document: {first['path']}: {first['message']}",
+         "code": "invalid_strategy_document", "diagnostics": diagnostics},
+        status=status.HTTP_400_BAD_REQUEST,
+    )
+
+
+def _v3_run_spec(request_payload: dict, extra_env: dict, run_costs) -> tuple[dict | None, str | None]:
+    """The run spec a version 3 job carries (ADR 0007): no field falls back to a default.
+
+    ``data_snapshot`` is completed by the worker once it has captured the Universe rows
+    (ADR 0014), because the capture hash is part of it.
+    """
+    missing = [name for name in ("initial-cash", "benchmark") if name not in extra_env]
+    if missing:
+        return None, (
+            "A version 3 backtest states its run settings; missing " + ", ".join(missing)
+            + " (ADR 0007: there are no defaults)."
+        )
+    cash = float(extra_env["initial-cash"])
+    return {
+        "start": str(request_payload["start_date"]),
+        "end": str(request_payload["end_date"]),
+        "cash": cash,
+        "benchmark": str(extra_env["benchmark"]).strip().upper(),
+        "costs": run_costs.to_dict(),
+        # The only brokerage model the harness maps today (sigmarail_lab.v3.run_package).
+        "brokerage": {"model": "default", "account_type": "cash"},
+    }, None
+
+
 def _accessible_strategy(workspace, user, ir_id: str):
     reference = WorkspaceStrategyReference.objects.filter(ir_id=ir_id).first()
     if reference is None or reference.tenant_id != workspace.id:
@@ -332,6 +407,10 @@ class WorkspaceStrategySpecsView(APIView):
             return Response({"detail": "title is required"}, status=status.HTTP_400_BAD_REQUEST)
         if not isinstance(body.get("spec"), dict):
             return Response({"detail": "spec must be an object"}, status=status.HTTP_400_BAD_REQUEST)
+        v3_error = _v3_document_error(body)
+        if v3_error is not None:
+            return v3_error
+        is_v3 = _is_v3_document(body)
 
         reference = WorkspaceStrategyReference.objects.filter(ir_id=ir_id).first()
         if reference is not None:
@@ -350,6 +429,12 @@ class WorkspaceStrategySpecsView(APIView):
         pipeline = body.get("pipeline_document")
         if pipeline is not None and not isinstance(pipeline, dict):
             return Response({"detail": "pipeline_document must be an object"}, status=status.HTTP_400_BAD_REQUEST)
+        if is_v3 and pipeline is not None:
+            return Response(
+                {"detail": "A version 3 strategy document is saved as spec alone; pipeline_document is legacy.",
+                 "code": "invalid_strategy_document"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         if reference is not None and reference.is_shared:
             return Response({"detail": "Shared strategies are read-only. Fork the strategy to save a copy.",
                              "code": "strategy_shared_read_only"}, status=status.HTTP_403_FORBIDDEN)
@@ -386,7 +471,7 @@ class WorkspaceStrategySpecsView(APIView):
                 reference.notes = str(body.get("notes") or "")
                 reference.category = str(body.get("category") or "").strip()
                 reference.tags = body.get("tags") if isinstance(body.get("tags"), list) else []
-                reference.spec_schema_version = int(body.get("spec_schema_version") or 1)
+                reference.spec_schema_version = 3 if is_v3 else int(body.get("spec_schema_version") or 1)
                 reference.content_hash = content_hash
                 reference.compiler_version = str(body.get("compiler_version") or "")
                 if fork_parent is None:
@@ -1012,6 +1097,22 @@ class DomainAPIRouteView(APIView):
                                     status=status.HTTP_400_BAD_REQUEST)
                 request_payload["cost_assumptions"] = run_costs.to_dict()
                 evaluation["run-costs"] = run_costs.to_json()
+                v3_run_spec = None
+                if is_v3_strategy(strategy):
+                    diagnostics = v3_document_diagnostics(strategy.spec)
+                    if diagnostics is not None:
+                        return Response(
+                            {"detail": "The saved version 3 strategy document is not runnable.",
+                             "code": "invalid_strategy_document", "diagnostics": diagnostics},
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                    v3_run_spec, problem = _v3_run_spec(
+                        {"start_date": parsed_start.isoformat(), "end_date": parsed_end.isoformat()},
+                        evaluation, run_costs,
+                    )
+                    if problem:
+                        return Response({"detail": problem, "code": "invalid_run_settings"},
+                                        status=status.HTTP_400_BAD_REQUEST)
                 try:
                     backtest_reference = WorkspaceBacktestReference.objects.create(
                         tenant=workspace,
@@ -1030,7 +1131,8 @@ class DomainAPIRouteView(APIView):
                             "strategy_title": strategy.title,
                             "strategy_schema_version": strategy.spec_schema_version or 1,
                             "evaluation": evaluation,
-                        },
+                        }
+                        | ({"v3_run_spec": v3_run_spec} if v3_run_spec is not None else {}),
                     )
                 except IntegrityError:
                     return Response(
