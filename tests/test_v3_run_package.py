@@ -1,0 +1,123 @@
+"""Run package contract and the SPY reference decision hook, without LEAN."""
+
+from __future__ import annotations
+
+import copy
+import json
+from datetime import date
+
+import pytest
+
+from sigmarail_lab.v3.decision import (
+    Bar,
+    DecisionContext,
+    OrderState,
+    Position,
+    spy_reference_decide,
+    whole_shares,
+)
+from sigmarail_lab.v3.run_package import (
+    RunPackageError,
+    build_run_package,
+    content_hash,
+    load_run_package,
+    parse_run_package,
+    resolve_package_path,
+)
+
+RUN_SPEC = {
+    "start": "2024-12-02",
+    "end": "2024-12-05",
+    "cash": 100000.0,
+    "benchmark": "SPY",
+    "data_snapshot": "clickhouse:test.daily_metrics",
+    "costs": {"commission_per_share": 0, "commission_minimum": 0, "slippage_bps": 0},
+    "brokerage": {"model": "default", "account_type": "cash"},
+}
+STRATEGY = {"kind": "sigmarail.strategy", "version": 3, "name": "SPY buy and hold"}
+
+
+def _package() -> dict:
+    return build_run_package(STRATEGY, {"target": 0.95}, RUN_SPEC)
+
+
+def test_package_round_trips_and_hashes_canonical_json():
+    package = _package()
+    parsed = parse_run_package(json.loads(json.dumps(package)))
+    assert parsed.package_hash == package["hashes"]["package"]
+    assert parsed.hashes["strategy"] == content_hash(STRATEGY)
+    assert parsed.run_spec.costs.commission_minimum == 0.0
+    # Key order does not change the hash.
+    reordered = dict(reversed(list(STRATEGY.items())))
+    assert content_hash(reordered) == content_hash(STRATEGY)
+
+
+@pytest.mark.parametrize("field", sorted(RUN_SPEC))
+def test_every_run_spec_field_is_required(field):
+    spec = {k: v for k, v in RUN_SPEC.items() if k != field}
+    with pytest.raises(RunPackageError, match=field):
+        build_run_package(STRATEGY, {}, spec)
+
+
+def test_unknown_and_invalid_fields_are_rejected():
+    with pytest.raises(RunPackageError, match="unknown fields"):
+        build_run_package(STRATEGY, {}, {**RUN_SPEC, "slippage": 1})
+    with pytest.raises(RunPackageError, match="commission_minimum is required"):
+        build_run_package(STRATEGY, {}, {**RUN_SPEC, "costs": {"commission_per_share": 0, "slippage_bps": 0}})
+    with pytest.raises(RunPackageError, match="before"):
+        build_run_package(STRATEGY, {}, {**RUN_SPEC, "end": "2024-12-01"})
+
+
+def test_tampered_content_or_wrong_identity_fails_verification():
+    package = _package()
+    tampered = copy.deepcopy(package)
+    tampered["params"]["target"] = 1.0
+    with pytest.raises(RunPackageError, match="params"):
+        parse_run_package(tampered)
+    with pytest.raises(RunPackageError, match="run identity"):
+        parse_run_package(package, expected_package_hash="sha256:" + "0" * 64)
+
+
+def test_loader_requires_identity_and_stays_in_project(tmp_path):
+    path = tmp_path / "run-package.json"
+    path.write_text(json.dumps(_package()), encoding="utf-8")
+    with pytest.raises(RunPackageError, match="sigmarail-run-package-sha256"):
+        load_run_package(path, expected_package_hash="")
+    assert load_run_package(path, expected_package_hash=_package()["hashes"]["package"])
+    with pytest.raises(RunPackageError, match="not set"):
+        resolve_package_path(tmp_path, "")
+    with pytest.raises(RunPackageError, match="outside"):
+        resolve_package_path(tmp_path, "../escape.json")
+
+
+def _context(*, session, close, equity, quantity=0, orders=()):
+    return DecisionContext(
+        session=session,
+        data_through=date(session.year, session.month, session.day - 1),
+        strategy=STRATEGY,
+        params={"target": 0.95},
+        cash=equity,
+        equity=equity,
+        bars={"SPY": Bar(session=session, open=close, high=close, low=close, close=close, volume=1)},
+        positions={"SPY": Position(symbol="SPY", quantity=quantity, average_price=0.0)},
+        open_orders=tuple(o for o in orders if o.is_pending),
+        last_orders={o.symbol: o for o in orders},
+    )
+
+
+def test_reference_rule_case_1_quantities():
+    assert whole_shares(0.95, 100000.0, 500.0) == 190
+    intents = spy_reference_decide(_context(session=date(2024, 12, 3), close=500.0, equity=100000.0))
+    assert [(i.symbol, i.quantity, i.order_type) for i in intents] == [("SPY", 190, "moo")]
+    held = _context(session=date(2024, 12, 4), close=505.0, equity=100570.0, quantity=190)
+    assert spy_reference_decide(held) == []
+
+
+def test_reference_rule_waits_while_pending_and_retries_after_rejection():
+    pending = OrderState(1, "SPY", 190, "moo", "pending", date(2024, 12, 3))
+    ctx = _context(session=date(2024, 12, 4), close=505.0, equity=100000.0, orders=(pending,))
+    assert spy_reference_decide(ctx) == []
+    # Case 2: the D1 order was rejected, so D2 buys floor(0.95 * 100,000 / 505) = 188.
+    rejected = OrderState(1, "SPY", 190, "moo", "rejected", date(2024, 12, 3))
+    ctx = _context(session=date(2024, 12, 4), close=505.0, equity=100000.0, orders=(rejected,))
+    assert [i.quantity for i in spy_reference_decide(ctx)] == [188]

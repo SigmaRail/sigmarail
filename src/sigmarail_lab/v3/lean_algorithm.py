@@ -1,0 +1,326 @@
+"""Minimal version 3 LEAN algorithm driven by a run package.
+
+The algorithm reads everything from the run package (ADR 0007): dates, cash,
+benchmark, brokerage and stated costs. LEAN parameters carry only the package
+path and its expected hash. Each session it decides before the open on the
+prior completed session's raw bar (ADR 0015), calls a pluggable
+``decide(context)`` hook, submits market-on-open orders, and records per-session
+state to ``/Results/sigmarail-v3-sessions.json``.
+
+This module does not change the legacy ``sigmarail_lab.lean.algorithm`` runtime.
+"""
+
+# region imports
+from AlgorithmImports import *
+# endregion
+import json
+from datetime import date, datetime
+from pathlib import Path
+
+from sigmarail_lab.v3.decision import (
+    Bar,
+    DecisionContext,
+    OrderState,
+    Position,
+    spy_reference_decide,
+)
+from sigmarail_lab.v3.run_package import (
+    LEAN_PARAMETER_PATH,
+    LEAN_PARAMETER_SHA256,
+    load_run_package,
+    resolve_package_path,
+)
+
+#: Strategy section 4.7 decides 30 minutes before the open.
+DECISION_MINUTES_BEFORE_OPEN = 30
+SESSIONS_ARTIFACT = "sigmarail-v3-sessions.json"
+ARTIFACT_KIND = "sigmarail.v3.sessions"
+#: Symbols the harness subscribes; later steps derive these from the universe.
+HARNESS_SYMBOLS = ("SPY",)
+
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+class SigmaRailV3StatedFeeModel(FeeModel):
+    """Fee model built from the run package's stated costs (ADR 0007)."""
+
+    def __init__(self, run_costs):
+        super().__init__()
+        self._run_costs = run_costs
+
+    def GetOrderFee(self, parameters):
+        fee = self._run_costs.commission(float(parameters.Order.AbsoluteQuantity))
+        return OrderFee(CashAmount(fee, "USD"))
+
+
+def _security_initializer_for(run_costs):
+    slippage = run_costs.slippage_fraction
+
+    def _initialize(security):
+        security.SetLeverage(1.0)
+        security.SetDataNormalizationMode(DataNormalizationMode.Raw)
+        security.SetFeeModel(SigmaRailV3StatedFeeModel(run_costs))
+        security.SetSlippageModel(ConstantSlippageModel(slippage))
+
+    return _initialize
+
+
+def _as_date(value) -> date:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    return date(int(value.Year), int(value.Month), int(value.Day))
+
+
+def _status_name(status) -> str:
+    """Map LEAN's OrderStatus to the hook's vocabulary (Invalid -> rejected)."""
+    mapping = {
+        OrderStatus.New: "pending",
+        OrderStatus.Submitted: "pending",
+        OrderStatus.UpdateSubmitted: "pending",
+        OrderStatus.CancelPending: "pending",
+        OrderStatus.PartiallyFilled: "partially_filled",
+        OrderStatus.Filled: "filled",
+        OrderStatus.Canceled: "canceled",
+        OrderStatus.Invalid: "rejected",
+    }
+    return mapping.get(status, "pending")
+
+
+class SigmaRailV3Algorithm(QCAlgorithm):
+    """Run-package-driven harness for the version 3 slot framework."""
+
+    #: Pluggable decision hook: ``decide(context) -> list[OrderIntent]``.
+    decide = staticmethod(spy_reference_decide)
+
+    def Initialize(self):
+        package_path = resolve_package_path(_PROJECT_ROOT, self.GetParameter(LEAN_PARAMETER_PATH) or "")
+        # Verify the package before subscribing to any data (design section 4.11).
+        self._package = load_run_package(
+            package_path, expected_package_hash=self.GetParameter(LEAN_PARAMETER_SHA256) or ""
+        )
+        spec = self._package.run_spec
+        self.Log(f"SigmaRail v3 run package {self._package.package_hash}")
+        self.Log(f"SigmaRail run costs: {spec.costs.to_json()}")
+
+        self.Settings.DailyPreciseEndTime = True
+        self.SetStartDate(spec.start.year, spec.start.month, spec.start.day)
+        self.SetEndDate(spec.end.year, spec.end.month, spec.end.day)
+        self.SetCash(spec.cash)
+        account_type = AccountType.Cash if spec.brokerage.account_type == "cash" else AccountType.Margin
+        self.SetBrokerageModel(BrokerageName.Default, account_type)
+        self.SetSecurityInitializer(_security_initializer_for(spec.costs))
+
+        self._symbols = {}
+        for ticker in HARNESS_SYMBOLS:
+            equity = self.AddEquity(ticker, Resolution.Daily)
+            equity.SetDataNormalizationMode(DataNormalizationMode.Raw)
+            self._symbols[ticker] = equity.Symbol
+        anchor = self._symbols[HARNESS_SYMBOLS[0]]
+        # The benchmark is a run setting, never a universe member or an order source.
+        self.SetBenchmark(spec.benchmark)
+
+        self._last_bars = {}
+        self._orders = {}
+        self._decisions = []
+        self._sessions = []
+        self.Schedule.On(
+            self.DateRules.EveryDay(anchor),
+            self.TimeRules.BeforeMarketOpen(anchor, DECISION_MINUTES_BEFORE_OPEN),
+            self._decide_session,
+        )
+
+    # -- decision -------------------------------------------------------------
+
+    def _ticker_of(self, symbol) -> str:
+        return str(symbol.Value)
+
+    def _order_states(self):
+        return [
+            OrderState(
+                order_id=r["order_id"],
+                symbol=r["symbol"],
+                quantity=r["quantity"],
+                order_type=r["order_type"],
+                status=r["status"],
+                submitted_for=date.fromisoformat(r["submitted_for"]),
+            )
+            for r in sorted(self._orders.values(), key=lambda r: r["order_id"])
+        ]
+
+    def _decide_session(self):
+        session = _as_date(self.Time)
+        anchor = self._symbols[HARNESS_SYMBOLS[0]]
+        previous = _as_date(self.Securities[anchor].Exchange.Hours.GetPreviousTradingDay(self.Time))
+        record = {"session": session.isoformat(), "data_through": previous.isoformat()}
+        stale = sorted(
+            t for t in HARNESS_SYMBOLS
+            if t not in self._last_bars or self._last_bars[t].session != previous
+        )
+        if stale:
+            # ADR 0015: never decide on stale data; skip the session.
+            record.update({"skipped": True, "reason": f"no completed {previous.isoformat()} bar for {', '.join(stale)}"})
+            self._decisions.append(record)
+            return
+
+        orders = self._order_states()
+        last_orders = {}
+        for state in orders:
+            last_orders[state.symbol] = state
+        positions = {}
+        for ticker, symbol in self._symbols.items():
+            holding = self.Portfolio[symbol]
+            positions[ticker] = Position(
+                symbol=ticker, quantity=int(holding.Quantity), average_price=float(holding.AveragePrice)
+            )
+        context = DecisionContext(
+            session=session,
+            data_through=previous,
+            strategy=self._package.strategy,
+            params=self._package.params,
+            cash=float(self.Portfolio.Cash),
+            equity=float(self.Portfolio.TotalPortfolioValue),
+            bars=dict(self._last_bars),
+            positions=positions,
+            open_orders=tuple(o for o in orders if o.is_pending),
+            last_orders=last_orders,
+        )
+        intents = list(type(self).decide(context))
+        record.update(
+            {
+                "skipped": False,
+                "cash": context.cash,
+                "equity": context.equity,
+                "positions": {t: p.quantity for t, p in positions.items()},
+                "open_orders": [o.order_id for o in context.open_orders],
+                "intents": [i.to_dict() for i in intents],
+                "order_ids": [],
+            }
+        )
+        for intent in intents:
+            if intent.order_type != "moo":
+                raise ValueError(f"unsupported order type {intent.order_type!r}")
+            symbol = self._symbols[intent.symbol]
+            ticket = self.MarketOnOpenOrder(symbol, intent.quantity, False, intent.tag)
+            order_id = int(ticket.OrderId)
+            self._orders.setdefault(order_id, self._new_order_record(order_id, intent, session))
+            # A submission-time rejection may already have arrived as an order event.
+            if _status_name(ticket.Status) == "rejected":
+                self._orders[order_id]["status"] = "rejected"
+            record["order_ids"].append(order_id)
+        self._decisions.append(record)
+
+    def _new_order_record(self, order_id, intent, session):
+        return {
+            "order_id": order_id,
+            "symbol": intent.symbol,
+            "quantity": int(intent.quantity),
+            "order_type": intent.order_type,
+            "tag": intent.tag,
+            "submitted_for": session.isoformat(),
+            "status": "pending",
+            "fill_price": None,
+            "fill_quantity": 0,
+            "fees": 0.0,
+            "events": [],
+        }
+
+    # -- LEAN events ----------------------------------------------------------
+
+    def OnOrderEvent(self, order_event):
+        order_id = int(order_event.OrderId)
+        record = self._orders.get(order_id)
+        if record is None:
+            order = self.Transactions.GetOrderById(order_id)
+            record = {
+                "order_id": order_id,
+                "symbol": self._ticker_of(order_event.Symbol),
+                "quantity": int(order.Quantity) if order is not None else 0,
+                "order_type": "moo",
+                "tag": str(order.Tag) if order is not None else "",
+                "submitted_for": _as_date(self.Time).isoformat(),
+                "status": "pending",
+                "fill_price": None,
+                "fill_quantity": 0,
+                "fees": 0.0,
+                "events": [],
+            }
+            self._orders[order_id] = record
+        status = _status_name(order_event.Status)
+        fee = float(order_event.OrderFee.Value.Amount)
+        fill_quantity = int(order_event.FillQuantity)
+        record["status"] = status
+        record["fees"] += fee
+        if fill_quantity:
+            record["fill_quantity"] += fill_quantity
+            record["fill_price"] = float(order_event.FillPrice)
+        record["events"].append(
+            {
+                "time": self.Time.isoformat(),
+                "status": status,
+                "fill_price": float(order_event.FillPrice),
+                "fill_quantity": fill_quantity,
+                "fee": fee,
+                "message": str(order_event.Message or ""),
+            }
+        )
+
+    def OnData(self, data):
+        for ticker, symbol in self._symbols.items():
+            if not data.Bars.ContainsKey(symbol):
+                continue
+            bar = data.Bars[symbol]
+            self._last_bars[ticker] = Bar(
+                session=_as_date(bar.Time),
+                open=float(bar.Open),
+                high=float(bar.High),
+                low=float(bar.Low),
+                close=float(bar.Close),
+                volume=float(bar.Volume),
+            )
+        self._record_session()
+
+    def _record_session(self):
+        session = _as_date(self.Time).isoformat()
+        positions = {}
+        for ticker, symbol in self._symbols.items():
+            holding = self.Portfolio[symbol]
+            last = self._last_bars.get(ticker)
+            positions[ticker] = {
+                "quantity": int(holding.Quantity),
+                "average_price": float(holding.AveragePrice),
+                "close": last.close if last is not None else None,
+                "close_session": last.session.isoformat() if last is not None else None,
+                "value": float(holding.HoldingsValue),
+            }
+        self._sessions.append(
+            {
+                "session": session,
+                "cash": float(self.Portfolio.Cash),
+                "equity": float(self.Portfolio.TotalPortfolioValue),
+                "total_fees": float(self.Portfolio.TotalFees),
+                "positions": positions,
+                "orders": [
+                    {k: v for k, v in r.items() if k != "events"}
+                    for r in sorted(self._orders.values(), key=lambda r: r["order_id"])
+                    if r["submitted_for"] == session or any(e["time"][:10] == session for e in r["events"])
+                ],
+            }
+        )
+
+    def OnEndOfAlgorithm(self):
+        artifact = {
+            "kind": ARTIFACT_KIND,
+            "version": 0,
+            "run_package": dict(self._package.hashes),
+            "run_spec": self._package.run_spec.to_dict(),
+            "decision_minutes_before_open": DECISION_MINUTES_BEFORE_OPEN,
+            "decisions": self._decisions,
+            "sessions": self._sessions,
+            "orders": [r for _, r in sorted(self._orders.items())],
+        }
+        results = Path("/Results")
+        output = results if results.is_dir() else _PROJECT_ROOT
+        (output / SESSIONS_ARTIFACT).write_text(json.dumps(artifact, indent=2, sort_keys=True), encoding="utf-8")
+        self.Log(f"SigmaRail v3 sessions written: {len(self._sessions)} sessions, {len(self._orders)} orders")
