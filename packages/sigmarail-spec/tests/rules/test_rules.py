@@ -1,0 +1,447 @@
+"""Unit tests for the v3 rule engine (ADR 0003, 0005, 0006; design sections 4.5 and 4.6)."""
+
+from __future__ import annotations
+
+import pytest
+from pydantic import ValidationError
+from sigmarail_spec.lang import EvaluationError, FieldCatalog, FieldSpec
+from sigmarail_spec.rules import (
+    SLOT_ACTIONS,
+    SLOT_NAMESPACES,
+    SLOTS,
+    Cooldown,
+    Exclude,
+    Exit,
+    ExitFraction,
+    Include,
+    Insight,
+    OnceState,
+    Order,
+    RuleSet,
+    SetStop,
+    TargetQuantity,
+    TargetWeight,
+    parse_action,
+    parse_rule,
+    validate_rules,
+)
+from sigmarail_spec.rules.actions import RuleContext
+
+PY = frozenset({"python"})
+CATALOG = FieldCatalog([
+    FieldSpec("row", "closeunadj", "number", "raw"),
+    FieldSpec("row", "close", "number", "split_adjusted"),
+    FieldSpec("row", "rs", "number"),
+    FieldSpec("row", "sector", "string"),
+    FieldSpec("param", "target", "number"),
+    FieldSpec("param", "stop_pct", "number"),
+    FieldSpec("def", "trend_ok", "bool", backends=PY),
+    FieldSpec("pos", "is_open", "bool", backends=PY),
+    FieldSpec("pos", "r", "number", backends=PY),
+    FieldSpec("pos", "entry_price", "number", "raw", backends=PY),
+    FieldSpec("order", "is_pending", "bool", backends=PY),
+    FieldSpec("acct", "equity", "number", backends=PY),
+    FieldSpec("cand", "score", "number", backends=PY),
+])
+
+
+def ref(ns: str, field: str) -> dict:
+    return {"type": "ref", "ns": ns, "field": field}
+
+
+def lit(value) -> dict:
+    return {"type": "lit", "value": value}
+
+
+def gt(left: dict, right: dict) -> dict:
+    return {"type": "gt", "left": left, "right": right}
+
+
+def rule(id: str, when: dict, *then: dict, **extra) -> dict:
+    return {"id": id, "label": id, "when": when, "then": list(then), **extra}
+
+
+def ruleset(slot: str, *rules: dict) -> RuleSet:
+    return RuleSet(slot=slot, rules=[parse_rule(r) for r in rules])
+
+
+TRUE = lit(True)
+
+
+# --- every action's effects -------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    "action, values, expected",
+    [
+        ({"type": "include"}, {}, [Include("AAA")]),
+        ({"type": "exclude"}, {}, [Exclude("AAA")]),
+        (
+            {"type": "insight", "direction": "up", "period_days": lit(5)},
+            {},
+            [Insight("AAA", "up", 5.0)],
+        ),
+        (
+            {"type": "insight", "direction": "down", "period_days": lit(1),
+             "confidence": ref("row", "rs"), "weight": lit(0.5)},
+            {("row", "rs"): 0.8},
+            [Insight("AAA", "down", 1.0, 0.8, 0.5)],
+        ),
+        ({"type": "target_weight", "weight": ref("param", "target")}, {("param", "target"): 0.95},
+         [TargetWeight("AAA", 0.95)]),
+        ({"type": "target_quantity", "quantity": lit(100)}, {}, [TargetQuantity("AAA", 100.0)]),
+        ({"type": "exit"}, {}, [Exit("AAA")]),
+        ({"type": "exit_fraction", "fraction": lit(0.5)}, {}, [ExitFraction("AAA", 0.5)]),
+        (
+            {"type": "set_stop", "price": {"type": "mul", "left": ref("pos", "entry_price"), "right": lit(0.92)}},
+            {("pos", "entry_price"): 100.0},
+            [SetStop("AAA", 92.0)],
+        ),
+        ({"type": "cooldown", "sessions": lit(10)}, {}, [Cooldown("AAA", 10.0)]),
+        ({"type": "order", "order_type": "market", "session": "open"}, {}, [Order("AAA", "market", "open")]),
+        (
+            {"type": "order", "order_type": "limit", "session": "close", "limit": ref("row", "closeunadj")},
+            {("row", "closeunadj"): 50.5},
+            [Order("AAA", "limit", "close", 50.5, "day")],
+        ),
+    ],
+)
+def test_action_effects_from_inputs(action, values, expected):
+    assert parse_action(action).effects(RuleContext(values, "AAA")) == expected
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        {"type": "target_weight", "weight": lit(1)},
+        {"type": "insight", "direction": "flat", "period_days": lit(2), "confidence": lit(0.1)},
+        {"type": "order", "order_type": "limit", "session": "open", "limit": lit(10)},
+        {"type": "exit"},
+    ],
+)
+def test_actions_describe_and_round_trip(action):
+    parsed = parse_action(action)
+    assert parsed.describe()
+    assert parse_action(parsed.model_dump(mode="json")) == parsed
+
+
+def test_action_shape_is_validated():
+    with pytest.raises(ValidationError):
+        parse_action({"type": "order", "order_type": "limit", "session": "open"})
+    with pytest.raises(ValidationError):
+        parse_action({"type": "order", "order_type": "market", "session": "open", "limit": lit(1)})
+    with pytest.raises(ValidationError):
+        parse_action({"type": "target_weight", "weight": 0.5})  # numbers are expressions
+    with pytest.raises(ValidationError):
+        parse_action({"type": "exit", "extra": 1})
+    with pytest.raises(ValidationError):
+        parse_rule(rule("r1", TRUE))  # empty then
+
+
+def test_actions_are_pure_and_frozen():
+    action = parse_action({"type": "target_weight", "weight": ref("param", "target")})
+    values = {("param", "target"): 0.5}
+    assert action.effects(RuleContext(values, "AAA")) == action.effects(RuleContext(values, "AAA"))
+    assert values == {("param", "target"): 0.5}
+    with pytest.raises(ValidationError):
+        action.weight = lit(1)
+
+
+# --- ordering -----------------------------------------------------------------------------
+
+def test_priority_descending_then_authored_order():
+    rs = ruleset(
+        "portfolio",
+        rule("a", TRUE, {"type": "target_weight", "weight": lit(0.1)}),
+        rule("b", TRUE, {"type": "target_weight", "weight": lit(0.2)}, priority=5),
+        rule("c", TRUE, {"type": "target_weight", "weight": lit(0.3)}),
+        rule("d", TRUE, {"type": "target_weight", "weight": lit(0.4)}, priority=5),
+    )
+    trace = rs.evaluate("AAA", {})
+    assert [r.rule_id for r in trace.rules] == ["b", "d", "a", "c"]
+    assert [e.weight for e in trace.effects] == [0.2, 0.4, 0.1, 0.3]
+
+
+def test_duplicate_rule_ids_rejected():
+    with pytest.raises(ValidationError):
+        ruleset("universe", rule("a", TRUE, {"type": "include"}), rule("a", TRUE, {"type": "exclude"}))
+
+
+# --- terminal actions ---------------------------------------------------------------------
+
+def test_full_exit_stops_later_rules_for_the_symbol():
+    rs = ruleset(
+        "portfolio",
+        rule("stop_out", gt(lit(1), ref("pos", "r")), {"type": "exit"}, priority=10),
+        rule("hold", TRUE, {"type": "target_weight", "weight": lit(0.5)}),
+    )
+    trace = rs.evaluate("AAA", {("pos", "r"): -1.5})
+    assert trace.effects == (Exit("AAA"),)
+    assert trace.stopped_by == "stop_out"
+    assert trace.result("hold").status == "skipped"
+    assert "stop_out" in trace.result("hold").skipped_reason
+    # Not matched: later rules run.
+    trace = rs.evaluate("AAA", {("pos", "r"): 2.0})
+    assert trace.effects == (TargetWeight("AAA", 0.5),)
+    assert trace.stopped_by is None
+
+
+def test_exit_fraction_of_one_is_terminal_and_partial_is_not():
+    later = rule("later", TRUE, {"type": "cooldown", "sessions": lit(3)})
+    full = ruleset("risk", rule("x", TRUE, {"type": "exit_fraction", "fraction": lit(1)}), later)
+    part = ruleset("risk", rule("x", TRUE, {"type": "exit_fraction", "fraction": lit(0.5)}), later)
+    assert full.evaluate("AAA", {}).effects == (ExitFraction("AAA", 1.0),)
+    assert part.evaluate("AAA", {}).effects == (ExitFraction("AAA", 0.5), Cooldown("AAA", 3.0))
+
+
+def test_actions_after_a_terminal_action_in_the_same_rule_still_run():
+    rs = ruleset("risk", rule(
+        "x", TRUE, {"type": "exit_fraction", "fraction": lit(1)}, {"type": "cooldown", "sessions": lit(5)},
+    ))
+    assert rs.evaluate("AAA", {}).effects == (ExitFraction("AAA", 1.0), Cooldown("AAA", 5.0))
+
+
+# --- once -----------------------------------------------------------------------------------
+
+def _trim(scope: str) -> RuleSet:
+    return ruleset("risk", rule(
+        "trim", gt(ref("pos", "r"), lit(2)), {"type": "exit_fraction", "fraction": lit(0.5)}, once=scope,
+    ))
+
+
+@pytest.mark.parametrize("scope", ["symbol", "position"])
+def test_once_per_symbol_or_position(scope):
+    rs = _trim(scope)
+    values = {("pos", "r"): 3.0}
+    first = rs.evaluate("AAA", values)
+    assert first.effects == (ExitFraction("AAA", 0.5),)
+    second = rs.evaluate("AAA", values, first.once_state)
+    assert second.effects == ()
+    assert second.result("trim").status == "skipped"
+    assert second.result("trim").skipped_reason == f"once per {scope}: already fired"
+    # Other symbols are unaffected.
+    assert rs.evaluate("BBB", values, second.once_state).effects == (ExitFraction("BBB", 0.5),)
+
+
+def test_once_position_resets_on_full_close_and_symbol_does_not():
+    values = {("pos", "r"): 3.0}
+    pos_state = _trim("position").evaluate("AAA", values).once_state.clear_position("AAA")
+    assert _trim("position").evaluate("AAA", values, pos_state).effects == (ExitFraction("AAA", 0.5),)
+    sym_state = _trim("symbol").evaluate("AAA", values).once_state.clear_position("AAA")
+    assert _trim("symbol").evaluate("AAA", values, sym_state).effects == ()
+
+
+def test_once_per_strategy_spans_symbols():
+    rs = _trim("strategy")
+    values = {("pos", "r"): 3.0}
+    state = rs.evaluate("AAA", values).once_state
+    assert rs.evaluate("BBB", values, state).effects == ()
+
+
+def test_once_state_is_supplied_not_stored():
+    rs = _trim("symbol")
+    values = {("pos", "r"): 3.0}
+    rs.evaluate("AAA", values)
+    assert rs.evaluate("AAA", values).effects == (ExitFraction("AAA", 0.5),)
+    empty = OnceState()
+    rs.evaluate("AAA", values, empty)
+    assert empty.fired == frozenset()
+
+
+def test_once_rule_that_does_not_match_does_not_fire():
+    rs = _trim("symbol")
+    state = rs.evaluate("AAA", {("pos", "r"): 1.0}).once_state
+    assert state.fired == frozenset()
+
+
+# --- unknown handling -----------------------------------------------------------------------
+
+def test_unknown_condition_does_not_match_and_records_unknown_fields():
+    rs = ruleset("portfolio", rule(
+        "p", {"type": "all", "items": [gt(ref("cand", "score"), lit(1)), gt(ref("acct", "equity"), lit(0))]},
+        {"type": "target_weight", "weight": lit(0.1)},
+    ))
+    trace = rs.evaluate("AAA", {("cand", "score"): None, ("acct", "equity"): 1000.0})
+    result = trace.result("p")
+    assert result.status == "unknown"
+    assert trace.effects == ()
+    assert [(u.path, u.field) for u in result.unknown] == [("$.items[0].left", "cand.score")]
+    assert trace.no_match
+
+
+def test_not_unknown_is_not_a_match():
+    rs = ruleset("universe", rule("u", {"type": "not", "item": gt(ref("row", "rs"), lit(80))}, {"type": "include"}))
+    assert rs.evaluate("AAA", {("row", "rs"): None}).result("u").status == "unknown"
+    assert rs.evaluate("AAA", {("row", "rs"): 90}).result("u").status == "false"
+    assert rs.evaluate("AAA", {("row", "rs"): 70}).effects == (Include("AAA"),)
+
+
+def test_division_by_zero_is_reported_as_the_unknown_part():
+    when = gt({"type": "div", "left": ref("row", "rs"), "right": lit(0)}, lit(1))
+    trace = ruleset("universe", rule("u", when, {"type": "include"})).evaluate("AAA", {("row", "rs"): 5})
+    (part,) = trace.result("u").unknown
+    assert part.path == "$.left" and part.field is None
+
+
+def test_unknown_numeric_input_produces_no_effect_and_says_why():
+    rs = ruleset("portfolio", rule(
+        "p", TRUE,
+        {"type": "target_weight", "weight": ref("param", "target")},
+        {"type": "target_quantity", "quantity": lit(10)},
+    ))
+    trace = rs.evaluate("AAA", {("param", "target"): None})
+    result = trace.result("p")
+    assert result.status == "matched"
+    assert result.actions[0].effects == () and result.actions[0].unknown_inputs == ("weight",)
+    assert trace.effects == (TargetQuantity("AAA", 10.0),)
+
+
+def test_unknown_optional_insight_input_drops_the_insight():
+    action = parse_action({"type": "insight", "direction": "up", "period_days": lit(1), "confidence": ref("row", "rs")})
+    ctx = RuleContext({("row", "rs"): None}, "AAA")
+    assert action.effects(ctx) == []
+    assert action.unknown_inputs(ctx) == ("confidence",)
+
+
+def test_unknown_terminal_input_does_not_stop_later_rules():
+    rs = ruleset(
+        "risk",
+        rule("x", TRUE, {"type": "exit_fraction", "fraction": ref("pos", "r")}),
+        rule("y", TRUE, {"type": "cooldown", "sessions": lit(2)}),
+    )
+    trace = rs.evaluate("AAA", {("pos", "r"): None})
+    assert trace.stopped_by is None
+    assert trace.effects == (Cooldown("AAA", 2.0),)
+
+
+def test_unknown_once_rule_with_no_effect_does_not_fire():
+    rs = ruleset("risk", rule("x", TRUE, {"type": "exit_fraction", "fraction": ref("pos", "r")}, once="position"))
+    assert rs.evaluate("AAA", {("pos", "r"): None}).once_state.fired == frozenset()
+
+
+def test_missing_input_is_an_error_not_unknown():
+    rs = ruleset("universe", rule("u", gt(ref("row", "rs"), lit(1)), {"type": "include"}))
+    with pytest.raises(EvaluationError):
+        rs.evaluate("AAA", {})
+
+
+# --- slot validation ------------------------------------------------------------------------
+
+def _codes(rules: list[dict], slot: str) -> list[tuple[str, str]]:
+    return [(d.code, d.path) for d in validate_rules([parse_rule(r) for r in rules], slot, CATALOG)]
+
+
+def test_slot_table_is_exported_data():
+    assert SLOTS == ("universe", "alpha", "portfolio", "risk", "execution")
+    assert SLOT_ACTIONS["universe"] == {"include", "exclude"}
+    assert SLOT_ACTIONS["execution"] == {"order"}
+    assert SLOT_NAMESPACES["universe"] == {"row", "def", "param"}
+    assert SLOT_NAMESPACES["risk"] == {"pos", "acct", "order", "row", "param", "def"}
+    for slot in SLOTS:
+        assert {"param", "def"} <= SLOT_NAMESPACES[slot]
+
+
+@pytest.mark.parametrize(
+    "slot, action",
+    [
+        ("universe", {"type": "target_weight", "weight": lit(1)}),
+        ("alpha", {"type": "include"}),
+        ("portfolio", {"type": "exit_fraction", "fraction": lit(1)}),
+        ("risk", {"type": "exit"}),
+        ("execution", {"type": "insight", "direction": "up", "period_days": lit(1)}),
+    ],
+)
+def test_action_not_allowed_in_slot(slot, action):
+    assert ("action_not_allowed", "rules[0].then[0].type") in _codes([rule("r", TRUE, action)], slot)
+
+
+def test_every_action_is_allowed_in_exactly_one_slot():
+    owners = {}
+    for slot in SLOTS:
+        for action in SLOT_ACTIONS[slot]:
+            assert action not in owners
+            owners[action] = slot
+    assert set(owners) == {
+        "include", "exclude", "insight", "target_weight", "target_quantity", "exit",
+        "exit_fraction", "set_stop", "cooldown", "order",
+    }
+
+
+def test_when_must_be_bool():
+    assert _codes([rule("r", ref("row", "rs"), {"type": "include"})], "universe") == [
+        ("type_mismatch", "rules[0].when"),
+    ]
+
+
+def test_numeric_inputs_must_be_numbers():
+    codes = _codes([rule("r", TRUE, {"type": "target_weight", "weight": ref("row", "sector")})], "portfolio")
+    assert codes == [("type_mismatch", "rules[0].then[0].weight")]
+
+
+def test_namespace_limited_to_slot_context():
+    codes = _codes([rule("r", ref("pos", "is_open"), {"type": "include"})], "universe")
+    assert codes == [("namespace_not_allowed", "rules[0].when")]
+    codes = _codes([rule("r", TRUE, {"type": "set_stop", "price": ref("cand", "score")})], "risk")
+    assert codes == [("namespace_not_allowed", "rules[0].then[0].price")]
+
+
+def test_param_and_def_available_in_every_slot():
+    when = {"type": "all", "items": [ref("def", "trend_ok"), gt(ref("param", "target"), lit(0))]}
+    for slot in SLOTS:
+        assert not [c for c in _codes([rule("r", when, {"type": "include"})], slot) if c[0] == "namespace_not_allowed"]
+
+
+def test_unknown_field_is_a_validation_error():
+    assert _codes([rule("r", gt(ref("row", "sma_200d"), lit(1)), {"type": "include"})], "universe") == [
+        ("unknown_field", "rules[0].when.left"),
+    ]
+
+
+def test_price_basis_of_inputs():
+    # A stop is a raw traded price; an adjusted close is rejected, a weight must be scale-free.
+    assert _codes([rule("r", TRUE, {"type": "set_stop", "price": ref("row", "close")})], "risk") == [
+        ("basis_mismatch", "rules[0].then[0].price"),
+    ]
+    assert _codes([rule("r", TRUE, {"type": "set_stop", "price": ref("row", "closeunadj")})], "risk") == []
+    assert _codes([rule("r", TRUE, {"type": "target_weight", "weight": ref("row", "closeunadj")})], "portfolio") == [
+        ("basis_mismatch", "rules[0].then[0].weight"),
+    ]
+
+
+def test_duplicate_ids_reported_by_validation():
+    rules = [rule("a", TRUE, {"type": "include"}), rule("a", TRUE, {"type": "exclude"})]
+    assert ("duplicate_rule_id", "rules[1].id") in _codes(rules, "universe")
+
+
+# --- SPY buy-and-hold reference rule p1 -----------------------------------------------------
+
+P1 = rule(
+    "p1",
+    {"type": "all", "items": [
+        {"type": "not", "item": ref("pos", "is_open")},
+        {"type": "not", "item": ref("order", "is_pending")},
+    ]},
+    {"type": "target_weight", "weight": ref("param", "target")},
+)
+
+
+def _p1(is_open: bool, is_pending: bool):
+    values = {("pos", "is_open"): is_open, ("order", "is_pending"): is_pending, ("param", "target"): 0.95}
+    return ruleset("portfolio", P1).evaluate("SPY", values)
+
+
+def test_spy_p1_is_valid_in_portfolio():
+    assert validate_rules([parse_rule(P1)], "portfolio", CATALOG) == []
+
+
+def test_spy_p1_targets_095_when_flat():
+    trace = _p1(False, False)
+    assert trace.effects == (TargetWeight("SPY", 0.95),)
+    assert trace.matched == ("p1",)
+
+
+@pytest.mark.parametrize("is_open, is_pending", [(True, False), (False, True), (True, True)])
+def test_spy_p1_no_effect_when_open_or_pending(is_open, is_pending):
+    trace = _p1(is_open, is_pending)
+    assert trace.effects == ()
+    assert trace.result("p1").status == "false"
+    assert trace.no_match  # Portfolio: no change (ADR 0006)

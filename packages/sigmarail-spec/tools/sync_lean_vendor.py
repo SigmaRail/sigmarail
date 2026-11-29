@@ -19,6 +19,8 @@ RUNTIME_FILES = (
     "lean_framework_parameters.py",
     "run_costs.py",
 )
+RUNTIME_PACKAGES = ("strategy", "lang", "rules")
+"""Subpackages copied whole; ``rules`` imports ``lang``."""
 
 
 def _json_bytes(value: Any) -> bytes:
@@ -28,8 +30,9 @@ def _json_bytes(value: Any) -> bytes:
 def expected_files(destination: Path) -> dict[str, bytes]:
     src = ROOT / "src/sigmarail_spec"
     content = {name: (src / name).read_bytes() for name in RUNTIME_FILES}
-    for path in sorted((src / "strategy").glob("*.py")):
-        content[f"strategy/{path.name}"] = path.read_bytes()
+    for package in RUNTIME_PACKAGES:
+        for path in sorted((src / package).glob("*.py")):
+            content[f"{package}/{path.name}"] = path.read_bytes()
     content["data/fields.json"] = (src / "data/fields.json").read_bytes()
     content["__init__.py"] = (
         '"""LEAN-local vendor copy of the canonical SigmaRail contract/runtime."""\n\n'
