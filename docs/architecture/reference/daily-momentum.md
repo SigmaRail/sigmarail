@@ -7,7 +7,7 @@
 | Slot | Configuration |
 |---|---|
 | Metric | `mom_12_1` = closeadj(t−21) ÷ closeadj(t−252) − 1; total-return basis; minimum history 252 sessions |
-| Universe | screener, `close_raw ≥ 10`, `dollar_volume_20d ≥ 20M`, `mom_12_1 > 0`; fields include `mom_rank` = cross-sectional rank of `mom_12_1` among query rows, 1 = highest; order `mom_12_1` desc, `ticker` asc; limit 100 |
+| Universe | screener, `closeunadj ≥ 10`, `dollar_volume_20d ≥ 20M`, `mom_12_1 > 0`; fields include `mom_rank` = cross-sectional rank of `mom_12_1` among query rows, 1 = highest; order `mom_12_1` desc, `ticker` asc; limit 100 |
 | Alpha | `true` → insight up, 1 day |
 | Portfolio rules | `p1`: not `pos.is_open` and not `order.is_pending` → `target_weight` 0.475. `p2`: `pos.is_open` and (not `row.in_universe` or `row.mom_rank > 3`) → `exit` |
 | Allocation | order `mom_rank` asc; `max_positions` 2; `max_weight` 0.475; `max_exposure` 0.95; `cash_buffer` 0; `overflow` skip |

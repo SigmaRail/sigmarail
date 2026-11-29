@@ -327,13 +327,13 @@ def test_screener_security_type_maps_synthetic_categories(global_client) -> None
 
 
 @pytest.mark.integration
-def test_screener_close_raw_is_the_unadjusted_close(global_client) -> None:
-    """ADR 0015: price levels use the raw (as traded) basis, exposed as close_raw."""
+def test_screener_closeunadj_is_the_unadjusted_close(global_client) -> None:
+    """The screener carries Sharadar closeunadj (as traded) under its source name."""
     total, matched = global_client.query(
         """
         SELECT
             count(),
-            countIf(s.close_raw IS NOT NULL AND s.close_raw = p.closeunadj)
+            countIf(s.closeunadj IS NOT NULL AND s.closeunadj = p.closeunadj)
         FROM screener_price_tech_daily AS s FINAL
         INNER JOIN daily_prices AS p FINAL ON s.ticker = p.ticker AND s.date = p.date
         WHERE p.closeunadj IS NOT NULL
@@ -342,6 +342,45 @@ def test_screener_close_raw_is_the_unadjusted_close(global_client) -> None:
 
     assert total > 0
     assert matched == total
+
+
+@pytest.mark.integration
+def test_screener_marketcap_is_sharadar_daily_marketcap(global_client) -> None:
+    total, matched, missing_as_zero = global_client.query(
+        """
+        SELECT
+            count(),
+            countIf(s.marketcap = d.marketcap),
+            (SELECT countIf(marketcap = 0) FROM screener_price_tech_daily FINAL)
+        FROM screener_price_tech_daily AS s FINAL
+        INNER JOIN daily AS d FINAL ON s.ticker = d.ticker AND s.date = d.date
+        """
+    ).result_rows[0]
+
+    assert total > 0
+    assert matched == total
+    assert missing_as_zero == 0, "a missing DAILY row must be NULL, not 0"
+
+
+@pytest.mark.integration
+def test_screener_adv20_dollar_is_the_20_session_dollar_volume(global_client) -> None:
+    rows = global_client.query(
+        """
+        SELECT s.adv20_dollar, w.expected
+        FROM screener_price_tech_daily AS s FINAL
+        INNER JOIN (
+            SELECT ticker, date,
+                   avg(`close` * volume) OVER (
+                       PARTITION BY ticker ORDER BY date ROWS BETWEEN 19 PRECEDING AND CURRENT ROW
+                   ) AS expected
+            FROM daily_metrics FINAL
+        ) AS w ON s.ticker = w.ticker AND s.date = w.date
+        WHERE w.expected IS NOT NULL
+        """
+    ).result_rows
+
+    assert rows
+    assert all(got is not None and got == pytest.approx(want, rel=1e-9) for got, want in rows)
 
 
 @pytest.mark.integration

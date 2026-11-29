@@ -1815,6 +1815,7 @@
       "chunk_size": "1w",
       "id": "sigmarail.transform.screener_price_tech_daily",
       "inputs": [
+        "daily",
         "daily_metrics",
         "daily_metrics_derived",
         "daily_prices",
@@ -1824,6 +1825,7 @@
         "tickers"
       ],
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1942,11 +1944,13 @@
         "minervini_tt_all_conditions_light",
         "minervini_tt_all_conditions_enhanced",
         "security_type",
-        "close_raw"
+        "closeunadj",
+        "marketcap",
+        "adv20_dollar"
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/176-schema-screener_price_tech_daily.sql",
-      "sql_sha256": "f3e3746ed4e8aae493a71f39aa3c56f6507319b489fe2eed3325e8c864a2af7f",
+      "sql_sha256": "05f01ce176e15193cf8ca70e8368adbd97a0cdf8a0620895eeb38fcd86f0f752",
       "target": "screener_price_tech_daily",
       "view": "xform_screener_price_tech_daily"
     },
@@ -2325,6 +2329,7 @@
         "screener_price_tech_daily"
       ],
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -2358,6 +2363,7 @@
         "screener_price_tech_daily"
       ],
       "lineage_roots": [
+        "daily",
         "sep",
         "sf1",
         "sfp",
@@ -2392,6 +2398,7 @@
         "screener_price_tech_daily"
       ],
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -2460,6 +2467,7 @@
         "screener_price_tech_daily"
       ],
       "lineage_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"

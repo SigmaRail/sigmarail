@@ -24,7 +24,7 @@ PY_ONLY = frozenset({"python"})
 CATALOG = FieldCatalog([
     FieldSpec("row", "close", "number", "split_adjusted"),
     FieldSpec("row", "sma50d", "number", "split_adjusted"),
-    FieldSpec("row", "close_raw", "number", "raw"),
+    FieldSpec("row", "closeunadj", "number", "raw"),
     FieldSpec("row", "sector", "string"),
     FieldSpec("row", "listed", "bool"),
     FieldSpec("param", "min_price", "number", "raw"),
@@ -131,7 +131,7 @@ def codes(data: dict, **kw) -> list[str]:
 
 def test_valid_expression_has_no_diagnostics():
     expr = {"type": "all", "items": [
-        cmp("gte", ref("close_raw"), ref("min_price", "param")),
+        cmp("gte", ref("closeunadj"), ref("min_price", "param")),
         cmp("gt", {"type": "div", "left": ref("close"), "right": ref("sma50d")}, lit(1.05)),
     ]}
     assert codes(expr, expected="bool", backend="sql") == []
@@ -146,19 +146,19 @@ def test_namespace_must_be_available():
 
 
 def test_state_fields_are_rejected_in_sql():
-    assert codes(cmp("gt", ref("close_raw"), ref("entry_price", "pos")), backend="sql") == ["backend_unsupported"]
-    assert codes(cmp("gt", ref("close_raw"), ref("entry_price", "pos")), backend="python") == []
+    assert codes(cmp("gt", ref("closeunadj"), ref("entry_price", "pos")), backend="sql") == ["backend_unsupported"]
+    assert codes(cmp("gt", ref("closeunadj"), ref("entry_price", "pos")), backend="python") == []
 
 
 def test_price_bases_cannot_be_mixed():
-    assert codes(cmp("gt", ref("close"), ref("close_raw"))) == ["basis_mismatch"]
-    assert codes({"type": "add", "left": ref("close"), "right": ref("close_raw")}) == ["basis_mismatch"]
+    assert codes(cmp("gt", ref("close"), ref("closeunadj"))) == ["basis_mismatch"]
+    assert codes({"type": "add", "left": ref("close"), "right": ref("closeunadj")}) == ["basis_mismatch"]
     assert codes({"type": "mul", "left": ref("close"), "right": ref("sma50d")}) == ["basis_mismatch"]
 
 
 def test_ratio_of_same_basis_is_scale_free():
     ratio = {"type": "div", "left": ref("close"), "right": ref("sma50d")}
-    assert codes(cmp("gt", ratio, ref("close_raw"))) == []
+    assert codes(cmp("gt", ratio, ref("closeunadj"))) == []
 
 
 def test_type_checks():
@@ -197,12 +197,12 @@ def test_round_trip():
 
 def test_describe():
     expr = {"type": "all", "items": [
-        cmp("gte", ref("close_raw"), lit(10)),
+        cmp("gte", ref("closeunadj"), lit(10)),
         {"type": "not", "item": cmp("lt", ref("entry_price", "pos"), lit(1000))},
         {"type": "in", "value": ref("sector"), "items": ["Tech", "Energy"]},
     ]}
     assert parse_expr(expr).describe() == (
-        'close_raw is at least 10 and not (position entry_price is below 1,000) '
+        'closeunadj is at least 10 and not (position entry_price is below 1,000) '
         'and sector is one of "Tech", "Energy"'
     )
 

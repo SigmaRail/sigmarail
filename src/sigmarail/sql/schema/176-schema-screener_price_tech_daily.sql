@@ -124,7 +124,9 @@ CREATE TABLE IF NOT EXISTS screener_price_tech_daily
     `minervini_tt_all_conditions_light` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_all_conditions_light',
     `minervini_tt_all_conditions_enhanced` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_all_conditions_enhanced',
     `security_type` LowCardinality(String) DEFAULT 'unknown' COMMENT 'Instrument type mapped from tickers.category (ADR 0016 mapping v1): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown',
-    `close_raw` Nullable(Float64) COMMENT 'Close - raw as traded, not adjusted (daily_prices.closeunadj; ADR 0015 raw basis for price levels)'
+    `closeunadj` Nullable(Float64) COMMENT 'Close - unadjusted, as traded (Sharadar SEP/SFP closeunadj via daily_prices)',
+    `marketcap` Nullable(Float64) COMMENT 'Market capitalization in USD millions (Sharadar DAILY marketcap); NULL where DAILY has no row',
+    `adv20_dollar` Nullable(Float64) COMMENT 'Average daily dollar volume over the last 20 sessions: avg(daily_metrics.close * daily_metrics.volume); split-adjusted price x split-adjusted volume equals traded dollars'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)
@@ -253,9 +255,11 @@ CREATE VIEW IF NOT EXISTS xform_screener_price_tech_daily (
     `minervini_tt_all_conditions_light`,
     `minervini_tt_all_conditions_enhanced`,
     `security_type`,
-    `close_raw`
+    `closeunadj`,
+    `marketcap`,
+    `adv20_dollar`
 )
-COMMENT '{"order":120,"target":"screener_price_tech_daily","sources":["daily_metrics","daily_metrics_derived","daily_prices","tickers","relative_strength","industry_group_strength","minervini_trend_template"],"chunk_size":"1w"}'
+COMMENT '{"order":120,"target":"screener_price_tech_daily","sources":["daily_metrics","daily_metrics_derived","daily_prices","daily","tickers","relative_strength","industry_group_strength","minervini_trend_template"],"chunk_size":"1w"}'
 AS
 SELECT
     dm.ticker AS ticker,
@@ -374,7 +378,10 @@ SELECT
         stc.security_type != '', stc.security_type,
         'other'
     ) AS security_type,
-    dp.closeunadj AS close_raw
+    dp.closeunadj,
+    -- Unmatched LEFT JOIN rows carry the key default (''), not NULL.
+    if(dly.ticker = '', NULL, dly.marketcap) AS marketcap,
+    dv.adv20_dollar
 FROM daily_metrics AS dm FINAL
 LEFT JOIN daily_metrics_derived AS dmd FINAL
     ON dm.ticker = dmd.ticker AND dm.date = dmd.date
@@ -382,6 +389,21 @@ LEFT JOIN daily_metrics_derived AS dmd FINAL
 LEFT JOIN daily_prices AS dp FINAL
     ON dm.ticker = dp.ticker AND dm.date = dp.date
    AND dp.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+LEFT JOIN daily AS dly FINAL
+    ON dm.ticker = dly.ticker AND dm.date = dly.date
+   AND dly.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+LEFT JOIN (
+    -- 40 calendar days of preload give every row in the chunk a full 20-session window.
+    SELECT
+        ticker,
+        date,
+        avg(`close` * volume) OVER (
+            PARTITION BY ticker ORDER BY date ROWS BETWEEN 19 PRECEDING AND CURRENT ROW
+        ) AS adv20_dollar
+    FROM daily_metrics FINAL
+    WHERE date BETWEEN addDays(toDate({chunk_start_date:String}), -40) AND toDate({chunk_end_date:String})
+) AS dv
+    ON dm.ticker = dv.ticker AND dm.date = dv.date
 LEFT JOIN tickers AS t FINAL
     ON dm.ticker = t.ticker
 LEFT JOIN (

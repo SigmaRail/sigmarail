@@ -81,12 +81,28 @@ entities:
     column: security_type
     table: screener_price_tech_daily
   computability: sigmarail_native
-- id: sigmarail.mart.screener_price_tech_daily.close_raw
+- id: sigmarail.mart.screener_price_tech_daily.closeunadj
   kind: concept
-  title: close raw
-  definition: 'Close - raw as traded, not adjusted (daily_prices.closeunadj; ADR 0015 raw basis for price levels)'
+  title: closeunadj
+  definition: 'Close - unadjusted, as traded (Sharadar SEP/SFP closeunadj via daily_prices)'
   binds:
-    column: close_raw
+    column: closeunadj
+    table: screener_price_tech_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.screener_price_tech_daily.marketcap
+  kind: concept
+  title: marketcap
+  definition: 'Market capitalization in USD millions (Sharadar DAILY marketcap); NULL where DAILY has no row'
+  binds:
+    column: marketcap
+    table: screener_price_tech_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.screener_price_tech_daily.adv20_dollar
+  kind: concept
+  title: adv20_dollar
+  definition: 'Average daily dollar volume over the last 20 sessions: avg(daily_metrics.close * daily_metrics.volume)'
+  binds:
+    column: adv20_dollar
     table: screener_price_tech_daily
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.open

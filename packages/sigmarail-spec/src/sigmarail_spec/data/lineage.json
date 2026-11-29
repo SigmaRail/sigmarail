@@ -12890,6 +12890,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.ticker.ticker",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -12904,6 +12905,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.date.date",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -12918,6 +12920,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.model_type.model_type",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -12932,6 +12935,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.growth_rate_pct.growth_rate_pct",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -12946,6 +12950,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.fwd_eps_1y.fwd_eps_1y",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -12960,6 +12965,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.fwd_eps_2y.fwd_eps_2y",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -12974,6 +12980,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.historical_median_pe.historical_median_pe",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -12988,6 +12995,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.target_price_15x.target_price_15x",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -13002,6 +13010,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.target_price_normal_pe.target_price_normal_pe",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -13016,6 +13025,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.fwd_cagr_2y_normal_pe.fwd_cagr_2y_normal_pe",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -13030,6 +13040,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.fwd_peg_ratio.fwd_peg_ratio",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -13044,6 +13055,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.valuation_spread_pct.valuation_spread_pct",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -13058,6 +13070,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.valuation_status.valuation_status",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -13072,6 +13085,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.created_at.created_at",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -13089,6 +13103,7 @@
       "name": "screener_forecast_models_daily",
       "schema_file": "src/sigmarail/sql/schema/186-schema-screener_forecast_models_daily.sql",
       "sharadar_roots": [
+        "daily",
         "sep",
         "sf1",
         "sfp",
@@ -13105,6 +13120,7 @@
           "id": "sigmarail.field.screener_forward_returns_daily.date.date",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -13118,6 +13134,7 @@
           "id": "sigmarail.field.screener_forward_returns_daily.ticker.ticker",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -13131,6 +13148,7 @@
           "id": "sigmarail.field.screener_forward_returns_daily.close.close",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -13144,6 +13162,7 @@
           "id": "sigmarail.field.screener_forward_returns_daily.fwd_ret_5d.fwd_ret_5d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -13157,6 +13176,7 @@
           "id": "sigmarail.field.screener_forward_returns_daily.fwd_ret_21d.fwd_ret_21d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -13170,6 +13190,7 @@
           "id": "sigmarail.field.screener_forward_returns_daily.ew_universe_ret_5d.ew_universe_ret_5d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -13183,6 +13204,7 @@
           "id": "sigmarail.field.screener_forward_returns_daily.ew_universe_ret_21d.ew_universe_ret_21d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -13207,6 +13229,7 @@
       "name": "screener_forward_returns_daily",
       "schema_file": "src/sigmarail/sql/schema/202-schema-screener_forward_returns_daily.sql",
       "sharadar_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -15733,6 +15756,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.ticker.ticker",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15746,6 +15770,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.date.date",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15768,6 +15793,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.company_name.company_name",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15781,6 +15807,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sector.sector",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15794,6 +15821,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.industry.industry",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15807,6 +15835,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.exchange.exchange",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15820,6 +15849,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.currency.currency",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15833,6 +15863,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.category.category",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15846,6 +15877,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.open.open",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15859,6 +15891,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.high.high",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15872,6 +15905,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.low.low",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15885,6 +15919,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.close.close",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15898,6 +15933,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.volume.volume",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15911,6 +15947,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.openadj.openadj",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15924,6 +15961,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.highadj.highadj",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15937,6 +15975,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.lowadj.lowadj",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15950,6 +15989,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.closeadj.closeadj",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15963,6 +16003,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma10d.sma10d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15976,6 +16017,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma20d.sma20d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15989,6 +16031,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma50d.sma50d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16002,6 +16045,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma150d.sma150d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16015,6 +16059,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma200d.sma200d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16028,6 +16073,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma200_lag_30d.sma200_lag_30d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16041,6 +16087,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.ema21d.ema21d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16054,6 +16101,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.ema30d.ema30d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16067,6 +16115,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.ema130d.ema130d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16080,6 +16129,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.high_5d.high_5d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16093,6 +16143,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.high_30d.high_30d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16106,6 +16157,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.high_90d.high_90d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16119,6 +16171,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.high_52w.high_52w",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16132,6 +16185,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.low_5d.low_5d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16145,6 +16199,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.low_30d.low_30d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16158,6 +16213,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.low_90d.low_90d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16171,6 +16227,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.low_52w.low_52w",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16184,6 +16241,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.avg_vol_5d.avg_vol_5d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16197,6 +16255,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.avg_vol_20d.avg_vol_20d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16210,6 +16269,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.avg_vol_30d.avg_vol_30d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16223,6 +16283,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.avg_vol_50d.avg_vol_50d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16236,6 +16297,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.avg_vol_60d.avg_vol_60d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16249,6 +16311,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.avg_vol_90d.avg_vol_90d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16262,6 +16325,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.true_range.true_range",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16275,6 +16339,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.atr_5.atr_5",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16288,6 +16353,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.atr_14.atr_14",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16301,6 +16367,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.atr_21.atr_21",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16314,6 +16381,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.atr_14_pct.atr_14_pct",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16327,6 +16395,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma10d_trend.sma10d_trend",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16340,6 +16409,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma20d_trend.sma20d_trend",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16353,6 +16423,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma50d_trend.sma50d_trend",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16366,6 +16437,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma150d_trend.sma150d_trend",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16379,6 +16451,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma200d_trend.sma200d_trend",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16392,6 +16465,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma50d_slope_20d.sma50d_slope_20d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16405,6 +16479,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma200d_slope_20d.sma200d_slope_20d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16418,6 +16493,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.perf_5d.perf_5d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16431,6 +16507,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.perf_10d.perf_10d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16444,6 +16521,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.perf_1m.perf_1m",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16457,6 +16535,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.perf_3m.perf_3m",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16470,6 +16549,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.perf_6m.perf_6m",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16483,6 +16563,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.perf_1y.perf_1y",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16496,6 +16577,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.total_return_5d.total_return_5d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16509,6 +16591,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.total_return_10d.total_return_10d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16522,6 +16605,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.total_return_1m.total_return_1m",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16535,6 +16619,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.total_return_3m.total_return_3m",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16548,6 +16633,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.total_return_6m.total_return_6m",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16561,6 +16647,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.total_return_1y.total_return_1y",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16574,6 +16661,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.price_vs_sma50.price_vs_sma50",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16587,6 +16675,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.price_vs_sma150.price_vs_sma150",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16600,6 +16689,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.price_vs_sma200.price_vs_sma200",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16613,6 +16703,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.price_vs_sma20.price_vs_sma20",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16626,6 +16717,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.price_vs_52w_high.price_vs_52w_high",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16639,6 +16731,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.price_vs_52w_low.price_vs_52w_low",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16652,6 +16745,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma200d_rising_30d.sma200d_rising_30d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16665,6 +16759,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma200d_rising_150d.sma200d_rising_150d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16678,6 +16773,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma20d_crossover_up.sma20d_crossover_up",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16691,6 +16787,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.price_above_sma20d.price_above_sma20d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16704,6 +16801,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.price_above_sma50d.price_above_sma50d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16717,6 +16815,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.price_above_sma150d.price_above_sma150d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16730,6 +16829,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.price_above_sma200d.price_above_sma200d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16743,6 +16843,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma50d_above_sma150d.sma50d_above_sma150d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16756,6 +16857,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma50d_above_sma200d.sma50d_above_sma200d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16769,6 +16871,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma150d_above_sma200d.sma150d_above_sma200d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16782,6 +16885,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.price_30pct_above_52w_low.price_30pct_above_52w_low",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16795,6 +16899,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.price_70pct_above_52w_low.price_70pct_above_52w_low",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16808,6 +16913,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.price_within_25pct_52w_high.price_within_25pct_52w_high",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16821,6 +16927,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.stage_code.stage_code",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16834,6 +16941,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.stage_duration.stage_duration",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16847,6 +16955,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.stage_slope30_atr.stage_slope30_atr",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16860,6 +16969,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.breakout_signal.breakout_signal",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16873,6 +16983,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.vcp_consolidation_days_5pct_30d.vcp_consolidation_days_5pct_30d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16886,6 +16997,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.vcp_atr_compression_5d_90d.vcp_atr_compression_5d_90d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16899,6 +17011,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.vcp_volume_dryup_5d_90d.vcp_volume_dryup_5d_90d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16912,6 +17025,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.vcp_tightness_5d_90d.vcp_tightness_5d_90d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16925,6 +17039,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.vcp_proximity_90d.vcp_proximity_90d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16938,6 +17053,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.vcp_max_drawdown_90d.vcp_max_drawdown_90d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16951,6 +17067,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.rs_rating.rs_rating",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16964,6 +17081,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.rs_rating_1m.rs_rating_1m",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16977,6 +17095,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.rs_rating_3m.rs_rating_3m",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16990,6 +17109,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.rs_rating_6m.rs_rating_6m",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -17003,6 +17123,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.rs_rating_12m.rs_rating_12m",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -17016,6 +17137,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma10d_rs_rating.sma10d_rs_rating",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -17029,6 +17151,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma21d_rs_rating.sma21d_rs_rating",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -17042,6 +17165,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma50d_rs_rating.sma50d_rs_rating",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -17055,6 +17179,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma200d_rs_rating.sma200d_rs_rating",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -17068,6 +17193,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.avg_rs_rating.avg_rs_rating",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -17081,6 +17207,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.industry_group_rank.industry_group_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -17094,6 +17221,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.minervini_tt_score_full.minervini_tt_score_full",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -17107,6 +17235,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.minervini_tt_score_light.minervini_tt_score_light",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -17120,6 +17249,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.minervini_tt_score_enhanced.minervini_tt_score_enhanced",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -17133,6 +17263,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.minervini_tt_all_conditions_full.minervini_tt_all_conditions_full",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -17146,6 +17277,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.minervini_tt_all_conditions_light.minervini_tt_all_conditions_light",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -17159,6 +17291,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.minervini_tt_all_conditions_enhanced.minervini_tt_all_conditions_enhanced",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -17172,6 +17305,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.security_type.security_type",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -17181,15 +17315,44 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Close - raw as traded, not adjusted (daily_prices.closeunadj; ADR 0015 raw basis for price levels)",
-          "id": "sigmarail.field.screener_price_tech_daily.close_raw.close_raw",
+          "comment": "Close - unadjusted, as traded (Sharadar SEP/SFP closeunadj via daily_prices)",
+          "id": "sigmarail.field.screener_price_tech_daily.closeunadj.closeunadj",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
           ],
-          "name": "close_raw",
+          "name": "closeunadj",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Market capitalization in USD millions (Sharadar DAILY marketcap); NULL where DAILY has no row",
+          "id": "sigmarail.field.screener_price_tech_daily.marketcap.marketcap",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "daily",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "marketcap",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Average daily dollar volume over the last 20 sessions: avg(daily_metrics.close * daily_metrics.volume); split-adjusted price x split-adjusted volume equals traded dollars",
+          "id": "sigmarail.field.screener_price_tech_daily.adv20_dollar.adv20_dollar",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "daily",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "adv20_dollar",
           "type": "Nullable(Float64)"
         }
       ],
@@ -17197,6 +17360,7 @@
         "daily_metrics",
         "daily_metrics_derived",
         "daily_prices",
+        "daily",
         "tickers",
         "relative_strength",
         "industry_group_strength",
@@ -17206,6 +17370,7 @@
       "name": "screener_price_tech_daily",
       "schema_file": "src/sigmarail/sql/schema/176-schema-screener_price_tech_daily.sql",
       "sharadar_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -18690,6 +18855,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.ticker.ticker",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18703,6 +18869,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.date.date",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18716,6 +18883,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.zigzag_threshold_pct.zigzag_threshold_pct",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18729,6 +18897,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.contraction_count.contraction_count",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18742,6 +18911,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.contraction_depths.contraction_depths",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18755,6 +18925,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.leg_depths.leg_depths",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18768,6 +18939,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.leg_days.leg_days",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18781,6 +18953,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.leg_highs.leg_highs",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18794,6 +18967,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.ignored_legs.ignored_legs",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18807,6 +18981,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.contraction_depth_last.contraction_depth_last",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18820,6 +18995,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.contraction_depth_prev.contraction_depth_prev",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18833,6 +19009,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.contraction_ratio.contraction_ratio",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18846,6 +19023,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.first_leg_depth.first_leg_depth",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18859,6 +19037,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.base_high.base_high",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18872,6 +19051,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.base_depth.base_depth",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18885,6 +19065,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.days_in_base.days_in_base",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18898,6 +19079,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.last_pivot_low.last_pivot_low",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18911,6 +19093,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.pivot_line.pivot_line",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18924,6 +19107,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.pivot_line_date.pivot_line_date",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18937,6 +19121,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.pivot_confirm_date.pivot_confirm_date",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18950,6 +19135,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.days_since_pivot.days_since_pivot",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18963,6 +19149,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.dist_to_pivot_pct.dist_to_pivot_pct",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18976,6 +19163,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.leg_volume_ratios.leg_volume_ratios",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18989,6 +19177,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.volume_dryup_ratio.volume_dryup_ratio",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19002,6 +19191,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.breakout_volume_ratio.breakout_volume_ratio",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19015,6 +19205,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.leg_atr_ratios.leg_atr_ratios",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19028,6 +19219,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.depths_descending.depths_descending",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19041,6 +19233,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.depths_descending_tol.depths_descending_tol",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19054,6 +19247,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.highs_descending.highs_descending",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19067,6 +19261,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.highs_descending_tol.highs_descending_tol",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19080,6 +19275,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.lows_ascending.lows_ascending",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19093,6 +19289,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.lows_ascending_tol.lows_ascending_tol",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19106,6 +19303,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.halving.halving",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19119,6 +19317,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.max_contraction_ratio_ok.max_contraction_ratio_ok",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19132,6 +19331,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.first_leg_deep_enough.first_leg_deep_enough",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19145,6 +19345,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.legs_long_enough.legs_long_enough",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19158,6 +19359,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.base_long_enough.base_long_enough",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19171,6 +19373,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.base_qualified.base_qualified",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19184,6 +19387,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.wide_and_loose.wide_and_loose",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19197,6 +19401,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.has_shakeout.has_shakeout",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19210,6 +19415,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.volume_dryup_compressing.volume_dryup_compressing",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19223,6 +19429,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.atr_contracting.atr_contracting",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19236,6 +19443,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.breakout.breakout",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19249,6 +19457,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.breakout_clear.breakout_clear",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19262,6 +19471,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.breakout_event.breakout_event",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19275,6 +19485,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.breakout_on_volume.breakout_on_volume",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19288,6 +19499,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.pivot_proximity_band.pivot_proximity_band",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19301,6 +19513,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.execution_state.execution_state",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19325,6 +19538,7 @@
       "name": "screener_vcp_pivot_daily",
       "schema_file": "src/sigmarail/sql/schema/201-schema-screener_vcp_pivot_daily.sql",
       "sharadar_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -23393,6 +23607,7 @@
           "id": "sigmarail.field.ticker_rvab_daily.ticker.ticker",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -23406,6 +23621,7 @@
           "id": "sigmarail.field.ticker_rvab_daily.date.date",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -23419,6 +23635,7 @@
           "id": "sigmarail.field.ticker_rvab_daily.atr_14.atr_14",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -23432,6 +23649,7 @@
           "id": "sigmarail.field.ticker_rvab_daily.closeadj.closeadj",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -23445,6 +23663,7 @@
           "id": "sigmarail.field.ticker_rvab_daily.ema21d.ema21d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -23458,6 +23677,7 @@
           "id": "sigmarail.field.ticker_rvab_daily.factor_beta_mkt_252d.factor_beta_mkt_252d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -23471,6 +23691,7 @@
           "id": "sigmarail.field.ticker_rvab_daily.spy_atr_14.spy_atr_14",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -23484,6 +23705,7 @@
           "id": "sigmarail.field.ticker_rvab_daily.spy_atr_missing.spy_atr_missing",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -23497,6 +23719,7 @@
           "id": "sigmarail.field.ticker_rvab_daily.rvab_score.rvab_score",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -23510,6 +23733,7 @@
           "id": "sigmarail.field.ticker_rvab_daily.atr_stop_baseline.atr_stop_baseline",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -23523,6 +23747,7 @@
           "id": "sigmarail.field.ticker_rvab_daily.above_21ema.above_21ema",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -23548,6 +23773,7 @@
       "name": "ticker_rvab_daily",
       "schema_file": "src/sigmarail/sql/schema/144-schema-daily-screener-rvab.sql",
       "sharadar_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"

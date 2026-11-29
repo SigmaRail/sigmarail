@@ -649,6 +649,7 @@
       "frequency": "unspecified",
       "schema_ref": "sigmarail-spec://v1/data/schema",
       "source_ids": [
+        "daily",
         "sep",
         "sf1",
         "sfp",
@@ -665,6 +666,7 @@
       "frequency": "unspecified",
       "schema_ref": "sigmarail-spec://v1/data/schema",
       "source_ids": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -722,6 +724,7 @@
       "frequency": "daily",
       "schema_ref": "sigmarail-spec://v1/data/schema",
       "source_ids": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -794,6 +797,7 @@
       "frequency": "unspecified",
       "schema_ref": "sigmarail-spec://v1/data/schema",
       "source_ids": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -1002,6 +1006,7 @@
       "frequency": "unspecified",
       "schema_ref": "sigmarail-spec://v1/data/schema",
       "source_ids": [
+        "daily",
         "sep",
         "sfp",
         "tickers"

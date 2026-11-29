@@ -12684,6 +12684,7 @@
         "screener_price_tech_daily"
       ],
       "sharadar_roots": [
+        "daily",
         "sep",
         "sf1",
         "sfp",
@@ -12698,6 +12699,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.ticker.ticker",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -12712,6 +12714,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.date.date",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -12726,6 +12729,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.model_type.model_type",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -12740,6 +12744,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.growth_rate_pct.growth_rate_pct",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -12754,6 +12759,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.fwd_eps_1y.fwd_eps_1y",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -12768,6 +12774,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.fwd_eps_2y.fwd_eps_2y",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -12782,6 +12789,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.historical_median_pe.historical_median_pe",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -12796,6 +12804,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.target_price_15x.target_price_15x",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -12810,6 +12819,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.target_price_normal_pe.target_price_normal_pe",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -12824,6 +12834,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.fwd_cagr_2y_normal_pe.fwd_cagr_2y_normal_pe",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -12838,6 +12849,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.fwd_peg_ratio.fwd_peg_ratio",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -12852,6 +12864,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.valuation_spread_pct.valuation_spread_pct",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -12866,6 +12879,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.valuation_status.valuation_status",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -12880,6 +12894,7 @@
           "id": "sigmarail.field.screener_forecast_models_daily.created_at.created_at",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sf1",
             "sfp",
@@ -12897,6 +12912,7 @@
         "screener_price_tech_daily"
       ],
       "sharadar_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -12910,6 +12926,7 @@
           "id": "sigmarail.field.screener_forward_returns_daily.date.date",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -12923,6 +12940,7 @@
           "id": "sigmarail.field.screener_forward_returns_daily.ticker.ticker",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -12936,6 +12954,7 @@
           "id": "sigmarail.field.screener_forward_returns_daily.close.close",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -12949,6 +12968,7 @@
           "id": "sigmarail.field.screener_forward_returns_daily.fwd_ret_5d.fwd_ret_5d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -12962,6 +12982,7 @@
           "id": "sigmarail.field.screener_forward_returns_daily.fwd_ret_21d.fwd_ret_21d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -12975,6 +12996,7 @@
           "id": "sigmarail.field.screener_forward_returns_daily.ew_universe_ret_5d.ew_universe_ret_5d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -12988,6 +13010,7 @@
           "id": "sigmarail.field.screener_forward_returns_daily.ew_universe_ret_21d.ew_universe_ret_21d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15522,12 +15545,14 @@
         "daily_metrics",
         "daily_metrics_derived",
         "daily_prices",
+        "daily",
         "tickers",
         "relative_strength",
         "industry_group_strength",
         "minervini_trend_template"
       ],
       "sharadar_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -15541,6 +15566,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.ticker.ticker",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15554,6 +15580,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.date.date",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15576,6 +15603,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.company_name.company_name",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15589,6 +15617,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sector.sector",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15602,6 +15631,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.industry.industry",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15615,6 +15645,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.exchange.exchange",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15628,6 +15659,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.currency.currency",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15641,6 +15673,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.category.category",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15654,6 +15687,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.open.open",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15667,6 +15701,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.high.high",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15680,6 +15715,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.low.low",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15693,6 +15729,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.close.close",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15706,6 +15743,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.volume.volume",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15719,6 +15757,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.openadj.openadj",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15732,6 +15771,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.highadj.highadj",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15745,6 +15785,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.lowadj.lowadj",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15758,6 +15799,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.closeadj.closeadj",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15771,6 +15813,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma10d.sma10d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15784,6 +15827,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma20d.sma20d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15797,6 +15841,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma50d.sma50d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15810,6 +15855,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma150d.sma150d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15823,6 +15869,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma200d.sma200d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15836,6 +15883,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma200_lag_30d.sma200_lag_30d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15849,6 +15897,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.ema21d.ema21d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15862,6 +15911,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.ema30d.ema30d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15875,6 +15925,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.ema130d.ema130d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15888,6 +15939,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.high_5d.high_5d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15901,6 +15953,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.high_30d.high_30d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15914,6 +15967,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.high_90d.high_90d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15927,6 +15981,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.high_52w.high_52w",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15940,6 +15995,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.low_5d.low_5d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15953,6 +16009,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.low_30d.low_30d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15966,6 +16023,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.low_90d.low_90d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15979,6 +16037,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.low_52w.low_52w",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -15992,6 +16051,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.avg_vol_5d.avg_vol_5d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16005,6 +16065,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.avg_vol_20d.avg_vol_20d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16018,6 +16079,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.avg_vol_30d.avg_vol_30d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16031,6 +16093,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.avg_vol_50d.avg_vol_50d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16044,6 +16107,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.avg_vol_60d.avg_vol_60d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16057,6 +16121,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.avg_vol_90d.avg_vol_90d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16070,6 +16135,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.true_range.true_range",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16083,6 +16149,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.atr_5.atr_5",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16096,6 +16163,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.atr_14.atr_14",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16109,6 +16177,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.atr_21.atr_21",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16122,6 +16191,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.atr_14_pct.atr_14_pct",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16135,6 +16205,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma10d_trend.sma10d_trend",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16148,6 +16219,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma20d_trend.sma20d_trend",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16161,6 +16233,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma50d_trend.sma50d_trend",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16174,6 +16247,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma150d_trend.sma150d_trend",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16187,6 +16261,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma200d_trend.sma200d_trend",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16200,6 +16275,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma50d_slope_20d.sma50d_slope_20d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16213,6 +16289,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma200d_slope_20d.sma200d_slope_20d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16226,6 +16303,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.perf_5d.perf_5d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16239,6 +16317,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.perf_10d.perf_10d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16252,6 +16331,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.perf_1m.perf_1m",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16265,6 +16345,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.perf_3m.perf_3m",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16278,6 +16359,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.perf_6m.perf_6m",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16291,6 +16373,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.perf_1y.perf_1y",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16304,6 +16387,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.total_return_5d.total_return_5d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16317,6 +16401,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.total_return_10d.total_return_10d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16330,6 +16415,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.total_return_1m.total_return_1m",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16343,6 +16429,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.total_return_3m.total_return_3m",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16356,6 +16443,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.total_return_6m.total_return_6m",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16369,6 +16457,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.total_return_1y.total_return_1y",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16382,6 +16471,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.price_vs_sma50.price_vs_sma50",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16395,6 +16485,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.price_vs_sma150.price_vs_sma150",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16408,6 +16499,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.price_vs_sma200.price_vs_sma200",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16421,6 +16513,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.price_vs_sma20.price_vs_sma20",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16434,6 +16527,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.price_vs_52w_high.price_vs_52w_high",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16447,6 +16541,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.price_vs_52w_low.price_vs_52w_low",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16460,6 +16555,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma200d_rising_30d.sma200d_rising_30d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16473,6 +16569,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma200d_rising_150d.sma200d_rising_150d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16486,6 +16583,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma20d_crossover_up.sma20d_crossover_up",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16499,6 +16597,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.price_above_sma20d.price_above_sma20d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16512,6 +16611,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.price_above_sma50d.price_above_sma50d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16525,6 +16625,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.price_above_sma150d.price_above_sma150d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16538,6 +16639,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.price_above_sma200d.price_above_sma200d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16551,6 +16653,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma50d_above_sma150d.sma50d_above_sma150d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16564,6 +16667,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma50d_above_sma200d.sma50d_above_sma200d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16577,6 +16681,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma150d_above_sma200d.sma150d_above_sma200d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16590,6 +16695,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.price_30pct_above_52w_low.price_30pct_above_52w_low",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16603,6 +16709,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.price_70pct_above_52w_low.price_70pct_above_52w_low",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16616,6 +16723,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.price_within_25pct_52w_high.price_within_25pct_52w_high",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16629,6 +16737,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.stage_code.stage_code",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16642,6 +16751,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.stage_duration.stage_duration",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16655,6 +16765,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.stage_slope30_atr.stage_slope30_atr",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16668,6 +16779,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.breakout_signal.breakout_signal",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16681,6 +16793,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.vcp_consolidation_days_5pct_30d.vcp_consolidation_days_5pct_30d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16694,6 +16807,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.vcp_atr_compression_5d_90d.vcp_atr_compression_5d_90d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16707,6 +16821,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.vcp_volume_dryup_5d_90d.vcp_volume_dryup_5d_90d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16720,6 +16835,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.vcp_tightness_5d_90d.vcp_tightness_5d_90d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16733,6 +16849,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.vcp_proximity_90d.vcp_proximity_90d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16746,6 +16863,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.vcp_max_drawdown_90d.vcp_max_drawdown_90d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16759,6 +16877,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.rs_rating.rs_rating",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16772,6 +16891,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.rs_rating_1m.rs_rating_1m",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16785,6 +16905,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.rs_rating_3m.rs_rating_3m",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16798,6 +16919,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.rs_rating_6m.rs_rating_6m",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16811,6 +16933,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.rs_rating_12m.rs_rating_12m",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16824,6 +16947,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma10d_rs_rating.sma10d_rs_rating",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16837,6 +16961,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma21d_rs_rating.sma21d_rs_rating",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16850,6 +16975,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma50d_rs_rating.sma50d_rs_rating",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16863,6 +16989,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.sma200d_rs_rating.sma200d_rs_rating",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16876,6 +17003,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.avg_rs_rating.avg_rs_rating",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16889,6 +17017,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.industry_group_rank.industry_group_rank",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16902,6 +17031,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.minervini_tt_score_full.minervini_tt_score_full",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16915,6 +17045,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.minervini_tt_score_light.minervini_tt_score_light",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16928,6 +17059,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.minervini_tt_score_enhanced.minervini_tt_score_enhanced",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16941,6 +17073,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.minervini_tt_all_conditions_full.minervini_tt_all_conditions_full",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16954,6 +17087,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.minervini_tt_all_conditions_light.minervini_tt_all_conditions_light",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16967,6 +17101,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.minervini_tt_all_conditions_enhanced.minervini_tt_all_conditions_enhanced",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16980,6 +17115,7 @@
           "id": "sigmarail.field.screener_price_tech_daily.security_type.security_type",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -16987,12 +17123,41 @@
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
         },
         {
-          "name": "close_raw",
+          "name": "closeunadj",
           "type": "Nullable(Float64)",
-          "comment": "Close - raw as traded, not adjusted (daily_prices.closeunadj; ADR 0015 raw basis for price levels)",
-          "id": "sigmarail.field.screener_price_tech_daily.close_raw.close_raw",
+          "comment": "Close - unadjusted, as traded (Sharadar SEP/SFP closeunadj via daily_prices)",
+          "id": "sigmarail.field.screener_price_tech_daily.closeunadj.closeunadj",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "marketcap",
+          "type": "Nullable(Float64)",
+          "comment": "Market capitalization in USD millions (Sharadar DAILY marketcap); NULL where DAILY has no row",
+          "id": "sigmarail.field.screener_price_tech_daily.marketcap.marketcap",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "daily",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "adv20_dollar",
+          "type": "Nullable(Float64)",
+          "comment": "Average daily dollar volume over the last 20 sessions: avg(daily_metrics.close * daily_metrics.volume); split-adjusted price x split-adjusted volume equals traded dollars",
+          "id": "sigmarail.field.screener_price_tech_daily.adv20_dollar.adv20_dollar",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18475,6 +18640,7 @@
         "screener_price_tech_daily"
       ],
       "sharadar_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -18488,6 +18654,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.ticker.ticker",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18501,6 +18668,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.date.date",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18514,6 +18682,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.zigzag_threshold_pct.zigzag_threshold_pct",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18527,6 +18696,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.contraction_count.contraction_count",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18540,6 +18710,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.contraction_depths.contraction_depths",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18553,6 +18724,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.leg_depths.leg_depths",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18566,6 +18738,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.leg_days.leg_days",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18579,6 +18752,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.leg_highs.leg_highs",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18592,6 +18766,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.ignored_legs.ignored_legs",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18605,6 +18780,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.contraction_depth_last.contraction_depth_last",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18618,6 +18794,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.contraction_depth_prev.contraction_depth_prev",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18631,6 +18808,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.contraction_ratio.contraction_ratio",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18644,6 +18822,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.first_leg_depth.first_leg_depth",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18657,6 +18836,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.base_high.base_high",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18670,6 +18850,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.base_depth.base_depth",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18683,6 +18864,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.days_in_base.days_in_base",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18696,6 +18878,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.last_pivot_low.last_pivot_low",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18709,6 +18892,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.pivot_line.pivot_line",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18722,6 +18906,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.pivot_line_date.pivot_line_date",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18735,6 +18920,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.pivot_confirm_date.pivot_confirm_date",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18748,6 +18934,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.days_since_pivot.days_since_pivot",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18761,6 +18948,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.dist_to_pivot_pct.dist_to_pivot_pct",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18774,6 +18962,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.leg_volume_ratios.leg_volume_ratios",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18787,6 +18976,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.volume_dryup_ratio.volume_dryup_ratio",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18800,6 +18990,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.breakout_volume_ratio.breakout_volume_ratio",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18813,6 +19004,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.leg_atr_ratios.leg_atr_ratios",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18826,6 +19018,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.depths_descending.depths_descending",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18839,6 +19032,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.depths_descending_tol.depths_descending_tol",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18852,6 +19046,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.highs_descending.highs_descending",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18865,6 +19060,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.highs_descending_tol.highs_descending_tol",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18878,6 +19074,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.lows_ascending.lows_ascending",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18891,6 +19088,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.lows_ascending_tol.lows_ascending_tol",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18904,6 +19102,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.halving.halving",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18917,6 +19116,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.max_contraction_ratio_ok.max_contraction_ratio_ok",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18930,6 +19130,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.first_leg_deep_enough.first_leg_deep_enough",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18943,6 +19144,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.legs_long_enough.legs_long_enough",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18956,6 +19158,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.base_long_enough.base_long_enough",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18969,6 +19172,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.base_qualified.base_qualified",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18982,6 +19186,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.wide_and_loose.wide_and_loose",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -18995,6 +19200,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.has_shakeout.has_shakeout",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19008,6 +19214,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.volume_dryup_compressing.volume_dryup_compressing",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19021,6 +19228,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.atr_contracting.atr_contracting",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19034,6 +19242,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.breakout.breakout",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19047,6 +19256,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.breakout_clear.breakout_clear",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19060,6 +19270,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.breakout_event.breakout_event",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19073,6 +19284,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.breakout_on_volume.breakout_on_volume",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19086,6 +19298,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.pivot_proximity_band.pivot_proximity_band",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -19099,6 +19312,7 @@
           "id": "sigmarail.field.screener_vcp_pivot_daily.execution_state.execution_state",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -23174,6 +23388,7 @@
         "screener_factor_daily"
       ],
       "sharadar_roots": [
+        "daily",
         "sep",
         "sfp",
         "tickers"
@@ -23187,6 +23402,7 @@
           "id": "sigmarail.field.ticker_rvab_daily.ticker.ticker",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -23200,6 +23416,7 @@
           "id": "sigmarail.field.ticker_rvab_daily.date.date",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -23213,6 +23430,7 @@
           "id": "sigmarail.field.ticker_rvab_daily.atr_14.atr_14",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -23226,6 +23444,7 @@
           "id": "sigmarail.field.ticker_rvab_daily.closeadj.closeadj",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -23239,6 +23458,7 @@
           "id": "sigmarail.field.ticker_rvab_daily.ema21d.ema21d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -23252,6 +23472,7 @@
           "id": "sigmarail.field.ticker_rvab_daily.factor_beta_mkt_252d.factor_beta_mkt_252d",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -23265,6 +23486,7 @@
           "id": "sigmarail.field.ticker_rvab_daily.spy_atr_14.spy_atr_14",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -23278,6 +23500,7 @@
           "id": "sigmarail.field.ticker_rvab_daily.spy_atr_missing.spy_atr_missing",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -23291,6 +23514,7 @@
           "id": "sigmarail.field.ticker_rvab_daily.rvab_score.rvab_score",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -23304,6 +23528,7 @@
           "id": "sigmarail.field.ticker_rvab_daily.atr_stop_baseline.atr_stop_baseline",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
@@ -23317,6 +23542,7 @@
           "id": "sigmarail.field.ticker_rvab_daily.above_21ema.above_21ema",
           "classification": "sharadar_derived",
           "lineage_roots": [
+            "daily",
             "sep",
             "sfp",
             "tickers"
