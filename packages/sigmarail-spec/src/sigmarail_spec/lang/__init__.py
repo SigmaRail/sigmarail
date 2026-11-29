@@ -1,7 +1,8 @@
 """SigmaRail expression language, version 1 of the unified grammar (ADR 0004).
 
-Not yet consumed by queries, strategies or the LEAN runtime. It is the foundation for
-implementation step 2 in ``docs/architecture/strategy-expression-architecture.md``.
+The version 3 query object (``Query``, section 4.4 of
+``docs/architecture/strategy-expression-architecture.md``) and the ``screener`` field catalog
+are built on it. Strategies and the LEAN runtime do not consume it yet.
 """
 
 from __future__ import annotations
@@ -39,6 +40,16 @@ from .nodes import (
     Ref,
     Sub,
 )
+from .query import (
+    QUERY_NAMESPACES,
+    QUERY_SOURCES,
+    OrderKey,
+    Query,
+    check_query,
+    dump_query,
+    param_specs,
+    parse_query,
+)
 from .schema import (
     ALL_BACKENDS,
     SQL_NAMESPACES,
@@ -48,6 +59,7 @@ from .schema import (
     FieldSpec,
     Typed,
 )
+from .screener import SCREENER_BASIS, SCREENER_TABLE, screener_catalog
 from .values import UNKNOWN, Backend, Basis, ResultType, Value, is_unknown
 
 _ADAPTER: TypeAdapter[Expr] = TypeAdapter(Expr)
@@ -87,6 +99,10 @@ def evaluate(expr: Node, values: dict[tuple[str, str], Any]) -> Value:
 __all__ = [
     "ALL_BACKENDS",
     "NODE_TYPES",
+    "QUERY_NAMESPACES",
+    "QUERY_SOURCES",
+    "SCREENER_BASIS",
+    "SCREENER_TABLE",
     "SQL_NAMESPACES",
     "UNKNOWN",
     "Abs",
@@ -119,14 +135,21 @@ __all__ = [
     "Neq",
     "Node",
     "Not",
+    "OrderKey",
+    "Query",
     "Ref",
     "ResultType",
     "Sub",
     "Typed",
     "Value",
     "check_expr",
+    "check_query",
     "dump_expr",
+    "dump_query",
     "evaluate",
     "is_unknown",
+    "param_specs",
     "parse_expr",
+    "parse_query",
+    "screener_catalog",
 ]
