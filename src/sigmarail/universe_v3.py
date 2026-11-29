@@ -1,0 +1,169 @@
+"""Run version 3 Universe queries against the screener (issue #33, milestone M1).
+
+Read-only: one validated ``SELECT`` per call. The query's ``fields`` decide the returned
+columns (section 4.4 of ``docs/architecture/strategy-expression-architecture.md``).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+from datetime import date, datetime
+from typing import Any
+
+from pydantic import ValidationError
+from sigmarail_spec.lang import (
+    Diagnostic,
+    FieldCatalog,
+    Query,
+    check_query,
+    param_specs,
+    parse_query,
+    screener_catalog,
+)
+
+from sigmarail.lang.query_sql import query_to_sql
+from sigmarail.lang.sql import SqlLoweringError
+
+
+class UniverseQueryError(ValueError):
+    """The request is not a valid version 3 query; ``diagnostics`` says why."""
+
+    def __init__(self, diagnostics: list[dict[str, str]]):
+        self.diagnostics = diagnostics
+        first = diagnostics[0] if diagnostics else {"path": "$", "message": "invalid query"}
+        super().__init__(f"{first['path']}: {first['message']}" + (
+            f" (+{len(diagnostics) - 1} more)" if len(diagnostics) > 1 else ""))
+
+
+def _diag(d: Diagnostic) -> dict[str, str]:
+    return {"code": d.code, "path": d.path, "message": d.message}
+
+
+def _as_date(value: date | str) -> date:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value))
+    except ValueError as exc:
+        raise UniverseQueryError([{"code": "invalid_as_of", "path": "as_of",
+                                   "message": f"as_of must be an ISO date, got {value!r}"}]) from exc
+
+
+def catalog_for(params: dict[str, Any]) -> FieldCatalog:
+    """The screener fields plus one ``param`` field per supplied parameter."""
+    return FieldCatalog([*screener_catalog(), *param_specs(params)])
+
+
+def compile_universe_query(
+    query_json: dict[str, Any] | Query, as_of: date | str, params: dict[str, Any] | None = None,
+) -> tuple[Query, str, dict[str, Any]]:
+    """Validate ``query_json`` and return the query, its SQL and the SQL parameters."""
+    params = dict(params or {})
+    if not all(isinstance(k, str) for k in params):
+        raise UniverseQueryError([{"code": "invalid_params", "path": "params", "message": "parameter names must be strings"}])
+    try:
+        query = query_json if isinstance(query_json, Query) else parse_query(query_json)
+    except ValidationError as exc:
+        raise UniverseQueryError([
+            {"code": "invalid_shape", "path": ".".join(str(p) for p in e["loc"]) or "$", "message": e["msg"]}
+            for e in exc.errors()
+        ]) from exc
+    try:
+        catalog = catalog_for(params)
+    except (TypeError, ValueError) as exc:
+        raise UniverseQueryError([{"code": "invalid_params", "path": "params", "message": str(exc)}]) from exc
+    problems = check_query(query, catalog)
+    if problems:
+        raise UniverseQueryError([_diag(d) for d in problems])
+    try:
+        sql, values = query_to_sql(query, as_of=_as_date(as_of), params=params)
+    except SqlLoweringError as exc:
+        raise UniverseQueryError([{"code": "not_compilable", "path": "$", "message": str(exc)}]) from exc
+    return query, sql, values
+
+
+def sql_hash(sql: str) -> str:
+    """Identity of the compiled statement text (parameter values are not included)."""
+    return "sha256:" + hashlib.sha256(sql.encode("utf-8")).hexdigest()
+
+
+def _json_value(value: Any) -> Any:
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
+
+
+def execute_universe_query(
+    query_json: dict[str, Any] | Query, as_of: date | str, params: dict[str, Any] | None = None, client=None,
+) -> dict[str, Any]:
+    """Validate, run and return ``{"rows": [...], "sql_hash": "sha256:..."}``."""
+    query, sql, values = compile_universe_query(query_json, as_of, params)
+    if client is None:
+        from sigmarail.database import get_client
+
+        client = get_client()
+    result = client.query(sql, parameters=values)
+    names = list(query.fields)
+    if list(result.column_names) != names:
+        raise RuntimeError(f"ClickHouse returned columns {list(result.column_names)}, expected {names}")
+    rows = [{k: _json_value(v) for k, v in zip(names, row)} for row in result.result_rows]
+    return {"rows": rows, "sql_hash": sql_hash(sql)}
+
+
+def run_universe_query(
+    query_json: dict[str, Any] | Query, as_of: date | str, params: dict[str, Any] | None = None, client=None,
+) -> list[dict[str, Any]]:
+    """Validate and run a version 3 query for session ``as_of``; return its rows.
+
+    Each row has exactly the query's ``fields`` as keys, in declared order. Raises
+    :class:`UniverseQueryError` with diagnostics when the query is invalid.
+    """
+    return execute_universe_query(query_json, as_of, params, client)["rows"]
+
+
+def universe_query_request(body: Any, client=None) -> tuple[dict[str, Any], int]:
+    """HTTP handler body for ``POST /v3/universe/query``; returns ``(payload, status)``.
+
+    Request ``{"query": {...}, "as_of": "YYYY-MM-DD", "params": {...}}``. Success is 200
+    with ``{"rows", "sql_hash"}``; an invalid request is 400 with ``code`` ``invalid_query``
+    and ``diagnostics``; a warehouse failure is 502 with ``code`` ``execution_failed``.
+    """
+    def bad(message: str, diagnostics: list[dict[str, str]] | None = None) -> tuple[dict[str, Any], int]:
+        return {"error": message, "code": "invalid_query", "diagnostics": diagnostics or []}, 400
+
+    if not isinstance(body, dict):
+        return bad("body must be a JSON object")
+    unknown = sorted(set(body) - {"query", "as_of", "params"})
+    if unknown:
+        return bad(f"unknown request keys: {', '.join(unknown)}")
+    if not isinstance(body.get("query"), dict):
+        return bad("query must be a version 3 query object")
+    if not isinstance(body.get("as_of"), str):
+        return bad("as_of must be an ISO date string")
+    params = body.get("params", {})
+    if params is None:
+        params = {}
+    if not isinstance(params, dict):
+        return bad("params must be an object")
+    try:
+        return execute_universe_query(body["query"], body["as_of"], params, client=client), 200
+    except UniverseQueryError as exc:
+        return bad(str(exc), exc.diagnostics)
+    except Exception as exc:  # noqa: BLE001 - a warehouse failure must never read as an empty universe
+        return {"error": f"query execution failed: {exc}", "code": "execution_failed"}, 502
+
+
+__all__ = [
+    "UniverseQueryError",
+    "catalog_for",
+    "compile_universe_query",
+    "execute_universe_query",
+    "run_universe_query",
+    "sql_hash",
+    "universe_query_request",
+]
