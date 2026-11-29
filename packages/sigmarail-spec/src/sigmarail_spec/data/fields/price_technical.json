@@ -330,7 +330,7 @@
         "definition": "Close - unadjusted, as traded (Sharadar SEP/SFP closeunadj via daily_prices)",
         "id": "sigmarail.mart.screener_price_tech_daily.closeunadj",
         "kind": "concept",
-        "title": "close raw"
+        "title": "closeunadj"
       },
       "name": "closeunadj",
       "sql": "screener_price_tech_daily.closeunadj",

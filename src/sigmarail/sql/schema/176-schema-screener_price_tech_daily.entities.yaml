@@ -83,7 +83,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.closeunadj
   kind: concept
-  title: close raw
+  title: closeunadj
   definition: 'Close - unadjusted, as traded (Sharadar SEP/SFP closeunadj via daily_prices)'
   binds:
     column: closeunadj
