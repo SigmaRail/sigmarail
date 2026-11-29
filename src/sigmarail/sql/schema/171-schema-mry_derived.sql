@@ -78,7 +78,7 @@ mry_history AS (
       AND ticker IN (SELECT ticker FROM tickers_needing_update WHERE needs_update = 1)
 ),
 tickers_info AS (
-    SELECT ticker, industry, sector FROM tickers
+    SELECT ticker, industry, sector FROM tickers FINAL
 ),
 mry_with_yoy AS (
     SELECT

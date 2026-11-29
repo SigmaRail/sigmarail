@@ -118,7 +118,7 @@ SELECT
         valuation_spread_pct < 35.0, 'Modestly Overvalued',
         'Significantly Overvalued'
     ) AS valuation_status
-FROM screener_fundamentals_daily f
-INNER JOIN screener_price_tech_daily p ON f.ticker = p.ticker AND f.date = p.date
+FROM screener_fundamentals_daily f FINAL
+INNER JOIN screener_price_tech_daily p FINAL ON f.ticker = p.ticker AND f.date = p.date
 WHERE f.mrt_epsdil > 0 AND p.close > 0
   AND f.date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String});

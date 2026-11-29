@@ -74,6 +74,13 @@ def igs(global_client):
     )
 
     stamp = datetime(2030, 1, 1)  # freshness: always newer than prior emit
+    # A superseded version in its own, unmerged part. Read without FINAL it would
+    # count IG_A twice on both dates (Software D1 avg 60 instead of 80).
+    client.insert(
+        "relative_strength",
+        [("IG_A", d, 0, 0.0, datetime(2029, 1, 1)) for d in (D1, D2)],
+        column_names=["ticker", "date", "momentum_rank", "rs_rating", "lastupdated"],
+    )
     client.insert(
         "relative_strength",
         [(t, d, i, r, stamp)
@@ -124,6 +131,12 @@ def test_avg_rating_math(igs) -> None:
     assert igs[(D1, "Oil")][0] == pytest.approx(40.0)
     assert igs[(D2, "Software")][0] == pytest.approx(75.0)
     assert igs[(D2, "Oil")][0] == pytest.approx(65.0)
+
+
+def test_superseded_versions_are_ignored(igs) -> None:
+    """The stale IG_A rows (rs 0) must not enter the Software average."""
+    assert igs[(D1, "Software")][0] == pytest.approx(80.0)
+    assert igs[(D2, "Software")][0] == pytest.approx(75.0)
 
 
 def test_pit_reclassification(igs) -> None:

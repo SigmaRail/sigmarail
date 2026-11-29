@@ -115,7 +115,7 @@ daily_lagged AS (
         d.low_52w,
         d.high_52w,
         lagInFrame(d.sma200d, 20) OVER (PARTITION BY d.ticker ORDER BY d.date) AS sma200d_lag_20d
-    FROM daily_metrics AS d
+    FROM daily_metrics AS d FINAL
     INNER JOIN tickers_needing_update tnu ON d.ticker = tnu.ticker
     WHERE d.date BETWEEN addDays(toDate({chunk_start_date:String}), -45) AND toDate({chunk_end_date:String})
       AND tnu.needs_update = 1
@@ -137,7 +137,7 @@ SELECT
     ) AS sata_score,
     now() as lastupdated
 FROM daily_lagged l
-LEFT JOIN relative_strength AS rs ON l.ticker = rs.ticker AND l.date = rs.date
+LEFT JOIN relative_strength AS rs FINAL ON l.ticker = rs.ticker AND l.date = rs.date
 -- NEW: Only process dates that need updating
 INNER JOIN dates_needing_update dnu ON l.date = dnu.date
 WHERE l.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}

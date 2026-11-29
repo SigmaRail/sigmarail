@@ -30,7 +30,7 @@ WITH
         SELECT DISTINCT -- Ensures each ticker/add_date is unique if source has duplicates
             ticker,
             date AS add_date
-        FROM sp500
+        FROM sp500 FINAL
         WHERE action = 'added'
     ),
     -- Find the next add_date for each ticker using a self-join and aggregation
@@ -59,7 +59,7 @@ WITH
         SELECT
             ticker,
             date AS removal_date
-        FROM sp500
+        FROM sp500 FINAL
         WHERE action = 'removed'
     )
 SELECT
