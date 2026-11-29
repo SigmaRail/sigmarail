@@ -99,6 +99,10 @@ class SigmaRailApiClient:
     def universe_run(self, payload: dict[str, Any], timeout: float = 180.0) -> dict[str, Any]:
         return self._request("universe_run", "POST", "/v1/universe/run", payload, timeout)
 
+    def universe_query_v3(self, payload: dict[str, Any], timeout: float = 60.0) -> dict[str, Any]:
+        """Run a version 3 Universe query: ``{query, as_of, params}`` → ``{rows, sql_hash}``."""
+        return self._request("universe_query_v3", "POST", "/v3/universe/query", payload, timeout)
+
     def strategy_spec(self, ir_id: str, timeout: float = 30.0) -> dict[str, Any]:
         """Fetch a saved strategy document from SigmaRail Studio."""
         from urllib.parse import quote

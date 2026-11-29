@@ -1,0 +1,221 @@
+"""Version 3 Universe queries: service, LEAN-facing endpoint and ClickHouse execution (#33 M1)."""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+
+import pytest
+
+AS_OF = "2031-01-02"  # outside the synthetic baseline, so only the rows seeded here exist
+
+
+def ref(field: str, ns: str = "row") -> dict:
+    return {"type": "ref", "ns": ns, "field": field}
+
+
+def lit(value) -> dict:
+    return {"type": "lit", "value": value}
+
+
+def membership_query() -> dict:
+    return {
+        "type": "query", "version": 3, "from": "screener",
+        "fields": {"ticker": ref("ticker"), "closeunadj": ref("closeunadj"), "adv20_dollar": ref("adv20_dollar")},
+        "where": {"type": "all", "items": [
+            {"type": "in", "value": ref("security_type"), "items": ["common_stock", "adr"]},
+            {"type": "gte", "left": ref("closeunadj"), "right": lit(10)},
+            {"type": "gte", "left": ref("adv20_dollar"), "right": lit(20e6)},
+        ]},
+        "order_by": [{"expr": ref("adv20_dollar"), "direction": "desc"}],
+    }
+
+
+def spy_query() -> dict:
+    """The Universe query of the SPY reference strategy (architecture section 4.7)."""
+    return {
+        "type": "query", "version": 3, "from": "screener",
+        "fields": {"ticker": ref("ticker")},
+        "where": {"type": "eq", "left": ref("ticker"), "right": lit("SPY")},
+        "order_by": [{"expr": ref("ticker"), "direction": "asc"}],
+        "limit": lit(1),
+    }
+
+
+class _Result:
+    def __init__(self, names, rows):
+        self.column_names = names
+        self.result_rows = rows
+
+
+class _FakeClient:
+    def __init__(self, names, rows):
+        self.result = _Result(names, rows)
+        self.calls = []
+
+    def query(self, sql, parameters):
+        self.calls.append((sql, parameters))
+        return self.result
+
+
+# --- service ------------------------------------------------------------------------------
+
+def test_run_universe_query_returns_declared_fields_as_json_values():
+    from sigmarail.universe_v3 import execute_universe_query
+
+    client = _FakeClient(["ticker", "closeunadj", "adv20_dollar"], [("AAA", 50.0, float("nan"))])
+    out = execute_universe_query(membership_query(), AS_OF, {}, client=client)
+
+    assert out["rows"] == [{"ticker": "AAA", "closeunadj": 50.0, "adv20_dollar": None}]
+    assert out["sql_hash"].startswith("sha256:") and len(out["sql_hash"]) == 71
+    sql, params = client.calls[0]
+    assert "FROM screener_price_tech_daily AS s FINAL" in sql
+    assert params["as_of"] == AS_OF
+
+
+def test_dates_serialize_as_iso_text():
+    from sigmarail.universe_v3 import run_universe_query
+
+    client = _FakeClient(["ticker", "date"], [("AAA", date(2031, 1, 2))])
+    rows = run_universe_query({**spy_query(), "fields": {"ticker": ref("ticker"), "date": ref("date")}},
+                              datetime(2031, 1, 2, 9, 0), client=client)
+    assert rows == [{"ticker": "AAA", "date": "2031-01-02"}]
+
+
+@pytest.mark.parametrize(("mutate", "code"), [
+    (lambda q: q["where"]["items"].append({"type": "gte", "left": ref("closeunadj"), "right": ref("close")}),
+     "basis_mismatch"),
+    (lambda q: q["fields"].update(x=ref("nope")), "unknown_field"),
+    (lambda q: q["where"]["items"].append({"type": "eq", "left": ref("ticker"), "right": lit(3)}), "type_mismatch"),
+    (lambda q: q.update(select=["ticker"]), "invalid_shape"),
+])
+def test_invalid_queries_never_reach_the_warehouse(mutate, code):
+    from sigmarail.universe_v3 import UniverseQueryError, run_universe_query
+
+    q = membership_query()
+    mutate(q)
+    client = _FakeClient([], [])
+    with pytest.raises(UniverseQueryError) as info:
+        run_universe_query(q, AS_OF, {}, client=client)
+    assert code in {d["code"] for d in info.value.diagnostics}
+    assert client.calls == []
+
+
+def test_bad_as_of_is_rejected():
+    from sigmarail.universe_v3 import UniverseQueryError, run_universe_query
+
+    with pytest.raises(UniverseQueryError, match="ISO date"):
+        run_universe_query(spy_query(), "yesterday", {}, client=_FakeClient([], []))
+
+
+def test_request_handler_contract():
+    from sigmarail.universe_v3 import universe_query_request
+
+    ok, status = universe_query_request(
+        {"query": spy_query(), "as_of": AS_OF, "params": {}}, client=_FakeClient(["ticker"], [("SPY",)]))
+    assert status == 200 and ok["rows"] == [{"ticker": "SPY"}] and ok["sql_hash"].startswith("sha256:")
+
+    bad, status = universe_query_request({"query": {**spy_query(), "where": ref("closeunadj")}, "as_of": AS_OF},
+                                         client=_FakeClient([], []))
+    assert status == 400 and bad["code"] == "invalid_query"
+    assert bad["diagnostics"][0]["code"] == "type_mismatch"
+
+    for body in ({"as_of": AS_OF}, {"query": spy_query()}, {"query": spy_query(), "as_of": AS_OF, "params": []},
+                 {"query": spy_query(), "as_of": AS_OF, "spec": {}}, []):
+        assert universe_query_request(body, client=_FakeClient([], []))[1] == 400
+
+    class Broken:
+        def query(self, sql, parameters):
+            raise RuntimeError("connection refused")
+
+    failed, status = universe_query_request({"query": spy_query(), "as_of": AS_OF}, client=Broken())
+    assert status == 502 and failed["code"] == "execution_failed"
+
+
+def test_lean_route_runs_v3_queries(monkeypatch):
+    from django.test import Client
+
+    from sigmarail import universe_v3
+
+    monkeypatch.setattr(universe_v3, "execute_universe_query",
+                        lambda query, as_of, params, client=None: {"rows": [{"ticker": "SPY"}], "sql_hash": "sha256:x"})
+    client = Client()
+    monkeypatch.setenv("SIGMARAIL_API_KEY", "test-secret")
+    body = {"query": spy_query(), "as_of": AS_OF, "params": {}}
+    assert client.post("/v3/universe/query", body, content_type="application/json").status_code == 401
+    response = client.post("/v3/universe/query", body, content_type="application/json", HTTP_X_API_KEY="test-secret")
+    assert response.status_code == 200
+    assert response.json() == {"rows": [{"ticker": "SPY"}], "sql_hash": "sha256:x"}
+
+
+# --- ClickHouse ---------------------------------------------------------------------------
+
+SEED = [
+    # ticker, security_type, closeunadj, close, adv20_dollar
+    ("V3BIG", "common_stock", 120.0, 60.0, 900e6),
+    ("V3ADR", "adr", 15.0, 15.0, 25e6),
+    ("V3MID", "common_stock", 10.0, 2.5, 20e6),      # exactly at both floors
+    ("V3LOWPX", "common_stock", 9.99, 40.0, 500e6),  # split-adjusted close above 10, traded below
+    ("V3THIN", "common_stock", 50.0, 50.0, 19.9e6),
+    ("V3ETF", "etf", 100.0, 100.0, 800e6),
+    ("V3NULL", "common_stock", 30.0, 30.0, None),    # unknown liquidity never passes
+    ("SPY", "etf", 590.0, 590.0, 30e9),
+]
+
+
+@pytest.fixture
+def seeded(global_client):
+    table = "screener_price_tech_daily"
+    day = date.fromisoformat(AS_OF)
+    global_client.command(f"ALTER TABLE {table} DELETE WHERE date = %(d)s SETTINGS mutations_sync = 2",
+                          parameters={"d": AS_OF})
+    global_client.insert(
+        table,
+        [(t, day, st, cu, c, adv, datetime(2031, 1, 2, 18, 0)) for t, st, cu, c, adv in SEED],
+        column_names=["ticker", "date", "security_type", "closeunadj", "close", "adv20_dollar", "lastupdated"],
+    )
+    yield global_client
+    global_client.command(f"ALTER TABLE {table} DELETE WHERE date = %(d)s SETTINGS mutations_sync = 2",
+                          parameters={"d": AS_OF})
+
+
+@pytest.mark.integration
+def test_membership_floors_select_exactly_the_expected_tickers_in_order(seeded):
+    from sigmarail.universe_v3 import run_universe_query
+
+    rows = run_universe_query(membership_query(), AS_OF, {}, client=seeded)
+
+    assert [r["ticker"] for r in rows] == ["V3BIG", "V3ADR", "V3MID"]
+    assert rows[0] == {"ticker": "V3BIG", "closeunadj": 120.0, "adv20_dollar": 900e6}
+
+
+@pytest.mark.integration
+def test_parameters_and_limit_bind_on_clickhouse(seeded):
+    from sigmarail.universe_v3 import run_universe_query
+
+    q = membership_query()
+    q["where"]["items"][1]["right"] = ref("min_price", "param")
+    q["limit"] = ref("max_names", "param")
+    rows = run_universe_query(q, AS_OF, {"min_price": 12, "max_names": 1}, client=seeded)
+
+    assert [r["ticker"] for r in rows] == ["V3BIG"]
+
+
+@pytest.mark.integration
+def test_output_alias_does_not_shadow_the_stored_column(seeded):
+    from sigmarail.universe_v3 import run_universe_query
+
+    q = {"type": "query", "version": 3, "from": "screener",
+         "fields": {"ticker": ref("ticker"), "close": ref("closeunadj")},
+         "where": {"type": "all", "items": [
+             {"type": "gte", "left": ref("close"), "right": lit(40)},
+             {"type": "lt", "left": ref("closeunadj"), "right": lit(10)}]}}
+    assert run_universe_query(q, AS_OF, {}, client=seeded) == [{"ticker": "V3LOWPX", "close": 9.99}]
+
+
+@pytest.mark.integration
+def test_spy_reference_universe_query_returns_spy(seeded):
+    from sigmarail.universe_v3 import execute_universe_query
+
+    out = execute_universe_query(spy_query(), AS_OF, {}, client=seeded)
+
+    assert out["rows"] == [{"ticker": "SPY"}]
