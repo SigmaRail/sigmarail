@@ -1,0 +1,334 @@
+"""Five-slot runtime for strategy document version 3 (design section 4.6).
+
+``StrategyRuntime.decide`` is the LEAN harness's ``decide(context)`` hook. Each session
+it runs, on data through D-1 (ADR 0015):
+
+1. **Universe** rules on each captured query row: ``include`` / ``exclude``.
+2. **Alpha** rules on each member and each holding: ``insight``.
+3. **Portfolio** rules on each symbol with a live insight or a holding, then the
+   allocation step (ADR 0013).
+4. **Risk** rules on each open position: ``exit_fraction``, ``set_stop``, ``cooldown``.
+   Risk exits override Portfolio targets.
+5. **Execution** rules on each target that differs from holdings: ``order``. A target
+   that no Execution rule matches makes the run fail (ADR 0006: not runnable).
+
+No match means the ADR 0006 default for that slot. Every rule result, effect, allocation
+decision and order is recorded in ``self.records`` (one record per session).
+
+State (ADR 0012) lives in a :class:`StateBook`. LEAN is authoritative for cash, positions
+and order status, so each session first reconciles the book with the context; the book
+keeps what LEAN does not know (entry session, highest price, stops, cooldowns, exits).
+
+Universe rows come from the run's capture (ADR 0014), not from a live query: the run
+package carries the query result for every decision date, plus the query's fields for
+every symbol the run could hold, so held symbols that leave the universe still get a row
+with ``row.in_universe`` false.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any, Mapping
+
+from sigmarail_spec.document import StrategyDocument, load_document, param_values
+from sigmarail_spec.rules import OnceState, RuleSet
+from sigmarail_spec.rules import effects as fx
+
+from .allocation import AllocationConfig, Desired, allocate
+from .decision import DecisionContext, OrderIntent, whole_shares
+from .state import StateBook
+
+
+class NotRunnable(RuntimeError):
+    """A target matched no Execution rule (ADR 0006), or an effect cannot be executed."""
+
+
+@dataclass(frozen=True)
+class Capture:
+    """Universe query results captured for a run (ADR 0014).
+
+    ``members[as_of]`` is the query result for decision data date ``as_of`` (ordered as
+    the query returned it). ``others[as_of][symbol]`` is the query's fields for a symbol
+    the filter or limit dropped that day.
+    """
+
+    fields: tuple[str, ...]
+    members: Mapping[str, tuple[Mapping[str, Any], ...]]
+    others: Mapping[str, Mapping[str, Mapping[str, Any]]] = field(default_factory=dict)
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> Capture:
+        if data.get("kind") != "sigmarail.universe_capture" or data.get("version") != 1:
+            raise ValueError("capture must be {kind: sigmarail.universe_capture, version: 1}")
+        fields = tuple(data["fields"])
+        members = {d: tuple(rows) for d, rows in data["members"].items()}
+        others = {d: dict(rows) for d, rows in data.get("others", {}).items()}
+        for d, rows in list(members.items()) + [(d, tuple(r.values())) for d, r in others.items()]:
+            for row in rows:
+                missing = set(fields) - set(row)
+                if missing:
+                    raise ValueError(f"capture {d}: row lacks fields {sorted(missing)}")
+        return cls(fields, members, others)
+
+    def rows(self, as_of: date) -> tuple[Mapping[str, Any], ...] | None:
+        return self.members.get(as_of.isoformat())
+
+    def other(self, as_of: date, symbol: str) -> Mapping[str, Any] | None:
+        return self.others.get(as_of.isoformat(), {}).get(symbol)
+
+
+@dataclass
+class _Insight:
+    direction: str
+    period_days: float
+    confidence: float | None
+    weight: float | None
+    expires_after_session: int
+
+
+class StrategyRuntime:
+    """Run a version 3 document's five slots, one session per ``decide`` call."""
+
+    def __init__(self, document: Mapping[str, Any], params: Mapping[str, Any], capture: Capture,
+                 *, initial_cash: float) -> None:
+        self.doc: StrategyDocument = load_document(dict(document))
+        self.params = param_values(self.doc, dict(params))
+        self.capture = capture
+        missing = set(self.doc.universe.query.fields) - set(capture.fields)
+        if missing:
+            raise ValueError(f"capture lacks query fields {sorted(missing)}")
+        self.book = StateBook(cash=float(initial_cash))
+        self.allocation = AllocationConfig.from_json(self.doc.portfolio.allocation.model_dump(mode="json"))
+        self.slots = {
+            "universe": RuleSet(slot="universe", rules=self.doc.universe.rules),
+            "alpha": RuleSet(slot="alpha", rules=self.doc.alpha.rules),
+            "portfolio": RuleSet(slot="portfolio", rules=self.doc.portfolio.rules),
+            "execution": RuleSet(slot="execution", rules=self.doc.execution.rules),
+        }
+        risk_rules = getattr(self.doc.risk, "rules", None)
+        if risk_rules is not None:
+            self.slots["risk"] = RuleSet(slot="risk", rules=risk_rules)
+        self.once: dict[str, OnceState] = {slot: OnceState() for slot in self.slots}
+        self.insights: dict[str, _Insight] = {}
+        self.records: list[dict[str, Any]] = []
+        self._seen_orders: set[int] = set()
+
+    # ----- the hook ---------------------------------------------------------------------
+
+    def __call__(self, context: DecisionContext) -> list[OrderIntent]:
+        return self.decide(context)
+
+    def decide(self, context: DecisionContext) -> list[OrderIntent]:
+        record: dict[str, Any] = {"session": context.session.isoformat(),
+                                  "data_through": context.data_through.isoformat()}
+        self._reconcile(context)
+        param_ns = {("param", k): v for k, v in self.params.items()}
+        rows = self.capture.rows(context.data_through)
+        if rows is None:
+            record["skipped"] = f"no captured universe for {context.data_through.isoformat()}"
+            self.records.append(record)
+            return []
+
+        # 1. Universe.
+        row_values: dict[str, dict[tuple[str, str], Any]] = {}
+        members: list[str] = []
+        record["universe"] = []
+        for row in rows:
+            symbol = str(row["ticker"])
+            values = self._row_ns(row, in_universe=True)
+            row_values[symbol] = values
+            trace = self._run("universe", symbol, {**values, **param_ns})
+            kinds = {e.kind for e in trace.effects}
+            included = "include" in kinds and "exclude" not in kinds
+            if included:
+                members.append(symbol)
+            record["universe"].append(_trace_json(trace, included=included))
+        for symbol in self.book.positions:
+            if symbol not in row_values:
+                other = self.capture.other(context.data_through, symbol)
+                row_values[symbol] = self._row_ns(other, in_universe=False)
+
+        max_positions = self.allocation_limit("max_positions", param_ns)
+        held = sorted(self.book.positions)
+
+        # 2. Alpha.
+        record["alpha"] = []
+        for symbol in sorted(set(members) | set(held)):
+            values = {**row_values[symbol], **self._state_ns(symbol, max_positions), **param_ns}
+            trace = self._run("alpha", symbol, values)
+            for e in trace.effects:
+                if isinstance(e, fx.Insight):
+                    self.insights[symbol] = _Insight(e.direction, e.period_days, e.confidence, e.weight,
+                                                     self.book.session + max(int(round(e.period_days)), 1) - 1)
+            record["alpha"].append(_trace_json(trace))
+        live = {s: i for s, i in self.insights.items() if i.expires_after_session >= self.book.session}
+        self.insights = live
+
+        # 3. Portfolio rules, then allocation.
+        record["portfolio"] = []
+        desired: dict[str, Desired] = {}
+        quantity_targets: dict[str, int] = {}
+        for symbol in sorted(set(live) | set(held)):
+            if symbol not in row_values:
+                row_values[symbol] = self._row_ns(self.capture.other(context.data_through, symbol), in_universe=False)
+            values = {**row_values[symbol], **self._state_ns(symbol, max_positions),
+                      **self._cand_ns(live.get(symbol)), **param_ns}
+            trace = self._run("portfolio", symbol, values)
+            for e in trace.effects:
+                if isinstance(e, fx.Exit):
+                    desired[symbol] = Desired(exit=True)
+                elif isinstance(e, fx.TargetWeight):
+                    desired[symbol] = Desired(weight=float(e.weight))
+                elif isinstance(e, fx.TargetQuantity):
+                    price = self._price(symbol)
+                    quantity_targets[symbol] = int(e.quantity)
+                    equity = self.book.equity()
+                    desired[symbol] = Desired(weight=(e.quantity * price / equity) if equity > 0 else 0.0)
+            record["portfolio"].append(_trace_json(trace))
+        holdings = {s: self.book.namespaces(s, max_positions=None)[("pos", "weight")] or 0.0 for s in held}
+        result = allocate(self.allocation, desired=desired, holdings=holdings,
+                          rows={s: v for s, v in row_values.items()}, params=param_ns)
+        targets = dict(result.targets)
+        record["allocation"] = {"limits": result.limits,
+                                "decisions": [d.__dict__ for d in result.decisions], "targets": targets}
+
+        # 4. Risk.
+        if "risk" in self.slots:
+            record["risk"] = []
+            for symbol in held:
+                values = {**row_values[symbol], **self._state_ns(symbol, max_positions), **param_ns}
+                trace = self._run("risk", symbol, values)
+                for e in trace.effects:
+                    if isinstance(e, fx.ExitFraction):
+                        current = targets.get(symbol, holdings[symbol])
+                        targets[symbol] = max(current * (1.0 - float(e.fraction)), 0.0)
+                        quantity_targets.pop(symbol, None)
+                    elif isinstance(e, fx.SetStop):
+                        self.book.set_stop(symbol, float(e.price))
+                    elif isinstance(e, fx.Cooldown):
+                        self.book.cooldown(symbol, int(e.sessions))
+                record["risk"].append(_trace_json(trace))
+
+        # 5. Execution.
+        intents: list[OrderIntent] = []
+        record["execution"] = []
+        equity = self.book.equity()
+        for symbol in sorted(targets):
+            if self.book.namespaces(symbol, max_positions=None)[("order", "is_pending")]:
+                record["execution"].append({"symbol": symbol, "skipped": "an order is already pending"})
+                continue
+            price = self._price(symbol)
+            want = quantity_targets.get(symbol)
+            if want is None:
+                want = whole_shares(targets[symbol], equity, price)
+            held_qty = self.book.positions[symbol].quantity if symbol in self.book.positions else 0
+            delta = want - held_qty
+            if delta == 0:
+                continue
+            values = {**row_values.get(symbol, self._row_ns(None, in_universe=False)),
+                      **self._state_ns(symbol, max_positions), **param_ns}
+            trace = self._run("execution", symbol, values)
+            orders = [e for e in trace.effects if isinstance(e, fx.Order)]
+            record["execution"].append(_trace_json(trace, quantity=delta))
+            if not orders:
+                raise NotRunnable(f"{context.session}: no Execution rule matched the {symbol} target of {want} shares")
+            order = orders[0]
+            if order.order_type != "market" or order.session != "open":
+                raise NotRunnable(f"{symbol}: {order.order_type} orders at the {order.session} are not supported yet")
+            intents.append(OrderIntent(symbol=symbol, quantity=int(delta), order_type="moo",
+                                       tag=f"v3:{trace.matched[0] if trace.matched else 'execution'}",
+                                       reason={"target_weight": targets[symbol], "target_quantity": want}))
+            self.book.order_submitted(symbol, int(delta))
+        record["orders"] = [i.to_dict() for i in intents]
+        record["state"] = {"cash": self.book.cash, "equity": self.book.equity(),
+                           "positions": {s: p.quantity for s, p in self.book.positions.items()}}
+        self.records.append(record)
+        return intents
+
+    # ----- helpers ----------------------------------------------------------------------
+
+    def allocation_limit(self, name: str, param_ns: Mapping[tuple[str, str], Any]) -> int:
+        from sigmarail_spec.lang import evaluate
+
+        return int(evaluate(getattr(self.allocation, name), dict(param_ns)))
+
+    def _run(self, slot: str, symbol: str, values: dict[tuple[str, str], Any]):
+        trace = self.slots[slot].evaluate(symbol, values, self.once[slot])
+        self.once[slot] = trace.once_state
+        return trace
+
+    def _row_ns(self, row: Mapping[str, Any] | None, *, in_universe: bool) -> dict[tuple[str, str], Any]:
+        values = {("row", f): (row.get(f) if row is not None else None) for f in self.doc.universe.query.fields}
+        values[("row", "in_universe")] = in_universe
+        return values
+
+    def _state_ns(self, symbol: str, max_positions: int | None) -> dict[tuple[str, str], Any]:
+        return self.book.namespaces(symbol, max_positions=max_positions)
+
+    @staticmethod
+    def _cand_ns(insight: _Insight | None) -> dict[tuple[str, str], Any]:
+        if insight is None:
+            return {("cand", f): None for f in ("direction", "period_days", "confidence", "weight")}
+        return {("cand", "direction"): insight.direction, ("cand", "period_days"): insight.period_days,
+                ("cand", "confidence"): insight.confidence, ("cand", "weight"): insight.weight}
+
+    def _price(self, symbol: str) -> float:
+        price = self.book.last_prices.get(symbol)
+        if price is None:
+            raise NotRunnable(f"{symbol}: no raw close for the decision date")
+        return price
+
+    def _reconcile(self, context: DecisionContext) -> None:
+        """Align the book with LEAN (authoritative for cash, positions, order status)."""
+        self.book.begin_session(context.data_through)
+        for symbol, bar in context.bars.items():
+            self.book.mark(symbol, bar.close)
+        for symbol, order in context.last_orders.items():
+            if order.order_id in self._seen_orders:
+                continue
+            if order.status == "rejected":
+                self.book.order_rejected(symbol)
+                self._seen_orders.add(order.order_id)
+            elif order.status == "canceled":
+                self.book.order_canceled(symbol)
+                self._seen_orders.add(order.order_id)
+        for symbol in sorted(set(context.positions) | set(self.book.positions)):
+            lean_qty = context.position(symbol).quantity
+            book_qty = self.book.positions[symbol].quantity if symbol in self.book.positions else 0
+            delta = lean_qty - book_qty
+            if delta:
+                if delta > 0 and book_qty == 0:
+                    price = context.position(symbol).average_price
+                elif delta > 0:
+                    pos = context.position(symbol)
+                    price = (pos.average_price * lean_qty - self.book.positions[symbol].entry_price * book_qty) / delta
+                else:
+                    price = self.book.last_prices.get(symbol, 0.0)
+                self.book.fill(symbol, delta, price)
+                if lean_qty == 0:
+                    for slot in self.once:
+                        self.once[slot] = self.once[slot].clear_position(symbol)
+            if symbol in self.book.positions and symbol in context.bars:
+                self.book.mark(symbol, context.bars[symbol].close)
+        for symbol, order in context.last_orders.items():
+            if order.status == "filled":
+                self._seen_orders.add(order.order_id)
+                state = self.book.orders.get(symbol)
+                if state is not None:
+                    state.pending_quantity = 0
+        self.book.cash = float(context.cash)
+
+
+def _trace_json(trace, **extra: Any) -> dict[str, Any]:
+    return {
+        "symbol": trace.symbol,
+        "rules": [
+            {"id": r.rule_id, "status": r.status,
+             "unknown": [u.path for u in r.unknown], "skipped": r.skipped_reason,
+             "effects": [e.__dict__ | {"kind": e.kind} for a in r.actions for e in a.effects]}
+            for r in trace.rules
+        ],
+        "stopped_by": trace.stopped_by,
+        **extra,
+    }

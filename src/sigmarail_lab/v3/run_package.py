@@ -24,17 +24,17 @@ from typing import Any, Mapping
 from sigmarail_spec.run_costs import RunCosts, RunCostsError, parse_run_costs
 
 RUN_PACKAGE_KIND = "sigmarail.run_package"
-RUN_PACKAGE_VERSION = 0
+RUN_PACKAGE_VERSION = 1
 
 #: LEAN parameters carry only run identity (ADR 0007, section 4.10).
 LEAN_PARAMETER_PATH = "sigmarail-run-package"
 LEAN_PARAMETER_SHA256 = "sigmarail-run-package-sha256"
 
-PACKAGE_FIELDS = frozenset({"kind", "version", "strategy", "params", "run_spec", "hashes"})
+PACKAGE_FIELDS = frozenset({"kind", "version", "strategy", "params", "run_spec", "capture", "hashes"})
 RUN_SPEC_FIELDS = frozenset(
     {"start", "end", "cash", "benchmark", "data_snapshot", "costs", "brokerage"}
 )
-HASH_FIELDS = frozenset({"strategy", "params", "run_spec", "package"})
+HASH_FIELDS = frozenset({"strategy", "params", "run_spec", "capture", "package"})
 BROKERAGE_FIELDS = frozenset({"model", "account_type"})
 #: Brokerage models the harness can map to LEAN. Extend deliberately.
 BROKERAGE_MODELS = frozenset({"default"})
@@ -92,6 +92,7 @@ class RunPackage:
     strategy: Mapping[str, Any]
     params: Mapping[str, Any]
     run_spec: RunSpec
+    capture: Mapping[str, Any]
     hashes: Mapping[str, str]
 
     @property
@@ -105,16 +106,19 @@ class RunPackage:
             "strategy": dict(self.strategy),
             "params": dict(self.params),
             "run_spec": self.run_spec.to_dict(),
+            "capture": dict(self.capture),
             "hashes": dict(self.hashes),
         }
 
 
-def _hashes_for(strategy: Any, params: Any, run_spec: Any) -> dict[str, str]:
+def _hashes_for(strategy: Any, params: Any, run_spec: Any, capture: Any) -> dict[str, str]:
     return {
         "strategy": content_hash(strategy),
         "params": content_hash(params),
         "run_spec": content_hash(run_spec),
-        "package": content_hash({"strategy": strategy, "params": params, "run_spec": run_spec}),
+        # ADR 0014: the captured Universe rows are part of the run's identity.
+        "capture": content_hash(capture),
+        "package": content_hash({"strategy": strategy, "params": params, "run_spec": run_spec, "capture": capture}),
     }
 
 
@@ -184,10 +188,12 @@ def parse_run_spec(value: Any) -> RunSpec:
     )
 
 
-def build_run_package(strategy: Mapping[str, Any], params: Mapping[str, Any], run_spec: Mapping[str, Any]) -> dict[str, Any]:
+def build_run_package(
+    strategy: Mapping[str, Any], params: Mapping[str, Any], run_spec: Mapping[str, Any], capture: Mapping[str, Any]
+) -> dict[str, Any]:
     """Assemble a run package document with its hashes (validates the run spec)."""
-    if not isinstance(strategy, Mapping) or not isinstance(params, Mapping):
-        raise RunPackageError("strategy and params must be objects")
+    if not isinstance(strategy, Mapping) or not isinstance(params, Mapping) or not isinstance(capture, Mapping):
+        raise RunPackageError("strategy, params and capture must be objects")
     spec = parse_run_spec(dict(run_spec)).to_dict()
     strategy_doc, params_doc = dict(strategy), dict(params)
     return {
@@ -196,7 +202,8 @@ def build_run_package(strategy: Mapping[str, Any], params: Mapping[str, Any], ru
         "strategy": strategy_doc,
         "params": params_doc,
         "run_spec": spec,
-        "hashes": _hashes_for(strategy_doc, params_doc, spec),
+        "capture": dict(capture),
+        "hashes": _hashes_for(strategy_doc, params_doc, spec, dict(capture)),
     }
 
 
@@ -210,14 +217,14 @@ def parse_run_package(value: Any, *, expected_package_hash: str | None = None) -
             f"Unsupported run package {value['kind']!r} version {value['version']!r}; "
             f"expected {RUN_PACKAGE_KIND!r} version {RUN_PACKAGE_VERSION}."
         )
-    for name in ("strategy", "params"):
+    for name in ("strategy", "params", "capture"):
         if not isinstance(value[name], dict):
             problems.append(f"{name} must be an object")
     _check_fields("hashes", value["hashes"], HASH_FIELDS, problems)
     if problems:
         raise RunPackageError("Invalid run package: " + "; ".join(problems) + ".")
     run_spec = parse_run_spec(value["run_spec"])
-    actual = _hashes_for(value["strategy"], value["params"], value["run_spec"])
+    actual = _hashes_for(value["strategy"], value["params"], value["run_spec"], value["capture"])
     stated = value["hashes"]
     mismatched = sorted(k for k in HASH_FIELDS if stated.get(k) != actual[k])
     if mismatched:
@@ -230,7 +237,8 @@ def parse_run_package(value: Any, *, expected_package_hash: str | None = None) -
             f"{expected_package_hash}."
         )
     return RunPackage(
-        strategy=value["strategy"], params=value["params"], run_spec=run_spec, hashes=actual
+        strategy=value["strategy"], params=value["params"], run_spec=run_spec,
+        capture=value["capture"], hashes=actual
     )
 
 
