@@ -145,6 +145,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._decisions = []
         self._sessions = []
         self._corporate_actions = []
+        self._pending_splits = {}
         self.Schedule.On(
             self.DateRules.EveryDay(anchor),
             self.TimeRules.BeforeMarketOpen(anchor, DECISION_MINUTES_BEFORE_OPEN),
@@ -208,7 +209,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             positions=positions,
             open_orders=tuple(o for o in orders if o.is_pending),
             last_orders=last_orders,
+            splits=dict(self._pending_splits),
         )
+        self._pending_splits = {}
         intents = list(self._decide(context))
         record.update(
             {
@@ -316,6 +319,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             if data.Splits.ContainsKey(symbol):
                 split = data.Splits[symbol]
                 if split.Type == SplitType.SplitOccurred:
+                    # LEAN's SplitFactor is old/new (0.5 for 2-for-1); the runtime wants new/old.
+                    ratio = 1.0 / float(split.SplitFactor)
+                    self._pending_splits[ticker] = self._pending_splits.get(ticker, 1.0) * ratio
                     self._corporate_actions.append(
                         {
                             "session": _as_date(self.Time).isoformat(),
