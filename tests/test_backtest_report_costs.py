@@ -22,3 +22,24 @@ def test_runs_without_a_cost_model_are_flagged():
         costs = _run_costs(ledger)
         assert costs["stated"] is False
         assert "costs_unstated" in _codes(costs)
+
+
+def test_v3_sessions_artifact_is_returned_when_recorded():
+    from sigmarail.features.backtest_report import _read_v3_sessions
+    from sigmarail_lab.models.strategy_runs import ArtifactRecord
+
+    artifact = {"kind": "sigmarail.v3.sessions", "decisions": [], "slot_records": [], "sessions": [], "orders": []}
+    record = ArtifactRecord(run_id="r", strategy_id="s", artifact_type="v3_sessions", artifact_json=artifact)
+
+    class Client:
+        def __init__(self):
+            self.calls = []
+
+        def query(self, sql, parameters):
+            self.calls.append(parameters)
+            return type("R", (), {"result_rows": [(record.artifact_json,)]})()
+
+    client = Client()
+    assert _read_v3_sessions(client, "r", ["summary", "v3_sessions"]) == artifact
+    assert _read_v3_sessions(client, "r", ["summary"]) is None
+    assert len(client.calls) == 1

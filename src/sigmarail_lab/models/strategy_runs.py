@@ -19,6 +19,7 @@ ArtifactType = Literal[
     "live_snapshot",
     "backtest_day_snapshots",
     "accounting_ledger",
+    "v3_sessions",
 ]
 
 

@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS strategy_run_artifacts
         'algorithm_log' = 4,
         'live_snapshot' = 5,
         'backtest_day_snapshots' = 6,
-        'accounting_ledger' = 7
+        'accounting_ledger' = 7,
+        'v3_sessions' = 8
     ),
     artifact_json String COMMENT 'Artifact payload encoded as JSON',
     created_at DateTime64(3, 'UTC') DEFAULT now64(3)
