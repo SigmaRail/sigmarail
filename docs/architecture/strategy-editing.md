@@ -86,7 +86,12 @@ Pydantic models with `extra="forbid"`, discriminated by `op`. Rules are named by
 - On a failure it raises `EditError(index, code, message)` and nothing is applied.
 - Operations don't check expression contents. That is `diagnose`'s job, so an agent may add a rule whose condition it fills in later.
 
-### 3.5 What stays unchanged
+### 3.5 Blank documents and the reference merge
+
+- `edits.blank_document(name)` is the smallest document that passes the outline: every part present, no rules, `universe.query` and the allocation limits `null`. It saves, and `diagnose` reports `missing_query`, `missing_value` for each allocation field and `empty_slot` for each slot. Building an example from it with operations is the rebuild-from-blank test (7.1).
+- `edits.merge_documents(base, mine, theirs)` implements the section 6.4 table and returns the merged document and the conflicting item keys. It is the reference the merge fixtures are generated from (`tools/editing_fixtures.py`); Studio's `v3Merge.ts` must give the same results.
+
+### 3.6 What stays unchanged
 
 `document_hash` in `document.py` (prefix `sha256:`, `ensure_ascii=False`) is a different function from the backend's `content_hash`. The backend hash stays the save hash, because stored runs use it. Making the two the same is not part of this work.
 
