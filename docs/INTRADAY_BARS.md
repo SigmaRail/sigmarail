@@ -1,0 +1,94 @@
+# Five-minute bars
+
+SigmaRail keeps five-minute bars from two vendors in one table, `ext_price_5m`, outside the
+Sharadar-owned core schema. Each row is stored as the vendor delivered it. The columns `source`,
+`feed` and `adjustment` say what a row is, and they are part of the key, so both vendors' bars
+for the same symbol and time can sit side by side.
+
+Sharadar's daily bar stays the authority for daily open, high, low, close and volume. What the
+two vendors' bars mean, and how they differ, is in
+[data-sources.md](architecture/data-sources.md#five-minute-bars).
+
+## Tables
+
+Preview the DDL, then apply it to the selected database:
+
+```sh
+sigmarail-intraday-schema --mode prod
+sigmarail-intraday-schema --mode prod --apply
+```
+
+- `ext_price_5m`: the bars. `timestamp_utc` is the bar's start in UTC and `session_date` is its
+  New York calendar date. Extended hours are kept (04:00 to 20:00 New York time).
+- `ext_price_5m_load_log`: one row per completed unit of work, a file for MarketParquet or a
+  session for Alpaca. Both loaders skip logged units, so an interrupted run can be started again.
+- `ext_alpaca_market_calendar`: regular-session open and close per date, including early closes.
+  The definition matches the [Alpaca extension](ALPACA_INTRADAY.md).
+
+`ext_price_5m` is a `ReplacingMergeTree`: loading a bar again replaces the earlier row with the
+same key. Read it with `FINAL` when exact counts matter.
+
+## MarketParquet archive
+
+The archive is one Parquet file per trading day under `stock_5min/` and `etf_5min/`. The loader
+sends each file to ClickHouse, which parses it. It changes one thing: the files label New York
+wall-clock times as UTC, and the loader stores the true UTC instant. Prices and volume stay
+split-adjusted, marked `adjustment = 'split'` with the download date in `adjusted_as_of`, because
+the adjustment goes stale at the next split.
+
+```sh
+sigmarail-load-intraday marketparquet --mode prod --adjusted-as-of 2026-11-30
+sigmarail-load-intraday marketparquet --mode prod --adjusted-as-of 2026-11-30 --write
+```
+
+Without `--write` the command only reports how many files are pending. `--root` names the folder;
+in the data-updater container it defaults to the mounted archive (`SIGMARAIL_MARKETPARQUET_ROOT`).
+
+## Alpaca
+
+The Alpaca loader fetches each session's bars from 04:00 to 20:00 New York time, as traded
+(`adjustment = 'raw'`), from the consolidated feed (`feed = 'sip'`). Alpaca's free plan serves
+that feed for requests that end at least 15 minutes in the past, and its history starts in 2016.
+
+```sh
+sigmarail-load-intraday alpaca --mode prod --start-date 2016-01-04 --end-date 2026-11-27 --write
+sigmarail-load-intraday alpaca --mode prod --recent-days 7 --write
+```
+
+- **Symbols.** For each session the loader asks for the symbols already stored for that date,
+  which is MarketParquet's point-in-time list with the `-DELISTED` suffix removed. A date with no
+  stored bars uses Alpaca's current listings on the consolidated tape. That fallback is correct
+  only for current sessions, so load the archive before backfilling history. `--symbols` loads an
+  explicit list without marking the session done.
+- **Order and resuming.** Sessions load newest first, one at a time, and each completed session
+  is logged. `--max-sessions` bounds a run.
+- **Today's session.** A session whose window has not passed the 15-minute delay is loaded as far
+  as allowed and left unlogged, so the next run completes it.
+- **Pace.** A full session is about 620,000 bars in about 230 requests. The free plan allows 200
+  requests a minute, so the history from 2016 takes about two days of continuous running.
+
+## Credentials and the data-updater
+
+On a workstation, pass `--studio-profile-id`; the key pair is read from the OS credential vault
+entry `sigmarail-studio/broker/<profile UUID>`, as the Alpaca extension does.
+
+The Docker data-updater receives the key pair the way it receives its ClickHouse and Sharadar
+credentials. `scripts/data-updater.sh` reads the profile from the Keychain when it starts the
+container, and Compose grants it only as the file `/run/secrets/alpaca_credentials`. The profile
+ID, which is not a secret, comes from `SIGMARAIL_ALPACA_PROFILE_ID` or from the one-line file
+`~/Library/Application Support/sigmarail/alpaca-profile-id`. With no profile configured the
+secret is `{}` and the Alpaca step is skipped.
+
+The same script mounts the archive folder read-only at `/mnt/marketparquet`. The folder defaults
+to `<workspace>/data/marketparquet`; set `SIGMARAIL_MARKETPARQUET_DIR` to use another.
+
+When credentials are configured, the scheduled daily update loads the last seven days of Alpaca
+sessions after the Sharadar load and the metric population. A failure in that step is reported
+and does not fail the Sharadar update.
+
+## What is not here
+
+No query projection, metric or strategy input reads this table yet. The session vectors proposed
+in pull request #91 would be built from it. Vendor symbols are not
+mapped to Sharadar tickers; that mapping needs a same-day price and volume match, because the
+vendors name delisted and renamed companies differently.
