@@ -32,7 +32,8 @@ SELECT
         sector = '', '',
         sector
     ) AS sector_norm
-FROM tickers;
+FROM tickers FINAL
+WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds');
 
 -- Per-ticker index proxy memberships (many-to-many).
 DROP VIEW IF EXISTS ticker_index_proxy_v1;
@@ -42,7 +43,7 @@ SELECT
     c.proxy_ticker AS proxy_ticker,
     c.proxy_type AS proxy_type,
     'direct' AS mapping_kind
-FROM tickers AS t
+FROM (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t
 INNER JOIN ext_etf_index_proxy_catalog AS c
     ON c.proxy_ticker = t.ticker
 UNION ALL
@@ -51,7 +52,7 @@ SELECT
     c.proxy_ticker AS proxy_ticker,
     c.proxy_type AS proxy_type,
     'sector' AS mapping_kind
-FROM tickers AS t
+FROM (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t
 INNER JOIN sector_normalized_v1 AS s
     ON s.ticker = t.ticker
 INNER JOIN ext_etf_index_proxy_catalog AS c
@@ -64,7 +65,7 @@ SELECT
     c.proxy_ticker AS proxy_ticker,
     c.proxy_type AS proxy_type,
     'market' AS mapping_kind
-FROM tickers AS t
+FROM (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t
 INNER JOIN ext_etf_index_proxy_catalog AS c
     ON c.proxy_type = 'market'
    AND c.bucket_key = 'US_domestic'

@@ -29,7 +29,8 @@ def enrich_rows_with_exchange(client: Any, rows: list[dict[str, Any]]) -> list[d
             """
             SELECT ticker, exchange
             FROM tickers FINAL
-            WHERE ticker IN {tickers:Array(String)}
+            WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')
+              AND ticker IN {tickers:Array(String)}
             """,
             parameters={"tickers": tickers},
         )

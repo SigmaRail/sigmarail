@@ -117,7 +117,7 @@ base AS (
         ) AS pool
     FROM daily_metrics dm FINAL
     INNER JOIN updates_dates ud ON dm.date = ud.date
-    LEFT JOIN tickers t FINAL ON dm.ticker = t.ticker
+    LEFT JOIN (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t ON dm.ticker = t.ticker
     LEFT JOIN daily_metrics_derived dmd FINAL ON dm.ticker = dmd.ticker AND dm.date = dmd.date
     LEFT JOIN spy_prices sp ON dm.date = sp.date
     WHERE dm.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
