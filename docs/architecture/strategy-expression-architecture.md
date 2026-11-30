@@ -392,14 +392,14 @@ The UI gets a **generic renderer** driven by each node's schema and `describe()`
 | `catalog.describe` | nodes, metrics, actions, slots, namespaces, backends, examples |
 | `metric.define`, `metric.preview`, `metric.promote` | create a metric, compute it for dates, request storage |
 | `query.preview` | run a query for a date |
-| `strategy.patch` | operations on the shared draft, addressed by rule ID and field path, with validation results ([0026](../adr/0026-shared-strategy-drafts.md)) |
+| `strategy.patch` | operations addressed by rule ID and field path, applied and saved in one step against the current hash, with validation results ([0026](../adr/0026-shared-strategy-editing.md)) |
 | `strategy.validate` | structured diagnostics with slot, path and code |
 | `strategy.explain` | plain-English description of the whole document |
 | `strategy.dry_run` | run all five slots for one date and return rule traces |
 | `backtest.submit`, `optimize.submit`, `deploy.start` | runs, through one admission service |
 | `run.trace` | per-day decisions: matches, effects, orders, fills |
 
-Studio uses the same services. It is a full authoring tool: a person can build a whole strategy there, an agent can build it through MCP, or both can edit the same draft together ([0026](../adr/0026-shared-strategy-drafts.md)). Studio also shows the document's description, traces and results.
+Studio uses the same services. It is a full authoring tool: a person can build a whole strategy there, an agent can build it through MCP, or both can edit the same strategy together ([0026](../adr/0026-shared-strategy-editing.md)). Studio also shows the document's description, traces and results.
 
 ### 4.13 Testing
 
