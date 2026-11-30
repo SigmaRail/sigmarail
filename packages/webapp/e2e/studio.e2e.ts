@@ -13,9 +13,9 @@ test('a user signs in and reaches the Strategies page', async ({ page }) => {
 // starting point the scenarios in section 7.4 build on.
 test('an example strategy saved through the API appears in Studio', async ({ page }) => {
   await signIn(page);
-  const doc = example('spy-buy-and-hold');
-  await saveStrategy(page, 'e2e-spy-buy-and-hold', 'E2E SPY buy and hold', doc);
+  const doc = example('liquid-rs-leaders');
+  await saveStrategy(page, 'e2e-liquid-rs-leaders', 'E2E liquid RS leaders', doc);
   await openStrategies(page);
   await page.getByRole('button', { name: 'Strategy library' }).click();
-  await expect(page.getByText('E2E SPY buy and hold').first()).toBeVisible();
+  await expect(page.getByText('E2E liquid RS leaders').first()).toBeVisible();
 });
