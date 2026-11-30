@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import { clampWindow, daysBetween, membershipHistoryStart, presetWindow, subtractMonths } from "./rangePresets";
 
 describe("subtractMonths", () => {

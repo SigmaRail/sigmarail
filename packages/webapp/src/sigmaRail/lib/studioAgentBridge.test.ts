@@ -1,4 +1,3 @@
-import { describe, expect, it, vi } from "vitest";
 import {
   getPathValue,
   parseFieldPath,
@@ -49,7 +48,7 @@ describe("StudioAgentBridge", () => {
   });
 
   it("updates state and notifies subscribers", () => {
-    const subscriber = vi.fn();
+    const subscriber = jest.fn();
     const unsub = studioAgentBridge.subscribe(subscriber);
 
     studioAgentBridge.updateState({
@@ -67,7 +66,7 @@ describe("StudioAgentBridge", () => {
   });
 
   it("handles navigation dispatch and tool formatting", async () => {
-    const navHandler = vi.fn().mockResolvedValue(true);
+    const navHandler = jest.fn().mockResolvedValue(true);
     const unsub = studioAgentBridge.registerAction("navigate", navHandler);
 
     const result = await studioAgentBridge.handleNavigate({
@@ -88,7 +87,7 @@ describe("StudioAgentBridge", () => {
   });
 
   it("handles selectSymbol and validates required parameters", async () => {
-    const symbolHandler = vi.fn().mockResolvedValue(true);
+    const symbolHandler = jest.fn().mockResolvedValue(true);
     const unsub = studioAgentBridge.registerAction("selectSymbol", symbolHandler);
 
     // Validation error when ticker is empty
@@ -105,7 +104,7 @@ describe("StudioAgentBridge", () => {
   });
 
   it("handles setPreset action and validation", async () => {
-    const presetHandler = vi.fn().mockResolvedValue(true);
+    const presetHandler = jest.fn().mockResolvedValue(true);
     const unsub = studioAgentBridge.registerAction("setPreset", presetHandler);
 
     const res = await studioAgentBridge.handleSetPreset({ preset_id: "canslim" });
@@ -116,7 +115,7 @@ describe("StudioAgentBridge", () => {
   });
 
   it("handles scrubToDate action and validation", async () => {
-    const scrubHandler = vi.fn().mockResolvedValue(true);
+    const scrubHandler = jest.fn().mockResolvedValue(true);
     const unsub = studioAgentBridge.registerAction("scrubToDate", scrubHandler);
 
     const res = await studioAgentBridge.handleScrubToDate({ date: "2026-06-01" });
@@ -158,18 +157,18 @@ describe("WebMCP Tool, Resource, and Prompt Registration", () => {
     const prompts: Record<string, any> = {};
 
     const mockMcp: WebMCPInstance = {
-      registerTool: vi.fn((name, desc, schema, handler) => {
+      registerTool: jest.fn((name, desc, schema, handler) => {
         tools[name] = { desc, schema, handler };
       }),
       // Mirrors webmcp.js: keyed by resource *name*, uri lives in the options object, and
       // a registration without uri/uriTemplate is refused (the bundle logs and skips).
-      registerResource: vi.fn((name, desc, options, provider) => {
+      registerResource: jest.fn((name, desc, options, provider) => {
         if (!options?.uri && !options?.uriTemplate) {
           throw new Error(`resource '${name}' needs uri or uriTemplate (webmcp.js refuses it)`);
         }
         resources[name] = { desc, options, provider };
       }),
-      registerPrompt: vi.fn((name, desc, args, handler) => {
+      registerPrompt: jest.fn((name, desc, args, handler) => {
         prompts[name] = { desc, args, handler };
       }),
     };
