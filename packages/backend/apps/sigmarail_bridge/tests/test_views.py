@@ -14,6 +14,8 @@ from apps.sigmarail_bridge.models import (
 )
 from sigmarail_studio_mcp.backtest_runner.worker import _claim_pending_job
 
+from .v3_examples import example
+
 pytestmark = pytest.mark.django_db
 
 
@@ -152,7 +154,7 @@ def test_new_strategy_save_registers_workspace_ownership(user, tenant, tenant_me
     with patch("apps.sigmarail_bridge.views.dispatch_api_request") as upstream:
         response = client.post(
             "/api/backtests/specs",
-            {"ir_id": "tenant-owned", "title": "Owned strategy", "spec": {"SchemaVersion": 2}},
+            {"ir_id": "tenant-owned", "title": "Owned strategy", "spec": example("spy-buy-and-hold")},
             format="json",
             HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id),
         )
@@ -163,7 +165,7 @@ def test_new_strategy_save_registers_workspace_ownership(user, tenant, tenant_me
     assert reference.tenant == tenant
     assert reference.created_by == user
     assert reference.synced is True
-    assert reference.spec == {"SchemaVersion": 2}
+    assert reference.spec == example("spy-buy-and-hold")
     assert len(reference.content_hash) == 64
     upstream.assert_not_called()
 
@@ -175,7 +177,7 @@ def test_strategy_save_does_not_query_clickhouse_for_existing_ids(user, tenant, 
     with patch("apps.sigmarail_bridge.views.dispatch_api_request") as upstream:
         response = client.post(
             "/api/backtests/specs",
-            {"ir_id": "shared", "title": "Changed", "spec": {"SchemaVersion": 2}},
+            {"ir_id": "shared", "title": "Changed", "spec": example("spy-buy-and-hold")},
             format="json",
             HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id),
         )

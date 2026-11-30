@@ -2,6 +2,7 @@
 # Keep CRUD demo operations out of the configured operation sources.
 SaveSigmaRailScreen
 SaveSigmaRailStrategy
+EditSigmaRailStrategy
 SubmitSigmaRailBacktest
 RecordSigmaRailExperimentDecision
 CancelSigmaRailBacktest

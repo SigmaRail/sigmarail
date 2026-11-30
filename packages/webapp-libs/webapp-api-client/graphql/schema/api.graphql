@@ -99,6 +99,8 @@ type Query {
   sigmarailStrategyComposeDocument(presetId: String, setupRecipeIds: [String], tenantId: ID!): GenericScalar
   "List canonical position-field bindings available to strategy expressions."
   sigmarailStrategyPositionFields(tenantId: ID!): GenericScalar
+  "Everything a version 3 strategy document can contain: the five slots and the actions each allows, expression nodes, and fields with their types and descriptions."
+  sigmarailStrategyAuthoring(tenantId: ID!): GenericScalar
   "Return a semantic slot-level diff between two canonical pipeline or compiled strategy specs."
   sigmarailStrategyDiff(specA: GenericScalar!, specB: GenericScalar!, tenantId: ID!): GenericScalar
   "Validate a PipelineDocument and report runtime-contract errors and warnings."
@@ -1436,8 +1438,10 @@ type FileFieldType {
 type ApiMutation {
   "Create a private screen in the active tenant from a canonical UniverseQueryV1 AST. Compile and preview the AST first; this writes the screen to AppTension PostgreSQL."
   sigmarailSaveScreen(tenantId: ID!, screenName: String!, spec: GenericScalar!, screenDescription: String, sourceTemplateId: String): GenericScalar
-  "Save a private versioned strategy in the active tenant. Validate and compile the canonical PipelineDocument before saving. A version 3 strategy document ({kind: sigmarail.strategy, version: 3}) passed as pipelineDocument is validated as a whole and saved as schema version 3; invalid documents are rejected with diagnostics. Writes AppTension PostgreSQL; never launches a backtest or trades. Use expectedHash when updating an existing strategy to prevent overwriting newer edits."
+  "Save a whole version 3 strategy document ({kind: sigmarail.strategy, version: 3}), passed as pipelineDocument, in the active tenant. Saving an existing strategy requires expectedHash, the irContentHash you read; a new irId needs none. An incomplete document is saved and returned with its diagnostics and runnable: false; only a broken outline is refused. Writes AppTension PostgreSQL; never launches a backtest or trades. Prefer sigmarailEditStrategy for changes."
   sigmarailSaveStrategy(tenantId: ID!, irId: String!, title: String!, pipelineDocument: GenericScalar!, notes: String, category: String, tags: [String], expectedHash: String): GenericScalar
+  "Apply edit operations, addressed by rule ID, to a saved version 3 strategy in one step. expectedHash is the irContentHash you read; on code conflict, re-read the strategy and retry. Returns the new irContentHash, the touched items, diagnostics, runnable and rule descriptions."
+  sigmarailEditStrategy(irId: String!, expectedHash: String!, operations: GenericScalar!, tenantId: ID!): GenericScalar
   "Submit an asynchronous historical backtest for a saved, tenant-owned strategy. Requires a stable idempotencyKey, explicit date bounds and explicit costAssumptions {commission_per_share, commission_minimum, slippage_bps} (all numbers >= 0; there are no defaults; unknown keys are rejected). Costs are applied to the LEAN fee and slippage models and reported as the run's effective cost model. outOfSamplePeriod is recorded as experiment metadata only and does not create a second run. A version 3 strategy also requires initialCash and benchmark (ADR 0007: no defaults). Inspect the resulting run before conclusions."
   sigmarailSubmitBacktest(tenantId: ID!, irId: String!, startDate: String!, endDate: String!, idempotencyKey: String!, costAssumptions: GenericScalar!, outOfSamplePeriod: GenericScalar, initialCash: Float, benchmark: String): GenericScalar
   "Record a tenant-owned research verdict for a successfully completed backtest. Allowed decisions are retain, revise, discard, and defer. This records a review decision only; it does not change strategies, launch jobs, or place trades."

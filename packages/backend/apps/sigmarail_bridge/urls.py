@@ -37,6 +37,7 @@ from .views import (
     RuntimeIdentityView,
     WorkspaceSavedScreenDetailView,
     WorkspaceSavedScreensView,
+    WorkspaceStrategyEditView,
     WorkspaceStrategySpecDetailView,
     WorkspaceStrategySpecsView,
 )
@@ -115,6 +116,11 @@ urlpatterns += [
         name="workspace-saved-screen-detail",
     ),
     re_path(r"^backtests/specs/?$", WorkspaceStrategySpecsView.as_view(), name="workspace-strategy-specs"),
+    re_path(
+        r"^backtests/specs/(?P<ir_id>[^/]+)/edit/?$",
+        WorkspaceStrategyEditView.as_view(),
+        name="workspace-strategy-edit",
+    ),
     re_path(
         r"^backtests/specs/(?P<ir_id>[^/]+)/?$",
         WorkspaceStrategySpecDetailView.as_view(),

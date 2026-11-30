@@ -1,0 +1,5 @@
+# Everything a version 3 strategy document can contain: the five slots and the actions each allows,
+# expression nodes, and fields with their types and descriptions. Read this before writing rules.
+query GetSigmaRailStrategyAuthoring($tenantId: ID!) {
+  sigmarailStrategyAuthoring(tenantId: $tenantId)
+}

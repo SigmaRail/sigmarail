@@ -114,15 +114,15 @@ Both REST and GraphQL call this module directly. The MCP path stops going throug
 3. In `transaction.atomic()`, lock the row with `select_for_update()`.
    - For an existing strategy, `expected_hash` is required (`hash_required`, 409) and must equal `content_hash` (`conflict`, 409, returning `current_hash`).
    - For a new `ir_id`, `expected_hash` must be empty. An existing ID returns `conflict`.
-4. Ownership and shared read-only checks stay as they are today.
-5. Compute `content_hash`. If it equals the stored hash, return without writing.
+4. Ownership and shared read-only checks stay as they are today. They run before the hash check, so another workspace never sees the hash. A stored schema 2 strategy is refused with `legacy_read_only` (409, ADR 0025 rule 3).
+5. Compute `content_hash`. If it and the title equal the stored ones, return without writing a revision. A change to notes, category or tags alone updates the row without a revision.
 6. Write the strategy row. `mutation_type` is `init` when created and `edit` after that. There is no `-vN` copy, and `force_new_version` is removed.
 7. Write a `StrategyRevision`.
 8. Return `{ir_id, ir_content_hash, diagnostics, runnable, rules}`, where `rules` comes from `describe_rules`.
 
 `edit_document(workspace, user, ir_id, expected_hash, operations, source)`:
 1. Lock the row and check the hash, as in step 3.
-2. Run `apply`. An `EditError` gives `invalid_edit` (400) with the failing index.
+2. Run `apply`. An `EditError` gives `invalid_edit` (400) with the failing `index` and the operation's error code as `reason`.
 3. Save through steps 5–8 above, with the operations recorded.
 4. Return the same result plus `touched`.
 
@@ -141,7 +141,7 @@ Both REST and GraphQL call this module directly. The MCP path stops going throug
 - **Backtests:** unchanged. A version 3 document with any diagnostic is refused before a job record exists.
 - **Optimization:** before forwarding `POST backtests/optimize`, apply the same check to the base strategy. Store `strategy_snapshot` on the optimizer record.
 - **Deployment:**
-  - A deployment needs an approval run.
+  - A deployment needs an approval run (`approval_run_required`, 400) of the same strategy (`approval_run_mismatch`, 409) that has a stored copy (`approval_run_without_snapshot`, 409).
   - It deploys that run's `strategy_snapshot` and stores the snapshot and hash on the deployment record.
   - The check that the run's hash equals the strategy's *current* hash is removed, because the document may have changed since the run.
   - Remote deployment starts stay disabled, as they are today.
