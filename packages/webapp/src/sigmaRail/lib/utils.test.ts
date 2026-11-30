@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import { moveIndex, swapIndex } from "./utils";
 
 describe("moveIndex", () => {
