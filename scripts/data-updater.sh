@@ -63,11 +63,7 @@ load_keychain_secrets() {
 }
 
 compose() {
-  # Compose interpolates every service in the file. The updater never reads the
-  # backtest worker's database password, so supply a placeholder only for
-  # interpolation; a real value already in the environment is left unchanged.
-  SIGMARAIL_BACKTEST_DB_PASSWORD="${SIGMARAIL_BACKTEST_DB_PASSWORD:-unused-by-data-updater}" \
-    docker compose --project-directory "$REPO_ROOT/deploy" -f "$COMPOSE_FILE" --profile data-update "$@"
+  docker compose --project-directory "$REPO_ROOT/deploy" -f "$COMPOSE_FILE" --profile data-update "$@"
 }
 
 # List SigmaRail load/populate processes in any data-updater container (the scheduler or
