@@ -6,7 +6,7 @@
 
 ## Decision
 
-1. **Stored price history is never deleted.** The Sharadar subscription serves five years (from 2021-09-30; `years=10` and `years=full` return 403). Older rows in `sep`/`sfp` are the only copy.
+1. **Stored price history is never lost.** The Sharadar subscription serves five years (from 2021-09-30; `years=10` and `years=full` return 403), so older rows in `sep`/`sfp` are the only copy. No row is removed unless the same date exists under the symbol that replaced it, and every removed row is kept in a backup table.
 2. **The price spine keeps every SEP and SFP row.** `daily_prices`, and the marts built from it, take each row from its source table, whether or not TICKERS lists the ticker. TICKERS supplies metadata only. Where a ticker and date appear in both tables (10 tickers in production), TICKERS' `funds` label selects SFP, and otherwise SEP wins.
 3. **The loader applies renames.** For each ACTIONS `tickerchangefrom` row (`date`, `ticker` = new symbol, `contraticker` = old symbol), `load.py` moves the old symbol's stored rows dated on or before the rename date to the new symbol, as Sharadar does:
    - A row is moved only where the new symbol has no row for that date. Old-symbol rows that duplicate a date the new symbol already has are vendor-superseded copies.
