@@ -109,6 +109,11 @@ services:
       SIGMARAIL_REPO_ROOT: /workspace
       SIGMARAIL_TRADING_LAB_SOURCE: /workspace/trading_lab
       SIGMARAIL_CLICKHOUSE_HOST: host.docker.internal
+      # The LEAN engine image, pinned by digest to the image CI's lean-smoke tests
+      # (SigmaRail/Lean 5c0e550: raw daily_prices bars with Sharadar factor and map
+      # files, #67). Without it the runner falls back to the mutable lean-local:latest.
+      # Change it together with LEAN_IMAGE in .github/workflows/ci.yml.
+      LEAN_IMAGE: ${SIGMARAIL_LEAN_IMAGE:-ghcr.io/sigmarail/lean/lean-clickhouse@sha256:802fe2e08a41e6acc0ca0de8a64819e4e099b8af9c793327b6bca0f98fb9de03}
       # Backtest containers join this Compose network and call Django directly;
       # the host-published API port is intentionally loopback-only.
       SIGMARAIL_API_URL: http://backend:80
