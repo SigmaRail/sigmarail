@@ -33,6 +33,7 @@ from .models import (
     WorkspaceStrategyReference,
 )
 from .in_process_api import InProcessDispatchError, dispatch_api_request
+from . import strategy_store
 
 logger = logging.getLogger(__name__)
 
@@ -283,55 +284,16 @@ def _strategy_json(reference: WorkspaceStrategyReference) -> dict:
     }
 
 
-V3_DOCUMENT_KIND = "sigmarail.strategy"
-V3_DOCUMENT_VERSION = 3
-
-
-def _is_v3_document(body: dict) -> bool:
-    """A save is version 3 when its spec is a ``sigmarail.strategy`` document.
-
-    ``spec_schema_version`` alone does not decide it: legacy algorithm specs also carry
-    ``SchemaVersion: 3`` and imported legacy rows may store schema version 3.
-    """
-    spec = body.get("spec") if isinstance(body.get("spec"), dict) else {}
-    return spec.get("kind") == V3_DOCUMENT_KIND
-
-
 def is_v3_strategy(reference) -> bool:
     """A saved strategy runs on the version 3 path only when it is a v3 document."""
-    spec = reference.spec if isinstance(reference.spec, dict) else {}
-    return (reference.spec_schema_version or 1) == V3_DOCUMENT_VERSION and spec.get("kind") == V3_DOCUMENT_KIND
+    return strategy_store.is_v3_reference(reference)
 
 
 def v3_document_diagnostics(document) -> list[dict] | None:
     """Validate a version 3 strategy document (ADR 0009); None when it can run."""
-    if not isinstance(document, dict):
-        return [{"code": "invalid_shape", "path": "$", "message": "a strategy document must be a JSON object"}]
-    if document.get("kind") != V3_DOCUMENT_KIND or document.get("version") != V3_DOCUMENT_VERSION:
-        return [{"code": "unsupported_version", "path": "$",
-                 "message": f"a version 3 document has kind {V3_DOCUMENT_KIND!r} and version 3"}]
-    from sigmarail_spec.document import DocumentError, load_document
-
-    try:
-        load_document(document)
-    except DocumentError as exc:
-        diagnostics = [{"code": d.code, "path": d.path, "message": d.message} for d in exc.diagnostics]
-        return diagnostics or [{"code": "invalid_document", "path": "$", "message": str(exc)}]
-    return None
-
-
-def _v3_document_error(body: dict) -> Response | None:
-    if not _is_v3_document(body):
-        return None
-    diagnostics = v3_document_diagnostics(body.get("spec"))
-    if diagnostics is None:
-        return None
-    first = diagnostics[0]
-    return Response(
-        {"detail": f"Invalid version 3 strategy document: {first['path']}: {first['message']}",
-         "code": "invalid_strategy_document", "diagnostics": diagnostics},
-        status=status.HTTP_400_BAD_REQUEST,
-    )
+    # Every problem, located by rule ID, however incomplete the document is
+    # (strategy-editing design, section 3.2).
+    return strategy_store.document_diagnostics(document) or None
 
 
 def _v3_run_spec(request_payload: dict, extra_env: dict, run_costs) -> tuple[dict | None, str | None]:
@@ -398,107 +360,64 @@ class WorkspaceStrategySpecsView(APIView):
         return Response({"specs": records[:limit], "count": min(len(records), limit), "total": len(records)})
 
     def post(self, request: Request) -> Response:
+        """Save a whole version 3 document (strategy-editing design, section 4.3).
+
+        Problems beyond the outline don't refuse the save; they come back as diagnostics.
+        """
         workspace, error = _workspace_for_request(request)
         if error:
             return error
         body = request.data if isinstance(request.data, dict) else {}
-        ir_id = str(body.get("ir_id") or "").strip()
-        title = str(body.get("title") or "").strip()
-        if not ir_id or "/" in ir_id:
-            return Response(
-                {"detail": "ir_id is required and cannot contain slashes."}, status=status.HTTP_400_BAD_REQUEST
-            )
-        if not title:
-            return Response({"detail": "title is required"}, status=status.HTTP_400_BAD_REQUEST)
         if not isinstance(body.get("spec"), dict):
-            return Response({"detail": "spec must be an object"}, status=status.HTTP_400_BAD_REQUEST)
-        v3_error = _v3_document_error(body)
-        if v3_error is not None:
-            return v3_error
-        is_v3 = _is_v3_document(body)
-
-        reference = WorkspaceStrategyReference.objects.filter(ir_id=ir_id).first()
-        if reference is not None:
-            if reference.tenant_id != workspace.id:
-                return Response({"detail": "This strategy belongs to another workspace."}, status=status.HTTP_409_CONFLICT)
-            if reference.owner_user_id != request.user.id and not reference.is_shared:
-                return Response({"detail": "Strategy spec not found."}, status=status.HTTP_404_NOT_FOUND)
-            if reference.is_shared:
-                return Response(
-                    {
-                        "detail": "Shared strategies are read-only. Fork the strategy to save your own copy.",
-                        "code": "strategy_shared_read_only",
-                    },
-                    status=status.HTTP_403_FORBIDDEN,
-                )
-        pipeline = body.get("pipeline_document")
-        if pipeline is not None and not isinstance(pipeline, dict):
-            return Response({"detail": "pipeline_document must be an object"}, status=status.HTTP_400_BAD_REQUEST)
-        if is_v3 and pipeline is not None:
-            return Response(
-                {"detail": "A version 3 strategy document is saved as spec alone; pipeline_document is legacy.",
-                 "code": "invalid_strategy_document"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        if reference is not None and reference.is_shared:
-            return Response({"detail": "Shared strategies are read-only. Fork the strategy to save a copy.",
-                             "code": "strategy_shared_read_only"}, status=status.HTTP_403_FORBIDDEN)
-        raw_spec = json.dumps(body["spec"], separators=(",", ":"), sort_keys=True)
-        content_hash = hashlib.sha256(raw_spec.encode("utf-8")).hexdigest()
-        expected_hash = str(body.get("expected_hash") or "").strip()
-        if reference is not None and expected_hash and reference.content_hash and expected_hash != reference.content_hash:
-            return Response({"detail": "expected_hash mismatch", "ir_content_hash": reference.content_hash,
-                             "code": "conflict"}, status=status.HTTP_409_CONFLICT)
-        fork_parent = reference
-        if reference is not None and (
-            bool(body.get("force_new_version"))
-            or WorkspaceBacktestReference.objects.filter(ir_id=ir_id).exists()
-        ):
-            version = 2
-            while WorkspaceStrategyReference.objects.filter(ir_id=f"{ir_id}-v{version}").exists():
-                version += 1
-            ir_id = f"{ir_id}-v{version}"
-            reference = None
-        is_new = reference is None
+            return Response({"detail": "spec must be an object", "code": "invalid_request"},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if body.get("pipeline_document") is not None:
+            return Response({"detail": "A version 3 strategy document is saved as spec alone; pipeline_document "
+                             "is legacy (ADR 0025).", "code": "unsupported_version"},
+                            status=status.HTTP_400_BAD_REQUEST)
         try:
-            with transaction.atomic():
-                if reference is None:
-                    reference = WorkspaceStrategyReference(
-                        tenant=workspace, created_by=request.user, owner_user=request.user, ir_id=ir_id,
-                    )
-                    if fork_parent is not None:
-                        reference.parent_ir_id = fork_parent.ir_id
-                        reference.parent_content_hash = fork_parent.content_hash
-                        reference.mutation_type = "fork"
-                reference.title = title
-                reference.spec = body["spec"]
-                reference.pipeline_document = pipeline
-                reference.notes = str(body.get("notes") or "")
-                reference.category = str(body.get("category") or "").strip()
-                reference.tags = body.get("tags") if isinstance(body.get("tags"), list) else []
-                reference.spec_schema_version = 3 if is_v3 else int(body.get("spec_schema_version") or 1)
-                reference.content_hash = content_hash
-                reference.compiler_version = str(body.get("compiler_version") or "")
-                if fork_parent is None:
-                    reference.parent_ir_id = str(body.get("parent_ir_id") or "")
-                    reference.parent_content_hash = str(body.get("parent_content_hash") or "")
-                    reference.mutation_type = str(body.get("mutation_type") or "init")
-                elif reference.mutation_type != "fork":
-                    reference.mutation_type = str(body.get("mutation_type") or "edit")
-                reference.changelog_notes = str(body.get("changelog_notes") or "")
-                reference.is_template = bool(body.get("is_template", False))
-                reference.is_shared = False
-                reference.synced = True
-                reference.save()
-        except IntegrityError as exc:
-            if WorkspaceStrategyReference.objects.filter(ir_id=ir_id).exclude(tenant=workspace).exists():
-                return Response({"detail": "This strategy ID is already owned by another workspace."},
-                                status=status.HTTP_409_CONFLICT)
-            logger.exception("Saving strategy %s failed an integrity check", ir_id)
-            return Response({"detail": f"Strategy could not be saved: {exc.__class__.__name__}",
-                             "code": "integrity_error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        result = _strategy_json(reference)
-        return Response(result, status=status.HTTP_201_CREATED if is_new else status.HTTP_200_OK)
+            result = strategy_store.save_document(
+                workspace, request.user, body.get("ir_id"), body.get("title"), body["spec"],
+                body.get("expected_hash"), _save_source(request),
+                metadata={key: body.get(key) for key in strategy_store.METADATA_FIELDS},
+            )
+        except strategy_store.StoreError as exc:
+            return Response(exc.as_dict(), status=exc.status)
+        return Response(_strategy_json(result.reference) | result.as_dict(),
+                        status=status.HTTP_201_CREATED if result.created else status.HTTP_200_OK)
+
+
+def _save_source(request: Request) -> str:
+    """``studio`` for a signed-in browser (the access-token cookie or a session), else ``api``.
+
+    This only attributes the save; it grants nothing. MCP saves never come through here.
+    """
+    from django.conf import settings
+    from rest_framework.authentication import SessionAuthentication
+
+    from apps.users.authentication import JSONWebTokenCookieAuthentication
+
+    authenticator = getattr(request, "successful_authenticator", None)
+    if isinstance(authenticator, (JSONWebTokenCookieAuthentication, SessionAuthentication)):
+        return "studio"
+    return "studio" if request.COOKIES.get(settings.ACCESS_TOKEN_COOKIE) else "api"
+
+
+class WorkspaceStrategyEditView(APIView):
+    """Apply edit operations to a saved version 3 document (design section 4.3, ADR 0026 rule 5)."""
+
+    def post(self, request: Request, ir_id: str) -> Response:
+        workspace, error = _workspace_for_request(request)
+        if error:
+            return error
+        body = request.data if isinstance(request.data, dict) else {}
+        try:
+            result = strategy_store.edit_document(
+                workspace, request.user, ir_id, body.get("expected_hash"), body.get("operations"), "api",
+            )
+        except strategy_store.StoreError as exc:
+            return Response(exc.as_dict(), status=exc.status)
+        return Response(result.as_dict())
 
 
 class WorkspaceStrategySpecDetailView(APIView):
@@ -511,7 +430,7 @@ class WorkspaceStrategySpecDetailView(APIView):
         reference = _accessible_strategy(workspace, request.user, ir_id)
         if reference is None:
             return Response({"detail": "Strategy spec not found."}, status=status.HTTP_404_NOT_FOUND)
-        return Response(_strategy_json(reference))
+        return Response(_strategy_json(reference) | {"last_saved": strategy_store.last_saved(reference)})
 
 
 class WorkspaceSavedScreensView(APIView):
@@ -740,6 +659,7 @@ class DomainAPIRouteView(APIView):
                 "ir_content_hash": record["ir_content_hash"],
                 "updated_at": record["updated_at"],
                 "title": record["title"],
+                "last_saved": strategy_store.last_saved(reference),
             })
 
         if request.method == "POST" and (ops_match := re.fullmatch(r"backtests/specs/([^/]+)/pipeline-ops", path)):
@@ -820,6 +740,8 @@ class DomainAPIRouteView(APIView):
             return Response(out)
 
         backtest_reference = None
+        approval_run_reference = None
+        optimizer_snapshot = None
         deployment_reference = None
         deployment_reference_created = False
         broker_account_reference = None
@@ -974,14 +896,37 @@ class DomainAPIRouteView(APIView):
                     if approval_run_id
                     else None
                 )
-                if run_reference is not None and run_reference.tenant_id != workspace.id:
+                # A deployment runs the exact document its approval run used, which may differ
+                # from the strategy's current document (ADR 0026 rule 2; design section 4.4).
+                if not approval_run_id:
+                    return Response({"detail": "A deployment requires an approval backtest run.",
+                                     "code": "approval_run_required"}, status=status.HTTP_400_BAD_REQUEST)
+                if run_reference is None or run_reference.tenant_id != workspace.id:
                     return Response({"detail": "Backtest record not found."}, status=status.HTTP_404_NOT_FOUND)
-                if run_reference is not None and run_reference.strategy_content_hash != strategy_reference.content_hash:
-                    return Response(
-                        {"detail": "Approved backtest does not match the selected strategy version.",
-                         "code": "strategy_hash_mismatch"},
-                        status=status.HTTP_409_CONFLICT,
-                    )
+                if run_reference.ir_id != strategy_reference.ir_id:
+                    return Response({"detail": "The approval run belongs to a different strategy.",
+                                     "code": "approval_run_mismatch"}, status=status.HTTP_409_CONFLICT)
+                if not isinstance(run_reference.strategy_snapshot, dict):
+                    return Response({"detail": "The approval run has no stored copy of its strategy.",
+                                     "code": "approval_run_without_snapshot"}, status=status.HTTP_409_CONFLICT)
+                approval_run_reference = run_reference
+
+            if path == "backtests/optimize" and isinstance(request_payload, dict):
+                # ADR 0027 rule 3: optimization admission refuses a document with any diagnostic,
+                # before anything is forwarded or recorded.
+                base_ir_id = str(request_payload.get("base_ir_id") or "").strip()
+                base_strategy = _accessible_strategy(workspace, request.user, base_ir_id) if base_ir_id else None
+                if base_strategy is not None:
+                    if is_v3_strategy(base_strategy):
+                        diagnostics = v3_document_diagnostics(base_strategy.spec)
+                        if diagnostics is not None:
+                            return Response(
+                                {"detail": "The saved version 3 strategy document is not runnable.",
+                                 "code": "invalid_strategy_document", "diagnostics": diagnostics},
+                                status=status.HTTP_400_BAD_REQUEST,
+                            )
+                    optimizer_snapshot = (base_strategy.spec, base_strategy.content_hash
+                                          or strategy_store.content_hash(base_strategy.spec))
 
             if path == "live/local-runtime" and isinstance(request_payload, dict):
                 action = str(request_payload.get("action") or "").strip()
@@ -1177,17 +1122,20 @@ class DomainAPIRouteView(APIView):
                             status=status.HTTP_404_NOT_FOUND,
                         )
                     request_payload["deployment_id"] = deployment_id
+                    request_payload["strategy_snapshot"] = approval_run_reference.strategy_snapshot
+                    request_payload["strategy_content_hash"] = approval_run_reference.strategy_content_hash
                     try:
                         deployment_reference = WorkspaceDeploymentReference.objects.create(
                             tenant=workspace,
                             created_by=request.user,
                             ir_id=ir_id,
                             deployment_id=deployment_id,
-                            strategy_content_hash=strategy_reference.content_hash,
+                            strategy_content_hash=approval_run_reference.strategy_content_hash,
+                            strategy_snapshot=approval_run_reference.strategy_snapshot,
                             approval_run_id=str(request_payload.get("approval_backtest_run_id") or "").strip(),
                             configuration={
                                 key: value for key, value in request_payload.items()
-                                if key not in {"deployment_id", "ir_id"}
+                                if key not in {"deployment_id", "ir_id", "strategy_snapshot"}
                             },
                         )
                         deployment_reference_created = True
@@ -1374,7 +1322,11 @@ class DomainAPIRouteView(APIView):
                         "tenant": workspace,
                         "created_by": request.user,
                         "base_ir_id": base_ir_id,
-                        "base_strategy_content_hash": base_strategy.content_hash if base_strategy else "",
+                        "base_strategy_content_hash": (
+                            optimizer_snapshot[1] if optimizer_snapshot
+                            else base_strategy.content_hash if base_strategy else ""
+                        ),
+                        "strategy_snapshot": optimizer_snapshot[0] if optimizer_snapshot else None,
                         "configuration": request_payload if isinstance(request_payload, dict) else {},
                         "status": str(response_payload.get("status") or "running")[:24],
                     },

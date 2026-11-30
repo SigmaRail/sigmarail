@@ -1,4 +1,5 @@
-# Read one tenant-owned or shared strategy document with AST, spec, and lineage.
+# Read one tenant-owned or shared strategy: its document, ir_content_hash (send it as expectedHash when
+# saving or editing) and last_saved (who saved it last, from where and when).
 query GetSigmaRailSavedStrategy($tenantId: ID!, $irId: String!) {
   sigmarailStrategySavedSpec(tenantId: $tenantId, irId: $irId)
 }

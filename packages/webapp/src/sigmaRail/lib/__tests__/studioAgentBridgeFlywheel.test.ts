@@ -1,5 +1,4 @@
 // Component 4 Tier 2: bridge registration lifecycle + optimizer/deploy state sync.
-import { describe, expect, it } from "vitest";
 import { studioAgentBridge, getPathValue, setPathValue } from "../studioAgentBridge";
 
 describe("Component 3 action lifecycle (optimizer/deploy)", () => {

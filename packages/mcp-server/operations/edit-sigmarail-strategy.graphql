@@ -1,0 +1,20 @@
+# Edit a saved version 3 strategy with operations addressed by rule ID, applied in one step.
+# Workflow: read the strategy with GetSigmaRailSavedStrategy and keep its ir_content_hash; send the
+# operations with that hash as expectedHash; on code "conflict", read it again and retry with the
+# new hash. Operations: add_rule (slot, rule, after), remove_rule, move_rule (after), set_rule
+# (field label|when|then|priority|once), set_name, set_schedule, set_query, set_allocation (field),
+# set_param, set_def (value null removes), set_risk_mode (mode none|rules). The result has the new
+# irContentHash, the touched items, diagnostics, runnable and each rule's readable description.
+mutation EditSigmaRailStrategy(
+  $tenantId: ID!
+  $irId: String!
+  $expectedHash: String!
+  $operations: GenericScalar!
+) {
+  sigmarailEditStrategy(
+    tenantId: $tenantId
+    irId: $irId
+    expectedHash: $expectedHash
+    operations: $operations
+  )
+}

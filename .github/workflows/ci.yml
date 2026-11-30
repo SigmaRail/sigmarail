@@ -28,6 +28,7 @@ jobs:
       python: ${{ steps.areas.outputs.python }}
       webapp: ${{ steps.areas.outputs.webapp }}
       lean: ${{ steps.areas.outputs.lean }}
+      e2e: ${{ steps.areas.outputs.e2e }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,7 +41,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ "$EVENT" != "pull_request" ]; then
-            printf 'python=true\nwebapp=true\nlean=true\n' >> "$GITHUB_OUTPUT"
+            printf 'python=true\nwebapp=true\nlean=true\ne2e=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git diff --name-only "$BASE_SHA"...HEAD > changed.txt
@@ -63,6 +64,11 @@ jobs:
                        "studio/sigmarail_studio_mcp/backtest_runner/*", "deploy/lean/*",
                        "tests/test_lean_smoke.py", "tests/test_v3_lean_*.py",
                        "tests/support/lean_v3.py"),
+              # The stack the end-to-end tests build (deploy/compose.e2e.yml).
+              "e2e": ("packages/webapp/*", "packages/webapp-libs/*", "packages/internal/*",
+                      "packages/backend/*", "packages/sigmarail-spec/*", "src/*", "studio/*",
+                      "deploy/compose.e2e.yml", "scripts/e2e-local.sh", "pnpm-lock.yaml",
+                      "package.json"),
           }
           hit = lambda pats: any(fnmatch.fnmatch(p, pat) for p in paths for pat in pats)
           all_areas = hit(everything)
@@ -128,8 +134,59 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Type-check SigmaRail in AppTension
         run: pnpm --filter webapp run type-check
+      - name: Run SigmaRail web tests
+        # The AppTension template's own component tests under src/app, src/routes and
+        # src/shared render without a router and fail; they are not run until fixed.
+        run: pnpm --filter webapp exec jest --ci src/sigmaRail
       - name: Build the AppTension web application
         run: pnpm nx run webapp:build
+
+  # The Django backend (AppTension and the SigmaRail bridge) against Postgres and Redis.
+  backend:
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16.1-alpine
+        env:
+          POSTGRES_USER: backend
+          POSTGRES_PASSWORD: backend
+          POSTGRES_DB: backend
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U backend" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7.2.4-alpine
+        ports: ["6379:6379"]
+    env:
+      DATABASE_URL: postgres://backend:backend@127.0.0.1:5432/backend
+      DJANGO_SECRET_KEY: ci-only-secret
+      DJANGO_DEBUG: "False"
+      HASHID_FIELD_SALT: ci-only-salt
+      REDIS_CONNECTION: redis://127.0.0.1:6379
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install backend dependencies from the lock file
+        working-directory: packages/backend
+        run: python -m pip install uv==0.9.29 && uv sync --frozen
+      - name: Run backend tests
+        working-directory: packages/backend
+        # The image puts SigmaRail core, the LEAN integration and Studio's api package
+        # on the path the same way (packages/backend/Dockerfile).
+        env:
+          PYTHONPATH: ${{ github.workspace }}/src:${{ github.workspace }}/studio
+        # tests/known_failures.txt lists the tests that failed when this job was added;
+        # every other test must pass.
+        run: |
+          deselect=$(grep -v '^#' tests/known_failures.txt | sed '/^$/d; s/^/--deselect=/')
+          uv run --frozen pytest -p no:cacheprovider --create-db -o addopts="" -q $deselect
 
   # Stage 2: heavy checks, only after stage 1 passes.
   integration:
@@ -198,13 +255,14 @@ jobs:
           printf 'DOCKER_CONFIG=%s\n' "$docker_config_dir" >> "$GITHUB_ENV"
           DOCKER_CONFIG="$docker_config_dir" docker compose version
 
-      - name: Remove test ClickHouse containers left by cancelled runs
-        # This runner takes one job at a time, so any pytest ClickHouse still
-        # running now was abandoned and holds Docker memory.
+      - name: Remove test containers left by cancelled runs
+        # This runner takes one job at a time, so any test container still
+        # running now was abandoned and holds Docker memory (AGENTS.md, test containers).
+        # Same commands as scripts/docker-test-cleanup.sh; this step runs before checkout.
         run: |
-          stale=$(docker ps -aq --filter "name=^sigmarail-pytest-")
+          stale=$(docker ps -aq --filter label=org.sigmarail.purpose=test)
           if [ -n "$stale" ]; then docker rm -f -v $stale; fi
-          docker network ls --format '{{.Name}}' | grep '^sigmarail-pytest-' | xargs -r docker network rm || true
+          docker network ls --format '{{.Name}}' | grep '^sigmarail-test-' | xargs -r docker network rm || true
 
       - name: Check out SigmaRail
         uses: actions/checkout@v4
@@ -264,10 +322,61 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  e2e:
+    # Playwright against the Docker stack built from this commit, with the
+    # synthetic ClickHouse test database (strategy-editing.md, section 7.4).
+    needs: [changes, unit]
+    if: >-
+      always()
+      && needs.changes.outputs.e2e == 'true'
+      && (needs.unit.result == 'success' || needs.unit.result == 'skipped')
+    # Pinned: Playwright 1.57 can't install Chromium on ubuntu-latest (26.04).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install SigmaRail for the ClickHouse seed
+        run: python -m pip install -e 'packages/sigmarail-spec' -e . -e ./studio
+      - name: Restore the synthetic test database snapshot
+        uses: actions/cache@v4
+        with:
+          path: .ci-cache/test-db
+          key: test-db-v1-${{ hashFiles('src/sigmarail/**', 'studio/screens/schema.py', 'studio/screens/sql/schema/**', 'conftest.py', 'docker-compose.test.yml') }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Enable pnpm through corepack
+        run: corepack enable
+      - name: Install workspace dependencies and Chromium
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter webapp exec playwright install --with-deps chromium
+      - name: Build the stack and run the end-to-end tests
+        env:
+          SIGMARAIL_E2E_PYTHON: python
+          SIGMARAIL_TEST_DB_CACHE: ${{ github.workspace }}/.ci-cache/test-db
+        run: scripts/e2e-local.sh
+      - name: Upload traces and stack logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results
+          path: |
+            packages/webapp/e2e-results
+            packages/webapp/e2e-report
+          if-no-files-found: ignore
+          retention-days: 7
+
   # One check to require on main: passes when every job either passed or was
   # skipped because its area did not change.
   ci-ok:
-    needs: [changes, unit, webapp, integration, lean-smoke]
+    needs: [changes, unit, webapp, backend, integration, lean-smoke, e2e]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -1,0 +1,172 @@
+{
+  "name": "SPY buy and hold",
+  "schedule": {
+    "decide": "before_open",
+    "minutes": 30
+  },
+  "universe.query": {
+    "type": "query",
+    "version": 3,
+    "from": "screener",
+    "fields": {
+      "ticker": {
+        "type": "ref",
+        "ns": "row",
+        "field": "ticker"
+      }
+    },
+    "where": {
+      "type": "eq",
+      "left": {
+        "type": "ref",
+        "ns": "row",
+        "field": "ticker"
+      },
+      "right": {
+        "type": "lit",
+        "value": "SPY"
+      }
+    },
+    "order_by": [
+      {
+        "expr": {
+          "type": "ref",
+          "ns": "row",
+          "field": "ticker"
+        },
+        "direction": "asc"
+      }
+    ],
+    "limit": {
+      "type": "lit",
+      "value": 1
+    }
+  },
+  "params.target": {
+    "type": "number",
+    "value": 0.95,
+    "min": 0.5,
+    "max": 1.0
+  },
+  "risk.mode": "none",
+  "universe.rule.u1": {
+    "id": "u1",
+    "label": "Include query rows",
+    "when": {
+      "type": "lit",
+      "value": true
+    },
+    "then": [
+      {
+        "type": "include"
+      }
+    ]
+  },
+  "universe.order": [
+    "u1"
+  ],
+  "alpha.rule.a1": {
+    "id": "a1",
+    "label": "Go long",
+    "when": {
+      "type": "lit",
+      "value": true
+    },
+    "then": [
+      {
+        "type": "insight",
+        "direction": "up",
+        "period_days": {
+          "type": "lit",
+          "value": 1
+        }
+      }
+    ]
+  },
+  "alpha.order": [
+    "a1"
+  ],
+  "portfolio.rule.p1": {
+    "id": "p1",
+    "label": "Buy once, then hold",
+    "when": {
+      "type": "all",
+      "items": [
+        {
+          "type": "not",
+          "item": {
+            "type": "ref",
+            "ns": "pos",
+            "field": "is_open"
+          }
+        },
+        {
+          "type": "not",
+          "item": {
+            "type": "ref",
+            "ns": "order",
+            "field": "is_pending"
+          }
+        }
+      ]
+    },
+    "then": [
+      {
+        "type": "target_weight",
+        "weight": {
+          "type": "ref",
+          "ns": "param",
+          "field": "target"
+        }
+      }
+    ]
+  },
+  "portfolio.order": [
+    "p1"
+  ],
+  "execution.rule.e1": {
+    "id": "e1",
+    "label": "Market on open",
+    "when": {
+      "type": "lit",
+      "value": true
+    },
+    "then": [
+      {
+        "type": "order",
+        "order_type": "market",
+        "session": "open"
+      }
+    ]
+  },
+  "execution.order": [
+    "e1"
+  ],
+  "portfolio.allocation.order_by": [
+    {
+      "expr": {
+        "type": "ref",
+        "ns": "row",
+        "field": "ticker"
+      },
+      "direction": "asc"
+    }
+  ],
+  "portfolio.allocation.max_positions": {
+    "type": "lit",
+    "value": 1
+  },
+  "portfolio.allocation.max_weight": {
+    "type": "lit",
+    "value": 0.95
+  },
+  "portfolio.allocation.max_exposure": {
+    "type": "lit",
+    "value": 0.95
+  },
+  "portfolio.allocation.cash_buffer": {
+    "type": "lit",
+    "value": 0
+  },
+  "portfolio.allocation.overflow": "skip"
+}

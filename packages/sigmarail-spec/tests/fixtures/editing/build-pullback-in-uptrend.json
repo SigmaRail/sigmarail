@@ -1,0 +1,462 @@
+{
+  "example": "pullback-in-uptrend",
+  "operations": [
+    {
+      "op": "set_name",
+      "value": "Pullback in an uptrend"
+    },
+    {
+      "op": "set_schedule",
+      "value": {
+        "decide": "before_open",
+        "minutes": 30
+      }
+    },
+    {
+      "op": "set_param",
+      "name": "pullback",
+      "value": {
+        "type": "number",
+        "value": -0.05,
+        "min": -0.15,
+        "max": -0.02
+      }
+    },
+    {
+      "op": "set_param",
+      "name": "hold_days",
+      "value": {
+        "type": "number",
+        "value": 5,
+        "min": 2,
+        "max": 10
+      }
+    },
+    {
+      "op": "set_param",
+      "name": "max_names",
+      "value": {
+        "type": "number",
+        "value": 8,
+        "min": 3,
+        "max": 15
+      }
+    },
+    {
+      "op": "set_query",
+      "value": {
+        "type": "query",
+        "version": 3,
+        "from": "screener",
+        "fields": {
+          "ticker": {
+            "type": "ref",
+            "ns": "row",
+            "field": "ticker"
+          },
+          "perf_5d": {
+            "type": "ref",
+            "ns": "row",
+            "field": "perf_5d"
+          },
+          "price_vs_sma20": {
+            "type": "ref",
+            "ns": "row",
+            "field": "price_vs_sma20"
+          },
+          "atr_14_pct": {
+            "type": "ref",
+            "ns": "row",
+            "field": "atr_14_pct"
+          }
+        },
+        "where": {
+          "type": "all",
+          "items": [
+            {
+              "type": "eq",
+              "left": {
+                "type": "ref",
+                "ns": "row",
+                "field": "security_type"
+              },
+              "right": {
+                "type": "lit",
+                "value": "common_stock"
+              }
+            },
+            {
+              "type": "gte",
+              "left": {
+                "type": "ref",
+                "ns": "row",
+                "field": "adv20_dollar"
+              },
+              "right": {
+                "type": "lit",
+                "value": 20000000
+              }
+            },
+            {
+              "type": "ref",
+              "ns": "row",
+              "field": "price_above_sma200d"
+            },
+            {
+              "type": "lte",
+              "left": {
+                "type": "coalesce",
+                "args": [
+                  {
+                    "type": "ref",
+                    "ns": "row",
+                    "field": "perf_5d"
+                  },
+                  {
+                    "type": "lit",
+                    "value": 0
+                  }
+                ]
+              },
+              "right": {
+                "type": "ref",
+                "ns": "param",
+                "field": "pullback"
+              }
+            }
+          ]
+        },
+        "order_by": [
+          {
+            "expr": {
+              "type": "ref",
+              "ns": "row",
+              "field": "perf_5d"
+            },
+            "direction": "asc"
+          },
+          {
+            "expr": {
+              "type": "ref",
+              "ns": "row",
+              "field": "ticker"
+            },
+            "direction": "asc"
+          }
+        ],
+        "limit": {
+          "type": "lit",
+          "value": 40
+        }
+      }
+    },
+    {
+      "op": "set_risk_mode",
+      "mode": "rules"
+    },
+    {
+      "op": "add_rule",
+      "slot": "universe",
+      "rule": {
+        "id": "u1",
+        "label": "Include query rows",
+        "when": {
+          "type": "lit",
+          "value": true
+        },
+        "then": [
+          {
+            "type": "include"
+          }
+        ]
+      },
+      "after": null
+    },
+    {
+      "op": "add_rule",
+      "slot": "alpha",
+      "rule": {
+        "id": "a1",
+        "label": "Expect a rebound",
+        "when": {
+          "type": "lit",
+          "value": true
+        },
+        "then": [
+          {
+            "type": "insight",
+            "direction": "up",
+            "period_days": {
+              "type": "ref",
+              "ns": "param",
+              "field": "hold_days"
+            }
+          }
+        ]
+      },
+      "after": null
+    },
+    {
+      "op": "add_rule",
+      "slot": "portfolio",
+      "rule": {
+        "id": "p1",
+        "label": "Exit on time or recovery",
+        "when": {
+          "type": "all",
+          "items": [
+            {
+              "type": "ref",
+              "ns": "pos",
+              "field": "is_open"
+            },
+            {
+              "type": "any",
+              "items": [
+                {
+                  "type": "gte",
+                  "left": {
+                    "type": "ref",
+                    "ns": "pos",
+                    "field": "days_held"
+                  },
+                  "right": {
+                    "type": "ref",
+                    "ns": "param",
+                    "field": "hold_days"
+                  }
+                },
+                {
+                  "type": "gte",
+                  "left": {
+                    "type": "ref",
+                    "ns": "row",
+                    "field": "price_vs_sma20"
+                  },
+                  "right": {
+                    "type": "lit",
+                    "value": 100
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "then": [
+          {
+            "type": "exit"
+          }
+        ],
+        "priority": 10
+      },
+      "after": null
+    },
+    {
+      "op": "add_rule",
+      "slot": "portfolio",
+      "rule": {
+        "id": "p2",
+        "label": "Smaller size for volatile names",
+        "when": {
+          "type": "all",
+          "items": [
+            {
+              "type": "all",
+              "items": [
+                {
+                  "type": "not",
+                  "item": {
+                    "type": "ref",
+                    "ns": "pos",
+                    "field": "is_open"
+                  }
+                },
+                {
+                  "type": "not",
+                  "item": {
+                    "type": "ref",
+                    "ns": "order",
+                    "field": "is_pending"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "lt",
+              "left": {
+                "type": "ref",
+                "ns": "row",
+                "field": "price_vs_sma20"
+              },
+              "right": {
+                "type": "lit",
+                "value": 100
+              }
+            },
+            {
+              "type": "gte",
+              "left": {
+                "type": "coalesce",
+                "args": [
+                  {
+                    "type": "ref",
+                    "ns": "sym",
+                    "field": "days_since_exit"
+                  },
+                  {
+                    "type": "lit",
+                    "value": 1000
+                  }
+                ]
+              },
+              "right": {
+                "type": "ref",
+                "ns": "param",
+                "field": "hold_days"
+              }
+            }
+          ]
+        },
+        "then": [
+          {
+            "type": "target_weight",
+            "weight": {
+              "type": "if",
+              "when": {
+                "type": "gt",
+                "left": {
+                  "type": "ref",
+                  "ns": "row",
+                  "field": "atr_14_pct"
+                },
+                "right": {
+                  "type": "lit",
+                  "value": 4
+                }
+              },
+              "then": {
+                "type": "lit",
+                "value": 0.06
+              },
+              "otherwise": {
+                "type": "lit",
+                "value": 0.12
+              }
+            }
+          }
+        ]
+      },
+      "after": "p1"
+    },
+    {
+      "op": "add_rule",
+      "slot": "risk",
+      "rule": {
+        "id": "r1",
+        "label": "Stop out at -8%",
+        "when": {
+          "type": "lte",
+          "left": {
+            "type": "ref",
+            "ns": "pos",
+            "field": "return"
+          },
+          "right": {
+            "type": "lit",
+            "value": -0.08
+          }
+        },
+        "then": [
+          {
+            "type": "exit_fraction",
+            "fraction": {
+              "type": "lit",
+              "value": 1
+            }
+          }
+        ]
+      },
+      "after": null
+    },
+    {
+      "op": "add_rule",
+      "slot": "execution",
+      "rule": {
+        "id": "e1",
+        "label": "Market on open",
+        "when": {
+          "type": "lit",
+          "value": true
+        },
+        "then": [
+          {
+            "type": "order",
+            "order_type": "market",
+            "session": "open"
+          }
+        ]
+      },
+      "after": null
+    },
+    {
+      "op": "set_allocation",
+      "field": "order_by",
+      "value": [
+        {
+          "expr": {
+            "type": "ref",
+            "ns": "row",
+            "field": "perf_5d"
+          },
+          "direction": "asc"
+        },
+        {
+          "expr": {
+            "type": "ref",
+            "ns": "row",
+            "field": "ticker"
+          },
+          "direction": "asc"
+        }
+      ]
+    },
+    {
+      "op": "set_allocation",
+      "field": "max_positions",
+      "value": {
+        "type": "ref",
+        "ns": "param",
+        "field": "max_names"
+      }
+    },
+    {
+      "op": "set_allocation",
+      "field": "max_weight",
+      "value": {
+        "type": "lit",
+        "value": 0.12
+      }
+    },
+    {
+      "op": "set_allocation",
+      "field": "max_exposure",
+      "value": {
+        "type": "lit",
+        "value": 0.9
+      }
+    },
+    {
+      "op": "set_allocation",
+      "field": "cash_buffer",
+      "value": {
+        "type": "lit",
+        "value": 0.05
+      }
+    },
+    {
+      "op": "set_allocation",
+      "field": "overflow",
+      "value": "skip"
+    }
+  ]
+}

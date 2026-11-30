@@ -1,0 +1,219 @@
+{
+  "example": "spy-buy-and-hold",
+  "operations": [
+    {
+      "op": "set_name",
+      "value": "SPY buy and hold"
+    },
+    {
+      "op": "set_schedule",
+      "value": {
+        "decide": "before_open",
+        "minutes": 30
+      }
+    },
+    {
+      "op": "set_param",
+      "name": "target",
+      "value": {
+        "type": "number",
+        "value": 0.95,
+        "min": 0.5,
+        "max": 1.0
+      }
+    },
+    {
+      "op": "set_query",
+      "value": {
+        "type": "query",
+        "version": 3,
+        "from": "screener",
+        "fields": {
+          "ticker": {
+            "type": "ref",
+            "ns": "row",
+            "field": "ticker"
+          }
+        },
+        "where": {
+          "type": "eq",
+          "left": {
+            "type": "ref",
+            "ns": "row",
+            "field": "ticker"
+          },
+          "right": {
+            "type": "lit",
+            "value": "SPY"
+          }
+        },
+        "order_by": [
+          {
+            "expr": {
+              "type": "ref",
+              "ns": "row",
+              "field": "ticker"
+            },
+            "direction": "asc"
+          }
+        ],
+        "limit": {
+          "type": "lit",
+          "value": 1
+        }
+      }
+    },
+    {
+      "op": "add_rule",
+      "slot": "universe",
+      "rule": {
+        "id": "u1",
+        "label": "Include query rows",
+        "when": {
+          "type": "lit",
+          "value": true
+        },
+        "then": [
+          {
+            "type": "include"
+          }
+        ]
+      },
+      "after": null
+    },
+    {
+      "op": "add_rule",
+      "slot": "alpha",
+      "rule": {
+        "id": "a1",
+        "label": "Go long",
+        "when": {
+          "type": "lit",
+          "value": true
+        },
+        "then": [
+          {
+            "type": "insight",
+            "direction": "up",
+            "period_days": {
+              "type": "lit",
+              "value": 1
+            }
+          }
+        ]
+      },
+      "after": null
+    },
+    {
+      "op": "add_rule",
+      "slot": "portfolio",
+      "rule": {
+        "id": "p1",
+        "label": "Buy once, then hold",
+        "when": {
+          "type": "all",
+          "items": [
+            {
+              "type": "not",
+              "item": {
+                "type": "ref",
+                "ns": "pos",
+                "field": "is_open"
+              }
+            },
+            {
+              "type": "not",
+              "item": {
+                "type": "ref",
+                "ns": "order",
+                "field": "is_pending"
+              }
+            }
+          ]
+        },
+        "then": [
+          {
+            "type": "target_weight",
+            "weight": {
+              "type": "ref",
+              "ns": "param",
+              "field": "target"
+            }
+          }
+        ]
+      },
+      "after": null
+    },
+    {
+      "op": "add_rule",
+      "slot": "execution",
+      "rule": {
+        "id": "e1",
+        "label": "Market on open",
+        "when": {
+          "type": "lit",
+          "value": true
+        },
+        "then": [
+          {
+            "type": "order",
+            "order_type": "market",
+            "session": "open"
+          }
+        ]
+      },
+      "after": null
+    },
+    {
+      "op": "set_allocation",
+      "field": "order_by",
+      "value": [
+        {
+          "expr": {
+            "type": "ref",
+            "ns": "row",
+            "field": "ticker"
+          },
+          "direction": "asc"
+        }
+      ]
+    },
+    {
+      "op": "set_allocation",
+      "field": "max_positions",
+      "value": {
+        "type": "lit",
+        "value": 1
+      }
+    },
+    {
+      "op": "set_allocation",
+      "field": "max_weight",
+      "value": {
+        "type": "lit",
+        "value": 0.95
+      }
+    },
+    {
+      "op": "set_allocation",
+      "field": "max_exposure",
+      "value": {
+        "type": "lit",
+        "value": 0.95
+      }
+    },
+    {
+      "op": "set_allocation",
+      "field": "cash_buffer",
+      "value": {
+        "type": "lit",
+        "value": 0
+      }
+    },
+    {
+      "op": "set_allocation",
+      "field": "overflow",
+      "value": "skip"
+    }
+  ]
+}

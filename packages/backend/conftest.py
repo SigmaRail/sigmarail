@@ -5,6 +5,7 @@ import psycopg2
 from psycopg2 import sql
 
 import boto3
+import freezegun
 import pytest
 from django.contrib.auth.models import AnonymousUser
 from django.db import connections
@@ -17,6 +18,11 @@ from django.conf import settings
 from common.graphql.views import DRFAuthenticatedGraphQLView
 from config.schema import schema
 from storages.backends.s3boto3 import S3Boto3Storage
+
+# freezegun scans every loaded module's attributes when it freezes time. clickhouse_connect
+# imports pandas lazily on attribute access, so the scan would import pandas while time is
+# frozen, which crashes the interpreter. Skip it.
+freezegun.configure(extend_ignore_list=["clickhouse_connect"])
 
 pytest_plugins = [
     "celery.contrib.pytest",

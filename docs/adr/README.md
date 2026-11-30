@@ -43,4 +43,5 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0026](0026-shared-strategy-editing.md) | People and agents edit one strategy document; runs keep their own copy | Accepted | strategy saving and versioning, MCP strategy editing tools, Studio editor sync |
 | [0027](0027-save-incomplete-run-valid.md) | Saving accepts an incomplete strategy; running requires a valid one | Accepted | strategy save validation, run admission, diagnostics |
 | [0028](0028-resting-session-orders.md) | Resting session orders: buy stops at a pivot and limit targets | Accepted | Execution order types, sessions, fill models, entry stops |
-| [0029](0029-session-shape-vectors.md) | Store each session's five-minute highs, lows, closes and volume as vectors on the daily bar | Proposed | intraday data, `ext_alpaca_*`, session shape fields, anything beyond the daily open, high, low and close |
+| [0029](0029-application-boundaries.md) | One application service, one MCP, one library per layer | Accepted | where SigmaRail code goes, backend, MCP, UI, worker, anything under `studio/` |
+| [0030](0030-session-shape-vectors.md) | Store each session's five-minute highs, lows, closes and volume as vectors on the daily bar | Proposed | intraday data, `ext_alpaca_*`, session shape fields, anything beyond the daily open, high, low and close |

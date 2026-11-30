@@ -22,13 +22,14 @@ keeps what LEAN does not know (entry session, highest price, stops, cooldowns, e
 Universe rows come from the run's capture (ADR 0014), not from a live query: the run
 package carries the query result for every decision date, plus the query's fields for
 every symbol the run could hold, so held symbols that leave the universe still get a row
-with ``row.in_universe`` false.
+with ``row.in_universe`` false. So do query rows the Universe rules leave out.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
+from decimal import ROUND_FLOOR, Decimal
 from typing import Any, Mapping
 
 from sigmarail_spec.document import StrategyDocument, load_document, param_values
@@ -143,6 +144,9 @@ class StrategyRuntime:
             included = "include" in kinds and "exclude" not in kinds
             if included:
                 members.append(symbol)
+            else:
+                # A row the Universe rules leave out is not a member, like one the filter dropped.
+                row_values[symbol] = self._row_ns(row, in_universe=False)
             record["universe"].append(_trace_json(trace, included=included))
         for symbol in self.book.positions:
             if symbol not in row_values:
@@ -201,9 +205,17 @@ class StrategyRuntime:
                 trace = self._run("risk", symbol, values)
                 for e in trace.effects:
                     if isinstance(e, fx.ExitFraction):
-                        current = targets.get(symbol, holdings[symbol])
-                        targets[symbol] = max(current * (1.0 - float(e.fraction)), 0.0)
-                        quantity_targets.pop(symbol, None)
+                        if symbol in desired:
+                            # Portfolio changed this target: scale the new target weight.
+                            current = targets.get(symbol, holdings[symbol])
+                            targets[symbol] = max(current * (1.0 - float(e.fraction)), 0.0)
+                            quantity_targets.pop(symbol, None)
+                        else:
+                            # A fraction of the position, in whole shares: sell floor(shares * fraction).
+                            shares = quantity_targets.get(symbol, self.book.positions[symbol].quantity)
+                            sell = int((Decimal(shares) * Decimal(str(e.fraction))).to_integral_value(ROUND_FLOOR))
+                            quantity_targets[symbol] = max(shares - sell, 0)
+                            targets.setdefault(symbol, holdings[symbol])
                     elif isinstance(e, fx.SetStop):
                         self.book.set_stop(symbol, float(e.price))
                     elif isinstance(e, fx.Cooldown):

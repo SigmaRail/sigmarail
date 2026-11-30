@@ -56,11 +56,16 @@ class FieldCatalog:
 
 @dataclass(frozen=True)
 class Diagnostic:
-    """A validation problem at a path in the expression tree."""
+    """A validation problem at a path in the expression tree.
+
+    ``rule_id`` names the rule the problem belongs to, when it belongs to one, so an editor
+    can show it on that rule (strategy-editing design, section 3.2).
+    """
 
     code: str
     path: str
     message: str
+    rule_id: str | None = None
 
 
 @dataclass

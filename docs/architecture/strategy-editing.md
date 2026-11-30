@@ -86,7 +86,12 @@ Pydantic models with `extra="forbid"`, discriminated by `op`. Rules are named by
 - On a failure it raises `EditError(index, code, message)` and nothing is applied.
 - Operations don't check expression contents. That is `diagnose`'s job, so an agent may add a rule whose condition it fills in later.
 
-### 3.5 What stays unchanged
+### 3.5 Blank documents and the reference merge
+
+- `edits.blank_document(name)` is the smallest document that passes the outline: every part present, no rules, `universe.query` and the allocation limits `null`. It saves, and `diagnose` reports `missing_query`, `missing_value` for each allocation field and `empty_slot` for each slot. Building an example from it with operations is the rebuild-from-blank test (7.1).
+- `edits.merge_documents(base, mine, theirs)` implements the section 6.4 table and returns the merged document and the conflicting item keys. It is the reference the merge fixtures are generated from (`tools/editing_fixtures.py`); Studio's `v3Merge.ts` must give the same results.
+
+### 3.6 What stays unchanged
 
 `document_hash` in `document.py` (prefix `sha256:`, `ensure_ascii=False`) is a different function from the backend's `content_hash`. The backend hash stays the save hash, because stored runs use it. Making the two the same is not part of this work.
 
@@ -109,15 +114,15 @@ Both REST and GraphQL call this module directly. The MCP path stops going throug
 3. In `transaction.atomic()`, lock the row with `select_for_update()`.
    - For an existing strategy, `expected_hash` is required (`hash_required`, 409) and must equal `content_hash` (`conflict`, 409, returning `current_hash`).
    - For a new `ir_id`, `expected_hash` must be empty. An existing ID returns `conflict`.
-4. Ownership and shared read-only checks stay as they are today.
-5. Compute `content_hash`. If it equals the stored hash, return without writing.
+4. Ownership and shared read-only checks stay as they are today. They run before the hash check, so another workspace never sees the hash. A stored schema 2 strategy is refused with `legacy_read_only` (409, ADR 0025 rule 3).
+5. Compute `content_hash`. If it and the title equal the stored ones, return without writing a revision. A change to notes, category or tags alone updates the row without a revision.
 6. Write the strategy row. `mutation_type` is `init` when created and `edit` after that. There is no `-vN` copy, and `force_new_version` is removed.
 7. Write a `StrategyRevision`.
 8. Return `{ir_id, ir_content_hash, diagnostics, runnable, rules}`, where `rules` comes from `describe_rules`.
 
 `edit_document(workspace, user, ir_id, expected_hash, operations, source)`:
 1. Lock the row and check the hash, as in step 3.
-2. Run `apply`. An `EditError` gives `invalid_edit` (400) with the failing index.
+2. Run `apply`. An `EditError` gives `invalid_edit` (400) with the failing `index` and the operation's error code as `reason`.
 3. Save through steps 5–8 above, with the operations recorded.
 4. Return the same result plus `touched`.
 
@@ -136,7 +141,7 @@ Both REST and GraphQL call this module directly. The MCP path stops going throug
 - **Backtests:** unchanged. A version 3 document with any diagnostic is refused before a job record exists.
 - **Optimization:** before forwarding `POST backtests/optimize`, apply the same check to the base strategy. Store `strategy_snapshot` on the optimizer record.
 - **Deployment:**
-  - A deployment needs an approval run.
+  - A deployment needs an approval run (`approval_run_required`, 400) of the same strategy (`approval_run_mismatch`, 409) that has a stored copy (`approval_run_without_snapshot`, 409).
   - It deploys that run's `strategy_snapshot` and stores the snapshot and hash on the deployment record.
   - The check that the run's hash equals the strategy's *current* hash is removed, because the document may have changed since the run.
   - Remote deployment starts stay disabled, as they are today.
@@ -272,8 +277,8 @@ The tests run against the Docker stack built from the PR, with the synthetic Cli
 - **`webapp`:** add `pnpm --filter webapp test`. Jest doesn't run in CI today.
 - **`backend`** (new): Postgres 16 and Redis 7 service containers, then `pytest packages/backend`. The backend's tests don't run in CI today.
 - **`e2e`** (new):
-  - runs on the self-hosted runner that `lean-smoke` uses;
-  - builds and starts the stack, runs Playwright, and uploads traces when it fails;
+  - runs on a GitHub-hosted Ubuntu runner: the stack (`deploy/compose.e2e.yml`) needs no LEAN, and the workstation's Docker is shared with the live stack and `lean-smoke`. Scenario 6 needs LEAN and moves to the self-hosted runner in PR 4;
+  - builds and starts the stack, seeds the synthetic ClickHouse database, runs Playwright, and uploads traces when it fails (`scripts/e2e-local.sh` runs the same steps locally);
   - runs when `packages/webapp`, `packages/backend`, `packages/sigmarail-spec` or `src/sigmarail_lab` change.
 - **`ci-ok`** requires `backend`, and `e2e` when it ran.
 

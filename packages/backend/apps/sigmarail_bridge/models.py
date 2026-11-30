@@ -111,6 +111,38 @@ class WorkspaceStrategyReference(TenantDependentModelMixin, TimestampedMixin):
         return self.ir_id
 
 
+class StrategyRevision(models.Model):
+    """One saved state of a strategy document: who saved it, how and when (ADR 0026 rule 6)."""
+
+    SOURCES = (("studio", "Studio"), ("mcp", "SigmaRail MCP"), ("api", "API"), ("import", "Import"))
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    strategy = models.ForeignKey(
+        WorkspaceStrategyReference, on_delete=models.CASCADE, related_name="revisions",
+    )
+    tenant = models.ForeignKey(
+        "multitenancy.Tenant", on_delete=models.CASCADE, null=True, blank=True,
+        related_name="sigmarail_strategy_revisions",
+    )
+    content_hash = models.CharField(max_length=64)
+    title = models.CharField(max_length=255, blank=True, default="")
+    document = models.JSONField()
+    source = models.CharField(max_length=16, choices=SOURCES)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="sigmarail_strategy_revisions",
+    )
+    operations = models.JSONField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["strategy", "created_at"], name="sigmarail_revision_by_time")]
+
+    def __str__(self):
+        return f"{self.strategy_id}@{self.content_hash[:12]}"
+
+
 class WorkspaceStrategyFrameworkTemplate(WorkspaceOwnedModelMixin, TimestampedMixin):
     """A private, tenant-scoped framework template saved by one user."""
 
@@ -198,6 +230,7 @@ class WorkspaceOptimizerReference(WorkspaceOwnedModelMixin, TimestampedMixin):
     session_id = models.CharField(max_length=255, unique=True)
     base_ir_id = models.CharField(max_length=255)
     base_strategy_content_hash = models.CharField(max_length=64, blank=True, default="")
+    strategy_snapshot = models.JSONField(null=True, blank=True)
     configuration = models.JSONField(default=dict, blank=True)
     status = models.CharField(max_length=24, default="pending")
     result_summary = models.JSONField(null=True, blank=True)
@@ -222,6 +255,7 @@ class WorkspaceDeploymentReference(WorkspaceOwnedModelMixin, TimestampedMixin):
     deployment_id = models.CharField(max_length=255, unique=True)
     ir_id = models.CharField(max_length=255)
     strategy_content_hash = models.CharField(max_length=64, blank=True, default="")
+    strategy_snapshot = models.JSONField(null=True, blank=True)
     approval_run_id = models.CharField(max_length=255, blank=True, default="")
     configuration = models.JSONField(default=dict, blank=True)
     status = models.CharField(max_length=24, default="pending")

@@ -1,4 +1,4 @@
-# 0029. Store each session's five-minute highs, lows, closes and volume as vectors on the daily bar
+# 0030. Store each session's five-minute highs, lows, closes and volume as vectors on the daily bar
 
 - **Status:** Proposed (draft for discussion; not scheduled)
 - **Date:** 2026-11-30
@@ -23,7 +23,7 @@
 5. **Half days** store their real 42 samples; nothing is stretched or padded. Comparisons of whole-session shape leave them out by default, or rescale by fraction of the session when read.
 6. **Gaps.** An interval with no trades carries the last close forward as its high, low and close, with zero volume. A session with too few intervals received has no row, and so does every date before the feed's history. These are missing data (0003), never zero.
 7. **The daily bar stays Sharadar's.** The session's open, high, low, close and volume are not copied into this row. The load reports sessions where the vectors' own high, low, last close or total volume disagree with Sharadar's bar beyond a tolerance.
-8. **Intraday bars are staging, not history.** The loader reads five-minute bars from the consolidated (SIP) feed, writes the vectors, and drops the bars after a short retention.
+8. **The vectors are built from `ext_price_5m`,** the table that retains each vendor's five-minute bars as delivered (pull request #97). The vectors are a derived mart, so a change of definition is a rebuild from that table and raises `shape_version`.
 9. **Measures are computed from the vectors when read** (0002), with ClickHouse array functions: position in the session's range, share of the session's volume, time of the high and low, whether and when a price level was touched, VWAP, volume by price band, volume on rising against falling intervals, trend and curvature, distance between two sessions, a ticker's average session. None is stored until a use shows it must be.
 
 ## Why
@@ -52,13 +52,13 @@ For 5,000 tickers over ten years that is about 8 GB as vectors or as lean bar ro
 ## Consequences
 
 - Nothing is built until this record is accepted and the open questions below are answered. No implementation issue is open.
-- The existing `ext_alpaca_price` table would become the staging table with a retention period. `ext_alpaca_price_65m` would no longer be needed: a 65-minute block is 13 consecutive samples.
+- The vector table is a second copy of the bars in another layout. Whether both are kept, or the vectors replace the bar rows for completed sessions, depends on disk space and is decided when this record is accepted.
 - Strategies cannot use the vectors directly. The expression grammar (0004) has no array type, so each measure a rule needs must first be defined as a named scalar metric in its own record.
 
 ## Open questions
 
-- **Feed:** which vendor and plan provides historical SIP five-minute bars, at what cost, and from what date (Alpaca's history starts around 2016).
-- **Universe:** the M2 liquid universe first, or every listed stock; and how delisted symbols the vendor doesn't serve are counted (survivorship).
+- **Source per period.** Measured on 2026-11-30 (see `data-sources.md` after #97): Alpaca's consolidated feed starts in 2016, is as traded, and its volume equals Sharadar's daily volume. The MarketParquet archive starts in 2000 but is split-adjusted, and its volume is incomplete in recent years (78% of the daily total in 2026). Which source feeds the vectors for which years, and how as-traded prices are recovered from the archive before 2016, is undecided.
+- **Symbols:** the vendors' symbols must be mapped to Sharadar tickers by same-day close and volume before a vector can sit next to a Sharadar daily bar. Delisted and renamed companies are named differently by each vendor.
 - **Decimal arrays in ClickHouse:** confirm the array functions these measures need accept decimals, and which column codecs compress the vectors best.
 - **Resolution:** five minutes, against one or fifteen.
 - **Auctions:** are the opening and closing auction prints in the first and last intervals, and should they be?

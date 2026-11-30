@@ -8,7 +8,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from sigmarail_spec.authoring_v3 import v3_authoring
 
-from .views import _workspace_for_request, v3_document_diagnostics
+from . import strategy_store
+from .views import _workspace_for_request
 
 
 class StrategyV3AuthoringView(APIView):
@@ -22,7 +23,7 @@ class StrategyV3AuthoringView(APIView):
 
 
 class StrategyV3ValidateView(APIView):
-    """Validate a version 3 document without saving it; diagnostics carry document paths."""
+    """Validate a version 3 document without saving it: diagnostics by rule ID and rule descriptions."""
 
     def post(self, request: Request) -> Response:
         _, error = _workspace_for_request(request)
@@ -31,5 +32,8 @@ class StrategyV3ValidateView(APIView):
         body = request.data if isinstance(request.data, dict) else {}
         if "document" not in body:
             return Response({"detail": "document is required"}, status=status.HTTP_400_BAD_REQUEST)
-        diagnostics = v3_document_diagnostics(body["document"])
-        return Response({"valid": diagnostics is None, "diagnostics": diagnostics or []})
+        document = body["document"]
+        diagnostics = strategy_store.document_diagnostics(document)
+        rules = strategy_store.describe_rules(document) if strategy_store.is_v3_document(document) else {}
+        # Design section 4.3: every problem located by rule ID, and each rule's description.
+        return Response({"valid": not diagnostics, "diagnostics": diagnostics, "rules": rules})
