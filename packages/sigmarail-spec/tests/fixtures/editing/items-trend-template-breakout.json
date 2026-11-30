@@ -1,0 +1,524 @@
+{
+  "name": "Trend template breakout with a risk ladder",
+  "schedule": {
+    "decide": "before_open",
+    "minutes": 30
+  },
+  "universe.query": {
+    "type": "query",
+    "version": 3,
+    "from": "screener",
+    "fields": {
+      "ticker": {
+        "type": "ref",
+        "ns": "row",
+        "field": "ticker"
+      },
+      "rs_rating": {
+        "type": "ref",
+        "ns": "row",
+        "field": "rs_rating"
+      },
+      "atr_14_pct": {
+        "type": "ref",
+        "ns": "row",
+        "field": "atr_14_pct"
+      },
+      "closeunadj": {
+        "type": "ref",
+        "ns": "row",
+        "field": "closeunadj"
+      },
+      "breakout_signal": {
+        "type": "ref",
+        "ns": "row",
+        "field": "breakout_signal"
+      },
+      "price_above_sma50d": {
+        "type": "ref",
+        "ns": "row",
+        "field": "price_above_sma50d"
+      }
+    },
+    "where": {
+      "type": "all",
+      "items": [
+        {
+          "type": "ref",
+          "ns": "row",
+          "field": "minervini_tt_all_conditions_full"
+        },
+        {
+          "type": "gte",
+          "left": {
+            "type": "ref",
+            "ns": "row",
+            "field": "rs_rating"
+          },
+          "right": {
+            "type": "lit",
+            "value": 80
+          }
+        },
+        {
+          "type": "ref",
+          "ns": "row",
+          "field": "price_within_25pct_52w_high"
+        },
+        {
+          "type": "gte",
+          "left": {
+            "type": "ref",
+            "ns": "row",
+            "field": "closeunadj"
+          },
+          "right": {
+            "type": "lit",
+            "value": 10
+          }
+        },
+        {
+          "type": "gte",
+          "left": {
+            "type": "ref",
+            "ns": "row",
+            "field": "adv20_dollar"
+          },
+          "right": {
+            "type": "lit",
+            "value": 10000000
+          }
+        }
+      ]
+    },
+    "order_by": [
+      {
+        "expr": {
+          "type": "ref",
+          "ns": "row",
+          "field": "rs_rating"
+        },
+        "direction": "desc"
+      },
+      {
+        "expr": {
+          "type": "ref",
+          "ns": "row",
+          "field": "ticker"
+        },
+        "direction": "asc"
+      }
+    ],
+    "limit": {
+      "type": "lit",
+      "value": 50
+    }
+  },
+  "params.risk_pct": {
+    "type": "number",
+    "value": 0.01,
+    "min": 0.0025,
+    "max": 0.02
+  },
+  "params.stop_atr": {
+    "type": "number",
+    "value": 2.0,
+    "min": 1.0,
+    "max": 4.0
+  },
+  "params.max_names": {
+    "type": "number",
+    "value": 6,
+    "min": 2,
+    "max": 12
+  },
+  "defs.stop_distance": {
+    "type": "mul",
+    "left": {
+      "type": "ref",
+      "ns": "pos",
+      "field": "entry_price"
+    },
+    "right": {
+      "type": "div",
+      "left": {
+        "type": "mul",
+        "left": {
+          "type": "ref",
+          "ns": "row",
+          "field": "atr_14_pct"
+        },
+        "right": {
+          "type": "ref",
+          "ns": "param",
+          "field": "stop_atr"
+        }
+      },
+      "right": {
+        "type": "lit",
+        "value": 100
+      }
+    }
+  },
+  "risk.mode": "rules",
+  "universe.rule.u1": {
+    "id": "u1",
+    "label": "Include query rows",
+    "when": {
+      "type": "lit",
+      "value": true
+    },
+    "then": [
+      {
+        "type": "include"
+      }
+    ]
+  },
+  "universe.order": [
+    "u1"
+  ],
+  "alpha.rule.a1": {
+    "id": "a1",
+    "label": "Breakout",
+    "when": {
+      "type": "ref",
+      "ns": "row",
+      "field": "breakout_signal"
+    },
+    "then": [
+      {
+        "type": "insight",
+        "direction": "up",
+        "period_days": {
+          "type": "lit",
+          "value": 5
+        },
+        "confidence": {
+          "type": "div",
+          "left": {
+            "type": "ref",
+            "ns": "row",
+            "field": "rs_rating"
+          },
+          "right": {
+            "type": "lit",
+            "value": 100
+          }
+        }
+      }
+    ]
+  },
+  "alpha.order": [
+    "a1"
+  ],
+  "portfolio.rule.p1": {
+    "id": "p1",
+    "label": "Size from account risk, unless cooling down",
+    "when": {
+      "type": "all",
+      "items": [
+        {
+          "type": "not",
+          "item": {
+            "type": "ref",
+            "ns": "pos",
+            "field": "is_open"
+          }
+        },
+        {
+          "type": "not",
+          "item": {
+            "type": "ref",
+            "ns": "order",
+            "field": "is_pending"
+          }
+        },
+        {
+          "type": "not",
+          "item": {
+            "type": "ref",
+            "ns": "sym",
+            "field": "cooldown_active"
+          }
+        }
+      ]
+    },
+    "then": [
+      {
+        "type": "target_quantity",
+        "quantity": {
+          "type": "div",
+          "left": {
+            "type": "mul",
+            "left": {
+              "type": "ref",
+              "ns": "acct",
+              "field": "equity"
+            },
+            "right": {
+              "type": "ref",
+              "ns": "param",
+              "field": "risk_pct"
+            }
+          },
+          "right": {
+            "type": "mul",
+            "left": {
+              "type": "ref",
+              "ns": "row",
+              "field": "closeunadj"
+            },
+            "right": {
+              "type": "div",
+              "left": {
+                "type": "mul",
+                "left": {
+                  "type": "ref",
+                  "ns": "row",
+                  "field": "atr_14_pct"
+                },
+                "right": {
+                  "type": "ref",
+                  "ns": "param",
+                  "field": "stop_atr"
+                }
+              },
+              "right": {
+                "type": "lit",
+                "value": 100
+              }
+            }
+          }
+        }
+      }
+    ]
+  },
+  "portfolio.order": [
+    "p1"
+  ],
+  "risk.rule.r0": {
+    "id": "r0",
+    "label": "Stopped out: sell all and cool down",
+    "when": {
+      "type": "all",
+      "items": [
+        {
+          "type": "is_known",
+          "arg": {
+            "type": "ref",
+            "ns": "pos",
+            "field": "stop"
+          }
+        },
+        {
+          "type": "lt",
+          "left": {
+            "type": "ref",
+            "ns": "pos",
+            "field": "last_price"
+          },
+          "right": {
+            "type": "ref",
+            "ns": "pos",
+            "field": "stop"
+          }
+        }
+      ]
+    },
+    "then": [
+      {
+        "type": "exit_fraction",
+        "fraction": {
+          "type": "lit",
+          "value": 1
+        }
+      },
+      {
+        "type": "cooldown",
+        "sessions": {
+          "type": "lit",
+          "value": 10
+        }
+      }
+    ],
+    "priority": 40
+  },
+  "risk.rule.r1": {
+    "id": "r1",
+    "label": "Initial stop",
+    "when": {
+      "type": "not",
+      "item": {
+        "type": "is_known",
+        "arg": {
+          "type": "ref",
+          "ns": "pos",
+          "field": "stop"
+        }
+      }
+    },
+    "then": [
+      {
+        "type": "set_stop",
+        "price": {
+          "type": "sub",
+          "left": {
+            "type": "ref",
+            "ns": "pos",
+            "field": "entry_price"
+          },
+          "right": {
+            "type": "ref",
+            "ns": "def",
+            "field": "stop_distance"
+          }
+        }
+      }
+    ],
+    "priority": 30
+  },
+  "risk.rule.r2": {
+    "id": "r2",
+    "label": "Breakeven at 2R",
+    "when": {
+      "type": "gte",
+      "left": {
+        "type": "ref",
+        "ns": "pos",
+        "field": "r"
+      },
+      "right": {
+        "type": "lit",
+        "value": 2
+      }
+    },
+    "then": [
+      {
+        "type": "set_stop",
+        "price": {
+          "type": "ref",
+          "ns": "pos",
+          "field": "entry_price"
+        }
+      }
+    ],
+    "priority": 20,
+    "once": "position"
+  },
+  "risk.rule.r3": {
+    "id": "r3",
+    "label": "Sell a third at 3R",
+    "when": {
+      "type": "gte",
+      "left": {
+        "type": "ref",
+        "ns": "pos",
+        "field": "r"
+      },
+      "right": {
+        "type": "lit",
+        "value": 3
+      }
+    },
+    "then": [
+      {
+        "type": "exit_fraction",
+        "fraction": {
+          "type": "lit",
+          "value": 0.33
+        }
+      }
+    ],
+    "priority": 10,
+    "once": "position"
+  },
+  "risk.rule.r4": {
+    "id": "r4",
+    "label": "Exit below the 50-day average",
+    "when": {
+      "type": "not",
+      "item": {
+        "type": "ref",
+        "ns": "row",
+        "field": "price_above_sma50d"
+      }
+    },
+    "then": [
+      {
+        "type": "exit_fraction",
+        "fraction": {
+          "type": "lit",
+          "value": 1
+        }
+      },
+      {
+        "type": "cooldown",
+        "sessions": {
+          "type": "lit",
+          "value": 10
+        }
+      }
+    ]
+  },
+  "risk.order": [
+    "r0",
+    "r1",
+    "r2",
+    "r3",
+    "r4"
+  ],
+  "execution.rule.e1": {
+    "id": "e1",
+    "label": "Market on open",
+    "when": {
+      "type": "lit",
+      "value": true
+    },
+    "then": [
+      {
+        "type": "order",
+        "order_type": "market",
+        "session": "open"
+      }
+    ]
+  },
+  "execution.order": [
+    "e1"
+  ],
+  "portfolio.allocation.order_by": [
+    {
+      "expr": {
+        "type": "ref",
+        "ns": "row",
+        "field": "rs_rating"
+      },
+      "direction": "desc"
+    },
+    {
+      "expr": {
+        "type": "ref",
+        "ns": "row",
+        "field": "ticker"
+      },
+      "direction": "asc"
+    }
+  ],
+  "portfolio.allocation.max_positions": {
+    "type": "ref",
+    "ns": "param",
+    "field": "max_names"
+  },
+  "portfolio.allocation.max_weight": {
+    "type": "lit",
+    "value": 0.25
+  },
+  "portfolio.allocation.max_exposure": {
+    "type": "lit",
+    "value": 1.0
+  },
+  "portfolio.allocation.cash_buffer": {
+    "type": "lit",
+    "value": 0
+  },
+  "portfolio.allocation.overflow": "scale"
+}
