@@ -102,8 +102,8 @@ def docker_compose_file(sigmarail_synthetic_dataset, pytestconfig):
 
 @pytest.fixture(scope="session")
 def docker_compose_project_name():
-    """Give each pytest process an isolated Compose project and container."""
-    return f"sigmarail-pytest-{os.getpid()}"
+    """Give each pytest process an isolated Compose project (AGENTS.md, test containers)."""
+    return f"sigmarail-test-clickhouse-{os.getpid()}"
 
 
 @pytest.fixture(scope="session")
