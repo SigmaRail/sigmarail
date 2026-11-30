@@ -1,6 +1,6 @@
 # 0028. Resting session orders: buy stops at a pivot and limit targets
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-11-30, #90)
 - **Date:** 2026-11-30
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.6 (Execution). Extends 0015; keeps 0011's daily decisions.
 
@@ -22,9 +22,10 @@
    - **Buy `stop`:** fills when high ≥ `stop`, at max(open, `stop`).
    - **Buy `stop_limit`:** does not fill when open > `limit`. Otherwise it fills as a `stop`.
    - **`limit` with session `day`:** a buy fills when low ≤ `limit`, at min(open, `limit`). A sell fills when high ≥ `limit`, at max(open, `limit`).
-   - **Same-bar conflict:** when a sell stop and a sell limit could both fill in one bar, or an entry and its attached stop both trigger in the entry bar, the stop is assumed to fill first.
+   - **Attached stop in the entry bar:** when the entry fills at the open, or the bar closes below the stop, the stop fills. When the entry fills during the session and the bar's low reaches the stop but its close does not, the order is unknown, and the stop is assumed to fill.
+   - **Sell stop and sell limit in one bar:** the order is unknown, and the stop is assumed to fill first.
 
-   Stated costs and slippage (0007) apply on top of these prices.
+   Stated costs and slippage (0007) apply on top of these prices. The trace flags every assumed fill. The backtest report shows how many there were and the P&L they account for.
 5. **Allocation counts resting entries.** When 0013's allocation step runs, a resting entry counts against `max_positions`, `max_weight` and `max_exposure` as if it fills.
 6. **Live.** Orders go to the broker before the open and are canceled after the close. A partial fill keeps the filled quantity. The rest of the order expires, and `order.last_status` records `partial`.
 
@@ -37,4 +38,5 @@ IBD, Minervini, TraderLion, Alex and ADR-based momentum traders all buy through 
 - `rules/effects.py` and `rules/actions.py` gain the new types, the session, `stop` and `attach_stop`, and validation of the table above.
 - A SigmaRail fill model gets synthetic-bar tests for every case above. This includes a gap through the stop, a gap above the limit and same-bar conflicts.
 - `run.trace` records each resting order with its trigger, fill price or expiry.
-- Intraday tactics remain out of scope until an intraday record exists. These include first-hour or opening-range highs and intraday volume confirmation. Volume on the breakout day can be checked by a rule at the next decision.
+- Intraday tactics remain out of scope until an intraday record exists. These include first-hour or opening-range highs and intraday volume confirmation. A check for them never runs only in live trading. Breakout-day volume and a close back below the pivot are checked by recipe rules at the next decision, which exit at D+1's open.
+- If assumed fills are a large share of a strategy's results, a later record may resolve just the flagged days with minute bars.

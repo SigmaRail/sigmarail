@@ -42,4 +42,4 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0025](0025-v3-only.md) | Version 3 is the only strategy implementation; schema 2 is abandoned | Accepted | anything that reads, edits or runs schema 2 strategies, `PipelineDocument`, legacy editors or MCP pipeline tools |
 | [0026](0026-shared-strategy-editing.md) | People and agents edit one strategy document; runs keep their own copy | Accepted | strategy saving and versioning, MCP strategy editing tools, Studio editor sync |
 | [0027](0027-save-incomplete-run-valid.md) | Saving accepts an incomplete strategy; running requires a valid one | Accepted | strategy save validation, run admission, diagnostics |
-| [0028](0028-resting-session-orders.md) | Resting session orders: buy stops at a pivot and limit targets | Proposed | Execution order types, sessions, fill models, entry stops |
+| [0028](0028-resting-session-orders.md) | Resting session orders: buy stops at a pivot and limit targets | Accepted | Execution order types, sessions, fill models, entry stops |
