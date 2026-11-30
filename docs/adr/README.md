@@ -39,3 +39,4 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0021](0021-source-field-names.md) | Exposed fields keep their source field name | Accepted | adding or renaming screener, catalog or MCP fields |
 | [0022](0022-structure-bands-and-extension.md) | Moving-average structure bands and volatility-scaled extension metrics | Accepted | `ema21d`, EMA transforms, ATR-distance or z-scored extension metrics |
 | [0023](0023-breadth-by-universe.md) | Market breadth components by point-in-time universe | Accepted | `broad_market_breadth`, McClellan breadth, regime breadth inputs |
+| [0024](0024-price-history-renames.md) | Keep every stored price row; the loader applies Sharadar renames | Proposed | `sep`/`sfp` loading, `daily_prices`, ticker renames, price-mart inputs |
