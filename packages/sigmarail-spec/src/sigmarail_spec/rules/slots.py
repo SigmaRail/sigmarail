@@ -43,13 +43,13 @@ SLOT_RULES: MappingProxyType[Slot, SlotRules] = MappingProxyType({
     ),
     "portfolio": SlotRules(
         "portfolio", "each symbol with an insight or holding",
-        frozenset({"cand", "pos", "acct", "order", "row"}) | COMMON_NAMESPACES,
+        frozenset({"cand", "pos", "sym", "acct", "order", "row"}) | COMMON_NAMESPACES,
         frozenset({"target_weight", "target_quantity", "exit"}),
         "no change to the position or working orders",
     ),
     "risk": SlotRules(
         "risk", "each open position",
-        frozenset({"pos", "acct", "order", "row"}) | COMMON_NAMESPACES,
+        frozenset({"pos", "sym", "acct", "order", "row"}) | COMMON_NAMESPACES,
         frozenset({"exit_fraction", "set_stop", "cooldown"}),
         "no change",
     ),
