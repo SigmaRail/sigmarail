@@ -10,8 +10,14 @@ as a second source of Spec behavior.
   decompiler contracts, generated capability documents, and package tests.
 - `src/sigmarail/` owns ClickHouse schema, transforms, loading, population, and data/query services.
 - `src/sigmarail_lab/` owns SigmaRail's LEAN integration and runtime adapters.
-- `studio/` owns Studio UI, API, MCP adapter, and authoring experience. It consumes Spec and does
-  not define independent strategy semantics.
+- `packages/backend/` (AppTension Django) is the only application service. SigmaRail code lives in
+  `apps/sigmarail_bridge/`: strategy storage, run admission and the GraphQL that serves both
+  clients. It consumes Spec and does not define independent strategy semantics.
+- `packages/mcp-server/` (Apollo MCP) is the only MCP; each tool is a GraphQL operation on the
+  backend. `packages/webapp/src/sigmaRail/` is the only Studio UI.
+- `studio/` is being retired ([ADR 0028](docs/adr/0028-application-boundaries.md)). Add no new code
+  there; move what you touch to the owners above. The component map is
+  [`docs/architecture/system-architecture.md`](docs/architecture/system-architecture.md).
 - `trading_lab/` owns LEAN project templates and runners. Its `sigmarail_spec/` subset is generated
   from `packages/sigmarail-spec/` and must not be edited by hand.
 - `packages/` contains deployable services and frontend packages. Services in this repository
