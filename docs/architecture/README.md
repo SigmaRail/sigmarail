@@ -10,6 +10,7 @@ Living design documents. Each states its status and the revision it describes. D
 | [reference/spy-buy-and-hold.md](reference/spy-buy-and-hold.md) | Accepted | SPY expected results; acceptance test for the slot framework |
 | [reference/liquid-universe.md](reference/liquid-universe.md) | Accepted | screening, price basis, missing history, incomplete-strategy rejection |
 | [reference/daily-momentum.md](reference/daily-momentum.md) | Accepted | ranking, allocation, exits and slot reuse |
+| [reference/example-strategies.md](reference/example-strategies.md) | Proposed | four example strategies beyond SPY, their capabilities, and what v3 can't express yet |
 | [data-sources.md](data-sources.md) | Reference | Sharadar price bases, TICKERS rows per table, coverage dates, storage caveats |
 
 Superseded documents carry a note at the top pointing to their replacement and should not be followed.

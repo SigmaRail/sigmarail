@@ -198,31 +198,94 @@ Rule order (`<slot>.order`) is not a conflict. If only one side reordered, that 
 
 ## 7. Tests
 
-- **Spec:**
+The [example strategies](reference/example-strategies.md) are the shared fixtures for every tier. SPY buy-and-hold stays as the smallest case. Each tier names its CI job; section 7.5 lists the CI changes needed first, because two of these suites don't run in CI today.
+
+### 7.1 Unit (CI job `unit`, pytest; `webapp`, jest)
+
+- **Examples:**
+  - every file in `examples/v3/` has zero diagnostics;
+  - `describe_rules` output matches a checked-in snapshot;
+  - `items()` matches its fixture.
+- **Rebuild from blank:** for each example, a checked-in list of operations (`tests/fixtures/editing/build-<id>.json`) applied to a blank document produces exactly the example. This proves the operations can express every part of a real strategy.
+- **Operations:**
   - each operation, including every failure in the section 3.4 table;
   - `apply` is all or nothing;
-  - `touched` matches the item keys;
-  - `diagnose` on a blank document returns every empty-slot and allocation problem, and the model errors give located, ID-based paths;
-  - `check_outline` catches duplicate rule IDs.
-- **Fixtures:** `packages/sigmarail-spec/tests/fixtures/editing/*.json` holds documents with their expected item maps, and merge cases (base, mine, theirs, expected result and conflicts). Pytest checks `items` against them. Jest checks the TypeScript `items` and `mergeDocuments`.
-- **Backend:**
-  - save without a hash or with a stale hash gives 409;
-  - two concurrent saves: the second gets 409;
+  - `touched` equals the changed item keys.
+- **Diagnostics:**
+  - a blank document returns every empty-slot and allocation problem;
+  - model errors carry rule-ID paths and `rule_id`;
+  - removing one action from an example yields exactly one diagnostic at that rule;
+  - mixing price bases (raw `closeunadj` against split-adjusted `sma50d`) is reported.
+- **Outline:** duplicate rule IDs, bad IDs and a missing slot are refused.
+- **Merge** (jest, from `tests/fixtures/editing/merge-*.json`, generated from the examples):
+  - edits to different rules merge;
+  - edits to the same rule conflict;
+  - edit against delete conflicts;
+  - reorders on both sides, and parameter edits on both sides.
+  - The TypeScript `items` matches the Python fixtures.
+- **Editor:**
+  - every example loads into the editor and saves back unchanged;
+  - priority and `once` controls, rule descriptions, and fields filtered by type.
+- **Runtime** (no LEAN, `StrategyRuntime` on synthetic sessions): each example has a short scenario with expected decisions per session, written like the existing reference documents:
+  - `trend-template-breakout`: entry size from risk, stop set, stop moved to breakeven at 2R once, a third sold at 3R once, a full exit below the 50-day average, and a 10-session cooldown that keeps the symbol out of the Universe.
+  - `pullback-in-uptrend`: a time exit after `hold_days`, and an exit on recovery.
+  - `liquid-rs-leaders`: an exit when the name leaves the universe, and allocation capped at `max_names`.
+  - `etf-momentum-rotation`: rotation, and going to cash.
+
+### 7.2 Integration (CI job `backend`, new; job `integration`, ClickHouse)
+
+- **Backend API** (Django test client with Postgres and Redis):
+  - creating a strategy without a hash works; saving an existing one without a hash or with a stale hash gives 409 with `current_hash`;
+  - two concurrent saves: the second gets 409, using two connections and the row lock;
   - no `-vN` copy appears;
-  - each save writes a revision with the right source;
-  - an incomplete document saves with diagnostics, and its backtest is refused;
-  - edit success, conflict, and `invalid_edit`;
-  - optimization admission;
-  - deployment uses the approval run's copy.
-- **Studio:** merge fixtures in jest. In a browser on the running stack: an agent edit through MCP appears while the editor is clean, and merges with an unsaved edit to a different rule.
+  - each save writes one revision with the right source; saving an unchanged document writes none;
+  - an incomplete example saves with diagnostics and `runnable: false`;
+  - edits: success, conflict, and `invalid_edit` with the failing index, leaving the stored document unchanged;
+  - admission: backtests and optimizations of a non-runnable strategy are refused before any record is created; a deployment uses the approval run's copy after the strategy has been edited;
+  - migration `0012` backfills one `import` revision per version 3 strategy.
+- **GraphQL / MCP:**
+  - `sigmarailEditStrategy` and `sigmarailSaveStrategy` record source `mcp`;
+  - a client header can't change the source;
+  - a tenant can't edit another tenant's strategy;
+  - `GetSigmaRailStrategyAuthoring` matches `v3_authoring()`;
+  - the allowlist contains the new mutation.
+- **ClickHouse** (`--sigmarail-clickhouse`, synthetic test database): each example's universe query compiles and runs for one date without errors.
+
+### 7.3 LEAN (CI job `lean-smoke`)
+
+- `trend-template-breakout` runs a backtest on the synthetic test database alongside SPY. The test checks that it finishes, places entries, triggers at least one stop or partial exit, and that its decision trace matches the runtime scenario in 7.1.
+- The other examples are added once the test database has fitting symbols.
+
+### 7.4 End to end (CI job `e2e`, new; Playwright in `packages/webapp`)
+
+The tests run against the Docker stack built from the PR, with the synthetic ClickHouse test database. Each scenario starts from a clean Postgres.
+
+1. **Build in Studio:** create a new strategy, build `pullback-in-uptrend` through the editor, and see the problem count fall to "runnable". Save, reload, and confirm the document equals the example.
+2. **Incomplete save:** save a strategy missing its Execution rule. It saves as "not runnable", and starting a backtest is refused with the diagnostic.
+3. **Agent and person together:** open `liquid-rs-leaders`, change a Portfolio rule without saving, and apply an agent edit to an Alpha rule through the GraphQL mutation behind `EditSigmaRailStrategy`. Studio merges both, highlights the agent's change, and saving keeps both.
+4. **Conflict:** as in 3, but both sides edit the same rule. The conflict panel appears; choose **Keep mine**, save, and confirm the agent's edit is replaced and recorded.
+5. **Legacy:** a schema 2 strategy opens read-only.
+6. **Run:** run `trend-template-breakout` as a backtest from Studio, and check that the job completes and its report lists trades.
+
+### 7.5 CI changes (done first, in PR 0)
+
+- **`webapp`:** add `pnpm --filter webapp test`. Jest doesn't run in CI today.
+- **`backend`** (new): Postgres 16 and Redis 7 service containers, then `pytest packages/backend`. The backend's tests don't run in CI today.
+- **`e2e`** (new):
+  - runs on the self-hosted runner that `lean-smoke` uses;
+  - builds and starts the stack, runs Playwright, and uploads traces when it fails;
+  - runs when `packages/webapp`, `packages/backend`, `packages/sigmarail-spec` or `src/sigmarail_lab` change.
+- **`ci-ok`** requires `backend`, and `e2e` when it ran.
 
 ## 8. Delivery
 
 | PR | Contents | Depends on |
 |---|---|---|
-| 1 | Spec: outline check, `diagnose`, `describe_rules`, items, operations, fixtures. Regenerate artifacts and check whether the LEAN vendor subset changes. | — |
-| 2 | Backend and MCP: migration `0012`, `strategy_store`, REST, admission, MCP tools and allowlist | 1 |
-| 3 | Studio: save and merge flow, editor changes | 2 |
+| 0 | CI: jest in `webapp`; new `backend` and `e2e` jobs (7.5). Example strategy files with zero-diagnostic tests and runtime scenarios (7.1). | — |
+| 1 | Spec: outline check, `diagnose`, `describe_rules`, items, operations, rebuild-from-blank and merge fixtures. Regenerate artifacts and check whether the LEAN vendor subset changes. | 0 |
+| 2 | Backend and MCP: migration `0012`, `strategy_store`, REST, admission, MCP tools and allowlist, integration tests | 1 |
+| 3 | Studio: save and merge flow, editor changes, jest tests, e2e scenarios 1–5 | 2 |
+| 4 | LEAN: `trend-template-breakout` in `lean-smoke`, e2e scenario 6 | 0, 3 |
 
 Deploying PR 2 runs migration `0012` on the workstation's Postgres. The rebuild and restart follow `docs/PRIMARY_DOCKER_RUNTIME.md`.
 
