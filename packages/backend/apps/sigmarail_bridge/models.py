@@ -73,6 +73,10 @@ class WorkspaceStrategyReference(TenantDependentModelMixin, TimestampedMixin):
     tags = models.JSONField(default=list, blank=True)
     spec_schema_version = models.PositiveSmallIntegerField(null=True, blank=True)
     content_hash = models.CharField(max_length=64, blank=True, default="")
+    # Applied in production from migration 0011 (2026-11-28). The columns are NOT NULL,
+    # so the model must set them on every insert.
+    authored_hash = models.CharField(max_length=64, blank=True, default="")
+    compiled_hash = models.CharField(max_length=64, blank=True, default="")
     compiler_version = models.CharField(max_length=80, blank=True, default="")
     parent_ir_id = models.CharField(max_length=255, blank=True, default="")
     parent_content_hash = models.CharField(max_length=64, blank=True, default="")
