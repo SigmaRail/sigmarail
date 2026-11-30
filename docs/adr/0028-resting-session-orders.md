@@ -1,0 +1,40 @@
+# 0028. Resting session orders: buy stops at a pivot and limit targets
+
+- **Status:** Proposed
+- **Date:** 2026-11-30
+- **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.6 (Execution). Extends 0015; keeps 0011's daily decisions.
+
+## Decision
+
+1. **Order types and sessions.** The Execution `order` action gains order types `stop` and `stop_limit`, a session `day`, and a `stop` price. Prices are expressions in the `raw` basis (0015). Time in force stays `day`: an unfilled order expires at D's close, and the next decision places it again or not. There are no good-till-canceled orders.
+
+   | `order_type` | Sessions | Side | Prices |
+   |---|---|---|---|
+   | `market` | `open`, `close` | buy, sell | none |
+   | `limit` | `open`, `close`, `day` | buy, sell | `limit` |
+   | `stop` | `day` | buy | `stop` |
+   | `stop_limit` | `day` | buy | `stop`, `limit` ≥ `stop` |
+
+   Sell stops stay with Risk's `set_stop` and 0015's `resting` rule.
+2. **Timing is unchanged.** Orders are decided before D's open on data through D−1 and rest for session D. Their quantity is fixed at decision time, sized at the `stop` price for stop orders and at the `limit` price for limit orders.
+3. **A protective stop can be attached to an entry.** An entry may carry `attach_stop`, a raw price. It becomes the position's `initial_stop` and a resting sell stop once the entry fills. Risk can change it from D+1.
+4. **Backtest fills on daily bars** follow these rules, implemented by a SigmaRail fill model rather than LEAN's default:
+   - **Buy `stop`:** fills when high ≥ `stop`, at max(open, `stop`).
+   - **Buy `stop_limit`:** does not fill when open > `limit`. Otherwise it fills as a `stop`.
+   - **`limit` with session `day`:** a buy fills when low ≤ `limit`, at min(open, `limit`). A sell fills when high ≥ `limit`, at max(open, `limit`).
+   - **Same-bar conflict:** when a sell stop and a sell limit could both fill in one bar, or an entry and its attached stop both trigger in the entry bar, the stop is assumed to fill first.
+
+   Stated costs and slippage (0007) apply on top of these prices.
+5. **Allocation counts resting entries.** When 0013's allocation step runs, a resting entry counts against `max_positions`, `max_weight` and `max_exposure` as if it fills.
+6. **Live.** Orders go to the broker before the open and are canceled after the close. A partial fill keeps the filled quantity. The rest of the order expires, and `order.last_status` records `partial`.
+
+## Why
+
+IBD, Minervini, TraderLion, Alex and ADR-based momentum traders all buy through a pivot during the session and take profit at a price. Waiting for a close above the pivot and buying at the next open is a different trade. It enters later at a higher price, with a different stop distance and risk. Resting orders keep decisions daily, as 0011 requires, without intraday data. The rules for daily-bar fills, including the pessimistic same-bar rule, keep backtests from looking better than live trading.
+
+## Consequences
+
+- `rules/effects.py` and `rules/actions.py` gain the new types, the session, `stop` and `attach_stop`, and validation of the table above.
+- A SigmaRail fill model gets synthetic-bar tests for every case above. This includes a gap through the stop, a gap above the limit and same-bar conflicts.
+- `run.trace` records each resting order with its trigger, fill price or expiry.
+- Intraday tactics remain out of scope until an intraday record exists. These include first-hour or opening-range highs and intraday volume confirmation. Volume on the breakout day can be checked by a rule at the next decision.
