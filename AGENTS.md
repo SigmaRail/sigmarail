@@ -53,6 +53,26 @@ The root `spec/` contains SigmaRail implementation manifests. The package's
   `packages/sigmarail-spec/tools/sync_lean_vendor.py`; review generated diffs.
 - Do not commit credentials, local runtime output, or user data.
 
+## Test containers
+
+This Mac's Docker runs the live stack, CI's self-hosted runner and local test runs, so test
+containers must be recognisable and removable without touching the live stack.
+
+- The live stack is Compose project `sigmarail` (`deploy/compose.primary.yml`) and nothing else.
+  Its containers are named `sigmarail-<service>-1` and never carry the test label.
+- Every test container is named `sigmarail-test-<suite>-...` and carries the label
+  `org.sigmarail.purpose=test` (with `org.sigmarail.suite=<suite>`). Today's suites:
+  `clickhouse` (pytest's ClickHouse, project `sigmarail-test-clickhouse-<pid>`) and `e2e`
+  (project `sigmarail-test-e2e`, `deploy/compose.e2e.yml`).
+- Test stacks are temporary: no named volumes, no fixed host ports except the e2e UI (4310),
+  and they are torn down when the run ends. They are the one exception to "no Compose stacks
+  run from a worktree".
+- Check for running test containers with
+  `docker ps --filter label=org.sigmarail.purpose=test`; remove leftovers with
+  `scripts/docker-test-cleanup.sh`. Never remove containers by name pattern or image.
+- LEAN backtest containers are named by the LEAN CLI (`lean_cli_*`) and can't be labelled;
+  check for them separately.
+
 ## Production and LEAN
 
 - Read production ClickHouse only through the data-updater container's own connection:
@@ -61,7 +81,7 @@ The root `spec/` contains SigmaRail implementation manifests. The package's
   explicit approval for that action. Production also holds views defined in no source file;
   audit `system.tables` as well as the repository.
 - Run the lean-smoke tests locally with `scripts/lean-smoke-local.sh [image]`. It uses CI's exact
-  command and refuses to start while another test ClickHouse or LEAN container is running.
+  command and refuses to start while a test container or LEAN container is running.
 - The LEAN runtime is the fork `SigmaRail/Lean`. Its working branch is `SigmaRail/master`; `master`
   mirrors upstream QuantConnect. Upstream workflows there need QuantConnect runners and never run.
   Merging to `SigmaRail/master` publishes `ghcr.io/sigmarail/lean/lean-clickhouse:<sha12>`;
