@@ -1,0 +1,212 @@
+"""Universe capture for a version 3 run (ADR 0014, ADR 0015; issue #33 M1)."""
+
+from __future__ import annotations
+
+import copy
+import json
+import re
+from datetime import date, datetime
+from pathlib import Path
+
+import pytest
+
+SPY_DOCUMENT = Path(__file__).resolve().parents[1] / "packages" / "sigmarail-spec" / "examples" / "v3" / "spy-buy-and-hold.json"
+
+
+def ref(field: str, ns: str = "row") -> dict:
+    return {"type": "ref", "ns": ns, "field": field}
+
+
+def lit(value) -> dict:
+    return {"type": "lit", "value": value}
+
+
+def liquidity_document() -> dict:
+    """The SPY reference document with a two-name liquidity Universe query."""
+    doc = json.loads(SPY_DOCUMENT.read_text(encoding="utf-8"))
+    doc["params"]["min_adv"] = {"type": "number", "value": 20e6}
+    doc["universe"]["query"] = {
+        "type": "query", "version": 3, "from": "screener",
+        "fields": {"ticker": ref("ticker"), "closeunadj": ref("closeunadj"), "adv20_dollar": ref("adv20_dollar")},
+        "where": {"type": "gte", "left": ref("adv20_dollar"), "right": ref("min_adv", "param")},
+        "order_by": [{"expr": ref("adv20_dollar"), "direction": "desc"}],
+        "limit": lit(2),
+    }
+    return doc
+
+
+# --- decision dates -------------------------------------------------------------------------
+
+def test_decision_dates_are_the_sessions_before_each_session_in_range():
+    from sigmarail.v3_capture import decision_dates
+
+    sessions = ["2024-12-05", "2024-11-27", "2024-11-29", "2024-12-02", "2024-12-03", "2024-12-04"]
+    # Sessions 12-02..12-05 decide on 11-29, 12-02, 12-03 and 12-04.
+    assert decision_dates(sessions, start="2024-12-02", end="2024-12-05") == [
+        "2024-11-29", "2024-12-02", "2024-12-03", "2024-12-04"]
+    # A start that is not a session still uses the latest session before it.
+    assert decision_dates(sessions, start="2024-11-30", end="2024-12-02") == ["2024-11-29"]
+    # Nothing before start: the first session has no decision date.
+    assert decision_dates(sessions, start="2024-11-01", end="2024-11-29") == ["2024-11-27"]
+    with pytest.raises(ValueError):
+        decision_dates(sessions, start="2024-12-05", end="2024-12-02")
+
+
+# --- capture with a fake warehouse ------------------------------------------------------------
+
+class _Result:
+    def __init__(self, names, rows):
+        self.column_names = names
+        self.result_rows = rows
+
+
+class _FakeScreener:
+    """Answers the session listing and v3 queries from an in-memory screener."""
+
+    def __init__(self, rows: dict[str, dict[str, dict]]):
+        self.rows = rows  # {as_of: {ticker: {closeunadj, adv20_dollar}}}
+        self.calls: list[tuple[str, dict]] = []
+
+    def query(self, sql, parameters=None):
+        self.calls.append((sql, dict(parameters or {})))
+        if "GROUP BY date" in sql:
+            through = parameters["through"]
+            return _Result(["date"], [(date.fromisoformat(d),) for d in sorted(self.rows, reverse=True) if d <= through])
+        day = self.rows.get(parameters["as_of"], {})
+        names = ["ticker", "closeunadj", "adv20_dollar"]
+        if " IN " in sql:
+            wanted = {v for k, v in parameters.items() if k not in {"as_of", "row_limit"} and isinstance(v, str)}
+            picked = sorted(t for t in day if t in wanted)
+        else:
+            floor = next(v for k, v in parameters.items() if k not in {"as_of", "row_limit"})
+            picked = sorted((t for t in day if day[t]["adv20_dollar"] >= floor),
+                            key=lambda t: (-day[t]["adv20_dollar"], t))[: parameters.get("row_limit")]
+        return _Result(names, [(t, day[t]["closeunadj"], day[t]["adv20_dollar"]) for t in picked])
+
+
+def _row(px, adv):
+    return {"closeunadj": px, "adv20_dollar": adv}
+
+
+FAKE_ROWS = {
+    "2032-03-01": {"A": _row(10.0, 100e6), "B": _row(20.0, 50e6), "C": _row(30.0, 30e6)},
+    "2032-03-02": {"A": _row(11.0, 100e6), "B": _row(21.0, 10e6), "C": _row(31.0, 60e6)},
+    "2032-03-03": {"A": _row(12.0, 100e6), "B": _row(22.0, 5e6), "D": _row(40.0, 40e6)},
+    "2032-03-04": {"A": _row(13.0, 100e6), "B": _row(23.0, 90e6), "D": _row(41.0, 40e6)},
+}
+
+EXPECTED_MEMBERS = {
+    "2032-03-01": [{"ticker": "A", "closeunadj": 10.0, "adv20_dollar": 100e6},
+                   {"ticker": "B", "closeunadj": 20.0, "adv20_dollar": 50e6}],
+    "2032-03-02": [{"ticker": "A", "closeunadj": 11.0, "adv20_dollar": 100e6},
+                   {"ticker": "C", "closeunadj": 31.0, "adv20_dollar": 60e6}],
+    "2032-03-03": [{"ticker": "A", "closeunadj": 12.0, "adv20_dollar": 100e6},
+                   {"ticker": "D", "closeunadj": 40.0, "adv20_dollar": 40e6}],
+}
+EXPECTED_OTHERS = {
+    # D has no 03-01 row; C has no 03-03 row.
+    "2032-03-01": {"C": {"ticker": "C", "closeunadj": 30.0, "adv20_dollar": 30e6}},
+    "2032-03-02": {"B": {"ticker": "B", "closeunadj": 21.0, "adv20_dollar": 10e6}},
+    "2032-03-03": {"B": {"ticker": "B", "closeunadj": 22.0, "adv20_dollar": 5e6}},
+}
+
+
+def test_capture_has_members_in_query_order_and_others_for_every_member_ticker():
+    from sigmarail.v3_capture import build_capture
+    from sigmarail_lab.v3.runtime import Capture
+
+    client = _FakeScreener(FAKE_ROWS)
+    capture = build_capture(liquidity_document(), {}, start="2032-03-02", end="2032-03-04", client=client)
+
+    assert capture["kind"] == "sigmarail.universe_capture" and capture["version"] == 1
+    assert capture["fields"] == ["ticker", "closeunadj", "adv20_dollar"]
+    assert capture["members"] == EXPECTED_MEMBERS
+    assert capture["others"] == EXPECTED_OTHERS
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}", capture["query_sql_hash"])
+    # The session listing never looks at the end session itself.
+    assert client.calls[0][1] == {"through": "2032-03-03"}
+    # The others query keeps the fields, filters on the tickers and has no limit.
+    others_sql = [sql for sql, _ in client.calls if " IN " in sql]
+    assert others_sql and all("LIMIT" not in sql and ">=" not in sql for sql in others_sql)
+    # The runtime accepts it.
+    parsed = Capture.from_json(capture)
+    assert parsed.other(date(2032, 3, 2), "B")["closeunadj"] == 21.0
+
+
+def test_capture_is_deterministic_and_binds_parameter_overrides():
+    from sigmarail.v3_capture import build_capture
+
+    first = build_capture(liquidity_document(), {}, start="2032-03-02", end="2032-03-04", client=_FakeScreener(FAKE_ROWS))
+    again = build_capture(liquidity_document(), {}, start="2032-03-02", end="2032-03-04", client=_FakeScreener(FAKE_ROWS))
+    assert json.dumps(first, sort_keys=True) == json.dumps(again, sort_keys=True)
+
+    strict = build_capture(liquidity_document(), {"min_adv": 95e6}, start="2032-03-02", end="2032-03-04",
+                           client=_FakeScreener(FAKE_ROWS))
+    assert {d: [r["ticker"] for r in rows] for d, rows in strict["members"].items()} == {
+        "2032-03-01": ["A"], "2032-03-02": ["A"], "2032-03-03": ["A"]}
+    assert strict["others"] == {}
+
+
+def test_capture_rejects_invalid_documents_and_undeclared_parameters():
+    from sigmarail_spec.document import DocumentError
+
+    from sigmarail.v3_capture import build_capture
+
+    client = _FakeScreener(FAKE_ROWS)
+    with pytest.raises(DocumentError):
+        build_capture(liquidity_document(), {"nope": 1}, start="2032-03-02", end="2032-03-04", client=client)
+    broken = copy.deepcopy(liquidity_document())
+    del broken["execution"]
+    with pytest.raises(DocumentError):
+        build_capture(broken, {}, start="2032-03-02", end="2032-03-04", client=client)
+    assert client.calls == []
+
+
+# --- ClickHouse -----------------------------------------------------------------------------
+
+SEED_DATES = sorted(FAKE_ROWS)
+
+
+@pytest.fixture
+def seeded(global_client):
+    table = "screener_price_tech_daily"
+
+    def clear():
+        global_client.command(
+            f"ALTER TABLE {table} DELETE WHERE date >= %(lo)s AND date <= %(hi)s SETTINGS mutations_sync = 2",
+            parameters={"lo": SEED_DATES[0], "hi": SEED_DATES[-1]})
+
+    clear()
+    rows = []
+    for day, tickers in FAKE_ROWS.items():
+        for ticker, values in tickers.items():
+            rows.append((f"V3C{ticker}", date.fromisoformat(day), "common_stock", values["closeunadj"],
+                         values["adv20_dollar"], datetime(2032, 3, 9, 18, 0)))
+    global_client.insert(
+        table, rows,
+        column_names=["ticker", "date", "security_type", "closeunadj", "adv20_dollar", "lastupdated"],
+    )
+    yield global_client
+    clear()
+
+
+def _prefixed(value):
+    if isinstance(value, dict):
+        return {(f"V3C{k}" if len(k) == 1 else k): _prefixed(v) for k, v in value.items()} | (
+            {"ticker": f"V3C{value['ticker']}"} if "ticker" in value else {})
+    if isinstance(value, list):
+        return [_prefixed(v) for v in value]
+    return value
+
+
+@pytest.mark.integration
+def test_capture_on_clickhouse_matches_the_seeded_screener(seeded):
+    from sigmarail.v3_capture import build_capture
+
+    doc = liquidity_document()
+    # Only the seeded tickers: the shared baseline ends long before 2032.
+    capture = build_capture(doc, {}, start="2032-03-02", end="2032-03-04", client=seeded)
+
+    assert capture["members"] == _prefixed(EXPECTED_MEMBERS)
+    assert capture["others"] == _prefixed(EXPECTED_OTHERS)
+    assert list(capture["members"]) == ["2032-03-01", "2032-03-02", "2032-03-03"]

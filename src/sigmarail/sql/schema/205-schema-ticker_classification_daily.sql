@@ -57,7 +57,7 @@ seed_rows AS (
         t.sicsector AS sicsector,
         t.sicindustry AS sicindustry,
         now() AS lastupdated
-    FROM tickers AS t FINAL
+    FROM (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t
     LEFT ANTI JOIN (
         SELECT ticker
         FROM ticker_classification_daily FINAL
@@ -93,7 +93,7 @@ SELECT
     now() AS lastupdated
 FROM daily_metrics dm FINAL
 INNER JOIN updates_dates ud ON dm.date = ud.date
-INNER JOIN tickers t FINAL ON dm.ticker = t.ticker
+INNER JOIN (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t ON dm.ticker = t.ticker
 WHERE dm.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
   AND NOT startsWith(dm.ticker, '^')
 UNION ALL

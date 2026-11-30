@@ -1,0 +1,186 @@
+"""Version 3 jobs in the backtest runner: capture, run package, project and LEAN command (#33 M1)."""
+
+from __future__ import annotations
+
+import base64
+import json
+import sys
+import types
+from datetime import date
+from pathlib import Path
+
+import pytest
+from sigmarail_studio_mcp.backtest_runner import runner
+from sigmarail_studio_mcp.backtest_runner import v3 as v3_jobs
+
+REPO = Path(__file__).resolve().parents[2]
+SPY_DOCUMENT = json.loads((REPO / "packages/sigmarail-spec/examples/v3/spy-buy-and-hold.json").read_text())
+COSTS = {"commission_per_share": 0.005, "commission_minimum": 1.0, "slippage_bps": 5.0}
+STATED = {
+    "start": "2024-12-02", "end": "2024-12-05", "cash": 100000.0, "benchmark": "SPY", "costs": COSTS,
+    "brokerage": {"model": "default", "account_type": "cash"},
+}
+SESSIONS = ["2024-11-29", "2024-12-02", "2024-12-03", "2024-12-04", "2024-12-05"]
+
+
+class _Result:
+    def __init__(self, names, rows):
+        self.column_names = names
+        self.result_rows = rows
+
+
+class _SpyScreener:
+    """The screener has SPY on every session."""
+
+    def __init__(self):
+        self.calls = []
+        self.closed = False
+
+    def query(self, sql, parameters=None):
+        self.calls.append((sql, parameters))
+        if "GROUP BY date" in sql:
+            return _Result(["date"], [(date.fromisoformat(d),) for d in reversed(SESSIONS) if d <= parameters["through"]])
+        if " IN " in sql:
+            return _Result(["ticker"], [])
+        return _Result(["ticker"], [("SPY",)])
+
+    def close(self):
+        self.closed = True
+
+
+def _env(run_spec=STATED, strategy=SPY_DOCUMENT):
+    return {
+        "SIGMARAIL_STRATEGY_BASE64": base64.b64encode(json.dumps(strategy).encode()).decode(),
+        "SIGMARAIL_STRATEGY_CONTENT_HASH": "f" * 64,
+        "SIGMARAIL_STRATEGY_SCHEMA_VERSION": "3",
+        v3_jobs.V3_RUN_SPEC_ENV: json.dumps(run_spec),
+    }
+
+
+def _params(cmd):
+    out = {}
+    for i, token in enumerate(cmd):
+        if token == "--parameter":
+            out[cmd[i + 1]] = cmd[i + 2]
+    return out
+
+
+def test_only_schema_version_3_jobs_take_the_v3_path():
+    assert v3_jobs.is_v3_job(_env())
+    # Legacy specs also carry schema version 3; only a v3 run spec selects the v3 path.
+    legacy = {k: v for k, v in _env().items() if k != v3_jobs.V3_RUN_SPEC_ENV}
+    assert not v3_jobs.is_v3_job(legacy)
+    assert not v3_jobs.is_v3_job({})
+    with pytest.raises(v3_jobs.V3JobError, match="version 3 strategy document"):
+        v3_jobs.v3_job_inputs(_env(strategy={"SchemaVersion": 3}))
+
+
+@pytest.mark.parametrize("change, message", [
+    (lambda s: {k: v for k, v in s.items() if k != "cash"}, "missing cash"),
+    (lambda s: {**s, "data_snapshot": "x"}, "unexpected data_snapshot"),
+])
+def test_job_inputs_require_exactly_the_stated_run_spec(change, message):
+    with pytest.raises(v3_jobs.V3JobError, match=message):
+        v3_jobs.v3_job_inputs(_env(change(STATED)))
+    with pytest.raises(v3_jobs.V3JobError):
+        v3_jobs.v3_job_inputs({**_env(), v3_jobs.V3_RUN_SPEC_ENV: ""})
+
+
+def test_run_package_pins_capture_params_and_complete_run_spec():
+    from sigmarail_lab.v3.run_package import content_hash, parse_run_package
+
+    package = v3_jobs.build_v3_run_package(SPY_DOCUMENT, STATED, client=_SpyScreener(), source="clickhouse:h:8123/db")
+
+    parsed = parse_run_package(package)
+    capture = package["capture"]
+    assert list(capture["members"]) == ["2024-11-29", "2024-12-02", "2024-12-03", "2024-12-04"]
+    assert all(rows == [{"ticker": "SPY"}] for rows in capture["members"].values())
+    assert package["params"] == {"target": 0.95}
+    assert package["run_spec"] == {**STATED, "data_snapshot": f"clickhouse:h:8123/db;capture={content_hash(capture)}"}
+    assert parsed.hashes["capture"] == content_hash(capture)
+
+
+def test_lean_command_carries_only_the_two_run_package_parameters(tmp_path):
+    from sigmarail_lab.v3.run_package import LEAN_PARAMETER_PATH, LEAN_PARAMETER_SHA256
+
+    cmd = v3_jobs.build_v3_lean_cmd(python="python", wrapper=tmp_path / "w.py", project="proj", output_rel="out",
+                                    image="img", lean_config=tmp_path / "lean.json", package_hash="sha256:abc")
+    assert _params(cmd) == {LEAN_PARAMETER_PATH: "run-package.json", LEAN_PARAMETER_SHA256: "sha256:abc"}
+    docker = json.loads(cmd[cmd.index("--extra-docker-config") + 1])
+    assert docker == {"environment": {"PYTHONPATH": "/LeanCLI"}}
+
+
+def test_staged_project_runs_the_v3_algorithm_from_its_package(tmp_path):
+    package = v3_jobs.build_v3_run_package(SPY_DOCUMENT, STATED, client=_SpyScreener(), source="clickhouse:h:8123/db")
+    staged = v3_jobs.stage_v3_project(tmp_path, job_id="job-v3", ir_id="spy", package=package)
+
+    config = json.loads((staged.root / "config.json").read_text())
+    assert config["algorithm-type-name"] == "SigmaRailV3Algorithm"
+    assert config["parameters"] == {}
+    assert (staged.root / "main.py").read_text() == (staged.root / "sigmarail_lab/v3/lean_main.py").read_text()
+    assert json.loads((staged.root / "run-package.json").read_text()) == package
+
+
+def test_v3_jobs_never_detach(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "lean_workspace_root", lambda: tmp_path)
+    with pytest.raises(ValueError, match="blocking"):
+        runner.run_job("job-v3", "spy", "2024-12-02", "2024-12-05", extra_env=_env(), detach=True)
+
+
+def test_run_job_v3_runs_lean_with_the_package_and_records_the_sessions_artifact(tmp_path, monkeypatch):
+    """The whole worker path with LEAN and the stores replaced by fakes."""
+    screener = _SpyScreener()
+    monkeypatch.setattr("sigmarail_studio_mcp.backtest_runner.ch_client.get_client", lambda: screener)
+    monkeypatch.setattr(runner, "lean_workspace_root", lambda: tmp_path)
+    monkeypatch.setattr(runner, "python_for_lean", lambda: "python")
+    monkeypatch.setattr(runner, "_clickhouse_host_for_lean_container", lambda: "ch-host")
+    statuses = []
+    monkeypatch.setattr(runner, "_update_postgres_job", lambda job_id, *, status, **kw: statuses.append(status) or True)
+    monkeypatch.setattr(runner, "_postgres_job_status", lambda job_id: "running")
+    monkeypatch.setattr(runner, "_read_lean_result_summary", lambda path: {"total_return": 0.01})
+    recorded = {}
+    monkeypatch.setattr(runner, "_insert_strategy_run", lambda **kw: recorded.update(kw))
+    models = types.ModuleType("apps.sigmarail_bridge.models")
+
+    class _Refs:
+        class objects:
+            @staticmethod
+            def filter(**kw):
+                return types.SimpleNamespace(exists=lambda: False)
+
+    models.WorkspaceBacktestReference = _Refs
+    for name in ("apps", "apps.sigmarail_bridge"):
+        monkeypatch.setitem(sys.modules, name, sys.modules.get(name) or types.ModuleType(name))
+    monkeypatch.setitem(sys.modules, "apps.sigmarail_bridge.models", models)
+    launched = {}
+
+    class _Proc:
+        def __init__(self, cmd, cwd, stdout, stderr):
+            launched["cmd"] = cmd
+            launched["lean_config"] = json.loads(Path(cmd[cmd.index("--lean-config") + 1]).read_text())
+            out = tmp_path / cmd[cmd.index("--output") + 1]
+            (out / v3_jobs.SESSIONS_ARTIFACT).write_text("{}")
+            stdout.write(b"Engine.Main(): Analysis Complete\n")
+
+        def wait(self):
+            return 0
+
+        def poll(self):
+            return 0
+
+    monkeypatch.setattr(runner.subprocess, "Popen", _Proc)
+
+    result = runner.run_job("job-v3", "spy", "2024-12-02", "2024-12-05", extra_env=_env(), detach=False)
+
+    assert result["status"] == "done", result
+    assert statuses[0] == "running" and statuses[-1] == "done"
+    cmd = launched["cmd"]
+    package = json.loads((tmp_path / ".sigmarail/runs/job-v3/project/run-package.json").read_text())
+    assert _params(cmd) == {"sigmarail-run-package": "run-package.json",
+                            "sigmarail-run-package-sha256": package["hashes"]["package"]}
+    assert recorded["v3_sessions_json"].name == "sigmarail-v3-sessions.json"
+    assert screener.closed
+    # The provider's in-memory range is the run's dates; the overlay is removed after the run.
+    assert launched["lean_config"]["clickhouse-backtest-start"] == "2024-12-02"
+    assert launched["lean_config"]["clickhouse-backtest-end"] == "2024-12-05"
+    assert not (tmp_path / ".lean-config-job-v3.json").exists()

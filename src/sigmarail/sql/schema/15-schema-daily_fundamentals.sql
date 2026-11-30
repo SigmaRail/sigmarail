@@ -580,7 +580,7 @@ SELECT
     art_derived.cash_posture_disagree AS art_cash_posture_disagree
 
 FROM daily_metrics dm FINAL
-INNER JOIN tickers t FINAL ON dm.ticker = t.ticker
+INNER JOIN (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t ON dm.ticker = t.ticker
 INNER JOIN tickers_needing_update tnu ON dm.ticker = tnu.ticker
 ASOF LEFT JOIN mrt FINAL ON dm.ticker = mrt.ticker AND dm.date >= mrt.date
 ASOF LEFT JOIN mrt_derived FINAL ON dm.ticker = mrt_derived.ticker AND dm.date >= mrt_derived.date

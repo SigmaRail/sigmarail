@@ -1,4 +1,4 @@
-# Save a private strategy version after validating and compiling its canonical PipelineDocument.
+# Save a private strategy version after validating and compiling its canonical PipelineDocument, or a version 3 strategy document (kind sigmarail.strategy, version 3).
 mutation SaveSigmaRailStrategy(
   $tenantId: ID!
   $irId: String!

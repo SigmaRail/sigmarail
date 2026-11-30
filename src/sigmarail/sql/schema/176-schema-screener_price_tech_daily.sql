@@ -404,7 +404,7 @@ LEFT JOIN (
     WHERE date BETWEEN addDays(toDate({chunk_start_date:String}), -40) AND toDate({chunk_end_date:String})
 ) AS dv
     ON dm.ticker = dv.ticker AND dm.date = dv.date
-LEFT JOIN tickers AS t FINAL
+LEFT JOIN (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t
     ON dm.ticker = t.ticker
 LEFT JOIN (
     -- security_type mapping v1 (ADR 0016): Sharadar TICKERS category -> security_type.

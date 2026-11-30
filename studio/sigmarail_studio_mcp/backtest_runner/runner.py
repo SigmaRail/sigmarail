@@ -27,6 +27,7 @@ from sigmarail_studio_mcp.backtest_runner.project_registry import (
     resolve_output_rel,
 )
 from sigmarail_studio_mcp.backtest_runner.project_staging import stage_lean_project
+from sigmarail_studio_mcp.backtest_runner import v3 as v3_jobs
 
 logger = logging.getLogger(__name__)
 
@@ -157,6 +158,14 @@ def _write_lean_clickhouse_config(
     path.write_text(json.dumps(config, indent=2) + "\n")
     path.chmod(0o600)
     return path
+
+
+def _clickhouse_source_name() -> str:
+    """Name the ClickHouse database the worker captures Universe rows from (no credentials)."""
+    from sigmarail_studio_mcp.backtest_runner.ch_client import _get_settings
+
+    settings = _get_settings()
+    return f"clickhouse:{settings['host']}:{settings['port']}/{settings['database']}"
 
 
 def _lean_container_name(job_id: str) -> str:
@@ -712,6 +721,7 @@ def _insert_strategy_run(
     clickhouse_password: str,
     clickhouse_database: str,
     extra_env: dict[str, str] | None = None,
+    v3_sessions_json: Path | None = None,
 ) -> None:
     """Replicate the 'Record run in ClickHouse' step from backtest.yml."""
     lean_cli_name = str(project.get("lean_cli_name") or project.get("id"))
@@ -785,6 +795,10 @@ def _insert_strategy_run(
     config_json = lean_root / str(project.get("config_json") or f"{lean_cli_name}/config.json")
     if config_json.exists():
         cmd += ["--config-json", str(config_json)]
+    if v3_sessions_json is not None:
+        if not v3_sessions_json.is_file():
+            raise RuntimeError(f"Version 3 run produced no {v3_sessions_json.name}")
+        cmd += ["--v3-sessions-json", str(v3_sessions_json)]
 
     result = subprocess.run(cmd, env=env, capture_output=True, text=True)
     if result.returncode != 0:
@@ -1010,12 +1024,28 @@ def run_job(
     lean_project = str(project["id"])
 
     lean_root = lean_workspace_root()
-    staged = stage_lean_project(
-        lean_root,
-        job_id=job_id,
-        strategy_id=ir_id,
-        algorithm_parameters=_strategy_algorithm_parameters(extra_env),
-    )
+    v3_package: dict[str, Any] | None = None
+    if v3_jobs.is_v3_job(extra_env):
+        if detach:
+            raise ValueError("Version 3 jobs run only in the blocking backtest worker.")
+        # ADR 0014: capture the Universe rows before LEAN starts; the package pins them.
+        strategy_document, stated_run_spec = v3_jobs.v3_job_inputs(extra_env or {})
+        capture_client = get_client()
+        try:
+            v3_package = v3_jobs.build_v3_run_package(
+                strategy_document, stated_run_spec, client=capture_client,
+                source=_clickhouse_source_name(),
+            )
+        finally:
+            capture_client.close()
+        staged = v3_jobs.stage_v3_project(lean_root, job_id=job_id, ir_id=ir_id, package=v3_package)
+    else:
+        staged = stage_lean_project(
+            lean_root,
+            job_id=job_id,
+            strategy_id=ir_id,
+            algorithm_parameters=_strategy_algorithm_parameters(extra_env),
+        )
     project = dict(project)
     project["lean_cli_name"] = staged.project_name
     project["config_json"] = str(staged.root / "config.json")
@@ -1046,6 +1076,8 @@ def run_job(
     )
     lean_project_config = dict(project)
     lean_project_config["lean_config_overlay"] = str(lean_config_path)
+    if v3_package is not None:
+        v3_jobs.configure_v3_lean_config(lean_config_path, v3_package["run_spec"])
 
     merged_env = _merge_extra_env(extra_env, lean_project=lean_project)
     docker_env: dict[str, str] = {
@@ -1066,25 +1098,38 @@ def run_job(
     docker_env.update({k: v for k, v in merged_env.items() if k != "lean_project"})
     extra_docker_config = json.dumps({"environment": docker_env})
 
-    cmd = _build_lean_cmd(
-        lean_root=lean_root,
-        project=lean_project_config,
-        output_rel=output_rel,
-        image=image,
-        start_date=start_date,
-        end_date=end_date,
-        job_id=job_id,
-        ir_id=ir_id,
-        extra_docker_config=extra_docker_config,
-        container_ch_host=container_ch_host,
-        container_ch_port=container_ch_port,
-        container_ch_user=container_ch_user,
-        container_ch_database=container_ch_database,
-        algorithm_parameters=_strategy_algorithm_parameters(merged_env),
-        data_mode=merged_env.get("data_mode") or merged_env.get("data-mode") or merged_env.get("clickhouse-data-mode"),
-        extra_env=merged_env,
-        sigmarail_api_url=query_url,
-    )
+    if v3_package is not None:
+        # The run package carries the strategy, params and run spec; the container
+        # gets no strategy or credential environment and LEAN only the package identity.
+        cmd = v3_jobs.build_v3_lean_cmd(
+            python=python_for_lean(),
+            wrapper=Path(str(project["composite_wrapper"])),
+            project=str(project["lean_cli_name"]),
+            output_rel=output_rel,
+            image=image,
+            lean_config=lean_config_path,
+            package_hash=v3_package["hashes"]["package"],
+        )
+    else:
+        cmd = _build_lean_cmd(
+            lean_root=lean_root,
+            project=lean_project_config,
+            output_rel=output_rel,
+            image=image,
+            start_date=start_date,
+            end_date=end_date,
+            job_id=job_id,
+            ir_id=ir_id,
+            extra_docker_config=extra_docker_config,
+            container_ch_host=container_ch_host,
+            container_ch_port=container_ch_port,
+            container_ch_user=container_ch_user,
+            container_ch_database=container_ch_database,
+            algorithm_parameters=_strategy_algorithm_parameters(merged_env),
+            data_mode=merged_env.get("data_mode") or merged_env.get("data-mode") or merged_env.get("clickhouse-data-mode"),
+            extra_env=merged_env,
+            sigmarail_api_url=query_url,
+        )
 
     log_path = output_path / "lean-backtest.log"
     started_at = datetime.utcnow()
@@ -1319,6 +1364,9 @@ def run_job(
                     clickhouse_password=container_ch_password,
                     clickhouse_database=container_ch_database,
                     extra_env=merged_env,
+                    v3_sessions_json=(
+                        output_path / v3_jobs.SESSIONS_ARTIFACT if v3_package is not None else None
+                    ),
                 )
             else:
                 # Retain the ClickHouse recorder for legacy jobs that have no

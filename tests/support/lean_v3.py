@@ -81,7 +81,7 @@ def seed_database(
         f"""CREATE TABLE {database}.tickers (
             `table` String, permaticker String, ticker LowCardinality(String), isdelisted String,
             firstpricedate String, lastpricedate String, lastupdated DateTime DEFAULT now()
-        ) ENGINE = ReplacingMergeTree(lastupdated) ORDER BY (permaticker)""",
+        ) ENGINE = ReplacingMergeTree(lastupdated) ORDER BY (`table`, permaticker)""",
     )
     price_rows = list(prices)
     values = ", ".join("(" + ", ".join(_literal(r[c]) for c in PRICE_COLUMNS) + ")" for r in price_rows)

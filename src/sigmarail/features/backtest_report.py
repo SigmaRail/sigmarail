@@ -530,6 +530,23 @@ def _read_accounting_artifacts(client: Any, run_id: str, artifact_types: list[st
     return payloads.get("accounting_ledger"), payloads.get("order_events")
 
 
+def _read_v3_sessions(client: Any, run_id: str, artifact_types: list[str]) -> Any:
+    """A version 3 run's ``sigmarail-v3-sessions.json``: decisions, slot records, sessions, orders."""
+    if "v3_sessions" not in artifact_types:
+        return None
+    rows = client.query(
+        "SELECT artifact_json FROM strategy_run_artifacts FINAL"
+        " WHERE run_id = %(run_id)s AND artifact_type = 'v3_sessions' LIMIT 1",
+        parameters={"run_id": run_id},
+    )
+    if not rows.result_rows:
+        return None
+    try:
+        return sanitize_artifact(json.loads(rows.result_rows[0][0]))
+    except (ValueError, TypeError, RecursionError):
+        return None
+
+
 def _strategy_lineage(client: Any, run_id: str, ir_content_hash: Any) -> dict[str, Any]:
     """Resolve only a run-bound snapshot; never substitute today's mutable spec."""
     rows = client.query(
@@ -692,6 +709,7 @@ def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
         run.get("total_return"),
     )
     accounting_ledger, order_events = _read_accounting_artifacts(client, run_id, artifact_types)
+    v3_sessions = _read_v3_sessions(client, run_id, artifact_types)
     try:
         average_ratio = float(summary_stats.get("Profit-Loss Ratio"))
         import math
@@ -763,6 +781,7 @@ def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
         "validity_warnings": validity_warnings,
         "artifact_refs": artifact_refs,
         "accounting_evidence": _accounting_summary(accounting_ledger, order_events),
+        **({"v3_sessions": v3_sessions} if v3_sessions is not None else {}),
         "provenance": {
             "git_commit": run.get("git_commit"),
             "git_branch": run.get("git_branch"),

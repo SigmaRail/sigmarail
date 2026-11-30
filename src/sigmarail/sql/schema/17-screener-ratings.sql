@@ -350,7 +350,7 @@ FROM (
     LEFT JOIN market_regime_signals_daily mrs FINAL ON df.date = mrs.date
     LEFT JOIN technical_ratings tr FINAL ON df.ticker = tr.ticker AND df.date = tr.date
     LEFT JOIN daily_valuation dv FINAL ON df.ticker = dv.ticker AND df.date = dv.date
-    LEFT JOIN tickers t FINAL ON df.ticker = t.ticker
+    LEFT JOIN (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t ON df.ticker = t.ticker
     LEFT JOIN industry_group_strength igs FINAL
         ON df.date = igs.date AND t.sicindustry = igs.industry
     WHERE df.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}

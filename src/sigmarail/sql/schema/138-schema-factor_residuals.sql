@@ -88,7 +88,7 @@ WITH
       spy.x1                              AS x1,   -- market excess (SPY)
       toFloat64(sfr.sector_orth)          AS x2    -- market-orthogonalized sector excess
     FROM asset_returns_daily AS r FINAL
-    INNER JOIN tickers AS t FINAL
+    INNER JOIN (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t
       ON t.ticker = r.ticker
     INNER JOIN spy ON spy.date = r.date
     INNER JOIN sector_factor_residuals_daily AS sfr FINAL

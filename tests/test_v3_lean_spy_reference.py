@@ -13,12 +13,14 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from sigmarail_lab.v3.run_package import build_run_package, parse_run_package
-from tests.support.lean_v3 import run_v3_package, seed_database, session_record
+from tests.support.lean_v3 import clickhouse, run_v3_package, seed_database, session_record
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("SIGMARAIL_LEAN_SMOKE") != "1",
@@ -58,7 +60,19 @@ def _reference_prices() -> list[dict]:
     ]
 
 
-def test_spy_buy_and_hold_case_1_in_lean(request, pytestconfig, sigmarail_clickhouse_service, tmp_path):
+def _seed_reference_screener(ch: dict) -> None:
+    """A screener with SPY on every reference session, for the Universe capture."""
+    clickhouse(
+        ch,
+        f"""CREATE TABLE {DATABASE}.screener_price_tech_daily (
+            ticker String, date Date, lastupdated DateTime
+        ) ENGINE = ReplacingMergeTree(lastupdated) ORDER BY (ticker, date)""",
+    )
+    rows = ", ".join(f"('SPY', '{day}', '2024-12-06 00:00:00')" for day in BARS)
+    clickhouse(ch, f"INSERT INTO {DATABASE}.screener_price_tech_daily VALUES {rows}")
+
+
+def test_spy_buy_and_hold_case_1_in_lean(pytestconfig, sigmarail_clickhouse_service, tmp_path):
     ch = sigmarail_clickhouse_service
     assert ch is not None, "requires --sigmarail-clickhouse"
     seed_database(ch, DATABASE, _reference_prices())
@@ -74,8 +88,66 @@ def test_spy_buy_and_hold_case_1_in_lean(request, pytestconfig, sigmarail_clickh
         pytestconfig=pytestconfig, ch=ch, tmp_path=tmp_path, database=DATABASE,
         package=package, package_hash=package_hash, job_id="sigmarail-v3-spy", strategy_id="spy-buy-and-hold",
     )
-    artifact, engine_text = run.artifact, run.engine_log
+    _assert_case_1(run.artifact, run.engine_log, package_hash)
 
+
+def _lean_workspace(tmp_path: Path) -> Path:
+    workspace = tmp_path / "lean-workspace"
+    (workspace / "data").mkdir(parents=True)
+    (workspace / "lean.json").write_text(
+        json.dumps({"organization-id": "00000000000000000000000000000000", "data-folder": "data", "id": "sigmarail-v3-spy"}),
+        encoding="utf-8",
+    )
+    return workspace
+
+
+def _lean_config(workspace: Path, ch: dict) -> Path:
+    lean_config = {
+        "data-folder": "data",
+        "python-additional-paths": ["/LeanCLI"],
+        "clickhouse-host": "host.docker.internal",
+        "clickhouse-http-port": ch["http_port"],
+        "clickhouse-user": "default",
+        "clickhouse-password": "",
+        "clickhouse-database": DATABASE,
+        "clickhouse-data-mode": "in_memory",
+        "clickhouse-backtest-start": RUN_SPEC["start"],
+        "clickhouse-backtest-end": RUN_SPEC["end"],
+        "clickhouse-history-pad-days": 5,
+        "clickhouse-timeout-seconds": 60,
+        "clickhouse-trace": True,
+    }
+    config_path = workspace / "lean-v3.json"
+    config_path.write_text(json.dumps(lean_config), encoding="utf-8")
+    return config_path
+
+
+def _lean_paths() -> tuple[Path, Path, str]:
+    root = Path(__file__).resolve().parents[1]
+    trading_lab_root = Path(os.environ.get("SIGMARAIL_TRADING_LAB_SOURCE", str(root / "trading_lab")))
+    lean_python = Path(os.environ.get("SIGMARAIL_LEAN_PYTHON", sys.executable))
+    image = os.environ.get("SIGMARAIL_LEAN_IMAGE", "lean-local:latest")
+    assert lean_python.is_file(), f"LEAN CLI Python not found: {lean_python}"
+    return trading_lab_root, lean_python, image
+
+
+def _run_lean(command: list[str], workspace: Path, tmp_path: Path) -> tuple[dict, str]:
+    run = subprocess.run(
+        command, cwd=workspace, env={**os.environ, "PYTHONUNBUFFERED": "1"},
+        capture_output=True, text=True, timeout=1200, check=False,
+    )
+    log = run.stdout + "\n" + run.stderr
+    (tmp_path / "lean-backtest.log").write_text(log, encoding="utf-8")
+    assert run.returncode == 0, f"LEAN run failed (see {tmp_path / 'lean-backtest.log'}):\n{log[-12000:]}"
+    output = workspace / command[command.index("--output") + 1]
+    engine_log = output / "log.txt"
+    engine_text = engine_log.read_text(encoding="utf-8", errors="replace") if engine_log.is_file() else ""
+    artifact_path = output / "sigmarail-v3-sessions.json"
+    assert artifact_path.is_file(), f"no session artifact; engine log:\n{engine_text[-12000:]}\n{log[-6000:]}"
+    return json.loads(artifact_path.read_text(encoding="utf-8")), engine_text
+
+
+def _assert_case_1(artifact: dict, engine_text: str, package_hash: str) -> None:
     assert f"SigmaRail v3 run package {package_hash}" in engine_text
     # Bars came from the seeded database through the custom ClickHouse provider.
     assert f"db={DATABASE}" in engine_text, engine_text[-12000:]
@@ -122,3 +194,40 @@ def test_spy_buy_and_hold_case_1_in_lean(request, pytestconfig, sigmarail_clickh
         # Cash + position value reconciles to equity within $0.01, without balancing entries.
         assert spy["close_session"] == day
         assert abs(session["cash"] + spy["quantity"] * spy["close"] - session["equity"]) <= 0.01, (day, session)
+
+
+def test_spy_buy_and_hold_case_1_through_the_v3_job_path(sigmarail_clickhouse_service, tmp_path):
+    """The worker's v3 path: capture from ClickHouse, run package, staged project, two-parameter LEAN."""
+    import clickhouse_connect
+
+    from sigmarail_studio_mcp.backtest_runner import v3 as v3_jobs
+
+    ch = sigmarail_clickhouse_service
+    assert ch is not None, "requires --sigmarail-clickhouse"
+    seed_database(ch, DATABASE, _reference_prices())
+    _seed_reference_screener(ch)
+    strategy = json.loads(SPY_DOCUMENT.read_text(encoding="utf-8"))
+    stated = {k: v for k, v in RUN_SPEC.items() if k != "data_snapshot"}
+    client = clickhouse_connect.get_client(host="127.0.0.1", port=ch["http_port"], username="default",
+                                           database=DATABASE)
+    try:
+        package = v3_jobs.build_v3_run_package(strategy, stated, client=client,
+                                               source=f"clickhouse:test/{DATABASE}")
+    finally:
+        client.close()
+    # Session D0 has no earlier screener session, so the capture covers D0..D2.
+    assert package["capture"]["members"] == {day: [{"ticker": "SPY"}] for day in (D0, D1, D2)}
+    assert package["run_spec"]["data_snapshot"] == (
+        f"clickhouse:test/{DATABASE};capture={package['hashes']['capture']}")
+    package_hash = package["hashes"]["package"]
+
+    workspace = _lean_workspace(tmp_path)
+    staged = v3_jobs.stage_v3_project(workspace, job_id="sigmarail-v3-job", ir_id="spy-v3", package=package)
+    trading_lab_root, lean_python, image = _lean_paths()
+    command = v3_jobs.build_v3_lean_cmd(
+        python=str(lean_python), wrapper=trading_lab_root / "scripts/lean_backtest_composite.py",
+        project=str(staged.root), output_rel="backtests/sigmarail-v3-job", image=image,
+        lean_config=_lean_config(workspace, ch), package_hash=package_hash,
+    )
+    artifact, engine_text = _run_lean(command, workspace, tmp_path)
+    _assert_case_1(artifact, engine_text, package_hash)

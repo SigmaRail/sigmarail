@@ -133,6 +133,7 @@ def main() -> int:
     p.add_argument("--benchmark-json", default="", help="Optional adjusted benchmark-series evidence sidecar")
     p.add_argument("--day-snapshots-json", default="", help="Path to backtest_day_snapshots.json")
     p.add_argument("--accounting-json", default="", help="Path to backtest_accounting.json")
+    p.add_argument("--v3-sessions-json", default="", help="Path to sigmarail-v3-sessions.json (version 3 runs)")
     p.add_argument("--config-json", default="", help="Path to config.json for parameters column")
     p.add_argument("--stress-meta-json", default="", help='Merge into parameters as "_stress"')
     p.add_argument("--ir-id", default="", help="strategy_runs.ir_id (from CH spec row)")
@@ -246,6 +247,7 @@ def main() -> int:
         ),
     )
     insert_artifact("accounting_ledger", read_text(args.accounting_json))
+    insert_artifact("v3_sessions", read_text(args.v3_sessions_json))
 
     print(f"Inserted run_id={args.run_id} run_type={args.run_type} into ClickHouse")
     return 0
