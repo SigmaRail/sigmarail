@@ -37,3 +37,5 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0019](0019-retire-vera-mcp.md) | Retire the Vera MCP stack; SigmaRail MCP is the only MCP | Accepted | MCP routing, gateway, Funnel, broker data, `vera` imports |
 | [0020](0020-membership-floors.md) | Membership price floors use closeunadj; compare size floors | Accepted | universe membership filters, screen presets, screener price and size fields |
 | [0021](0021-source-field-names.md) | Exposed fields keep their source field name | Accepted | adding or renaming screener, catalog or MCP fields |
+| [0022](0022-structure-bands-and-extension.md) | Moving-average structure bands and volatility-scaled extension metrics | Proposed | `ema21d`, EMA transforms, ATR-distance or z-scored extension metrics |
+| [0023](0023-breadth-by-universe.md) | Market breadth components by point-in-time universe | Proposed | `broad_market_breadth`, McClellan breadth, regime breadth inputs |
