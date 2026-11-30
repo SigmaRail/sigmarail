@@ -1,6 +1,6 @@
 # Strategy editing: technical design
 
-**Status:** Proposed. Implements [ADR 0026](../adr/0026-shared-strategy-editing.md) and [ADR 0027](../adr/0027-save-incomplete-run-valid.md). Describes `main` at `87c7e6d`.
+**Status:** Accepted (2026-11-30, #86). Implements [ADR 0026](../adr/0026-shared-strategy-editing.md) and [ADR 0027](../adr/0027-save-incomplete-run-valid.md). Describes `main` at `87c7e6d`.
 
 People in Studio and agents through SigmaRail MCP edit the same version 3 strategy document. This document says what changes in the Spec, the backend, MCP and Studio, and how it is tested and delivered.
 

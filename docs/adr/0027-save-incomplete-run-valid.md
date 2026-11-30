@@ -1,6 +1,6 @@
 # 0027. Saving accepts an incomplete strategy; running requires a valid one
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-11-30, #86)
 - **Date:** 2026-11-30
 - **Context doc:** [strategy-editing.md](../architecture/strategy-editing.md), section 3; implements the "warnings at validation, errors at admission" check in [reference/liquid-universe.md](../architecture/reference/liquid-universe.md). Follows 0026.
 

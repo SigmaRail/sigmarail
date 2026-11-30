@@ -1,6 +1,6 @@
 # Example strategies
 
-**Status:** Proposed. These are working examples of what a version 3 strategy can express. They are not claims that a strategy is profitable; that is judged by backtests. They are also the shared test fixtures for the editor, edit operations, the runtime and end-to-end tests ([strategy-editing.md](../strategy-editing.md), section 7).
+**Status:** Accepted (2026-11-30, #86). These are working examples of what a version 3 strategy can express. They are not claims that a strategy is profitable; that is judged by backtests. They are also the shared test fixtures for the editor, edit operations, the runtime and end-to-end tests ([strategy-editing.md](../strategy-editing.md), section 7).
 
 SPY buy-and-hold proves the plumbing, but it uses one rule per slot, no params, no risk management and no state beyond "not held". The four examples below use the capabilities a real strategy needs. Each one is written only with nodes, fields and actions that exist today. Section 6 lists what still can't be expressed.
 
