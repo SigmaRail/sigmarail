@@ -8,7 +8,7 @@
 # is merged and published.
 #
 # CI's workstation runner shares this Mac's Docker, and a second test
-# ClickHouse or LEAN container causes out-of-memory errors and dropped
+# ClickHouse, end-to-end stack or LEAN container causes out-of-memory errors and dropped
 # connections, so the script refuses to start while either is running.
 set -eu
 
@@ -19,7 +19,8 @@ PINNED=$(sed -n 's/^ *LEAN_IMAGE: *//p' .github/workflows/ci.yml | head -n 1 | t
 IMAGE=${1:-$PINNED}
 [ $# -gt 0 ] && shift
 
-BUSY=$(docker ps --format '{{.Names}} {{.Image}}' | grep -E '^sigmarail-pytest-|^lean_cli_' || true)
+BUSY=$( (docker ps --filter label=org.sigmarail.purpose=test --format '{{.Names}} {{.Image}}'
+        docker ps --format '{{.Names}} {{.Image}}' | grep '^lean_cli_') || true)
 if [ -n "$BUSY" ]; then
   echo "Docker busy; not starting. Running test containers:" >&2
   echo "$BUSY" >&2

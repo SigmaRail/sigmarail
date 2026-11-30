@@ -272,8 +272,8 @@ The tests run against the Docker stack built from the PR, with the synthetic Cli
 - **`webapp`:** add `pnpm --filter webapp test`. Jest doesn't run in CI today.
 - **`backend`** (new): Postgres 16 and Redis 7 service containers, then `pytest packages/backend`. The backend's tests don't run in CI today.
 - **`e2e`** (new):
-  - runs on the self-hosted runner that `lean-smoke` uses;
-  - builds and starts the stack, runs Playwright, and uploads traces when it fails;
+  - runs on a GitHub-hosted Ubuntu runner: the stack (`deploy/compose.e2e.yml`) needs no LEAN, and the workstation's Docker is shared with the live stack and `lean-smoke`. Scenario 6 needs LEAN and moves to the self-hosted runner in PR 4;
+  - builds and starts the stack, seeds the synthetic ClickHouse database, runs Playwright, and uploads traces when it fails (`scripts/e2e-local.sh` runs the same steps locally);
   - runs when `packages/webapp`, `packages/backend`, `packages/sigmarail-spec` or `src/sigmarail_lab` change.
 - **`ci-ok`** requires `backend`, and `e2e` when it ran.
 
