@@ -39,7 +39,15 @@ Storing named indicators instead (time of high, last-hour volume share, close ag
 
 Actual prices were chosen over positions in the session's range. A traded price is a fact that never changes, it reads without conversion, and it compares directly with stops, fills and `closeunadj`, which are all `raw`. The scale-free form used to compare sessions across tickers is one array expression away: (sample − session low) ÷ (session high − session low). Storing only that form would make every price question depend on a second source for the scale. `Decimal64(4)` holds sub-penny prices and the highest-priced shares exactly; `Decimal32(4)` stops near 214,748. Half-hour samples were rejected because they hide too much between samples. The IEX feed was rejected because it sees an uneven slice of volume through the day.
 
-Storage is 2,184 bytes per ticker and session: about 28 GB before compression for 5,000 tickers over ten years, in 13 million rows, against roughly 900 million five-minute bar rows. This is every five-minute bar in compact form, not a summary of them.
+This is every five-minute bar in another layout, not a summary of them, and it saves little disk. A test on synthetic bars (300 tickers, 252 sessions, ClickHouse local, 2026-11-30) gave these sizes per ticker and session:
+
+| Layout | Default codec | Delta and ZSTD codecs |
+|---|---|---|
+| Vectors, one row per session | 1,122 bytes | 606 bytes |
+| One row per bar, same four columns and types | 1,449 bytes | 625 bytes |
+| One row per bar, the existing `ext_alpaca_price` columns | 2,303 bytes | not tested |
+
+For 5,000 tickers over ten years that is about 8 GB as vectors or as lean bar rows with tuned codecs, against about 29 GB in the existing table layout. A sorted column store compresses the repeated ticker and timestamp of bar rows to almost nothing, so the columns kept and their types decide the size, not the layout. What the vector layout changes is the row count, 13 million against 983 million, and the access pattern: a session is one row, read whole, with no grouping, no deduplication across bar rows, and a far smaller index. Its costs are that a session can't be filtered by time of day in storage, and that a live session would rewrite its row as intervals arrive.
 
 ## Consequences
 
