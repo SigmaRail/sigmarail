@@ -1,6 +1,6 @@
 # 0028. One application service, one MCP, one library per layer
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-11-30, #92)
 - **Date:** 2026-11-30
 - **Context doc:** [system-architecture.md](../architecture/system-architecture.md), sections 2 and 4
 

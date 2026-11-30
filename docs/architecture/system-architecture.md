@@ -1,6 +1,6 @@
 # SigmaRail system architecture
 
-- **Status:** Proposed ([ADR 0028](../adr/0028-application-boundaries.md))
+- **Status:** Accepted, 2026-11-30, #92 ([ADR 0028](../adr/0028-application-boundaries.md))
 - **Describes:** `main` at `985956f`, 2026-11-30, and the target it moves to
 
 This document covers the application: which components exist, what each owns, and how a request moves through them. Strategy semantics are in [strategy-expression-architecture.md](strategy-expression-architecture.md); saving and editing are in [strategy-editing.md](strategy-editing.md).
