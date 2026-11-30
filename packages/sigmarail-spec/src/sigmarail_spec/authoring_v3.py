@@ -1,0 +1,157 @@
+"""Authoring metadata for strategy document version 3 editors (ADR 0004, 0009, 0025).
+
+Editors render from this data instead of hand-written per-node code. Everything here is
+derived from the models and tables that validation uses, so the UI cannot drift from the
+contract: slot rules from ``SLOT_RULES`` (ADR 0006), actions from ``ACTION_TYPES`` (ADR 0005),
+expression nodes from ``NODE_TYPES``, state fields from ``STATE_FIELDS`` (ADR 0012) and
+screener fields from the generated screener catalog.
+"""
+
+from __future__ import annotations
+
+import types
+import typing
+from typing import Any, Literal, get_args, get_origin
+
+from pydantic import BaseModel
+
+from .document import DOCUMENT_KIND, DOCUMENT_VERSION, STATE_FIELDS, Allocation, ParamSpec, Schedule
+from .lang import FieldSpec
+from .lang.nodes import NODE_TYPES, Expr, Node
+from .lang.screener import screener_catalog
+from .rules import ACTION_TYPES, SLOT_RULES, SLOTS
+
+AUTHORING_VERSION = 1
+
+_BOOL_NODES = frozenset({"gt", "gte", "lt", "lte", "eq", "neq", "in", "all", "any", "not", "is_known"})
+_NUMBER_NODES = frozenset({"add", "sub", "mul", "div", "min", "max", "abs", "coalesce"})
+
+
+_EXPR_NODES = frozenset(get_args(get_args(Expr)[0]))
+
+
+def _union_args(annotation: Any) -> tuple[Any, ...]:
+    """Members of a union, flattening ``Annotated`` and nested unions."""
+    if get_origin(annotation) is typing.Annotated:
+        annotation = get_args(annotation)[0]
+    if get_origin(annotation) in (typing.Union, types.UnionType):
+        return tuple(member for arg in get_args(annotation) for member in _union_args(arg))
+    return (annotation,)
+
+
+def _is_expr(annotation: Any) -> bool:
+    """True for ``Expr`` however pydantic stored it (annotated, flattened, or with ``None``)."""
+    return frozenset(a for a in _union_args(annotation) if a is not type(None)) == _EXPR_NODES
+
+
+#: Fields typed ``Any`` that the document validator parses as expressions (ADR 0013).
+_EXPR_ANY = {"Allocation": {"max_positions", "max_weight", "max_exposure", "cash_buffer"}}
+
+
+def _describe_field(name: str, info: Any, owner: str = "") -> dict[str, Any]:
+    """Describe one model field as an editor input kind."""
+    annotation = info.annotation
+    args = _union_args(annotation)
+    optional = type(None) in args
+    out: dict[str, Any] = {"name": name, "required": info.is_required() and not optional}
+    if _is_expr(annotation) or name in _EXPR_ANY.get(owner, set()):
+        out["kind"] = "expr"
+        _add_bounds(out, info)
+        return out
+    rest = [a for a in args if a is not type(None)]
+    annotation = rest[0] if len(rest) == 1 else annotation
+    origin = get_origin(annotation)
+    if origin is list and name == "order_by":
+        out["kind"] = "order_keys"
+    elif origin is list:
+        (item,) = get_args(annotation)
+        out["kind"] = "expr_list" if _is_expr(item) else "literal_list"
+    elif origin is list:
+        (item,) = get_args(annotation)
+        out["kind"] = "expr_list" if _is_expr(item) else "literal_list"
+    elif origin is Literal:
+        out["kind"] = "enum"
+        out["values"] = list(get_args(annotation))
+    elif annotation is str:
+        out["kind"] = "string"
+    elif annotation is int:
+        out["kind"] = "integer"
+    elif annotation is float:
+        out["kind"] = "number"
+    else:
+        out["kind"] = "literal"
+    _add_bounds(out, info)
+    if not info.is_required() and info.default is not None:
+        out["default"] = info.default
+    return out
+
+
+def _add_bounds(out: dict[str, Any], info: Any) -> None:
+    for meta in info.metadata:
+        for key in ("ge", "le", "min_length"):
+            value = getattr(meta, key, None)
+            if value is not None:
+                out["min_items" if key == "min_length" else key] = value
+
+
+def _model_fields(model: type[BaseModel], *, discriminated: bool = False) -> list[dict[str, Any]]:
+    """Fields of a model; ``discriminated`` drops the ``type`` tag of nodes and actions."""
+    return [
+        _describe_field(name, info, model.__name__)
+        for name, info in model.model_fields.items()
+        if not (discriminated and name == "type")
+    ]
+
+
+def _node(cls: type[Node]) -> dict[str, Any]:
+    node_type = cls.model_fields["type"].default
+    returns = "bool" if node_type in _BOOL_NODES else "number" if node_type in _NUMBER_NODES else "any"
+    out: dict[str, Any] = {"type": node_type, "returns": returns, "fields": _model_fields(cls, discriminated=True)}
+    word = getattr(cls, "word", None) or getattr(cls, "symbol", None)
+    if isinstance(word, str):
+        out["label"] = word
+    return out
+
+
+def _field(spec: FieldSpec) -> dict[str, Any]:
+    out: dict[str, Any] = {"ns": spec.ns, "name": spec.name, "type": spec.type, "basis": spec.basis}
+    if spec.description:
+        out["description"] = spec.description
+    return out
+
+
+def v3_authoring() -> dict[str, Any]:
+    """Everything a version 3 editor needs to build a valid document, as plain data."""
+    action_by_type = {cls.model_fields["type"].default: cls for cls in ACTION_TYPES}
+    return {
+        "authoring_version": AUTHORING_VERSION,
+        "document": {"kind": DOCUMENT_KIND, "version": DOCUMENT_VERSION},
+        "slots": [
+            {
+                "slot": slot,
+                "decision_unit": SLOT_RULES[slot].decision_unit,
+                "namespaces": sorted(SLOT_RULES[slot].namespaces),
+                "actions": sorted(SLOT_RULES[slot].actions),
+                "no_match": SLOT_RULES[slot].no_match,
+            }
+            for slot in SLOTS
+        ],
+        "actions": [
+            {
+                "type": action_type,
+                "fields": _model_fields(action_by_type[action_type], discriminated=True),
+                "terminal": action_type in {"exit"},
+                "doc": (action_by_type[action_type].__doc__ or "").strip() or None,
+            }
+            for action_type in sorted(action_by_type)
+        ],
+        "nodes": [_node(cls) for cls in NODE_TYPES],
+        "fields": [_field(s) for s in screener_catalog()] + [_field(s) for s in STATE_FIELDS],
+        "allocation": {"fields": _model_fields(Allocation)},
+        "schedule": {"fields": _model_fields(Schedule)},
+        "param": {"fields": _model_fields(ParamSpec)},
+        "risk_modes": ["none", "rules"],
+    }
+
+
+__all__ = ["AUTHORING_VERSION", "v3_authoring"]

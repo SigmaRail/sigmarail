@@ -6,7 +6,7 @@ import type { BacktestSpecSummary } from "../../types";
  * Read-only view of a saved strategy the schema 2 editors must not load (ADR 0025).
  *
  * Legacy strategies are history: they are shown, never edited, compiled, validated or
- * submitted. Version 3 documents are shown here until Studio has version 3 slot editors.
+ * submitted. Version 3 documents open in the version 3 editor instead.
  */
 export function StoredStrategyReadOnly({ spec }: { spec: BacktestSpecSummary }) {
   const isV3 = spec.schema_status === "v3";
@@ -27,8 +27,7 @@ export function StoredStrategyReadOnly({ spec }: { spec: BacktestSpecSummary }) 
       >
         {isV3 ? (
           <>
-            <strong>Version 3 strategy.</strong> Studio shows it read-only until the version 3 slot
-            editors are available. Validate, save and backtest it through SigmaRail MCP.
+            <strong>Version 3 strategy.</strong> Read-only view of the stored document.
           </>
         ) : (
           <>

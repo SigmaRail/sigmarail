@@ -248,3 +248,29 @@ def test_submit_mutation_forwards_run_settings(user, tenant):
     with_settings, without = (call.args[4] for call in api_call.call_args_list)
     assert with_settings["extra_env"] == {"initial-cash": 100000.0, "benchmark": "SPY"}
     assert "extra_env" not in without
+
+
+# --- authoring endpoints for Studio (ADR 0004, 0025) ---------------------------------------
+
+def test_v3_authoring_metadata_is_served(user, tenant, tenant_membership_factory):
+    client = _client(user, tenant, tenant_membership_factory)
+    response = client.get("/api/strategy/v3/authoring", HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id))
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [s["slot"] for s in body["slots"]] == ["universe", "alpha", "portfolio", "risk", "execution"]
+    assert {a["type"] for a in body["actions"]} >= {"insight", "target_weight", "set_stop", "order"}
+
+
+def test_v3_validate_returns_path_diagnostics_without_saving(user, tenant, tenant_membership_factory):
+    client = _client(user, tenant, tenant_membership_factory)
+    document = _spy_document()
+    ok = _post(client, tenant, "/api/strategy/v3/validate", {"document": document})
+    assert ok.status_code == 200 and ok.json() == {"valid": True, "diagnostics": []}
+
+    document["alpha"]["rules"] = []
+    bad = _post(client, tenant, "/api/strategy/v3/validate", {"document": document})
+    assert bad.status_code == 200
+    assert bad.json()["valid"] is False
+    assert any(d["path"] == "alpha.rules" and d["code"] == "empty_slot" for d in bad.json()["diagnostics"])
+    assert not WorkspaceStrategyReference.objects.filter(ir_id__startswith="spy").exists()

@@ -27,7 +27,7 @@ import type {
   UniverseQueryV1,
   WorkbenchTab,
 } from "../types";
-import { BacktestComposePanel } from "./BacktestComposePanel";
+import { V3StrategyPanel } from "./strategyV3/V3StrategyPanel";
 import { BacktestRunSetupDialog } from "./BacktestRunSetupDialog";
 import { MonthlyReturnsHeatmap } from "./MonthlyReturnsHeatmap";
 import { TradeAnalyticsPanel } from "./TradeAnalyticsPanel";
@@ -1655,12 +1655,7 @@ export function BacktestView({
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-surface">
       {activeTab === "compose" ? (
-        <BacktestComposePanel
-          savedScreens={savedScreens}
-          savedScreenId={savedScreenId}
-          liveSpec={liveSpec}
-          backtestPrefill={backtestPrefill}
-          presets={presets}
+        <V3StrategyPanel
           initialSpec={loadedComposeSpec}
           routeStrategyIrId={routeStrategyIrId}
           onNavigateStrategy={navigateToStrategy}
