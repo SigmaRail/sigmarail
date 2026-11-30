@@ -34,7 +34,7 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0016](0016-security-type-universe.md) | Classify instruments by security type and make equity universes explicit | Accepted | universe queries, screen presets, sector summaries, instrument metadata |
 | [0017](0017-rs-rating-pool.md) | Rank relative strength within an instrument pool | Accepted | `rs_rating` and metrics built on it |
 | [0018](0018-sql-lowering-location.md) | SQL lowering lives in SigmaRail core, keyed by node type | Accepted | SQL lowering, adding expression nodes |
-| [0019](0019-retire-vera-mcp.md) | Retire the Vera MCP stack; SigmaRail MCP is the only MCP | Accepted | MCP routing, gateway, Funnel, broker data, `vera` imports |
+| [0019](0019-retire-vera-mcp.md) | Retire the Vera MCP stack; SigmaRail MCP is the only MCP (DeepVue route restored by 0028) | Accepted | MCP routing, gateway, Funnel, broker data, `vera` imports |
 | [0020](0020-membership-floors.md) | Membership price floors use closeunadj; compare size floors | Accepted | universe membership filters, screen presets, screener price and size fields |
 | [0021](0021-source-field-names.md) | Exposed fields keep their source field name | Accepted | adding or renaming screener, catalog or MCP fields |
 | [0022](0022-structure-bands-and-extension.md) | Moving-average structure bands and volatility-scaled extension metrics | Accepted | `ema21d`, EMA transforms, ATR-distance or z-scored extension metrics |
@@ -42,3 +42,4 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0025](0025-v3-only.md) | Version 3 is the only strategy implementation; schema 2 is abandoned | Accepted | anything that reads, edits or runs schema 2 strategies, `PipelineDocument`, legacy editors or MCP pipeline tools |
 | [0026](0026-shared-strategy-editing.md) | People and agents edit one strategy document; runs keep their own copy | Accepted | strategy saving and versioning, MCP strategy editing tools, Studio editor sync |
 | [0027](0027-save-incomplete-run-valid.md) | Saving accepts an incomplete strategy; running requires a valid one | Accepted | strategy save validation, run admission, diagnostics |
+| [0028](0028-gateway-routes-for-host-mcp-servers.md) | Serve the DeepVue and ChartMill MCP servers through direct gateway routes | Proposed | MCP routing, gateway, Funnel, host MCP servers |

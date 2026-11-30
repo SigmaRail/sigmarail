@@ -247,6 +247,9 @@ services:
       SIGMARAIL_MCP_UPSTREAM: http://backend:80/api/ai-assistant/chatgpt/mcp/
       SIGMARAIL_MCP_RESOURCE: https://turnip.tail850cb1.ts.net
       SIGMARAIL_MCP_IDP_ISSUER: https://vera-idp.tail850cb1.ts.net
+      # Owner-run host MCP servers behind the same OAuth check (ADR 0028).
+      SIGMARAIL_MCP_DEEPVUE_UPSTREAM: http://host.docker.internal:8765/mcp
+      SIGMARAIL_MCP_CHARTMILL_UPSTREAM: http://host.docker.internal:8766/mcp
       SIGMARAIL_BUILD_REVISION: ${SIGMARAIL_BUILD_REVISION:-unknown}
       SIGMARAIL_BUILD_BRANCH: main
       SIGMARAIL_BUILD_TREE: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}

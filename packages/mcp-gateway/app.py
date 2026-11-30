@@ -26,7 +26,19 @@ MCP_PATH = "/sigmarail/mcp"
 PROTECTED_RESOURCE_METADATA = f"/.well-known/oauth-protected-resource{MCP_PATH}"
 DCR_PATH = "/register"
 # Retired with the Vera MCP stack (ADR 0019); answered with 410 instead of proxied.
-RETIRED_MCP_PATHS = ("/mcp", "/deepvue/mcp")
+RETIRED_MCP_PATHS = ("/mcp",)
+# Owner-run MCP servers on the host, reached by a direct route behind the same
+# Tailscale OAuth check (ADR 0028). A route whose upstream is unset is not served.
+LOCAL_MCP_ROUTES = {
+    "/deepvue/mcp": os.environ.get("SIGMARAIL_MCP_DEEPVUE_UPSTREAM", "").strip(),
+    "/chartmill/mcp": os.environ.get("SIGMARAIL_MCP_CHARTMILL_UPSTREAM", "").strip(),
+}
+# Streamable HTTP uses POST for messages, GET for the server stream and DELETE
+# to end a session.
+LOCAL_MCP_METHODS = ("POST", "GET", "DELETE")
+LOCAL_MCP_METADATA = {
+    f"/.well-known/oauth-protected-resource{route}": route for route in LOCAL_MCP_ROUTES
+}
 DCR_MAX_BODY_BYTES = 16 * 1024
 DCR_ALLOWED_GRANTS = {"authorization_code", "refresh_token"}
 DCR_ALLOWED_SCOPES = {"openid", "profile", "email", "offline_access"}
@@ -150,7 +162,7 @@ async def _proxy(
     scope,
     receive,
     send,
-    target: str,
+    url: str,
     identity: str | None = None,
     body_override: bytes | None = None,
 ):
@@ -166,12 +178,6 @@ async def _proxy(
         headers.append((key.decode("latin-1"), value.decode("latin-1")))
     if identity:
         headers.append(("X-MCP-Gateway-Identity", identity))
-    query = scope.get("query_string", b"").decode("latin-1")
-    path = scope.get("path", "/")
-    if target == UPSTREAM:
-        url = target
-    else:
-        url = f"{target}{path}" + (f"?{query}" if query else "")
     timeout = httpx.Timeout(connect=10.0, read=None, write=30.0, pool=10.0)
     async with httpx.AsyncClient(timeout=timeout) as client:
         request = client.build_request(
@@ -252,6 +258,46 @@ def _dcr_rejection(payload: object) -> str | None:
     return None
 
 
+def _with_query(scope, url: str) -> str:
+    query = scope.get("query_string", b"").decode("latin-1")
+    return f"{url}?{query}" if query else url
+
+
+def _resource_metadata() -> tuple[int, list[tuple[bytes, bytes]], bytes]:
+    return _json(200, {
+        "resource": RESOURCE,
+        "authorization_servers": [IDP],
+        "scopes_supported": ["openid", "profile", "email"],
+        "bearer_methods_supported": ["header"],
+    })
+
+
+async def _authorize(scope, send, metadata_path: str) -> str | None:
+    """Return the signed identity for a valid bearer token, or send the error
+    response and return None."""
+    challenge = [(
+        b"www-authenticate",
+        f'Bearer resource_metadata="https://turnip.tail850cb1.ts.net{metadata_path}"'.encode(),
+    )]
+    auth = next(
+        (value.decode("latin-1") for key, value in scope.get("headers", []) if key.lower() == b"authorization"),
+        "",
+    )
+    if not auth.lower().startswith("bearer "):
+        await _send(send, *_json(401, {"error": "unauthorized"}, challenge))
+        return None
+    try:
+        identity = await _verified_identity(auth[7:].strip())
+    except (httpx.HTTPError, ValueError, RuntimeError, json.JSONDecodeError) as exc:
+        logger.error("MCP identity verification failed: %s: %s", type(exc).__name__, str(exc) if isinstance(exc, (ValueError, RuntimeError)) else "upstream request failed")
+        await _send(send, *_json(503, {"error": "identity_provider_unavailable"}))
+        return None
+    if not identity:
+        await _send(send, *_json(401, {"error": "invalid_token"}, challenge))
+        return None
+    return identity
+
+
 async def app(scope, receive, send):
     if scope["type"] != "http":
         await _send(send, 404, [(b"content-length", b"0")], b"")
@@ -316,7 +362,7 @@ async def app(scope, receive, send):
             registration["token_endpoint_auth_method"] = "client_secret_post"
             request_body = json.dumps(registration, separators=(",", ":")).encode()
         try:
-            await _proxy(scope, receive, send, IDP, body_override=request_body)
+            await _proxy(scope, receive, send, _with_query(scope, f"{IDP}{path}"), body_override=request_body)
         except httpx.HTTPError:
             status, headers, body = _json(502, {"error": "identity_provider_unavailable"})
             await _send(send, status, headers, body)
@@ -325,13 +371,28 @@ async def app(scope, receive, send):
     # prefix before forwarding to this service. Accept the rewritten root for
     # the exact OAuth metadata route as well as direct local requests.
     if path == PROTECTED_RESOURCE_METADATA or (path == "/" and method == "GET"):
-        status, headers, body = _json(200, {
-            "resource": RESOURCE,
-            "authorization_servers": [IDP],
-            "scopes_supported": ["openid", "profile", "email"],
-            "bearer_methods_supported": ["header"],
-        })
-        await _send(send, status, headers, body)
+        await _send(send, *_resource_metadata())
+        return
+    if LOCAL_MCP_ROUTES.get(LOCAL_MCP_METADATA.get(path, "")):
+        await _send(send, *_resource_metadata())
+        return
+    upstream = LOCAL_MCP_ROUTES.get(path)
+    if upstream:
+        if method not in LOCAL_MCP_METHODS:
+            status, headers, body = _json(
+                405, {"error": "method_not_allowed"}, [(b"allow", ", ".join(LOCAL_MCP_METHODS).encode())]
+            )
+            await _send(send, status, headers, body)
+            return
+        # The token check is the access control; these servers do not use the
+        # AppTension identity assertion, so it is not forwarded to them.
+        if await _authorize(scope, send, f"/.well-known/oauth-protected-resource{path}") is None:
+            return
+        try:
+            await _proxy(scope, receive, send, _with_query(scope, upstream))
+        except httpx.HTTPError:
+            status, headers, body = _json(502, {"error": "mcp_upstream_unavailable", "route": path})
+            await _send(send, status, headers, body)
         return
     # The public /sigmarail/mcp handler is rewritten to / by Funnel. The
     # literal path is still accepted for local gateway smoke tests.
@@ -340,28 +401,8 @@ async def app(scope, receive, send):
             status, headers, body = _json(405, {"error": "method_not_allowed"}, [(b"allow", b"POST")])
             await _send(send, status, headers, body)
             return
-        auth = next(
-            (value.decode("latin-1") for key, value in scope.get("headers", []) if key.lower() == b"authorization"),
-            "",
-        )
-        if not auth.lower().startswith("bearer "):
-            status, headers, body = _json(401, {"error": "unauthorized"}, [
-                (b"www-authenticate", f'Bearer resource_metadata="https://turnip.tail850cb1.ts.net{PROTECTED_RESOURCE_METADATA}"'.encode())
-            ])
-            await _send(send, status, headers, body)
-            return
-        try:
-            identity = await _verified_identity(auth[7:].strip())
-        except (httpx.HTTPError, ValueError, RuntimeError, json.JSONDecodeError) as exc:
-            logger.error("MCP identity verification failed: %s: %s", type(exc).__name__, str(exc) if isinstance(exc, (ValueError, RuntimeError)) else "upstream request failed")
-            status, headers, body = _json(503, {"error": "identity_provider_unavailable"})
-            await _send(send, status, headers, body)
-            return
-        if not identity:
-            status, headers, body = _json(401, {"error": "invalid_token"}, [
-                (b"www-authenticate", f'Bearer resource_metadata="https://turnip.tail850cb1.ts.net{PROTECTED_RESOURCE_METADATA}"'.encode())
-            ])
-            await _send(send, status, headers, body)
+        identity = await _authorize(scope, send, PROTECTED_RESOURCE_METADATA)
+        if identity is None:
             return
         try:
             await _proxy(scope, receive, send, UPSTREAM, identity)
@@ -372,7 +413,7 @@ async def app(scope, receive, send):
     if path in RETIRED_MCP_PATHS or any(path.startswith(f"{p}/") for p in RETIRED_MCP_PATHS):
         status, headers, body = _json(410, {
             "error": "gone",
-            "message": "The Vera and DeepVue MCP routes are retired (ADR 0019). "
+            "message": "The Vera MCP route is retired (ADR 0019). "
                        f"Use https://turnip.tail850cb1.ts.net{MCP_PATH}.",
         })
         await _send(send, status, headers, body)

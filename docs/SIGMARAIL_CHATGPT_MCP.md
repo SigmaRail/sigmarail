@@ -5,8 +5,19 @@
 `mcp-gateway` is a separate Compose service on loopback port 8003. Tailscale Funnel
 routes `/sigmarail/mcp`, its OAuth protected-resource metadata path, and `/register`
 to this gateway.
-The Vera `/mcp` and DeepVue `/deepvue/mcp` routes are retired ([ADR 0019](adr/0019-retire-vera-mcp.md));
-the gateway answers them with `410 Gone` and a pointer to `/sigmarail/mcp`. MCP calls go to the authenticated AppTension adapter at
+The Vera `/mcp` route is retired ([ADR 0019](adr/0019-retire-vera-mcp.md)); the gateway
+answers it with `410 Gone` and a pointer to `/sigmarail/mcp`.
+
+The gateway also serves two owner-run MCP servers that run on the host outside
+SigmaRail ([ADR 0028](adr/0028-gateway-routes-for-host-mcp-servers.md)):
+`/deepvue/mcp` proxies to `SIGMARAIL_MCP_DEEPVUE_UPSTREAM`
+(`http://host.docker.internal:8765/mcp`) and `/chartmill/mcp` to
+`SIGMARAIL_MCP_CHARTMILL_UPSTREAM` (`http://host.docker.internal:8766/mcp`). Each
+route has its own protected-resource metadata path and uses the same Tailscale token
+check as `/sigmarail/mcp`; the AppTension identity assertion is not forwarded to
+them. The Funnel `/` route already forwards these paths unchanged, so they need no
+extra Funnel entries. The servers run as the launch agents `com.mdiggory.deepvue-mcp`
+and `com.mdiggory.chartmill-mcp` from `~/OtherTools`. MCP calls go to the authenticated AppTension adapter at
 `http://backend:80/api/ai-assistant/chatgpt/mcp/`. Apollo remains private on Compose
 port 4000.
 

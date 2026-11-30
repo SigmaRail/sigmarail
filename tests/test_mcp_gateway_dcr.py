@@ -142,8 +142,10 @@ def test_rewritten_registration_body_is_forwarded_with_matching_length(monkeypat
     assert captured["length"] == str(len(captured["body"]))
 
 
-@pytest.mark.parametrize("path", ["/mcp", "/mcp/sse", "/deepvue/mcp", "/deepvue/mcp/messages"])
-def test_retired_vera_and_deepvue_routes_answer_gone(path: str) -> None:
+# /deepvue/mcp is served again through a direct route (ADR 0028); see
+# test_mcp_gateway_local_routes.py.
+@pytest.mark.parametrize("path", ["/mcp", "/mcp/sse"])
+def test_retired_vera_routes_answer_gone(path: str) -> None:
     import asyncio
     import json
 
