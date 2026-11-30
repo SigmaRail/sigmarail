@@ -5,8 +5,8 @@ One decision per file. Read only the records your task touches; the index below 
 ## Process
 
 1. **Propose:** copy [template.md](template.md) to the next number with status `Proposed`, link the section of `docs/architecture/` it implements, and open a PR.
-2. **Review:** the owner comments on the PR. Discussion and changes stay on the PR, not only in chat.
-3. **Accept:** change the status to `Accepted` with the date in the same or a follow-up PR.
+2. **Review:** the owner reviews on the PR or in a working session. A decision reached in a session is quoted in a PR comment, so the PR keeps the record.
+3. **Accept and merge:** once the owner agrees, change the status to `Accepted` with the date and PR number, and merge the PR as soon as `ci-ok` passes. The author (person or agent) merges it; the owner does not need to. This applies to PRs that change only `docs/adr/`, `docs/architecture/` and the design-record skill; code PRs follow their own review.
 4. **Change:** never rewrite an accepted record's decision. Write a new record and set the old one to `Superseded by NNNN`.
 5. **Implement:** implementation work is a GitHub issue labeled `design` that names the records it implements; its PRs cite them.
 
