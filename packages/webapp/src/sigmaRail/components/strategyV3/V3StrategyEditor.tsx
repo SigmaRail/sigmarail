@@ -1,0 +1,550 @@
+import { Button } from "@sb/webapp-core/components/ui/button";
+import { Card } from "@sb/webapp-core/components/ui/card";
+import { Input } from "@sb/webapp-core/components/ui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@sb/webapp-core/components/ui/tabs";
+import { cn } from "../../lib/utils";
+import { V3DiagnosticList } from "./V3DiagnosticList";
+import { V3ExprEditor } from "./V3ExprEditor";
+import { V3RuleListEditor } from "./V3RuleListEditor";
+import {
+  diagnosticsUnder,
+  moveItem,
+  slotRules,
+  withSlotRules,
+  type V3Allocation,
+  type V3Authoring,
+  type V3Diagnostic,
+  type V3Document,
+  type V3Expr,
+  type V3OrderKey,
+  type V3Param,
+  type V3SlotKey,
+} from "./v3Document";
+
+const selectClass =
+  "h-7 rounded border border-line bg-surface px-1.5 text-[11px] text-ink focus:outline-none focus:ring-1 focus:ring-accent";
+
+const TABS: [V3SlotKey | "settings", string][] = [
+  ["universe", "Universe"],
+  ["alpha", "Alpha"],
+  ["portfolio", "Portfolio"],
+  ["risk", "Risk"],
+  ["execution", "Execution"],
+  ["settings", "Settings"],
+];
+
+export type V3StrategyEditorProps = {
+  doc: V3Document;
+  onChange: (doc: V3Document) => void;
+  authoring: V3Authoring;
+  diagnostics: V3Diagnostic[];
+  activeTab: string;
+  onTabChange: (tab: string) => void;
+};
+
+/** Version 3 document editor: five rule slots plus document settings (ADR 0009, 0025). */
+export function V3StrategyEditor({ doc, onChange, authoring, diagnostics, activeTab, onTabChange }: V3StrategyEditorProps) {
+  const countFor = (tab: string) =>
+    tab === "settings"
+      ? diagnostics.filter((d) => /^(name|params|defs|schedule|\$)/.test(d.path)).length
+      : diagnosticsUnder(diagnostics, tab).length;
+
+  const rulesEditor = (slot: V3SlotKey) => (
+    <V3RuleListEditor
+      slot={slot}
+      rules={slotRules(doc, slot) ?? []}
+      onChange={(rules) => onChange(withSlotRules(doc, slot, rules))}
+      authoring={authoring}
+      doc={doc}
+      diagnostics={diagnostics}
+      path={`${slot}.rules`}
+    />
+  );
+
+  return (
+    <Tabs value={activeTab} onValueChange={onTabChange} className="space-y-3">
+      <TabsList className="grid w-full grid-cols-6 gap-1">
+        {TABS.map(([key, label]) => {
+          const count = countFor(key);
+          return (
+            <TabsTrigger key={key} value={key} className="min-h-9 px-1 text-[11px] sm:text-xs">
+              {label}
+              {count ? (
+                <span aria-label={`${count} problems`} className="ml-1 rounded bg-warn-soft px-1 text-[10px] text-warn">
+                  {count}
+                </span>
+              ) : null}
+            </TabsTrigger>
+          );
+        })}
+      </TabsList>
+
+      <TabsContent value="universe">
+        <Card className="space-y-4 p-3.5 shadow-sm">
+          <UniverseQueryEditor doc={doc} onChange={onChange} authoring={authoring} diagnostics={diagnostics} />
+          {rulesEditor("universe")}
+        </Card>
+      </TabsContent>
+
+      <TabsContent value="alpha">
+        <Card className="space-y-3 p-3.5 shadow-sm">{rulesEditor("alpha")}</Card>
+      </TabsContent>
+
+      <TabsContent value="portfolio">
+        <Card className="space-y-4 p-3.5 shadow-sm">
+          {rulesEditor("portfolio")}
+          <AllocationEditor
+            allocation={doc.portfolio.allocation}
+            onChange={(allocation) => onChange({ ...doc, portfolio: { ...doc.portfolio, allocation } })}
+            authoring={authoring}
+            doc={doc}
+            diagnostics={diagnosticsUnder(diagnostics, "portfolio.allocation")}
+          />
+        </Card>
+      </TabsContent>
+
+      <TabsContent value="risk">
+        <Card className="space-y-3 p-3.5 shadow-sm">
+          <fieldset className="flex flex-wrap items-center gap-3 text-[12px]">
+            <legend className="sr-only">Risk mode</legend>
+            <label className="inline-flex items-center gap-1.5">
+              <input
+                type="radio"
+                name="risk-mode"
+                checked={"mode" in doc.risk}
+                onChange={() => onChange({ ...doc, risk: { mode: "none" } })}
+              />
+              No risk management
+            </label>
+            <label className="inline-flex items-center gap-1.5">
+              <input
+                type="radio"
+                name="risk-mode"
+                checked={"rules" in doc.risk}
+                onChange={() => onChange({ ...doc, risk: { rules: slotRules(doc, "risk") ?? [] } })}
+              />
+              Risk rules
+            </label>
+          </fieldset>
+          {"rules" in doc.risk ? (
+            <>
+              <p className="text-[11px] text-ink-muted">
+                Stops are raw traded prices. Execution enforces them only through a rule you write (ADR 0015).
+              </p>
+              {rulesEditor("risk")}
+            </>
+          ) : (
+            <p className="text-[11px] text-ink-muted">Positions are never exited or stopped by Risk.</p>
+          )}
+          <V3DiagnosticList diagnostics={diagnostics.filter((d) => d.path === "risk")} />
+        </Card>
+      </TabsContent>
+
+      <TabsContent value="execution">
+        <Card className="space-y-3 p-3.5 shadow-sm">{rulesEditor("execution")}</Card>
+      </TabsContent>
+
+      <TabsContent value="settings">
+        <Card className="space-y-4 p-3.5 shadow-sm">
+          <SettingsEditor doc={doc} onChange={onChange} authoring={authoring} diagnostics={diagnostics} />
+        </Card>
+      </TabsContent>
+    </Tabs>
+  );
+}
+
+function OrderKeysEditor({
+  keys,
+  onChange,
+  namespaces,
+  authoring,
+  doc,
+  label,
+}: {
+  keys: V3OrderKey[];
+  onChange: (keys: V3OrderKey[]) => void;
+  namespaces: string[];
+  authoring: V3Authoring;
+  doc: V3Document;
+  label: string;
+}) {
+  return (
+    <div className="space-y-1">
+      <span className="text-[11px] font-semibold text-ink-muted">{label}</span>
+      {keys.map((key, i) => (
+        <div key={i} className="flex flex-wrap items-center gap-1.5">
+          <V3ExprEditor
+            label={`${label} ${i + 1}`}
+            value={key.expr}
+            onChange={(expr) => onChange(keys.map((k, j) => (j === i ? { ...k, expr } : k)))}
+            expect="any"
+            namespaces={namespaces}
+            authoring={authoring}
+            doc={doc}
+          />
+          <select
+            aria-label={`${label} ${i + 1} direction`}
+            className={selectClass}
+            value={key.direction}
+            onChange={(e) =>
+              onChange(keys.map((k, j) => (j === i ? { ...k, direction: e.target.value as "asc" | "desc" } : k)))
+            }
+          >
+            <option value="asc">ascending</option>
+            <option value="desc">descending</option>
+          </select>
+          <Button type="button" variant="ghost" size="sm" className="h-7 px-2" aria-label="Move up"
+            disabled={i === 0} onClick={() => onChange(moveItem(keys, i, -1))}>↑</Button>
+          <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-danger" aria-label="Remove sort key"
+            onClick={() => onChange(keys.filter((_, j) => j !== i))}>×</Button>
+        </div>
+      ))}
+      <button
+        type="button"
+        className="text-[11px] text-accent hover:underline"
+        onClick={() => onChange([...keys, { expr: null, direction: "desc" }])}
+      >
+        + add sort key
+      </button>
+    </div>
+  );
+}
+
+function UniverseQueryEditor({
+  doc,
+  onChange,
+  authoring,
+  diagnostics,
+}: {
+  doc: V3Document;
+  onChange: (doc: V3Document) => void;
+  authoring: V3Authoring;
+  diagnostics: V3Diagnostic[];
+}) {
+  const query = doc.universe.query;
+  const setQuery = (next: Partial<typeof query>) =>
+    onChange({ ...doc, universe: { ...doc.universe, query: { ...query, ...next } } });
+  const namespaces = ["row", "param", "def"];
+  const extraFields = Object.entries(query.fields).filter(([name]) => name !== "ticker");
+
+  return (
+    <section aria-label="Universe query" className="space-y-3">
+      <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">
+        Query <span className="font-normal normal-case">from {query.from}</span>
+      </h3>
+      <div className="flex items-start gap-2">
+        <span className="mt-1.5 w-14 shrink-0 text-[11px] font-semibold text-ink-muted">where</span>
+        <V3ExprEditor
+          label="Query filter"
+          value={query.where ?? null}
+          onChange={(where) => setQuery({ where })}
+          expect="bool"
+          namespaces={namespaces}
+          authoring={authoring}
+          doc={doc}
+        />
+      </div>
+      <div className="space-y-1">
+        <span className="text-[11px] font-semibold text-ink-muted">Returned fields</span>
+        <p className="font-mono text-[11px] text-ink-muted">ticker (always returned)</p>
+        {extraFields.map(([name, expr]) => (
+          <div key={name} className="flex flex-wrap items-center gap-1.5">
+            <span className="font-mono text-[11px]">{name}</span>
+            <V3ExprEditor
+              label={`Field ${name}`}
+              value={expr}
+              onChange={(next) => setQuery({ fields: { ...query.fields, [name]: next as V3Expr } })}
+              expect="any"
+              namespaces={namespaces}
+              authoring={authoring}
+              doc={doc}
+            />
+            <button
+              type="button"
+              aria-label={`Remove field ${name}`}
+              className="px-1 text-[11px] text-ink-muted hover:text-danger"
+              onClick={() => {
+                const fields = { ...query.fields };
+                delete fields[name];
+                setQuery({ fields });
+              }}
+            >
+              ×
+            </button>
+          </div>
+        ))}
+        <NewNameInput
+          placeholder="new field name"
+          existing={Object.keys(query.fields)}
+          onAdd={(name) => setQuery({ fields: { ...query.fields, [name]: { type: "ref", ns: "row", field: name } } })}
+        />
+      </div>
+      <OrderKeysEditor
+        label="Order by"
+        keys={query.order_by}
+        onChange={(order_by) => setQuery({ order_by })}
+        namespaces={namespaces}
+        authoring={authoring}
+        doc={doc}
+      />
+      <div className="flex items-center gap-2">
+        <span className="w-14 text-[11px] font-semibold text-ink-muted">limit</span>
+        <V3ExprEditor
+          label="Query limit"
+          value={query.limit}
+          onChange={(limit) => setQuery({ limit })}
+          expect="number"
+          namespaces={["param"]}
+          authoring={authoring}
+          doc={doc}
+        />
+      </div>
+      <V3DiagnosticList diagnostics={diagnosticsUnder(diagnostics, "universe.query")} />
+    </section>
+  );
+}
+
+function AllocationEditor({
+  allocation,
+  onChange,
+  authoring,
+  doc,
+  diagnostics,
+}: {
+  allocation: V3Allocation;
+  onChange: (allocation: V3Allocation) => void;
+  authoring: V3Authoring;
+  doc: V3Document;
+  diagnostics: V3Diagnostic[];
+}) {
+  return (
+    <section aria-label="Allocation" className="space-y-2 border-t border-line pt-3">
+      <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">Allocation</h3>
+      <p className="text-[11px] text-ink-muted">
+        Turns desired targets into final targets: holdings first, then new candidates in this order while the
+        limits allow. Every field is required; there are no defaults (ADR 0013).
+      </p>
+      <OrderKeysEditor
+        label="Candidate order"
+        keys={allocation.order_by}
+        onChange={(order_by) => onChange({ ...allocation, order_by })}
+        namespaces={["row", "param"]}
+        authoring={authoring}
+        doc={doc}
+      />
+      {authoring.allocation.fields
+        .filter((f) => f.kind === "expr")
+        .map((field) => (
+          <div key={field.name} className="flex items-center gap-2">
+            <span className="w-28 text-[11px] font-semibold text-ink-muted">{field.name}</span>
+            <V3ExprEditor
+              label={field.name}
+              value={allocation[field.name as keyof V3Allocation] as V3Expr | null}
+              onChange={(expr) => onChange({ ...allocation, [field.name]: expr })}
+              expect="number"
+              namespaces={["param"]}
+              authoring={authoring}
+              doc={doc}
+            />
+          </div>
+        ))}
+      <label className="flex items-center gap-2 text-[11px] font-semibold text-ink-muted">
+        <span className="w-28">overflow</span>
+        <select
+          aria-label="overflow"
+          className={selectClass}
+          value={allocation.overflow ?? ""}
+          onChange={(e) => onChange({ ...allocation, overflow: (e.target.value || null) as V3Allocation["overflow"] })}
+        >
+          <option value="">Choose…</option>
+          {(authoring.allocation.fields.find((f) => f.name === "overflow")?.values ?? []).map((v) => (
+            <option key={String(v)} value={String(v)}>
+              {String(v)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <V3DiagnosticList diagnostics={diagnostics} />
+    </section>
+  );
+}
+
+function SettingsEditor({
+  doc,
+  onChange,
+  authoring,
+  diagnostics,
+}: {
+  doc: V3Document;
+  onChange: (doc: V3Document) => void;
+  authoring: V3Authoring;
+  diagnostics: V3Diagnostic[];
+}) {
+  const minutes = authoring.schedule.fields.find((f) => f.name === "minutes");
+  const paramTypes = (authoring.param.fields.find((f) => f.name === "type")?.values ?? ["number"]) as V3Param["type"][];
+  return (
+    <>
+      <label className="flex items-center gap-2 text-[12px]">
+        <span className="w-28 font-semibold text-ink-muted">Name</span>
+        <Input aria-label="Strategy name" className="h-8 max-w-md" value={doc.name}
+          onChange={(e) => onChange({ ...doc, name: e.target.value })} />
+      </label>
+      <label className="flex items-center gap-2 text-[12px]">
+        <span className="w-28 font-semibold text-ink-muted">Decide</span>
+        <Input
+          aria-label="Minutes before the open"
+          type="number"
+          className="h-8 w-24"
+          min={minutes?.ge}
+          max={minutes?.le}
+          value={doc.schedule.minutes}
+          onChange={(e) => onChange({ ...doc, schedule: { ...doc.schedule, minutes: Number(e.target.value) } })}
+        />
+        <span className="text-[11px] text-ink-muted">minutes before the open, on the prior session&apos;s data (ADR 0015)</span>
+      </label>
+
+      <section aria-label="Parameters" className="space-y-1.5">
+        <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">Parameters</h3>
+        <p className="text-[11px] text-ink-muted">Declared values rules read as <code>param.name</code>; optimization varies only these.</p>
+        {Object.entries(doc.params).map(([name, param]) => (
+          <div key={name} className="flex flex-wrap items-center gap-1.5">
+            <span className="w-28 font-mono text-[11px]">{name}</span>
+            <select
+              aria-label={`${name} type`}
+              className={selectClass}
+              value={param.type}
+              onChange={(e) => {
+                const type = e.target.value as V3Param["type"];
+                const value = type === "bool" ? false : type === "number" ? 0 : "";
+                onChange({ ...doc, params: { ...doc.params, [name]: { type, value } } });
+              }}
+            >
+              {paramTypes.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+            {(["value", ...(param.type === "number" ? ["min", "max"] : [])] as ("value" | "min" | "max")[]).map((key) => (
+              <label key={key} className="inline-flex items-center gap-1 text-[10px] text-ink-muted">
+                {key}
+                <input
+                  aria-label={`${name} ${key}`}
+                  className={cn(selectClass, "w-20")}
+                  value={param[key] == null ? "" : String(param[key])}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    const next: Record<string, unknown> = { ...param };
+                    if (raw === "" && key !== "value") delete next[key];
+                    else if (param.type === "number") next[key] = Number(raw);
+                    else if (param.type === "bool") next[key] = raw === "true";
+                    else next[key] = raw;
+                    onChange({ ...doc, params: { ...doc.params, [name]: next as V3Param } });
+                  }}
+                />
+              </label>
+            ))}
+            <button
+              type="button"
+              aria-label={`Remove parameter ${name}`}
+              className="px-1 text-[11px] text-ink-muted hover:text-danger"
+              onClick={() => {
+                const params = { ...doc.params };
+                delete params[name];
+                onChange({ ...doc, params });
+              }}
+            >
+              ×
+            </button>
+          </div>
+        ))}
+        <NewNameInput
+          placeholder="new parameter name"
+          existing={Object.keys(doc.params)}
+          onAdd={(name) => onChange({ ...doc, params: { ...doc.params, [name]: { type: "number", value: 0 } } })}
+        />
+        <V3DiagnosticList diagnostics={diagnosticsUnder(diagnostics, "params")} />
+      </section>
+
+      <section aria-label="Definitions" className="space-y-1.5">
+        <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">Definitions</h3>
+        <p className="text-[11px] text-ink-muted">Named expressions rules reuse as <code>def.name</code>.</p>
+        {Object.entries(doc.defs).map(([name, expr]) => (
+          <div key={name} className="flex flex-wrap items-center gap-1.5">
+            <span className="w-28 font-mono text-[11px]">{name}</span>
+            <V3ExprEditor
+              label={`Definition ${name}`}
+              value={expr}
+              onChange={(next) => onChange({ ...doc, defs: { ...doc.defs, [name]: next as V3Expr } })}
+              expect="any"
+              namespaces={["row", "param", "pos", "order", "acct", "cand"]}
+              authoring={authoring}
+              doc={doc}
+            />
+            <button
+              type="button"
+              aria-label={`Remove definition ${name}`}
+              className="px-1 text-[11px] text-ink-muted hover:text-danger"
+              onClick={() => {
+                const defs = { ...doc.defs };
+                delete defs[name];
+                onChange({ ...doc, defs });
+              }}
+            >
+              ×
+            </button>
+          </div>
+        ))}
+        <NewNameInput
+          placeholder="new definition name"
+          existing={Object.keys(doc.defs)}
+          onAdd={(name) => onChange({ ...doc, defs: { ...doc.defs, [name]: null as unknown as V3Expr } })}
+        />
+        <V3DiagnosticList diagnostics={diagnosticsUnder(diagnostics, "defs")} />
+      </section>
+      <V3DiagnosticList
+        diagnostics={diagnostics.filter((d) => d.path === "$" || d.path === "name" || d.path.startsWith("schedule"))}
+      />
+    </>
+  );
+}
+
+function NewNameInput({
+  placeholder,
+  existing,
+  onAdd,
+}: {
+  placeholder: string;
+  existing: string[];
+  onAdd: (name: string) => void;
+}) {
+  return (
+    <form
+      className="flex items-center gap-1.5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const input = e.currentTarget.elements.namedItem("name") as HTMLInputElement;
+        const name = input.value.trim();
+        if (!/^[a-z_][a-z0-9_]*$/.test(name) || existing.includes(name)) {
+          input.setCustomValidity("Use a new lowercase name: letters, digits and underscores");
+          input.reportValidity();
+          return;
+        }
+        input.setCustomValidity("");
+        onAdd(name);
+        input.value = "";
+      }}
+    >
+      <input
+        name="name"
+        aria-label={placeholder}
+        placeholder={placeholder}
+        className={cn(selectClass, "w-44")}
+        onChange={(e) => e.currentTarget.setCustomValidity("")}
+      />
+      <Button type="submit" variant="outline" size="sm" className="h-7 px-2 text-[11px]">
+        Add
+      </Button>
+    </form>
+  );
+}

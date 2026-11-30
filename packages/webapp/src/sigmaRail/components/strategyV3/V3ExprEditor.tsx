@@ -1,0 +1,253 @@
+import { useMemo, type ReactElement } from "react";
+import { cn } from "../../lib/utils";
+import type { V3Authoring, V3Document, V3Expr } from "./v3Document";
+
+export type ExprExpect = "bool" | "number" | "any";
+
+type NodeMeta = V3Authoring["nodes"][number];
+
+const CONNECTIVES = new Set(["all", "any", "not"]);
+
+const selectClass =
+  "h-7 rounded border border-line bg-surface px-1.5 text-[11px] text-ink focus:outline-none focus:ring-1 focus:ring-accent";
+
+/** What a child field of `node` must return, from the node's own result type. */
+export function childExpect(node: NodeMeta, field: string, parent: ExprExpect): ExprExpect {
+  if (node.type === "if") return field === "when" ? "bool" : parent;
+  if (CONNECTIVES.has(node.type)) return "bool";
+  if (node.returns === "number") return "number";
+  return "any";
+}
+
+function fits(node: NodeMeta, expect: ExprExpect): boolean {
+  return expect === "any" || node.returns === "any" || node.returns === expect;
+}
+
+function blankNode(node: NodeMeta): V3Expr {
+  const out: V3Expr = { type: node.type };
+  for (const f of node.fields) {
+    if (f.kind === "expr_list") out[f.name] = Array.from({ length: f.min_items ?? 1 }, () => null);
+    else if (f.kind === "literal_list") out[f.name] = [];
+    else if (node.type === "lit") out[f.name] = "";
+    else out[f.name] = null;
+  }
+  return out;
+}
+
+function parseLiteral(text: string): string | number | boolean {
+  const trimmed = text.trim();
+  if (trimmed === "true") return true;
+  if (trimmed === "false") return false;
+  if (trimmed !== "" && Number.isFinite(Number(trimmed))) return Number(trimmed);
+  return text;
+}
+
+export type V3ExprEditorProps = {
+  value: V3Expr | null | undefined;
+  onChange: (next: V3Expr | null) => void;
+  expect: ExprExpect;
+  namespaces: string[];
+  authoring: V3Authoring;
+  doc: V3Document;
+  /** Accessible name for the top-level control. */
+  label?: string;
+  depth?: number;
+};
+
+/** Edits one expression tree node by node, offering only what the Spec allows here. */
+export function V3ExprEditor({ value, onChange, expect, namespaces, authoring, doc, label, depth = 0 }: V3ExprEditorProps) {
+  const nodes = useMemo(() => authoring.nodes.filter((n) => fits(n, expect)), [authoring.nodes, expect]);
+  const meta = value ? authoring.nodes.find((n) => n.type === value.type) : undefined;
+
+  const typeSelect = (
+    <select
+      aria-label={label ?? "Expression type"}
+      className={selectClass}
+      value={value?.type ?? ""}
+      onChange={(e) => {
+        const next = authoring.nodes.find((n) => n.type === e.target.value);
+        onChange(next ? blankNode(next) : null);
+      }}
+    >
+      <option value="">Choose…</option>
+      {nodes.map((n) => (
+        <option key={n.type} value={n.type}>
+          {n.type === "ref" ? "field" : n.type === "lit" ? "value" : n.label ? `${n.type} (${n.label})` : n.type}
+        </option>
+      ))}
+    </select>
+  );
+
+  if (!value || !meta) return typeSelect;
+
+  if (value.type === "ref") {
+    return <RefEditor value={value} onChange={onChange} namespaces={namespaces} authoring={authoring} doc={doc} typeSelect={typeSelect} />;
+  }
+  if (value.type === "lit") {
+    return (
+      <span className="inline-flex items-center gap-1">
+        {typeSelect}
+        <input
+          aria-label="Value"
+          className={cn(selectClass, "w-24")}
+          value={String(value.value ?? "")}
+          onChange={(e) => onChange({ type: "lit", value: parseLiteral(e.target.value) })}
+        />
+        <span className="text-[10px] text-ink-muted">{typeof value.value}</span>
+      </span>
+    );
+  }
+
+  const block = CONNECTIVES.has(value.type) || value.type === "if";
+  return (
+    <span
+      className={cn(
+        "inline-flex flex-wrap items-center gap-1",
+        block && "w-full flex-col items-start rounded border border-line/70 bg-surface-raised/40 p-1.5",
+      )}
+      data-depth={depth}
+    >
+      <span className="inline-flex items-center gap-1">
+        {typeSelect}
+        <button
+          type="button"
+          aria-label="Remove expression"
+          className="px-1 text-[11px] text-ink-muted hover:text-danger"
+          onClick={() => onChange(null)}
+        >
+          ×
+        </button>
+      </span>
+      {meta.fields.map((field) => {
+        const current = value[field.name];
+        const update = (next: unknown) => onChange({ ...value, [field.name]: next });
+        const childProps = {
+          expect: childExpect(meta, field.name, expect),
+          namespaces,
+          authoring,
+          doc,
+          depth: depth + 1,
+        };
+        if (field.kind === "expr") {
+          return (
+            <span key={field.name} className="inline-flex items-center gap-1">
+              {meta.fields.length > 1 ? <span className="text-[10px] text-ink-muted">{field.name}</span> : null}
+              <V3ExprEditor {...childProps} label={field.name} value={current as V3Expr | null} onChange={update} />
+            </span>
+          );
+        }
+        if (field.kind === "expr_list") {
+          const items = Array.isArray(current) ? (current as (V3Expr | null)[]) : [];
+          return (
+            <span key={field.name} className="flex w-full flex-col gap-1 pl-3">
+              {items.map((item, i) => (
+                <span key={i} className="inline-flex items-start gap-1">
+                  <V3ExprEditor
+                    {...childProps}
+                    label={`${field.name} ${i + 1}`}
+                    value={item}
+                    onChange={(next) => update(items.map((x, j) => (j === i ? next : x)))}
+                  />
+                  {items.length > (field.min_items ?? 0) ? (
+                    <button
+                      type="button"
+                      aria-label={`Remove ${field.name} ${i + 1}`}
+                      className="px-1 text-[11px] text-ink-muted hover:text-danger"
+                      onClick={() => update(items.filter((_, j) => j !== i))}
+                    >
+                      −
+                    </button>
+                  ) : null}
+                </span>
+              ))}
+              <button
+                type="button"
+                className="self-start text-[10px] text-accent hover:underline"
+                onClick={() => update([...items, null])}
+              >
+                + add {field.name === "items" ? "condition" : "argument"}
+              </button>
+            </span>
+          );
+        }
+        if (field.kind === "literal_list") {
+          const items = Array.isArray(current) ? (current as unknown[]) : [];
+          return (
+            <input
+              key={field.name}
+              aria-label={`${field.name} (comma separated)`}
+              className={cn(selectClass, "w-48")}
+              value={items.map(String).join(", ")}
+              onChange={(e) =>
+                update(
+                  e.target.value
+                    .split(",")
+                    .map((s) => s.trim())
+                    .filter(Boolean)
+                    .map(parseLiteral),
+                )
+              }
+            />
+          );
+        }
+        return null;
+      })}
+    </span>
+  );
+}
+
+function RefEditor({
+  value,
+  onChange,
+  namespaces,
+  authoring,
+  doc,
+  typeSelect,
+}: {
+  value: V3Expr;
+  onChange: (next: V3Expr | null) => void;
+  namespaces: string[];
+  authoring: V3Authoring;
+  doc: V3Document;
+  typeSelect: ReactElement;
+}) {
+  const ns = typeof value.ns === "string" ? value.ns : "";
+  const names = useMemo(() => {
+    if (ns === "param") return Object.keys(doc.params ?? {}).sort();
+    if (ns === "def") return Object.keys(doc.defs ?? {}).sort();
+    return authoring.fields.filter((f) => f.ns === ns).map((f) => f.name);
+  }, [ns, doc.params, doc.defs, authoring.fields]);
+
+  return (
+    <span className="inline-flex items-center gap-1">
+      {typeSelect}
+      <select
+        aria-label="Namespace"
+        className={selectClass}
+        value={ns}
+        onChange={(e) => onChange({ type: "ref", ns: e.target.value, field: null })}
+      >
+        <option value="">ns…</option>
+        {namespaces.map((n) => (
+          <option key={n} value={n}>
+            {n}
+          </option>
+        ))}
+      </select>
+      <select
+        aria-label="Field"
+        className={cn(selectClass, "max-w-48")}
+        value={typeof value.field === "string" ? value.field : ""}
+        onChange={(e) => onChange({ type: "ref", ns, field: e.target.value })}
+        disabled={!ns}
+      >
+        <option value="">field…</option>
+        {names.map((n) => (
+          <option key={n} value={n}>
+            {n}
+          </option>
+        ))}
+      </select>
+    </span>
+  );
+}

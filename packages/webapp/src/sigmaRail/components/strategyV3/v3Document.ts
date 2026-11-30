@@ -1,0 +1,200 @@
+/**
+ * Strategy document version 3 types and pure helpers for Studio's editors (ADR 0009, 0025).
+ *
+ * The editors render from `V3Authoring`, which SigmaRail Spec derives from its own models
+ * (`sigmarail_spec.authoring_v3`), so nothing here defines strategy semantics.
+ */
+
+export type V3Expr = { type: string; [key: string]: unknown };
+
+export type V3Action = { type: string; [key: string]: unknown };
+
+export type V3Rule = {
+  id: string;
+  label: string;
+  when: V3Expr | null;
+  then: V3Action[];
+  priority?: number;
+  once?: string | null;
+};
+
+export type V3OrderKey = { expr: V3Expr | null; direction: "asc" | "desc" };
+
+export type V3Query = {
+  type: "query";
+  version: 3;
+  from: string;
+  fields: Record<string, V3Expr>;
+  where?: V3Expr | null;
+  order_by: V3OrderKey[];
+  limit: V3Expr | null;
+  [key: string]: unknown;
+};
+
+export type V3Allocation = {
+  order_by: V3OrderKey[];
+  max_positions: V3Expr | null;
+  max_weight: V3Expr | null;
+  max_exposure: V3Expr | null;
+  cash_buffer: V3Expr | null;
+  overflow: "skip" | "scale" | null;
+};
+
+export type V3Param = { type: "number" | "bool" | "string"; value: number | boolean | string; min?: number; max?: number };
+
+export type V3Document = {
+  kind: "sigmarail.strategy";
+  version: 3;
+  name: string;
+  params: Record<string, V3Param>;
+  defs: Record<string, V3Expr>;
+  schedule: { decide: "before_open"; minutes: number };
+  universe: { query: V3Query; rules: V3Rule[] };
+  alpha: { rules: V3Rule[] };
+  portfolio: { rules: V3Rule[]; allocation: V3Allocation };
+  risk: { mode: "none" } | { rules: V3Rule[] };
+  execution: { rules: V3Rule[] };
+};
+
+export type V3SlotKey = "universe" | "alpha" | "portfolio" | "risk" | "execution";
+
+export const V3_SLOTS: V3SlotKey[] = ["universe", "alpha", "portfolio", "risk", "execution"];
+
+export type V3FieldKind =
+  | "expr"
+  | "expr_list"
+  | "literal_list"
+  | "order_keys"
+  | "enum"
+  | "string"
+  | "integer"
+  | "number"
+  | "literal";
+
+export type V3FieldMeta = {
+  name: string;
+  required: boolean;
+  kind: V3FieldKind;
+  values?: (string | number | boolean)[];
+  default?: unknown;
+  min_items?: number;
+  ge?: number;
+  le?: number;
+};
+
+export type V3Authoring = {
+  authoring_version: number;
+  document: { kind: string; version: number };
+  slots: { slot: V3SlotKey; decision_unit: string; namespaces: string[]; actions: string[]; no_match: string }[];
+  actions: { type: string; fields: V3FieldMeta[]; terminal: boolean; doc: string | null }[];
+  nodes: { type: string; returns: "bool" | "number" | "any"; fields: V3FieldMeta[]; label?: string }[];
+  fields: { ns: string; name: string; type: string; basis: string; description?: string }[];
+  allocation: { fields: V3FieldMeta[] };
+  schedule: { fields: V3FieldMeta[] };
+  param: { fields: V3FieldMeta[] };
+  risk_modes: string[];
+};
+
+export type V3Diagnostic = { code: string; path: string; message: string };
+
+/** A new document: every slot is present and empty, so validation lists what is missing. */
+export function blankV3Document(name: string): V3Document {
+  return {
+    kind: "sigmarail.strategy",
+    version: 3,
+    name,
+    params: {},
+    defs: {},
+    schedule: { decide: "before_open", minutes: 30 },
+    universe: {
+      query: {
+        type: "query",
+        version: 3,
+        from: "screener",
+        fields: { ticker: { type: "ref", ns: "row", field: "ticker" } },
+        where: null,
+        order_by: [{ expr: { type: "ref", ns: "row", field: "ticker" }, direction: "asc" }],
+        limit: null,
+      },
+      rules: [],
+    },
+    alpha: { rules: [] },
+    portfolio: {
+      rules: [],
+      allocation: {
+        order_by: [],
+        max_positions: null,
+        max_weight: null,
+        max_exposure: null,
+        cash_buffer: null,
+        overflow: null,
+      },
+    },
+    risk: { mode: "none" },
+    execution: { rules: [] },
+  };
+}
+
+export function isV3Document(value: unknown): value is V3Document {
+  return Boolean(
+    value &&
+      typeof value === "object" &&
+      (value as { kind?: unknown }).kind === "sigmarail.strategy" &&
+      (value as { version?: unknown }).version === 3,
+  );
+}
+
+export function slotRules(doc: V3Document, slot: V3SlotKey): V3Rule[] | null {
+  if (slot === "risk") return "rules" in doc.risk ? doc.risk.rules : null;
+  return doc[slot].rules;
+}
+
+export function withSlotRules(doc: V3Document, slot: V3SlotKey, rules: V3Rule[]): V3Document {
+  if (slot === "risk") return { ...doc, risk: { rules } };
+  return { ...doc, [slot]: { ...doc[slot], rules } } as V3Document;
+}
+
+/** The next unused rule id for a slot: u1, a1, p1, r1, e1… */
+export function nextRuleId(rules: V3Rule[], slot: V3SlotKey): string {
+  const prefix = slot[0];
+  const used = new Set(rules.map((r) => r.id));
+  let n = rules.length + 1;
+  while (used.has(`${prefix}${n}`)) n += 1;
+  return `${prefix}${n}`;
+}
+
+/** A blank instance of an action: enums take their default or first value, expressions stay empty. */
+export function blankAction(meta: V3Authoring["actions"][number]): V3Action {
+  const action: V3Action = { type: meta.type };
+  for (const field of meta.fields) {
+    if (!field.required) continue;
+    if (field.kind === "enum") action[field.name] = field.default ?? field.values?.[0] ?? null;
+    else action[field.name] = null;
+  }
+  return action;
+}
+
+export function moveItem<T>(items: T[], index: number, delta: -1 | 1): T[] {
+  const target = index + delta;
+  if (target < 0 || target >= items.length) return items;
+  const next = items.slice();
+  [next[index], next[target]] = [next[target]!, next[index]!];
+  return next;
+}
+
+/** Diagnostics whose path is `prefix` or inside it (`alpha.rules`, `alpha.rules[0].when`…). */
+export function diagnosticsUnder(diagnostics: V3Diagnostic[], prefix: string): V3Diagnostic[] {
+  return diagnostics.filter(
+    (d) => d.path === prefix || d.path.startsWith(`${prefix}.`) || d.path.startsWith(`${prefix}[`),
+  );
+}
+
+/**
+ * Replace empty placeholders the editor uses (`null` expressions, blank `where`) so the
+ * document sent to validation and save is exactly what the author wrote.
+ */
+export function documentForSave(doc: V3Document): V3Document {
+  const query = { ...doc.universe.query };
+  if (query.where == null) delete query.where;
+  return { ...doc, universe: { ...doc.universe, query } };
+}

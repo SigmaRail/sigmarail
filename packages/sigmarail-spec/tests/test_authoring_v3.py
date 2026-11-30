@@ -1,0 +1,80 @@
+"""Version 3 authoring metadata matches the contract it describes (ADR 0004, 0025)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from sigmarail_spec.authoring_v3 import v3_authoring
+from sigmarail_spec.document import STATE_FIELDS
+from sigmarail_spec.lang.nodes import NODE_TYPES
+from sigmarail_spec.rules import ACTION_TYPES, SLOT_RULES, SLOTS
+
+EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "v3" / "spy-buy-and-hold.json"
+KINDS = {"expr", "expr_list", "literal_list", "order_keys", "enum", "string", "integer", "number", "literal"}
+
+
+def test_metadata_is_plain_json():
+    assert json.loads(json.dumps(v3_authoring())) == v3_authoring()
+
+
+def test_slots_match_the_slot_table():
+    meta = v3_authoring()
+    assert [s["slot"] for s in meta["slots"]] == list(SLOTS)
+    for entry in meta["slots"]:
+        rules = SLOT_RULES[entry["slot"]]
+        assert set(entry["actions"]) == set(rules.actions)
+        assert set(entry["namespaces"]) == set(rules.namespaces)
+        assert entry["no_match"] == rules.no_match
+
+
+def test_every_action_and_node_is_described_with_known_kinds():
+    meta = v3_authoring()
+    assert {a["type"] for a in meta["actions"]} == {c.model_fields["type"].default for c in ACTION_TYPES}
+    assert [n["type"] for n in meta["nodes"]] == [c.model_fields["type"].default for c in NODE_TYPES]
+    for item in meta["actions"] + meta["nodes"]:
+        for field in item["fields"]:
+            assert field["kind"] in KINDS, (item["type"], field)
+    insight = next(a for a in meta["actions"] if a["type"] == "insight")
+    assert {f["name"]: f["kind"] for f in insight["fields"]} == {
+        "direction": "enum", "period_days": "expr", "confidence": "expr", "weight": "expr",
+    }
+
+
+def test_allocation_limits_are_expressions_and_all_required():
+    fields = {f["name"]: f for f in v3_authoring()["allocation"]["fields"]}
+    for name in ("max_positions", "max_weight", "max_exposure", "cash_buffer"):
+        assert fields[name]["kind"] == "expr" and fields[name]["required"]
+    assert fields["overflow"]["values"] == ["skip", "scale"]
+    assert fields["order_by"]["kind"] == "order_keys"
+
+
+def test_state_fields_are_listed():
+    names = {(f["ns"], f["name"]) for f in v3_authoring()["fields"]}
+    assert {(s.ns, s.name) for s in STATE_FIELDS} <= names
+    assert ("row", "closeunadj") in names
+
+
+def test_reference_example_uses_only_described_actions_and_nodes():
+    meta = v3_authoring()
+    actions = {a["type"] for a in meta["actions"]}
+    nodes = {n["type"] for n in meta["nodes"]} | {"query"}
+    document = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+
+    def walk(value):
+        if isinstance(value, dict):
+            if "type" in value and isinstance(value["type"], str):
+                yield value["type"]
+            for child in value.values():
+                yield from walk(child)
+        elif isinstance(value, list):
+            for child in value:
+                yield from walk(child)
+
+    for slot in SLOTS:
+        body = document[slot]
+        for rule in body.get("rules", []):
+            for action in rule["then"]:
+                assert action["type"] in actions
+                assert action["type"] in next(s for s in meta["slots"] if s["slot"] == slot)["actions"]
+            assert set(walk(rule["when"])) <= nodes
