@@ -29,7 +29,7 @@ runtime. AWS metadata credential discovery is disabled, and the old LocalStack,
 Stripe mock, and Mailcatcher containers are not part of the active stack.
 
 Before starting the full application, confirm that the backend and gateway env
-files exist, `SIGMARAIL_BACKTEST_DB_PASSWORD` is set in the local shell, the
+files exist, the
 external Postgres and Redis volumes already exist, and ClickHouse is running on
 the host. Set `SIGMARAIL_HOST_REPO_ROOT` when the SigmaRail checkout is not at
 `/Users/mdiggory/FinanceProjects/sigmarail`. Do not commit the env files or credentials.
