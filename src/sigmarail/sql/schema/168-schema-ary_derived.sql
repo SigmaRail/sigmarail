@@ -87,7 +87,7 @@ ary_with_tickers AS (
         t.industry,
         t.sector
     FROM ary_calcs c
-    JOIN tickers t FINAL ON c.ticker = t.ticker
+    JOIN (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t ON c.ticker = t.ticker
 ),
 ary_with_ranks AS (
     SELECT

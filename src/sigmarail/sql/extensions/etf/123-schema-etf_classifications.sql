@@ -39,6 +39,6 @@ SELECT
     e.provider,
     e.method,
     e.source_url
-FROM tickers AS t
+FROM (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t
 LEFT JOIN ext_etf_etf_classifications AS e
     ON t.ticker = e.ticker;

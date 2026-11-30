@@ -930,7 +930,7 @@ def get_run_attribution(client: Any, run_id: str) -> dict[str, Any]:
         try:
             sec_rows = client.query(
                 "SELECT ticker, argMax(sector, lastupdated) AS sector, argMax(industry, lastupdated) AS industry"
-                " FROM tickers WHERE ticker IN %(syms)s GROUP BY ticker",
+                " FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds') AND ticker IN %(syms)s GROUP BY ticker",
                 parameters={"syms": symbols},
             ).result_rows
             sec_map = {r[0]: (r[1] or "Unclassified", r[2] or "Unclassified") for r in sec_rows}
@@ -1183,7 +1183,7 @@ def get_ticker_candles(
     try:
         t_rows = client.query(
             "SELECT argMax(name, lastupdated), argMax(sector, lastupdated), argMax(industry, lastupdated), argMax(category, lastupdated)"
-            " FROM tickers WHERE ticker = %(ticker)s GROUP BY ticker",
+            " FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds') AND ticker = %(ticker)s GROUP BY ticker",
             parameters={"ticker": ticker},
         ).result_rows
         if t_rows:

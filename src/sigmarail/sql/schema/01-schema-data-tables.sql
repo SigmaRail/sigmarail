@@ -41,7 +41,11 @@ CREATE TABLE IF NOT EXISTS tickers
     `companysite` String COMMENT 'Company Website URL: The URL pointing to the company website.'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
-ORDER BY (permaticker)
+-- Sharadar TICKERS has one row per security per source table (stocks, funds, fundamentals,
+-- insiders, holdings_investor, ...). Keying on permaticker alone merged those rows together and
+-- dropped the stocks/funds rows the price tables join on (#71). Readers that want one row per
+-- ticker filter `table` IN ('SEP', 'stocks', 'SFP', 'funds').
+ORDER BY (`table`, permaticker)
 SETTINGS index_granularity = 8192
 COMMENT 'Central metadata for all securities. Provides ticker symbols, company names, exchange, industry classifications, and status. Sourced from Sharadar TICKERS table.';
 

@@ -40,7 +40,7 @@ SELECT
     v.date,
     v.ticker
 FROM volume_20d AS v
-JOIN tickers AS t FINAL ON v.ticker = t.ticker
+JOIN (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t ON v.ticker = t.ticker
 WHERE
     v.`close` >= 10.0
     AND v.avg_vol_20d >= 400000
