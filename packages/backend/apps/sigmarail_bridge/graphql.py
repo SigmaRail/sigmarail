@@ -229,6 +229,13 @@ class Query(graphene.ObjectType):
         tenant_id=graphene.ID(required=True),
         description="List canonical position-field bindings available to strategy expressions.",
     )
+    sigmarail_strategy_authoring = GenericScalar(
+        tenant_id=graphene.ID(required=True),
+        description=(
+            "Everything a version 3 strategy document can contain: the five slots and the actions each allows, "
+            "expression nodes, and fields with their types and descriptions."
+        ),
+    )
     sigmarail_strategy_diff = GenericScalar(
         spec_a=GenericScalar(required=True),
         spec_b=GenericScalar(required=True),
@@ -914,6 +921,13 @@ class Query(graphene.ObjectType):
         return {"pipeline": document.model_dump(mode="json")}
 
     @staticmethod
+    def resolve_sigmarail_strategy_authoring(root, info, tenant_id):
+        _authorize_tenant(info, tenant_id)
+        from sigmarail_spec.authoring_v3 import v3_authoring
+
+        return v3_authoring()
+
+    @staticmethod
     def resolve_sigmarail_strategy_position_fields(root, info, tenant_id):
         _authorize_tenant(info, tenant_id)
         from sigmarail_spec.strategy.position_bindings import POSITION_BINDINGS
@@ -1014,10 +1028,12 @@ class Query(graphene.ObjectType):
         tenant = _authorize_tenant(info, tenant_id)
         from .views import _accessible_strategy, _strategy_json
 
+        from .strategy_store import last_saved
+
         reference = _accessible_strategy(tenant, info.context.user, str(ir_id).strip())
         if reference is None:
             return {"error": "Strategy spec not found.", "code": "not_found"}
-        return _strategy_json(reference)
+        return _strategy_json(reference) | {"last_saved": last_saved(reference)}
 
     @staticmethod
     def resolve_sigmarail_backtest_jobs(root, info, tenant_id, limit=50, status=None):
@@ -1443,13 +1459,12 @@ def _workspace_api_call(info, tenant, method, path, payload):
     """Call an existing tenant-authorized AppTension write API in-process."""
     from rest_framework.test import APIRequestFactory, force_authenticate
 
-    from .views import DomainAPIRouteView, WorkspaceSavedScreensView, WorkspaceStrategySpecsView
+    from .views import DomainAPIRouteView, WorkspaceSavedScreensView
 
     request = getattr(info.context, "_request", info.context)
     user = getattr(info.context, "user", None)
     views = {
         ("POST", "/api/screens/saved"): WorkspaceSavedScreensView.as_view(),
-        ("POST", "/api/backtests/specs"): WorkspaceStrategySpecsView.as_view(),
         ("POST", "/api/backtests/jobs"): DomainAPIRouteView.as_view(),
     }
     view = views.get((method.upper(), path))
@@ -1497,6 +1512,32 @@ def _workspace_api_call(info, tenant, method, path, payload):
     return {"ok": True, "status": response.status_code, "result": body}
 
 
+def _store_success(result) -> dict:
+    out = result.as_dict()
+    payload = {
+        "ok": True,
+        "irId": out["ir_id"],
+        "irContentHash": out["ir_content_hash"],
+        "created": result.created,
+        "written": result.written,
+        "diagnostics": out["diagnostics"],
+        "runnable": out["runnable"],
+        "rules": out["rules"],
+        "lastSaved": out["last_saved"],
+    }
+    if "touched" in out:
+        payload["touched"] = out["touched"]
+    return payload
+
+
+def _store_failure(exc) -> dict:
+    extra = dict(exc.extra)
+    out = {"ok": False, "code": exc.code, "message": exc.message}
+    if "current_hash" in extra:
+        out["currentHash"] = extra.pop("current_hash")
+    return out | extra
+
+
 class Mutation(graphene.ObjectType):
     sigmarail_save_screen = GenericScalar(
         screen_name=graphene.String(required=True),
@@ -1519,12 +1560,22 @@ class Mutation(graphene.ObjectType):
         expected_hash=graphene.String(),
         tenant_id=graphene.ID(required=True),
         description=(
-            "Save a private versioned strategy in the active tenant. Validate and compile the canonical "
-            "PipelineDocument before saving. A version 3 strategy document ({kind: sigmarail.strategy, "
-            "version: 3}) passed as pipelineDocument is validated as a whole and saved as schema version 3; "
-            "invalid documents are rejected with diagnostics. Writes AppTension PostgreSQL; never launches a "
-            "backtest or trades. Use expectedHash when updating an existing strategy to prevent overwriting "
-            "newer edits."
+            "Save a whole version 3 strategy document ({kind: sigmarail.strategy, version: 3}), passed as "
+            "pipelineDocument, in the active tenant. Saving an existing strategy requires expectedHash, the "
+            "irContentHash you read; a new irId needs none. An incomplete document is saved and returned with "
+            "its diagnostics and runnable: false; only a broken outline is refused. Writes AppTension "
+            "PostgreSQL; never launches a backtest or trades. Prefer sigmarailEditStrategy for changes."
+        ),
+    )
+    sigmarail_edit_strategy = GenericScalar(
+        ir_id=graphene.String(required=True),
+        expected_hash=graphene.String(required=True),
+        operations=GenericScalar(required=True),
+        tenant_id=graphene.ID(required=True),
+        description=(
+            "Apply edit operations, addressed by rule ID, to a saved version 3 strategy in one step. "
+            "expectedHash is the irContentHash you read; on code conflict, re-read the strategy and retry. "
+            "Returns the new irContentHash, the touched items, diagnostics, runnable and rule descriptions."
         ),
     )
     sigmarail_submit_backtest = GenericScalar(
@@ -1597,47 +1648,30 @@ class Mutation(graphene.ObjectType):
     @staticmethod
     def resolve_sigmarail_save_strategy(
         root, info, tenant_id, ir_id, title, pipeline_document,
-        notes="", category="", tags=None, expected_hash="",
+        notes=None, category=None, tags=None, expected_hash="",
     ):
         tenant = _authorize_tenant(info, tenant_id)
-        pipeline_data = _json_object(pipeline_document, "pipelineDocument")
-        if pipeline_data.get("kind") == "sigmarail.strategy":
-            from .views import v3_document_diagnostics
+        from . import strategy_store
 
-            diagnostics = v3_document_diagnostics(pipeline_data)
-            if diagnostics is not None:
-                first = diagnostics[0]
-                return {"ok": False, "code": "INVALID_STRATEGY_DOCUMENT",
-                        "message": f"{first['path']}: {first['message']}", "diagnostics": diagnostics}
-            return _workspace_api_call(info, tenant, "POST", "/api/backtests/specs", {
-                "ir_id": str(ir_id).strip(),
-                "title": str(title).strip(),
-                "spec": pipeline_data,
-                "spec_schema_version": 3,
-                "notes": str(notes or ""),
-                "category": str(category or ""),
-                "tags": tags or [],
-                "expected_hash": str(expected_hash or ""),
-            })
         try:
-            from sigmarail_spec.strategy import PipelineDocument, compile_pipeline
-            from screens.risk_rules import materialize_swing_risk_rules
+            result = strategy_store.save_document(
+                tenant, info.context.user, ir_id, title, pipeline_document, expected_hash, "mcp",
+                metadata={"notes": notes, "category": category, "tags": tags},
+            )
+        except strategy_store.StoreError as exc:
+            return _store_failure(exc)
+        return _store_success(result)
 
-            strategy_spec = compile_pipeline(PipelineDocument.model_validate(pipeline_data))
-            materialize_swing_risk_rules(strategy_spec)
-        except Exception as exc:
-            return {"ok": False, "code": "INVALID_STRATEGY_AST", "message": str(exc)}
-        payload = {
-            "ir_id": str(ir_id).strip(),
-            "title": str(title).strip(),
-            "spec": strategy_spec,
-            "pipeline_document": pipeline_data,
-            "notes": str(notes or ""),
-            "category": str(category or ""),
-            "tags": tags or [],
-            "expected_hash": str(expected_hash or ""),
-        }
-        return _workspace_api_call(info, tenant, "POST", "/api/backtests/specs", payload)
+    @staticmethod
+    def resolve_sigmarail_edit_strategy(root, info, tenant_id, ir_id, expected_hash, operations):
+        tenant = _authorize_tenant(info, tenant_id)
+        from . import strategy_store
+
+        try:
+            result = strategy_store.edit_document(tenant, info.context.user, ir_id, expected_hash, operations, "mcp")
+        except strategy_store.StoreError as exc:
+            return _store_failure(exc)
+        return _store_success(result)
 
     @staticmethod
     def resolve_sigmarail_submit_backtest(
