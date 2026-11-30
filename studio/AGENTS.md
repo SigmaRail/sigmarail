@@ -2,7 +2,7 @@
 
 ## Project boundary
 
-This directory is being retired ([ADR 0028](../docs/adr/0028-application-boundaries.md)). Add no new code here. The application service is `packages/backend/apps/sigmarail_bridge`, the MCP is Apollo MCP in `packages/mcp-server`, and the UI is `packages/webapp/src/sigmaRail`. When a change touches code here, move it as [system-architecture.md §5](../docs/architecture/system-architecture.md) describes.
+This directory is being retired ([ADR 0029](../docs/adr/0029-application-boundaries.md)). Add no new code here. The application service is `packages/backend/apps/sigmarail_bridge`, the MCP is Apollo MCP in `packages/mcp-server`, and the UI is `packages/webapp/src/sigmaRail`. When a change touches code here, move it as [system-architecture.md §5](../docs/architecture/system-architecture.md) describes.
 
 ## Migration rules
 

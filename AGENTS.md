@@ -15,7 +15,7 @@ as a second source of Spec behavior.
   clients. It consumes Spec and does not define independent strategy semantics.
 - `packages/mcp-server/` (Apollo MCP) is the only MCP; each tool is a GraphQL operation on the
   backend. `packages/webapp/src/sigmaRail/` is the only Studio UI.
-- `studio/` is being retired ([ADR 0028](docs/adr/0028-application-boundaries.md)). Add no new code
+- `studio/` is being retired ([ADR 0029](docs/adr/0029-application-boundaries.md)). Add no new code
   there; move what you touch to the owners above. The component map is
   [`docs/architecture/system-architecture.md`](docs/architecture/system-architecture.md).
 - `trading_lab/` owns LEAN project templates and runners. Its `sigmarail_spec/` subset is generated

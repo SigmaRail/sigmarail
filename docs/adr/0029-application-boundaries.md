@@ -1,4 +1,4 @@
-# 0028. One application service, one MCP, one library per layer
+# 0029. One application service, one MCP, one library per layer
 
 - **Status:** Accepted (2026-11-30, #92)
 - **Date:** 2026-11-30

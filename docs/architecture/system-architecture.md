@@ -1,7 +1,7 @@
 # SigmaRail system architecture
 
-- **Status:** Accepted, 2026-11-30, #92 ([ADR 0028](../adr/0028-application-boundaries.md))
-- **Describes:** `main` at `985956f`, 2026-11-30, and the target it moves to
+- **Status:** Accepted, 2026-11-30, #92 ([ADR 0029](../adr/0029-application-boundaries.md))
+- **Describes:** `main` at `3312aff`, 2026-11-30, and the target it moves to
 
 This document covers the application: which components exist, what each owns, and how a request moves through them. Strategy semantics are in [strategy-expression-architecture.md](strategy-expression-architecture.md); saving and editing are in [strategy-editing.md](strategy-editing.md).
 
@@ -56,7 +56,7 @@ Because LEAN reads only its package and price data, a run package file is enough
 
 ## 4. Current state against the target
 
-| Area | Today | Target ([0028](../adr/0028-application-boundaries.md)) |
+| Area | Today | Target ([0029](../adr/0029-application-boundaries.md)) |
 |---|---|---|
 | Studio views | `studio/api` and `studio/screens` copied into the backend image; `in_process_api.py` dispatches them through a request shim; `graphql.py` and `views.py` import `screens.*` | Service functions in `sigmarail_bridge`; data logic in `src/sigmarail` |
 | Worker | `python -m sigmarail_studio_mcp.backtest_runner.worker` | Worker code in `src/sigmarail_lab` |
