@@ -5,6 +5,7 @@ Living design documents. Each states its status and the revision it describes. D
 | Document | Status | Covers |
 |---|---|---|
 | [strategy-expression-architecture.md](strategy-expression-architecture.md) | Accepted | expressions, metrics, queries, rules, slots, runs, MCP surface |
+| [strategy-editing.md](strategy-editing.md) | Proposed | saving, edit operations, merging, save history, admission of incomplete strategies (ADR 0026, 0027) |
 | [spy-buy-and-hold-trace.md](spy-buy-and-hold-trace.md) | Analysis | SPY buy-and-hold traced through the current code |
 | [reference/spy-buy-and-hold.md](reference/spy-buy-and-hold.md) | Accepted | SPY expected results; acceptance test for the slot framework |
 | [reference/liquid-universe.md](reference/liquid-universe.md) | Accepted | screening, price basis, missing history, incomplete-strategy rejection |
