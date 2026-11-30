@@ -39,3 +39,4 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0021](0021-source-field-names.md) | Exposed fields keep their source field name | Accepted | adding or renaming screener, catalog or MCP fields |
 | [0022](0022-structure-bands-and-extension.md) | Moving-average structure bands and volatility-scaled extension metrics | Accepted | `ema21d`, EMA transforms, ATR-distance or z-scored extension metrics |
 | [0023](0023-breadth-by-universe.md) | Market breadth components by point-in-time universe | Accepted | `broad_market_breadth`, McClellan breadth, regime breadth inputs |
+| [0025](0025-v3-only.md) | Version 3 is the only strategy implementation; schema 2 is abandoned | Proposed | anything that reads, edits or runs schema 2 strategies, `PipelineDocument`, legacy editors or MCP pipeline tools |

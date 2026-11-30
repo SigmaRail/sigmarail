@@ -435,9 +435,9 @@ The new part is the integration: one grammar that becomes screener SQL and LEAN 
 4. **Rule engine:** one `Rule`, pure actions, `RuleSet` with traces, and state services. *Done when* rule tests run without LEAN.
 5. **Slot framework:** five thin slot classes, reducers and the run package. Admit only documents whose nodes, metrics and actions all have tested implementations. *Done when* SPY passes its day-by-day test in LEAN.
 6. **Reference strategies:** liquid universe and daily momentum, then optimization over declared parameters, then SPY paper trading.
-7. **Rewrite and removal:** rewrite any other screens and strategies still needed in version 3; recipes replace ladders. Then remove the old runtime, grammars and schema 2.
+7. **Removal:** remove the old runtime, grammars and schema 2 component by component, without waiting for rewrites ([ADR 0025](../adr/0025-v3-only.md)). Strategies that are still wanted are written as new version 3 documents; recipes replace ladders. Stored schema 2 records stay as read-only history.
 
-Steps 2 to 4 need no LEAN. The old runtime keeps working throughout.
+Steps 2 to 4 need no LEAN. Schema 2 gets no fixes (ADR 0025).
 
 ---
 
