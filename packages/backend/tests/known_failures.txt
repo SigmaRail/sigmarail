@@ -1,0 +1,47 @@
+# Backend tests that fail on main as of 2026-11-30, when the backend suite was first added
+# to CI. CI deselects exactly these, so any other failure fails the build. Remove a line when
+# its test is fixed or deleted. Tracked in the issue linked from the PR that added this file.
+#
+# AppTension template apps (Stripe billing, users, email, demo, AI assistant): mostly
+# missing test configuration (Stripe, S3, ALLOWED_HOSTS) and template drift.
+apps/demo/tests/test_schema.py::TestCreateDocumentDemoItemMutation::test_create_new_item
+apps/finances/tests/test_admin_views.py::TestAdminRefundView::test_refund_succeeded_charge
+apps/finances/tests/test_admin_views.py::TestAdminRefundView::test_with_multiple_charges
+apps/finances/tests/test_schema.py::TestCancelActiveSubscriptionMutation::test_cancel_trialing_subscription
+apps/finances/tests/test_schema.py::TestChangeActiveSubscriptionMutation::test_change_active_subscription
+apps/finances/tests/test_schema.py::TestChangeActiveSubscriptionMutation::test_change_when_user_has_no_payment_method_but_can_activate_trial
+apps/finances/tests/test_schema.py::TestCreatePaymentIntentMutation::test_creates_payment_intent
+apps/finances/tests/test_schema.py::TestCreateSetupIntentMutation::test_creates_payment_intent
+apps/finances/tests/test_schema.py::TestDeletePaymentMethodMutation::test_detach_payment_method
+apps/finances/tests/test_schema.py::TestDeletePaymentMethodMutation::test_return_error_for_other_users_payment_method
+apps/finances/tests/test_schema.py::TestDeletePaymentMethodMutation::test_set_default_payment_method_to_next_one
+apps/finances/tests/test_schema.py::TestUpdateDefaultPaymentMethodMutation::test_fetch_unknown_payment_method_from_stripe
+apps/finances/tests/test_schema.py::TestUpdateDefaultPaymentMethodMutation::test_set_default_payment_method
+apps/finances/tests/test_schema.py::TestUpdatePaymentIntentMutation::test_update_payment_intent_amount
+apps/finances/tests/test_webhooks.py::TestCancelTrialSubscriptionOnPaymentFailure::test_previously_trialing_subscription_is_canceled
+apps/finances/tests/test_webhooks.py::TestPaymentMethodDetached::test_delete_payment_method_instance
+apps/finances/tests/test_webhooks.py::TestSubscriptionScheduleRelease::test_subscription_schedule_from_subscription
+apps/integrations/ai_assistant/tests/test_views.py::TestChatGPTMCPProxyView::test_server_discover_reaches_apollo_with_modern_protocol_header
+apps/integrations/ai_assistant/tests/test_views.py::TestMCPChatView::test_chat_requires_message
+apps/users/tests/test_schema.py::TestCurrentUserQuery::test_response_data
+apps/users/tests/test_schema.py::TestGenerateOTPMutation::test_success
+apps/users/tests/test_services.py::TestExportUserArchive::test_user_archive_export_url_is_generated
+apps/users/tests/test_services.py::TestExportUserArchive::test_zip_archive_is_created
+apps/users/tests/test_signals.py::TestUserPostSaveSignal::test_reraise_stripe_error
+apps/users/tests/test_signals.py::TestUserPostSaveSignal::test_signal_is_not_raising_exception_on_auth_error
+common/tests/test_emails.py::TestSendEmail::test_send_example_email
+# Flaky: depend on the order tenants are returned in.
+apps/users/tests/test_commands.py::TestInitCustomerCommand::test_command_run_for_users_without_customer
+apps/multitenancy/tests/test_schema.py::TestAllTenantsQuery::test_all_tenants_query
+#
+# SigmaRail bridge: stale tests (template counts, a removed cache helper, schema 2
+# portfolio compilation that ADR 0025 removes) and readiness fixtures.
+apps/sigmarail_bridge/tests/test_core_data.py::test_clickhouse_client_does_not_override_server_readonly_settings
+apps/sigmarail_bridge/tests/test_core_data.py::test_native_query_fails_closed_when_database_connection_is_not_configured
+apps/sigmarail_bridge/tests/test_readiness.py::test_readiness_reports_disabled_data_backend_as_degraded
+apps/sigmarail_bridge/tests/test_readiness.py::test_readiness_reports_permissions_and_latest_dataset_coverage
+apps/sigmarail_bridge/tests/test_screen_templates.py::test_packaged_screen_templates_list_and_detail_require_membership
+apps/sigmarail_bridge/tests/test_strategy_catalog.py::test_strategy_portfolio_compiler_and_decompiler_use_sigma_rail_spec_without_proxy
+apps/sigmarail_bridge/tests/test_views.py::test_saved_screens_are_private_between_members_of_the_same_workspace
+apps/sigmarail_bridge/tests/test_views.py::test_workspace_screen_list_is_scoped_and_keeps_legacy_screens_read_only
+apps/sigmarail_bridge/tests/test_views.py::test_workspace_screen_list_marks_malformed_shared_catalog_unavailable

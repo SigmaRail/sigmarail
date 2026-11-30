@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import { buildProbeRangeSeries } from "./probeRangeSeries";
 
 describe("buildProbeRangeSeries", () => {

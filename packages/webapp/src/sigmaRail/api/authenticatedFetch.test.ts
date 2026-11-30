@@ -1,13 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
 import { apiClient } from "@sb/webapp-api-client/api";
 import { authenticatedFetch } from "./authenticatedFetch";
 import { setActiveTenantId } from "../lib/tenantRequest";
 
-vi.mock("@sb/webapp-api-client/api", () => ({
-  apiClient: { request: vi.fn() },
+jest.mock("@sb/webapp-api-client/api", () => ({
+  apiClient: { request: jest.fn() },
 }));
 
-const requestMock = vi.mocked(apiClient.request);
+const requestMock = jest.mocked(apiClient.request);
 
 describe("authenticatedFetch", () => {
   beforeEach(() => {
@@ -29,7 +28,7 @@ describe("authenticatedFetch", () => {
       body: payload,
     });
 
-    expect(requestMock).toHaveBeenCalledOnce();
+    expect(requestMock).toHaveBeenCalledTimes(1);
     const config = requestMock.mock.calls[0]?.[0];
     expect(config?.url).toBe("/api/backtests/specs");
     expect(config?.method).toBe("POST");
