@@ -1,4 +1,6 @@
-# Save a private strategy version after validating and compiling its canonical PipelineDocument, or a version 3 strategy document (kind sigmarail.strategy, version 3).
+# Save a whole version 3 strategy document (kind sigmarail.strategy, version 3), passed as pipelineDocument.
+# An existing strategy needs expectedHash, the ir_content_hash you read; a new irId needs none. An incomplete
+# document is saved and returned with diagnostics and runnable: false. Prefer EditSigmaRailStrategy for changes.
 mutation SaveSigmaRailStrategy(
   $tenantId: ID!
   $irId: String!
