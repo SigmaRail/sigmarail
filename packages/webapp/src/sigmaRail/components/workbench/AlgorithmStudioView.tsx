@@ -11,6 +11,7 @@ import { irToFilterTrees, normalizeDocumentScreen } from "../../lib/filterTreeCh
 import { decompilePipeline } from "../../api/strategy";
 import { ForkStrategyVersionModal } from "./ForkStrategyVersionModal";
 import { StrategySettingsDialog } from "./StrategySettingsDialog";
+import { StoredStrategyReadOnly } from "./StoredStrategyReadOnly";
 import { cn } from "../../lib/utils";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Badge } from "@sb/webapp-core/components/ui/badge";
@@ -232,6 +233,14 @@ export function AlgorithmStudioView({
 
   const [pipelineDoc, setPipelineDocState] = useState<PipelineDocument | null>(null);
   const [pipelineDecompileError, setPipelineDecompileError] = useState<string | null>(null);
+  // ADR 0025: the schema 2 editors never load a saved strategy. Legacy strategies are
+  // read-only history, and version 3 documents are read-only until v3 slot editors exist.
+  const isStoredReadOnly = Boolean(
+    loadedSpec?.ir_id &&
+      !loadedSpec.is_system &&
+      !loadedSpec.catalog_template_id &&
+      !loadedSpec.ir_id.startsWith("catalog:"),
+  );
   const [compiledFromAlpha, setCompiledFromAlpha] = useState<AssembledFrameworkSpec | null>(null);
   const [baselineSnapshot, setBaselineSnapshot] = useState<{
     irId: string;
@@ -284,7 +293,7 @@ export function AlgorithmStudioView({
 
   // Automatically deserialize and populate state when a spec/template is loaded
   useEffect(() => {
-    if (!loadedSpec) return;
+    if (!loadedSpec || isStoredReadOnly) return;
 
     const specData = specDataFromLoadedSpec(loadedSpec);
     if (!specData) return;
@@ -309,12 +318,12 @@ export function AlgorithmStudioView({
       setInlineSpec(uAst);
       onSelectUniverseChoice({ kind: "inline" });
     }
-  }, [loadedSpec, onSelectUniverseChoice]);
+  }, [loadedSpec, isStoredReadOnly, onSelectUniverseChoice]);
 
   // Decompile a loaded full spec into a PipelineDocument so the pipeline canvas
   // (the source of truth for authoring) can faithfully re-edit and recompile it.
   useEffect(() => {
-    if (!loadedSpec) {
+    if (!loadedSpec || isStoredReadOnly) {
       setPipelineDoc(null);
       setPipelineDecompileError(null);
       setBaselineSnapshot(null);
@@ -413,7 +422,7 @@ export function AlgorithmStudioView({
     return () => {
       cancelled = true;
     };
-  }, [loadedSpec]);
+  }, [loadedSpec, isStoredReadOnly]);
 
   // Send to Strategy / prefilled screen → Universe extra filters (the screen AST).
   useEffect(() => {
@@ -557,7 +566,6 @@ export function AlgorithmStudioView({
   }
   const isCatalog = Boolean(loadedSpec?.ir_id?.startsWith("catalog:") || loadedSpec?.is_system);
   const isNewDraft = !loadedSpec || !loadedSpec.ir_id;
-  const isLegacySpec = Boolean(loadedSpec && loadedSpec.schema_status === "legacy" && !loadedSpec.has_pipeline);
   const isSharedSpec = Boolean(loadedSpec?.is_shared);
 
   const currentPipelineJson = useMemo(() => stableSerialize(pipelineDoc), [pipelineDoc]);
@@ -648,7 +656,7 @@ export function AlgorithmStudioView({
         isNewDraft={isNewDraft}
         isCatalog={isCatalog}
         isSharedSpec={isSharedSpec}
-        isLegacySpec={isLegacySpec}
+        isReadOnly={isStoredReadOnly}
         hasUnsavedEdits={hasUnsavedEdits}
         savePending={saveStrategyPending}
         onSave={() => onSaveStrategy?.()}
@@ -662,250 +670,254 @@ export function AlgorithmStudioView({
         }}
       />
 
+      {isStoredReadOnly && loadedSpec ? (
+        <StoredStrategyReadOnly spec={loadedSpec} />
+      ) : (
       <Tabs value={activeSlot} onValueChange={selectStrategySlot} className="space-y-0">
-          <TabsList
-            className="w-full grid grid-cols-5 gap-1 overflow-x-auto"
-            style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))" }}
-          >
-            {([
-              ["universe", "Universe", "Universe"],
-              ["alpha", "Alpha", "Alpha"],
-              ["portfolio", "Portfolio", "Portfolio construction"],
-              ["risk", "Risk", "Risk management"],
-              ["execution", "Execution", "Execution"],
-            ] as [StrategySlotKey, string, string][]).map(([key, label, accessibleName]) => (
-              <TabsTrigger
-                key={key}
-                value={key}
-                aria-label={accessibleName}
-                className="min-h-10 w-full min-w-0 px-1 py-2 text-[10px] sm:text-xs"
-              >
-                <span className="max-w-full truncate">{label}</span>
-              </TabsTrigger>
-            ))}
-          </TabsList>
+            <TabsList
+              className="w-full grid grid-cols-5 gap-1 overflow-x-auto"
+              style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))" }}
+            >
+              {([
+                ["universe", "Universe", "Universe"],
+                ["alpha", "Alpha", "Alpha"],
+                ["portfolio", "Portfolio", "Portfolio construction"],
+                ["risk", "Risk", "Risk management"],
+                ["execution", "Execution", "Execution"],
+              ] as [StrategySlotKey, string, string][]).map(([key, label, accessibleName]) => (
+                <TabsTrigger
+                  key={key}
+                  value={key}
+                  aria-label={accessibleName}
+                  className="min-h-10 w-full min-w-0 px-1 py-2 text-[10px] sm:text-xs"
+                >
+                  <span className="max-w-full truncate">{label}</span>
+                </TabsTrigger>
+              ))}
+            </TabsList>
 
-          <TabsContent value="universe" forceMount className={cn("mt-3", activeSlot === "universe" ? "block" : "hidden")}>
-          <UniverseSlotCard
-              screen={pipelineDoc?.universe?.screen ?? []}
-              asOf={asOfDate}
-              startDate={startDate}
-              onChangeScreen={(nextScreen) => {
-                setPipelineDoc((doc) =>
-                  doc
-                    ? {
-                        ...doc,
-                        universe: {
-                          ...(doc.universe ?? {}),
-                          source: doc.universe?.source ?? "screener",
-                          screen: nextScreen,
-                        },
-                      }
-                    : pinChampionPipeline({
-                        strategy_name: composeTitle.trim() || "Untitled Strategy",
-                        stages: [],
-                        universe: { source: "screener", screen: nextScreen },
-                        sizing: { policy: "risk_budgeted", max_positions: 10, risk_per_trade_pct: 0.005, max_weight: 0.25 },
-                        risk: { max_positions: 10, max_sector_exposure: 0.25 },
-                        execution: { type: "market_order" },
-                      }),
-                );
-              }}
-            />
-          </TabsContent>
-
-          <TabsContent value="alpha" forceMount className={cn("mt-3", activeSlot === "alpha" ? "block" : "hidden")}>
-              <Card className="space-y-3 rounded-lg p-3.5 shadow-sm">
-              <div className="rounded border border-line bg-surface-raised/40 px-2.5 py-2">
-                {progressive.regimeOn ? (
-                  <Button
-                    type="button"
-                    variant={progressive.regimeUses.includes("block_new_longs") ? "secondary" : "outline"}
-                    size="sm"
-                    title="Block new long entries during risk-off. Existing positions remain under Risk rules."
-                    onClick={() =>
-                      setPipelineDoc((doc) =>
-                        doc
-                          ? patchProgressive(doc, {
-                              regimeUses: progressive.regimeUses.includes("block_new_longs")
-                                ? progressive.regimeUses.filter((u) => u !== "block_new_longs")
-                                : [...progressive.regimeUses, "block_new_longs"],
-                            })
-                          : doc,
-                      )
-                    }
-                    className="h-7 px-2 text-[10px]"
-                    aria-pressed={progressive.regimeUses.includes("block_new_longs")}
-                  >
-                    Block new longs in risk-off
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="link"
-                    size="sm"
-                    className="h-6 px-0 text-[10px]"
-                    onClick={() => selectStrategySlot("portfolio")}
-                  >
-                    Enable entry gate in Portfolio
-                  </Button>
-                )}
-              </div>
-              {pipelineDecompileError ? (
-                <div className="rounded border border-warn/30 bg-warn-soft px-3 py-2 text-[11px] text-warn">
-                  {pipelineDecompileError}
-                </div>
-              ) : null}
-              <StrategyEditorView
-                initialDocument={pipelineDoc}
+            <TabsContent value="universe" forceMount className={cn("mt-3", activeSlot === "universe" ? "block" : "hidden")}>
+            <UniverseSlotCard
+                screen={pipelineDoc?.universe?.screen ?? []}
                 asOf={asOfDate}
                 startDate={startDate}
-                prepareRevision={JSON.stringify(pipelineDoc?.universe?.screen ?? [])}
-                prepareDocument={(doc) =>
-                  pinChampionPipeline({
-                    ...doc,
-                    universe: {
-                      ...(doc.universe ?? {}),
-                      source: doc.universe?.source ?? "screener",
-                      screen: pipelineDoc?.universe?.screen ?? doc.universe?.screen ?? [],
-                    },
-                    stages: (doc.stages ?? []).filter((s) => s.name !== HYGIENE_STAGE_NAME),
-                    sizing: {
-                      ...(doc.sizing ?? {}),
-                      policy: "risk_budgeted",
-                    },
-                  })
-                }
-                onChangeDocument={commitPipelineDoc}
-                onChangeSpec={(spec) => {
-                  const framework = (spec as { Framework?: AssembledFrameworkSpec })?.Framework;
-                  if (framework) {
-                    setCompiledFromAlpha(framework);
-                    onChangeFramework(framework);
-                  }
-                  onChangeFullSpec?.(spec);
+                onChangeScreen={(nextScreen) => {
+                  setPipelineDoc((doc) =>
+                    doc
+                      ? {
+                          ...doc,
+                          universe: {
+                            ...(doc.universe ?? {}),
+                            source: doc.universe?.source ?? "screener",
+                            screen: nextScreen,
+                          },
+                        }
+                      : pinChampionPipeline({
+                          strategy_name: composeTitle.trim() || "Untitled Strategy",
+                          stages: [],
+                          universe: { source: "screener", screen: nextScreen },
+                          sizing: { policy: "risk_budgeted", max_positions: 10, risk_per_trade_pct: 0.005, max_weight: 0.25 },
+                          risk: { max_positions: 10, max_sector_exposure: 0.25 },
+                          execution: { type: "market_order" },
+                        }),
+                  );
                 }}
               />
-              </Card>
-          </TabsContent>
+            </TabsContent>
 
-          <TabsContent value="portfolio" forceMount className={cn("mt-3", activeSlot === "portfolio" ? "block" : "hidden")}>
-            <PcmSlotCard
-              phases={pyramid.phases}
-              onChangePhases={(phases) =>
-                setPipelineDoc((doc) => (doc ? patchPyramid(doc, { phases }) : doc))
-              }
-              regimeOn={progressive.regimeOn}
-              onToggleRegime={(v) =>
-                setPipelineDoc((doc) => (doc ? patchProgressive(doc, { regimeOn: v }) : doc))
-              }
-              regimeUses={progressive.regimeUses}
-              onChangeRegimeUses={(uses) =>
-                setPipelineDoc((doc) => (doc ? patchProgressive(doc, { regimeUses: uses }) : doc))
-              }
-              enableSurrogates={pcm.enableSurrogates}
-              onChangeEnableSurrogates={(v) =>
-                setPipelineDoc((doc) => (doc ? patchPcm(doc, { enableSurrogates: v }) : doc))
-              }
-              surrogateSizingMode={pcm.surrogateSizingMode}
-              onChangeSurrogateSizingMode={(v) =>
-                setPipelineDoc((doc) => (doc ? patchPcm(doc, { surrogateSizingMode: v }) : doc))
-              }
-              minSurrogateAdv={pcm.minSurrogateAdv}
-              onChangeMinSurrogateAdv={(v) =>
-                setPipelineDoc((doc) => (doc ? patchPcm(doc, { minSurrogateAdv: v }) : doc))
-              }
-              slotFields={pcmSlotFields}
-              rules={pipelineDoc ? pcmRulesFromDoc(pipelineDoc) : []}
-              testIrId={loadedSpec?.ir_id ?? null}
-              onChangeRules={(next) =>
-                setPipelineDoc((doc) => (doc ? patchPcmRules(doc, next) : doc))
-              }
-              sizeExpr={pipelineDoc ? pcmSizeExprFromDoc(pipelineDoc) : null}
-              onChangeSizeExpr={(v) =>
-                setPipelineDoc((doc) => (doc ? patchPcmSizeExpr(doc, v) : doc))
-              }
-              bookExprs={
-                pipelineDoc
-                  ? {
-                      scale_expr: pcmBookExprFromDoc(pipelineDoc, "scale_expr"),
-                      slots_expr: pcmBookExprFromDoc(pipelineDoc, "slots_expr"),
-                      order_expr: pcmBookExprFromDoc(pipelineDoc, "order_expr"),
+            <TabsContent value="alpha" forceMount className={cn("mt-3", activeSlot === "alpha" ? "block" : "hidden")}>
+                <Card className="space-y-3 rounded-lg p-3.5 shadow-sm">
+                <div className="rounded border border-line bg-surface-raised/40 px-2.5 py-2">
+                  {progressive.regimeOn ? (
+                    <Button
+                      type="button"
+                      variant={progressive.regimeUses.includes("block_new_longs") ? "secondary" : "outline"}
+                      size="sm"
+                      title="Block new long entries during risk-off. Existing positions remain under Risk rules."
+                      onClick={() =>
+                        setPipelineDoc((doc) =>
+                          doc
+                            ? patchProgressive(doc, {
+                                regimeUses: progressive.regimeUses.includes("block_new_longs")
+                                  ? progressive.regimeUses.filter((u) => u !== "block_new_longs")
+                                  : [...progressive.regimeUses, "block_new_longs"],
+                              })
+                            : doc,
+                        )
+                      }
+                      className="h-7 px-2 text-[10px]"
+                      aria-pressed={progressive.regimeUses.includes("block_new_longs")}
+                    >
+                      Block new longs in risk-off
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="sm"
+                      className="h-6 px-0 text-[10px]"
+                      onClick={() => selectStrategySlot("portfolio")}
+                    >
+                      Enable entry gate in Portfolio
+                    </Button>
+                  )}
+                </div>
+                {pipelineDecompileError ? (
+                  <div className="rounded border border-warn/30 bg-warn-soft px-3 py-2 text-[11px] text-warn">
+                    {pipelineDecompileError}
+                  </div>
+                ) : null}
+                <StrategyEditorView
+                  initialDocument={pipelineDoc}
+                  asOf={asOfDate}
+                  startDate={startDate}
+                  prepareRevision={JSON.stringify(pipelineDoc?.universe?.screen ?? [])}
+                  prepareDocument={(doc) =>
+                    pinChampionPipeline({
+                      ...doc,
+                      universe: {
+                        ...(doc.universe ?? {}),
+                        source: doc.universe?.source ?? "screener",
+                        screen: pipelineDoc?.universe?.screen ?? doc.universe?.screen ?? [],
+                      },
+                      stages: (doc.stages ?? []).filter((s) => s.name !== HYGIENE_STAGE_NAME),
+                      sizing: {
+                        ...(doc.sizing ?? {}),
+                        policy: "risk_budgeted",
+                      },
+                    })
+                  }
+                  onChangeDocument={commitPipelineDoc}
+                  onChangeSpec={(spec) => {
+                    const framework = (spec as { Framework?: AssembledFrameworkSpec })?.Framework;
+                    if (framework) {
+                      setCompiledFromAlpha(framework);
+                      onChangeFramework(framework);
                     }
-                  : undefined
-              }
-              onChangeBookExpr={(key, v) =>
-                setPipelineDoc((doc) => (doc ? patchPcmBookExpr(doc, key, v) : doc))
-              }
-            />
-          </TabsContent>
+                    onChangeFullSpec?.(spec);
+                  }}
+                />
+                </Card>
+            </TabsContent>
 
-          <TabsContent value="risk" forceMount className={cn("mt-3", activeSlot === "risk" ? "block" : "hidden")}>
-            <RiskSlotCard
-              tranches={progressive.tranches}
-              onChangeTranches={(tranches) =>
-                setPipelineDoc((doc) => (doc ? patchProgressive(doc, { tranches }) : doc))
-              }
-              trailingStopPct={progressive.trailingStopPct}
-              onChangeTrailingStopPct={(v) =>
-                setPipelineDoc((doc) => (doc ? patchProgressive(doc, { trailingStopPct: v }) : doc))
-              }
-              maxHoldDays={progressive.maxHoldDays}
-              onChangeMaxHoldDays={(v) =>
-                setPipelineDoc((doc) => (doc ? patchProgressive(doc, { maxHoldDays: v }) : doc))
-              }
-              atrStopMultiplier={progressive.atrStopMultiplier}
-              onChangeAtrStopMultiplier={(v) =>
-                setPipelineDoc((doc) => (doc ? patchProgressive(doc, { atrStopMultiplier: v }) : doc))
-              }
-              maxStopLossPct={progressive.maxStopLossPct}
-              onChangeMaxStopLossPct={(v) =>
-                setPipelineDoc((doc) => (doc ? patchProgressive(doc, { maxStopLossPct: v }) : doc))
-              }
-              useAtrStops={progressive.useAtrStops}
-              onChangeUseAtrStops={(v) =>
-                setPipelineDoc((doc) => (doc ? patchProgressive(doc, { useAtrStops: v }) : doc))
-              }
-              breakevenTimeStopDays={progressive.breakevenTimeStopDays}
-              onChangeBreakevenTimeStopDays={(v) =>
-                setPipelineDoc((doc) => (doc ? patchProgressive(doc, { breakevenTimeStopDays: v }) : doc))
-              }
-              breakevenRTrigger={progressive.breakevenRTrigger}
-              onChangeBreakevenRTrigger={(v) =>
-                setPipelineDoc((doc) => (doc ? patchProgressive(doc, { breakevenRTrigger: v }) : doc))
-              }
-              stopCooldownDays={stopCooldownFromDoc(pipelineDoc ?? { strategy_name: "", stages: [] })}
-              onChangeStopCooldownDays={(v) =>
-                setPipelineDoc((doc) => (doc ? patchStopCooldown(doc, v) : doc))
-              }
-              slotFields={riskSlotFields}
-              skipTimeStopExpr={pipelineDoc?.bindings?.risk_skip_time_stop}
-              onChangeSkipTimeStopExpr={(v: SlotExpr | null) =>
-                setPipelineDoc((doc) =>
-                  doc ? patchBindings(doc, { risk_skip_time_stop: v }) : doc,
-                )
-              }
-              rules={pipelineDoc ? exitRulesFromDoc(pipelineDoc) : []}
-              onChangeRules={(next) =>
-                setPipelineDoc((doc) => (doc ? patchExitRules(doc, next) : doc))
-              }
-              testIrId={loadedSpec?.ir_id ?? null}
-              initStop={pipelineDoc ? initStopFromDoc(pipelineDoc) : null}
-              onChangeInitStop={(v) =>
-                setPipelineDoc((doc) => (doc ? patchInitStop(doc, v) : doc))
-              }
-            />
-          </TabsContent>
+            <TabsContent value="portfolio" forceMount className={cn("mt-3", activeSlot === "portfolio" ? "block" : "hidden")}>
+              <PcmSlotCard
+                phases={pyramid.phases}
+                onChangePhases={(phases) =>
+                  setPipelineDoc((doc) => (doc ? patchPyramid(doc, { phases }) : doc))
+                }
+                regimeOn={progressive.regimeOn}
+                onToggleRegime={(v) =>
+                  setPipelineDoc((doc) => (doc ? patchProgressive(doc, { regimeOn: v }) : doc))
+                }
+                regimeUses={progressive.regimeUses}
+                onChangeRegimeUses={(uses) =>
+                  setPipelineDoc((doc) => (doc ? patchProgressive(doc, { regimeUses: uses }) : doc))
+                }
+                enableSurrogates={pcm.enableSurrogates}
+                onChangeEnableSurrogates={(v) =>
+                  setPipelineDoc((doc) => (doc ? patchPcm(doc, { enableSurrogates: v }) : doc))
+                }
+                surrogateSizingMode={pcm.surrogateSizingMode}
+                onChangeSurrogateSizingMode={(v) =>
+                  setPipelineDoc((doc) => (doc ? patchPcm(doc, { surrogateSizingMode: v }) : doc))
+                }
+                minSurrogateAdv={pcm.minSurrogateAdv}
+                onChangeMinSurrogateAdv={(v) =>
+                  setPipelineDoc((doc) => (doc ? patchPcm(doc, { minSurrogateAdv: v }) : doc))
+                }
+                slotFields={pcmSlotFields}
+                rules={pipelineDoc ? pcmRulesFromDoc(pipelineDoc) : []}
+                testIrId={loadedSpec?.ir_id ?? null}
+                onChangeRules={(next) =>
+                  setPipelineDoc((doc) => (doc ? patchPcmRules(doc, next) : doc))
+                }
+                sizeExpr={pipelineDoc ? pcmSizeExprFromDoc(pipelineDoc) : null}
+                onChangeSizeExpr={(v) =>
+                  setPipelineDoc((doc) => (doc ? patchPcmSizeExpr(doc, v) : doc))
+                }
+                bookExprs={
+                  pipelineDoc
+                    ? {
+                        scale_expr: pcmBookExprFromDoc(pipelineDoc, "scale_expr"),
+                        slots_expr: pcmBookExprFromDoc(pipelineDoc, "slots_expr"),
+                        order_expr: pcmBookExprFromDoc(pipelineDoc, "order_expr"),
+                      }
+                    : undefined
+                }
+                onChangeBookExpr={(key, v) =>
+                  setPipelineDoc((doc) => (doc ? patchPcmBookExpr(doc, key, v) : doc))
+                }
+              />
+            </TabsContent>
 
-          <TabsContent value="execution" forceMount className={cn("mt-3", activeSlot === "execution" ? "block" : "hidden")}>
-            <ExecutionSlotCard
-              fillSession={fillSession}
-              onChangeFillSession={(v) =>
-                setPipelineDoc((doc) => (doc ? patchFillSession(doc, v) : doc))
-              }
-            />
-          </TabsContent>
-      </Tabs>
+            <TabsContent value="risk" forceMount className={cn("mt-3", activeSlot === "risk" ? "block" : "hidden")}>
+              <RiskSlotCard
+                tranches={progressive.tranches}
+                onChangeTranches={(tranches) =>
+                  setPipelineDoc((doc) => (doc ? patchProgressive(doc, { tranches }) : doc))
+                }
+                trailingStopPct={progressive.trailingStopPct}
+                onChangeTrailingStopPct={(v) =>
+                  setPipelineDoc((doc) => (doc ? patchProgressive(doc, { trailingStopPct: v }) : doc))
+                }
+                maxHoldDays={progressive.maxHoldDays}
+                onChangeMaxHoldDays={(v) =>
+                  setPipelineDoc((doc) => (doc ? patchProgressive(doc, { maxHoldDays: v }) : doc))
+                }
+                atrStopMultiplier={progressive.atrStopMultiplier}
+                onChangeAtrStopMultiplier={(v) =>
+                  setPipelineDoc((doc) => (doc ? patchProgressive(doc, { atrStopMultiplier: v }) : doc))
+                }
+                maxStopLossPct={progressive.maxStopLossPct}
+                onChangeMaxStopLossPct={(v) =>
+                  setPipelineDoc((doc) => (doc ? patchProgressive(doc, { maxStopLossPct: v }) : doc))
+                }
+                useAtrStops={progressive.useAtrStops}
+                onChangeUseAtrStops={(v) =>
+                  setPipelineDoc((doc) => (doc ? patchProgressive(doc, { useAtrStops: v }) : doc))
+                }
+                breakevenTimeStopDays={progressive.breakevenTimeStopDays}
+                onChangeBreakevenTimeStopDays={(v) =>
+                  setPipelineDoc((doc) => (doc ? patchProgressive(doc, { breakevenTimeStopDays: v }) : doc))
+                }
+                breakevenRTrigger={progressive.breakevenRTrigger}
+                onChangeBreakevenRTrigger={(v) =>
+                  setPipelineDoc((doc) => (doc ? patchProgressive(doc, { breakevenRTrigger: v }) : doc))
+                }
+                stopCooldownDays={stopCooldownFromDoc(pipelineDoc ?? { strategy_name: "", stages: [] })}
+                onChangeStopCooldownDays={(v) =>
+                  setPipelineDoc((doc) => (doc ? patchStopCooldown(doc, v) : doc))
+                }
+                slotFields={riskSlotFields}
+                skipTimeStopExpr={pipelineDoc?.bindings?.risk_skip_time_stop}
+                onChangeSkipTimeStopExpr={(v: SlotExpr | null) =>
+                  setPipelineDoc((doc) =>
+                    doc ? patchBindings(doc, { risk_skip_time_stop: v }) : doc,
+                  )
+                }
+                rules={pipelineDoc ? exitRulesFromDoc(pipelineDoc) : []}
+                onChangeRules={(next) =>
+                  setPipelineDoc((doc) => (doc ? patchExitRules(doc, next) : doc))
+                }
+                testIrId={loadedSpec?.ir_id ?? null}
+                initStop={pipelineDoc ? initStopFromDoc(pipelineDoc) : null}
+                onChangeInitStop={(v) =>
+                  setPipelineDoc((doc) => (doc ? patchInitStop(doc, v) : doc))
+                }
+              />
+            </TabsContent>
+
+            <TabsContent value="execution" forceMount className={cn("mt-3", activeSlot === "execution" ? "block" : "hidden")}>
+              <ExecutionSlotCard
+                fillSession={fillSession}
+                onChangeFillSession={(v) =>
+                  setPipelineDoc((doc) => (doc ? patchFillSession(doc, v) : doc))
+                }
+              />
+            </TabsContent>
+        </Tabs>
+      )}
 
       <ForkStrategyVersionModal
         isOpen={forkModalOpen}

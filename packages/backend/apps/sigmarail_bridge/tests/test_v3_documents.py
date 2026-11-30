@@ -53,6 +53,26 @@ def test_valid_v3_document_is_saved_as_schema_version_3(user, tenant, tenant_mem
     assert reference.spec == document
     assert reference.spec_schema_version == 3
     assert reference.pipeline_document is None
+    assert response.json()["schema_status"] == "v3"
+
+
+def test_schema_2_strategy_is_listed_as_legacy(user, tenant, tenant_membership_factory):
+    """ADR 0025: a stored schema 2 pipeline is read-only legacy history, never "modern"."""
+    client = _client(user, tenant, tenant_membership_factory)
+    WorkspaceStrategyReference.objects.create(
+        tenant=tenant,
+        owner_user=user,
+        ir_id="old-pipeline",
+        title="Old",
+        spec={"Kind": "VeraLabV1", "Framework": {"Alpha": {"Type": "VeraCompositeAlphaModel"}}},
+        spec_schema_version=2,
+        pipeline_document={"stages": [], "alpha": {"type": "VeraCompositeAlphaModel", "parameters": {}}},
+    )
+    response = client.get("/api/backtests/specs/old-pipeline",
+                          HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id))
+
+    assert response.status_code == 200, response.json()
+    assert response.json()["schema_status"] == "legacy"
 
 
 @pytest.mark.parametrize("mutate, code", [

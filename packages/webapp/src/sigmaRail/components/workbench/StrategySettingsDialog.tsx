@@ -27,7 +27,8 @@ interface StrategySettingsDialogProps {
   isNewDraft: boolean;
   isCatalog: boolean;
   isSharedSpec: boolean;
-  isLegacySpec: boolean;
+  /** ADR 0025: saved strategies the schema 2 editors must not change. */
+  isReadOnly: boolean;
   hasUnsavedEdits: boolean;
   savePending: boolean;
   onSave: () => void;
@@ -50,14 +51,14 @@ export function StrategySettingsDialog({
   isNewDraft,
   isCatalog,
   isSharedSpec,
-  isLegacySpec,
+  isReadOnly,
   hasUnsavedEdits,
   savePending,
   onSave,
   onFork,
   onSaveTemplate,
 }: StrategySettingsDialogProps) {
-  const canSave = !isSharedSpec && (hasUnsavedEdits || isLegacySpec);
+  const canSave = !isReadOnly && !isSharedSpec && hasUnsavedEdits;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -121,7 +122,11 @@ export function StrategySettingsDialog({
             <dl className="grid gap-3 border-t border-border pt-3 text-sm sm:grid-cols-[8rem_minmax(0,1fr)]">
               <dt className="text-muted-foreground">Format</dt>
               <dd className="text-foreground">
-              {isCatalog ? "System template" : isSharedSpec ? "Shared legacy strategy" : isLegacySpec ? "Legacy specification" : "Five-slot pipeline"}
+              {loadedSpec.schema_status === "v3"
+                ? "Strategy document version 3 (read-only in Studio)"
+                : isCatalog
+                  ? "Schema 2 template"
+                  : "Legacy, read-only history (ADR 0025)"}
               </dd>
               {loadedSpec.ir_content_hash ? (
                 <>
@@ -161,7 +166,11 @@ export function StrategySettingsDialog({
         <div className="space-y-2">
           <h3 className="text-sm font-semibold text-foreground">Version actions</h3>
           <div className="flex flex-wrap gap-2">
-            {isCatalog ? (
+            {isReadOnly ? (
+              <p className="text-xs text-muted-foreground">
+                Saved strategies are read-only in Studio. Write a new version 3 strategy to change one.
+              </p>
+            ) : isCatalog ? (
               <Button type="button" onClick={onFork} disabled={savePending}>
                 Save as strategy
               </Button>
@@ -171,17 +180,19 @@ export function StrategySettingsDialog({
               </Button>
             ) : (
               <Button type="button" onClick={onSave} disabled={!canSave || savePending}>
-                {savePending ? "Saving…" : isLegacySpec ? "Upgrade and save" : isNewDraft ? "Save strategy" : "Save changes"}
+                {savePending ? "Saving…" : isNewDraft ? "Save strategy" : "Save changes"}
               </Button>
             )}
-            {loadedSpec && !isCatalog ? (
+            {loadedSpec && !isCatalog && !isReadOnly ? (
               <Button type="button" variant="outline" onClick={onFork} disabled={savePending}>
                 Fork version
               </Button>
             ) : null}
-            <Button type="button" variant="outline" onClick={onSaveTemplate}>
-              Save as template
-            </Button>
+            {!isReadOnly ? (
+              <Button type="button" variant="outline" onClick={onSaveTemplate}>
+                Save as template
+              </Button>
+            ) : null}
           </div>
         </div>
 

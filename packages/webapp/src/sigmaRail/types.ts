@@ -543,7 +543,8 @@ export type BacktestSpecSummary = {
   has_pipeline?: boolean;
   ir_content_hash?: string | null;
   compiler_version?: string | null;
-  schema_status?: "modern" | "legacy" | string;
+  /** ADR 0025: only "v3" strategies are editable; "legacy" ones are read-only history. */
+  schema_status?: "v3" | "legacy" | string;
   [key: string]: unknown;
 };
 
