@@ -48,13 +48,13 @@ def seeded(global_client):
     client.insert(
         "tickers",
         [
-            (TICKER, TICKER, "N", "Domestic", "Technology", "Semiconductors",
+            ("stocks", TICKER, TICKER, "N", "Domestic", "Technology", "Semiconductors",
              "Semiconductors", "Manufacturing", "Semiconductor & Related"),
-            (TICKER2, TICKER2, "N", "Domestic", "Energy", "Oil & Gas",
+            ("stocks", TICKER2, TICKER2, "N", "Domestic", "Energy", "Oil & Gas",
              "Petroleum", "Mining", "Crude Petroleum"),
         ],
         column_names=[
-            "ticker", "permaticker", "isdelisted", "category",
+            "table", "ticker", "permaticker", "isdelisted", "category",
             "sector", "industry", "famaindustry", "sicsector", "sicindustry",
         ],
     )
