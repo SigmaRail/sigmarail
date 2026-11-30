@@ -196,14 +196,20 @@ services:
       SIGMARAIL_DATABASE_USER: ${SIGMARAIL_DATA_UPDATER_DATABASE_USER:-default}
       SIGMARAIL_DATABASE_PASSWORD_FILE: /run/secrets/clickhouse_password
       SIGMARAIL_SHARADAR_API_KEY_FILE: /run/secrets/sharadar_api_key
+      # Optional five-minute bar inputs; see docs/INTRADAY_BARS.md.
+      SIGMARAIL_ALPACA_CREDENTIALS_FILE: /run/secrets/alpaca_credentials
+      SIGMARAIL_MARKETPARQUET_ROOT: /mnt/marketparquet
       SIGMARAIL_SCHEDULE_TIME: ${SIGMARAIL_DATA_UPDATER_SCHEDULE_TIME:-20:00}
       SIGMARAIL_SCHEDULE_TIMEZONE: ${SIGMARAIL_DATA_UPDATER_TIMEZONE:-America/New_York}
       SIGMARAIL_UPDATE_SCRIPT: /app/scripts/daily-update.sh
     secrets:
       - clickhouse_password
       - sharadar_api_key
+      - alpaca_credentials
     volumes:
       - sigmarail_data_updater:/var/lib/sigmarail
+      # scripts/data-updater.sh sets the folder; the fallback only keeps the file parseable without it.
+      - ${SIGMARAIL_MARKETPARQUET_DIR:-/tmp/sigmarail-marketparquet-not-configured}:/mnt/marketparquet:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
@@ -333,4 +339,6 @@ secrets:
     environment: SIGMARAIL_DATA_UPDATER_CLICKHOUSE_PASSWORD
   sharadar_api_key:
     environment: SIGMARAIL_DATA_UPDATER_SHARADAR_API_KEY
+  alpaca_credentials:
+    environment: SIGMARAIL_DATA_UPDATER_ALPACA_CREDENTIALS
 

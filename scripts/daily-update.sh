@@ -110,6 +110,15 @@ if ! run_step "Derived metrics population" "${POPULATE_COMMAND[@]}" --metrics al
   exit 1
 fi
 
+# Five-minute bars are an optional extension. A failure here is reported but does not
+# fail the Sharadar update that has already completed.
+if [[ -s "${SIGMARAIL_ALPACA_CREDENTIALS_FILE:-}" ]]; then
+  if ! run_step "Alpaca five-minute bars" "$PYTHON_BIN" -m sigmarail.intraday_bars alpaca \
+      --mode prod --recent-days 7 --skip-if-unconfigured --write; then
+    notify "SigmaRail update warning" "Alpaca five-minute bars failed; Sharadar data is updated"
+  fi
+fi
+
 log "=== SigmaRail daily update completed successfully ==="
 notify "SigmaRail update complete" "Sharadar data and metrics updated"
 exit 0

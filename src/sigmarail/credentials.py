@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 import getpass
 import json
+import os
 import uuid
+from pathlib import Path
 from typing import Any
 
 
@@ -15,6 +17,7 @@ SHARADAR_KEYRING_SERVICE = "sigmarail/sharadar"
 SHARADAR_KEYRING_ACCOUNT = "api_key"
 STUDIO_BROKER_KEYRING_SERVICE_PREFIX = "sigmarail-studio/broker/"
 STUDIO_BROKER_KEYRING_ACCOUNT = "credentials"
+ALPACA_CREDENTIALS_FILE_ENV = "SIGMARAIL_ALPACA_CREDENTIALS_FILE"
 _SECURE_BACKENDS = (
     "keyring.backends.macOS",
     "keyring.backends.Windows",
@@ -171,6 +174,10 @@ def get_studio_alpaca_credentials(profile_id: str) -> dict[str, str] | None:
     if not isinstance(value, dict):
         raise CredentialStoreError("Stored Alpaca credential entry is invalid")
 
+    return _alpaca_key_pair(value)
+
+
+def _alpaca_key_pair(value: dict) -> dict[str, str]:
     # Studio's canonical saved-profile keys, with compatibility for its original
     # generic Alpaca form. Neither form is returned or logged by the CLI.
     api_key = value.get("alpaca-api-key", value.get("api_key"))
@@ -178,6 +185,42 @@ def get_studio_alpaca_credentials(profile_id: str) -> dict[str, str] | None:
     if not isinstance(api_key, str) or not api_key or not isinstance(api_secret, str) or not api_secret:
         raise CredentialStoreError("Stored Alpaca credentials are incomplete")
     return {"api_key": api_key, "api_secret": api_secret}
+
+
+def get_studio_alpaca_credentials_json(profile_id: str) -> str:
+    """Return a saved Studio Alpaca profile as JSON for a container secret, or ``{}``.
+
+    Used only by ``scripts/data-updater.sh``, which passes the value to Docker
+    Compose as a secret file. It is never written to a log or a configuration file.
+    """
+    credentials = get_studio_alpaca_credentials(profile_id)
+    return json.dumps(credentials or {}, separators=(",", ":"))
+
+
+def get_runtime_alpaca_credentials() -> dict[str, str] | None:
+    """Read the Alpaca key pair a container received as a mounted secret file.
+
+    ``SIGMARAIL_ALPACA_CREDENTIALS_FILE`` names the file. A missing variable, an
+    empty file or ``{}`` means Alpaca is not configured for this runtime.
+    """
+    secret_path = os.environ.get(ALPACA_CREDENTIALS_FILE_ENV, "").strip()
+    if not secret_path:
+        return None
+    try:
+        text = Path(secret_path).read_text(encoding="utf-8").strip()
+    except OSError as exc:
+        raise CredentialStoreError("Could not read the Alpaca credentials secret file") from exc
+    if not text:
+        return None
+    try:
+        value = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise CredentialStoreError("Alpaca credentials secret file is invalid") from exc
+    if not isinstance(value, dict):
+        raise CredentialStoreError("Alpaca credentials secret file is invalid")
+    if not value:
+        return None
+    return _alpaca_key_pair(value)
 
 
 if __name__ == "__main__":
