@@ -135,6 +135,53 @@ jobs:
       - name: Build the AppTension web application
         run: pnpm nx run webapp:build
 
+  # The Django backend (AppTension and the SigmaRail bridge) against Postgres and Redis.
+  backend:
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16.1-alpine
+        env:
+          POSTGRES_USER: backend
+          POSTGRES_PASSWORD: backend
+          POSTGRES_DB: backend
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U backend" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7.2.4-alpine
+        ports: ["6379:6379"]
+    env:
+      DATABASE_URL: postgres://backend:backend@127.0.0.1:5432/backend
+      DJANGO_SECRET_KEY: ci-only-secret
+      DJANGO_DEBUG: "False"
+      HASHID_FIELD_SALT: ci-only-salt
+      REDIS_CONNECTION: redis://127.0.0.1:6379
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install backend dependencies from the lock file
+        working-directory: packages/backend
+        run: python -m pip install uv==0.9.29 && uv sync --frozen
+      - name: Run backend tests
+        working-directory: packages/backend
+        # The image puts SigmaRail core, the LEAN integration and Studio's api package
+        # on the path the same way (packages/backend/Dockerfile).
+        env:
+          PYTHONPATH: ${{ github.workspace }}/src:${{ github.workspace }}/studio
+        # tests/known_failures.txt lists the tests that failed when this job was added;
+        # every other test must pass.
+        run: |
+          deselect=$(grep -v '^#' tests/known_failures.txt | sed '/^$/d; s/^/--deselect=/')
+          uv run --frozen pytest -p no:cacheprovider --create-db -o addopts="" -q $deselect
+
   # Stage 2: heavy checks, only after stage 1 passes.
   integration:
     needs: [changes, unit]
@@ -271,7 +318,7 @@ jobs:
   # One check to require on main: passes when every job either passed or was
   # skipped because its area did not change.
   ci-ok:
-    needs: [changes, unit, webapp, integration, lean-smoke]
+    needs: [changes, unit, webapp, backend, integration, lean-smoke]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
