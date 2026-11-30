@@ -1,6 +1,6 @@
 # 0026. People and agents edit one shared strategy draft, one change at a time
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-11-30, #85)
 - **Date:** 2026-11-30
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.12; refines its `strategy.patch` row. Builds on 0009 and 0025.
 
