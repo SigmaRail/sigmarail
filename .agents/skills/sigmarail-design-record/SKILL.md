@@ -19,6 +19,7 @@ Decisions live in `docs/adr/`; living design lives in `docs/architecture/`. Both
 2. Add the record to the index in `docs/adr/README.md` with its "read when changing" area.
 3. Update the affected architecture section only if the design itself changed.
 4. Commit on a branch and open or update a PR. Decisions are not final until they are in the repository.
+5. When the owner agrees to the decision, in the PR or in the session, quote the agreement in a PR comment, set the status to `Accepted` with the date and PR number, and merge the PR once `ci-ok` passes. Don't wait for the owner to merge. This covers PRs that change only design records, architecture docs and this skill.
 
 Keep each record to one decision and under about 40 lines.
 
