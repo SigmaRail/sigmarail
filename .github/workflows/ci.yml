@@ -28,6 +28,7 @@ jobs:
       python: ${{ steps.areas.outputs.python }}
       webapp: ${{ steps.areas.outputs.webapp }}
       lean: ${{ steps.areas.outputs.lean }}
+      e2e: ${{ steps.areas.outputs.e2e }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,7 +41,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ "$EVENT" != "pull_request" ]; then
-            printf 'python=true\nwebapp=true\nlean=true\n' >> "$GITHUB_OUTPUT"
+            printf 'python=true\nwebapp=true\nlean=true\ne2e=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git diff --name-only "$BASE_SHA"...HEAD > changed.txt
@@ -63,6 +64,11 @@ jobs:
                        "studio/sigmarail_studio_mcp/backtest_runner/*", "deploy/lean/*",
                        "tests/test_lean_smoke.py", "tests/test_v3_lean_*.py",
                        "tests/support/lean_v3.py"),
+              # The stack the end-to-end tests build (deploy/compose.e2e.yml).
+              "e2e": ("packages/webapp/*", "packages/webapp-libs/*", "packages/internal/*",
+                      "packages/backend/*", "packages/sigmarail-spec/*", "src/*", "studio/*",
+                      "deploy/compose.e2e.yml", "scripts/e2e-local.sh", "pnpm-lock.yaml",
+                      "package.json"),
           }
           hit = lambda pats: any(fnmatch.fnmatch(p, pat) for p in paths for pat in pats)
           all_areas = hit(everything)
@@ -198,13 +204,10 @@ jobs:
           printf 'DOCKER_CONFIG=%s\n' "$docker_config_dir" >> "$GITHUB_ENV"
           DOCKER_CONFIG="$docker_config_dir" docker compose version
 
-      - name: Remove test ClickHouse containers left by cancelled runs
-        # This runner takes one job at a time, so any pytest ClickHouse still
-        # running now was abandoned and holds Docker memory.
-        run: |
-          stale=$(docker ps -aq --filter "name=^sigmarail-pytest-")
-          if [ -n "$stale" ]; then docker rm -f -v $stale; fi
-          docker network ls --format '{{.Name}}' | grep '^sigmarail-pytest-' | xargs -r docker network rm || true
+      - name: Remove test containers left by cancelled runs
+        # This runner takes one job at a time, so any test container still
+        # running now was abandoned and holds Docker memory (AGENTS.md, test containers).
+        run: scripts/docker-test-cleanup.sh
 
       - name: Check out SigmaRail
         uses: actions/checkout@v4
@@ -264,10 +267,60 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  e2e:
+    # Playwright against the Docker stack built from this commit, with the
+    # synthetic ClickHouse test database (strategy-editing.md, section 7.4).
+    needs: [changes, unit]
+    if: >-
+      always()
+      && needs.changes.outputs.e2e == 'true'
+      && (needs.unit.result == 'success' || needs.unit.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install SigmaRail for the ClickHouse seed
+        run: python -m pip install -e 'packages/sigmarail-spec' -e . -e ./studio
+      - name: Restore the synthetic test database snapshot
+        uses: actions/cache@v4
+        with:
+          path: .ci-cache/test-db
+          key: test-db-v1-${{ hashFiles('src/sigmarail/**', 'studio/screens/schema.py', 'studio/screens/sql/schema/**', 'conftest.py', 'docker-compose.test.yml') }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Enable pnpm through corepack
+        run: corepack enable
+      - name: Install workspace dependencies and Chromium
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter webapp exec playwright install --with-deps chromium
+      - name: Build the stack and run the end-to-end tests
+        env:
+          SIGMARAIL_E2E_PYTHON: python
+          SIGMARAIL_TEST_DB_CACHE: ${{ github.workspace }}/.ci-cache/test-db
+        run: scripts/e2e-local.sh
+      - name: Upload traces and stack logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results
+          path: |
+            packages/webapp/e2e-results
+            packages/webapp/e2e-report
+          if-no-files-found: ignore
+          retention-days: 7
+
   # One check to require on main: passes when every job either passed or was
   # skipped because its area did not change.
   ci-ok:
-    needs: [changes, unit, webapp, integration, lean-smoke]
+    needs: [changes, unit, webapp, integration, lean-smoke, e2e]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
