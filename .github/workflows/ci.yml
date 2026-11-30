@@ -207,7 +207,11 @@ jobs:
       - name: Remove test containers left by cancelled runs
         # This runner takes one job at a time, so any test container still
         # running now was abandoned and holds Docker memory (AGENTS.md, test containers).
-        run: scripts/docker-test-cleanup.sh
+        # Same commands as scripts/docker-test-cleanup.sh; this step runs before checkout.
+        run: |
+          stale=$(docker ps -aq --filter label=org.sigmarail.purpose=test)
+          if [ -n "$stale" ]; then docker rm -f -v $stale; fi
+          docker network ls --format '{{.Name}}' | grep '^sigmarail-test-' | xargs -r docker network rm || true
 
       - name: Check out SigmaRail
         uses: actions/checkout@v4
@@ -275,7 +279,8 @@ jobs:
       always()
       && needs.changes.outputs.e2e == 'true'
       && (needs.unit.result == 'success' || needs.unit.result == 'skipped')
-    runs-on: ubuntu-latest
+    # Pinned: Playwright 1.57 can't install Chromium on ubuntu-latest (26.04).
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
