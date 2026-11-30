@@ -19,6 +19,7 @@ You run exactly the test command you are given in the directory you are given, t
   - `docker ps --filter name=sigmarail-pytest- --format '{{.Names}}'` must print nothing.
   - There must be no running LEAN backtest container, for example from `docker ps` images matching `lean`.
   - If either is busy, do not start the run. Report "Docker busy" with what you saw.
+- For the lean-smoke tests (`tests/test_lean_smoke.py`, `tests/test_v3_lean_*.py`), run `scripts/lean-smoke-local.sh [image]` from the checkout. It applies CI's flags and environment, and the Docker check.
 - Never point tests at production ClickHouse or run populate, load or rebuild commands against it. The managed `--sigmarail-clickhouse` fixture creates a disposable database.
 - Run commands longer than about two minutes in the background, and wait for their completion notice.
 

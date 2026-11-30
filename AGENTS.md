@@ -52,3 +52,18 @@ The root `spec/` contains SigmaRail implementation manifests. The package's
 - Regenerate Spec artifacts with `packages/sigmarail-spec/tools/build.py` and the LEAN subset with
   `packages/sigmarail-spec/tools/sync_lean_vendor.py`; review generated diffs.
 - Do not commit credentials, local runtime output, or user data.
+
+## Production and LEAN
+
+- Read production ClickHouse only through the data-updater container's own connection:
+  `docker exec sigmarail-data-updater-1 python -c "from sigmarail.database import get_client; ..."`.
+  Never use stored credentials. Any write, load, populate or `schema --apply` needs the owner's
+  explicit approval for that action. Production also holds views defined in no source file;
+  audit `system.tables` as well as the repository.
+- Run the lean-smoke tests locally with `scripts/lean-smoke-local.sh [image]`. It uses CI's exact
+  command and refuses to start while another test ClickHouse or LEAN container is running.
+- The LEAN runtime is the fork `SigmaRail/Lean`. Its working branch is `SigmaRail/master`; `master`
+  mirrors upstream QuantConnect. Upstream workflows there need QuantConnect runners and never run.
+  Merging to `SigmaRail/master` publishes `ghcr.io/sigmarail/lean/lean-clickhouse:<sha12>`;
+  test a branch first by running `scripts/lean-smoke-local.sh lean-local:<sha>`.
+- Source data semantics are in [`docs/architecture/data-sources.md`](docs/architecture/data-sources.md).

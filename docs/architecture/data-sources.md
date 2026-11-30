@@ -1,0 +1,43 @@
+# Source data: Sharadar tables and their semantics
+
+**Status:** Reference. Describes production as checked on 2026-11-29 (main f777f01). Facts about the source data that the code does not make obvious. When a fact here changes, update this page in the same PR.
+
+Field names follow the source ([ADR 0021](../adr/0021-source-field-names.md)): a column exposed elsewhere keeps its Sharadar name.
+
+## Prices: SEP (stocks) and SFP (funds)
+
+| Field | Meaning | Use for |
+|---|---|---|
+| `closeunadj` | The close as traded that day. Never rewritten. | Price floors and anything compared with a price someone could have paid ([ADR 0020](../adr/0020-membership-floors.md)) |
+| `close` (and `open`, `high`, `low`, `volume`) | Adjusted for splits and stock dividends; rewritten backward after each such action | Returns and indicators that must be continuous across splits |
+| `closeadj` | Also adjusted for cash dividends and spinoffs | Total-return series |
+
+`close × volume` is split-invariant, so it equals traded price × traded shares (`adv20_dollar`). Coverage: 1997-12-31 onward.
+
+`daily_prices` is SigmaRail's raw price spine built from SEP and SFP. LEAN reads raw bars from it and applies Sharadar splits and dividends itself, through factor files built from ACTIONS (#67).
+
+## TICKERS: one row per security per source table
+
+TICKERS has one row for each Sharadar table a security appears in. The `table` column says which: `stocks`, `funds`, `fundamentals`, `insiders` and `holdings_investor` (older rows use `SEP`, `SFP`, `SF1`). Each row has its own `lastupdated`. `holdings_investor` rows are investment managers, not securities.
+
+- `tickers` is keyed by (`table`, `permaticker`) (#71). Keyed by `permaticker` alone, a later `fundamentals` or `insiders` row replaced a security's `stocks` row. `daily_prices` then lost 5,813 SEP tickers, mostly delisted.
+- Within `stocks` and `funds`, each ticker has exactly one row. A reader that wants one row per security filters ``table IN ('SEP', 'stocks', 'SFP', 'funds')``; `tests/test_tickers_table_filter.py` enforces this.
+- A delisted company's ticker gets a numeric suffix when the symbol is reused (for example `ABAT1`); ACTIONS records ticker changes.
+- The daily load downloads only the `stocks` and `funds` rows.
+
+## DAILY: valuation
+
+`marketcap` is in USD millions. Coverage: 1998-12-01 onward, so it is NULL before then. It also lags SEP by about two sessions (2026-11-25 against SEP's 2026-11-27 on 2026-11-29).
+
+## ACTIONS: corporate actions
+
+Coverage: 1997-12-31 onward, with future-dated rows for announced actions. The largest action types are `dividend`, `relation`, `listed`, `delisted`, `split`, `tickerchangefrom`/`tickerchangeto`, `acquisitionby`/`acquisitionof`, `initiated` and `bankruptcyliquidation`.
+
+## SF1: fundamentals
+
+Indexed by `dimension` (6 values: as-reported and most-recent, by quarter, trailing twelve months and year) and `calendardate` (1990-06-30 onward). `reportperiod` is the fiscal period end. Production `sf1` has no `datekey` column.
+
+## Storage notes
+
+- Every source table is a `ReplacingMergeTree`. Unmerged duplicates are common (up to 58% of recent rows in some marts), so transforms read with `FINAL` (#61, `tests/test_transform_final_reads.py`).
+- Several production views exist in no source file. They predate SigmaRail and are unused: `broker_sector_exposure`, `xform_daily_kb_industry_sentiment`, `xform_heal_screener_price_tech_daily`, `xform_kb_entity_aliases_from_tickers`. Check `system.tables` when auditing consumers.
