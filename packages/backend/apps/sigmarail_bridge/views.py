@@ -310,14 +310,15 @@ def v3_document_diagnostics(document) -> list[dict] | None:
     if document.get("kind") != V3_DOCUMENT_KIND or document.get("version") != V3_DOCUMENT_VERSION:
         return [{"code": "unsupported_version", "path": "$",
                  "message": f"a version 3 document has kind {V3_DOCUMENT_KIND!r} and version 3"}]
-    from sigmarail_spec.document import DocumentError, load_document
+    from sigmarail_spec.edits import diagnose
 
-    try:
-        load_document(document)
-    except DocumentError as exc:
-        diagnostics = [{"code": d.code, "path": d.path, "message": d.message} for d in exc.diagnostics]
-        return diagnostics or [{"code": "invalid_document", "path": "$", "message": str(exc)}]
-    return None
+    # Every problem, located by rule ID, however incomplete the document is
+    # (strategy-editing design, section 3.2).
+    diagnostics = diagnose(document)
+    if not diagnostics:
+        return None
+    return [{"code": d.code, "path": d.path, "message": d.message,
+             **({"rule_id": d.rule_id} if d.rule_id else {})} for d in diagnostics]
 
 
 def _v3_document_error(body: dict) -> Response | None:

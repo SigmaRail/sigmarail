@@ -76,7 +76,7 @@ def test_schema_2_strategy_is_listed_as_legacy(user, tenant, tenant_membership_f
 
 
 @pytest.mark.parametrize("mutate, code", [
-    (lambda d: d.pop("execution"), "invalid_document"),
+    (lambda d: d.pop("execution"), "invalid_outline"),
     (lambda d: d["universe"]["query"].update(fields={"symbol": {"type": "ref", "ns": "row", "field": "ticker"}}),
      "missing_ticker"),
     (lambda d: d.update(version=2), "unsupported_version"),
@@ -273,4 +273,18 @@ def test_v3_validate_returns_path_diagnostics_without_saving(user, tenant, tenan
     assert bad.status_code == 200
     assert bad.json()["valid"] is False
     assert any(d["path"] == "alpha.rules" and d["code"] == "empty_slot" for d in bad.json()["diagnostics"])
+
+
+def test_incomplete_rule_is_located_by_rule_id(user, tenant, tenant_membership_factory):
+    """A rule missing its actions is one problem at that rule, not one unlocated problem."""
+    client = _client(user, tenant, tenant_membership_factory)
+    document = _spy_document()
+    rule_id = document["alpha"]["rules"][0]["id"]
+    document["alpha"]["rules"][0]["then"] = []
+    response = _post(client, tenant, "/api/backtests/specs", {"ir_id": "partial-v3", "title": "Partial", "spec": document})
+
+    assert response.status_code == 400
+    assert response.json()["diagnostics"] == [{
+        "code": "schema", "path": f"alpha.rules[id={rule_id}].then", "rule_id": rule_id,
+        "message": "List should have at least 1 item after validation, not 0"}]
     assert not WorkspaceStrategyReference.objects.filter(ir_id__startswith="spy").exists()
