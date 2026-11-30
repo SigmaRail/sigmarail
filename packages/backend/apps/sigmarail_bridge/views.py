@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import socket
@@ -32,6 +33,8 @@ from .models import (
     WorkspaceStrategyReference,
 )
 from .in_process_api import InProcessDispatchError, dispatch_api_request
+
+logger = logging.getLogger(__name__)
 
 
 class RuntimeIdentityView(APIView):
@@ -485,9 +488,13 @@ class WorkspaceStrategySpecsView(APIView):
                 reference.is_shared = False
                 reference.synced = True
                 reference.save()
-        except IntegrityError:
-            return Response({"detail": "This strategy ID is already owned by another workspace."},
-                            status=status.HTTP_409_CONFLICT)
+        except IntegrityError as exc:
+            if WorkspaceStrategyReference.objects.filter(ir_id=ir_id).exclude(tenant=workspace).exists():
+                return Response({"detail": "This strategy ID is already owned by another workspace."},
+                                status=status.HTTP_409_CONFLICT)
+            logger.exception("Saving strategy %s failed an integrity check", ir_id)
+            return Response({"detail": f"Strategy could not be saved: {exc.__class__.__name__}",
+                             "code": "integrity_error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         result = _strategy_json(reference)
         return Response(result, status=status.HTTP_201_CREATED if is_new else status.HTTP_200_OK)
 
