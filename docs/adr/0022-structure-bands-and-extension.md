@@ -1,6 +1,6 @@
 # 0022. Moving-average structure bands and volatility-scaled extension metrics
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-29
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.3
 
@@ -19,7 +19,7 @@ Add these stored metrics (ticker × trading day, `split_adjusted` basis, except 
 | `ext10w_z`, `ext10w_pct` | the same for `ext10w_atr`, over 520 weeks | 104 weeks |
 | `adr_20d_pct` | 100 × (mean of high ÷ low over 20 sessions − 1) | 20 sessions |
 
-The z-score uses the population mean and standard deviation over the window, including the current value. The percentile is the share of window values at or below the current one.
+The z-score uses the population mean and standard deviation over the window, including the current value. The percentile is the share of window values at or below the current one. `ext21d_z_n` and `ext10w_z_n` store how many values the window held, so rules can require a longer history than the warm-up.
 
 ## Why
 
@@ -35,3 +35,4 @@ Pullback-to-structure strategies define entry, stop and trail against a 21-day E
 - The weekly metrics use only completed weeks through D−1, so they change once a week.
 - Each metric returns `NULL` until its warm-up is met ([0003](0003-three-valued-logic.md)). The z and percentile windows are the heaviest transform; a parity test checks them against a pandas reference on synthetic series.
 - The ATR length (14) and z window (10 years) are fixed per version. Changing either is a new metric version.
+- `structure21d_trend` compares with one session earlier and can flip near turns. Strategies smooth it in rules (for example, `up` for 3 sessions) rather than in the metric.

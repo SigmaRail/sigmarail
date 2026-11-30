@@ -1,6 +1,6 @@
 # 0023. Market breadth components by point-in-time universe
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-29
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), sections 4.3 and 4.8
 
