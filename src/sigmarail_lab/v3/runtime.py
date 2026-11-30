@@ -284,6 +284,11 @@ class StrategyRuntime:
         self.book.begin_session(context.data_through)
         for symbol, bar in context.bars.items():
             self.book.mark(symbol, bar.close)
+        # ADR 0015: a split rescales quantity, prices and stops in the book, matching
+        # LEAN's quantity change, so it is not mistaken for a trade. The D-1 bar is still
+        # pre-split; the rescaled last price is what sizing uses.
+        for symbol, ratio in context.splits.items():
+            self.book.split(symbol, float(ratio))
         for symbol, order in context.last_orders.items():
             if order.order_id in self._seen_orders:
                 continue
@@ -310,7 +315,7 @@ class StrategyRuntime:
                     for slot in self.once:
                         self.once[slot] = self.once[slot].clear_position(symbol)
             if symbol in self.book.positions and symbol in context.bars:
-                self.book.mark(symbol, context.bars[symbol].close)
+                self.book.mark(symbol, context.bars[symbol].close / float(context.splits.get(symbol, 1.0)))
         for symbol, order in context.last_orders.items():
             if order.status == "filled":
                 self._seen_orders.add(order.order_id)

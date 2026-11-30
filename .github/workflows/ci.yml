@@ -61,7 +61,8 @@ jobs:
                        "src/sigmarail/sql/*", "src/sigmarail/universe.py", "src/sigmarail/query.py",
                        "src/sigmarail/testing/*", "studio/api/lean_universe.py",
                        "studio/sigmarail_studio_mcp/backtest_runner/*", "deploy/lean/*",
-                       "tests/test_lean_smoke.py", "tests/test_v3_lean_spy_reference.py"),
+                       "tests/test_lean_smoke.py", "tests/test_v3_lean_*.py",
+                       "tests/support/lean_v3.py"),
           }
           hit = lambda pats: any(fnmatch.fnmatch(p, pat) for p in paths for pat in pats)
           all_areas = hit(everything)
@@ -172,7 +173,7 @@ jobs:
     permissions:
       contents: read
     env:
-      LEAN_IMAGE: ghcr.io/sigmarail/lean/lean-clickhouse@sha256:d4f1c21a538046af806ce18dbfe8b48d94e7e84552327420b5e754203ae5a62a
+      LEAN_IMAGE: ghcr.io/sigmarail/lean/lean-clickhouse@sha256:802fe2e08a41e6acc0ca0de8a64819e4e099b8af9c793327b6bca0f98fb9de03
     steps:
       - name: Prepare isolated Docker credentials
         run: |
@@ -239,7 +240,7 @@ jobs:
       - name: Pull public, digest-pinned LEAN image
         run: docker pull "$LEAN_IMAGE"
 
-      - name: Run LEAN smoke and SPY buy-and-hold reference on synthetic ClickHouse
+      - name: Run LEAN smoke, SPY buy-and-hold reference and corporate actions on synthetic ClickHouse
         env:
           SIGMARAIL_LEAN_SMOKE: "1"
           SIGMARAIL_TRADING_LAB_SOURCE: ${{ github.workspace }}/trading_lab
@@ -248,7 +249,7 @@ jobs:
           SIGMARAIL_LEAN_PYTHON: ${{ steps.local-python.outputs.python-path }}
           SIGMARAIL_LEAN_IMAGE: ${{ env.LEAN_IMAGE }}
         # The workstation keeps one database snapshot across runs (see db_snapshot.py).
-        run: SIGMARAIL_TEST_DB_CACHE="$HOME/.cache/sigmarail/test-db" python3.11 -m pytest -s -q tests/test_lean_smoke.py tests/test_v3_lean_spy_reference.py --sigmarail-clickhouse --basetemp="$RUNNER_TEMP/lean-smoke"
+        run: SIGMARAIL_TEST_DB_CACHE="$HOME/.cache/sigmarail/test-db" python3.11 -m pytest -s -q tests/test_lean_smoke.py tests/test_v3_lean_spy_reference.py tests/test_v3_lean_corporate_actions.py --sigmarail-clickhouse --basetemp="$RUNNER_TEMP/lean-smoke"
 
       - name: Upload LEAN smoke logs
         if: failure()

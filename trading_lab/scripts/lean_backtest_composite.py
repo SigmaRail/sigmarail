@@ -7,8 +7,9 @@ prefers the environment key over the top-level ``data-provider``, so ClickHouse
 bars never load even when lean.json asks for Composite.
 
 This wrapper patches ``LeanRunner.run_lean`` to re-assert Composite (+ keep
-``composite-data-providers``) on both top-level and the active environment, then
-delegates to ``lean backtest``.
+``composite-data-providers``) on both top-level and the active environment, sets the
+ClickHouse map file provider (raw bars, splits and dividends need map and factor files
+built from the same warehouse, issue #67), then delegates to ``lean backtest``.
 """
 
 from __future__ import annotations
@@ -22,11 +23,18 @@ COMPOSITE_LIST = (
     '["QuantConnect.Lean.Engine.DataFeeds.ClickHouseDataProvider",'
     '"QuantConnect.Lean.Engine.DataFeeds.DefaultDataProvider"]'
 )
+#: Map files from Sharadar ``tickers`` (listing and delisting dates), matching the
+#: ClickHouse bars. Factor files come through the data provider, so the default
+#: LocalDiskFactorFileProvider already reads the ClickHouse-built ones.
+MAP_FILE_PROVIDER = "QuantConnect.Lean.Engine.DataFeeds.ClickHouseMapFileProvider"
+FACTOR_FILE_PROVIDER = "QuantConnect.Data.Auxiliary.LocalDiskFactorFileProvider"
 
 
 def _force_composite(lean_config: dict[str, Any]) -> None:
     lean_config["data-provider"] = COMPOSITE
     lean_config["composite-data-providers"] = COMPOSITE_LIST
+    lean_config["map-file-provider"] = MAP_FILE_PROVIDER
+    lean_config["factor-file-provider"] = FACTOR_FILE_PROVIDER
     # Decade PreHydrate needs more than Lean's 300s Initialize default.
     lean_config.setdefault("initialization-timeout", 1800)
     lean_config.setdefault("clickhouse-timeout-seconds", 300)

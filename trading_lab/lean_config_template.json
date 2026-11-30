@@ -5,7 +5,7 @@
   "data-channel-provider": "DataChannelProvider",
   "data-aggregator": "QuantConnect.Lean.Engine.DataFeeds.AggregationManager",
   "factor-file-provider": "QuantConnect.Data.Auxiliary.LocalDiskFactorFileProvider",
-  "map-file-provider": "QuantConnect.Data.Auxiliary.LocalDiskMapFileProvider",
+  "map-file-provider": "QuantConnect.Lean.Engine.DataFeeds.ClickHouseMapFileProvider",
   "cache-timeout-seconds": 900,
   "initialization-timeout": 1800,
   "clickhouse-timeout-seconds": 300,

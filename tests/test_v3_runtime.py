@@ -120,3 +120,22 @@ def test_param_override_changes_target():
     rt = StrategyRuntime(SPY_DOC, {"target": 0.5}, capture_for(DAYS), initial_cash=100_000.0)
     intents = rt.decide(Broker(100_000.0).context(DAYS[1], DAYS[0], {"target": 0.5}))
     assert [(i.symbol, i.quantity) for i in intents] == [("SPY", 100)]
+
+
+def test_split_rescales_the_book_instead_of_booking_a_trade():
+    rt = StrategyRuntime(SPY_DOC, {}, capture_for(DAYS), initial_cash=100_000.0)
+    broker = Broker(100_000.0)
+    rt.decide(broker.context(DAYS[1], DAYS[0], {"target": 0.95}))
+    broker.submit([type("I", (), {"symbol": "SPY", "quantity": 190})()], DAYS[1])
+    broker.open_session(DAYS[1])
+    rt.decide(broker.context(DAYS[2], DAYS[1], {"target": 0.95}))  # books the 190 @ 502 fill
+    rt.book.set_stop("SPY", 480.0)
+    # LEAN applies a 2-for-1 split before D3's decision; the D2 bar is still pre-split.
+    broker.qty, broker.avg = 380, 251.0
+    ctx = broker.context(DAYS[3], DAYS[2], {"target": 0.95})
+    ctx = type(ctx)(**{**ctx.__dict__, "splits": {"SPY": 2.0}})
+    assert rt.decide(ctx) == []  # still held: no order
+    pos = rt.book.positions["SPY"]
+    assert (pos.quantity, pos.entry_price, pos.stop, pos.initial_stop) == (380, 251.0, 240.0, 240.0)
+    assert pos.last_price == pytest.approx(504.00 / 2)
+    assert pos.entry_session == 2 and pos.highest_price == pytest.approx(505.00 / 2)  # no phantom re-entry

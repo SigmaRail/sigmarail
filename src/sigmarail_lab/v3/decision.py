@@ -77,6 +77,9 @@ class DecisionContext:
     positions: Mapping[str, Position]
     open_orders: tuple[OrderState, ...]
     last_orders: Mapping[str, OrderState]
+    #: Splits LEAN applied since the previous decision: new shares per old share
+    #: (2.0 for a 2-for-1 split). Bars in ``bars`` are still on the pre-split basis.
+    splits: Mapping[str, float] = field(default_factory=dict)
 
     def position(self, symbol: str) -> Position:
         return self.positions.get(symbol) or Position(symbol=symbol, quantity=0, average_price=0.0)
