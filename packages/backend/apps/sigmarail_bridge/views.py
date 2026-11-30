@@ -259,7 +259,9 @@ def _strategy_json(reference: WorkspaceStrategyReference) -> dict:
         "is_system": False,
         "is_template": reference.is_template,
         "has_pipeline": bool(reference.pipeline_document),
-        "schema_status": "modern" if reference.pipeline_document else "legacy",
+        # ADR 0025: version 3 documents are the only editable strategies; every other
+        # stored strategy is read-only legacy history.
+        "schema_status": "v3" if is_v3_strategy(reference) else "legacy",
         "created_at": reference.created_at.isoformat() if reference.created_at else None,
         "updated_at": reference.updated_at.isoformat() if reference.updated_at else None,
         "algorithm_json": algorithm_json,
