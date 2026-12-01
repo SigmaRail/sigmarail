@@ -266,3 +266,32 @@ def test_spy_reference_universe_query_returns_spy(seeded):
     out = execute_universe_query(spy_query(), AS_OF, {}, client=seeded)
 
     assert out["rows"] == [{"ticker": "SPY"}]
+
+
+@pytest.mark.integration
+def test_rank_is_a_percentile_within_groups_over_rows_that_pass_where(seeded):
+    """ADR 0034: average-rank percentile; unknown values rank unknown and don't count."""
+    from sigmarail.universe_v3 import run_universe_query
+
+    q = {
+        "type": "query", "version": 3, "from": "screener",
+        "fields": {
+            "ticker": ref("ticker"),
+            "adv_pct": {"type": "rank", "of": ref("adv20_dollar"), "direction": "desc", "within": ref("security_type")},
+        },
+        "where": {"type": "gte", "left": ref("closeunadj"), "right": lit(9)},
+        "order_by": [{"expr": ref("ticker"), "direction": "asc"}],
+        "limit": lit(1),
+    }
+    q.pop("limit")
+    rows = {r["ticker"]: r["adv_pct"] for r in run_universe_query(q, AS_OF, {}, client=seeded)}
+
+    assert rows == {
+        "V3BIG": 1.0, "V3LOWPX": 0.75, "V3MID": 0.5, "V3THIN": 0.25, "V3NULL": None,
+        "V3ADR": 1.0, "SPY": 1.0, "V3ETF": 0.5,
+    }
+    # A limit keeps the ranks it was given: they are computed before it.
+    q["order_by"] = [{"expr": ref("adv20_dollar"), "direction": "desc"}]
+    q["limit"] = lit(2)
+    top = run_universe_query(q, AS_OF, {}, client=seeded)
+    assert [(r["ticker"], r["adv_pct"]) for r in top] == [("SPY", 1.0), ("V3BIG", 1.0)]

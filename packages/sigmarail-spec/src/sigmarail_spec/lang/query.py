@@ -13,7 +13,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
 
-from .nodes import Expr, Node, Ref
+from .nodes import Expr, Node, Rank, Ref
 from .schema import CheckContext, Diagnostic, FieldCatalog, FieldSpec
 from .values import ResultType
 
@@ -94,6 +94,10 @@ def _refs(node: Node):
         yield from _refs(child)
 
 
+def _has_rank(node: Node) -> bool:
+    return isinstance(node, Rank) or any(_has_rank(child) for _, child in node.children())
+
+
 def _check(node: Node, catalog: FieldCatalog, path: str, expected: ResultType | None) -> list[Diagnostic]:
     cx = CheckContext(catalog, QUERY_NAMESPACES, "sql")
     typed = node.check(cx, path)
@@ -113,7 +117,11 @@ def check_query(query: Query, catalog: FieldCatalog) -> list[Diagnostic]:
     for name, expr in query.fields.items():
         out += _check(expr, catalog, f"fields.{name}", None)
     if query.where is not None:
-        out += _check(query.where, catalog, "where", "bool")
+        if _has_rank(query.where):
+            out.append(Diagnostic("rank_in_where", "where",
+                                  "rank depends on which rows pass where, so it can't be used in where (ADR 0034)"))
+        else:
+            out += _check(query.where, catalog, "where", "bool")
     for i, key in enumerate(query.order_by):
         out += _check(key.expr, catalog, f"order_by[{i}].expr", None)
     if query.limit is not None:
