@@ -30,18 +30,7 @@ apps/users/tests/test_services.py::TestExportUserArchive::test_zip_archive_is_cr
 apps/users/tests/test_signals.py::TestUserPostSaveSignal::test_reraise_stripe_error
 apps/users/tests/test_signals.py::TestUserPostSaveSignal::test_signal_is_not_raising_exception_on_auth_error
 common/tests/test_emails.py::TestSendEmail::test_send_example_email
-# Flaky: depend on the order tenants are returned in.
-apps/users/tests/test_commands.py::TestInitCustomerCommand::test_command_run_for_users_without_customer
-apps/multitenancy/tests/test_schema.py::TestAllTenantsQuery::test_all_tenants_query
 #
-# SigmaRail bridge: stale tests (template counts, a removed cache helper, schema 2
-# portfolio compilation that ADR 0025 removes) and readiness fixtures.
-apps/sigmarail_bridge/tests/test_core_data.py::test_clickhouse_client_does_not_override_server_readonly_settings
-apps/sigmarail_bridge/tests/test_core_data.py::test_native_query_fails_closed_when_database_connection_is_not_configured
-apps/sigmarail_bridge/tests/test_readiness.py::test_readiness_reports_disabled_data_backend_as_degraded
-apps/sigmarail_bridge/tests/test_readiness.py::test_readiness_reports_permissions_and_latest_dataset_coverage
-apps/sigmarail_bridge/tests/test_screen_templates.py::test_packaged_screen_templates_list_and_detail_require_membership
+# SigmaRail bridge: schema 2 portfolio compilation, which goes with the schema 2
+# removal (ADR 0025).
 apps/sigmarail_bridge/tests/test_strategy_catalog.py::test_strategy_portfolio_compiler_and_decompiler_use_sigma_rail_spec_without_proxy
-apps/sigmarail_bridge/tests/test_views.py::test_saved_screens_are_private_between_members_of_the_same_workspace
-apps/sigmarail_bridge/tests/test_views.py::test_workspace_screen_list_is_scoped_and_keeps_legacy_screens_read_only
-apps/sigmarail_bridge/tests/test_views.py::test_workspace_screen_list_marks_malformed_shared_catalog_unavailable
