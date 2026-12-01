@@ -187,10 +187,9 @@ def test_a_stop_set_after_the_fill_is_checked_against_the_fill_session_close():
 
     assert [(i.symbol, i.quantity) for i in intents] == [("SPY", -190)]
     risk = rt.records[1]["risk"][0]
-    statuses = {r["id"]: r["status"] for r in risk["rules"]}
-    assert statuses == {"r0": "matched", "r1": "skipped"}  # the full exit is terminal
-    # The pass that set the stop is kept in the record.
-    assert [{r["id"]: r["status"] for r in p["rules"]} for p in risk["stop_passes"]] == [{"r0": "false", "r1": "matched"}]
+    # r1 set the stop in the first pass; r0 matched on it in the second.
+    assert [(r["id"], r["status"], r["pass"]) for r in risk["rules"]] == [("r0", "matched", 2), ("r1", "matched", 1)]
+    assert (risk["passes"], risk["stopped_by"]) == (2, "r0")
     pos = rt.book.positions["SPY"]
     assert (pos.stop, pos.initial_stop) == (507.0, 507.0)
 
@@ -202,14 +201,53 @@ def test_a_stop_set_after_the_fill_and_not_breached_holds():
     assert rt.book.positions["SPY"].stop == 497.0
     # Once the stop is set and unchanged, Risk runs once per decision.
     assert rt.decide(broker.context(DAYS[3], DAYS[2], {"target": 0.95})) == []
-    assert "stop_passes" not in rt.records[2]["risk"][0]
+    assert "passes" not in rt.records[2]["risk"][0]
 
 
-def test_stops_that_never_settle_make_the_run_fail():
-    ratchet = {
-        "id": "r2", "label": "Raise the stop every pass", "priority": 10,
+def test_effects_of_the_stop_setting_pass_apply_once():
+    # The once rule that sets the stop also pauses entries, cools the symbol down and sells half.
+    # It is false once the stop is known, but its effects still apply, once.
+    setup = {**_initial_stop(-5.0), "once": "position", "then": _initial_stop(-5.0)["then"] + [
+        {"type": "pause_entries", "days": _lit(3)},
+        {"type": "cooldown", "sessions": _lit(4)},
+        {"type": "exit_fraction", "fraction": _lit(0.5)},
+    ]}
+    rt, broker, intents = _buy_then_decide(_with_risk(STOP_EXIT, setup))
+
+    assert [(i.symbol, i.quantity) for i in intents] == [("SPY", -95)]  # half, not three quarters
+    assert rt.book.positions["SPY"].stop == 497.0
+    assert rt.book.paused
+    assert rt.book.symbols["SPY"].cooldown_until_session == rt.book.session + 4
+    assert rt.once["risk"].has_fired("position", "r1", "SPY")
+    # The once rule does not fire again at a later decision, even with the stop known.
+    broker.submit(intents, DAYS[2])
+    broker.open_session(DAYS[2])
+    rt.decide(broker.context(DAYS[3], DAYS[2], {"target": 0.95}))
+    statuses = {r["id"]: r["status"] for r in rt.records[2]["risk"][0]["rules"]}
+    assert statuses["r1"] == "skipped"
+
+
+def _ratchet(once=None):
+    rule = {
+        "id": "r2", "label": "Raise the stop by 1", "priority": 10,
         "when": {"type": "is_known", "arg": _ref("pos", "stop")},
         "then": [{"type": "set_stop", "price": {"type": "add", "left": _ref("pos", "stop"), "right": _lit(1)}}],
     }
-    with pytest.raises(NotRunnable, match="Risk stops did not settle"):
-        _buy_then_decide(_with_risk(_initial_stop(-50.0), ratchet))
+    return {**rule, "once": once} if once else rule
+
+
+def test_a_stop_relative_to_the_stop_moves_once_per_decision():
+    rt, broker, _ = _buy_then_decide(_with_risk(_initial_stop(-50.0), _ratchet()))
+
+    # r1 sets 452, then r2 raises it once on the second pass: 453, not a runaway.
+    assert rt.book.positions["SPY"].stop == 453.0
+    rt.decide(broker.context(DAYS[3], DAYS[2], {"target": 0.95}))
+    assert rt.book.positions["SPY"].stop == 454.0
+
+
+def test_a_once_stop_ratchet_fires_once_across_passes_and_decisions():
+    rt, broker, _ = _buy_then_decide(_with_risk(_initial_stop(-50.0), _ratchet(once="position")))
+
+    assert rt.book.positions["SPY"].stop == 453.0
+    rt.decide(broker.context(DAYS[3], DAYS[2], {"target": 0.95}))
+    assert rt.book.positions["SPY"].stop == 453.0

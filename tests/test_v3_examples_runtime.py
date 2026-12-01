@@ -103,12 +103,9 @@ def run(doc: dict[str, Any], sessions: list[date], bars, rows_by_day, cash: floa
 
 
 def matched(record: dict[str, Any], slot: str, symbol: str) -> list[str]:
-    """Rules that matched for ``symbol``, including Risk passes that set a stop first."""
     for trace in record.get(slot, []):
         if trace.get("symbol") == symbol:
-            passes = [*trace.get("stop_passes", []), trace]
-            ids = [r["id"] for p in passes for r in p["rules"] if r["status"] == "matched"]
-            return list(dict.fromkeys(ids))
+            return [r["id"] for r in trace["rules"] if r["status"] == "matched"]
     return []
 
 

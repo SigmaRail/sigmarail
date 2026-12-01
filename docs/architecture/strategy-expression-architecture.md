@@ -320,7 +320,7 @@ Each slot is one fixed SigmaRail class per LEAN slot. It declares its decision u
 
 The slot code only builds the context, runs its `RuleSet`, reduces effects by a documented policy (for example, Risk exits override Portfolio targets) and converts the result to LEAN `Insight`, `PortfolioTarget` and order objects.
 
-Risk sees the stops its own decision sets: when `set_stop` changes a position's stop, the slot applies it and runs that position's Risk rules again, until the stops settle (stops that never settle make the run fail). A stop set at the first decision after a fill is therefore checked against the fill session's close in that decision, which is ADR 0015's `decision_time` exit at the next session.
+Risk sees the stops its own decision sets: when `set_stop` changes a position's stop, the slot applies it and runs that position's Risk rules that have not matched yet again, on the new stop. A rule matches at most once per decision and `once` state carries between passes, so each effect applies once. A stop set at the first decision after a fill is therefore checked against the fill session's close in that decision, which is ADR 0015's `decision_time` exit at the next session.
 
 **State services** live outside the slots and supply namespaces:
 
