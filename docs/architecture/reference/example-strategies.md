@@ -108,12 +108,25 @@ Holds the 3 ETFs with the best three-month performance, and goes to cash when no
 | `if` | | | | ✓ | |
 | Universe rules that leave rows out | | | | | ✓ |
 
-## 6. Not expressible yet
+## 6. Sizing from factors (ADR 0034)
+
+A Universe query field ranks any number among the day's rows that pass `where`, optionally within a group:
+
+```json
+"rs_pct": {"type": "rank", "of": {"type": "ref", "ns": "row", "field": "rs_rating"}, "direction": "desc",
+           "within": {"type": "ref", "ns": "row", "field": "sector"}}
+```
+
+Alpha combines factors into the insight's `confidence`, for example
+`min(1, 0.5 × row.rs_pct + 0.3 × row.trend_pct + 0.2 × row.volume_pct)`. Portfolio sizes with one visible rule:
+`target_weight = min(param.max_weight, param.risk_pct ÷ (param.atr_mult × row.atr_14_pct) × cand.confidence × max(param.min_scale, regime.score))`.
+A rank-based exit is a Portfolio rule such as `row.rs_pct < param.hold_rank → exit`.
+
+## 7. Not expressible yet
 
 These are gaps for M2 and later, not things the examples work around:
 
 - **Market regime gates:** a rule can't read another symbol, such as "SPY above its 200-day average" (#47).
-- **Cross-sectional ranks of arbitrary expressions:** no `rank` node. The examples use `rs_rating`, which is already a percentile.
 - **History functions:** no `lag`, rolling windows or crossovers inside expressions. Only precomputed screener fields are available.
 - **Limit and close orders:** the runtime accepts only market-on-open orders (`runtime.py`).
 - **Allocation by candidate fields:** allocation order keys can't read `cand.confidence` or `cand.weight`.

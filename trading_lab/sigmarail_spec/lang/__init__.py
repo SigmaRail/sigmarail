@@ -37,6 +37,7 @@ from .nodes import (
     Neq,
     Node,
     Not,
+    Rank,
     Ref,
     Sub,
 )
@@ -137,6 +138,7 @@ __all__ = [
     "Not",
     "OrderKey",
     "Query",
+    "Rank",
     "Ref",
     "ResultType",
     "Sub",
