@@ -2,7 +2,8 @@
 set -eu
 
 : "${SIGMARAIL_CLICKHOUSE_USER:?SIGMARAIL_CLICKHOUSE_USER is required}"
-: "${SIGMARAIL_CLICKHOUSE_PASSWORD:?SIGMARAIL_CLICKHOUSE_PASSWORD is required}"
+# The e2e stack's test ClickHouse has an empty password, so only require that it is set.
+: "${SIGMARAIL_CLICKHOUSE_PASSWORD?SIGMARAIL_CLICKHOUSE_PASSWORD is required}"
 
 # The LEAN execution container connects to native ClickHouse through Docker
 # Desktop's host gateway. The worker itself shares the same native endpoint.

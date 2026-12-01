@@ -30,12 +30,20 @@ export async function graphql<T = Record<string, unknown>>(
   query: string,
   variables: Record<string, unknown> = {}
 ): Promise<T> {
-  const token = (await page.context().cookies()).find((c) => c.name === 'token')?.value;
-  expect(token, 'signed in before calling the API').toBeTruthy();
-  const response = await page.request.post('/api/graphql/', {
-    data: { query, variables },
-    headers: { Authorization: `Bearer ${token}` },
-  });
+  const post = async () => {
+    const token = (await page.context().cookies()).find((c) => c.name === 'token')?.value;
+    expect(token, 'signed in before calling the API').toBeTruthy();
+    return page.request.post('/api/graphql/', {
+      data: { query, variables },
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  };
+  let response = await post();
+  // The access token lasts five minutes; a test that waits longer (a LEAN run) signs in again.
+  if (response.status() === 401 && (await response.text()).includes('token_not_valid')) {
+    await signIn(page);
+    response = await post();
+  }
   expect(response.ok(), await response.text()).toBeTruthy();
   const body = await response.json();
   expect(body.errors, JSON.stringify(body.errors)).toBeUndefined();
