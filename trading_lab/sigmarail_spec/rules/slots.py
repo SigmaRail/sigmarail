@@ -1,7 +1,7 @@
 """What each of the five slots allows in its rules (design section 4.6, ADR 0006).
 
-This is data, so validators, the UI and MCP read one table. ``param`` and ``def`` are
-available in every slot's context.
+This is data, so validators, the UI and MCP read one table. ``param``, ``def``,
+``mkt`` and ``regime`` are available in every slot's context (ADR 0033).
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ Slot = Literal["universe", "alpha", "portfolio", "risk", "execution"]
 
 SLOTS: tuple[Slot, ...] = ("universe", "alpha", "portfolio", "risk", "execution")
 
-COMMON_NAMESPACES = frozenset({"param", "def"})
+COMMON_NAMESPACES = frozenset({"param", "def", "mkt", "regime"})
 
 
 @dataclass(frozen=True)
@@ -50,7 +50,7 @@ SLOT_RULES: MappingProxyType[Slot, SlotRules] = MappingProxyType({
     "risk": SlotRules(
         "risk", "each open position",
         frozenset({"pos", "sym", "acct", "order", "row"}) | COMMON_NAMESPACES,
-        frozenset({"exit_fraction", "set_stop", "cooldown"}),
+        frozenset({"exit_fraction", "set_stop", "cooldown", "pause_entries"}),
         "no change",
     ),
     "execution": SlotRules(

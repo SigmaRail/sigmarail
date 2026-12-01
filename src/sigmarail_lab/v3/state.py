@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 ORDER_STATUSES = ("none", "submitted", "partial", "filled", "rejected", "canceled")
@@ -28,6 +28,8 @@ SYM_FIELDS = ("cooldown_active", "days_since_exit", "exit_count")
 ORDER_FIELDS = ("is_pending", "pending_quantity", "last_status", "days_since_reject")
 ACCT_FIELDS = (
     "equity", "cash", "cash_pct", "buying_power", "invested_weight", "positions_count", "slots_free",
+    # ADR 0033.
+    "peak_equity", "drawdown", "paused",
 )
 
 
@@ -78,6 +80,10 @@ class StateBook:
     orders: dict[str, OrderState] = field(default_factory=dict)
     symbols: dict[str, SymbolState] = field(default_factory=dict)
     last_prices: dict[str, float] = field(default_factory=dict)
+    #: ADR 0033: the decision's calendar date, the equity peak and the last paused day.
+    decision_date: date | None = None
+    peak_equity: float | None = None
+    paused_until: date | None = None
 
     # ----- session and market events -------------------------------------------------
 
@@ -86,6 +92,37 @@ class StateBook:
             raise StateError(f"session {session_date} is not after {self.session_date}")
         self.session += 1
         self.session_date = session_date
+
+    def begin_decision(self, decision_date: date) -> None:
+        """Update the equity peak for the decision on ``decision_date`` (ADR 0033).
+
+        Call after the session's marks and fills. When a pause has ended, the peak restarts
+        at current equity; otherwise it rises to any new high.
+        """
+        self.decision_date = decision_date
+        equity = self.equity()
+        if self.paused_until is not None and decision_date > self.paused_until:
+            self.paused_until = None
+            self.peak_equity = equity
+        if self.peak_equity is None or equity > self.peak_equity:
+            self.peak_equity = equity
+
+    @property
+    def paused(self) -> bool:
+        return (self.paused_until is not None and self.decision_date is not None
+                and self.decision_date <= self.paused_until)
+
+    def pause_entries(self, days: int) -> None:
+        """Pause entries for ``days`` calendar days from the decision date; no change while paused."""
+        if self.decision_date is None:
+            raise StateError("pause_entries needs a decision date")
+        if not self.paused:
+            self.paused_until = self.decision_date + timedelta(days=int(days))
+
+    def drawdown(self) -> float | None:
+        if not self.peak_equity or self.peak_equity <= 0:
+            return None
+        return (self.peak_equity - self.equity()) / self.peak_equity
 
     def mark(self, symbol: str, close: float) -> None:
         """Record a completed session's raw close."""
@@ -259,5 +296,8 @@ class StateBook:
             ("acct", "invested_weight"): (self.position_value() / equity) if equity > 0 else None,
             ("acct", "positions_count"): count,
             ("acct", "slots_free"): None if max_positions is None else max(max_positions - count, 0),
+            ("acct", "peak_equity"): self.peak_equity,
+            ("acct", "drawdown"): self.drawdown(),
+            ("acct", "paused"): self.paused,
         })
         return values

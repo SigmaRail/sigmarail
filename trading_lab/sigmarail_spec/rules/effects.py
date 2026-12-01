@@ -92,6 +92,14 @@ class Cooldown(Effect):
 
 
 @dataclass(frozen=True)
+class PauseEntries(Effect):
+    """Pause new entries for ``days`` calendar days (ADR 0033). No change while already paused."""
+
+    kind: ClassVar[str] = "pause_entries"
+    days: float
+
+
+@dataclass(frozen=True)
 class Order(Effect):
     kind: ClassVar[str] = "order"
     order_type: OrderType
@@ -106,7 +114,8 @@ def is_terminal(effect: Effect) -> bool:
 
 
 EFFECT_TYPES: tuple[type[Effect], ...] = (
-    Include, Exclude, Insight, TargetWeight, TargetQuantity, Exit, ExitFraction, SetStop, Cooldown, Order,
+    Include, Exclude, Insight, TargetWeight, TargetQuantity, Exit, ExitFraction, SetStop, Cooldown, PauseEntries,
+    Order,
 )
 
 __all__ = [
@@ -122,6 +131,7 @@ __all__ = [
     "Order",
     "OrderSession",
     "OrderType",
+    "PauseEntries",
     "SetStop",
     "TargetQuantity",
     "TargetWeight",

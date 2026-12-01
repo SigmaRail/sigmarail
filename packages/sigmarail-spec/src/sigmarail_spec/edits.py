@@ -24,7 +24,7 @@ from typing import Annotated, Any, Literal, Union
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from .document import (
-    DOCUMENT_KIND, DOCUMENT_VERSION, Allocation, DocumentError, ParamSpec, Schedule, StrategyDocument,
+    DOCUMENT_KIND, DOCUMENT_VERSION, Allocation, DocumentError, ParamSpec, RegimeBlock, Schedule, StrategyDocument,
     inline_defs, parse_document, validate_document,
 )
 from .lang import Diagnostic, parse_expr
@@ -35,6 +35,8 @@ from .rules.slots import SLOTS
 RULE_ID = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 TOP_LEVEL = ("kind", "version", "name", "params", "defs", "schedule",
              "universe", "alpha", "portfolio", "risk", "execution")
+#: Top-level fields a document may leave out (ADR 0033).
+OPTIONAL_TOP_LEVEL = ("regime",)
 ALLOCATION_FIELDS = ("order_by", "max_positions", "max_weight", "max_exposure", "cash_buffer", "overflow")
 RULE_FIELDS = ("label", "when", "then", "priority", "once")
 
@@ -87,7 +89,7 @@ def check_outline(document: Any) -> list[Diagnostic]:
         if key not in document:
             out.append(bad(key, f"{key} is required"))
     for key in document:
-        if key not in TOP_LEVEL:
+        if key not in TOP_LEVEL and key not in OPTIONAL_TOP_LEVEL:
             out.append(bad(key, f"{key} is not part of a strategy document"))
     if document.get("kind", DOCUMENT_KIND) != DOCUMENT_KIND:
         out.append(bad("kind", f"kind must be {DOCUMENT_KIND!r}"))
@@ -236,6 +238,10 @@ def diagnose(document: Any) -> list[Diagnostic]:
         context_ok = context_ok and not found
     schedule_problems = _validate(Schedule.model_validate, document["schedule"], "schedule", {})
     out += schedule_problems
+    if document.get("regime") is not None:
+        found = _validate(RegimeBlock.model_validate, document["regime"], "regime", {})
+        out += found
+        context_ok = context_ok and not found
     query = document["universe"]["query"]
     if query is None:
         out.append(Diagnostic("missing_query", "universe.query", "the Universe needs a query"))
@@ -324,6 +330,8 @@ def items(document: dict[str, Any]) -> dict[str, Any]:
     """The document as items, the smallest parts that change independently (design section 2)."""
     out: dict[str, Any] = {"name": document["name"], "schedule": document["schedule"],
                            "universe.query": document["universe"]["query"]}
+    if document.get("regime") is not None:
+        out["regime"] = document["regime"]
     for pname, spec in document["params"].items():
         out[f"params.{pname}"] = spec
     for dname, expr in document["defs"].items():
@@ -353,6 +361,8 @@ def from_items(values: dict[str, Any], *, param_order: Iterable[str] = (), def_o
     doc = blank_document(values["name"])
     doc["schedule"] = values["schedule"]
     doc["universe"]["query"] = values["universe.query"]
+    if values.get("regime") is not None:
+        doc["regime"] = values["regime"]
     doc["params"] = {n: values[f"params.{n}"] for n in ordered("params.", param_order)}
     doc["defs"] = {n: values[f"defs.{n}"] for n in ordered("defs.", def_order)}
     if values.get("risk.mode") == "rules":
@@ -443,6 +453,13 @@ class SetDef(_Op):
     value: Any
 
 
+class SetRegime(_Op):
+    """Declare, replace or (with ``null``) remove the ``regime`` block (ADR 0033)."""
+
+    op: Literal["set_regime"]
+    value: dict[str, Any] | None
+
+
 class SetRiskMode(_Op):
     op: Literal["set_risk_mode"]
     mode: Literal["none", "rules"]
@@ -451,7 +468,7 @@ class SetRiskMode(_Op):
 
 Operation = Annotated[
     Union[AddRule, RemoveRule, MoveRule, SetRule, SetName, SetSchedule, SetQuery, SetAllocation,
-          SetParam, SetDef, SetRiskMode],
+          SetParam, SetDef, SetRegime, SetRiskMode],
     Field(discriminator="op"),
 ]
 _OPERATION = TypeAdapter(Operation)
@@ -548,6 +565,11 @@ def _apply_one(doc: dict[str, Any], op: Any, index: int) -> None:
             del table[op.name]
         else:
             table[op.name] = copy.deepcopy(op.value)
+    elif isinstance(op, SetRegime):
+        if op.value is None:
+            doc.pop("regime", None)
+        else:
+            doc["regime"] = copy.deepcopy(op.value)
     elif isinstance(op, SetRiskMode):
         has_rules = "rules" in doc["risk"]
         if op.mode == "rules" and not has_rules:
@@ -642,7 +664,8 @@ def merge_documents(base: dict[str, Any], mine: dict[str, Any], theirs: dict[str
 
 __all__ = [
     "ALLOCATION_FIELDS", "AddRule", "EditError", "EditResult", "MergeConflict", "MergeResult", "MoveRule",
-    "Operation", "RULE_FIELDS", "RemoveRule", "SetAllocation", "SetDef", "SetName", "SetParam", "SetQuery",
+    "OPTIONAL_TOP_LEVEL", "Operation", "RULE_FIELDS", "RemoveRule", "SetAllocation", "SetDef", "SetName", "SetParam",
+    "SetQuery", "SetRegime",
     "SetRiskMode", "SetRule", "SetSchedule", "apply", "blank_document", "canonical", "changed_items",
     "check_outline", "describe_rules", "diagnose", "from_items", "items", "merge_documents", "parse_operation",
 ]

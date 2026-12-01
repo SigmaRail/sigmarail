@@ -3,7 +3,8 @@
 # operations with that hash as expectedHash; on code "conflict", read it again and retry with the
 # new hash. Operations: add_rule (slot, rule, after), remove_rule, move_rule (after), set_rule
 # (field label|when|then|priority|once), set_name, set_schedule, set_query, set_allocation (field),
-# set_param, set_def (value null removes), set_risk_mode (mode none|rules). The result has the new
+# set_param, set_def (value null removes), set_regime (value null removes), set_risk_mode (mode
+# none|rules). The result has the new
 # irContentHash, the touched items, diagnostics, runnable and each rule's readable description.
 mutation EditSigmaRailStrategy(
   $tenantId: ID!
