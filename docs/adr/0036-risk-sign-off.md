@@ -1,6 +1,6 @@
 # 0036. Risk signs off on a strategy version; a run is evidence only with a prior sign-off
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-01, #129)
 - **Date:** 2026-12-01
 - **Context doc:** none yet; implements ADR 0035 rule 3 and its MCP consequence. Builds on 0014, 0026 and 0027.
 
