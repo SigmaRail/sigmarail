@@ -44,7 +44,7 @@ logger = logging.getLogger(__name__)
 
 XFORM_VIEW_PREFIX = "xform_"
 
-_TRANSFORM_PARAMS = re.compile(r"\{(\w+):(\w+)\}")
+_TRANSFORM_PARAMS = re.compile(r"\{(\w+):(\w+(?:\(\w+\))?)\}")
 
 _IDENT = r"[A-Za-z_][A-Za-z0-9_]*"
 
@@ -635,9 +635,12 @@ def register_all_transform_views(
 def _param_literal(value: Any, ptype: Optional[str]) -> str:
     """Render a parameter value as an inline SQL literal for view invocation."""
     t = (ptype or "").lower()
+    if t.startswith("array(") and t.endswith(")"):
+        inner = (ptype or "")[len("array("):-1]
+        return "[" + ", ".join(_param_literal(v, inner) for v in value) + "]"
     if t.startswith(("uint", "int", "float", "decimal")):
         return str(value)
-    return "'" + str(value).replace("'", "\\'") + "'"
+    return "'" + str(value).replace("\\", "\\\\").replace("'", "\\'") + "'"
 
 
 def chunk_insert_sql(spec: TransformSpec, params: Dict[str, Any], *, view_name: Optional[str] = None) -> str:
