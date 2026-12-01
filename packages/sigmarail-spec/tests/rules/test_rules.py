@@ -334,12 +334,14 @@ def test_slot_table_is_exported_data():
     assert SLOTS == ("universe", "alpha", "portfolio", "risk", "execution")
     assert SLOT_ACTIONS["universe"] == {"include", "exclude"}
     assert SLOT_ACTIONS["execution"] == {"order"}
-    assert SLOT_NAMESPACES["universe"] == {"row", "def", "param"}
-    assert SLOT_NAMESPACES["risk"] == {"pos", "sym", "acct", "order", "row", "param", "def"}
+    assert SLOT_NAMESPACES["universe"] == {"row", "def", "param", "mkt", "regime"}
+    assert SLOT_NAMESPACES["risk"] == {"pos", "sym", "acct", "order", "row", "param", "def", "mkt", "regime"}
+    assert "pause_entries" in SLOT_ACTIONS["risk"]
     # Cooldowns (ADR 0012 ``sym``) are set by Risk and read by Portfolio to block re-entry.
     assert "sym" in SLOT_NAMESPACES["portfolio"]
     for slot in SLOTS:
-        assert {"param", "def"} <= SLOT_NAMESPACES[slot]
+        # ADR 0033: every slot reads the market row and the declared regime.
+        assert {"param", "def", "mkt", "regime"} <= SLOT_NAMESPACES[slot]
 
 
 @pytest.mark.parametrize(
@@ -364,7 +366,7 @@ def test_every_action_is_allowed_in_exactly_one_slot():
             owners[action] = slot
     assert set(owners) == {
         "include", "exclude", "insight", "target_weight", "target_quantity", "exit",
-        "exit_fraction", "set_stop", "cooldown", "order",
+        "exit_fraction", "set_stop", "cooldown", "pause_entries", "order",
     }
 
 

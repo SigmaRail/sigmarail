@@ -59,12 +59,34 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
     FieldSpec("acct", "invested_weight", "number", backends=_PY),
     FieldSpec("acct", "positions_count", "number", backends=_PY),
     FieldSpec("acct", "slots_free", "number", backends=_PY),
+    # ADR 0033: peak and drawdown on settled equity at each decision; paused while
+    # a pause_entries effect is in force.
+    FieldSpec("acct", "peak_equity", "number", "raw", _PY),
+    FieldSpec("acct", "drawdown", "number", backends=_PY),
+    FieldSpec("acct", "paused", "bool", backends=_PY),
     # The candidate's latest Alpha insight, for Portfolio rules. Not named in ADR 0012;
     # these are the Insight effect's fields (ADR 0005).
     FieldSpec("cand", "direction", "string", backends=_PY),
     FieldSpec("cand", "period_days", "number", backends=_PY),
     FieldSpec("cand", "confidence", "number", backends=_PY),
     FieldSpec("cand", "weight", "number", backends=_PY),
+)
+
+#: Market fields (ADR 0033): one row per decision from ``regime_signals_canonical``, the
+#: macro columns of its SPY row, read as of the screener's data date (ADR 0015). Names
+#: are the source columns (ADR 0021). The per-ticker ``*_self`` columns are not market data.
+MARKET_TABLE = "regime_signals_canonical"
+MARKET_TICKER = "SPY"
+MARKET_FIELDS: tuple[FieldSpec, ...] = tuple(
+    FieldSpec("mkt", name, "number", backends=_PY)
+    for base in ("s_ma200_macro", "s_breadth200", "s_breadth50", "s_vix", "s_thrust", "s_risk_off")
+    for name in (base, f"{base}_raw")
+)
+
+#: The confirmed regime state a document's ``regime`` block declares (ADR 0033).
+REGIME_FIELDS: tuple[FieldSpec, ...] = (
+    FieldSpec("regime", "score", "number", backends=_PY),
+    FieldSpec("regime", "on", "bool", backends=_PY),
 )
 
 
@@ -145,6 +167,33 @@ class NoRisk(_Model):
     mode: Literal["none"]
 
 
+class RegimeBlock(_Model):
+    """A confirmed market regime state (ADR 0033), read by rules as ``regime.score`` and ``regime.on``.
+
+    The score is the weighted mean of ``mkt`` fields; a missing field counts as 0. A day is
+    on when the score is at or above ``threshold``; the state switches on after
+    ``confirm_on`` consecutive on days and off after ``confirm_off`` consecutive off days.
+    With no market row, ``block`` counts the day as off and ``allow`` leaves the state
+    unchanged and reads ``on`` as true for that day.
+    """
+
+    weights: dict[str, float] = Field(min_length=1)
+    threshold: float
+    confirm_on: int = Field(ge=1)
+    confirm_off: int = Field(ge=1)
+    missing: Literal["block", "allow"]
+
+    @model_validator(mode="after")
+    def _weights(self) -> RegimeBlock:
+        known = {f.name for f in MARKET_FIELDS}
+        unknown = sorted(set(self.weights) - known)
+        if unknown:
+            raise ValueError(f"regime weights name unknown mkt fields: {', '.join(unknown)}")
+        if any(not math.isfinite(w) or w < 0 for w in self.weights.values()) or sum(self.weights.values()) <= 0:
+            raise ValueError("regime weights must be non-negative and sum to more than 0")
+        return self
+
+
 class StrategyDocument(_Model):
     kind: Literal["sigmarail.strategy"]
     version: Literal[3]
@@ -157,6 +206,8 @@ class StrategyDocument(_Model):
     portfolio: PortfolioSlot
     risk: RuleSlot | NoRisk
     execution: RuleSlot
+    #: Optional (ADR 0033). Rules may read ``regime`` only when it is declared.
+    regime: RegimeBlock | None = None
 
 
 class DocumentError(ValueError):
@@ -261,7 +312,9 @@ def validate_document(doc: StrategyDocument, *, screener: FieldCatalog | None = 
         out.append(Diagnostic("missing_ticker", "universe.query.fields",
                               "the query must return ticker as {type: ref, ns: row, field: ticker}"))
 
-    rules_catalog = FieldCatalog(row_catalog(doc, screener) + list(STATE_FIELDS) + params)
+    regime = list(REGIME_FIELDS) if doc.regime is not None else []
+    rules_catalog = FieldCatalog(row_catalog(doc, screener) + list(STATE_FIELDS) + list(MARKET_FIELDS)
+                                 + regime + params)
     slots = {"universe": doc.universe.rules, "alpha": doc.alpha.rules, "portfolio": doc.portfolio.rules,
              "execution": doc.execution.rules}
     if isinstance(doc.risk, RuleSlot):
@@ -310,8 +363,9 @@ def document_hash(data: dict[str, Any]) -> str:
 
 
 __all__ = [
-    "DOCUMENT_KIND", "DOCUMENT_VERSION", "STATE_FIELDS", "Allocation", "DocumentError", "NoRisk",
-    "ParamSpec", "PortfolioSlot", "RuleSlot", "Schedule", "StrategyDocument", "UniverseSlot",
+    "DOCUMENT_KIND", "DOCUMENT_VERSION", "MARKET_FIELDS", "MARKET_TABLE", "MARKET_TICKER", "REGIME_FIELDS",
+    "STATE_FIELDS", "Allocation", "DocumentError", "NoRisk", "ParamSpec", "PortfolioSlot", "RegimeBlock",
+    "RuleSlot", "Schedule", "StrategyDocument", "UniverseSlot",
     "document_hash", "inline_defs", "load_document", "param_values", "parse_document", "row_catalog",
     "validate_document",
 ]

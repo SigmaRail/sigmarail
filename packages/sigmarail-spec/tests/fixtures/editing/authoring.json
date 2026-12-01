@@ -10,7 +10,9 @@
       "decision_unit": "each query row",
       "namespaces": [
         "def",
+        "mkt",
         "param",
+        "regime",
         "row"
       ],
       "actions": [
@@ -24,8 +26,10 @@
       "decision_unit": "each member and each holding",
       "namespaces": [
         "def",
+        "mkt",
         "param",
         "pos",
+        "regime",
         "row"
       ],
       "actions": [
@@ -40,9 +44,11 @@
         "acct",
         "cand",
         "def",
+        "mkt",
         "order",
         "param",
         "pos",
+        "regime",
         "row",
         "sym"
       ],
@@ -59,15 +65,18 @@
       "namespaces": [
         "acct",
         "def",
+        "mkt",
         "order",
         "param",
         "pos",
+        "regime",
         "row",
         "sym"
       ],
       "actions": [
         "cooldown",
         "exit_fraction",
+        "pause_entries",
         "set_stop"
       ],
       "no_match": "no change"
@@ -78,8 +87,10 @@
       "namespaces": [
         "acct",
         "def",
+        "mkt",
         "order",
         "param",
+        "regime",
         "row"
       ],
       "actions": [
@@ -201,6 +212,18 @@
       ],
       "terminal": false,
       "doc": "Order instructions for a target. ``limit`` is required for, and only for, limit orders."
+    },
+    {
+      "type": "pause_entries",
+      "fields": [
+        {
+          "name": "days",
+          "required": true,
+          "kind": "expr"
+        }
+      ],
+      "terminal": false,
+      "doc": "Pause new entries for a number of calendar days (ADR 0033). Exits still run."
     },
     {
       "type": "set_stop",
@@ -1528,6 +1551,24 @@
       "ns": "acct",
       "name": "slots_free",
       "type": "number",
+      "basis": "none"
+    },
+    {
+      "ns": "acct",
+      "name": "peak_equity",
+      "type": "number",
+      "basis": "raw"
+    },
+    {
+      "ns": "acct",
+      "name": "drawdown",
+      "type": "number",
+      "basis": "none"
+    },
+    {
+      "ns": "acct",
+      "name": "paused",
+      "type": "bool",
       "basis": "none"
     },
     {

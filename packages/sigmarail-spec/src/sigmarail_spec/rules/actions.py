@@ -211,6 +211,20 @@ class CooldownAction(Action):
         return f"start a cooldown of {self.sessions.describe()} sessions"
 
 
+class PauseEntriesAction(Action):
+    """Pause new entries for a number of calendar days (ADR 0033). Exits still run."""
+
+    type: Literal["pause_entries"] = "pause_entries"
+    days: Expr
+    numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (NumericInput("days", SCALE_FREE),)
+
+    def _effect(self, symbol, numbers):
+        return fx.PauseEntries(symbol, numbers["days"])
+
+    def describe(self) -> str:
+        return f"pause new entries for {self.days.describe()} days"
+
+
 # --- Execution --------------------------------------------------------------------------
 
 
@@ -244,14 +258,14 @@ class OrderAction(Action):
 
 ActionModel = Annotated[
     IncludeAction | ExcludeAction | InsightAction | TargetWeightAction | TargetQuantityAction | ExitAction
-    | ExitFractionAction | SetStopAction | CooldownAction | OrderAction,
+    | ExitFractionAction | SetStopAction | CooldownAction | PauseEntriesAction | OrderAction,
     Field(discriminator="type"),
 ]
 """Any version 1 action."""
 
 ACTION_TYPES: tuple[type[Action], ...] = (
     IncludeAction, ExcludeAction, InsightAction, TargetWeightAction, TargetQuantityAction, ExitAction,
-    ExitFractionAction, SetStopAction, CooldownAction, OrderAction,
+    ExitFractionAction, SetStopAction, CooldownAction, PauseEntriesAction, OrderAction,
 )
 
 __all__ = [
@@ -266,6 +280,7 @@ __all__ = [
     "InsightAction",
     "NumericInput",
     "OrderAction",
+    "PauseEntriesAction",
     "RuleContext",
     "SetStopAction",
     "TargetQuantityAction",
