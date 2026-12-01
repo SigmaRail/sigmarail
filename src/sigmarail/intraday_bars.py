@@ -87,12 +87,14 @@ def marketparquet_insert_sql(adjusted_as_of: date) -> str:
     The files label each bar with its New York wall-clock time as if it were UTC.
     Reading that text as a New York time gives the true instant, which ClickHouse
     stores in the UTC column.
+    The file's ``asset_type`` is kept and is part of the table key, because the
+    archive lists some symbols in both its stock and its ETF file on the same day.
     """
     return (
         f"INSERT INTO {PRICE_TABLE} "
-        "(source, symbol, timestamp_utc, session_date, open, high, low, close, volume, "
+        "(source, symbol, asset_type, timestamp_utc, session_date, open, high, low, close, volume, "
         "feed, adjustment, adjusted_as_of) "
-        f"SELECT '{MARKETPARQUET}', symbol, "
+        f"SELECT '{MARKETPARQUET}', symbol, asset_type, "
         "toDateTime(toString(toDateTime(timestamp, 'UTC')), 'America/New_York'), "
         "toDate(toDateTime(timestamp, 'UTC')), open, high, low, close, volume, "
         f"'{MARKETPARQUET}', 'split', toDate('{adjusted_as_of.isoformat()}') "

@@ -1,9 +1,10 @@
 -- Five-minute bars from intraday vendors stay outside SigmaRail's Sharadar-owned core schema.
--- Each row is kept as the vendor delivered it, so `source`, `feed` and `adjustment` are part of the key.
+-- Each row is kept as the vendor delivered it, so `source`, `feed`, `adjustment` and `asset_type` are part of the key.
 CREATE TABLE IF NOT EXISTS ext_price_5m
 (
     `source` LowCardinality(String) COMMENT 'Vendor that delivered the bar: marketparquet or alpaca',
     `symbol` String COMMENT 'Vendor symbol as delivered, not a Sharadar ticker. MarketParquet marks delisted stocks with a -DELISTED suffix' CODEC(ZSTD(3)),
+    `asset_type` LowCardinality(String) COMMENT 'Vendor asset class as delivered: Stock or ETF for MarketParquet, empty when the vendor supplies none. MarketParquet lists some symbols in both its stock and ETF files on the same day',
     `timestamp_utc` DateTime('UTC') COMMENT 'Start of the five-minute bar in UTC' CODEC(DoubleDelta, ZSTD(3)),
     `session_date` Date COMMENT 'New York calendar date of the bar' CODEC(ZSTD(3)),
     `open` Float64 COMMENT 'First trade price of the bar, on the basis named by adjustment' CODEC(ZSTD(3)),
@@ -20,7 +21,7 @@ CREATE TABLE IF NOT EXISTS ext_price_5m
 )
 ENGINE = ReplacingMergeTree(ingested_at)
 PARTITION BY toYYYYMM(session_date)
-ORDER BY (source, symbol, timestamp_utc, feed, adjustment);
+ORDER BY (source, symbol, timestamp_utc, feed, adjustment, asset_type);
 
 -- One row per completed unit of work, so an interrupted load resumes where it stopped.
 CREATE TABLE IF NOT EXISTS ext_price_5m_load_log
