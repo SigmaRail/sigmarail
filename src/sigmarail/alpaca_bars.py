@@ -273,10 +273,17 @@ def insert_rows(client: Any, rows: Sequence[tuple[Any, ...]]) -> int:
 
 
 def insert_market_calendar(client: Any, sessions: Sequence[tuple[date, str, str]]) -> int:
+    """Store the calendar one year per insert.
+
+    The table has a partition per month, and ClickHouse refuses an insert that spans more
+    than 100 partitions, so a range of more than eight years cannot go in one insert.
+    """
     rows = market_calendar_rows(sessions)
-    if not rows:
-        return 0
-    client.insert(CALENDAR_TABLE, rows, column_names=list(CALENDAR_COLUMNS))
+    by_year: dict[int, list[tuple[Any, ...]]] = {}
+    for row in rows:
+        by_year.setdefault(row[0].year, []).append(row)
+    for year in sorted(by_year):
+        client.insert(CALENDAR_TABLE, by_year[year], column_names=list(CALENDAR_COLUMNS))
     return len(rows)
 
 
