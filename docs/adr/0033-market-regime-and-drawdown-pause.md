@@ -18,11 +18,16 @@
 
    Rules read it as namespace `regime`: `score` and `on`. The block only computes the state. What it does is written as ordinary rules: for example, a Portfolio rule that opens nothing unless `regime.on`, or sizes by `regime.score`.
 3. **Account drawdown and pause.** `acct` gains `peak_equity` and `drawdown` = (peak − equity) ÷ peak, both measured on settled equity at each decision, and `paused`. A new Risk effect, `pause_entries` with `days` (calendar days), sets `paused`. While paused, entry effects are ignored; exits still run. When the pause ends, `peak_equity` resets to current equity. Flattening is a separate effect in the same rule, for example `exit_fraction 1` on every open position.
-4. **Acceptance test.** The four legacy strategies that use both rules (Baseline Momentum, Kullamägi breakout, Minervini simple, Minervini composite) are ported as exact copies. Each port must reproduce the legacy run's entries, exits and regime days on the same data, and every difference must be explained.
+4. **Acceptance test.** The four legacy strategies that use these rules (Baseline Momentum, Kullamägi breakout, Minervini simple, Minervini composite) are ported as exact copies. Each port must reproduce the legacy run's entries, exits and regime days on the same data, and every difference must be explained.
 
 ## Why
 
-The owner chose on 2026-12-01 to port these strategies as exact copies first. Each one gates entries on `regime_signals_canonical` and pauses after a 10% drawdown. Examples: `swing-minervini-simple-exp-20261123` uses weights 0.40/0.35/0.25, threshold 0.5, 3 days to turn on, 1 day to turn off, and missing data blocks; then a 10% drawdown, a 20-day pause, and positions flattened. Version 3 has no way to read the market or account history (example-strategies.md §6). A declared block reproduces `RegimeGateEvaluator` exactly, because its confirmation counts need history that expressions don't have. Keeping the actions as rules leaves one place where behaviour is written (ADR 0005).
+The owner chose on 2026-12-01 to port these strategies as exact copies first. All four flatten and pause for 20 days after a 10% drawdown. The three swing strategies (`swing-minervini-simple-`, `swing-minervini-composite-` and `swing-kullamaggie-breakout-proxy-exp-20261123`) also have an identical gate on `regime_signals_canonical`:
+- weights 0.40/0.35/0.25, threshold 0.5;
+- 3 days to turn on, 1 day to turn off, and missing data blocks;
+- new entries blocked, and exposure scaled with a floor of 0.15.
+
+Baseline Momentum declares no regime source, or `screener`; its port settles which regime, if any, it really used. Version 3 has no way to read the market or account history (example-strategies.md §6). A declared block reproduces `RegimeGateEvaluator` exactly, because its confirmation counts need history that expressions don't have. Keeping the actions as rules leaves one place where behaviour is written (ADR 0005).
 
 ## Consequences
 
