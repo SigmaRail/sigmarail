@@ -131,6 +131,9 @@ containers must be recognisable and removable without touching the live stack.
 - Test stacks are temporary: no named volumes, no fixed host ports except the e2e UI (4310),
   and they are torn down when the run ends. They are the one exception to "no Compose stacks
   run from a worktree".
+- One test stack at a time. Local runs (`scripts/e2e-local.sh`, `scripts/lean-smoke-local.sh`)
+  refuse to start while a test or LEAN container runs; CI's e2e jobs wait for the slot instead
+  (`SIGMARAIL_TEST_SLOT_WAIT`), up to 15 minutes.
 - Check for running test containers with
   `docker ps --filter label=org.sigmarail.purpose=test`; remove leftovers with
   `scripts/docker-test-cleanup.sh`. Never remove containers by name pattern or image.
