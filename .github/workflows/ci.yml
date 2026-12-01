@@ -361,6 +361,8 @@ jobs:
         env:
           SIGMARAIL_E2E_PYTHON: python
           SIGMARAIL_TEST_DB_CACHE: ${{ github.workspace }}/.ci-cache/test-db
+          # Wait for the Docker test slot instead of failing (scripts/e2e-local.sh).
+          SIGMARAIL_TEST_SLOT_WAIT: "900"
         run: scripts/e2e-local.sh
       - name: Upload traces and stack logs
         if: failure()
@@ -444,6 +446,9 @@ jobs:
           SIGMARAIL_E2E_PYTHON: python3.11
           SIGMARAIL_LEAN_IMAGE: ${{ env.LEAN_IMAGE }}
           TMPDIR: ${{ runner.temp }}
+          # The workstation's Docker is shared with local runs and the live stack's
+          # backtests: wait for the test slot instead of failing (scripts/e2e-local.sh).
+          SIGMARAIL_TEST_SLOT_WAIT: "900"
         # The workstation keeps one database snapshot across runs (see db_snapshot.py).
         run: SIGMARAIL_TEST_DB_CACHE="$HOME/.cache/sigmarail/test-db" scripts/e2e-local.sh --lean
       - name: Upload traces and stack logs

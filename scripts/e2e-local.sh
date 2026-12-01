@@ -10,6 +10,10 @@
 # dependencies, and Node with the workspace installed.
 # Set SIGMARAIL_E2E_KEEP=1 to leave it running after the tests.
 #
+# While another test stack or a LEAN container holds Docker, a local run refuses (exit 3).
+# CI sets SIGMARAIL_TEST_SLOT_WAIT to a number of seconds: the run then waits for the slot,
+# logging what holds it, and exits 3 only if the slot is still busy when the time is up.
+#
 # Without --lean the stack has no backtest worker and the tests tagged @lean are skipped.
 # --lean adds the worker (Compose profile `lean`) and runs only the @lean tests, which run
 # backtests in the custom LEAN image: SIGMARAIL_LEAN_IMAGE, or the image pinned in
@@ -30,14 +34,36 @@ fi
 # Every run uses the one Compose project sigmarail-test-e2e, so a second run would tear
 # down the first one's stack. Refuse while any test container runs, e2e ones included;
 # remove a cancelled run's leftovers with scripts/docker-test-cleanup.sh.
-BUSY=$(docker ps --filter label=org.sigmarail.purpose=test --format '{{.Names}}' || true)
-if [ "$LEAN" = 1 ]; then
-  BUSY="$BUSY$(docker ps --format '{{.Names}}' | grep '^lean_cli_' || true)"
-fi
+busy() {
+  docker ps --filter label=org.sigmarail.purpose=test --format '{{.Names}}' || true
+  if [ "$LEAN" = 1 ]; then
+    docker ps --format '{{.Names}}' | grep '^lean_cli_' || true
+  fi
+}
+WAIT=${SIGMARAIL_TEST_SLOT_WAIT:-0}
+case "$WAIT" in
+  ''|*[!0-9]*) echo "SIGMARAIL_TEST_SLOT_WAIT must be a number of seconds" >&2; exit 2 ;;
+esac
+STEP=30
+WAITED=0
+BUSY=$(busy)
+while [ -n "$BUSY" ] && [ "$WAITED" -lt "$WAIT" ]; do
+  echo "Docker test slot busy; waited ${WAITED}s of ${WAIT}s. Held by: $(echo "$BUSY" | tr '\n' ' ')" >&2
+  sleep "$STEP"
+  WAITED=$((WAITED + STEP))
+  BUSY=$(busy)
+done
 if [ -n "$BUSY" ]; then
-  echo "Docker busy; not starting. Running test containers:" >&2
+  if [ "$WAIT" -gt 0 ]; then
+    echo "Docker test slot still busy after ${WAIT}s; not starting. Running test containers:" >&2
+  else
+    echo "Docker busy; not starting. Running test containers:" >&2
+  fi
   echo "$BUSY" >&2
   exit 3
+fi
+if [ "$WAITED" -gt 0 ]; then
+  echo "Docker test slot free after ${WAITED}s; starting." >&2
 fi
 
 down() {
