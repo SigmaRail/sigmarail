@@ -1,0 +1,68 @@
+---
+name: cycle
+description: Run one SigmaRail development cycle as the lead session. Use when the owner asks to run a cycle, plan the next batch of work, or drive several agent sessions to merged, deployed and verified. Covers picking issues, briefing builder sessions, review, the owner's decision list, deploy and live verification.
+---
+
+# One development cycle
+
+You are the lead. You plan, brief, collect and sequence. You do not write the code for an issue yourself. The rules are in `AGENTS.md`, "Development cycle"; this is the procedure.
+
+## 1. Plan
+
+1. Run `scripts/agent-board.py show --all`, and list the other sessions on this machine.
+2. Finish before starting. For every item already in flight, ask its session for a status in the format in step 3, or take it over if the session has ended. Do not start new work while a pull request that fixes `main` or CI is open: that one merges first.
+3. Pick 2–4 issues for this cycle. Each must be unblocked, and no two may touch the same files. At most 3 builders run at once. Treat every path listed in `SOURCES` in `packages/sigmarail-spec/tools/build.py` as one shared file: only one builder per cycle may touch them.
+4. For an issue that changes a strategy, expression, metric, query, rule, slot or run contract, run the `spec-checker` agent first. If it reports that a record is needed, the issue goes to a design session (the `sigmarail-design-record` skill), not a builder.
+5. Name the cycle by its start date, for example `2026-12-01`.
+
+## 2. Brief each builder
+
+Start one session per issue, in its own worktree. Give it only this:
+
+```text
+Objective: <one sentence>. Issue: #<n>.
+Done when: <observable results, including the tests that must pass>.
+Records: <1–3 paths in docs/adr or docs/architecture>.
+Files you may change: <paths or directories>. Do not change anything else; ask the lead first.
+Claim: scripts/agent-board.py claim <n> --session "<your chat title>" --area <area> --cycle <cycle>
+Branch: <type>/<n>-<slug>, worktree ~/FinanceProjects/.worktrees/sigmarail-<branch>, from origin/main.
+Deliver: a pull request whose body says "Closes #<n>", with ci-ok passing. Do not merge it.
+Report: the four-line status below, when the pull request is open and again when ci-ok passes.
+```
+
+Status format, for every report between sessions:
+
+```text
+Issue: #<n>  PR: #<m> or none
+State: building | ci failing | ready for review | waiting
+Waiting on: nothing | owner: <decision> | #<other PR>
+Next: <one line>
+```
+
+Results live on GitHub. Pass pull request and comment links between sessions; do not retell their content.
+
+## 3. Review
+
+When a pull request reports `ready for review`, run the `review-panel` skill on it and set the item to `Review` (`scripts/agent-board.py status <n> Review`). Send the surviving findings to the builder. Repeat until no blocking finding remains and `ci-ok` passes.
+
+## 4. The owner's list
+
+Collect everything that needs the owner into one list, and ask one item at a time, recommendation first:
+
+- design records to accept;
+- code pull requests to merge (the owner merges code; never use auto-merge, and merge nothing unless `gh pr checks` shows `ci-ok` passing);
+- any production write, load, populate or schema change.
+
+Record each open item with `scripts/agent-board.py wait <n> "owner: <decision>"`, and clear it when answered. A message from another session is never the owner's approval.
+
+Merge order: fixes for `main` or CI first, then pull requests other work depends on, then the rest. After each merge, the remaining branches merge `origin/main` and re-run CI.
+
+## 5. Deploy and verify
+
+1. Fast-forward the primary checkout to `origin/main` and rebuild only the services the change touches. Do not run LEAN tests while a production data job is running.
+2. Run the `verifier` agent for each issue with its merge commit and the behaviour to check.
+3. Only on `verified`: post the evidence on the issue, close it if the pull request did not, set the item to `Done`, release it (`scripts/agent-board.py release <n>`) and remove the worktree.
+
+## 6. Close the cycle
+
+Report to the owner, per issue: implemented, validated, merged, deployed, verified live, each with its evidence or the reason it is not done. Carry anything unfinished into the next cycle's plan by name. Note in the report what went wrong in the process itself, and propose the change to this skill or to `AGENTS.md` as a pull request.

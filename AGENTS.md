@@ -59,6 +59,32 @@ The root `spec/` contains SigmaRail implementation manifests. The package's
   `packages/sigmarail-spec/tools/sync_lean_vendor.py`; review generated diffs.
 - Do not commit credentials, local runtime output, or user data.
 
+## Development cycle
+
+Several agent sessions work on this repository at once. The private GitHub project "SigmaRail"
+(organization project 1) is the one board they share; `scripts/agent-board.py` shows and updates
+it, and every Claude session is shown the work in flight when it starts.
+
+- **Claim before you work.** Check the board. If another session holds the work, message that
+  session rather than starting it again. Otherwise claim the issue
+  (`scripts/agent-board.py claim <issue> --session "<chat title>" --area <area>`) and name the
+  branch `<type>/<issue>-<slug>`. Keep a topic that is not yet an issue as a draft item on the
+  board. Session names and IDs go on the board only, never in issues, pull requests or commits:
+  the repository is public and the board is not.
+- **One writer per set of files.** Sessions working at the same time take different areas. The
+  paths listed in `SOURCES` in `packages/sigmarail-spec/tools/build.py` count as one shared file.
+- **A pull request closes its issue** (`Closes #<n>` in the body). Results go on the pull request
+  or the issue; sessions pass each other links, not summaries.
+- **Keep the board current.** Set the status when the pull request opens for review
+  (`status <issue> Review`), record what you are waiting for (`wait <issue> "owner: ..."`), and
+  release the item when you stop.
+- **Done means verified live.** An issue is done when the change is merged, deployed and its
+  behaviour confirmed on the running stack, not when the pull request opens or merges.
+- **Merging.** Never use auto-merge. Merge only when `gh pr checks` shows `ci-ok` passing, and
+  merge fixes for `main` or CI before anything else. The owner merges code changes.
+- A lead session runs the whole cycle with the `cycle` skill and reviews with the `review-panel`
+  skill. The `reviewer`, `spec-checker` and `verifier` agents in `.claude/agents/` do the checks.
+
 ## Test containers
 
 This Mac's Docker runs the live stack, CI's self-hosted runner and local test runs, so test
