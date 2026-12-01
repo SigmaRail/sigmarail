@@ -28,6 +28,9 @@ sigmarail-intraday-schema --mode prod --apply
 `ext_price_5m` is a `ReplacingMergeTree`: loading a bar again replaces the earlier row with the
 same key. Read it with `FINAL` when exact counts matter.
 
+The nightly update's optimize pass skips `ext_price_5m` and leaves it to ClickHouse's background
+merges. Forcing a merge of each of its monthly partitions added about forty minutes to the update.
+
 ## MarketParquet archive
 
 The archive is one Parquet file per trading day under `stock_5min/` and `etf_5min/`. The loader

@@ -197,6 +197,12 @@ def clear_caches() -> bool:
     return success_count > 0
 
 
+# Tables the routine optimize pass leaves to ClickHouse's own background merges. ext_price_5m holds
+# billions of bulk-loaded five-minute bars in hundreds of monthly partitions; forcing a merge of each
+# one added about forty minutes to the nightly update. Name a table explicitly to optimize it anyway.
+OPTIMIZE_SKIPPED_BY_DEFAULT = frozenset({"ext_price_5m"})
+
+
 def optimize_tables(
     tables: Optional[List[str]] = None,
     dup_check_recent_days: Optional[int] = None,
@@ -208,7 +214,8 @@ def optimize_tables(
 
     Args:
         tables: Optional list of table names to optimize. If None, optimizes all
-                ReplacingMergeTree tables. Names are case-insensitive.
+                ReplacingMergeTree tables except OPTIMIZE_SKIPPED_BY_DEFAULT.
+                Names are case-insensitive.
         dup_check_recent_days: If None, skip duplicate reporting (default; avoids
                 heavy full-table scans). If set (e.g. 30), run a light duplicate
                 check only on recent data (date >= today() - N) to bound memory.
@@ -241,7 +248,10 @@ def optimize_tables(
                 logger.warning(f"No matching ReplacingMergeTree tables found for: {tables}")
                 return True
         else:
-            table_names = all_table_names
+            table_names = [t for t in all_table_names if t.lower() not in OPTIMIZE_SKIPPED_BY_DEFAULT]
+            skipped = [t for t in all_table_names if t.lower() in OPTIMIZE_SKIPPED_BY_DEFAULT]
+            if skipped:
+                logger.info(f"Leaving {skipped} to background merges; name a table explicitly to optimize it")
 
         logger.info(f"Found {len(table_names)} ReplacingMergeTree table(s) to optimize: {table_names}")
     except Exception as e:
