@@ -837,7 +837,7 @@ def get_stock_introspection(
             act_sql = """
             SELECT
                 period_end_date,
-                argMax(available_at, (available_at, lastupdated, vendor)) AS available_at,
+                argMax(available_at, (available_at, lastupdated, vendor)) AS released_at,
                 metric,
                 argMax(reported, (available_at, lastupdated, vendor)) AS reported,
                 argMax(estimate_at_print, (available_at, lastupdated, vendor)) AS estimate_at_print,
@@ -911,7 +911,7 @@ def get_stock_introspection(
                 metric,
                 periodicity,
                 argMax(mean, (available_at, lastupdated, vendor)) AS estimate,
-                argMax(available_at, (available_at, lastupdated, vendor)) AS available_at
+                argMax(available_at, (available_at, lastupdated, vendor)) AS released_at
             FROM ext_analyst_estimates_analyst_consensus_asof FINAL
             WHERE ticker = %(ticker)s
               AND available_at > toDateTime64(0, 3, 'America/New_York')
