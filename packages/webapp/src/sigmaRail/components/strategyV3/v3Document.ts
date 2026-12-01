@@ -49,7 +49,8 @@ export type V3Document = {
   params: Record<string, V3Param>;
   defs: Record<string, V3Expr>;
   schedule: { decide: "before_open"; minutes: number };
-  universe: { query: V3Query; rules: V3Rule[] };
+  /** `null` until set: a blank document from SigmaRail MCP saves without a query (ADR 0027). */
+  universe: { query: V3Query | null; rules: V3Rule[] };
   alpha: { rules: V3Rule[] };
   portfolio: { rules: V3Rule[]; allocation: V3Allocation };
   risk: { mode: "none" } | { rules: V3Rule[] };
@@ -92,10 +93,16 @@ export type V3Authoring = {
   allocation: { fields: V3FieldMeta[] };
   schedule: { fields: V3FieldMeta[] };
   param: { fields: V3FieldMeta[] };
+  /** Rule options such as `priority` and `once`; absent from older servers. */
+  rule?: { fields: V3FieldMeta[] };
   risk_modes: string[];
 };
 
-export type V3Diagnostic = { code: string; path: string; message: string };
+/** Paths name rules by id (`alpha.rules[id=a1].when`); `rule_id` is set inside a rule. */
+export type V3Diagnostic = { code: string; path: string; message: string; rule_id?: string | null };
+
+/** Rule descriptions keyed by item key, `<slot>.rule.<id>` (Spec `describe_rules`). */
+export type V3RuleDescriptions = Record<string, string>;
 
 /** A new document: every slot is present and empty, so validation lists what is missing. */
 export function blankV3Document(name: string): V3Document {
@@ -189,11 +196,24 @@ export function diagnosticsUnder(diagnostics: V3Diagnostic[], prefix: string): V
   );
 }
 
+/** Diagnostics inside one rule, matched by the rule's id rather than its position. */
+export function diagnosticsForRule(diagnostics: V3Diagnostic[], slot: V3SlotKey, ruleId: string): V3Diagnostic[] {
+  return diagnosticsUnder(diagnostics, `${slot}.rules[id=${ruleId}]`);
+}
+
+/** The editable form of a stored document: the query gets an explicit empty `where`. */
+export function documentForEditing(doc: V3Document): V3Document {
+  const query = doc.universe.query;
+  if (!query) return doc;
+  return { ...doc, universe: { ...doc.universe, query: { where: null, ...query } } };
+}
+
 /**
  * Replace empty placeholders the editor uses (`null` expressions, blank `where`) so the
  * document sent to validation and save is exactly what the author wrote.
  */
 export function documentForSave(doc: V3Document): V3Document {
+  if (!doc.universe.query) return doc;
   const query = { ...doc.universe.query };
   if (query.where == null) delete query.where;
   return { ...doc, universe: { ...doc.universe, query } };

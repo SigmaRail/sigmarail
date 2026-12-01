@@ -52,6 +52,24 @@ function unwrapData(payload: unknown): unknown {
   return payload;
 }
 
+/** A failed API call. `body` is the parsed error response, e.g. `{code, detail, current_hash}`. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly body: Record<string, unknown> | null;
+
+  constructor(message: string, status: number, body: Record<string, unknown> | null) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.body = body;
+  }
+
+  get code(): string | undefined {
+    const code = this.body?.code;
+    return typeof code === "string" ? code : undefined;
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   headers.set("Accept", "application/json");
@@ -68,7 +86,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       raw && typeof raw === "object" && "detail" in raw
         ? String((raw as { detail: unknown }).detail)
         : res.statusText;
-    throw new Error(detail || `HTTP ${res.status}`);
+    const body = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+    throw new ApiError(detail || `HTTP ${res.status}`, res.status, body);
   }
   return unwrapData(raw) as T;
 }
@@ -297,11 +316,8 @@ export async function saveBacktestSpec(body: {
   category?: string;
   tags?: string[];
   notes?: string;
-  /** Fork even when the target spec has no runs (explicit "save as new version"). */
-  force_new_version?: boolean;
-  /** Recorded as the fork's changelog; auto-generated server-side when omitted. */
   changelog_notes?: string;
-  pipeline_document?: Record<string, unknown>;
+  /** The content hash this save replaces; required for an existing strategy (ADR 0026). */
   expected_hash?: string;
 }): Promise<SavedBacktestSpec> {
   return request<SavedBacktestSpec>("/api/backtests/specs", {

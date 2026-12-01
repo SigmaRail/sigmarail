@@ -69,3 +69,47 @@ export async function openStrategies(page: Page): Promise<void> {
   await page.getByRole('link', { name: 'Strategies' }).or(page.getByRole('button', { name: 'Strategies' })).first().click();
   await expect(page).toHaveURL(/\/strategies/);
 }
+
+/** A strategy id unique to this attempt, so retries never meet an earlier save. */
+export function uniqueId(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export type SavedStrategy = {
+  ir_id: string;
+  spec: Record<string, unknown>;
+  ir_content_hash: string;
+  last_saved: { source: string; content_hash: string } | null;
+};
+
+/** The stored strategy, read through the GraphQL query behind GetSigmaRailSavedStrategy. */
+export async function getStrategy(page: Page, irId: string): Promise<SavedStrategy> {
+  const tenant = await tenantId(page);
+  const data = await graphql<{ sigmarailStrategySavedSpec: SavedStrategy }>(
+    page,
+    'query Get($tenantId: ID!, $irId: String!) { sigmarailStrategySavedSpec(tenantId: $tenantId, irId: $irId) }',
+    { tenantId: tenant, irId }
+  );
+  return data.sigmarailStrategySavedSpec;
+}
+
+/** An agent's edit, through the GraphQL mutation behind EditSigmaRailStrategy. */
+export async function agentEdit(page: Page, irId: string, operations: unknown[]): Promise<Record<string, unknown>> {
+  const tenant = await tenantId(page);
+  const current = await getStrategy(page, irId);
+  const data = await graphql<{ sigmarailEditStrategy: Record<string, unknown> }>(
+    page,
+    `mutation Edit($tenantId: ID!, $irId: String!, $expectedHash: String!, $operations: GenericScalar!) {
+       sigmarailEditStrategy(tenantId: $tenantId, irId: $irId, expectedHash: $expectedHash, operations: $operations)
+     }`,
+    { tenantId: tenant, irId, expectedHash: current.ir_content_hash, operations }
+  );
+  expect(data.sigmarailEditStrategy.ok, JSON.stringify(data.sigmarailEditStrategy)).toBe(true);
+  return data.sigmarailEditStrategy;
+}
+
+/** Open one strategy in Studio's editor. */
+export async function openStrategy(page: Page, irId: string, slot = 'universe'): Promise<void> {
+  await page.goto(`/en/strategies/${encodeURIComponent(irId)}?slot=${slot}`);
+  await expect(page.getByTestId('strategy-status')).toBeVisible();
+}

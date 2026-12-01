@@ -10,6 +10,7 @@ the merge (strategy-editing design, sections 2, 6.4 and 7.1):
 - ``items-<id>.json``: the example's items.
 - ``describe-rules.json``: every example's rule descriptions.
 - ``merge-<case>.json``: base, mine and theirs (each made by operations) and the merge.
+- ``authoring.json``: the version 3 authoring metadata, so Studio's editor tests render with it.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from sigmarail_spec import edits  # noqa: E402
+from sigmarail_spec.authoring_v3 import v3_authoring  # noqa: E402
 from sigmarail_spec.rules.slots import SLOTS  # noqa: E402
 
 EXAMPLES = ROOT / "examples" / "v3"
@@ -108,6 +110,7 @@ def fixtures() -> dict[str, Any]:
     files["describe-rules.json"] = {name: edits.describe_rules(example(name)) for name in names}
     for case, data in merge_cases().items():
         files[f"merge-{case}.json"] = data
+    files["authoring.json"] = v3_authoring()
     return files
 
 

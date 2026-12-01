@@ -1,0 +1,1690 @@
+{
+  "authoring_version": 1,
+  "document": {
+    "kind": "sigmarail.strategy",
+    "version": 3
+  },
+  "slots": [
+    {
+      "slot": "universe",
+      "decision_unit": "each query row",
+      "namespaces": [
+        "def",
+        "param",
+        "row"
+      ],
+      "actions": [
+        "exclude",
+        "include"
+      ],
+      "no_match": "not included"
+    },
+    {
+      "slot": "alpha",
+      "decision_unit": "each member and each holding",
+      "namespaces": [
+        "def",
+        "param",
+        "pos",
+        "row"
+      ],
+      "actions": [
+        "insight"
+      ],
+      "no_match": "no new insight"
+    },
+    {
+      "slot": "portfolio",
+      "decision_unit": "each symbol with an insight or holding",
+      "namespaces": [
+        "acct",
+        "cand",
+        "def",
+        "order",
+        "param",
+        "pos",
+        "row",
+        "sym"
+      ],
+      "actions": [
+        "exit",
+        "target_quantity",
+        "target_weight"
+      ],
+      "no_match": "no change to the position or working orders"
+    },
+    {
+      "slot": "risk",
+      "decision_unit": "each open position",
+      "namespaces": [
+        "acct",
+        "def",
+        "order",
+        "param",
+        "pos",
+        "row",
+        "sym"
+      ],
+      "actions": [
+        "cooldown",
+        "exit_fraction",
+        "set_stop"
+      ],
+      "no_match": "no change"
+    },
+    {
+      "slot": "execution",
+      "decision_unit": "each target that differs from holdings",
+      "namespaces": [
+        "acct",
+        "def",
+        "order",
+        "param",
+        "row"
+      ],
+      "actions": [
+        "order"
+      ],
+      "no_match": "not runnable: every target must match a rule"
+    }
+  ],
+  "actions": [
+    {
+      "type": "cooldown",
+      "fields": [
+        {
+          "name": "sessions",
+          "required": true,
+          "kind": "expr"
+        }
+      ],
+      "terminal": false,
+      "doc": null
+    },
+    {
+      "type": "exclude",
+      "fields": [],
+      "terminal": false,
+      "doc": null
+    },
+    {
+      "type": "exit",
+      "fields": [],
+      "terminal": true,
+      "doc": "Exit the whole position. Terminal."
+    },
+    {
+      "type": "exit_fraction",
+      "fields": [
+        {
+          "name": "fraction",
+          "required": true,
+          "kind": "expr"
+        }
+      ],
+      "terminal": false,
+      "doc": "Exit a fraction of the position. A fraction of 1 is terminal."
+    },
+    {
+      "type": "include",
+      "fields": [],
+      "terminal": false,
+      "doc": null
+    },
+    {
+      "type": "insight",
+      "fields": [
+        {
+          "name": "direction",
+          "required": true,
+          "kind": "enum",
+          "values": [
+            "up",
+            "down",
+            "flat"
+          ]
+        },
+        {
+          "name": "period_days",
+          "required": true,
+          "kind": "expr"
+        },
+        {
+          "name": "confidence",
+          "required": false,
+          "kind": "expr"
+        },
+        {
+          "name": "weight",
+          "required": false,
+          "kind": "expr"
+        }
+      ],
+      "terminal": false,
+      "doc": null
+    },
+    {
+      "type": "order",
+      "fields": [
+        {
+          "name": "order_type",
+          "required": true,
+          "kind": "enum",
+          "values": [
+            "market",
+            "limit"
+          ]
+        },
+        {
+          "name": "session",
+          "required": true,
+          "kind": "enum",
+          "values": [
+            "open",
+            "close"
+          ]
+        },
+        {
+          "name": "limit",
+          "required": false,
+          "kind": "expr"
+        },
+        {
+          "name": "tif",
+          "required": false,
+          "kind": "enum",
+          "values": [
+            "day"
+          ],
+          "default": "day"
+        }
+      ],
+      "terminal": false,
+      "doc": "Order instructions for a target. ``limit`` is required for, and only for, limit orders."
+    },
+    {
+      "type": "set_stop",
+      "fields": [
+        {
+          "name": "price",
+          "required": true,
+          "kind": "expr"
+        }
+      ],
+      "terminal": false,
+      "doc": "Set the protective stop. The price is a raw traded price (ADR 0015)."
+    },
+    {
+      "type": "target_quantity",
+      "fields": [
+        {
+          "name": "quantity",
+          "required": true,
+          "kind": "expr"
+        }
+      ],
+      "terminal": false,
+      "doc": null
+    },
+    {
+      "type": "target_weight",
+      "fields": [
+        {
+          "name": "weight",
+          "required": true,
+          "kind": "expr"
+        }
+      ],
+      "terminal": false,
+      "doc": null
+    }
+  ],
+  "nodes": [
+    {
+      "type": "lit",
+      "returns": "any",
+      "fields": [
+        {
+          "name": "value",
+          "required": true,
+          "kind": "literal"
+        }
+      ]
+    },
+    {
+      "type": "ref",
+      "returns": "any",
+      "fields": [
+        {
+          "name": "ns",
+          "required": true,
+          "kind": "string"
+        },
+        {
+          "name": "field",
+          "required": true,
+          "kind": "string"
+        }
+      ]
+    },
+    {
+      "type": "gt",
+      "returns": "bool",
+      "fields": [
+        {
+          "name": "left",
+          "required": true,
+          "kind": "expr"
+        },
+        {
+          "name": "right",
+          "required": true,
+          "kind": "expr"
+        }
+      ],
+      "label": "is above"
+    },
+    {
+      "type": "gte",
+      "returns": "bool",
+      "fields": [
+        {
+          "name": "left",
+          "required": true,
+          "kind": "expr"
+        },
+        {
+          "name": "right",
+          "required": true,
+          "kind": "expr"
+        }
+      ],
+      "label": "is at least"
+    },
+    {
+      "type": "lt",
+      "returns": "bool",
+      "fields": [
+        {
+          "name": "left",
+          "required": true,
+          "kind": "expr"
+        },
+        {
+          "name": "right",
+          "required": true,
+          "kind": "expr"
+        }
+      ],
+      "label": "is below"
+    },
+    {
+      "type": "lte",
+      "returns": "bool",
+      "fields": [
+        {
+          "name": "left",
+          "required": true,
+          "kind": "expr"
+        },
+        {
+          "name": "right",
+          "required": true,
+          "kind": "expr"
+        }
+      ],
+      "label": "is at most"
+    },
+    {
+      "type": "eq",
+      "returns": "bool",
+      "fields": [
+        {
+          "name": "left",
+          "required": true,
+          "kind": "expr"
+        },
+        {
+          "name": "right",
+          "required": true,
+          "kind": "expr"
+        }
+      ],
+      "label": "equals"
+    },
+    {
+      "type": "neq",
+      "returns": "bool",
+      "fields": [
+        {
+          "name": "left",
+          "required": true,
+          "kind": "expr"
+        },
+        {
+          "name": "right",
+          "required": true,
+          "kind": "expr"
+        }
+      ],
+      "label": "does not equal"
+    },
+    {
+      "type": "in",
+      "returns": "bool",
+      "fields": [
+        {
+          "name": "value",
+          "required": true,
+          "kind": "expr"
+        },
+        {
+          "name": "items",
+          "required": true,
+          "kind": "literal_list",
+          "min_items": 1
+        }
+      ]
+    },
+    {
+      "type": "all",
+      "returns": "bool",
+      "fields": [
+        {
+          "name": "items",
+          "required": true,
+          "kind": "expr_list",
+          "min_items": 1
+        }
+      ]
+    },
+    {
+      "type": "any",
+      "returns": "bool",
+      "fields": [
+        {
+          "name": "items",
+          "required": true,
+          "kind": "expr_list",
+          "min_items": 1
+        }
+      ]
+    },
+    {
+      "type": "not",
+      "returns": "bool",
+      "fields": [
+        {
+          "name": "item",
+          "required": true,
+          "kind": "expr"
+        }
+      ]
+    },
+    {
+      "type": "add",
+      "returns": "number",
+      "fields": [
+        {
+          "name": "left",
+          "required": true,
+          "kind": "expr"
+        },
+        {
+          "name": "right",
+          "required": true,
+          "kind": "expr"
+        }
+      ],
+      "label": "+"
+    },
+    {
+      "type": "sub",
+      "returns": "number",
+      "fields": [
+        {
+          "name": "left",
+          "required": true,
+          "kind": "expr"
+        },
+        {
+          "name": "right",
+          "required": true,
+          "kind": "expr"
+        }
+      ],
+      "label": "-"
+    },
+    {
+      "type": "mul",
+      "returns": "number",
+      "fields": [
+        {
+          "name": "left",
+          "required": true,
+          "kind": "expr"
+        },
+        {
+          "name": "right",
+          "required": true,
+          "kind": "expr"
+        }
+      ],
+      "label": "×"
+    },
+    {
+      "type": "div",
+      "returns": "number",
+      "fields": [
+        {
+          "name": "left",
+          "required": true,
+          "kind": "expr"
+        },
+        {
+          "name": "right",
+          "required": true,
+          "kind": "expr"
+        }
+      ],
+      "label": "/"
+    },
+    {
+      "type": "min",
+      "returns": "number",
+      "fields": [
+        {
+          "name": "args",
+          "required": true,
+          "kind": "expr_list",
+          "min_items": 2
+        }
+      ]
+    },
+    {
+      "type": "max",
+      "returns": "number",
+      "fields": [
+        {
+          "name": "args",
+          "required": true,
+          "kind": "expr_list",
+          "min_items": 2
+        }
+      ]
+    },
+    {
+      "type": "abs",
+      "returns": "number",
+      "fields": [
+        {
+          "name": "arg",
+          "required": true,
+          "kind": "expr"
+        }
+      ]
+    },
+    {
+      "type": "is_known",
+      "returns": "bool",
+      "fields": [
+        {
+          "name": "arg",
+          "required": true,
+          "kind": "expr"
+        }
+      ]
+    },
+    {
+      "type": "coalesce",
+      "returns": "number",
+      "fields": [
+        {
+          "name": "args",
+          "required": true,
+          "kind": "expr_list",
+          "min_items": 2
+        }
+      ]
+    },
+    {
+      "type": "if",
+      "returns": "any",
+      "fields": [
+        {
+          "name": "when",
+          "required": true,
+          "kind": "expr"
+        },
+        {
+          "name": "then",
+          "required": true,
+          "kind": "expr"
+        },
+        {
+          "name": "otherwise",
+          "required": true,
+          "kind": "expr"
+        }
+      ]
+    }
+  ],
+  "fields": [
+    {
+      "ns": "row",
+      "name": "adv20_dollar",
+      "type": "number",
+      "basis": "none",
+      "description": "Average daily dollar volume over the last 20 sessions: avg(daily_metrics.close * daily_metrics.volume); split-adjusted price x split-adjusted volume equals traded dollars"
+    },
+    {
+      "ns": "row",
+      "name": "atr_14",
+      "type": "number",
+      "basis": "split_adjusted",
+      "description": "ATR 14"
+    },
+    {
+      "ns": "row",
+      "name": "atr_14_pct",
+      "type": "number",
+      "basis": "none",
+      "description": "ATR_14 as percentage of closing price (e.g. 1.54 = 1.54%)"
+    },
+    {
+      "ns": "row",
+      "name": "atr_21",
+      "type": "number",
+      "basis": "split_adjusted",
+      "description": "ATR 21"
+    },
+    {
+      "ns": "row",
+      "name": "atr_5",
+      "type": "number",
+      "basis": "split_adjusted",
+      "description": "ATR 5"
+    },
+    {
+      "ns": "row",
+      "name": "avg_rs_rating",
+      "type": "number",
+      "basis": "none",
+      "description": "From industry_group_strength"
+    },
+    {
+      "ns": "row",
+      "name": "avg_vol_20d",
+      "type": "number",
+      "basis": "none",
+      "description": "Average volume 20d"
+    },
+    {
+      "ns": "row",
+      "name": "avg_vol_30d",
+      "type": "number",
+      "basis": "none",
+      "description": "Average volume 30d"
+    },
+    {
+      "ns": "row",
+      "name": "avg_vol_50d",
+      "type": "number",
+      "basis": "none",
+      "description": "Average volume 50d"
+    },
+    {
+      "ns": "row",
+      "name": "avg_vol_5d",
+      "type": "number",
+      "basis": "none",
+      "description": "Average volume 5d"
+    },
+    {
+      "ns": "row",
+      "name": "avg_vol_60d",
+      "type": "number",
+      "basis": "none",
+      "description": "Average volume 60d"
+    },
+    {
+      "ns": "row",
+      "name": "avg_vol_90d",
+      "type": "number",
+      "basis": "none",
+      "description": "Average volume 90d"
+    },
+    {
+      "ns": "row",
+      "name": "breakout_signal",
+      "type": "bool",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "category",
+      "type": "string",
+      "basis": "none",
+      "description": "Security category (from tickers)"
+    },
+    {
+      "ns": "row",
+      "name": "close",
+      "type": "number",
+      "basis": "split_adjusted",
+      "description": "Close - split adjusted (daily_metrics.close)"
+    },
+    {
+      "ns": "row",
+      "name": "closeadj",
+      "type": "number",
+      "basis": "total_return",
+      "description": "Close - fully adjusted (daily_metrics.closeadj)"
+    },
+    {
+      "ns": "row",
+      "name": "closeunadj",
+      "type": "number",
+      "basis": "raw",
+      "description": "Close - unadjusted, as traded (Sharadar SEP/SFP closeunadj via daily_prices)"
+    },
+    {
+      "ns": "row",
+      "name": "company_name",
+      "type": "string",
+      "basis": "none",
+      "description": "Company name (from tickers)"
+    },
+    {
+      "ns": "row",
+      "name": "currency",
+      "type": "string",
+      "basis": "none",
+      "description": "Trading currency (from tickers)"
+    },
+    {
+      "ns": "row",
+      "name": "date",
+      "type": "string",
+      "basis": "none",
+      "description": "Trading date"
+    },
+    {
+      "ns": "row",
+      "name": "ema130d",
+      "type": "number",
+      "basis": "split_adjusted",
+      "description": "130-day EMA"
+    },
+    {
+      "ns": "row",
+      "name": "ema21d",
+      "type": "number",
+      "basis": "split_adjusted",
+      "description": "21-day EMA"
+    },
+    {
+      "ns": "row",
+      "name": "ema30d",
+      "type": "number",
+      "basis": "split_adjusted",
+      "description": "30-day EMA"
+    },
+    {
+      "ns": "row",
+      "name": "exchange",
+      "type": "string",
+      "basis": "none",
+      "description": "Primary exchange (from tickers)"
+    },
+    {
+      "ns": "row",
+      "name": "high",
+      "type": "number",
+      "basis": "split_adjusted",
+      "description": "High - split adjusted (daily_metrics.high)"
+    },
+    {
+      "ns": "row",
+      "name": "high_30d",
+      "type": "number",
+      "basis": "split_adjusted",
+      "description": "Highest closeadj over last 30d"
+    },
+    {
+      "ns": "row",
+      "name": "high_52w",
+      "type": "number",
+      "basis": "split_adjusted",
+      "description": "52-week high (daily_metrics.high_52w)"
+    },
+    {
+      "ns": "row",
+      "name": "high_5d",
+      "type": "number",
+      "basis": "split_adjusted",
+      "description": "Highest closeadj over last 5d"
+    },
+    {
+      "ns": "row",
+      "name": "high_90d",
+      "type": "number",
+      "basis": "split_adjusted",
+      "description": "Highest closeadj over last 90d"
+    },
+    {
+      "ns": "row",
+      "name": "highadj",
+      "type": "number",
+      "basis": "total_return",
+      "description": "High - fully adjusted"
+    },
+    {
+      "ns": "row",
+      "name": "industry",
+      "type": "string",
+      "basis": "none",
+      "description": "Industry (from tickers)"
+    },
+    {
+      "ns": "row",
+      "name": "industry_group_rank",
+      "type": "number",
+      "basis": "none",
+      "description": "From industry_group_strength"
+    },
+    {
+      "ns": "row",
+      "name": "low",
+      "type": "number",
+      "basis": "split_adjusted",
+      "description": "Low - split adjusted (daily_metrics.low)"
+    },
+    {
+      "ns": "row",
+      "name": "low_30d",
+      "type": "number",
+      "basis": "split_adjusted",
+      "description": "Lowest closeadj over last 30d"
+    },
+    {
+      "ns": "row",
+      "name": "low_52w",
+      "type": "number",
+      "basis": "split_adjusted",
+      "description": "52-week low (daily_metrics.low_52w)"
+    },
+    {
+      "ns": "row",
+      "name": "low_5d",
+      "type": "number",
+      "basis": "split_adjusted",
+      "description": "Lowest closeadj over last 5d"
+    },
+    {
+      "ns": "row",
+      "name": "low_90d",
+      "type": "number",
+      "basis": "split_adjusted",
+      "description": "Lowest closeadj over last 90d"
+    },
+    {
+      "ns": "row",
+      "name": "lowadj",
+      "type": "number",
+      "basis": "total_return",
+      "description": "Low - fully adjusted"
+    },
+    {
+      "ns": "row",
+      "name": "marketcap",
+      "type": "number",
+      "basis": "none",
+      "description": "Market capitalization in USD millions (Sharadar DAILY marketcap); NULL where DAILY has no row"
+    },
+    {
+      "ns": "row",
+      "name": "minervini_tt_all_conditions_enhanced",
+      "type": "bool",
+      "basis": "none",
+      "description": "From minervini_trend_template.tt_all_conditions_enhanced"
+    },
+    {
+      "ns": "row",
+      "name": "minervini_tt_all_conditions_full",
+      "type": "bool",
+      "basis": "none",
+      "description": "From minervini_trend_template.tt_all_conditions_full"
+    },
+    {
+      "ns": "row",
+      "name": "minervini_tt_all_conditions_light",
+      "type": "bool",
+      "basis": "none",
+      "description": "From minervini_trend_template.tt_all_conditions_light"
+    },
+    {
+      "ns": "row",
+      "name": "minervini_tt_score_enhanced",
+      "type": "number",
+      "basis": "none",
+      "description": "From minervini_trend_template.tt_score_enhanced"
+    },
+    {
+      "ns": "row",
+      "name": "minervini_tt_score_full",
+      "type": "number",
+      "basis": "none",
+      "description": "From minervini_trend_template.tt_score_full"
+    },
+    {
+      "ns": "row",
+      "name": "minervini_tt_score_light",
+      "type": "number",
+      "basis": "none",
+      "description": "From minervini_trend_template.tt_score_light"
+    },
+    {
+      "ns": "row",
+      "name": "open",
+      "type": "number",
+      "basis": "split_adjusted",
+      "description": "Open - split adjusted (daily_metrics.open)"
+    },
+    {
+      "ns": "row",
+      "name": "openadj",
+      "type": "number",
+      "basis": "total_return",
+      "description": "Open - fully adjusted"
+    },
+    {
+      "ns": "row",
+      "name": "perf_10d",
+      "type": "number",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "perf_1m",
+      "type": "number",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "perf_1y",
+      "type": "number",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "perf_3m",
+      "type": "number",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "perf_5d",
+      "type": "number",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "perf_6m",
+      "type": "number",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "price_30pct_above_52w_low",
+      "type": "bool",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "price_70pct_above_52w_low",
+      "type": "bool",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "price_above_sma150d",
+      "type": "bool",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "price_above_sma200d",
+      "type": "bool",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "price_above_sma20d",
+      "type": "bool",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "price_above_sma50d",
+      "type": "bool",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "price_vs_52w_high",
+      "type": "number",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "price_vs_52w_low",
+      "type": "number",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "price_vs_sma150",
+      "type": "number",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "price_vs_sma20",
+      "type": "number",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "price_vs_sma200",
+      "type": "number",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "price_vs_sma50",
+      "type": "number",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "price_within_25pct_52w_high",
+      "type": "bool",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "rs_rating",
+      "type": "number",
+      "basis": "none",
+      "description": "From relative_strength.rs_rating"
+    },
+    {
+      "ns": "row",
+      "name": "rs_rating_12m",
+      "type": "number",
+      "basis": "none",
+      "description": "From relative_strength.rs_rating_12m (12-month horizon RS rating, shared universe)"
+    },
+    {
+      "ns": "row",
+      "name": "rs_rating_1m",
+      "type": "number",
+      "basis": "none",
+      "description": "From relative_strength.rs_rating_1m (1-month horizon RS rating, shared universe)"
+    },
+    {
+      "ns": "row",
+      "name": "rs_rating_3m",
+      "type": "number",
+      "basis": "none",
+      "description": "From relative_strength.rs_rating_3m (3-month horizon RS rating, shared universe)"
+    },
+    {
+      "ns": "row",
+      "name": "rs_rating_6m",
+      "type": "number",
+      "basis": "none",
+      "description": "From relative_strength.rs_rating_6m (6-month horizon RS rating, shared universe)"
+    },
+    {
+      "ns": "row",
+      "name": "sector",
+      "type": "string",
+      "basis": "none",
+      "description": "Sector (from tickers)"
+    },
+    {
+      "ns": "row",
+      "name": "security_type",
+      "type": "string",
+      "basis": "none",
+      "description": "Instrument type mapped from tickers.category (ADR 0016 mapping v1): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown"
+    },
+    {
+      "ns": "row",
+      "name": "sma10d",
+      "type": "number",
+      "basis": "split_adjusted",
+      "description": "10-day SMA"
+    },
+    {
+      "ns": "row",
+      "name": "sma10d_rs_rating",
+      "type": "number",
+      "basis": "none",
+      "description": "From relative_strength"
+    },
+    {
+      "ns": "row",
+      "name": "sma10d_trend",
+      "type": "number",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "sma150d",
+      "type": "number",
+      "basis": "split_adjusted",
+      "description": "150-day SMA"
+    },
+    {
+      "ns": "row",
+      "name": "sma150d_above_sma200d",
+      "type": "bool",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "sma150d_trend",
+      "type": "number",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "sma200_lag_30d",
+      "type": "number",
+      "basis": "split_adjusted",
+      "description": "200-day SMA lagged 30 sessions (soft TT rising)"
+    },
+    {
+      "ns": "row",
+      "name": "sma200d",
+      "type": "number",
+      "basis": "split_adjusted",
+      "description": "200-day SMA"
+    },
+    {
+      "ns": "row",
+      "name": "sma200d_rising_150d",
+      "type": "bool",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "sma200d_rising_30d",
+      "type": "bool",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "sma200d_rs_rating",
+      "type": "number",
+      "basis": "none",
+      "description": "From relative_strength"
+    },
+    {
+      "ns": "row",
+      "name": "sma200d_slope_20d",
+      "type": "number",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "sma200d_trend",
+      "type": "number",
+      "basis": "none",
+      "description": "From daily_metrics_derived.sma200d_trend"
+    },
+    {
+      "ns": "row",
+      "name": "sma20d",
+      "type": "number",
+      "basis": "split_adjusted",
+      "description": "20-day SMA"
+    },
+    {
+      "ns": "row",
+      "name": "sma20d_crossover_up",
+      "type": "bool",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "sma20d_trend",
+      "type": "number",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "sma21d_rs_rating",
+      "type": "number",
+      "basis": "none",
+      "description": "From relative_strength"
+    },
+    {
+      "ns": "row",
+      "name": "sma50d",
+      "type": "number",
+      "basis": "split_adjusted",
+      "description": "50-day SMA"
+    },
+    {
+      "ns": "row",
+      "name": "sma50d_above_sma150d",
+      "type": "bool",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "sma50d_above_sma200d",
+      "type": "bool",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "sma50d_rs_rating",
+      "type": "number",
+      "basis": "none",
+      "description": "From relative_strength"
+    },
+    {
+      "ns": "row",
+      "name": "sma50d_slope_20d",
+      "type": "number",
+      "basis": "none",
+      "description": "From daily_metrics_derived.sma50d_slope_20d"
+    },
+    {
+      "ns": "row",
+      "name": "sma50d_trend",
+      "type": "number",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "stage_code",
+      "type": "string",
+      "basis": "none",
+      "description": "Canonical detailed daily stage token projected from daily_metrics_derived.stage_code (1A, 1B, 2A, 2B, 3A, 3B, 4A, 4B); NULL until the daily moving-average inputs are available."
+    },
+    {
+      "ns": "row",
+      "name": "stage_duration",
+      "type": "number",
+      "basis": "none",
+      "description": "Consecutive valid daily observations in the current detailed stage_code, projected from daily_metrics_derived.stage_duration."
+    },
+    {
+      "ns": "row",
+      "name": "stage_slope30_atr",
+      "type": "number",
+      "basis": "none",
+      "description": "Legacy 150-day spine slope diagnostic from daily_metrics_derived.stage_slope30_atr."
+    },
+    {
+      "ns": "row",
+      "name": "ticker",
+      "type": "string",
+      "basis": "none",
+      "description": "Stock ticker symbol"
+    },
+    {
+      "ns": "row",
+      "name": "total_return_10d",
+      "type": "number",
+      "basis": "none",
+      "description": "Dividend-adjusted total return from daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "total_return_1m",
+      "type": "number",
+      "basis": "none",
+      "description": "Dividend-adjusted total return from daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "total_return_1y",
+      "type": "number",
+      "basis": "none",
+      "description": "Dividend-adjusted total return from daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "total_return_3m",
+      "type": "number",
+      "basis": "none",
+      "description": "Dividend-adjusted total return from daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "total_return_5d",
+      "type": "number",
+      "basis": "none",
+      "description": "Dividend-adjusted total return from daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "total_return_6m",
+      "type": "number",
+      "basis": "none",
+      "description": "Dividend-adjusted total return from daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "true_range",
+      "type": "number",
+      "basis": "split_adjusted",
+      "description": "True range"
+    },
+    {
+      "ns": "row",
+      "name": "vcp_atr_compression_5d_90d",
+      "type": "number",
+      "basis": "none",
+      "description": "From daily_metrics_derived.vcp_atr_compression_5d_90d"
+    },
+    {
+      "ns": "row",
+      "name": "vcp_consolidation_days_5pct_30d",
+      "type": "number",
+      "basis": "none",
+      "description": "From daily_metrics_derived"
+    },
+    {
+      "ns": "row",
+      "name": "vcp_max_drawdown_90d",
+      "type": "number",
+      "basis": "none",
+      "description": "From daily_metrics_derived.vcp_max_drawdown_90d"
+    },
+    {
+      "ns": "row",
+      "name": "vcp_proximity_90d",
+      "type": "number",
+      "basis": "none",
+      "description": "From daily_metrics_derived.vcp_proximity_90d"
+    },
+    {
+      "ns": "row",
+      "name": "vcp_tightness_5d_90d",
+      "type": "number",
+      "basis": "none",
+      "description": "From daily_metrics_derived.vcp_tightness_5d_90d"
+    },
+    {
+      "ns": "row",
+      "name": "vcp_volume_dryup_5d_90d",
+      "type": "number",
+      "basis": "none",
+      "description": "From daily_metrics_derived.vcp_volume_dryup_5d_90d"
+    },
+    {
+      "ns": "row",
+      "name": "volume",
+      "type": "number",
+      "basis": "none",
+      "description": "Volume - split adjusted (daily_metrics.volume)"
+    },
+    {
+      "ns": "pos",
+      "name": "is_open",
+      "type": "bool",
+      "basis": "none"
+    },
+    {
+      "ns": "pos",
+      "name": "quantity",
+      "type": "number",
+      "basis": "none"
+    },
+    {
+      "ns": "pos",
+      "name": "entry_price",
+      "type": "number",
+      "basis": "raw"
+    },
+    {
+      "ns": "pos",
+      "name": "entry_date",
+      "type": "string",
+      "basis": "none"
+    },
+    {
+      "ns": "pos",
+      "name": "days_held",
+      "type": "number",
+      "basis": "none"
+    },
+    {
+      "ns": "pos",
+      "name": "last_price",
+      "type": "number",
+      "basis": "raw"
+    },
+    {
+      "ns": "pos",
+      "name": "highest_price",
+      "type": "number",
+      "basis": "raw"
+    },
+    {
+      "ns": "pos",
+      "name": "lowest_price",
+      "type": "number",
+      "basis": "raw"
+    },
+    {
+      "ns": "pos",
+      "name": "return",
+      "type": "number",
+      "basis": "none"
+    },
+    {
+      "ns": "pos",
+      "name": "weight",
+      "type": "number",
+      "basis": "none"
+    },
+    {
+      "ns": "pos",
+      "name": "initial_stop",
+      "type": "number",
+      "basis": "raw"
+    },
+    {
+      "ns": "pos",
+      "name": "stop",
+      "type": "number",
+      "basis": "raw"
+    },
+    {
+      "ns": "pos",
+      "name": "r",
+      "type": "number",
+      "basis": "none"
+    },
+    {
+      "ns": "sym",
+      "name": "cooldown_active",
+      "type": "bool",
+      "basis": "none"
+    },
+    {
+      "ns": "sym",
+      "name": "days_since_exit",
+      "type": "number",
+      "basis": "none"
+    },
+    {
+      "ns": "sym",
+      "name": "exit_count",
+      "type": "number",
+      "basis": "none"
+    },
+    {
+      "ns": "order",
+      "name": "is_pending",
+      "type": "bool",
+      "basis": "none"
+    },
+    {
+      "ns": "order",
+      "name": "pending_quantity",
+      "type": "number",
+      "basis": "none"
+    },
+    {
+      "ns": "order",
+      "name": "last_status",
+      "type": "string",
+      "basis": "none"
+    },
+    {
+      "ns": "order",
+      "name": "days_since_reject",
+      "type": "number",
+      "basis": "none"
+    },
+    {
+      "ns": "acct",
+      "name": "equity",
+      "type": "number",
+      "basis": "raw"
+    },
+    {
+      "ns": "acct",
+      "name": "cash",
+      "type": "number",
+      "basis": "raw"
+    },
+    {
+      "ns": "acct",
+      "name": "cash_pct",
+      "type": "number",
+      "basis": "none"
+    },
+    {
+      "ns": "acct",
+      "name": "buying_power",
+      "type": "number",
+      "basis": "raw"
+    },
+    {
+      "ns": "acct",
+      "name": "invested_weight",
+      "type": "number",
+      "basis": "none"
+    },
+    {
+      "ns": "acct",
+      "name": "positions_count",
+      "type": "number",
+      "basis": "none"
+    },
+    {
+      "ns": "acct",
+      "name": "slots_free",
+      "type": "number",
+      "basis": "none"
+    },
+    {
+      "ns": "cand",
+      "name": "direction",
+      "type": "string",
+      "basis": "none"
+    },
+    {
+      "ns": "cand",
+      "name": "period_days",
+      "type": "number",
+      "basis": "none"
+    },
+    {
+      "ns": "cand",
+      "name": "confidence",
+      "type": "number",
+      "basis": "none"
+    },
+    {
+      "ns": "cand",
+      "name": "weight",
+      "type": "number",
+      "basis": "none"
+    }
+  ],
+  "allocation": {
+    "fields": [
+      {
+        "name": "order_by",
+        "required": true,
+        "kind": "order_keys"
+      },
+      {
+        "name": "max_positions",
+        "required": true,
+        "kind": "expr"
+      },
+      {
+        "name": "max_weight",
+        "required": true,
+        "kind": "expr"
+      },
+      {
+        "name": "max_exposure",
+        "required": true,
+        "kind": "expr"
+      },
+      {
+        "name": "cash_buffer",
+        "required": true,
+        "kind": "expr"
+      },
+      {
+        "name": "overflow",
+        "required": true,
+        "kind": "enum",
+        "values": [
+          "skip",
+          "scale"
+        ]
+      }
+    ]
+  },
+  "schedule": {
+    "fields": [
+      {
+        "name": "decide",
+        "required": true,
+        "kind": "enum",
+        "values": [
+          "before_open"
+        ]
+      },
+      {
+        "name": "minutes",
+        "required": true,
+        "kind": "integer",
+        "ge": 1,
+        "le": 360
+      }
+    ]
+  },
+  "param": {
+    "fields": [
+      {
+        "name": "type",
+        "required": true,
+        "kind": "enum",
+        "values": [
+          "number",
+          "bool",
+          "string"
+        ]
+      },
+      {
+        "name": "value",
+        "required": true,
+        "kind": "literal"
+      },
+      {
+        "name": "min",
+        "required": false,
+        "kind": "number"
+      },
+      {
+        "name": "max",
+        "required": false,
+        "kind": "number"
+      }
+    ]
+  },
+  "rule": {
+    "fields": [
+      {
+        "name": "id",
+        "required": true,
+        "kind": "string"
+      },
+      {
+        "name": "label",
+        "required": true,
+        "kind": "string",
+        "min_items": 1
+      },
+      {
+        "name": "when",
+        "required": true,
+        "kind": "expr"
+      },
+      {
+        "name": "then",
+        "required": true,
+        "kind": "literal_list",
+        "min_items": 1
+      },
+      {
+        "name": "priority",
+        "required": false,
+        "kind": "integer",
+        "default": 0
+      },
+      {
+        "name": "once",
+        "required": false,
+        "kind": "enum",
+        "values": [
+          "symbol",
+          "position",
+          "strategy"
+        ]
+      }
+    ]
+  },
+  "risk_modes": [
+    "none",
+    "rules"
+  ]
+}

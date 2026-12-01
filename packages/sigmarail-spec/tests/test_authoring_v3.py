@@ -49,6 +49,13 @@ def test_allocation_limits_are_expressions_and_all_required():
     assert fields["order_by"]["kind"] == "order_keys"
 
 
+def test_rule_options_come_from_the_rule_model():
+    fields = {f["name"]: f for f in v3_authoring()["rule"]["fields"]}
+    assert fields["priority"] == {"name": "priority", "required": False, "kind": "integer", "default": 0}
+    assert fields["once"]["values"] == ["symbol", "position", "strategy"]
+    assert not fields["once"]["required"]
+
+
 def test_state_fields_are_listed():
     names = {(f["ns"], f["name"]) for f in v3_authoring()["fields"]}
     assert {(s.ns, s.name) for s in STATE_FIELDS} <= names

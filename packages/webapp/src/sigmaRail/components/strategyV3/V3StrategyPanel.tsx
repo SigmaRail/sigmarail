@@ -4,25 +4,64 @@ import { useSearchParams } from "react-router-dom";
 import { Badge } from "@sb/webapp-core/components/ui/badge";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
-import { fetchBacktestSpecDetail, fetchBacktestSpecHead, saveBacktestSpec } from "../../api/backtests";
+import { ApiError, fetchBacktestSpecDetail, fetchBacktestSpecHead, saveBacktestSpec } from "../../api/backtests";
 import { fetchV3Authoring, validateV3Document } from "../../api/strategyV3";
-import type { BacktestSpecSummary } from "../../types";
+import type { BacktestSpecSummary, StrategyLastSaved } from "../../types";
 import { SpecLibraryModal } from "../workbench/SpecLibraryModal";
 import { StoredStrategyReadOnly } from "../workbench/StoredStrategyReadOnly";
+import { V3ConflictPanel } from "./V3ConflictPanel";
 import { V3StrategyEditor } from "./V3StrategyEditor";
 import {
   blankV3Document,
+  documentForEditing,
   documentForSave,
   isV3Document,
   type V3Diagnostic,
   type V3Document,
+  type V3RuleDescriptions,
 } from "./v3Document";
+import {
+  canonical,
+  describeItemKey,
+  reconcileRemote,
+  resolveConflicts,
+  type V3MergeConflict,
+  type V3Resolution,
+} from "./v3Merge";
 
 function newStrategyIrId(): string {
   return `strat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
 const TAB_KEYS = new Set(["universe", "alpha", "portfolio", "risk", "execution", "settings"]);
+
+/** How often Studio checks for saves made elsewhere (design section 6.3). */
+export const HEAD_POLL_MS = 5_000;
+
+/** "SigmaRail MCP agent", or the person who saved. */
+export function describeSaver(lastSaved: StrategyLastSaved | null | undefined): string {
+  if (!lastSaved) return "another author";
+  if (lastSaved.source === "mcp") return "SigmaRail MCP agent";
+  const email = lastSaved.user?.email;
+  if (email) return lastSaved.source === "studio" ? email : `${email} (${lastSaved.source})`;
+  return lastSaved.source;
+}
+
+function formatTime(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime())
+    ? iso
+    : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+/** The last document the server has, and the hash the next save must name (ADR 0026). */
+type Base = { doc: V3Document; hash: string | null };
+
+/** Conflicts still to resolve, and the local document **Keep mine** restores from. */
+type Pending = { conflicts: V3MergeConflict[]; mine: V3Document };
+
+type Detail = BacktestSpecSummary & { spec?: unknown };
 
 export type V3StrategyPanelProps = {
   initialSpec?: BacktestSpecSummary | null;
@@ -35,6 +74,11 @@ export type V3StrategyPanelProps = {
 /**
  * Studio's strategy page (ADR 0025): version 3 documents are edited slot by slot; every
  * other saved strategy is shown read-only as legacy history.
+ *
+ * People and agents edit the same document (ADR 0026). Studio keeps `base`, the last saved
+ * document, and `doc`, the local edits. Saves made elsewhere are merged into unsaved edits
+ * item by item; edits to the same item are conflicts the author resolves before saving.
+ * Saving needs only a valid outline; running needs zero problems (ADR 0027).
  */
 export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStrategy }: V3StrategyPanelProps) {
   const queryClient = useQueryClient();
@@ -51,34 +95,44 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
   );
 
   const [loaded, setLoaded] = useState<BacktestSpecSummary | null>(initialSpec ?? null);
+  const [base, setBase] = useState<Base | null>(null);
   const [doc, setDoc] = useState<V3Document | null>(null);
-  const [baseline, setBaseline] = useState<string>("");
   const [diagnostics, setDiagnostics] = useState<V3Diagnostic[] | null>(null);
+  const [ruleDescriptions, setRuleDescriptions] = useState<V3RuleDescriptions>({});
+  const [changed, setChanged] = useState<Set<string>>(() => new Set());
+  const [pending, setPending] = useState<Pending | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [remoteNotice, setRemoteNotice] = useState<string | null>(null);
+
+  // Async callbacks read the latest state through refs, never a stale closure.
+  const baseRef = useRef(base);
+  const docRef = useRef(doc);
+  const pendingRef = useRef(pending);
+  baseRef.current = base;
+  docRef.current = doc;
+  pendingRef.current = pending;
 
   const authoringQuery = useQuery({ queryKey: ["strategy-v3-authoring"], queryFn: fetchV3Authoring, staleTime: Infinity });
 
-  const applyDetail = useCallback((detail: BacktestSpecSummary | null) => {
+  const applyDetail = useCallback((detail: Detail | null) => {
     setLoaded(detail);
     setError(null);
+    setChanged(new Set());
+    setPending(null);
+    setRemoteNotice(null);
     if (detail && detail.schema_status === "v3" && isV3Document(detail.spec)) {
-      const spec = detail.spec as V3Document;
-      const editable: V3Document = {
-        ...spec,
-        universe: { ...spec.universe, query: { where: null, ...spec.universe.query } },
-      };
+      const editable = documentForEditing(detail.spec);
       setDoc(editable);
-      setBaseline(JSON.stringify(documentForSave(editable)));
+      setBase({ doc: documentForSave(editable), hash: detail.ir_content_hash ?? null });
     } else if (detail) {
       setDoc(null);
-      setBaseline("");
+      setBase(null);
     } else {
       const fresh = blankV3Document("Untitled strategy");
       setDoc(fresh);
-      setBaseline(JSON.stringify(documentForSave(fresh)));
+      setBase({ doc: documentForSave(fresh), hash: null });
     }
   }, []);
 
@@ -92,7 +146,7 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
     let cancelled = false;
     void fetchBacktestSpecDetail(id)
       .then((detail) => {
-        if (!cancelled) applyDetail(detail as unknown as BacktestSpecSummary);
+        if (!cancelled) applyDetail(detail as unknown as Detail);
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : "Could not load the strategy");
@@ -103,22 +157,24 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
   }, [routeStrategyIrId, initialSpec?.ir_id, applyDetail]);
 
   const savedDoc = useMemo(() => (doc ? documentForSave(doc) : null), [doc]);
-  const savedJson = useMemo(() => (savedDoc ? JSON.stringify(savedDoc) : ""), [savedDoc]);
-  const dirty = Boolean(doc) && savedJson !== baseline;
   const isNew = !loaded?.ir_id;
+  const dirty = Boolean(savedDoc && base && canonical(savedDoc) !== canonical(base.doc));
 
-  // Validate as the author edits; diagnostics carry document paths.
+  // Validate as the author edits; diagnostics carry rule-id paths, plus rule descriptions.
   const validateSeq = useRef(0);
   useEffect(() => {
     if (!savedDoc) {
       setDiagnostics(null);
+      setRuleDescriptions({});
       return;
     }
     const seq = ++validateSeq.current;
     const timer = window.setTimeout(() => {
       void validateV3Document(savedDoc)
         .then((result) => {
-          if (seq === validateSeq.current) setDiagnostics(result.diagnostics);
+          if (seq !== validateSeq.current) return;
+          setDiagnostics(result.diagnostics);
+          setRuleDescriptions(result.rules ?? {});
         })
         .catch((err: unknown) => {
           if (seq === validateSeq.current) setError(err instanceof Error ? err.message : "Validation failed");
@@ -127,27 +183,79 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
     return () => window.clearTimeout(timer);
   }, [savedDoc]);
 
-  // Changes saved elsewhere (SigmaRail MCP, another tab) are offered, never applied over edits.
+  /** Fetch the stored document and merge it into the local edits (design section 6.3). */
+  const pulling = useRef(false);
+  const pullRemote = useCallback(async () => {
+    const irId = loaded?.ir_id;
+    if (!irId || pulling.current) return;
+    pulling.current = true;
+    try {
+      const detail = (await fetchBacktestSpecDetail(irId)) as unknown as Detail;
+      const currentBase = baseRef.current;
+      const currentDoc = docRef.current;
+      if (!currentBase || !currentDoc || detail.schema_status !== "v3" || !isV3Document(detail.spec)) {
+        applyDetail(detail);
+        return;
+      }
+      const theirs = documentForSave(documentForEditing(detail.spec));
+      const result = reconcileRemote(currentBase.doc, documentForSave(currentDoc), theirs);
+      setLoaded(detail);
+      setBase({ doc: theirs, hash: detail.ir_content_hash ?? null });
+      setDoc(documentForEditing(result.doc));
+      setChanged((prev) => new Set([...prev, ...result.changed]));
+      const earlier = pendingRef.current;
+      const kept = earlier?.conflicts.filter((c) => !result.conflicts.some((n) => n.key === c.key)) ?? [];
+      const conflicts = [...kept, ...result.conflicts];
+      setPending(conflicts.length ? { conflicts, mine: earlier?.mine ?? result.mine } : null);
+      const what = [...result.changed].map(describeItemKey).join(", ");
+      setRemoteNotice(
+        `Updated by ${describeSaver(detail.last_saved)} at ${formatTime(detail.last_saved?.at ?? detail.updated_at)}` +
+          (what ? `. Changed: ${what}.` : "."),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load the latest version");
+    } finally {
+      pulling.current = false;
+    }
+  }, [loaded?.ir_id, applyDetail]);
+
   const headQuery = useQuery({
     queryKey: ["strategy-head", loaded?.ir_id],
     queryFn: () => fetchBacktestSpecHead(loaded!.ir_id!),
-    enabled: Boolean(loaded?.ir_id),
-    refetchInterval: 15_000,
+    enabled: Boolean(loaded?.ir_id && base),
+    refetchInterval: HEAD_POLL_MS,
   });
   const remoteHash = headQuery.data?.ir_content_hash ?? null;
-  const remoteChanged = Boolean(remoteHash && loaded?.ir_content_hash && remoteHash !== loaded.ir_content_hash);
+  useEffect(() => {
+    if (saving || !remoteHash || !base?.hash || remoteHash === base.hash) return;
+    void pullRemote();
+  }, [remoteHash, base?.hash, saving, pullRemote]);
 
-  const reload = useCallback(async () => {
-    if (!loaded?.ir_id) return;
-    const detail = await fetchBacktestSpecDetail(loaded.ir_id);
-    applyDetail(detail as unknown as BacktestSpecSummary);
-  }, [loaded?.ir_id, applyDetail]);
+  const revert = useCallback(() => {
+    if (!base) return;
+    setDoc(documentForEditing(base.doc));
+    setPending(null);
+    setError(null);
+  }, [base]);
+
+  const resolve = useCallback((conflict: V3MergeConflict, choice: V3Resolution) => {
+    const current = pendingRef.current;
+    const currentDoc = docRef.current;
+    if (!current || !currentDoc) return;
+    if (choice === "mine") {
+      const next = resolveConflicts({ document: documentForSave(currentDoc), conflicts: [conflict] }, current.mine, {
+        [conflict.key]: "mine",
+      });
+      setDoc(documentForEditing(next));
+    }
+    const rest = current.conflicts.filter((c) => c.key !== conflict.key);
+    setPending(rest.length ? { ...current, conflicts: rest } : null);
+  }, []);
 
   const save = useCallback(async () => {
-    if (!savedDoc) return;
+    if (!savedDoc || pendingRef.current) return;
     setSaving(true);
     setError(null);
-    setNotice(null);
     try {
       const irId = loaded?.ir_id || newStrategyIrId();
       const saved = await saveBacktestSpec({
@@ -155,22 +263,26 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
         title: savedDoc.name.trim() || irId,
         spec: savedDoc as unknown as Record<string, unknown>,
         notes: loaded?.notes ?? "",
-        expected_hash: loaded?.ir_content_hash ?? undefined,
+        expected_hash: loaded?.ir_id ? (baseRef.current?.hash ?? undefined) : undefined,
       });
-      const savedId = String((saved as { ir_id?: string }).ir_id || irId);
-      if (savedId !== irId) {
-        setNotice(`${irId} has backtest runs, so this was saved as a new version, ${savedId}.`);
-      }
-      const detail = await fetchBacktestSpecDetail(savedId);
-      applyDetail(detail as unknown as BacktestSpecSummary);
+      const savedId = saved.ir_id || irId;
+      setLoaded({ ...saved, ir_id: savedId });
+      setBase({ doc: savedDoc, hash: saved.ir_content_hash ?? null });
+      setChanged(new Set());
+      setRemoteNotice(null);
       if (savedId !== routeStrategyIrId) onNavigateStrategy?.(savedId);
       void queryClient.invalidateQueries({ queryKey: ["strategy-specs-library"] });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Save failed");
+      if (err instanceof ApiError && err.code === "conflict" && loaded?.ir_id) {
+        await pullRemote();
+        setError("Someone else saved first. Their changes are merged in below; review them and save again.");
+      } else {
+        setError(err instanceof Error ? err.message : "Save failed");
+      }
     } finally {
       setSaving(false);
     }
-  }, [savedDoc, loaded, applyDetail, routeStrategyIrId, onNavigateStrategy, queryClient]);
+  }, [savedDoc, loaded, routeStrategyIrId, onNavigateStrategy, queryClient, pullRemote]);
 
   const startNew = () => {
     onNavigateStrategy?.(null);
@@ -179,19 +291,33 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
 
   const problems = diagnostics?.length ?? 0;
   const isLegacy = Boolean(loaded?.ir_id) && !doc;
+  const conflictCount = pending?.conflicts.length ?? 0;
+  const lastSaved = loaded?.last_saved;
+  let status: string | null = null;
+  if (doc) {
+    const count = `${problems} problem${problems === 1 ? "" : "s"}`;
+    if (diagnostics == null) status = "Checking…";
+    else if (isNew || dirty) status = problems ? `Not runnable: ${count}` : "Runnable";
+    else status = problems ? `Saved · not runnable: ${count}` : "Saved · runnable";
+  }
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto bg-surface-raised">
       <div className="mx-auto w-full max-w-7xl space-y-3 px-3 py-4 sm:px-6">
         <Card className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 shadow-none">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <Badge variant={dirty ? "warning" : "muted"} className="px-2 py-0.5 text-[11px]">
-              {isLegacy ? "Legacy" : isNew ? "Draft" : dirty ? "Unsaved changes" : "Saved"}
+            <Badge variant={dirty || conflictCount ? "warning" : "muted"} className="px-2 py-0.5 text-[11px]">
+              {isLegacy ? "Legacy" : isNew ? "Draft" : conflictCount ? "Conflicts" : dirty ? "Unsaved changes" : "Saved"}
             </Badge>
             {loaded?.ir_id ? <span className="truncate font-mono text-[10px] text-muted-foreground">{loaded.ir_id}</span> : null}
-            {doc ? (
-              <span className={problems ? "text-[11px] text-warn" : "text-[11px] text-ink-muted"}>
-                {diagnostics == null ? "Checking…" : problems ? `${problems} problem${problems === 1 ? "" : "s"}` : "Valid version 3 document"}
+            {status ? (
+              <span data-testid="strategy-status" className={problems ? "text-[11px] text-warn" : "text-[11px] text-ink-muted"}>
+                {status}
+              </span>
+            ) : null}
+            {lastSaved && doc ? (
+              <span data-testid="last-saved" className="text-[10px] text-ink-muted">
+                Last saved by {describeSaver(lastSaved)} at {formatTime(lastSaved.at)}
               </span>
             ) : null}
           </div>
@@ -204,12 +330,18 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
             </Button>
             {doc ? (
               <>
-                {dirty && !isNew ? (
-                  <Button type="button" variant="ghost" size="sm" onClick={() => void reload()}>
+                {(dirty || conflictCount > 0) && !isNew ? (
+                  <Button type="button" variant="ghost" size="sm" onClick={revert}>
                     Revert
                   </Button>
                 ) : null}
-                <Button type="button" size="sm" onClick={() => void save()} disabled={saving || (!dirty && !isNew)}>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void save()}
+                  disabled={saving || conflictCount > 0 || (!dirty && !isNew)}
+                  title={conflictCount ? "Resolve every conflict before saving" : undefined}
+                >
                   {saving ? "Saving…" : "Save"}
                 </Button>
               </>
@@ -217,17 +349,21 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
           </div>
         </Card>
 
-        {remoteChanged ? (
-          <div role="status" className="flex flex-wrap items-center gap-2 rounded border border-accent/40 bg-accent-soft px-3 py-2 text-[12px] text-ink">
-            This strategy was saved elsewhere (SigmaRail MCP or another tab).
-            {dirty ? " Reloading discards your unsaved edits." : null}
-            <Button type="button" size="sm" onClick={() => void reload()}>
-              Reload
-            </Button>
+        {remoteNotice ? (
+          <div
+            role="status"
+            data-testid="remote-notice"
+            className="rounded border border-accent/40 bg-accent-soft px-3 py-2 text-[12px] text-ink"
+          >
+            {remoteNotice}
           </div>
         ) : null}
-        {notice ? <div role="status" className="rounded border border-accent/30 bg-accent-soft px-3 py-2 text-[12px] text-ink">{notice}</div> : null}
-        {error ? <div role="alert" className="rounded border border-danger/30 bg-danger-soft px-3 py-2 text-[12px] text-danger">{error}</div> : null}
+        {pending ? <V3ConflictPanel conflicts={pending.conflicts} onResolve={resolve} /> : null}
+        {error ? (
+          <div role="alert" className="rounded border border-danger/30 bg-danger-soft px-3 py-2 text-[12px] text-danger">
+            {error}
+          </div>
+        ) : null}
 
         {isLegacy && loaded ? <StoredStrategyReadOnly spec={loaded} /> : null}
 
@@ -239,6 +375,8 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
             diagnostics={diagnostics ?? []}
             activeTab={activeTab}
             onTabChange={setActiveTab}
+            ruleDescriptions={ruleDescriptions}
+            highlighted={changed}
           />
         ) : null}
         {doc && authoringQuery.isError ? (

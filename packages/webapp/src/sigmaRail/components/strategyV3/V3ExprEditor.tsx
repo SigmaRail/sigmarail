@@ -52,16 +52,24 @@ export type V3ExprEditorProps = {
   /** Accessible name for the top-level control. */
   label?: string;
   depth?: number;
+  /**
+   * Document path of this expression, e.g. `alpha.rules[id=a1].when`. Set as `data-path` on
+   * each control (`<path>:ns`, `<path>:field`, `<path>:value`) so tests can address any node.
+   */
+  path?: string;
 };
 
+const sub = (path: string | undefined, suffix: string) => (path ? `${path}${suffix}` : undefined);
+
 /** Edits one expression tree node by node, offering only what the Spec allows here. */
-export function V3ExprEditor({ value, onChange, expect, namespaces, authoring, doc, label, depth = 0 }: V3ExprEditorProps) {
+export function V3ExprEditor({ value, onChange, expect, namespaces, authoring, doc, label, depth = 0, path }: V3ExprEditorProps) {
   const nodes = useMemo(() => authoring.nodes.filter((n) => fits(n, expect)), [authoring.nodes, expect]);
   const meta = value ? authoring.nodes.find((n) => n.type === value.type) : undefined;
 
   const typeSelect = (
     <select
       aria-label={label ?? "Expression type"}
+      data-path={path}
       className={selectClass}
       value={value?.type ?? ""}
       onChange={(e) => {
@@ -81,7 +89,18 @@ export function V3ExprEditor({ value, onChange, expect, namespaces, authoring, d
   if (!value || !meta) return typeSelect;
 
   if (value.type === "ref") {
-    return <RefEditor value={value} onChange={onChange} namespaces={namespaces} authoring={authoring} doc={doc} typeSelect={typeSelect} />;
+    return (
+      <RefEditor
+        value={value}
+        onChange={onChange}
+        namespaces={namespaces}
+        authoring={authoring}
+        doc={doc}
+        typeSelect={typeSelect}
+        expect={expect}
+        path={path}
+      />
+    );
   }
   if (value.type === "lit") {
     return (
@@ -89,6 +108,7 @@ export function V3ExprEditor({ value, onChange, expect, namespaces, authoring, d
         {typeSelect}
         <input
           aria-label="Value"
+          data-path={sub(path, ":value")}
           className={cn(selectClass, "w-24")}
           value={String(value.value ?? "")}
           onChange={(e) => onChange({ type: "lit", value: parseLiteral(e.target.value) })}
@@ -128,11 +148,12 @@ export function V3ExprEditor({ value, onChange, expect, namespaces, authoring, d
           doc,
           depth: depth + 1,
         };
+        const childPath = sub(path, `.${field.name}`);
         if (field.kind === "expr") {
           return (
             <span key={field.name} className="inline-flex items-center gap-1">
               {meta.fields.length > 1 ? <span className="text-[10px] text-ink-muted">{field.name}</span> : null}
-              <V3ExprEditor {...childProps} label={field.name} value={current as V3Expr | null} onChange={update} />
+              <V3ExprEditor {...childProps} path={childPath} label={field.name} value={current as V3Expr | null} onChange={update} />
             </span>
           );
         }
@@ -144,6 +165,7 @@ export function V3ExprEditor({ value, onChange, expect, namespaces, authoring, d
                 <span key={i} className="inline-flex items-start gap-1">
                   <V3ExprEditor
                     {...childProps}
+                    path={sub(childPath, `[${i}]`)}
                     label={`${field.name} ${i + 1}`}
                     value={item}
                     onChange={(next) => update(items.map((x, j) => (j === i ? next : x)))}
@@ -162,6 +184,7 @@ export function V3ExprEditor({ value, onChange, expect, namespaces, authoring, d
               ))}
               <button
                 type="button"
+                data-path={sub(childPath, ":add")}
                 className="self-start text-[10px] text-accent hover:underline"
                 onClick={() => update([...items, null])}
               >
@@ -176,6 +199,7 @@ export function V3ExprEditor({ value, onChange, expect, namespaces, authoring, d
             <input
               key={field.name}
               aria-label={`${field.name} (comma separated)`}
+              data-path={childPath}
               className={cn(selectClass, "w-48")}
               value={items.map(String).join(", ")}
               onChange={(e) =>
@@ -196,6 +220,38 @@ export function V3ExprEditor({ value, onChange, expect, namespaces, authoring, d
   );
 }
 
+/** Whether a value of `type` (`number`, `bool`, `string`) can stand where `expect` is wanted. */
+export function typeFits(type: string | undefined, expect: ExprExpect): boolean {
+  return expect === "any" || type === undefined || type === expect;
+}
+
+type FieldChoice = { name: string; type?: string; basis?: string; description?: string };
+
+/** The fields a reference in `ns` may name here: only those of the expected type. */
+export function fieldChoices(
+  ns: string,
+  expect: ExprExpect,
+  authoring: V3Authoring,
+  doc: Pick<V3Document, "params" | "defs">,
+): FieldChoice[] {
+  let choices: FieldChoice[];
+  if (ns === "param") {
+    choices = Object.entries(doc.params ?? {})
+      .map(([name, spec]) => ({ name, type: spec.type }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  } else if (ns === "def") {
+    // A def's type is that of its expression, which the editor doesn't infer: offer them all.
+    choices = Object.keys(doc.defs ?? {})
+      .sort()
+      .map((name) => ({ name }));
+  } else {
+    choices = authoring.fields
+      .filter((f) => f.ns === ns)
+      .map((f) => ({ name: f.name, type: f.type, basis: f.basis, description: f.description }));
+  }
+  return choices.filter((c) => typeFits(c.type, expect));
+}
+
 function RefEditor({
   value,
   onChange,
@@ -203,6 +259,8 @@ function RefEditor({
   authoring,
   doc,
   typeSelect,
+  expect,
+  path,
 }: {
   value: V3Expr;
   onChange: (next: V3Expr | null) => void;
@@ -210,19 +268,20 @@ function RefEditor({
   authoring: V3Authoring;
   doc: V3Document;
   typeSelect: ReactElement;
+  expect: ExprExpect;
+  path?: string;
 }) {
   const ns = typeof value.ns === "string" ? value.ns : "";
-  const names = useMemo(() => {
-    if (ns === "param") return Object.keys(doc.params ?? {}).sort();
-    if (ns === "def") return Object.keys(doc.defs ?? {}).sort();
-    return authoring.fields.filter((f) => f.ns === ns).map((f) => f.name);
-  }, [ns, doc.params, doc.defs, authoring.fields]);
+  const choices = useMemo(() => fieldChoices(ns, expect, authoring, doc), [ns, expect, authoring, doc]);
+  const field = typeof value.field === "string" ? value.field : "";
+  const selected = choices.find((c) => c.name === field);
 
   return (
     <span className="inline-flex items-center gap-1">
       {typeSelect}
       <select
         aria-label="Namespace"
+        data-path={sub(path, ":ns")}
         className={selectClass}
         value={ns}
         onChange={(e) => onChange({ type: "ref", ns: e.target.value, field: null })}
@@ -236,18 +295,27 @@ function RefEditor({
       </select>
       <select
         aria-label="Field"
+        data-path={sub(path, ":field")}
         className={cn(selectClass, "max-w-48")}
-        value={typeof value.field === "string" ? value.field : ""}
+        value={field}
         onChange={(e) => onChange({ type: "ref", ns, field: e.target.value })}
         disabled={!ns}
       >
         <option value="">field…</option>
-        {names.map((n) => (
-          <option key={n} value={n}>
-            {n}
+        {field && !selected ? <option value={field}>{field} (not offered here)</option> : null}
+        {choices.map((c) => (
+          <option key={c.name} value={c.name} title={c.description}>
+            {c.name}
+            {c.basis && c.basis !== "none" ? ` · ${c.basis.replace(/_/g, "-")}` : ""}
           </option>
         ))}
       </select>
+      {selected && (selected.description || (selected.basis && selected.basis !== "none")) ? (
+        <span className="max-w-72 text-[10px] leading-tight text-ink-muted" data-testid="field-description">
+          {selected.basis && selected.basis !== "none" ? <strong className="font-semibold">{selected.basis.replace(/_/g, "-")} · </strong> : null}
+          {selected.description}
+        </span>
+      ) : null}
     </span>
   );
 }

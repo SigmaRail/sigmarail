@@ -517,6 +517,8 @@ export type SaveFrameworkTemplateRequest = {
 export type BacktestSpecSummary = {
   ir_id: string;
   title: string;
+  /** Who saved it last; absent for strategies stored before revisions were kept. */
+  last_saved?: StrategyLastSaved | null;
   spec_schema_version?: number;
   notes?: string;
   category?: string;
@@ -561,23 +563,26 @@ export type FetchBacktestSpecsOptions = {
   limit?: number;
 };
 
-export type SavedBacktestSpec = {
-  ir_id: string;
-  title: string;
-  inserted?: boolean;
-  is_template?: boolean;
-  category?: string;
-  is_shared?: boolean;
+/** Who saved a strategy last, and from where (strategy-editing design, section 4). */
+export type StrategyLastSaved = {
+  source: "studio" | "mcp" | "api" | "import" | string;
+  user: { id: string; email: string } | null;
+  at: string;
+  content_hash: string;
+};
+
+/** The REST save response: the stored strategy plus the save result (ADR 0026, 0027). */
+export type SavedBacktestSpec = BacktestSpecSummary & {
   spec?: Record<string, unknown>;
-  notes?: string;
   ir_content_hash?: string | null;
-  /** True when the save forked because the target spec already had backtest runs. */
-  forked?: boolean;
-  parent_ir_id?: string | null;
-  parent_content_hash?: string | null;
-  mutation_type?: string | null;
-  changelog_notes?: string | null;
-  runs_on_parent?: number;
+  created?: boolean;
+  /** False when the document, title and metadata were already stored as sent. */
+  written?: boolean;
+  diagnostics?: { code: string; path: string; message: string; rule_id?: string | null }[];
+  /** True when the saved document has no diagnostics and can be run. */
+  runnable?: boolean;
+  rules?: Record<string, string>;
+  last_saved?: StrategyLastSaved | null;
 };
 
 export type SubmitBacktestRequest = {

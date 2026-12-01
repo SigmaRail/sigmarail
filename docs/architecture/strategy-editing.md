@@ -201,6 +201,12 @@ Rule order (`<slot>.order`) is not a conflict. If only one side reordered, that 
 - Each rule card has controls for `priority` (number) and `once` (none, symbol, position, strategy).
 - The field picker shows each field's description and basis, and offers only fields of the expected type (boolean or number).
 
+Notes from the implementation:
+- The `priority` and `once` options come from the authoring metadata, which lists `Rule`'s own fields under `rule`, so Studio defines neither.
+- A document saved without a Universe query (a blank document from SigmaRail MCP) opens with a **Start query** control.
+- Diagnostics are matched to rule cards by rule ID (`alpha.rules[id=a1]`), never by position.
+- Every expression control carries `data-path`, its document path, so the end-to-end tests can build any example through the editor.
+
 ## 7. Tests
 
 The [example strategies](reference/example-strategies.md) are the shared fixtures for every tier. SPY buy-and-hold stays as the smallest case. Each tier names its CI job; section 7.5 lists the CI changes needed first, because two of these suites don't run in CI today.
@@ -263,7 +269,7 @@ The [example strategies](reference/example-strategies.md) are the shared fixture
 
 ### 7.4 End to end (CI job `e2e`, new; Playwright in `packages/webapp`)
 
-The tests run against the Docker stack built from the PR, with the synthetic ClickHouse test database. Each scenario starts from a clean Postgres.
+The tests run against the Docker stack built from the PR, with the synthetic ClickHouse test database. The stack's Postgres is temporary; each scenario works on strategies with IDs of its own, so no scenario sees another's saves. The schema 2 strategy for scenario 5 is seeded by `packages/backend/scripts/e2e/seed_user.py`, since the API no longer saves schema 2 documents.
 
 1. **Build in Studio:** create a new strategy, build `pullback-in-uptrend` through the editor, and see the problem count fall to "runnable". Save, reload, and confirm the document equals the example.
 2. **Incomplete save:** save a strategy missing its Execution rule. It saves as "not runnable", and starting a backtest is refused with the diagnostic.

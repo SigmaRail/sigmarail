@@ -1,0 +1,157 @@
+import { expect, type Page } from '@playwright/test';
+
+/**
+ * Builds a version 3 document through Studio's editor, control by control, from its JSON.
+ *
+ * Every expression control carries `data-path` (its document path, e.g.
+ * `alpha.rules[id=a1].when.items[0].left`), so the driver can reach any node of any example.
+ */
+
+type Json = Record<string, unknown>;
+type Expr = { type: string; [key: string]: unknown };
+type Rule = { id: string; label: string; when: Expr; then: Json[]; priority?: number; once?: string };
+type OrderKey = { expr: Expr; direction: 'asc' | 'desc' };
+
+const SLOTS = ['universe', 'alpha', 'portfolio', 'risk', 'execution'] as const;
+const TAB_NAMES: Record<string, string> = {
+  universe: 'Universe',
+  alpha: 'Alpha',
+  portfolio: 'Portfolio',
+  risk: 'Risk',
+  execution: 'Execution',
+  settings: 'Settings',
+};
+
+const isExpr = (value: unknown): value is Expr =>
+  Boolean(value && typeof value === 'object' && !Array.isArray(value) && typeof (value as Json).type === 'string');
+
+const at = (page: Page, path: string) => page.locator(`[data-path="${path}"]`);
+
+export async function openTab(page: Page, tab: string): Promise<void> {
+  await page.getByRole('tab', { name: new RegExp(`^${TAB_NAMES[tab]}`) }).click();
+}
+
+/** Choose the node type, then fill its children depth first. */
+export async function fillExpr(page: Page, path: string, expr: Expr): Promise<void> {
+  await at(page, path).selectOption(expr.type);
+  if (expr.type === 'ref') {
+    await at(page, `${path}:ns`).selectOption(String(expr.ns));
+    await at(page, `${path}:field`).selectOption(String(expr.field));
+    return;
+  }
+  if (expr.type === 'lit') {
+    await at(page, `${path}:value`).fill(String(expr.value));
+    return;
+  }
+  for (const [key, value] of Object.entries(expr)) {
+    if (key === 'type') continue;
+    const child = `${path}.${key}`;
+    if (isExpr(value)) {
+      await fillExpr(page, child, value);
+    } else if (Array.isArray(value) && value.every(isExpr)) {
+      for (const [i, item] of value.entries()) {
+        if ((await at(page, `${child}[${i}]`).count()) === 0) await at(page, `${child}:add`).click();
+        await fillExpr(page, `${child}[${i}]`, item);
+      }
+    } else if (Array.isArray(value)) {
+      await at(page, child).fill(value.map(String).join(', '));
+    } else {
+      throw new Error(`${child}: the editor has no control for a ${typeof value} node field`);
+    }
+  }
+}
+
+async function addName(page: Page, placeholder: string, name: string): Promise<void> {
+  const input = page.getByLabel(placeholder);
+  await input.fill(name);
+  await input.press('Enter');
+}
+
+async function fillOrderKeys(page: Page, path: string, keys: OrderKey[]): Promise<void> {
+  while ((await at(page, `${path}[0]:remove`).count()) > 0) await at(page, `${path}[0]:remove`).click();
+  for (const [i, key] of keys.entries()) {
+    await at(page, `${path}:add`).click();
+    await fillExpr(page, `${path}[${i}].expr`, key.expr);
+    await at(page, `${path}[${i}].direction`).selectOption(key.direction);
+  }
+}
+
+async function addRule(page: Page, slot: string, rule: Rule): Promise<void> {
+  await page.getByRole('button', { name: '+ Add rule' }).click();
+  const card = page.getByRole('article').last();
+  await card.getByLabel('Rule id').fill(rule.id);
+  await card.getByLabel('Rule label').fill(rule.label);
+  const base = `${slot}.rules[id=${rule.id}]`;
+  await fillExpr(page, `${base}.when`, rule.when);
+  for (const [i, action] of rule.then.entries()) {
+    await page.getByRole('article', { name: `Rule ${rule.id}` }).getByLabel('Add action').selectOption(String(action.type));
+    for (const [key, value] of Object.entries(action)) {
+      if (key === 'type') continue;
+      const path = `${base}.then[${i}].${key}`;
+      if (isExpr(value)) {
+        if ((await at(page, path).count()) === 0) await at(page, `${path}:set`).click();
+        await fillExpr(page, path, value);
+      } else {
+        await at(page, path).selectOption(String(value));
+      }
+    }
+  }
+  const saved = page.getByRole('article', { name: `Rule ${rule.id}` });
+  if (rule.priority !== undefined) await saved.getByLabel('Rule priority').fill(String(rule.priority));
+  if (rule.once) await saved.getByLabel('Rule once').selectOption(rule.once);
+}
+
+/** Build `doc` in the open editor, starting from Studio's new-strategy draft. */
+export async function buildDocument(page: Page, doc: Json): Promise<void> {
+  await openTab(page, 'settings');
+  await page.getByLabel('Strategy name').fill(String(doc.name));
+  const schedule = doc.schedule as { minutes: number };
+  await page.getByLabel('Minutes before the open').fill(String(schedule.minutes));
+  for (const [name, param] of Object.entries(doc.params as Record<string, Json>)) {
+    await addName(page, 'new parameter name', name);
+    await page.getByLabel(`${name} type`).selectOption(String(param.type));
+    for (const key of ['value', 'min', 'max']) {
+      if (param[key] !== undefined) await page.getByLabel(`${name} ${key}`, { exact: true }).fill(String(param[key]));
+    }
+  }
+  for (const [name, expr] of Object.entries(doc.defs as Record<string, Expr>)) {
+    await addName(page, 'new definition name', name);
+    await fillExpr(page, `defs.${name}`, expr);
+  }
+
+  const universe = doc.universe as { query: Json; rules: Rule[] };
+  await openTab(page, 'universe');
+  for (const [name, expr] of Object.entries(universe.query.fields as Record<string, Expr>)) {
+    if (name === 'ticker') continue;
+    await addName(page, 'new field name', name);
+    if (!(expr.type === 'ref' && expr.ns === 'row' && expr.field === name)) {
+      await fillExpr(page, `universe.query.fields.${name}`, expr);
+    }
+  }
+  if (isExpr(universe.query.where)) await fillExpr(page, 'universe.query.where', universe.query.where);
+  await fillOrderKeys(page, 'universe.query.order_by', universe.query.order_by as OrderKey[]);
+  if (isExpr(universe.query.limit)) await fillExpr(page, 'universe.query.limit', universe.query.limit);
+
+  for (const slot of SLOTS) {
+    const part = doc[slot] as Json;
+    await openTab(page, slot);
+    if (slot === 'risk') {
+      if (!('rules' in part)) continue;
+      await page.getByLabel('Risk rules').check();
+    }
+    for (const rule of (part.rules as Rule[]) ?? []) await addRule(page, slot, rule);
+    if (slot === 'portfolio') {
+      const allocation = part.allocation as Json;
+      await fillOrderKeys(page, 'portfolio.allocation.order_by', allocation.order_by as OrderKey[]);
+      for (const field of ['max_positions', 'max_weight', 'max_exposure', 'cash_buffer']) {
+        await fillExpr(page, `portfolio.allocation.${field}`, allocation[field] as Expr);
+      }
+      await at(page, 'portfolio.allocation.overflow').selectOption(String(allocation.overflow));
+    }
+  }
+}
+
+/** Wait for the header's runnable status, e.g. `Saved · runnable`. */
+export async function expectStatus(page: Page, text: string | RegExp): Promise<void> {
+  await expect(page.getByTestId('strategy-status')).toHaveText(text, { timeout: 15_000 });
+}
