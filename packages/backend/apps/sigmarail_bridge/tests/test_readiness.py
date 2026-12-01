@@ -7,7 +7,8 @@ from django.test import override_settings
 
 from apps.sigmarail_bridge.graphql import Query
 
-# The finances app's autouse fixtures write to the database for every backend test.
+# These tests do no database work themselves. The mark is here only because the finances
+# app's autouse fixtures write to the database for every backend test.
 pytestmark = pytest.mark.django_db
 
 

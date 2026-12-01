@@ -6,6 +6,36 @@ from rest_framework.test import APIClient
 
 pytestmark = pytest.mark.django_db
 
+# What the bridge lists today, not a specification. SigmaRail's template catalog has
+# metadata for 12 more screener ids, but they have no body: the catalog reads their JSON
+# from examples/universe_query_v1/templates, which is not in this repository, and skips
+# an id whose body does not load. If those screens come back, this list grows.
+_CATALOG_PRESET_IDS = frozenset(
+    {
+        "canslim",
+        "capex_disciplined",
+        "capex_mrt_art_disagree",
+        "capex_reinvesting",
+        "high_rs",
+        "insider_cluster_buy",
+        "insider_net_buy",
+        "insider_selling",
+        "inst_accumulating",
+        "inst_accumulating_strong",
+        "julian_komar",
+        "leaders",
+        "minervini_tt",
+        "setup_quality_leaders",
+        "vcp_tight",
+        "vcp_triad_coiling",
+    }
+)
+# Older ids the UI still uses for the Minervini and CANSLIM presets.
+_ALIAS_IDS = frozenset({"minervini_trend_template", "canslim_template"})
+PACKAGED_SCREEN_IDS = _CATALOG_PRESET_IDS | _ALIAS_IDS
+# Listed with their status; the UI hides them unless "Show deprecated" is on.
+DEPRECATED_SCREEN_IDS = frozenset({"capex_mrt_art_disagree", "insider_selling", "vcp_tight"})
+
 
 def test_packaged_screen_templates_list_and_detail_require_membership(user, tenant, tenant_membership_factory):
     tenant_membership_factory(user=user, tenant=tenant)
@@ -21,15 +51,13 @@ def test_packaged_screen_templates_list_and_detail_require_membership(user, tena
         assert response.status_code == 200
         templates = response.json()["templates"]
         ids = {template["id"] for template in templates}
-        # The 16 screen presets in SigmaRail's template catalog, plus the two older ids
-        # the UI still uses for the Minervini and CANSLIM presets.
-        assert len(templates) == 18
-        assert {"minervini_tt", "minervini_trend_template", "canslim", "canslim_template"} <= ids
-        # Deprecated presets are listed with their status; the UI hides them by default.
+        assert len(templates) == len(ids)
+        assert ids == PACKAGED_SCREEN_IDS
         statuses = {template["id"]: template["status"] for template in templates}
-        assert set(statuses.values()) == {"active", "deprecated"}
-        assert statuses["minervini_trend_template"] == "active"
-        assert statuses["vcp_tight"] == "deprecated"
+        assert {template_id for template_id, value in statuses.items() if value == "deprecated"} == (
+            DEPRECATED_SCREEN_IDS
+        )
+        assert {statuses[template_id] for template_id in ids - DEPRECATED_SCREEN_IDS} == {"active"}
 
         detail = client.get("/api/screens/templates/minervini_trend_template")
         assert detail.status_code == 200

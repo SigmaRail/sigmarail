@@ -975,6 +975,13 @@ class TestAllTenantsQuery:
         graphene_client.set_tenant_dependent_context(None, None)
         executed = graphene_client.query(query)
         executed_tenants = executed["data"]["allTenants"]["edges"]
+        assert len(executed_tenants) == len(tenants)
+        # allTenants is ordered by id; hashids do not sort like the numbers they encode.
+        tenants_by_id = sorted(tenants, key=lambda tenant: tenant.id.id)
+        assert tenants_by_id == tenants
+        assert [edge["node"]["id"] for edge in executed_tenants] == [
+            to_global_id("TenantType", str(tenant.id)) for tenant in tenants_by_id
+        ]
         for idx, executed_tenant in enumerate(executed_tenants):
             assert executed_tenant["node"]["id"] == to_global_id("TenantType", str(tenants[idx].id))
             assert executed_tenant["node"]["name"] == tenants[idx].name
