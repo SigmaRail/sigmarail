@@ -14,6 +14,7 @@ from apps.sigmarail_bridge.models import (
 )
 from sigmarail_studio_mcp.backtest_runner.worker import _claim_pending_job
 
+from .test_screen_templates import PACKAGED_SCREEN_IDS
 from .v3_examples import example
 
 pytestmark = pytest.mark.django_db
@@ -999,8 +1000,7 @@ def test_workspace_screen_list_is_scoped_and_keeps_legacy_screens_read_only(
     assert response.status_code == 200
     screens = response.json()["screens"]
     system_screens = [screen for screen in screens if screen.get("is_system")]
-    assert len(system_screens) == 23
-    assert "canslim" in {str(screen["id"]) for screen in system_screens}
+    assert sorted(str(screen["id"]) for screen in system_screens) == sorted(PACKAGED_SCREEN_IDS)
     assert [(screen["id"], screen.get("is_shared", False)) for screen in screens if not screen.get("is_system")] == [
         ("shared:old-123", True),
         (str(WorkspaceScreen.objects.get(name="Workspace screen").id), False),
@@ -1041,8 +1041,8 @@ def test_workspace_screen_list_marks_malformed_shared_catalog_unavailable(
     assert "temporarily unavailable" in payload["shared_catalog_warning"]
     assert "Built-in templates" in payload["shared_catalog_warning"]
     screens = payload["screens"]
-    assert len([screen for screen in screens if screen.get("is_system")]) == 23
     system_screens = [screen for screen in screens if screen.get("is_system")]
+    assert sorted(str(screen["id"]) for screen in system_screens) == sorted(PACKAGED_SCREEN_IDS)
     assert all(screen.get("spec", {}).get("from") == "daily_screener" for screen in system_screens)
     assert [screen["name"] for screen in screens if not screen.get("is_system")] == ["Workspace screen"]
 
@@ -1143,7 +1143,7 @@ def test_saved_screens_are_private_between_members_of_the_same_workspace(
 
     assert listed.status_code == 200
     listed_screens = listed.json()["screens"]
-    assert len([screen for screen in listed_screens if screen.get("is_system")]) == 23
+    assert sorted(str(screen["id"]) for screen in listed_screens) == sorted(PACKAGED_SCREEN_IDS)
     assert all(screen.get("is_system") for screen in listed_screens)
     assert hidden.status_code == 404
     assert deleted.status_code == 404

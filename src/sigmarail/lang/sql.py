@@ -32,6 +32,7 @@ from sigmarail_spec.lang import (
     Lte,
     Max,
     Min,
+    Rank,
     Mul,
     Neq,
     Node,
@@ -172,6 +173,34 @@ def _if(n: If, lo: _Lowering) -> exp.Expression:
     )
 
 
+def _rank(n: Rank, lo: _Lowering) -> exp.Expression:
+    """Average-rank percentile over the rows that pass WHERE (ADR 0034).
+
+    ``(rank_min + rank_max) / (2 * n)`` with ascending ranks 1..n, so ties share their average
+    rank, the top value is 1 and a single row is 1. Rows whose value is NULL get NULL and
+    sit in their own partition, so they never count in another row's ``n``.
+    """
+    value = lo(n.of)
+    descending_is_top = n.direction == "desc"
+
+    def window(func: exp.Expression, *, ordered: bool, frame: bool = False) -> exp.Expression:
+        partition = [lo(n.within)] if n.within is not None else []
+        partition.append(exp.Is(this=_paren(value.copy()), expression=exp.Null()))
+        order = (exp.Order(expressions=[exp.Ordered(this=value.copy(), desc=not descending_is_top)])
+                 if ordered else None)
+        spec = (exp.WindowSpec(kind="RANGE", start="UNBOUNDED", start_side="PRECEDING", end="CURRENT ROW")
+                if frame else None)
+        return exp.Window(this=func, partition_by=partition, order=order, spec=spec)
+
+    low = window(exp.Anonymous(this="rank"), ordered=True)
+    high = window(exp.Count(this=exp.Star()), ordered=True, frame=True)
+    total = window(exp.Count(this=exp.Star()), ordered=False)
+    pct = exp.Div(this=exp.Paren(this=exp.Add(this=low, expression=high)),
+                  expression=exp.Paren(this=exp.Mul(this=exp.Literal.number(2), expression=total)))
+    return exp.Case(ifs=[exp.If(this=exp.Is(this=_paren(value.copy()), expression=exp.Null()), true=exp.Null())],
+                    default=pct)
+
+
 LOWERINGS: dict[type[Node], Callable[[Any, _Lowering], exp.Expression]] = {
     Lit: _lit, Ref: _ref,
     Gt: _cmp(exp.GT), Gte: _cmp(exp.GTE), Lt: _cmp(exp.LT), Lte: _cmp(exp.LTE),
@@ -179,7 +208,7 @@ LOWERINGS: dict[type[Node], Callable[[Any, _Lowering], exp.Expression]] = {
     All: _all, Any_: _any, Not: _not,
     Add: _arith(exp.Add), Sub: _arith(exp.Sub), Mul: _arith(exp.Mul), Div: _div,
     Min: _extreme("least"), Max: _extreme("greatest"), Abs: _abs,
-    IsKnown: _is_known, Coalesce: _coalesce, If: _if,
+    IsKnown: _is_known, Coalesce: _coalesce, If: _if, Rank: _rank,
 }
 """Node type → lowering. A host adding a node with an ``sql`` backend registers it here."""
 

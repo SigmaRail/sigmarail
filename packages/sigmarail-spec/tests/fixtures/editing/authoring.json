@@ -590,6 +590,31 @@
           "kind": "expr"
         }
       ]
+    },
+    {
+      "type": "rank",
+      "returns": "any",
+      "fields": [
+        {
+          "name": "of",
+          "required": true,
+          "kind": "expr"
+        },
+        {
+          "name": "direction",
+          "required": true,
+          "kind": "enum",
+          "values": [
+            "asc",
+            "desc"
+          ]
+        },
+        {
+          "name": "within",
+          "required": false,
+          "kind": "literal"
+        }
+      ]
     }
   ],
   "fields": [

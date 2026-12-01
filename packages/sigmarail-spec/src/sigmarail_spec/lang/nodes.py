@@ -626,15 +626,69 @@ class If(Node):
         return f"if {self.when.describe()} then {_wrap(self.then)} otherwise {_wrap(self.otherwise)}"
 
 
+class Rank(Node):
+    """Percentile rank, 0 to 1, of ``of`` among the query's rows on the session (ADR 0034).
+
+    Only rows that pass the query's ``where`` count; ``order_by`` and ``limit`` do not change
+    it. ``desc`` gives the highest value 1, ``asc`` the lowest. ``within`` ranks inside each
+    group of a row field. Ties share their average rank; a row with an unknown ``of`` has an
+    unknown rank and is left out of the others' denominator. Computed in SQL only: rules read
+    the result as a row field.
+    """
+
+    type: Literal["rank"] = "rank"
+    of: Expr
+    direction: Literal["asc", "desc"]
+    within: Ref | None = None
+
+    def children(self):
+        out: tuple[tuple[str, Node], ...] = (("of", self.of),)
+        return out + ((("within", self.within),) if self.within is not None else ())
+
+    def check(self, cx, path=""):
+        if cx.backend != "sql":
+            cx.error("rank_sql_only", path, "rank is computed in the Universe query; read its result as a row field")
+            return None
+        if _contains(self.of, Rank):
+            cx.error("nested_rank", _join(path, "of"), "rank can't be taken of another rank")
+            return None
+        typed = self.of.check(cx, _join(path, "of"))
+        if typed is None:
+            return None
+        if typed.type != "number":
+            cx.error("type_mismatch", _join(path, "of"), f"rank needs a number, got {typed.type}")
+            return None
+        if self.within is not None:
+            if self.within.ns != "row":
+                cx.error("namespace_not_allowed", _join(path, "within"), "within must be a row field")
+                return None
+            group = self.within.check(cx, _join(path, "within"))
+            if group is None:
+                return None
+        return Typed("number")
+
+    def evaluate(self, ctx):
+        raise EvaluationError("rank is computed in SQL; read its result as a row field")
+
+    def describe(self):
+        side = "highest" if self.direction == "desc" else "lowest"
+        text = f"the percentile rank of {_wrap(self.of)} ({side} = 1)"
+        return text + (f" within {self.within.describe()}" if self.within is not None else "")
+
+
+def _contains(node: Node, cls: type[Node]) -> bool:
+    return isinstance(node, cls) or any(_contains(child, cls) for _, child in node.children())
+
+
 Expr = Annotated[
-    Lit | Ref | Gt | Gte | Lt | Lte | Eq | Neq | In | All | Any_ | Not | Add | Sub | Mul | Div | Min | Max | Abs | IsKnown | Coalesce | If,
+    Lit | Ref | Gt | Gte | Lt | Lte | Eq | Neq | In | All | Any_ | Not | Add | Sub | Mul | Div | Min | Max | Abs | IsKnown | Coalesce | If | Rank,
     Field(discriminator="type"),
 ]
 """Any expression node."""
 
 NODE_TYPES: tuple[type[Node], ...] = (
     Lit, Ref, Gt, Gte, Lt, Lte, Eq, Neq, In, All, Any_, Not,
-    Add, Sub, Mul, Div, Min, Max, Abs, IsKnown, Coalesce, If,
+    Add, Sub, Mul, Div, Min, Max, Abs, IsKnown, Coalesce, If, Rank,
 )
 
 for _cls in NODE_TYPES:
@@ -666,6 +720,7 @@ __all__ = [
     "Neq",
     "Node",
     "Not",
+    "Rank",
     "Ref",
     "Sub",
 ]
