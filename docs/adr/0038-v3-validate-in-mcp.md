@@ -1,6 +1,6 @@
 # 0038. SigmaRail MCP validates a version 3 document without saving; the schema 2 tools are removed
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-01, #131)
 - **Date:** 2026-12-01
 - **Context doc:** [strategy-editing.md](../architecture/strategy-editing.md), sections 3.2 and 5. Builds on 0025, 0027 and 0029; answers #123.
 
