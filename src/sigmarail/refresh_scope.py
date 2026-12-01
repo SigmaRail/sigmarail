@@ -6,7 +6,8 @@ Two kinds of change are planned separately:
   own latest stored date. The latest date is rewritten too, so a partly written
   last session is completed.
 * **Restated history.** A ticker is restated when its SEP/SFP prices differ from
-  the values stored in ``daily_metrics``. Restated tickers are refreshed over
+  the values stored in ``daily_metrics``, or SEP/SFP has a row ``daily_metrics``
+  lacks on a date it already covers (history moved by a rename, ADR 0024). Restated tickers are refreshed over
   their full history in per-ticker transforms. Date-scoped transforms refresh
   every ticker from the earliest *action date*, the date from which a restated
   ticker's scale-invariant inputs (returns, ratios, ranks) changed.
@@ -225,6 +226,19 @@ pairs AS (
         if(t.closeadj >= {RATIO_MIN_PRICE} AND s.closeadj > 0, s.closeadj / t.closeadj, NULL) AS ratio
     FROM tgt AS t
     INNER JOIN src AS s ON s.ticker = t.ticker AND s.date = t.date
+    UNION ALL
+    -- Source rows with no stored row, on dates the target already covers:
+    -- history moved to this ticker by a rename (ADR 0024) or backfilled.
+    -- Later dates are new sessions, not restatements.
+    SELECT
+        s.ticker AS ticker,
+        s.date AS date,
+        true AS differs,
+        true AS differs_split,
+        CAST(NULL AS Nullable(Float64)) AS ratio
+    FROM src AS s
+    LEFT ANTI JOIN tgt AS t ON s.ticker = t.ticker AND s.date = t.date
+    WHERE s.date <= (SELECT max(date) FROM daily_metrics)
 ),
 monthly AS (
     SELECT

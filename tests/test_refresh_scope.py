@@ -292,6 +292,12 @@ INSERT INTO sep SELECT t, d, p, p*1.01, p*0.99, if(t='DDD' AND i=150, p+1, p), 1
                     t='EEE' AND i<290, 0.97, 1.0), 3), now()
 FROM base WHERE t != 'FFF';
 INSERT INTO sfp SELECT t, d, p, p*1.01, p*0.99, p, 1000, round(p, 3), now() FROM base WHERE t = 'FFF';
+-- GGG: a rename moved sessions 0-199 to it; daily_metrics holds 200 onward.
+INSERT INTO tickers VALUES ('GGG','SEP',now());
+INSERT INTO sep SELECT 'GGG', d, p, p, p, p, 1000, p, now() FROM base WHERE t = 'BBB';
+INSERT INTO daily_metrics SELECT 'GGG', d, p, p, p, p, 1000, p, now() FROM base WHERE t = 'BBB' AND i >= 200;
+-- BBB: a new session after daily_metrics' latest date is not a restatement.
+INSERT INTO sep SELECT 'BBB', d + 7, p, p*1.01, p*0.99, p, 1000, round(p, 3), now() FROM base WHERE t = 'BBB' AND i = 299;
 """
 
 
@@ -303,7 +309,10 @@ def test_restatement_query_on_synthetic_prices():
         capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL, check=True,
     ).stdout
     rows = {r.split("\t")[0]: r.split("\t")[1:] for r in out.strip().splitlines()}
-    assert set(rows) == {"AAA", "CCC", "DDD", "EEE"}
+    assert set(rows) == {"AAA", "CCC", "DDD", "EEE", "GGG"}
+    # GGG: rows moved in by a rename count as restated, split-adjusted history.
+    assert rows["GGG"][0] == "2024-01-01" and rows["GGG"][3] == "1"
+    assert rows["GGG"][1] < "2024-10-11"
     # AAA: rescaled before the ex-date; refreshed from the last rescaled row.
     assert rows["AAA"] == ["2024-01-01", "2024-12-13", "1970-01-01", "0"]
     # CCC: an older ratio break moves its action date back to that month.
