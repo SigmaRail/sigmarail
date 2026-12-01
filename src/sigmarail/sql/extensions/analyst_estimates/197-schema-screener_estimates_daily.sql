@@ -267,7 +267,7 @@ surp_eps AS (
     SELECT
         ticker,
         available_at,
-        argMax(period_end_date, (period_end_date, vendor, lastupdated)) AS period_end_date,
+        argMax(period_end_date, (period_end_date, vendor, lastupdated)) AS last_period_end_date,
         argMax(reported, (period_end_date, vendor, lastupdated)) AS eps_last_reported,
         argMax(estimate_at_print, (period_end_date, vendor, lastupdated)) AS eps_last_estimate,
         argMax(surprise_pct, (period_end_date, vendor, lastupdated)) AS eps_last_surprise_pct,
@@ -282,7 +282,7 @@ surp_sales AS (
     SELECT
         ticker,
         available_at,
-        argMax(period_end_date, (period_end_date, vendor, lastupdated)) AS period_end_date,
+        argMax(period_end_date, (period_end_date, vendor, lastupdated)) AS last_period_end_date,
         argMax(reported, (period_end_date, vendor, lastupdated)) AS sales_last_reported,
         argMax(estimate_at_print, (period_end_date, vendor, lastupdated)) AS sales_last_estimate,
         argMax(surprise_pct, (period_end_date, vendor, lastupdated)) AS sales_last_surprise_pct,

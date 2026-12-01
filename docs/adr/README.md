@@ -39,6 +39,7 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0021](0021-source-field-names.md) | Exposed fields keep their source field name | Accepted | adding or renaming screener, catalog or MCP fields |
 | [0022](0022-structure-bands-and-extension.md) | Moving-average structure bands and volatility-scaled extension metrics | Accepted | `ema21d`, EMA transforms, ATR-distance or z-scored extension metrics |
 | [0023](0023-breadth-by-universe.md) | Market breadth components by point-in-time universe | Accepted | `broad_market_breadth`, McClellan breadth, regime breadth inputs |
+| [0024](0024-price-history-renames.md) | Keep every stored price row; the loader applies Sharadar renames | Accepted | `sep`/`sfp` loading, `daily_prices`, ticker renames and reused symbols, price-mart inputs, LEAN map files |
 | [0025](0025-v3-only.md) | Version 3 is the only strategy implementation; schema 2 is abandoned | Accepted | anything that reads, edits or runs schema 2 strategies, `PipelineDocument`, legacy editors or MCP pipeline tools |
 | [0026](0026-shared-strategy-editing.md) | People and agents edit one strategy document; runs keep their own copy | Accepted | strategy saving and versioning, MCP strategy editing tools, Studio editor sync |
 | [0027](0027-save-incomplete-run-valid.md) | Saving accepts an incomplete strategy; running requires a valid one | Accepted | strategy save validation, run admission, diagnostics |

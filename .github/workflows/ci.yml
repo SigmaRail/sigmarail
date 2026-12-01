@@ -230,7 +230,7 @@ jobs:
     permissions:
       contents: read
     env:
-      LEAN_IMAGE: ghcr.io/sigmarail/lean/lean-clickhouse@sha256:802fe2e08a41e6acc0ca0de8a64819e4e099b8af9c793327b6bca0f98fb9de03
+      LEAN_IMAGE: ghcr.io/sigmarail/lean/lean-clickhouse@sha256:ebc5b51cf7f277cd9514be21409b38fd4766f783d153b9a32c30fe9e6bb93402
     steps:
       - name: Prepare isolated Docker credentials
         run: |
@@ -388,7 +388,7 @@ jobs:
     permissions:
       contents: read
     env:
-      LEAN_IMAGE: ghcr.io/sigmarail/lean/lean-clickhouse@sha256:802fe2e08a41e6acc0ca0de8a64819e4e099b8af9c793327b6bca0f98fb9de03
+      LEAN_IMAGE: ghcr.io/sigmarail/lean/lean-clickhouse@sha256:ebc5b51cf7f277cd9514be21409b38fd4766f783d153b9a32c30fe9e6bb93402
     steps:
       - name: Prepare isolated Docker credentials
         run: |
