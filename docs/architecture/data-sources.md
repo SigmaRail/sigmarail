@@ -57,6 +57,28 @@ Two vendors supply five-minute bars, stored as delivered in `ext_price_5m` ([INT
 - **Spin-offs.** Against Alpaca's split-adjusted bars, MarketParquet's prices differ by a constant factor for stocks that later spun off a business: GE 0.623 (0.599 before 2019), DD 0.418, IBM 0.956, MMM 0.836, T 0.755, XPO 0.594 (8 sessions from 2016 to 2022, about 175 symbols each, measured 2026-11-30).
 - **Half days.** MarketParquet's ETF files have no after-hours bars on early-close days.
 
+## Analyst estimates
+
+The `analyst_estimates` module ([optional data modules](../OPTIONAL_DATA_MODULES.md)) stores
+Street consensus snapshots and reported actuals from the public Dolt earnings dataset
+(vendor `zacks_dolt`, CC BY-SA 4.0). Snapshots are weekly and almost all are dated on a weekend.
+The feed carries no publication times, so `available_at` is derived; anything that cannot be
+dated keeps the zero default and is left out of historical projections.
+
+| Table | `available_at` |
+|---|---|
+| `ext_analyst_estimates_analyst_consensus_asof` | the end of `asof_date` (23:59:59.999 New York), so a snapshot first counts at the next session's close |
+| `ext_analyst_estimates_analyst_actuals` | the end of the earlier of: the ticker's first snapshot after the last one in which the quarter was still the current EPS quarter (that snapshot + 7 days when none follows), and the SF1 `date` of the quarter's ARQ row (the SEC filing date) |
+
+- Both actuals rules trail the earnings release, by up to a week, and never precede it. Measured on
+  production 2026-12-01: the roll dates 140,000 of 169,063 actuals (median 33 days after quarter
+  end), the filing date 129,495 (median 39), and together 158,499; most of the 10,564 left are
+  before the snapshot history begins (2017-10-26).
+- MR dimensions are ignored for filing dates: their `date` is the report period, not a filing.
+- The Vera-era tables `analyst_consensus_asof` and `analyst_actuals` were copied into the module
+  tables with these rules by `deploy/migrations/2026-12-01-analyst-estimates-module-tables.sql`.
+  A loader that records publication times directly should replace the derivation.
+
 ## Storage notes
 
 - Every source table is a `ReplacingMergeTree`. Unmerged duplicates are common (up to 58% of recent rows in some marts), so transforms read with `FINAL` (#61, `tests/test_transform_final_reads.py`).
