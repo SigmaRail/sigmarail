@@ -1,0 +1,335 @@
+"""Decide which rows a nightly populate rewrites (ADR 0031, refined by ADR 0032).
+
+Two kinds of change are planned separately:
+
+* **New sessions.** Each price-derived target refreshes every ticker from its
+  own latest stored date. The latest date is rewritten too, so a partly written
+  last session is completed.
+* **Restated history.** A ticker is restated when its SEP/SFP prices differ from
+  the values stored in ``daily_metrics``. Restated tickers are refreshed over
+  their full history in per-ticker transforms. Date-scoped transforms refresh
+  every ticker from the earliest *action date*, the date from which a restated
+  ticker's scale-invariant inputs (returns, ratios, ranks) changed.
+
+Detection compares values rather than ``lastupdated``. Sharadar restamps many
+rows each night without changing them, and such a restamp refreshes nothing.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Set
+
+logger = logging.getLogger(__name__)
+
+# Sharadar price tables that feed every price-derived transform.
+PRICE_SOURCES = frozenset({"sep", "sfp"})
+
+# Columns daily_metrics copies from SEP/SFP. Any difference marks a restatement.
+SPLIT_ADJUSTED_COLUMNS = ("open", "high", "low", "close", "volume")
+PRICE_COLUMNS = SPLIT_ADJUSTED_COLUMNS + ("closeadj",)
+
+GRAINS = ("ticker", "date")
+
+# Relative tolerance for "the stored value equals the source value".
+VALUE_TOLERANCE = 1e-9
+# Relative shift in the monthly median source/stored closeadj ratio that marks
+# an older break. Sharadar rounds closeadj, so single-bar ratios are too noisy
+# to compare; a month's median is not. Rows stored below $1 are left out.
+RATIO_BREAK_TOLERANCE = 1e-3
+RATIO_MIN_PRICE = 1.0
+# Ratio breaks this close to the last differing date are the same restatement.
+RATIO_BREAK_MARGIN_MONTHS = 2
+
+DEFAULT_BUCKETS = 16
+EPOCH = date(1970, 1, 1)
+
+
+@dataclass(frozen=True)
+class RestatedTicker:
+    """A ticker whose stored prices no longer match Sharadar."""
+
+    ticker: str
+    first_diff: date
+    last_diff: date
+    ratio_break: Optional[date] = None
+    # True when split-adjusted prices (open, high, low, close, volume) changed,
+    # i.e. a split; False when only closeadj changed (a cash dividend).
+    split_adjusted_changed: bool = True
+
+    @property
+    def action_date(self) -> date:
+        """First date whose scale-invariant inputs changed.
+
+        A split or dividend rescales every earlier row by one factor, so returns
+        and ratios change only in windows that reach the last rescaled row. An
+        older shift in the source/stored ratio means an earlier restatement was
+        never applied; windows that reach it changed too.
+        """
+        if self.ratio_break and self.ratio_break < self.last_diff:
+            return self.ratio_break
+        return self.last_diff
+
+
+@dataclass
+class RefreshPlan:
+    """The restatements found at the start of one populate run."""
+
+    restated: Dict[str, RestatedTicker] = field(default_factory=dict)
+
+    @property
+    def tickers(self) -> List[str]:
+        return sorted(self.restated)
+
+    @property
+    def action_date(self) -> Optional[date]:
+        """Earliest action date: date-scoped transforms refresh from here."""
+        if not self.restated:
+            return None
+        return min(r.action_date for r in self.restated.values())
+
+    @property
+    def history_start(self) -> Optional[date]:
+        """Earliest differing row: per-ticker transforms refresh from here."""
+        if not self.restated:
+            return None
+        return min(r.first_diff for r in self.restated.values())
+
+    def restated_benchmarks(self, benchmarks: Iterable[str]) -> List[str]:
+        """Declared benchmarks whose split-adjusted prices were restated."""
+        return [
+            b for b in benchmarks
+            if b in self.restated and self.restated[b].split_adjusted_changed
+        ]
+
+    def summary(self, limit: int = 20) -> str:
+        if not self.restated:
+            return "no restated tickers"
+        preview = ", ".join(
+            f"{r.ticker}@{r.action_date}"
+            for r in sorted(self.restated.values(), key=lambda r: r.action_date)[:limit]
+        )
+        more = len(self.restated) - limit
+        if more > 0:
+            preview += f", … (+{more} more)"
+        return (
+            f"{len(self.restated)} restated ticker(s); history from {self.history_start}, "
+            f"action date {self.action_date}: {preview}"
+        )
+
+
+# --- transform metadata -------------------------------------------------------
+
+
+def transform_grain(config: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """The declared ``grain`` of a transform view, or None."""
+    if not config:
+        return None
+    grain = config.get("grain")
+    if grain is None:
+        return None
+    grain = str(grain).strip().lower()
+    if grain not in GRAINS:
+        raise ValueError(f"grain must be one of {GRAINS}, got {grain!r}")
+    return grain
+
+
+def transform_benchmarks(config: Optional[Mapping[str, Any]]) -> List[str]:
+    """Tickers whose split-adjusted prices a transform reads for every row.
+
+    A per-ticker transform that divides by SPY's close, or a market table that
+    stores SPY's close, changes on every date when SPY's split-adjusted prices
+    are restated. A dividend (closeadj only) does not change them.
+    """
+    if not config:
+        return []
+    return [str(t) for t in (config.get("benchmarks") or [])]
+
+
+def transform_lookahead_sessions(config: Optional[Mapping[str, Any]]) -> int:
+    """Sessions a transform reads after each output date (forward windows)."""
+    if not config:
+        return 0
+    return int(config.get("lookahead_sessions") or 0)
+
+
+def price_derived_targets(sources_by_target: Mapping[str, Iterable[str]]) -> Set[str]:
+    """Targets that read SEP/SFP directly or through other targets."""
+    derived: Set[str] = set()
+    changed = True
+    while changed:
+        changed = False
+        for target, sources in sources_by_target.items():
+            if target in derived:
+                continue
+            if any(s in PRICE_SOURCES or s in derived for s in sources):
+                derived.add(target)
+                changed = True
+    return derived
+
+
+# --- detection -----------------------------------------------------------------
+
+
+def _differs(column: str) -> str:
+    s, t = f"s.`{column}`", f"t.`{column}`"
+    return (
+        f"NOT ifNull(abs({s} - {t}) <= {VALUE_TOLERANCE} * greatest(abs({s}), abs({t})), "
+        f"isNull({s}) AND isNull({t}))"
+    )
+
+
+def restatement_query() -> str:
+    """Per-ticker restatement summary for one range of tickers [lo, hi).
+
+    An empty ``hi`` means no upper bound.
+
+    Returns (ticker, first_diff, last_diff, ratio_break, split_adjusted_changed)
+    for tickers with at least one differing row. ``ratio_break`` is the month before the earliest
+    shift in the monthly median closeadj ratio, or 1970-01-01 when none.
+    """
+    cols = ", ".join(f"p.`{c}`" for c in PRICE_COLUMNS)
+    tcols = ", ".join(f"`{c}`" for c in PRICE_COLUMNS)
+    differs = " OR ".join(_differs(c) for c in PRICE_COLUMNS)
+    differs_split = " OR ".join(_differs(c) for c in SPLIT_ADJUSTED_COLUMNS)
+    # Contiguous ticker ranges use the (ticker, date) primary key, so each
+    # range reads only its own rows.
+    in_range = "ticker >= {lo:String} AND ({hi:String} = '' OR ticker < {hi:String})"
+    in_range_p = in_range.replace("ticker", "p.ticker")
+    return f"""
+WITH
+src AS (
+    SELECT p.ticker AS ticker, p.date AS date, {cols}
+    FROM sep AS p FINAL
+    INNER JOIN tickers AS tk FINAL ON tk.ticker = p.ticker AND tk.`table` IN ('SEP', 'stocks')
+    WHERE {in_range_p}
+    UNION ALL
+    SELECT p.ticker AS ticker, p.date AS date, {cols}
+    FROM sfp AS p FINAL
+    INNER JOIN tickers AS tk FINAL ON tk.ticker = p.ticker AND tk.`table` IN ('SFP', 'funds')
+    WHERE {in_range_p}
+),
+tgt AS (
+    SELECT ticker, date, {tcols}
+    FROM daily_metrics FINAL
+    WHERE {in_range}
+),
+pairs AS (
+    SELECT
+        t.ticker AS ticker,
+        t.date AS date,
+        ({differs}) AS differs,
+        ({differs_split}) AS differs_split,
+        if(t.closeadj >= {RATIO_MIN_PRICE} AND s.closeadj > 0, s.closeadj / t.closeadj, NULL) AS ratio
+    FROM tgt AS t
+    INNER JOIN src AS s ON s.ticker = t.ticker AND s.date = t.date
+),
+monthly AS (
+    SELECT
+        ticker,
+        toStartOfMonth(date) AS month,
+        countIf(differs) AS n_diff,
+        countIf(differs_split) AS n_split,
+        minIf(date, differs) AS first_diff,
+        maxIf(date, differs) AS last_diff,
+        medianIf(ratio, ratio IS NOT NULL) AS r
+    FROM pairs
+    GROUP BY ticker, month
+),
+changed AS (
+    SELECT ticker FROM monthly GROUP BY ticker HAVING sum(n_diff) > 0
+),
+seq AS (
+    SELECT
+        ticker,
+        month,
+        n_diff,
+        n_split,
+        first_diff,
+        last_diff,
+        r,
+        lagInFrame(r, 1, nan) OVER w AS prev_r,
+        lagInFrame(month, 1) OVER w AS prev_month,
+        maxIf(last_diff, n_diff > 0) OVER (PARTITION BY ticker) AS ticker_last_diff
+    FROM monthly
+    WHERE ticker IN (SELECT ticker FROM changed)
+    WINDOW w AS (PARTITION BY ticker ORDER BY month ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+)
+SELECT
+    ticker,
+    minIf(first_diff, n_diff > 0) AS first_diff,
+    maxIf(last_diff, n_diff > 0) AS last_diff,
+    minIf(
+        prev_month,
+        r > 0 AND prev_r > 0
+        AND abs(r / prev_r - 1) > {RATIO_BREAK_TOLERANCE}
+        AND month < addMonths(toStartOfMonth(ticker_last_diff), -{RATIO_BREAK_MARGIN_MONTHS})
+    ) AS ratio_break,
+    sum(n_split) > 0 AS split_adjusted_changed
+FROM seq
+GROUP BY ticker
+ORDER BY ticker
+"""
+
+
+def _as_date(value: Any) -> Optional[date]:
+    if value is None:
+        return None
+    if isinstance(value, date):
+        d = value
+    else:
+        d = date.fromisoformat(str(value)[:10])
+    return None if d <= EPOCH else d
+
+
+def ticker_ranges(tickers: Iterable[str], buckets: int) -> List[tuple]:
+    """Split sorted tickers into ``buckets`` contiguous [lo, hi) ranges.
+
+    The first range starts at '' and the last has no upper bound (hi = ''),
+    so tickers missing from the list still fall in some range.
+    """
+    names = sorted(set(tickers))
+    if not names or buckets <= 1:
+        return [("", "")]
+    step = max(1, -(-len(names) // buckets))
+    bounds = names[step::step]
+    lows = [""] + bounds
+    highs = bounds + [""]
+    return list(zip(lows, highs))
+
+
+def detect_restatements(client, *, buckets: int = DEFAULT_BUCKETS, settings: Optional[Dict] = None) -> RefreshPlan:
+    """Compare SEP/SFP with daily_metrics and return the restated tickers."""
+    sql = restatement_query()
+    names = [
+        r[0] for r in client.query(
+            "SELECT DISTINCT ticker FROM tickers FINAL "
+            "WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds') ORDER BY ticker",
+            settings=settings or {},
+        ).result_rows
+    ]
+    plan = RefreshPlan()
+    for lo, hi in ticker_ranges(names, buckets):
+        result = client.query(sql, parameters={"lo": lo, "hi": hi}, settings=settings or {})
+        for ticker, first_diff, last_diff, ratio_break, split_changed in result.result_rows:
+            first, last = _as_date(first_diff), _as_date(last_diff)
+            if first is None or last is None:
+                continue
+            plan.restated[ticker] = RestatedTicker(
+                ticker=ticker,
+                first_diff=first,
+                last_diff=last,
+                ratio_break=_as_date(ratio_break),
+                split_adjusted_changed=bool(split_changed),
+            )
+    return plan
+
+
+def latest_target_date(client, target: str) -> Optional[date]:
+    """Latest stored date in a target, or None when it is empty."""
+    result = client.query(f"SELECT max(date) FROM {target}")
+    if not result.result_rows:
+        return None
+    return _as_date(result.result_rows[0][0])

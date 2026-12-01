@@ -40,6 +40,16 @@ from sigmarail.transform_sql import (
     transform_catalog,
     view_name_for,
 )
+from sigmarail.refresh_scope import (
+    PRICE_SOURCES,
+    RefreshPlan,
+    detect_restatements,
+    latest_target_date,
+    price_derived_targets,
+    transform_benchmarks,
+    transform_grain,
+    transform_lookahead_sessions,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -90,49 +100,21 @@ class DataPopulator:
         'events', 'sf2', 'sf3', 'sf3a', 'sf3b', 'sp500',
     }
 
-    # Marts whose rows must track vendor price rewrites (sep/sfp lastupdated).
-    PRICE_PIPELINE_TARGETS = frozenset({
-        'daily_prices',
-        'daily_metrics',
-        'daily_metrics_derived',
-        'daily_price_sequence',
-        'weekly_metrics',
-        'weekly_metrics_derived',
-        'relative_strength_base',
-        'relative_strength_ranks',
-        'relative_strength',
-        'broad_market_breadth',
-        'broad_market_breadth_weekly',
-        'market_trend_template',
-        'enhanced_bear_market_signals',
-        'market_regime_signals',
-        'market_regime_signals_daily',
-        'industry_group_strength',
-        'minervini_trend_template',
-        'daily_fundamentals',
-        'screener_fundamentals_daily',
-        'screener_price_tech_daily',
-        'stage_analysis',
-        'technical_ratings',
-        'accumulation_distribution_rating',
-        'screener_ratings',
-        'screener_ratings_daily',
-        'ownership_signals_daily',
-        'screener_stage_weekly_daily',
-        'screener_ownership_daily',
-    })
-
-    # Corporate actions that imply historical price restatement (matches recalculation_events_view).
-    RECALC_PRICE_ACTIONS = (
-        'split',
-        'spinoff',
-        'spinoffdividend',
-        'adrratiosplit',
-    )
-    # Cap auto lookback so one split does not force a full 1998→today universe refresh.
-    AUTO_RECALC_MAX_LOOKBACK_DAYS = 730
-    AUTO_RECALC_EVENT_LOOKBACK_DAYS = 14
+    # Completeness guard for the price spine: a partial daily_prices insert is
+    # invisible to value comparison, so recent sessions are checked by key.
     PRICE_COVERAGE_LOOKBACK_DAYS = 730
+    # Before the earliest SEP/SFP session (1997-12-31); a full-history
+    # refresh starts here.
+    FULL_HISTORY_START = '1997-01-01'
+    # Ticker list for the chunk being run; None means every ticker.
+    _chunk_scope: Optional[List[str]] = None
+    # Read transform definitions from source files instead of the catalog
+    # (--plan, which must not register views).
+    use_file_specs = False
+    # Restated tickers refresh in batches of this many tickers, over date
+    # chunks of this many days (ADR 0031: full history, few tickers).
+    SCOPED_TICKER_BATCH = 250
+    SCOPED_CHUNK_DAYS = 3650
 
     def __init__(self, modules: Optional[List[str]] = None):
         """Initialize the DataPopulator for the core or selected modules."""
@@ -146,6 +128,8 @@ class DataPopulator:
         if not self.client:
             raise RuntimeError(f"Failed to get ClickHouse client for mode '{app_config.mode}'")
         self._price_coverage_gap_start: Optional[str] = None
+        self._chunk_scope = None
+        self.use_file_specs = False
 
         # Define chunk size mappings
         self.chunk_size_mappings = {
@@ -263,119 +247,24 @@ class DataPopulator:
             )
             if declares_force_refresh:
                 params['force_refresh'] = 1 if force_refresh else 0
+            if 'scope_tickers' in sql_or_spec.param_names:
+                scoped = self._chunk_scope is not None
+                params['scope_all'] = 0 if scoped else 1
+                # A non-empty placeholder keeps the literal typed as Array(String).
+                params['scope_tickers'] = list(self._chunk_scope) if scoped else ['']
         elif '{force_refresh' in sql_or_spec:
             params['force_refresh'] = 1 if force_refresh else 0
         return params
 
-    def _chunk_source_newer_than_target(
-        self, target_table: str, chunk_start: str, chunk_end: str
-    ) -> bool:
-        """True when upstream source data is newer than target for this chunk.
-
-        After a Sharadar split rewrite, trading days already exist in the mart but
-        lastupdated on sep/sfp (or daily_metrics for downstream) is newer — do not skip.
-        Market-regime daily rows also depend on breadth, so freshness is compared
-        per date across daily_metrics, broad_market_breadth, and the target. A
-        chunk-wide maximum can hide an old date needing refresh behind a newer
-        target row on a different date.
-        """
-        if target_table not in self.PRICE_PIPELINE_TARGETS:
-            return False
-        try:
-            if target_table == 'market_regime_signals_daily':
-                result = self.client.query(
-                    f"""
-                    WITH
-                    source_daily AS (
-                        SELECT date, max(toUnixTimestamp(lastupdated)) AS daily_lu
-                        FROM daily_metrics FINAL
-                        WHERE date BETWEEN toDate('{chunk_start}') AND toDate('{chunk_end}')
-                        GROUP BY date
-                    ),
-                    source_breadth AS (
-                        SELECT date, max(toUnixTimestamp(last_populated)) AS breadth_lu
-                        FROM broad_market_breadth FINAL
-                        WHERE date BETWEEN toDate('{chunk_start}') AND toDate('{chunk_end}')
-                        GROUP BY date
-                    ),
-                    target_rows AS (
-                        SELECT date, max(toUnixTimestamp(lastupdated)) AS target_lu
-                        FROM {target_table} FINAL
-                        WHERE date BETWEEN toDate('{chunk_start}') AND toDate('{chunk_end}')
-                        GROUP BY date
-                    ),
-                    per_date_freshness AS (
-                        SELECT
-                            d.date,
-                            greatest(d.daily_lu, coalesce(b.breadth_lu, toUInt32(0))) AS source_lu,
-                            coalesce(t.target_lu, toUInt32(0)) AS target_lu
-                        FROM source_daily AS d
-                        LEFT JOIN source_breadth AS b ON b.date = d.date
-                        LEFT JOIN target_rows AS t ON t.date = d.date
-                    )
-                    SELECT countIf(source_lu > target_lu) > 0
-                    FROM per_date_freshness
-                    """
-                )
-                return bool(result.result_rows and result.result_rows[0][0])
-
-            if target_table == 'daily_metrics':
-                source_expr = f"""
-                    SELECT max(lastupdated) AS source_lu FROM (
-                        SELECT lastupdated FROM sep FINAL
-                        WHERE date BETWEEN toDate('{chunk_start}') AND toDate('{chunk_end}')
-                        UNION ALL
-                        SELECT lastupdated FROM sfp FINAL
-                        WHERE date BETWEEN toDate('{chunk_start}') AND toDate('{chunk_end}')
-                    )
-                """
-                target_expr = f"""
-                    SELECT max(lastupdated) FROM {target_table} FINAL
-                    WHERE date BETWEEN toDate('{chunk_start}') AND toDate('{chunk_end}')
-                """
-            else:
-                source_expr = f"""
-                    SELECT max(lastupdated) AS source_lu FROM daily_metrics FINAL
-                    WHERE date BETWEEN toDate('{chunk_start}') AND toDate('{chunk_end}')
-                """
-                target_expr = f"""
-                    SELECT max(lastupdated) FROM {target_table} FINAL
-                    WHERE date BETWEEN toDate('{chunk_start}') AND toDate('{chunk_end}')
-                """
-            result = self.client.query(
-                f"""
-                SELECT
-                    ({source_expr}) AS source_lu,
-                    ({target_expr}) AS target_lu
-                """
-            )
-            if not result.result_rows:
-                return False
-            source_lu, target_lu = result.result_rows[0]
-            if source_lu is None or target_lu is None:
-                return False
-            return source_lu > target_lu
-        except Exception as e:
-            logger.debug(f"    Chunk source-newer check skipped: {e}")
-            return False
-
     def _chunk_dates_already_populated(
         self, target_table: str, chunk_start: str, chunk_end: str
     ) -> bool:
-        """Skip chunks already filled (resume after SIGILL crash without --start-date).
+        """Skip chunks already filled (resume after a crash without --start-date).
 
-        Does not skip when upstream lastupdated is newer than the target (split rewrites).
+        Used only for transforms outside the price pipeline; price-derived
+        transforms run exactly the ranges the refresh plan names.
         """
         if os.environ.get('SIGMARAIL_POPULATE_FORCE_CHUNKS', '').strip().lower() in ('1', 'true', 'yes'):
-            return False
-        if (
-            self._price_coverage_gap_start
-            and target_table in self.PRICE_PIPELINE_TARGETS
-            and chunk_end >= self._price_coverage_gap_start
-        ):
-            # A partial daily_prices insert invalidates every downstream
-            # price-derived mart for the affected range, even when target
-            # timestamps make the chunk appear populated.
             return False
         try:
             result = self.client.query(
@@ -390,126 +279,10 @@ class DataPopulator:
             if not result.result_rows:
                 return False
             expected, populated = int(result.result_rows[0][0]), int(result.result_rows[0][1])
-            if expected > 0 and populated >= expected:
-                if self._chunk_source_newer_than_target(target_table, chunk_start, chunk_end):
-                    logger.info(
-                        f"    Chunk {chunk_start} to {chunk_end} has rows in {target_table} "
-                        f"but upstream lastupdated is newer — not skipping"
-                    )
-                    return False
-                return True
+            return expected > 0 and populated >= expected
         except Exception as e:
             logger.debug(f"    Chunk resume check skipped: {e}")
         return False
-
-    def get_recalculation_events(
-        self, lookback_days: Optional[int] = None
-    ) -> Dict[str, Any]:
-        """Query recalculation_events_view for recent price-impacting corporate actions.
-
-        Returns dict with keys: events (list), tickers (list), min_recalc_start (str|None),
-        event_count (int).
-        """
-        days = lookback_days if lookback_days is not None else self.AUTO_RECALC_EVENT_LOOKBACK_DAYS
-        empty: Dict[str, Any] = {
-            'events': [],
-            'tickers': [],
-            'min_recalc_start': None,
-            'event_count': 0,
-        }
-        try:
-            cutoff = (datetime.now().date() - timedelta(days=days)).strftime('%Y-%m-%d')
-            action_list = ", ".join(f"'{a}'" for a in self.RECALC_PRICE_ACTIONS)
-            result = self.client.query(
-                f"""
-                SELECT
-                    toString(date) AS event_date,
-                    action,
-                    ticker,
-                    toString(recalculation_start_date) AS recalc_start
-                FROM recalculation_events_view
-                WHERE date >= toDate('{cutoff}')
-                  AND action IN ({action_list})
-                  AND source = 'actions'
-                ORDER BY date DESC, ticker
-                LIMIT 500
-                """
-            )
-            rows = result.result_rows or []
-            if not rows:
-                return empty
-            events = [
-                {
-                    'date': r[0],
-                    'action': r[1],
-                    'ticker': r[2],
-                    'recalculation_start_date': r[3],
-                }
-                for r in rows
-            ]
-            tickers = sorted({e['ticker'] for e in events if e.get('ticker')})
-            recalc_dates = [
-                e['recalculation_start_date']
-                for e in events
-                if e.get('recalculation_start_date') and e['recalculation_start_date'] != '1970-01-01'
-            ]
-            min_recalc = min(recalc_dates) if recalc_dates else None
-            return {
-                'events': events,
-                'tickers': tickers,
-                'min_recalc_start': min_recalc,
-                'event_count': len(events),
-            }
-        except Exception as e:
-            logger.warning(f"Could not query recalculation_events_view: {e}")
-            return empty
-
-    def apply_auto_recalc_events(
-        self,
-        explicit_start: Optional[str],
-        force_refresh: bool,
-        enabled: bool = True,
-    ) -> Tuple[Optional[str], bool]:
-        """Widen start date and enable force_refresh when recent split/spinoff events exist.
-
-        Caps lookback at AUTO_RECALC_MAX_LOOKBACK_DAYS. Does not override an explicit
-        --start-date. Returns (effective_start_or_None, force_refresh).
-        """
-        if not enabled:
-            return explicit_start, force_refresh
-        if explicit_start:
-            # Explicit range is authoritative; still allow caller force_refresh.
-            return explicit_start, force_refresh
-
-        info = self.get_recalculation_events()
-        if info['event_count'] == 0:
-            return explicit_start, force_refresh
-
-        today = datetime.now().date()
-        floor = (today - timedelta(days=self.AUTO_RECALC_MAX_LOOKBACK_DAYS)).strftime('%Y-%m-%d')
-        min_recalc = info['min_recalc_start'] or floor
-        # Cap: never go earlier than floor for auto daily runs.
-        effective_start = max(min_recalc, floor)
-
-        tickers_preview = ', '.join(info['tickers'][:20])
-        if len(info['tickers']) > 20:
-            tickers_preview += f", … (+{len(info['tickers']) - 20} more)"
-        logger.info(
-            "Auto-recalc: %s price-impacting event(s) in last %s days; "
-            "tickers=[%s]; enabling force_refresh from %s (capped at %s-day lookback)",
-            info['event_count'],
-            self.AUTO_RECALC_EVENT_LOOKBACK_DAYS,
-            tickers_preview,
-            effective_start,
-            self.AUTO_RECALC_MAX_LOOKBACK_DAYS,
-        )
-        print(
-            f"🔁 Auto-recalc: {info['event_count']} event(s); "
-            f"force-refresh from {effective_start} "
-            f"(tickers: {tickers_preview})",
-            flush=True,
-        )
-        return effective_start, True
 
     def _get_all_derived_tables(self) -> List[str]:
         """All derived tables written by transform SQL — parsed from transform targets.
@@ -567,11 +340,12 @@ class DataPopulator:
         (e.g. unit tests without a client); legacy insert-shape files run when
         no registered view covers their target (dual-shape migration path).
         """
-        try:
-            specs = transform_catalog(self.client)
-        except Exception as e:
-            logger.warning(f"Transform catalog read failed; falling back to files: {e}")
-            specs = []
+        specs = []
+        if not self.use_file_specs:
+            try:
+                specs = transform_catalog(self.client)
+            except Exception as e:
+                logger.warning(f"Transform catalog read failed; falling back to files: {e}")
 
         if specs:
             file_by_view = {
@@ -1059,10 +833,6 @@ class DataPopulator:
             return None
 
         try:
-            # Limit freshness check to last 2 years to avoid expensive full table scans
-            from datetime import date, timedelta
-            two_years_ago = (date.today() - timedelta(days=730)).strftime('%Y-%m-%d')
-
             # Determine if table supports FINAL (ReplacingMergeTree) or not (MergeTree)
             # For now, try FINAL and catch errors
             final_clause = "FINAL"
@@ -1072,16 +842,14 @@ class DataPopulator:
                 # Handle sep/sfp (can be checked individually or together)
                 source_query = f"""
                     SELECT date, {source_timestamp_col} FROM {source_table} {final_clause}
-                    WHERE date >= '{two_years_ago}'
-                      AND {source_timestamp_col} >= toDateTime('1970-01-01 00:00:00')
+                    WHERE {source_timestamp_col} >= toDateTime('1970-01-01 00:00:00')
                 """
             elif source_table == 'sf1':
                 # Handle sf1 with optional dimension
                 dimension_filter = f"AND dimension = '{sf1_dimension}'" if sf1_dimension else ""
                 source_query = f"""
                     SELECT calendardate as date, {source_timestamp_col} FROM sf1 {final_clause}
-                    WHERE calendardate >= '{two_years_ago}'
-                      AND {source_timestamp_col} >= toDateTime('1970-01-01 00:00:00')
+                    WHERE {source_timestamp_col} >= toDateTime('1970-01-01 00:00:00')
                     {dimension_filter}
                 """
             else:
@@ -1090,16 +858,14 @@ class DataPopulator:
                 source_date_col = 'date'
                 source_query = f"""
                     SELECT {source_date_col} AS date, {source_timestamp_col} FROM {source_table} {final_clause}
-                    WHERE {source_date_col} >= '{two_years_ago}'
-                      AND {source_timestamp_col} >= toDateTime('1970-01-01 00:00:00')
+                    WHERE {source_timestamp_col} >= toDateTime('1970-01-01 00:00:00')
                 """
 
             # Build target query
             target_query = f"""
                 SELECT date, max({target_timestamp_col}) as target_last_updated
                 FROM {target_table} {final_clause}
-                WHERE date >= '{two_years_ago}'
-                  AND {target_timestamp_col} >= toDateTime('1970-01-01 00:00:00')
+                WHERE {target_timestamp_col} >= toDateTime('1970-01-01 00:00:00')
                 GROUP BY date
             """
 
@@ -1187,8 +953,6 @@ class DataPopulator:
                     return None
             else:
                 # Check sep/sfp together with UNION ALL (matches SQL pattern)
-                from datetime import date, timedelta
-                two_years_ago = (date.today() - timedelta(days=730)).strftime('%Y-%m-%d')
                 try:
                     query = f"""
                         WITH
@@ -1198,12 +962,10 @@ class DataPopulator:
                                 max({source_timestamp_col}) as source_last_updated
                             FROM (
                                 SELECT date, {source_timestamp_col} FROM sep FINAL
-                                WHERE date >= '{two_years_ago}'
-                                  AND {source_timestamp_col} >= toDateTime('1970-01-01 00:00:00')
+                                WHERE {source_timestamp_col} >= toDateTime('1970-01-01 00:00:00')
                                 UNION ALL
                                 SELECT date, {source_timestamp_col} FROM sfp FINAL
-                                WHERE date >= '{two_years_ago}'
-                                  AND {source_timestamp_col} >= toDateTime('1970-01-01 00:00:00')
+                                WHERE {source_timestamp_col} >= toDateTime('1970-01-01 00:00:00')
                             ) s
                             GROUP BY date
                         ),
@@ -1212,8 +974,7 @@ class DataPopulator:
                                 date,
                                 max({target_timestamp_col}) as target_last_updated
                             FROM {target} FINAL
-                            WHERE date >= '{two_years_ago}'
-                              AND {target_timestamp_col} >= toDateTime('1970-01-01 00:00:00')
+                            WHERE {target_timestamp_col} >= toDateTime('1970-01-01 00:00:00')
                             GROUP BY date
                         ),
                         dates_needing_update AS (
@@ -1322,94 +1083,19 @@ class DataPopulator:
             logger.warning("Could not check daily_prices source coverage: %s", e)
         return None
 
-    def _get_sep_incremental_start_date(self) -> Optional[str]:
-        """Return earliest date where sep/sfp is out-of-sync with daily_metrics, or None if unavailable.
+    def _latest_target_start(self, target: Optional[str]) -> str:
+        """Start at the target's latest stored date, so it is completed and extended.
 
-        This finds the earliest date that needs updating by comparing source freshness (sep/sfp)
-        against target freshness (daily_metrics) per date.
-
-        DEPRECATED: Use _get_freshness_start_date_for_transform() for transform-specific checks.
-        Kept for backwards compatibility.
+        An empty or unreadable target starts from the beginning of history.
         """
-        try:
-            query = """
-            WITH
-            source_date_freshness AS (
-                SELECT
-                    date,
-                    max(lastupdated) as source_last_updated
-                FROM (
-                    SELECT date, lastupdated FROM sep FINAL
-                    WHERE lastupdated >= toDateTime('1970-01-01 00:00:00')
-                    UNION ALL
-                    SELECT date, lastupdated FROM sfp FINAL
-                    WHERE lastupdated >= toDateTime('1970-01-01 00:00:00')
-                ) s
-                GROUP BY date
-            ),
-            target_date_freshness AS (
-                SELECT
-                    date,
-                    max(lastupdated) as target_last_updated
-                FROM daily_metrics FINAL
-                WHERE lastupdated >= toDateTime('1970-01-01 00:00:00')
-                GROUP BY date
-            ),
-            dates_needing_update AS (
-                SELECT
-                    COALESCE(s.date, t.date) as date
-                FROM source_date_freshness s
-                FULL OUTER JOIN target_date_freshness t ON s.date = t.date
-                WHERE t.target_last_updated IS NULL  -- Missing date
-                   OR s.source_last_updated > t.target_last_updated  -- Source is newer
-            )
-            SELECT toString(min(date))
-            FROM dates_needing_update
-            """
-            result = self.client.query(query)
-            if result.result_rows and result.result_rows[0][0]:
-                date_str = result.result_rows[0][0]
-                # ClickHouse returns '1970-01-01' (minimum Date) when min() is called on empty set
-                # This means nothing needs updating, so return None
-                if date_str == '1970-01-01':
-                    return None
-                return date_str
-            return None
-        except Exception as e:
-            logger.warning(f"Could not determine incremental start date from freshness check: {e}")
-            return None
-
-    def _execute_transform_for_chunk(self, sql_or_spec, chunk_start: str, chunk_end: str, overall_start_date: str = None, overall_end_date: str = None) -> bool:
-        """Execute a SQL transform for a specific chunk."""
-        label = self._transform_label(sql_or_spec)
-        try:
-            logger.debug(f"    Executing SQL: {label} for chunk {chunk_start} to {chunk_end}")
-
-            params = {
-                'chunk_start_date': chunk_start,
-                'chunk_end_date': chunk_end
-            }
-            # Add overall date range for freshness checks (if provided)
-            if overall_start_date and overall_end_date:
-                params['overall_start_date'] = overall_start_date
-                params['overall_end_date'] = overall_end_date
-
-            sql_content = self._transform_run_sql(sql_or_spec, params)
-            cmd_params = None if isinstance(sql_or_spec, TransformSpec) and sql_or_spec.shape == 'view' else params
-            settings = self._populate_query_settings(sql_or_spec)
-            settings['max_execution_time'] = 1800
-            self.client.command(sql_content, parameters=cmd_params, settings=settings)
-
-            logger.info(f"    Successfully populated metric: {label} for chunk {chunk_start} to {chunk_end}.")
-            return True
-        except Exception as e:
-            logger.error(f"    Failed to execute {label} for chunk {chunk_start} to {chunk_end}: {e}")
-            return False
-
-    def _fallback_start_date_when_freshness_unknown(self) -> str:
-        """When a transform has no freshness boundary, avoid scanning from 1999."""
-        from datetime import date, timedelta
-        return (date.today() - timedelta(days=730)).strftime('%Y-%m-%d')
+        if target:
+            try:
+                latest = latest_target_date(self.client, target)
+                if latest:
+                    return latest.strftime('%Y-%m-%d')
+            except Exception as e:
+                logger.warning("Could not read latest date of %s: %s", target, e)
+        return self.FULL_HISTORY_START
 
     def _resolve_transform_start_date(
         self,
@@ -1420,11 +1106,21 @@ class DataPopulator:
         if explicit_start:
             return explicit_start
         if force_refresh:
-            return '1999-01-01'
+            return self.FULL_HISTORY_START
         transform_start = self._get_freshness_start_date_for_transform(sql_or_spec)
-        if transform_start:
-            return transform_start
-        return self._fallback_start_date_when_freshness_unknown()
+        latest_start = self._latest_target_start(self._transform_target_table(sql_or_spec))
+        return min(transform_start, latest_start) if transform_start else latest_start
+
+    def _price_derived_targets(self) -> set:
+        """Targets that read SEP/SFP directly or through another target."""
+        try:
+            specs = self._get_transform_specs(['all'])
+        except Exception as e:
+            logger.warning("Could not read transform schedule for lineage: %s", e)
+            specs = []
+        return price_derived_targets(
+            {s.target: (s.config or {}).get('sources', []) for s in specs if s.target}
+        )
 
     def populate_metrics(
         self,
@@ -1432,9 +1128,16 @@ class DataPopulator:
         end_date: str = None,
         metrics_to_process: List[str] = None,
         force_refresh: bool = False,
-        auto_recalc_events: bool = False,
+        plan_only: bool = False,
     ) -> bool:
-        """Populate metrics tables with the specified parameters."""
+        """Populate metrics tables.
+
+        With ``--start-date`` or ``--force-refresh`` every requested transform
+        runs that range for every ticker. Otherwise price-derived transforms
+        follow the refresh plan (ADR 0031, refined by 0032) and the others
+        follow their source freshness. ``plan_only`` logs the ranges and writes
+        nothing.
+        """
         try:
             from datetime import date
             if not end_date:
@@ -1445,26 +1148,14 @@ class DataPopulator:
             # schedule; do not rebuild that schedule from source files here.
             sql_files = self._get_transform_specs(metrics_to_process)
             explicit_start = start_date
-            explicit_start, force_refresh = self.apply_auto_recalc_events(
-                explicit_start,
-                force_refresh,
-                enabled=auto_recalc_events,
-            )
+            manual = bool(explicit_start or force_refresh)
             self._price_coverage_gap_start = None
-            if not explicit_start and not force_refresh:
-                self._price_coverage_gap_start = self._get_daily_prices_coverage_gap_start()
-                if self._price_coverage_gap_start:
-                    logger.warning(
-                        "daily_prices has incomplete source coverage since %s; refreshing price-derived marts from that date",
-                        self._price_coverage_gap_start,
-                    )
+            self._chunk_scope = None
 
             if force_refresh and not explicit_start:
-                logger.info("Force refresh enabled with no explicit start date; defaulting to 1999-01-01")
+                logger.info("Force refresh enabled with no explicit start date; defaulting to %s", self.FULL_HISTORY_START)
             elif explicit_start:
                 logger.info(f"Using explicitly provided start_date {explicit_start} for all transforms")
-            else:
-                logger.info("Using per-transform freshness start dates (not a single global minimum)")
 
             print(f"📅 End date: {end_date}", flush=True)
             if explicit_start:
@@ -1476,74 +1167,30 @@ class DataPopulator:
                 print("⚠️ No SQL files found to process", flush=True)
                 return True
 
+            price_derived = set() if manual else self._price_derived_targets()
+            plan: Optional[RefreshPlan] = None
+            if any(spec.target in price_derived for spec in sql_files):
+                self._price_coverage_gap_start = self._get_daily_prices_coverage_gap_start()
+                if self._price_coverage_gap_start:
+                    logger.warning(
+                        "daily_prices has incomplete source coverage since %s; refreshing price-derived marts from that date",
+                        self._price_coverage_gap_start,
+                    )
+                plan = detect_restatements(self.client, settings=self._populate_query_settings())
+                logger.info("Refresh plan: %s", plan.summary())
+                print(f"🧭 Refresh plan: {plan.summary()}", flush=True)
+
             logger.info(f"Found {len(sql_files)} transforms to process")
             print(f"📁 Found {len(sql_files)} transforms to process", flush=True)
 
-            # Process each transform in schedule order
             for spec in sql_files:
-                label = self._transform_label(spec)
-                file_start = self._resolve_transform_start_date(spec, explicit_start, force_refresh)
-                if (
-                    not explicit_start
-                    and not force_refresh
-                    and self._price_coverage_gap_start
-                    and spec.target in self.PRICE_PIPELINE_TARGETS
-                ):
-                    file_start = min(file_start, self._price_coverage_gap_start)
-                logger.info(f"Processing transform: {label} ({file_start} to {end_date})")
-                print(f"🔄 Processing: {label} ({file_start} → {end_date})", flush=True)
-
-                chunk_size_days = self._get_chunk_size_for_transform(spec)
-
-                if chunk_size_days is None:
-                    # No chunking - execute once for entire timeframe
-                    logger.info(f"  Processing {label} for complete timeframe")
-                    if not self._execute_transform_without_params(spec):
-                        raise Exception(f"Failed to execute {label}")
-                    print(f"✅ Completed: {label}", flush=True)
+                if spec.target in price_derived:
+                    self._run_planned_transform(spec, plan, price_derived, end_date, plan_only)
                 else:
-                    # Determine chunks and process each one
-                    chunks = self._determine_processing_chunks(file_start, end_date, chunk_size_days)
-                    logger.info(f"  Processing {label} in {len(chunks)} chunks of {chunk_size_days} days")
-                    merge_table = self._transform_target_table(spec)
+                    self._run_freshness_transform(spec, explicit_start, force_refresh, end_date, plan_only)
 
-                    for idx, (chunk_start, chunk_end) in enumerate(chunks):
-                        gap_refresh = bool(
-                            self._price_coverage_gap_start
-                            and spec.target in self.PRICE_PIPELINE_TARGETS
-                            and chunk_end >= self._price_coverage_gap_start
-                        )
-                        chunk_force_refresh = force_refresh or gap_refresh
-                        if (
-                            not chunk_force_refresh
-                            and merge_table
-                            and self._chunk_dates_already_populated(
-                                merge_table, chunk_start, chunk_end
-                            )
-                        ):
-                            logger.info(
-                                f"    ⏭️  Skipping chunk {chunk_start} to {chunk_end} "
-                                f"({merge_table} already has trading days in range)"
-                            )
-                            continue
-                        logger.info(
-                            "    Processing chunk: %s to %s%s",
-                            chunk_start,
-                            chunk_end,
-                            " (force refresh for source-key gap)" if gap_refresh and not force_refresh else "",
-                        )
-                        if not self._execute_transform_for_chunk_with_recovery(
-                            spec,
-                            chunk_start,
-                            chunk_end,
-                            chunk_size_days,
-                            merge_table=merge_table,
-                            force_refresh=chunk_force_refresh,
-                        ):
-                            raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
-
-                    print(f"✅ Completed: {label}", flush=True)
-
+            if plan_only:
+                return True
             self._warn_on_empty_targets(sql_files)
             if any(spec.target == 'screener_price_tech_daily' for spec in sql_files):
                 self._verify_screener_price_tech_coverage(end_date)
@@ -1554,6 +1201,183 @@ class DataPopulator:
         except Exception as e:
             logger.error(f"Error during metrics population: {e}")
             raise
+
+    def _run_freshness_transform(
+        self,
+        spec,
+        explicit_start: Optional[str],
+        force_refresh: bool,
+        end_date: str,
+        plan_only: bool = False,
+    ) -> None:
+        """Run a transform from its source freshness, or the manual range."""
+        label = self._transform_label(spec)
+        file_start = self._resolve_transform_start_date(spec, explicit_start, force_refresh)
+        logger.info(f"Processing transform: {label} ({file_start} to {end_date})")
+        print(f"🔄 Processing: {label} ({file_start} → {end_date})", flush=True)
+        if plan_only:
+            return
+
+        chunk_size_days = self._get_chunk_size_for_transform(spec)
+        if chunk_size_days is None:
+            logger.info(f"  Processing {label} for complete timeframe")
+            if not self._execute_transform_without_params(spec):
+                raise Exception(f"Failed to execute {label}")
+            print(f"✅ Completed: {label}", flush=True)
+            return
+
+        chunks = self._determine_processing_chunks(file_start, end_date, chunk_size_days)
+        logger.info(f"  Processing {label} in {len(chunks)} chunks of {chunk_size_days} days")
+        merge_table = self._transform_target_table(spec)
+        for chunk_start, chunk_end in chunks:
+            if (
+                not force_refresh
+                and merge_table
+                and self._chunk_dates_already_populated(merge_table, chunk_start, chunk_end)
+            ):
+                logger.info(
+                    f"    ⏭️  Skipping chunk {chunk_start} to {chunk_end} "
+                    f"({merge_table} already has trading days in range)"
+                )
+                continue
+            logger.info("    Processing chunk: %s to %s", chunk_start, chunk_end)
+            if not self._execute_transform_for_chunk_with_recovery(
+                spec,
+                chunk_start,
+                chunk_end,
+                chunk_size_days,
+                merge_table=merge_table,
+                force_refresh=force_refresh,
+            ):
+                raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
+        print(f"✅ Completed: {label}", flush=True)
+
+    def _planned_date_start(
+        self,
+        spec,
+        plan: Optional[RefreshPlan],
+        price_derived: set,
+    ) -> str:
+        """Earliest date this transform refreshes for every ticker.
+
+        The minimum of: the target's latest stored date (new sessions), the
+        plan's action date less any forward window, the freshness of sources
+        outside the price pipeline, and the price-spine coverage gap.
+        """
+        config = spec.config or {}
+        starts = [self._latest_target_start(spec.target)]
+        if plan is not None and plan.action_date:
+            lookahead = transform_lookahead_sessions(config)
+            # Calendar days covering the forward window, with holiday margin.
+            margin = timedelta(days=(lookahead * 7) // 5 + 10) if lookahead else timedelta(0)
+            starts.append((plan.action_date - margin).strftime('%Y-%m-%d'))
+            restated_benchmarks = plan.restated_benchmarks(transform_benchmarks(config))
+            if restated_benchmarks and transform_grain(config) == 'date':
+                # Stored benchmark levels (e.g. spy_close) change on every date.
+                starts.append(min(plan.restated[b].first_diff for b in restated_benchmarks).strftime('%Y-%m-%d'))
+        if self._price_coverage_gap_start:
+            starts.append(self._price_coverage_gap_start)
+        for source in config.get('sources', []):
+            if source in price_derived or source in PRICE_SOURCES or source == 'tickers':
+                continue
+            fresh = self._get_freshness_start_date_for_source(
+                source,
+                spec.target,
+                config.get('sf1_dimension') if source == 'sf1' else None,
+                config.get('source_timestamp_column', 'lastupdated'),
+                config.get('target_timestamp_column', 'lastupdated'),
+            )
+            if fresh:
+                starts.append(fresh)
+        return min(starts)
+
+    def _run_planned_transform(
+        self,
+        spec,
+        plan: Optional[RefreshPlan],
+        price_derived: set,
+        end_date: str,
+        plan_only: bool = False,
+    ) -> None:
+        """Run a price-derived transform over the ranges the refresh plan names."""
+        label = self._transform_label(spec)
+        config = spec.config or {}
+        grain = transform_grain(config)
+        if grain is None:
+            raise ValueError(
+                f"{label} reads SEP/SFP prices but declares no grain; "
+                "add \"grain\": \"ticker\" or \"date\" to its view COMMENT and re-register views"
+            )
+        chunk_size_days = self._get_chunk_size_for_transform(spec)
+        if chunk_size_days is None:
+            # Unchunked transforms rebuild their whole target on each run.
+            logger.info(f"Processing transform: {label} (complete timeframe)")
+            print(f"🔄 Processing: {label} (complete timeframe)", flush=True)
+            if plan_only:
+                return
+            if not self._execute_transform_without_params(spec):
+                raise Exception(f"Failed to execute {label}")
+            print(f"✅ Completed: {label}", flush=True)
+            return
+
+        date_start = self._planned_date_start(spec, plan, price_derived)
+        ticker_scope: List[str] = []
+        history_start: Optional[str] = None
+        if grain == 'ticker' and plan is not None and plan.restated:
+            if plan.restated_benchmarks(transform_benchmarks(config)):
+                # Every row reads the benchmark: refresh every ticker.
+                date_start = min(date_start, plan.history_start.strftime('%Y-%m-%d'))
+            else:
+                ticker_scope = plan.tickers
+                history_start = plan.history_start.strftime('%Y-%m-%d')
+
+        if ticker_scope and history_start < date_start:
+            msg = (
+                f"{label}: {len(ticker_scope)} restated ticker(s) {history_start} → {end_date}; "
+                f"all tickers {date_start} → {end_date}"
+            )
+        else:
+            msg = f"{label}: all tickers {date_start} → {end_date}"
+            ticker_scope = []
+        logger.info(f"Processing transform: {msg}")
+        print(f"🔄 Processing: {msg}", flush=True)
+        if plan_only:
+            return
+
+        merge_table = self._transform_target_table(spec)
+        if ticker_scope:
+            # Rows from date_start on are rewritten for every ticker below.
+            scoped_end = (datetime.strptime(date_start, '%Y-%m-%d') - timedelta(days=1)).strftime('%Y-%m-%d')
+            scoped_chunk_days = max(chunk_size_days, self.SCOPED_CHUNK_DAYS)
+            for b in range(0, len(ticker_scope), self.SCOPED_TICKER_BATCH):
+                batch = ticker_scope[b:b + self.SCOPED_TICKER_BATCH]
+                self._chunk_scope = batch
+                try:
+                    for chunk_start, chunk_end in self._determine_processing_chunks(
+                        history_start, scoped_end, scoped_chunk_days
+                    ):
+                        logger.info(
+                            "    Processing %s restated ticker(s), chunk %s to %s",
+                            len(batch), chunk_start, chunk_end,
+                        )
+                        if not self._execute_transform_for_chunk_with_recovery(
+                            spec, chunk_start, chunk_end, scoped_chunk_days,
+                            merge_table=merge_table, force_refresh=True,
+                        ):
+                            raise Exception(
+                                f"Failed to execute {label} for restated tickers, chunk {chunk_start} to {chunk_end}"
+                            )
+                finally:
+                    self._chunk_scope = None
+
+        for chunk_start, chunk_end in self._determine_processing_chunks(date_start, end_date, chunk_size_days):
+            logger.info("    Processing chunk: %s to %s", chunk_start, chunk_end)
+            if not self._execute_transform_for_chunk_with_recovery(
+                spec, chunk_start, chunk_end, chunk_size_days,
+                merge_table=merge_table, force_refresh=True,
+            ):
+                raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
+        print(f"✅ Completed: {label}", flush=True)
 
     def _verify_screener_price_tech_coverage(self, end_date: str) -> None:
         """Fail if the latest processed price-spine date is missing or partial.
@@ -1681,14 +1505,9 @@ def main():
     parser.add_argument('--force-refresh', action='store_true', help='(Optional) Ignore upstream freshness checks and process exactly the requested date range without requiring --rebuild.')
     parser.add_argument('--register-views', action='store_true', help='Register all xform_* transform views and exit (no population).')
     parser.add_argument(
-        '--auto-recalc-events',
-        action=argparse.BooleanOptionalAction,
-        default=False,
-        help=(
-            'When recent split/spinoff/ADR events exist in recalculation_events_view, '
-            'auto-widen start date (capped) and enable full-universe force-refresh. '
-            'Default: off. Use only for an intentional full-universe rematerialize.'
-        ),
+        '--plan',
+        action='store_true',
+        help='Log the refresh plan and the range each transform would run, then exit without writing.',
     )
     args = parser.parse_args()
 
@@ -1729,7 +1548,13 @@ def main():
             logger.info("No --metrics specified, skipping metrics population.")
             return 0
 
-        skip_schema = os.getenv("SIGMARAIL_SKIP_SCHEMA") == "1"
+        if args.plan and args.rebuild:
+            print("❌ --plan writes nothing and cannot be combined with --rebuild", flush=True)
+            return 2
+        # --plan reads transform definitions from source files and never
+        # changes the database, so the schema is not loaded.
+        skip_schema = os.getenv("SIGMARAIL_SKIP_SCHEMA") == "1" or bool(args.plan)
+        populator.use_file_specs = bool(args.plan)
 
         # Load schema files only when needed (metrics processing or rebuild)
         if args.metrics is not None or args.rebuild:
@@ -1795,7 +1620,7 @@ def main():
                 end_date=args.end_date,
                 metrics_to_process=metrics_to_run,
                 force_refresh=(args.force_refresh or args.rebuild),
-                auto_recalc_events=bool(args.auto_recalc_events),
+                plan_only=bool(args.plan),
             )
 
             if not metrics_processed_range:

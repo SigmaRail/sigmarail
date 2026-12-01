@@ -17,7 +17,8 @@ def test_resolve_transform_start_date_uses_explicit():
 def test_resolve_transform_start_date_force_refresh_default():
     pop = DataPopulator.__new__(DataPopulator)
     sql = Path("01-daily-metrics.sql")
-    assert pop._resolve_transform_start_date(sql, None, True) == "1999-01-01"
+    assert pop._resolve_transform_start_date(sql, None, True) == DataPopulator.FULL_HISTORY_START
+    assert DataPopulator.FULL_HISTORY_START <= "1997-12-31"
 
 
 def test_get_freshness_skips_non_temporal_source():
