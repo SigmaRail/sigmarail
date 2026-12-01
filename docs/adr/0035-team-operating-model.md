@@ -1,6 +1,6 @@
 # 0035. Agents work as a quant team: platform, research and independent validation
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-01, #120)
 - **Date:** 2026-12-01
 - **Context doc:** none yet; the procedures are the `cycle` and `review-panel` skills
 
