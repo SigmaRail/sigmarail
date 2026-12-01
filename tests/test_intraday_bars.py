@@ -77,6 +77,7 @@ def test_marketparquet_insert_reads_new_york_wall_clock_and_labels_the_adjustmen
     sql = intraday_bars.marketparquet_insert_sql(date(2026, 11, 30))
     assert "toDateTime(toString(toDateTime(timestamp, 'UTC')), 'America/New_York')" in sql
     assert "'marketparquet', 'split', toDate('2026-11-30')" in sql
+    assert "(source, symbol, asset_type, timestamp_utc," in sql and "SELECT 'marketparquet', symbol, asset_type," in sql
     assert sql.endswith("FORMAT Parquet")
 
 

@@ -2,8 +2,8 @@
 
 SigmaRail keeps five-minute bars from two vendors in one table, `ext_price_5m`, outside the
 Sharadar-owned core schema. Each row is stored as the vendor delivered it. The columns `source`,
-`feed` and `adjustment` say what a row is, and they are part of the key, so both vendors' bars
-for the same symbol and time can sit side by side.
+`feed`, `adjustment` and `asset_type` say what a row is, and they are part of the key, so both
+vendors' bars for the same symbol and time can sit side by side.
 
 Sharadar's daily bar stays the authority for daily open, high, low, close and volume. What the
 two vendors' bars mean, and how they differ, is in
@@ -35,6 +35,11 @@ sends each file to ClickHouse, which parses it. It changes one thing: the files 
 wall-clock times as UTC, and the loader stores the true UTC instant. Prices and volume stay
 split-adjusted, marked `adjustment = 'split'` with the download date in `adjusted_as_of`, because
 the adjustment goes stale at the next split.
+
+The archive lists 75 symbols in both its stock and its ETF file on the same day, between 2019
+and 2026, and some of them are different securities. The file's `asset_type` (`Stock` or `ETF`)
+is stored and is part of the key, so neither bar replaces the other. Alpaca supplies no asset
+type, so its rows leave the column empty.
 
 ```sh
 sigmarail-load-intraday marketparquet --mode prod --adjusted-as-of 2026-11-30
