@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
-"""Show and update the work board that coordinates agent sessions.
+"""Claim work and see what other agent sessions hold (AGENTS.md, "Development cycle").
 
-The board is the private GitHub project "SigmaRail" (number 1 in the SigmaRail
-organization). Each issue or draft item is one piece of work; the fields
-Status, Session, Area, Cycle and "Waiting on" say who has it and where it
-stands (AGENTS.md, "Development cycle").
+A claim is a branch on `origin` named `<type>/<issue>-<slug>`, for example
+`fix/88-backend-known-failures`. Git refuses to create a branch that already
+exists, so two sessions cannot take the same branch, and any session, on this
+machine or in the cloud, can see the claims with `git ls-remote`. Who holds a
+claim and what it waits for is kept in this repository's local Git config,
+which every worktree on this machine shares and which is never pushed.
 
-    agent-board.py                      show work in flight
-    agent-board.py show --all           also show Inbox, Ready and Todo
-    agent-board.py claim 88 --session "Fix backend tests" --area backend
-    agent-board.py status 88 Review
-    agent-board.py wait 88 "owner: merge #120"
-    agent-board.py release 88
-    agent-board.py hook                 session-start output; never fails
+    agent-board.py                       show claims and open pull requests
+    agent-board.py claim 88 fix/88-backend-known-failures --session "<chat title>" --area backend
+    agent-board.py wait 88 "owner: merge #119"      (no text clears it)
+    agent-board.py release 88            drop the local record; delete an unused branch
+    agent-board.py hook                  session-start output; never fails
+    agent-board.py project 88 --status Review [--waiting "owner: ..."]
 
-It needs the GitHub CLI (`gh`), signed in with access to the project, and uses
-only the standard library.
+`claim` creates the branch on `origin` at `origin/main` and a worktree for it.
+`project` updates the private GitHub project "SigmaRail", the owner's planning
+view. Only the lead session runs it: the project's API quota is small and is
+shared by every session, so nothing else here depends on it.
+
+Needs `git` and the GitHub CLI (`gh`); standard library only.
 """
 
 from __future__ import annotations
@@ -24,220 +29,304 @@ import argparse
 import functools
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 from pathlib import Path
 
 OWNER = "SigmaRail"
-PROJECT = "1"
 REPO = "SigmaRail/sigmarail"
-IN_FLIGHT = ("In Progress", "Review", "Staging Acceptance", "Blocked")
-QUEUED = ("Ready", "Todo", "Inbox")
-# Reading the board costs GitHub API quota that every session shares, so the
-# session-start hook reuses its last output for a few minutes.
+PROJECT = "1"
+AREAS = ("spec", "data", "lean", "backend", "mcp", "webapp", "ci", "docs")
+CLAIM_REF = re.compile(r"^refs/heads/([a-z]+/(\d+)-[a-z0-9][a-z0-9._-]*)$")
+BRANCH = re.compile(r"^[a-z]+/(\d+)-[a-z0-9][a-z0-9._-]*$")
 HOOK_CACHE = Path.home() / ".cache" / "sigmarail" / "agent-board-hook.txt"
-HOOK_CACHE_SECONDS = 300
+HOOK_CACHE_SECONDS = 60
+FAILURES = (RuntimeError, OSError, ValueError, KeyError, subprocess.TimeoutExpired)
 
 
-def gh(*args: str, timeout: int = 30) -> str:
-    result = subprocess.run(
-        ["gh", *args], capture_output=True, text=True, timeout=timeout, check=False
-    )
-    if result.returncode != 0:
-        raise RuntimeError(result.stderr.strip() or "gh failed: " + " ".join(args))
-    return result.stdout
+def run(*args: str, timeout: int = 30, check: bool = True) -> subprocess.CompletedProcess:
+    result = subprocess.run(list(args), capture_output=True, text=True, timeout=timeout, check=False)
+    if check and result.returncode != 0:
+        raise RuntimeError(result.stderr.strip() or "failed: " + " ".join(args))
+    return result
 
 
-def items() -> list[dict]:
-    out = gh("project", "item-list", PROJECT, "--owner", OWNER, "--limit", "200", "--format", "json")
-    return json.loads(out)["items"]
+def git(*args: str, check: bool = True) -> str:
+    return run("git", *args, check=check).stdout.strip()
 
 
-@functools.cache
-def fields() -> dict[str, dict]:
-    out = gh("project", "field-list", PROJECT, "--owner", OWNER, "--format", "json")
-    return {field["name"]: field for field in json.loads(out)["fields"]}
+def rest(path: str):
+    """One call to GitHub's REST API, which has its own, larger quota."""
+    return json.loads(run("gh", "api", path).stdout)
 
 
-@functools.cache
-def project_id() -> str:
-    return gh("project", "view", PROJECT, "--owner", OWNER, "--format", "json", "-q", ".id").strip()
+# --- claims ---------------------------------------------------------------
 
 
-def number(item: dict) -> int | None:
-    return (item.get("content") or {}).get("number")
+def remote_claims() -> dict[int, str]:
+    """Issue number -> branch, for every claim branch on origin."""
+    claims: dict[int, str] = {}
+    for line in git("ls-remote", "--heads", "origin").splitlines():
+        match = CLAIM_REF.match(line.split("\t")[-1])
+        if match:
+            claims[int(match.group(2))] = match.group(1)
+    return claims
 
 
-def find(number_wanted: int) -> dict:
-    for item in items():
-        if number(item) == number_wanted:
-            return item
-    url = f"https://github.com/{REPO}/issues/{number_wanted}"
-    out = gh("project", "item-add", PROJECT, "--owner", OWNER, "--url", url, "--format", "json")
-    return json.loads(out)
+def note(issue: int, key: str) -> str:
+    return git("config", "--local", "--get", f"claim.{issue}.{key}", check=False)
 
 
-def set_field(item_id: str, name: str, value: str | None) -> None:
-    field = fields().get(name)
-    if field is None:
-        raise RuntimeError(f"the project has no field named {name!r}")
-    base = ["project", "item-edit", "--id", item_id, "--project-id", project_id(), "--field-id", field["id"]]
-    if value is None or value == "":
-        gh(*base, "--clear")
-    elif "options" in field:
-        options = {option["name"].lower(): option["id"] for option in field["options"]}
-        if value.lower() not in options:
-            raise RuntimeError(f"{name} must be one of: " + ", ".join(o["name"] for o in field["options"]))
-        gh(*base, "--single-select-option-id", options[value.lower()])
+def set_note(issue: int, key: str, value: str | None) -> None:
+    if value:
+        git("config", "--local", f"claim.{issue}.{key}", value)
     else:
-        gh(*base, "--text", value)
+        git("config", "--local", "--unset", f"claim.{issue}.{key}", check=False)
 
 
-def row(item: dict) -> str:
-    ref = f"#{number(item)}" if number(item) else "draft"
-    kind = (item.get("content") or {}).get("type", "")
-    if kind == "PullRequest":
-        ref = "PR " + ref
-    parts = [f"{ref:<8}", f"{item.get('status') or '-':<18}", f"[{item.get('area') or '-'}]"]
-    parts.append((item.get("title") or "")[:70])
-    line = " ".join(parts)
-    extras = []
-    if item.get("session"):
-        extras.append("session: " + item["session"])
-    if item.get("cycle"):
-        extras.append("cycle: " + item["cycle"])
-    if item.get("linked pull requests"):
-        extras.append("PR: " + ", ".join(url.rsplit("/", 1)[-1] for url in item["linked pull requests"]))
-    if item.get("waiting on"):
-        extras.append("WAITING ON " + item["waiting on"])
-    if extras:
-        line += "\n" + " " * 9 + "; ".join(extras)
-    return line
+def primary_checkout() -> Path:
+    return Path(git("worktree", "list", "--porcelain").splitlines()[0].split(" ", 1)[1])
 
 
-def show(include_queued: bool) -> str:
-    all_items = items()
+def worktree_path(branch: str) -> Path:
+    primary = primary_checkout()
+    return primary.parent / ".worktrees" / f"{primary.name}-{branch.replace('/', '-')}"
+
+
+def claim(issue: int, branch: str, session: str, area: str, cycle: str | None) -> int:
+    match = BRANCH.match(branch)
+    if not match or int(match.group(1)) != issue:
+        raise RuntimeError(f"the branch must be named <type>/{issue}-<slug>, in lower case")
+    if area not in AREAS:
+        raise RuntimeError("area must be one of: " + ", ".join(AREAS))
+    held = remote_claims().get(issue)
+    if held and held != branch:
+        print(f"#{issue} is already claimed by branch {held}" + holder_text(issue) + ".", file=sys.stderr)
+        return 1
+    holder = note(issue, "session")
+    if held and holder and holder != session:
+        print(f"#{issue} is held by session {holder!r} on {held}. Message that session.", file=sys.stderr)
+        return 1
+    if not held:
+        git("fetch", "--quiet", "origin", "main")
+        base = git("rev-parse", "origin/main")
+        # Creating the branch is the lock. The lease says "only if the branch does not
+        # exist", and the report must say the branch is new ("*"): a branch that already
+        # exists at the same commit reports "=" and is someone else's claim.
+        push = run("git", "push", "--porcelain", f"--force-with-lease=refs/heads/{branch}:",
+                   "origin", f"{base}:refs/heads/{branch}", check=False)
+        created = any(line.startswith("*\t") for line in push.stdout.splitlines())
+        if push.returncode != 0 or not created:
+            print(f"#{issue}: another session created {branch} first. Run the board again and "
+                  "message the holder.", file=sys.stderr)
+            return 1
+    for key, value in (("session", session), ("area", area), ("cycle", cycle), ("branch", branch)):
+        set_note(issue, key, value)
+    path = worktree_path(branch)
+    if not path.exists():
+        git("fetch", "--quiet", "origin", branch)
+        git("worktree", "add", "--quiet", "-B", branch, str(path), f"origin/{branch}")
+        git("-C", str(path), "branch", "--quiet", f"--set-upstream-to=origin/{branch}")
+    print(f"#{issue} claimed on {branch}\nworktree: {path}")
+    return 0
+
+
+def release(issue: int) -> int:
+    branch = remote_claims().get(issue)
+    if branch:
+        git("fetch", "--quiet", "origin", "main", branch)
+        if git("rev-parse", f"origin/{branch}") == git("merge-base", f"origin/{branch}", "origin/main"):
+            pulls = rest(f"repos/{REPO}/pulls?state=all&head={OWNER}:{branch}")
+            if not pulls:
+                git("push", "--quiet", "origin", "--delete", branch)
+                path = worktree_path(branch)
+                if path.exists():
+                    git("worktree", "remove", str(path))  # refuses if it holds changes
+                git("branch", "--quiet", "-D", branch, check=False)
+                print(f"#{issue}: deleted the unused branch {branch} and its worktree")
+        else:
+            print(f"#{issue}: {branch} has commits, so it stays on origin")
+    git("config", "--local", "--remove-section", f"claim.{issue}", check=False)
+    print(f"#{issue}: released")
+    return 0
+
+
+def holder_text(issue: int) -> str:
+    holder = note(issue, "session")
+    return f" (session {holder!r})" if holder else ""
+
+
+# --- board ----------------------------------------------------------------
+
+
+def board() -> str:
+    claims = remote_claims()
+    pulls = rest(f"repos/{REPO}/pulls?state=open&per_page=100")
+    by_branch = {pull["head"]["ref"]: pull for pull in pulls}
     lines = []
-    flight = [item for item in all_items if item.get("status") in IN_FLIGHT]
-    lines.append(f"In flight ({len(flight)}):")
-    lines += [row(item) for item in sorted(flight, key=lambda i: IN_FLIGHT.index(i["status"]))] or ["  none"]
-    if include_queued:
-        queued = [item for item in all_items if item.get("status") in QUEUED]
-        lines.append("")
-        lines.append(f"Queued ({len(queued)}):")
-        lines += [row(item) for item in sorted(queued, key=lambda i: QUEUED.index(i["status"]))]
+    rows = []
+    for issue, branch in sorted(claims.items()):
+        pull = by_branch.pop(branch, None)
+        if pull is None and merged(branch):
+            continue  # finished work whose branch was not deleted
+        try:
+            title = rest(f"repos/{REPO}/issues/{issue}")["title"]
+        except FAILURES:
+            title = "(issue title unavailable)"
+        if pull is None:
+            state = "building"
+        else:
+            state = f"PR #{pull['number']}" + (" (draft)" if pull["draft"] else "")
+        row = f"#{issue:<5} {state:<16} [{note(issue, 'area') or '-'}] {title[:64]}\n         branch: {branch}"
+        extras = [f"{label}: {note(issue, key)}" for key, label in (("session", "session"), ("cycle", "cycle"))
+                  if note(issue, key)]
+        if not note(issue, "session"):
+            extras.append("session: not on this machine")
+        if note(issue, "waiting"):
+            extras.append("WAITING ON " + note(issue, "waiting"))
+        rows.append(row + "\n         " + "; ".join(extras))
+    lines.append(f"Claimed issues ({len(rows)}):")
+    lines += rows or ["  none"]
+    lines.append("")
+    lines.append(f"Other open pull requests ({len(by_branch)}):")
+    for pull in sorted(by_branch.values(), key=lambda p: p["number"]):
+        draft = " (draft)" if pull["draft"] else ""
+        lines.append(f"PR #{pull['number']:<5} {pull['head']['ref']}{draft}: {pull['title'][:64]}")
+    if not by_branch:
+        lines.append("  none")
     return "\n".join(lines)
 
 
-def pull_requests() -> str:
-    out = gh("pr", "list", "--repo", REPO, "--state", "open", "--limit", "50",
-             "--json", "number,title,headRefName,isDraft")
-    prs = json.loads(out)
-    lines = [f"Open pull requests ({len(prs)}):"]
-    for pr in sorted(prs, key=lambda p: p["number"]):
-        draft = " (draft)" if pr["isDraft"] else ""
-        lines.append(f"PR #{pr['number']:<5} {pr['headRefName']}{draft}: {pr['title'][:70]}")
-    return "\n".join(lines if prs else lines + ["  none"])
-
-
-def cached_hook() -> tuple[str, float] | None:
-    try:
-        return HOOK_CACHE.read_text(), time.time() - HOOK_CACHE.stat().st_mtime
-    except OSError:
-        return None
+def merged(branch: str) -> bool:
+    """True when the branch's pull request was merged, so the claim is over."""
+    pulls = rest(f"repos/{REPO}/pulls?state=closed&head={OWNER}:{branch}")
+    return any(pull.get("merged_at") for pull in pulls)
 
 
 def hook() -> str:
     session = os.environ.get("CLAUDE_CODE_HOST_SESSION_ID") or os.environ.get("CLAUDE_CODE_SESSION_ID") or ""
-    cached = cached_hook()
-    note = ""
+    try:
+        cached = (HOOK_CACHE.read_text(), time.time() - HOOK_CACHE.stat().st_mtime)
+    except OSError:
+        cached = None
+    stale = ""
     if cached and cached[1] < HOOK_CACHE_SECONDS:
-        board = cached[0]
+        text = cached[0]
     else:
         try:
-            board = show(include_queued=False) + "\n\n" + pull_requests()
+            text = board()
             HOOK_CACHE.parent.mkdir(parents=True, exist_ok=True)
-            HOOK_CACHE.write_text(board)
-        except (RuntimeError, OSError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
+            HOOK_CACHE.write_text(text)
+        except FAILURES as error:
             # The hook must never block a session: fall back to the last copy.
             reason = str(error).splitlines()[0][:120]
             if not cached:
                 return f"SigmaRail work board: unavailable ({reason}). Run scripts/agent-board.py to retry."
-            board = cached[0]
-            note = f"Could not refresh ({reason}); this copy is {int(cached[1] // 60)} minutes old."
+            text = cached[0]
+            stale = f"Could not refresh ({reason}); this copy is {int(cached[1] // 60)} minutes old."
     lines = [
-        'SigmaRail work board (private GitHub project; AGENTS.md, "Development cycle").',
-        "Before starting work, check whether an item below already covers it. If another session",
-        "holds it, message that session instead of starting the same work. Otherwise claim your",
-        'issue with scripts/agent-board.py claim <issue> --session "<this chat title>" --area <area>.',
+        'SigmaRail work in flight (AGENTS.md, "Development cycle").',
+        "Before starting work, check whether an issue below already covers it. If it is claimed,",
+        "message the session that holds it instead of starting the same work. Otherwise claim it:",
+        'scripts/agent-board.py claim <issue> <type>/<issue>-<slug> --session "<chat title>" --area <area>',
         "",
-        board,
+        text,
     ]
-    if note:
-        lines += ["", note]
+    if stale:
+        lines += ["", stale]
     if session:
         lines += ["", "This session's ID: " + session]
     return "\n".join(lines)
 
 
+# --- the owner's project view (lead session only) ---------------------------
+
+
+@functools.cache
+def project_fields() -> dict[str, dict]:
+    out = run("gh", "project", "field-list", PROJECT, "--owner", OWNER, "--format", "json").stdout
+    return {field["name"]: field for field in json.loads(out)["fields"]}
+
+
+@functools.cache
+def project_id() -> str:
+    return run("gh", "project", "view", PROJECT, "--owner", OWNER, "--format", "json", "-q", ".id").stdout.strip()
+
+
+def project_set(item_id: str, name: str, value: str) -> None:
+    field = project_fields()[name]
+    base = ["gh", "project", "item-edit", "--id", item_id, "--project-id", project_id(), "--field-id", field["id"]]
+    if not value:
+        run(*base, "--clear")
+    elif "options" in field:
+        options = {option["name"].lower(): option["id"] for option in field["options"]}
+        if value.lower() not in options:
+            raise RuntimeError(f"{name} must be one of: " + ", ".join(o["name"] for o in field["options"]))
+        run(*base, "--single-select-option-id", options[value.lower()])
+    else:
+        run(*base, "--text", value)
+
+
+def project(issue: int, status: str | None, waiting: str | None) -> int:
+    url = f"https://github.com/{REPO}/issues/{issue}"
+    # Adding an item that is already on the project returns the existing one.
+    added = run("gh", "project", "item-add", PROJECT, "--owner", OWNER, "--url", url, "--format", "json")
+    item_id = json.loads(added.stdout)["id"]
+    if status is not None:
+        project_set(item_id, "Status", status)
+    if waiting is not None:
+        project_set(item_id, "Waiting on", waiting)
+    for key, name in (("area", "Area"), ("cycle", "Cycle")):
+        if note(issue, key):
+            project_set(item_id, name, note(issue, key))
+    print(f"#{issue}: project updated")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command")
-    show_parser = commands.add_parser("show")
-    show_parser.add_argument("--all", action="store_true")
-    claim = commands.add_parser("claim")
-    claim.add_argument("issue", type=int)
-    claim.add_argument("--session", required=True)
-    claim.add_argument("--area", required=True)
-    claim.add_argument("--cycle")
-    claim.add_argument("--force", action="store_true", help="take over an item another session holds")
-    status = commands.add_parser("status")
-    status.add_argument("issue", type=int)
-    status.add_argument("value")
-    wait = commands.add_parser("wait")
-    wait.add_argument("issue", type=int)
-    wait.add_argument("text", nargs="?", default="")
-    release = commands.add_parser("release")
-    release.add_argument("issue", type=int)
+    commands.add_parser("show")
     commands.add_parser("hook")
+    claim_parser = commands.add_parser("claim")
+    claim_parser.add_argument("issue", type=int)
+    claim_parser.add_argument("branch")
+    claim_parser.add_argument("--session", required=True)
+    claim_parser.add_argument("--area", required=True)
+    claim_parser.add_argument("--cycle")
+    wait_parser = commands.add_parser("wait")
+    wait_parser.add_argument("issue", type=int)
+    wait_parser.add_argument("text", nargs="?", default="")
+    release_parser = commands.add_parser("release")
+    release_parser.add_argument("issue", type=int)
+    project_parser = commands.add_parser("project")
+    project_parser.add_argument("issue", type=int)
+    project_parser.add_argument("--status")
+    project_parser.add_argument("--waiting")
     args = parser.parse_args()
 
     if args.command == "hook":
         print(hook())
         return 0
     if args.command in (None, "show"):
-        print(show(include_queued=getattr(args, "all", False)))
-        print()
-        print(pull_requests())
+        print(board())
         return 0
-
-    item = find(args.issue)
     if args.command == "claim":
-        holder = item.get("session")
-        if holder and holder != args.session and not args.force:
-            print(f"#{args.issue} is held by session {holder!r}. Message that session, or pass --force "
-                  "if it has ended.", file=sys.stderr)
-            return 1
-        set_field(item["id"], "Area", args.area)  # first: an unknown area stops the claim
-        set_field(item["id"], "Session", args.session)
-        if args.cycle:
-            set_field(item["id"], "Cycle", args.cycle)
-        set_field(item["id"], "Status", "In Progress")
-    elif args.command == "status":
-        set_field(item["id"], "Status", args.value)
-    elif args.command == "wait":
-        set_field(item["id"], "Waiting on", args.text)
-    elif args.command == "release":
-        for name in ("Session", "Waiting on", "Cycle"):
-            set_field(item["id"], name, None)
-    print(f"#{args.issue}: updated")
-    return 0
+        return claim(args.issue, args.branch, args.session, args.area, args.cycle)
+    if args.command == "wait":
+        set_note(args.issue, "waiting", args.text)
+        print(f"#{args.issue}: " + (f"waiting on {args.text}" if args.text else "no longer waiting"))
+        return 0
+    if args.command == "release":
+        return release(args.issue)
+    return project(args.issue, args.status, args.waiting)
 
 
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (RuntimeError, subprocess.TimeoutExpired) as error:
+    except FAILURES as error:
         print(f"agent-board: {error}", file=sys.stderr)
         sys.exit(1)

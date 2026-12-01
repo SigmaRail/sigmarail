@@ -61,27 +61,32 @@ The root `spec/` contains SigmaRail implementation manifests. The package's
 
 ## Development cycle
 
-Several agent sessions work on this repository at once. The private GitHub project "SigmaRail"
-(organization project 1) is the one board they share; `scripts/agent-board.py` shows and updates
-it, and every Claude session is shown the work in flight when it starts.
+Several agent sessions work on this repository at once. `scripts/agent-board.py` shows what each
+holds, and every Claude session is shown it when it starts.
 
-- **Claim before you work.** Check the board. If another session holds the work, message that
-  session rather than starting it again. Otherwise claim the issue
-  (`scripts/agent-board.py claim <issue> --session "<chat title>" --area <area>`) and name the
-  branch `<type>/<issue>-<slug>`. Keep a topic that is not yet an issue as a draft item on the
-  board. Session names and IDs go on the board only, never in issues, pull requests or commits:
-  the repository is public and the board is not.
+- **A pushed branch is the claim.** Before working on an issue, run
+  `scripts/agent-board.py claim <issue> <type>/<issue>-<slug> --session "<chat title>" --area <area>`.
+  It creates the branch on `origin` and its worktree, and fails if the issue is already taken; then
+  message the session that holds it rather than starting the same work. Any session, here or in
+  the cloud, can see the claims with `git ls-remote --heads origin`.
+- **Session names stay local.** Who holds a claim and what it waits for
+  (`scripts/agent-board.py wait <issue> "owner: ..."`) is kept in the repository's local Git
+  config, shared by the worktrees on this machine and never pushed. Do not put session names or
+  IDs in issues, pull requests, commits or branch names: the repository is public.
 - **One writer per set of files.** Sessions working at the same time take different areas. The
   paths listed in `SOURCES` in `packages/sigmarail-spec/tools/build.py` count as one shared file.
-- **A pull request closes its issue** (`Closes #<n>` in the body). Results go on the pull request
-  or the issue; sessions pass each other links, not summaries.
-- **Keep the board current.** Set the status when the pull request opens for review
-  (`status <issue> Review`), record what you are waiting for (`wait <issue> "owner: ..."`), and
-  release the item when you stop.
+- **A pull request closes its issue** (`Closes #<n>`, or `Part of #<n>`). Open it as a draft at the
+  first commit. Results go on the pull request or the issue; sessions pass each other links, not
+  summaries.
 - **Done means verified live.** An issue is done when the change is merged, deployed and its
   behaviour confirmed on the running stack, not when the pull request opens or merges.
-- **Merging.** Never use auto-merge. Merge only when `gh pr checks` shows `ci-ok` passing, and
-  merge fixes for `main` or CI before anything else. The owner merges code changes.
+- **Merging.** Never use auto-merge. Merge only when the `ci-ok` check passes, and merge fixes for
+  `main` or CI before anything else. The owner merges code changes. Delete the branch after the
+  merge, and release a claim you abandon (`scripts/agent-board.py release <issue>`).
+- **The GitHub project "SigmaRail" is the owner's planning view, not the lock.** Only the lead
+  session writes to it (`scripts/agent-board.py project ...`), once per step of a cycle: its API
+  quota is small and shared by every session. Read issues and pull requests through the REST API
+  (`gh api repos/SigmaRail/sigmarail/...`) when `gh pr` or `gh issue` reports a rate limit.
 - A lead session runs the whole cycle with the `cycle` skill and reviews with the `review-panel`
   skill. The `reviewer`, `spec-checker` and `verifier` agents in `.claude/agents/` do the checks.
 
