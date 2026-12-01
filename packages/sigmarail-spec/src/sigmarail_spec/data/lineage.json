@@ -6944,7 +6944,8 @@
       "direct_inputs": [
         "relative_strength_ranks",
         "daily_metrics",
-        "ticker_classification_daily"
+        "ticker_classification_daily",
+        "daily_prices"
       ],
       "kind": "derived",
       "name": "group_strength_daily",
