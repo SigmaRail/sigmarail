@@ -1,6 +1,6 @@
 # 0037. The Validator's decision on a strategy version gates promotion to paper
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-01, #130)
 - **Date:** 2026-12-01
 - **Context doc:** none yet; implements ADR 0035 rules 4 and 5 and its promotion consequence. Builds on 0026 and the Risk sign-off in 0036.
 
@@ -25,4 +25,4 @@ ADR 0035 makes an independent rejection binding, but today a paper deployment ne
 
 - A validation-decision table and an override table in `sigmarail_bridge`, service functions, GraphQL fields, one Apollo mutation and new refusal codes in deployment admission (0029; strategy-editing design section 4.4).
 - Studio shows a version's sign-offs, decisions and overrides, and offers the override to the owner.
-- Promotion still needs no `accept`, only no standing rejection, as 0035 rule 4 says. Requiring an `accept` would be a new record.
+- Promotion needs no `accept`, only no standing rejection, as 0035 rule 4 says. The owner chose this on 2026-12-01 ("No, not yet"). Requiring an `accept` would be a new record.
