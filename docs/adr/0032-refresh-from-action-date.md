@@ -1,6 +1,6 @@
 # 0032. Date-scoped transforms refresh from a restated ticker's action date
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-01, #109)
 - **Date:** 2026-12-01
 - **Context doc:** [data-sources.md, Prices](../architecture/data-sources.md#prices-sep-stocks-and-sfp-funds)
 - **Refines:** [0031](0031-ticker-scoped-refresh.md), its "Cross-sectional transforms" bullet and how restated tickers are detected
