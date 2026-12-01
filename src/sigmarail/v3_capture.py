@@ -12,12 +12,16 @@ with a second query that keeps the same fields, filters on ``ticker IN (...)`` a
 has no limit. Those rows are ``others``; held symbols that leave the universe keep a
 row (``row.in_universe`` false). A ticker with no screener row on a date has none.
 
+For a strategy that reads the market (ADR 0033), the market row of each decision date is
+read once for the whole run: the ``mkt`` fields of ``regime_signals_canonical``'s SPY row.
+A date with no row has none, which the runtime treats as missing market data.
+
 The result is the ``sigmarail.universe_capture`` version 1 document the run package
 carries (``sigmarail_lab.v3.runtime.Capture``)::
 
     {"kind": "sigmarail.universe_capture", "version": 1, "fields": [...],
      "members": {as_of: [row, ...]}, "others": {as_of: {ticker: row}},
-     "query_sql_hash": "sha256:..."}
+     "market": {as_of: {field: value}}, "query_sql_hash": "sha256:..."}
 
 Output is deterministic: dates ascending, members in query order (the compiled query
 always ends its ordering with ``ticker``), others keyed by ticker in ascending order.
@@ -29,7 +33,14 @@ from collections.abc import Iterable, Mapping
 from datetime import date, timedelta
 from typing import Any
 
-from sigmarail_spec.document import load_document, param_values
+from sigmarail_spec.document import (
+    MARKET_FIELDS,
+    MARKET_TABLE,
+    MARKET_TICKER,
+    load_document,
+    param_values,
+    reads_market,
+)
 from sigmarail_spec.lang.query import dump_query
 
 from sigmarail.universe import universe_session_dates
@@ -111,6 +122,9 @@ def build_capture(
         if found:
             others[as_of] = {t: found[t] for t in sorted(found)}
 
+    # Only strategies that read the market carry market rows (ADR 0033).
+    market = market_rows(dates, client=client) if reads_market(dict(document)) else None
+
     if query_sql_hash is None:
         # No decision date: still state which statement the capture is for.
         from sigmarail.universe_v3 import compile_universe_query, sql_hash
@@ -122,8 +136,26 @@ def build_capture(
         "fields": fields,
         "members": members,
         "others": others,
+        **({} if market is None else {"market": market}),
         "query_sql_hash": query_sql_hash,
     }
 
 
-__all__ = ["CAPTURE_KIND", "CAPTURE_VERSION", "build_capture", "decision_dates"]
+def market_rows(dates: list[str], *, client: Any) -> dict[str, dict[str, Any]]:
+    """The ``mkt`` fields of the SPY row of ``regime_signals_canonical`` for each date that has one."""
+    if not dates:
+        return {}
+    names = [f.name for f in MARKET_FIELDS]
+    columns = ", ".join(f"`{n}`" for n in names)
+    result = client.query(
+        f"SELECT toString(date) AS d, {columns} FROM {MARKET_TABLE} FINAL "
+        "WHERE ticker = {ticker:String} AND date IN {dates:Array(Date)} ORDER BY date",
+        parameters={"ticker": MARKET_TICKER, "dates": [_iso(d) for d in dates]},
+    )
+    out: dict[str, dict[str, Any]] = {}
+    for row in result.result_rows:
+        out[row[0]] = {n: (None if v is None else float(v)) for n, v in zip(names, row[1:])}
+    return out
+
+
+__all__ = ["CAPTURE_KIND", "CAPTURE_VERSION", "build_capture", "decision_dates", "market_rows"]

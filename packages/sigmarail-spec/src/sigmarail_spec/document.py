@@ -357,6 +357,20 @@ def load_document(data: dict[str, Any], *, screener: FieldCatalog | None = None)
     return doc
 
 
+def reads_market(data: Any) -> bool:
+    """True when a raw document declares ``regime`` or references the ``mkt`` namespace (ADR 0033)."""
+    def walk(node: Any) -> bool:
+        if isinstance(node, dict):
+            if node.get("type") == "ref" and node.get("ns") == "mkt":
+                return True
+            return any(walk(v) for v in node.values())
+        if isinstance(node, list):
+            return any(walk(v) for v in node)
+        return False
+
+    return isinstance(data, dict) and (data.get("regime") is not None or walk(data))
+
+
 def document_hash(data: dict[str, Any]) -> str:
     raw = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return "sha256:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
@@ -366,6 +380,7 @@ __all__ = [
     "DOCUMENT_KIND", "DOCUMENT_VERSION", "MARKET_FIELDS", "MARKET_TABLE", "MARKET_TICKER", "REGIME_FIELDS",
     "STATE_FIELDS", "Allocation", "DocumentError", "NoRisk", "ParamSpec", "PortfolioSlot", "RegimeBlock",
     "RuleSlot", "Schedule", "StrategyDocument", "UniverseSlot",
-    "document_hash", "inline_defs", "load_document", "param_values", "parse_document", "row_catalog",
+    "document_hash", "inline_defs", "load_document", "param_values", "parse_document", "reads_market",
+    "row_catalog",
     "validate_document",
 ]

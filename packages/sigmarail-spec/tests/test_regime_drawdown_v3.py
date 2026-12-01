@@ -101,3 +101,24 @@ def test_pause_entries_effect_carries_calendar_days():
     ctx = RuleContext(values={("acct", "drawdown"): 0.12}, symbol="AAA")
     effects = [e for a in rule.then for e in a.effects(ctx)]
     assert PauseEntries("AAA", 20.0) in effects
+
+
+# ----- shared editing (ADR 0026) --------------------------------------------------------------
+
+def test_editing_accepts_sets_and_removes_the_regime_block():
+    from sigmarail_spec.edits import apply, diagnose, from_items, items
+
+    doc = gated()
+    assert diagnose(doc) == []
+    assert from_items(items(doc))["regime"] == REGIME
+    removed = apply(doc, [{"op": "set_regime", "value": None}])
+    assert "regime" not in removed.document
+    restored = apply(removed.document, [{"op": "set_regime", "value": REGIME}])
+    assert restored.document["regime"] == REGIME
+
+
+def test_editing_reports_a_bad_regime_block():
+    from sigmarail_spec.edits import diagnose
+
+    paths = {d.path for d in diagnose(gated(dict(REGIME, confirm_off=0)))}
+    assert any(p.startswith("regime") for p in paths)

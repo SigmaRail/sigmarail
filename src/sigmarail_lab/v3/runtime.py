@@ -7,10 +7,14 @@ it runs, on data through D-1 (ADR 0015):
 2. **Alpha** rules on each member and each holding: ``insight``.
 3. **Portfolio** rules on each symbol with a live insight or a holding, then the
    allocation step (ADR 0013).
-4. **Risk** rules on each open position: ``exit_fraction``, ``set_stop``, ``cooldown``.
-   Risk exits override Portfolio targets.
+4. **Risk** rules on each open position: ``exit_fraction``, ``set_stop``, ``cooldown``,
+   ``pause_entries``. Risk exits override Portfolio targets.
 5. **Execution** rules on each target that differs from holdings: ``order``. A target
    that no Execution rule matches makes the run fail (ADR 0006: not runnable).
+
+Every slot also reads the decision date's market row (``mkt``) and, when the document
+declares one, the confirmed ``regime`` state (ADR 0033). While entries are paused
+(``acct.paused``), targets that open or add to a position are dropped; exits still run.
 
 No match means the ADR 0006 default for that slot. Every rule result, effect, allocation
 decision and order is recorded in ``self.records`` (one record per session).
@@ -32,12 +36,13 @@ from datetime import date
 from decimal import ROUND_FLOOR, Decimal
 from typing import Any, Mapping
 
-from sigmarail_spec.document import StrategyDocument, load_document, param_values
+from sigmarail_spec.document import MARKET_FIELDS, StrategyDocument, load_document, param_values, reads_market
 from sigmarail_spec.rules import OnceState, RuleSet
 from sigmarail_spec.rules import effects as fx
 
 from .allocation import AllocationConfig, Desired, allocate
 from .decision import DecisionContext, OrderIntent, whole_shares
+from .regime import RegimeState
 from .state import StateBook
 
 
@@ -57,6 +62,9 @@ class Capture:
     fields: tuple[str, ...]
     members: Mapping[str, tuple[Mapping[str, Any], ...]]
     others: Mapping[str, Mapping[str, Mapping[str, Any]]] = field(default_factory=dict)
+    #: ``market[as_of]`` is the decision date's market row (ADR 0033); ``None`` when the
+    #: capture predates market rows.
+    market: Mapping[str, Mapping[str, Any]] | None = None
 
     @classmethod
     def from_json(cls, data: Mapping[str, Any]) -> Capture:
@@ -70,13 +78,17 @@ class Capture:
                 missing = set(fields) - set(row)
                 if missing:
                     raise ValueError(f"capture {d}: row lacks fields {sorted(missing)}")
-        return cls(fields, members, others)
+        market = data.get("market")
+        return cls(fields, members, others, None if market is None else dict(market))
 
     def rows(self, as_of: date) -> tuple[Mapping[str, Any], ...] | None:
         return self.members.get(as_of.isoformat())
 
     def other(self, as_of: date, symbol: str) -> Mapping[str, Any] | None:
         return self.others.get(as_of.isoformat(), {}).get(symbol)
+
+    def market_row(self, as_of: date) -> Mapping[str, Any] | None:
+        return None if self.market is None else self.market.get(as_of.isoformat())
 
 
 @dataclass
@@ -99,6 +111,9 @@ class StrategyRuntime:
         missing = set(self.doc.universe.query.fields) - set(capture.fields)
         if missing:
             raise ValueError(f"capture lacks query fields {sorted(missing)}")
+        if reads_market(dict(document)) and capture.market is None:
+            raise ValueError("the strategy reads mkt or regime, but the capture has no market rows")
+        self.regime = RegimeState(self.doc.regime) if self.doc.regime is not None else None
         self.book = StateBook(cash=float(initial_cash))
         self.allocation = AllocationConfig.from_json(self.doc.portfolio.allocation.model_dump(mode="json"))
         self.slots = {
@@ -124,7 +139,15 @@ class StrategyRuntime:
         record: dict[str, Any] = {"session": context.session.isoformat(),
                                   "data_through": context.data_through.isoformat()}
         self._reconcile(context)
+        self.book.begin_decision(context.session)
         param_ns = {("param", k): v for k, v in self.params.items()}
+        market = self.capture.market_row(context.data_through)
+        common = {**param_ns, **{("mkt", f.name): (market or {}).get(f.name) for f in MARKET_FIELDS}}
+        if self.regime is not None:
+            score, on = self.regime.update(market)
+            common[("regime", "score")] = score
+            common[("regime", "on")] = on
+            record["regime"] = {"score": score, "on": on, "market_row": market is not None}
         rows = self.capture.rows(context.data_through)
         if rows is None:
             record["skipped"] = f"no captured universe for {context.data_through.isoformat()}"
@@ -139,7 +162,7 @@ class StrategyRuntime:
             symbol = str(row["ticker"])
             values = self._row_ns(row, in_universe=True)
             row_values[symbol] = values
-            trace = self._run("universe", symbol, {**values, **param_ns})
+            trace = self._run("universe", symbol, {**values, **common})
             kinds = {e.kind for e in trace.effects}
             included = "include" in kinds and "exclude" not in kinds
             if included:
@@ -159,7 +182,7 @@ class StrategyRuntime:
         # 2. Alpha.
         record["alpha"] = []
         for symbol in sorted(set(members) | set(held)):
-            values = {**row_values[symbol], **self._state_ns(symbol, max_positions), **param_ns}
+            values = {**row_values[symbol], **self._state_ns(symbol, max_positions), **common}
             trace = self._run("alpha", symbol, values)
             for e in trace.effects:
                 if isinstance(e, fx.Insight):
@@ -177,7 +200,7 @@ class StrategyRuntime:
             if symbol not in row_values:
                 row_values[symbol] = self._row_ns(self.capture.other(context.data_through, symbol), in_universe=False)
             values = {**row_values[symbol], **self._state_ns(symbol, max_positions),
-                      **self._cand_ns(live.get(symbol)), **param_ns}
+                      **self._cand_ns(live.get(symbol)), **common}
             trace = self._run("portfolio", symbol, values)
             for e in trace.effects:
                 if isinstance(e, fx.Exit):
@@ -191,6 +214,8 @@ class StrategyRuntime:
                     desired[symbol] = Desired(weight=(e.quantity * price / equity) if equity > 0 else 0.0)
             record["portfolio"].append(_trace_json(trace))
         holdings = {s: self.book.namespaces(s, max_positions=None)[("pos", "weight")] or 0.0 for s in held}
+        if self.book.paused:
+            self._drop_entries_desired(desired, quantity_targets, holdings)
         result = allocate(self.allocation, desired=desired, holdings=holdings,
                           rows={s: v for s, v in row_values.items()}, params=param_ns)
         targets = dict(result.targets)
@@ -201,7 +226,7 @@ class StrategyRuntime:
         if "risk" in self.slots:
             record["risk"] = []
             for symbol in held:
-                values = {**row_values[symbol], **self._state_ns(symbol, max_positions), **param_ns}
+                values = {**row_values[symbol], **self._state_ns(symbol, max_positions), **common}
                 trace = self._run("risk", symbol, values)
                 for e in trace.effects:
                     if isinstance(e, fx.ExitFraction):
@@ -220,7 +245,12 @@ class StrategyRuntime:
                         self.book.set_stop(symbol, float(e.price))
                     elif isinstance(e, fx.Cooldown):
                         self.book.cooldown(symbol, int(e.sessions))
+                    elif isinstance(e, fx.PauseEntries):
+                        self.book.pause_entries(int(e.days))
                 record["risk"].append(_trace_json(trace))
+            if self.book.paused:
+                # A pause started this decision also stops this decision's entries.
+                self._drop_entries_targets(targets, quantity_targets, holdings)
 
         # 5. Execution.
         intents: list[OrderIntent] = []
@@ -239,7 +269,7 @@ class StrategyRuntime:
             if delta == 0:
                 continue
             values = {**row_values.get(symbol, self._row_ns(None, in_universe=False)),
-                      **self._state_ns(symbol, max_positions), **param_ns}
+                      **self._state_ns(symbol, max_positions), **common}
             trace = self._run("execution", symbol, values)
             orders = [e for e in trace.effects if isinstance(e, fx.Order)]
             record["execution"].append(_trace_json(trace, quantity=delta))
@@ -254,11 +284,41 @@ class StrategyRuntime:
             self.book.order_submitted(symbol, int(delta))
         record["orders"] = [i.to_dict() for i in intents]
         record["state"] = {"cash": self.book.cash, "equity": self.book.equity(),
-                           "positions": {s: p.quantity for s, p in self.book.positions.items()}}
+                           "positions": {s: p.quantity for s, p in self.book.positions.items()},
+                           "peak_equity": self.book.peak_equity, "drawdown": self.book.drawdown(),
+                           "paused_until": None if self.book.paused_until is None else self.book.paused_until.isoformat()}
         self.records.append(record)
         return intents
 
     # ----- helpers ----------------------------------------------------------------------
+
+    def _drop_entries_desired(self, desired: dict[str, Desired], quantity_targets: dict[str, int],
+                              holdings: Mapping[str, float]) -> None:
+        """While paused, Portfolio targets may only hold or reduce positions (ADR 0033)."""
+        for symbol in list(desired):
+            want = desired[symbol]
+            if want.exit:
+                continue
+            held = holdings.get(symbol)
+            if held is None:
+                del desired[symbol]
+                quantity_targets.pop(symbol, None)
+            elif (want.weight or 0.0) > held:
+                desired[symbol] = Desired(weight=held)
+                quantity_targets.pop(symbol, None)
+
+    def _drop_entries_targets(self, targets: dict[str, float], quantity_targets: dict[str, int],
+                              holdings: Mapping[str, float]) -> None:
+        for symbol in list(targets):
+            held_qty = self.book.positions[symbol].quantity if symbol in self.book.positions else 0
+            if held_qty == 0:
+                del targets[symbol]
+                quantity_targets.pop(symbol, None)
+                continue
+            if targets[symbol] > holdings.get(symbol, 0.0):
+                targets[symbol] = holdings.get(symbol, 0.0)
+            if quantity_targets.get(symbol, 0) > held_qty:
+                quantity_targets[symbol] = held_qty
 
     def allocation_limit(self, name: str, param_ns: Mapping[tuple[str, str], Any]) -> int:
         from sigmarail_spec.lang import evaluate

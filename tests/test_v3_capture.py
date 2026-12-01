@@ -69,6 +69,14 @@ class _FakeScreener:
 
     def query(self, sql, parameters=None):
         self.calls.append((sql, dict(parameters or {})))
+        if "regime_signals_canonical" in sql:
+            from sigmarail_spec.document import MARKET_FIELDS
+
+            names = [f.name for f in MARKET_FIELDS]
+            assert parameters["ticker"] == "SPY"
+            wanted = {d.isoformat() for d in parameters["dates"]}
+            rows = [(d, *[FAKE_MARKET[d].get(n) for n in names]) for d in sorted(FAKE_MARKET) if d in wanted]
+            return _Result(["d", *names], rows)
         if "GROUP BY date" in sql:
             through = parameters["through"]
             return _Result(["date"], [(date.fromisoformat(d),) for d in sorted(self.rows, reverse=True) if d <= through])
@@ -82,6 +90,13 @@ class _FakeScreener:
             picked = sorted((t for t in day if day[t]["adv20_dollar"] >= floor),
                             key=lambda t: (-day[t]["adv20_dollar"], t))[: parameters.get("row_limit")]
         return _Result(names, [(t, day[t]["closeunadj"], day[t]["adv20_dollar"]) for t in picked])
+
+
+#: SPY's market row (ADR 0033); 2032-03-02 has none.
+FAKE_MARKET = {
+    "2032-03-01": {"s_ma200_macro": 0.75, "s_breadth200": 0.5, "s_breadth50": 0.25},
+    "2032-03-03": {"s_ma200_macro": 0.25, "s_breadth200": 0.5, "s_breadth50": 0.75},
+}
 
 
 def _row(px, adv):
@@ -123,10 +138,12 @@ def test_capture_has_members_in_query_order_and_others_for_every_member_ticker()
     assert capture["members"] == EXPECTED_MEMBERS
     assert capture["others"] == EXPECTED_OTHERS
     assert re.fullmatch(r"sha256:[0-9a-f]{64}", capture["query_sql_hash"])
+    # A strategy that does not read the market carries no market rows (ADR 0033).
+    assert "market" not in capture and not any("regime_signals_canonical" in sql for sql, _ in client.calls)
     # The session listing never looks at the end session itself.
     assert client.calls[0][1] == {"through": "2032-03-03"}
     # The others query keeps the fields, filters on the tickers and has no limit.
-    others_sql = [sql for sql, _ in client.calls if " IN " in sql]
+    others_sql = [sql for sql, _ in client.calls if " IN " in sql and "regime_signals_canonical" not in sql]
     assert others_sql and all("LIMIT" not in sql and ">=" not in sql for sql in others_sql)
     # The runtime accepts it.
     parsed = Capture.from_json(capture)
@@ -210,3 +227,18 @@ def test_capture_on_clickhouse_matches_the_seeded_screener(seeded):
     assert capture["members"] == _prefixed(EXPECTED_MEMBERS)
     assert capture["others"] == _prefixed(EXPECTED_OTHERS)
     assert list(capture["members"]) == ["2032-03-01", "2032-03-02", "2032-03-03"]
+
+
+def test_a_strategy_that_reads_the_market_captures_its_market_rows():
+    from sigmarail.v3_capture import build_capture
+    from sigmarail_lab.v3.runtime import Capture
+
+    document = liquidity_document()
+    document["regime"] = {"weights": {"s_ma200_macro": 1.0}, "threshold": 0.5, "confirm_on": 1,
+                          "confirm_off": 1, "missing": "block"}
+    capture = build_capture(document, {}, start="2032-03-02", end="2032-03-04", client=_FakeScreener(FAKE_ROWS))
+    # Only the decision dates that have a row; fields the row lacks are None.
+    assert set(capture["market"]) == {"2032-03-01", "2032-03-03"}
+    assert capture["market"]["2032-03-01"]["s_ma200_macro"] == 0.75
+    assert capture["market"]["2032-03-01"]["s_vix"] is None
+    assert Capture.from_json(capture).market_row(date(2032, 3, 2)) is None

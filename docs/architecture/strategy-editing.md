@@ -78,6 +78,7 @@ Pydantic models with `extra="forbid"`, discriminated by `op`. Rules are named by
 | `set_allocation` | `field`, `value` | sets one allocation field | the field is not listed in section 2 |
 | `set_param` | `name`, `value` (a param spec, or `null` to remove) | adds, replaces or removes the param | removing an unknown name |
 | `set_def` | `name`, `value` (an expression, or `null` to remove) | adds, replaces or removes the def | removing an unknown name |
+| `set_regime` | `value` (a regime block, or `null` to remove; ADR 0033) | declares, replaces or removes the regime block | |
 | `set_risk_mode` | `mode` (`none` or `rules`), `discard_rules` (bool) | switches the Risk form | switching to `none` while rules exist and `discard_rules` is false |
 
 `edits.apply(document, operations) -> EditResult(document, touched)`:
