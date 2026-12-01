@@ -122,6 +122,11 @@ def grid(global_client):
         _transform_path("209-schema-group_strength_daily.sql"),
         {"chunk_start_date": CHUNK[0], "chunk_end_date": CHUNK[1]},
     )
+    # Other tests count daily_prices rows in the shared database; leave none behind.
+    client.command(
+        "ALTER TABLE daily_prices DELETE WHERE ticker IN %(t)s SETTINGS mutations_sync = 2",
+        parameters={"t": tickers},
+    )
     res = client.query(
         """
         SELECT date, level, group_name, horizon, member_count,
