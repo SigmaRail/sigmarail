@@ -1,0 +1,685 @@
+"""Apply Sharadar renames to stored SEP/SFP history (ADR 0024, rule 3).
+
+The subscription serves about five years, so rows stored from earlier
+downloads are the only copy of a renamed company's older history. A rename is
+an ACTIONS ``tickerchangefrom`` row (``date``, ``ticker`` = new symbol,
+``contraticker`` = old symbol). For each distinct rename, in date order:
+
+* **Candidates** are old-symbol rows dated on or before the rename date. Later
+  rows stay: a reused symbol belongs to a later company from then on.
+* **Same security, by TICKERS span.** A candidate date moves only inside the
+  new security's span (its ``firstpricedate`` to the rename date) and only when
+  the old symbol has no TICKERS row of its own, under another permaticker,
+  covering that date.
+* **Same security, by overlap.** Wherever a candidate date also has a
+  new-symbol row, ``closeunadj`` must agree within $0.01 or 0.1%, whichever is
+  larger. One disagreement refuses the whole rename.
+* **New basis.** Moved rows are rescaled at the latest overlap date: prices by
+  new / old ``close``, ``closeadj`` by new / old ``closeadj``, ``volume`` by
+  old / new ``close``. ``closeunadj`` never changes. With no overlap, the
+  factor comes from splits dated after the rows were stored.
+* **Fill, never overwrite.** A row moves only to a date the new symbol lacks.
+  Old rows on dates the new symbol has are vendor-superseded copies and are
+  removed. Every removed row is first copied, unchanged, to
+  ``price_history_backup``; each applied rename writes a ``price_rename_log``
+  row and is never applied twice.
+
+A rename that fails a check moves nothing and is reported with the check.
+The default run is a dry run that only reads.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import math
+import time
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
+
+logger = logging.getLogger(__name__)
+
+PRICE_TABLES = ("sep", "sfp")
+# TICKERS labels that describe the securities of each price table.
+TABLE_LABELS = {"sep": ("SEP", "stocks"), "sfp": ("SFP", "funds")}
+BAR_COLUMNS = ("open", "high", "low", "close", "volume", "closeadj", "closeunadj")
+
+CLOSEUNADJ_ABS_TOLERANCE = 0.01
+CLOSEUNADJ_REL_TOLERANCE = 0.001
+FACTOR_TOLERANCE = 1e-9
+# Symbols read per query. A FINAL read costs about the same for one symbol as
+# for hundreds, because it visits every monthly partition.
+FETCH_BATCH = 400
+# A read refused by the server's memory limit is retried after a pause, with
+# half the symbols, this many times.
+MEMORY_RETRIES = 6
+MEMORY_RETRY_SECONDS = 15.0
+
+
+def is_memory_limit_error(error: Exception) -> bool:
+    text = str(error)
+    return "MEMORY_LIMIT_EXCEEDED" in text or "Code: 241" in text
+
+APPLIED = "applied"
+REFUSED = "refused"
+NOTHING_TO_MOVE = "nothing_to_move"
+ALREADY_APPLIED = "already_applied"
+
+# Refusal checks, as reported.
+NO_TICKERS_ROW = "no_tickers_row"
+TICKERS_SPAN = "tickers_span"
+CLOSEUNADJ_MISMATCH = "closeunadj_mismatch"
+NO_SCALE_FACTOR = "no_scale_factor"
+
+
+def schema_path() -> Path:
+    return Path(__file__).resolve().parent / "sql" / "operations" / "price_renames.sql"
+
+
+# --- values -------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Rename:
+    date: date
+    old: str
+    new: str
+
+
+@dataclass(frozen=True)
+class Listing:
+    """One TICKERS row: a security's span under one symbol."""
+
+    ticker: str
+    permaticker: str
+    first: Optional[date]
+    last: Optional[date]
+
+    def covers(self, day: date) -> bool:
+        if self.first is None or day < self.first:
+            return False
+        return self.last is None or day <= self.last
+
+
+@dataclass(frozen=True, slots=True)
+class Bar:
+    date: date
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: float
+    closeadj: float
+    closeunadj: float
+    lastupdated: Any = None
+
+    def scaled(self, px: float, tr: float) -> "Bar":
+        return Bar(
+            date=self.date,
+            open=self.open * px,
+            high=self.high * px,
+            low=self.low * px,
+            close=self.close * px,
+            volume=self.volume / px,
+            closeadj=self.closeadj * tr,
+            closeunadj=self.closeunadj,
+            lastupdated=self.lastupdated,
+        )
+
+
+@dataclass
+class RenameResult:
+    rename: Rename
+    table: str
+    status: str
+    check: Optional[str] = None
+    detail: str = ""
+    moved: List[Bar] = field(default_factory=list)  # rescaled, to store under the new symbol
+    superseded: List[Bar] = field(default_factory=list)  # removed; the new symbol has the date
+    rows_kept: int = 0  # candidates the span check left with the old symbol
+    px_factor: float = 1.0
+    tr_factor: float = 1.0
+    factor_source: str = "none"
+    factor_date: Optional[date] = None
+
+    @property
+    def removed(self) -> List[Tuple[Bar, str]]:
+        """Original old-symbol rows this rename removes, with the backup reason."""
+        return self._moved_originals + [(b, "superseded") for b in self.superseded]
+
+    _moved_originals: List[Tuple[Bar, str]] = field(default_factory=list, repr=False)
+
+    def summary(self) -> Dict[str, Any]:
+        days = [b.date for b, _ in self.removed]
+        return {
+            "table": self.table,
+            "rename_date": self.rename.date.isoformat(),
+            "old": self.rename.old,
+            "new": self.rename.new,
+            "status": self.status,
+            "check": self.check,
+            "detail": self.detail,
+            "rows_moved": len(self.moved),
+            "rows_superseded": len(self.superseded),
+            "rows_kept": self.rows_kept,
+            "first_date": min(days).isoformat() if days else None,
+            "last_date": max(days).isoformat() if days else None,
+            "px_factor": self.px_factor,
+            "tr_factor": self.tr_factor,
+            "factor_source": self.factor_source,
+            "factor_date": self.factor_date.isoformat() if self.factor_date else None,
+        }
+
+
+# --- planning (pure) ------------------------------------------------------------
+
+
+def closeunadj_agrees(a: float, b: float) -> bool:
+    tolerance = max(CLOSEUNADJ_ABS_TOLERANCE, CLOSEUNADJ_REL_TOLERANCE * max(abs(a), abs(b)))
+    return abs(a - b) <= tolerance
+
+
+def _stored_on(value: Any) -> Optional[date]:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    return date.fromisoformat(str(value)[:10])
+
+
+def split_factor(bar: Bar, splits: Iterable[Tuple[date, Optional[float]]]) -> Optional[float]:
+    """Price multiplier for splits a stored row does not include yet.
+
+    A split ratio ``value`` (new shares per old share) divides every earlier
+    price. A row includes the splits dated on or before the day it was stored,
+    and splits dated on or before its own date never affect it. Returns None
+    when a relevant split has no usable ratio.
+    """
+    stored = _stored_on(bar.lastupdated) or bar.date
+    factor = 1.0
+    for day, value in splits:
+        if day <= bar.date or day <= stored:
+            continue
+        if value is None or not math.isfinite(value) or value <= 0:
+            return None
+        factor /= value
+    return factor
+
+
+def plan_rename(
+    rename: Rename,
+    table: str,
+    old_bars: Sequence[Bar],
+    new_bars: Sequence[Bar],
+    security: Optional[Listing],
+    old_listings: Sequence[Listing],
+    splits: Sequence[Tuple[date, Optional[float]]] = (),
+) -> RenameResult:
+    """Decide what one rename moves, without touching any table.
+
+    ``security`` is the TICKERS row of the security the new symbol belongs to;
+    ``old_listings`` are the old symbol's own TICKERS rows; ``splits`` are the
+    security's split actions (date, ratio), used only when there is no overlap.
+    """
+    result = RenameResult(rename=rename, table=table, status=NOTHING_TO_MOVE)
+    candidates = [b for b in old_bars if b.date <= rename.date]
+    if not candidates:
+        return result
+
+    def refuse(check: str, detail: str) -> RenameResult:
+        result.status, result.check, result.detail = REFUSED, check, detail
+        return result
+
+    if security is None or security.first is None:
+        return refuse(NO_TICKERS_ROW, f"no TICKERS {table} row with a first price date for {rename.new}")
+
+    def in_span(day: date) -> bool:
+        if not (security.first <= day <= rename.date):
+            return False
+        return not any(
+            listing.permaticker != security.permaticker and listing.covers(day)
+            for listing in old_listings
+        )
+
+    eligible = [b for b in candidates if in_span(b.date)]
+    result.rows_kept = len(candidates) - len(eligible)
+    if not eligible:
+        return refuse(
+            TICKERS_SPAN,
+            f"none of {len(candidates)} row(s) lie in {rename.new}'s span from {security.first} "
+            f"outside {rename.old}'s own TICKERS rows",
+        )
+
+    new_by_date = {b.date: b for b in new_bars}
+    overlap = [(b, new_by_date[b.date]) for b in candidates if b.date in new_by_date]
+    for old_bar, new_bar in overlap:
+        if not closeunadj_agrees(old_bar.closeunadj, new_bar.closeunadj):
+            return refuse(
+                CLOSEUNADJ_MISMATCH,
+                f"{old_bar.date}: {rename.old} closeunadj {old_bar.closeunadj} vs "
+                f"{rename.new} {new_bar.closeunadj}",
+            )
+
+    to_move = [b for b in eligible if b.date not in new_by_date]
+    result.superseded = [b for b in eligible if b.date in new_by_date]
+    if to_move:
+        if overlap:
+            old_bar, new_bar = max(overlap, key=lambda pair: pair[0].date)
+            if min(old_bar.close, new_bar.close, old_bar.closeadj, new_bar.closeadj) <= 0:
+                return refuse(NO_SCALE_FACTOR, f"non-positive close or closeadj on {old_bar.date}")
+            result.px_factor = new_bar.close / old_bar.close
+            result.tr_factor = new_bar.closeadj / old_bar.closeadj
+            result.factor_source, result.factor_date = "overlap", old_bar.date
+        else:
+            factors = {split_factor(b, splits) for b in to_move}
+            if None in factors:
+                return refuse(NO_SCALE_FACTOR, "a split after the rows were stored has no ratio")
+            if max(factors) - min(factors) > FACTOR_TOLERANCE * max(factors):
+                return refuse(
+                    NO_SCALE_FACTOR,
+                    "no overlap, and rows stored at different times need different split factors",
+                )
+            factor = factors.pop()
+            result.px_factor = result.tr_factor = factor
+            result.factor_source = "splits"
+        result.moved = [b.scaled(result.px_factor, result.tr_factor) for b in to_move]
+        result._moved_originals = [(b, "moved") for b in to_move]
+    result.status = APPLIED
+    return result
+
+
+# --- database -------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class RenameTables:
+    """Table names, so tests can run against isolated copies."""
+
+    sep: str = "sep"
+    sfp: str = "sfp"
+    tickers: str = "tickers"
+    actions: str = "actions"
+    backup: str = "price_history_backup"
+    log: str = "price_rename_log"
+
+    def price(self, table: str) -> str:
+        return {"sep": self.sep, "sfp": self.sfp}[table]
+
+
+class ReadOnlyClient:
+    """Pass reads through; refuse anything that could write."""
+
+    def __init__(self, client):
+        self._client = client
+
+    def query(self, *args, **kwargs):
+        return self._client.query(*args, **kwargs)
+
+    def command(self, *args, **kwargs):
+        raise RuntimeError("dry run: refusing to execute a command")
+
+    def insert(self, *args, **kwargs):
+        raise RuntimeError("dry run: refusing to insert")
+
+
+def _as_date(value: Any) -> Optional[date]:
+    if value in (None, ""):
+        return None
+    try:
+        return _stored_on(value)
+    except ValueError:
+        return None
+
+
+def ensure_tables(client, tables: RenameTables = RenameTables()) -> None:
+    """Create the backup and log tables if they do not exist."""
+    from sigmarail.database import _split_sql_statements
+
+    sql = schema_path().read_text(encoding="utf-8")
+    sql = sql.replace("price_history_backup", tables.backup).replace("price_rename_log", tables.log)
+    for statement in _split_sql_statements(sql):
+        client.command(statement)
+
+
+class PriceRenamer:
+    """Apply (or, by default, only plan) every distinct rename in date order."""
+
+    def __init__(
+        self,
+        client,
+        *,
+        apply: bool = False,
+        tables: RenameTables = RenameTables(),
+        settings: Optional[Dict[str, Any]] = None,
+    ):
+        self.apply = apply
+        self.client = client if apply else ReadOnlyClient(client)
+        self.tables = tables
+        self.settings = settings or {}
+        self._bars: Dict[Tuple[str, str], List[Bar]] = {}
+        self._stored: Dict[str, Set[str]] = {}
+        self._listings: Dict[str, Dict[str, List[Listing]]] = {}
+        self._splits: Dict[str, List[Tuple[date, Optional[float]]]] = defaultdict(list)
+        self._applied: Set[Tuple[str, date, str, str]] = set()
+        # Renames to check, in order: (index, table, rename); see run().
+        self._work: List[Tuple[int, str, Rename]] = []
+        self._position = 0
+        self._renames_from: Dict[str, List[Rename]] = defaultdict(list)
+
+    # reads
+
+    def _query(
+        self,
+        sql: str,
+        parameters: Optional[Mapping[str, Any]] = None,
+        settings: Optional[Mapping[str, Any]] = None,
+    ):
+        return self.client.query(
+            sql, parameters=dict(parameters or {}), settings={**self.settings, **(settings or {})}
+        ).result_rows
+
+    def distinct_renames(self) -> List[Rename]:
+        rows = self._query(
+            f"SELECT DISTINCT date, ticker, contraticker FROM {self.tables.actions} FINAL "
+            "WHERE action = 'tickerchangefrom' AND ticker != '' AND contraticker != '' "
+            "AND ticker != contraticker ORDER BY date, ticker, contraticker"
+        )
+        return [Rename(date=_as_date(d), old=str(old), new=str(new)) for d, new, old in rows]
+
+    def _load_reference(self) -> None:
+        for table in PRICE_TABLES:
+            self._stored[table] = {
+                r[0] for r in self._query(f"SELECT DISTINCT ticker FROM {self.tables.price(table)}")
+            }
+            labels = TABLE_LABELS[table]
+            by_ticker: Dict[str, List[Listing]] = defaultdict(list)
+            for ticker, permaticker, first, last in self._query(
+                f"SELECT ticker, toString(permaticker), firstpricedate, lastpricedate "
+                f"FROM {self.tables.tickers} FINAL WHERE `table` IN {{labels:Array(String)}}",
+                {"labels": list(labels)},
+            ):
+                by_ticker[str(ticker)].append(
+                    Listing(str(ticker), str(permaticker), _as_date(first), _as_date(last))
+                )
+            self._listings[table] = by_ticker
+        for ticker, day, value in self._query(
+            f"SELECT DISTINCT ticker, date, value FROM {self.tables.actions} FINAL WHERE action = 'split'"
+        ):
+            self._splits[str(ticker)].append((_as_date(day), None if value is None else float(value)))
+        if self._table_exists(self.tables.log):
+            for row in self._query(
+                f"SELECT source_table, rename_date, old_ticker, new_ticker FROM {self.tables.log}"
+            ):
+                self._applied.add((str(row[0]), _as_date(row[1]), str(row[2]), str(row[3])))
+
+    def _table_exists(self, name: str) -> bool:
+        rows = self._query(
+            "SELECT count() FROM system.tables WHERE database = currentDatabase() AND name = {n:String}",
+            {"n": name},
+        )
+        return bool(rows and int(rows[0][0]))
+
+    def _bars_for(self, table: str, ticker: str) -> List[Bar]:
+        key = (table, ticker)
+        if key not in self._bars:
+            self._fetch(table, [ticker] + self._upcoming(table, exclude=ticker))
+        return self._bars[key]
+
+    def _upcoming(self, table: str, exclude: str) -> List[str]:
+        """Symbols the next renames read from ``table`` and not read yet."""
+        out: List[str] = []
+        for _, item_table, rename in self._work[self._position:]:
+            if item_table != table:
+                continue
+            for ticker in (rename.old, rename.new):
+                if ticker != exclude and (table, ticker) not in self._bars and ticker not in out:
+                    out.append(ticker)
+            if len(out) >= FETCH_BATCH - 1:
+                break
+        return out[: FETCH_BATCH - 1]
+
+    def _fetch(self, table: str, tickers: Sequence[str], attempt: int = 0) -> None:
+        try:
+            self._fetch_once(table, tickers)
+        except Exception as error:
+            if not is_memory_limit_error(error) or attempt >= MEMORY_RETRIES:
+                raise
+            logger.warning(
+                "Memory limit reading %d symbol(s) from %s; retrying in halves after %.0fs",
+                len(tickers), table, MEMORY_RETRY_SECONDS * (attempt + 1),
+            )
+            self._sleep(MEMORY_RETRY_SECONDS * (attempt + 1))
+            half = max(1, len(tickers) // 2)
+            for part in (tickers[:half], tickers[half:]):
+                if part:
+                    self._fetch(table, part, attempt + 1)
+
+    _sleep = staticmethod(time.sleep)
+
+    def _fetch_once(self, table: str, tickers: Sequence[str]) -> None:
+        rows = self._query(
+            f"SELECT ticker, date, open, high, low, close, volume, closeadj, closeunadj, lastupdated "
+            f"FROM {self.tables.price(table)} FINAL WHERE ticker IN {{t:Array(String)}} ORDER BY ticker, date",
+            {"t": list(tickers)},
+            # The sort key holds the date that defines each monthly partition,
+            # so rows with one key never span partitions.
+            {"do_not_merge_across_partitions_select_final": 1},
+        )
+        fetched: Dict[str, List[Bar]] = {t: [] for t in tickers}
+        for r in rows:
+            fetched[str(r[0])].append(
+                Bar(_as_date(r[1]), *(float(v) if v is not None else math.nan for v in r[2:9]), r[9])
+            )
+        for ticker, bars in fetched.items():
+            self._bars[(table, ticker)] = bars
+
+    def _security(self, table: str, rename: Rename, renames: Sequence[Rename]) -> Optional[Listing]:
+        """TICKERS row of the security the new symbol belongs to.
+
+        When the new symbol was itself renamed later (a chain A -> B -> C),
+        TICKERS lists the security under its current symbol, so follow the
+        chain forward to the first symbol with a row.
+        """
+        listings = self._listings[table]
+        symbol, after, seen = rename.new, rename.date, set()
+        while symbol not in seen:
+            seen.add(symbol)
+            if listings.get(symbol):
+                return min(listings[symbol], key=lambda l: (l.first is None, l.first))
+            nxt = [r for r in self._renames_from.get(symbol, []) if r.date >= after]
+            if not nxt:
+                return None
+            step = min(nxt, key=lambda r: r.date)
+            symbol, after = step.new, step.date
+        return None
+
+    def _splits_for(self, rename: Rename) -> List[Tuple[date, Optional[float]]]:
+        """Splits of the security: the old symbol's up to the rename, the new symbol's after."""
+        return sorted(
+            [s for s in self._splits.get(rename.old, []) if s[0] <= rename.date]
+            + [s for s in self._splits.get(rename.new, []) if s[0] > rename.date]
+        )
+
+    # run
+
+    def run(self, renames: Optional[Sequence[Rename]] = None, *, tickers: Optional[Set[str]] = None) -> List[RenameResult]:
+        if self.apply:
+            ensure_tables(self.client, self.tables)
+        self._load_reference()
+        all_renames = sorted(
+            renames if renames is not None else self.distinct_renames(),
+            key=lambda r: (r.date, r.old, r.new),
+        )
+        self._renames_from = defaultdict(list)
+        for rename in all_renames:
+            self._renames_from[rename.old].append(rename)
+
+        # The renames that can find stored rows: the old symbol has rows, or
+        # an earlier rename may have moved rows to it (a chain).
+        self._work = []
+        reachable = {table: set(self._stored[table]) for table in PRICE_TABLES}
+        for rename in all_renames:
+            if tickers and not ({rename.old, rename.new} & tickers):
+                continue
+            for table in PRICE_TABLES:
+                if rename.old in reachable[table]:
+                    self._work.append((len(self._work), table, rename))
+                    reachable[table].add(rename.new)
+        last_use: Dict[Tuple[str, str], int] = {}
+        for index, table, rename in self._work:
+            last_use[(table, rename.old)] = last_use[(table, rename.new)] = index
+
+        results: List[RenameResult] = []
+        for index, table, rename in self._work:
+            self._position = index
+            if rename.old not in self._stored[table]:
+                continue
+            if (table, rename.date, rename.old, rename.new) in self._applied:
+                results.append(RenameResult(rename, table, ALREADY_APPLIED))
+                continue
+            result = plan_rename(
+                rename,
+                table,
+                self._bars_for(table, rename.old),
+                self._bars_for(table, rename.new),
+                self._security(table, rename, all_renames),
+                self._listings[table].get(rename.old, []),
+                self._splits_for(rename),
+            )
+            if result.status == APPLIED:
+                if self.apply:
+                    self._write(result)
+                self._record(result)
+            results.append(result)
+            for key in ((table, rename.old), (table, rename.new)):
+                if last_use.get(key) == index:
+                    self._bars.pop(key, None)
+        return results
+
+    def _record(self, result: RenameResult) -> None:
+        """Apply a result to the in-memory view, so chained renames see it."""
+        table, rename = result.table, result.rename
+        removed = {b.date for b, _ in result.removed}
+        self._bars[(table, rename.old)] = [b for b in self._bars_for(table, rename.old) if b.date not in removed]
+        if result.moved:
+            merged = self._bars_for(table, rename.new) + result.moved
+            self._bars[(table, rename.new)] = sorted(merged, key=lambda b: b.date)
+            self._stored[table].add(rename.new)
+        self._applied.add((table, rename.date, rename.old, rename.new))
+
+    def _write(self, result: RenameResult) -> None:
+        """Back up, fill, remove, log: in that order, so a crash loses nothing."""
+        table, rename = result.table, result.rename
+        price_table = self.tables.price(table)
+        bar_cols = list(BAR_COLUMNS) + ["lastupdated"]
+        backup_rows = [
+            [table, rename.old, b.date, *(getattr(b, c) for c in BAR_COLUMNS), b.lastupdated,
+             rename.new, rename.date, reason]
+            for b, reason in result.removed
+        ]
+        self.client.insert(
+            self.tables.backup,
+            backup_rows,
+            column_names=["source_table", "ticker", "date", *bar_cols, "new_ticker", "rename_date", "reason"],
+        )
+        if result.moved:
+            self.client.insert(
+                price_table,
+                [[rename.new, b.date, *(getattr(b, c) for c in BAR_COLUMNS), b.lastupdated] for b in result.moved],
+                column_names=["ticker", "date", *bar_cols],
+            )
+        removed_dates = sorted({b.date for b, _ in result.removed})
+        self.client.command(
+            f"DELETE FROM {price_table} WHERE ticker = {{t:String}} AND has({{d:Array(Date)}}, date)",
+            parameters={"t": rename.old, "d": removed_dates},
+        )
+        summary = result.summary()
+        self.client.insert(
+            self.tables.log,
+            [[
+                table, rename.date, rename.old, rename.new,
+                min(removed_dates), max(removed_dates),
+                len(result.moved), len(result.superseded), result.rows_kept,
+                result.px_factor, result.tr_factor, summary["factor_source"], result.factor_date,
+            ]],
+            column_names=[
+                "source_table", "rename_date", "old_ticker", "new_ticker",
+                "first_date", "last_date",
+                "rows_moved", "rows_superseded", "rows_kept",
+                "px_factor", "tr_factor", "factor_source", "factor_date",
+            ],
+        )
+        logger.info(
+            "Applied %s %s -> %s (%s): moved %d, superseded %d, kept %d, px %.6g, tr %.6g",
+            table, rename.old, rename.new, rename.date,
+            len(result.moved), len(result.superseded), result.rows_kept,
+            result.px_factor, result.tr_factor,
+        )
+
+
+# --- report ---------------------------------------------------------------------
+
+
+def report(results: Sequence[RenameResult], *, applied: bool, limit: int = 25) -> str:
+    counts = Counter(r.status for r in results)
+    checks = Counter(r.check for r in results if r.status == REFUSED)
+    done = [r for r in results if r.status == APPLIED]
+    lines = [
+        f"{'Applied' if applied else 'Dry run (nothing written)'}: {len(results)} rename(s) with stored rows",
+        "  " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items())),
+        f"  rows moved={sum(len(r.moved) for r in done)}, superseded={sum(len(r.superseded) for r in done)}, "
+        f"kept by span={sum(r.rows_kept for r in done)}",
+        "  moved with a rescale (px or tr factor not 1): "
+        f"{sum(1 for r in done if r.moved and (abs(r.px_factor - 1) > 1e-6 or abs(r.tr_factor - 1) > 1e-6))}",
+    ]
+    if checks:
+        lines.append("Refused by check: " + ", ".join(f"{k}={v}" for k, v in sorted(checks.items())))
+        for r in [r for r in results if r.status == REFUSED][:limit]:
+            lines.append(f"  {r.table} {r.rename.old} -> {r.rename.new} ({r.rename.date}): {r.check}: {r.detail}")
+    if done:
+        lines.append("Largest moves:")
+        for r in sorted(done, key=lambda r: len(r.moved), reverse=True)[:limit]:
+            s = r.summary()
+            lines.append(
+                f"  {r.table} {r.rename.old} -> {r.rename.new} ({r.rename.date}): moved {s['rows_moved']}, "
+                f"superseded {s['rows_superseded']}, {s['first_date']}..{s['last_date']}, "
+                f"px {r.px_factor:.6g}, tr {r.tr_factor:.6g} ({r.factor_source})"
+            )
+    return "\n".join(lines)
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    from sigmarail.config import create_shared_parser, process_shared_args
+    from sigmarail.database import get_client
+
+    parser = argparse.ArgumentParser(
+        description="Apply ACTIONS renames to stored SEP/SFP history (ADR 0024). Read-only unless --apply.",
+        parents=[create_shared_parser()],
+    )
+    parser.add_argument("--apply", action="store_true", help="Write: back up, move, remove and log. Default is a dry run.")
+    parser.add_argument("--tickers", nargs="+", help="Only renames involving these symbols")
+    parser.add_argument("--report", type=Path, help="Also write every result as JSON lines to this file")
+    parser.add_argument("--limit", type=int, default=25, help="Rows per section in the printed report")
+    args = parser.parse_args(argv)
+    process_shared_args(args)
+
+    client = get_client()
+    renamer = PriceRenamer(client, apply=args.apply)
+    tickers = {t.strip().upper() for v in (args.tickers or []) for t in v.split(",") if t.strip()}
+    results = renamer.run(tickers=tickers or None)
+    print(report(results, applied=args.apply, limit=args.limit), flush=True)
+    if args.report:
+        with args.report.open("w", encoding="utf-8") as fh:
+            for r in results:
+                fh.write(json.dumps(r.summary()) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
