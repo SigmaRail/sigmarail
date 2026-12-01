@@ -59,3 +59,13 @@ def test_state_namespaces_cannot_lower():
 def test_output_parses_back_as_clickhouse(data):
     text, _ = sql(data)
     assert sqlglot.parse_one(f"SELECT {text}", read="clickhouse").sql(dialect="clickhouse") == f"SELECT {text}"
+
+
+def test_an_in_list_is_one_array_parameter_however_long():
+    """Issue #141: one parameter per item exceeds ClickHouse's ``http_max_fields`` (1000)."""
+    items = [f"T{i:04d}" for i in range(1000)]
+    text, params = sql({"type": "in", "value": {"type": "ref", "ns": "row", "field": "s"}, "items": items})
+    assert params == {"p0": items}
+    assert text == "CASE WHEN px.s IS NULL THEN NULL ELSE has({p0: Array(String)}, px.s) END"
+    _, numbers = sql({"type": "in", "value": {"type": "ref", "ns": "row", "field": "a"}, "items": [0, 1, 2.5]})
+    assert numbers == {"p0": [0.0, 1.0, 2.5]}
