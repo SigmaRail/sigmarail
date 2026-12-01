@@ -450,10 +450,7 @@ def load_alpaca(
     }
     if not write or not pending:
         return summary
-    client.insert(
-        CALENDAR_TABLE, alpaca_bars.market_calendar_rows(sessions),
-        column_names=list(alpaca_bars.CALENDAR_COLUMNS),
-    )
+    alpaca_bars.insert_market_calendar(client, sessions)
     explicit = alpaca_symbols(symbols) if symbols else None
     loaded_history: list[SymbolHistory] = []
 
