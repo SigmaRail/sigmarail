@@ -50,6 +50,9 @@ BAR_COLUMNS = ("open", "high", "low", "close", "volume", "closeadj", "closeunadj
 CLOSEUNADJ_ABS_TOLERANCE = 0.01
 CLOSEUNADJ_REL_TOLERANCE = 0.001
 FACTOR_TOLERANCE = 1e-9
+# Symbols read per query. A FINAL read costs about the same for one symbol as
+# for hundreds, because it visits every monthly partition.
+FETCH_BATCH = 400
 
 APPLIED = "applied"
 REFUSED = "refused"
@@ -92,7 +95,7 @@ class Listing:
         return self.last is None or day <= self.last
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Bar:
     date: date
     open: float
@@ -354,11 +357,22 @@ class PriceRenamer:
         self._listings: Dict[str, Dict[str, List[Listing]]] = {}
         self._splits: Dict[str, List[Tuple[date, Optional[float]]]] = defaultdict(list)
         self._applied: Set[Tuple[str, date, str, str]] = set()
+        # Renames to check, in order: (index, table, rename); see run().
+        self._work: List[Tuple[int, str, Rename]] = []
+        self._position = 0
+        self._renames_from: Dict[str, List[Rename]] = defaultdict(list)
 
     # reads
 
-    def _query(self, sql: str, parameters: Optional[Mapping[str, Any]] = None):
-        return self.client.query(sql, parameters=dict(parameters or {}), settings=self.settings).result_rows
+    def _query(
+        self,
+        sql: str,
+        parameters: Optional[Mapping[str, Any]] = None,
+        settings: Optional[Mapping[str, Any]] = None,
+    ):
+        return self.client.query(
+            sql, parameters=dict(parameters or {}), settings={**self.settings, **(settings or {})}
+        ).result_rows
 
     def distinct_renames(self) -> List[Rename]:
         rows = self._query(
@@ -404,16 +418,38 @@ class PriceRenamer:
     def _bars_for(self, table: str, ticker: str) -> List[Bar]:
         key = (table, ticker)
         if key not in self._bars:
-            rows = self._query(
-                f"SELECT date, open, high, low, close, volume, closeadj, closeunadj, lastupdated "
-                f"FROM {self.tables.price(table)} FINAL WHERE ticker = {{t:String}} ORDER BY date",
-                {"t": ticker},
-            )
-            self._bars[key] = [
-                Bar(_as_date(r[0]), *(float(v) if v is not None else math.nan for v in r[1:8]), r[8])
-                for r in rows
-            ]
+            self._fetch(table, [ticker] + self._upcoming(table, exclude=ticker))
         return self._bars[key]
+
+    def _upcoming(self, table: str, exclude: str) -> List[str]:
+        """Symbols the next renames read from ``table`` and not read yet."""
+        out: List[str] = []
+        for _, item_table, rename in self._work[self._position:]:
+            if item_table != table:
+                continue
+            for ticker in (rename.old, rename.new):
+                if ticker != exclude and (table, ticker) not in self._bars and ticker not in out:
+                    out.append(ticker)
+            if len(out) >= FETCH_BATCH - 1:
+                break
+        return out[: FETCH_BATCH - 1]
+
+    def _fetch(self, table: str, tickers: Sequence[str]) -> None:
+        rows = self._query(
+            f"SELECT ticker, date, open, high, low, close, volume, closeadj, closeunadj, lastupdated "
+            f"FROM {self.tables.price(table)} FINAL WHERE ticker IN {{t:Array(String)}} ORDER BY ticker, date",
+            {"t": list(tickers)},
+            # The sort key holds the date that defines each monthly partition,
+            # so rows with one key never span partitions.
+            {"do_not_merge_across_partitions_select_final": 1},
+        )
+        fetched: Dict[str, List[Bar]] = {t: [] for t in tickers}
+        for r in rows:
+            fetched[str(r[0])].append(
+                Bar(_as_date(r[1]), *(float(v) if v is not None else math.nan for v in r[2:9]), r[9])
+            )
+        for ticker, bars in fetched.items():
+            self._bars[(table, ticker)] = bars
 
     def _security(self, table: str, rename: Rename, renames: Sequence[Rename]) -> Optional[Listing]:
         """TICKERS row of the security the new symbol belongs to.
@@ -428,7 +464,7 @@ class PriceRenamer:
             seen.add(symbol)
             if listings.get(symbol):
                 return min(listings[symbol], key=lambda l: (l.first is None, l.first))
-            nxt = [r for r in renames if r.old == symbol and r.date >= after]
+            nxt = [r for r in self._renames_from.get(symbol, []) if r.date >= after]
             if not nxt:
                 return None
             step = min(nxt, key=lambda r: r.date)
@@ -448,31 +484,54 @@ class PriceRenamer:
         if self.apply:
             ensure_tables(self.client, self.tables)
         self._load_reference()
-        all_renames = list(renames) if renames is not None else self.distinct_renames()
-        results: List[RenameResult] = []
-        for rename in sorted(all_renames, key=lambda r: (r.date, r.old, r.new)):
+        all_renames = sorted(
+            renames if renames is not None else self.distinct_renames(),
+            key=lambda r: (r.date, r.old, r.new),
+        )
+        self._renames_from = defaultdict(list)
+        for rename in all_renames:
+            self._renames_from[rename.old].append(rename)
+
+        # The renames that can find stored rows: the old symbol has rows, or
+        # an earlier rename may have moved rows to it (a chain).
+        self._work = []
+        reachable = {table: set(self._stored[table]) for table in PRICE_TABLES}
+        for rename in all_renames:
             if tickers and not ({rename.old, rename.new} & tickers):
                 continue
             for table in PRICE_TABLES:
-                if rename.old not in self._stored[table]:
-                    continue
-                if (table, rename.date, rename.old, rename.new) in self._applied:
-                    results.append(RenameResult(rename, table, ALREADY_APPLIED))
-                    continue
-                result = plan_rename(
-                    rename,
-                    table,
-                    self._bars_for(table, rename.old),
-                    self._bars_for(table, rename.new),
-                    self._security(table, rename, all_renames),
-                    self._listings[table].get(rename.old, []),
-                    self._splits_for(rename),
-                )
-                if result.status == APPLIED:
-                    if self.apply:
-                        self._write(result)
-                    self._record(result)
-                results.append(result)
+                if rename.old in reachable[table]:
+                    self._work.append((len(self._work), table, rename))
+                    reachable[table].add(rename.new)
+        last_use: Dict[Tuple[str, str], int] = {}
+        for index, table, rename in self._work:
+            last_use[(table, rename.old)] = last_use[(table, rename.new)] = index
+
+        results: List[RenameResult] = []
+        for index, table, rename in self._work:
+            self._position = index
+            if rename.old not in self._stored[table]:
+                continue
+            if (table, rename.date, rename.old, rename.new) in self._applied:
+                results.append(RenameResult(rename, table, ALREADY_APPLIED))
+                continue
+            result = plan_rename(
+                rename,
+                table,
+                self._bars_for(table, rename.old),
+                self._bars_for(table, rename.new),
+                self._security(table, rename, all_renames),
+                self._listings[table].get(rename.old, []),
+                self._splits_for(rename),
+            )
+            if result.status == APPLIED:
+                if self.apply:
+                    self._write(result)
+                self._record(result)
+            results.append(result)
+            for key in ((table, rename.old), (table, rename.new)):
+                if last_use.get(key) == index:
+                    self._bars.pop(key, None)
         return results
 
     def _record(self, result: RenameResult) -> None:

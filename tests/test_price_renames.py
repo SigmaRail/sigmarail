@@ -201,6 +201,7 @@ class _FakeClient:
     def __init__(self, bars, listings, renames, splits=(), applied=()):
         self.bars, self.listings, self.renames = bars, listings, renames
         self.splits, self.applied = list(splits), list(applied)
+        self.fetches: List[List[str]] = []
 
     def query(self, sql, parameters=None, settings=None):
         p = parameters or {}
@@ -220,8 +221,9 @@ class _FakeClient:
             rows = self.applied
         else:
             table = "sfp" if "FROM sfp" in sql else "sep"
-            rows = [(b.date, b.open, b.high, b.low, b.close, b.volume, b.closeadj, b.closeunadj, b.lastupdated)
-                    for b in self.bars.get((table, p["t"]), [])]
+            self.fetches.append(list(p["t"]))
+            rows = [(t, b.date, b.open, b.high, b.low, b.close, b.volume, b.closeadj, b.closeunadj, b.lastupdated)
+                    for t in sorted(p["t"]) for b in self.bars.get((table, t), [])]
         return SimpleNamespace(result_rows=rows)
 
 
@@ -238,6 +240,8 @@ def test_chains_end_at_the_current_symbol():
     renamer = PriceRenamer(_FakeClient(bars, listings, renames, splits))
     results = renamer.run()
     assert [(r.rename.old, r.status) for r in results] == [("A", APPLIED), ("B", APPLIED)]
+    # Every symbol the run needs is read in one batched query.
+    assert [sorted(f) for f in renamer.client._client.fetches] == [["A", "B", "C"]]
     # The second step carries A's rows on to C, with B's own.
     assert len(results[1].moved) == len(_days("2018-01-02", "2018-01-31")) + len(_days("2019-03-01", "2019-03-29"))
 
