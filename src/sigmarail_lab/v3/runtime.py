@@ -247,12 +247,8 @@ class StrategyRuntime:
                             sell = int((Decimal(shares) * Decimal(str(e.fraction))).to_integral_value(ROUND_FLOOR))
                             quantity_targets[symbol] = max(shares - sell, 0)
                             targets.setdefault(symbol, holdings[symbol])
-                    elif isinstance(e, fx.SetStop):
-                        pass  # applied by _run_risk, in order, before the next pass
-                    elif isinstance(e, fx.Cooldown):
-                        self.book.cooldown(symbol, int(e.sessions))
-                    elif isinstance(e, fx.PauseEntries):
-                        self.book.pause_entries(int(e.days))
+                    # set_stop, cooldown and pause_entries are state: _run_risk applies them
+                    # after each pass, so a later pass reads them.
                 record["risk"].append(_risk_trace_json(traces))
             if self.book.paused:
                 # A pause started this decision also stops this decision's entries.
@@ -338,9 +334,11 @@ class StrategyRuntime:
         Rules stay pure: each pass evaluates rules on the position's current state, and the
         slot applies the effects. When a pass's ``set_stop`` effects change the stop, they are
         applied and the rules that have not matched yet in this decision run again on the new
-        stop. A rule matches at most once per decision, the once-state carries from pass to
-        pass, and every pass's effects are returned in order, so each effect applies once and
-        each ``once`` rule fires once. A full exit ends the passes.
+        stop. State effects (``set_stop``, ``cooldown``, ``pause_entries``) are applied after
+        each pass, so a later pass reads them; ``exit_fraction`` effects are returned in order
+        for the caller. A rule matches at most once per decision and the once-state carries
+        from pass to pass, so each effect applies once and each ``once`` rule fires once. A
+        full exit ends the passes.
         """
         rules = list(self.slots["risk"].rules)
         once = self.once["risk"]
@@ -357,8 +355,13 @@ class StrategyRuntime:
             effects.extend(trace.effects)
             stops = [float(e.price) for e in trace.effects if isinstance(e, fx.SetStop)]
             changed = bool(stops) and stops[-1] != self.book.positions[symbol].stop
-            for price in stops:
-                self.book.set_stop(symbol, price)
+            for e in trace.effects:
+                if isinstance(e, fx.SetStop):
+                    self.book.set_stop(symbol, float(e.price))
+                elif isinstance(e, fx.Cooldown):
+                    self.book.cooldown(symbol, int(e.sessions))
+                elif isinstance(e, fx.PauseEntries):
+                    self.book.pause_entries(int(e.days))
             if not changed or trace.stopped_by is not None:
                 self.once["risk"] = once
                 return effects, traces

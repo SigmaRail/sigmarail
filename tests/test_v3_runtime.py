@@ -251,3 +251,41 @@ def test_a_once_stop_ratchet_fires_once_across_passes_and_decisions():
     assert rt.book.positions["SPY"].stop == 453.0
     rt.decide(broker.context(DAYS[3], DAYS[2], {"target": 0.95}))
     assert rt.book.positions["SPY"].stop == 453.0
+
+
+def test_exit_fractions_in_two_passes_never_sell_more_than_held():
+    # Pass 1: r1 sets the stop at 507 and sells half. Pass 2: r0 sees the stop breached by the
+    # fill session's close (505) and sells the rest. 190 shares in all, not more.
+    half = {**_initial_stop(5.0), "then": _initial_stop(5.0)["then"] + [
+        {"type": "exit_fraction", "fraction": _lit(0.5)}]}
+    rt, _, intents = _buy_then_decide(_with_risk(STOP_EXIT, half))
+
+    assert [(i.symbol, i.quantity) for i in intents] == [("SPY", -190)]
+    assert [(r["id"], r["pass"]) for r in rt.records[1]["risk"][0]["rules"] if r["status"] == "matched"] == [
+        ("r0", 2), ("r1", 1)]
+
+
+def test_two_partial_exits_in_two_passes_compound():
+    # Each pass sells half of what is left: floor(190 / 2) = 95, then floor(95 / 2) = 47.
+    half = {**_initial_stop(-5.0), "then": _initial_stop(-5.0)["then"] + [
+        {"type": "exit_fraction", "fraction": _lit(0.5)}]}
+    second_half = {"id": "r3", "label": "Half again once a stop is set", "priority": 5,
+                   "when": {"type": "is_known", "arg": _ref("pos", "stop")},
+                   "then": [{"type": "exit_fraction", "fraction": _lit(0.5)}]}
+    _, _, intents = _buy_then_decide(_with_risk(half, second_half))
+
+    assert [(i.symbol, i.quantity) for i in intents] == [("SPY", -(95 + 47))]
+
+
+def test_a_later_pass_reads_cooldown_and_pause_set_by_an_earlier_pass():
+    setup = {**_initial_stop(-5.0), "then": _initial_stop(-5.0)["then"] + [
+        {"type": "cooldown", "sessions": _lit(4)}, {"type": "pause_entries", "days": _lit(3)}]}
+    reader = {"id": "r4", "label": "Reads state set this decision", "priority": 5,
+              "when": {"type": "all", "items": [{"type": "is_known", "arg": _ref("pos", "stop")},
+                                                _ref("sym", "cooldown_active"), _ref("acct", "paused")]},
+              "then": [{"type": "exit_fraction", "fraction": _lit(1)}]}
+    rt, _, intents = _buy_then_decide(_with_risk(setup, reader))
+
+    assert [(i.symbol, i.quantity) for i in intents] == [("SPY", -190)]
+    assert [(r["id"], r["pass"]) for r in rt.records[1]["risk"][0]["rules"] if r["status"] == "matched"] == [
+        ("r1", 1), ("r4", 2)]
