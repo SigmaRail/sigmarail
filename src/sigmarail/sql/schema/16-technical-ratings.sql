@@ -96,7 +96,7 @@ CREATE VIEW IF NOT EXISTS xform_technical_ratings (
     technical_composite,
     lastupdated
 )
-COMMENT '{"order":65,"target":"technical_ratings","sources":["daily_metrics","daily_metrics_derived","relative_strength"],"chunk_size":"3m"}'
+COMMENT '{"order":65,"target":"technical_ratings","sources":["daily_metrics","daily_metrics_derived","relative_strength"],"chunk_size":"3m","grain":"date"}'
 AS
 SELECT
     dm.ticker AS ticker,

@@ -113,7 +113,7 @@ CREATE VIEW IF NOT EXISTS xform_daily_metrics (
     atr_21,
     atr_14_pct
 )
-COMMENT '{"order":1,"target":"daily_metrics","sources":["sep","tickers","sfp","daily_price_sequence"],"chunk_size":"1w"}'
+COMMENT '{"order":1,"target":"daily_metrics","sources":["sep","tickers","sfp","daily_price_sequence"],"chunk_size":"1w","grain":"ticker"}'
 AS
 -- This CTE is the core of the new, scalable lookback logic.
 -- It uses the global daily_price_sequence to determine the exact start date
@@ -127,6 +127,7 @@ ticker_freshness_check AS (
         max(dm.lastupdated) as target_last_updated
     FROM daily_metrics dm FINAL
     WHERE dm.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, dm.ticker))
     GROUP BY dm.ticker
 ),
 -- Get source freshness per ticker using Sharadar's TICKERS labels. Accept both
@@ -141,11 +142,13 @@ source_freshness_check AS (
         FROM sep AS p FINAL
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
         WHERE p.date BETWEEN {chunk_start_date:String} AND toDate({chunk_end_date:String})
+          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
         UNION ALL
         SELECT p.ticker, p.lastupdated
         FROM sfp AS p FINAL
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
         WHERE p.date BETWEEN {chunk_start_date:String} AND toDate({chunk_end_date:String})
+          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
     ) s
     GROUP BY ticker
 ),
@@ -224,6 +227,7 @@ price_data_with_adjustments AS (
         FROM sep AS p FINAL
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
         WHERE p.date BETWEEN (SELECT start_date FROM lookback_start_date) AND toDate({chunk_end_date:String})
+          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
         UNION ALL
         SELECT
             p.ticker,
@@ -238,6 +242,7 @@ price_data_with_adjustments AS (
         FROM sfp AS p FINAL
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
         WHERE p.date BETWEEN (SELECT start_date FROM lookback_start_date) AND toDate({chunk_end_date:String})
+          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
     ) p
     -- Join with the global trade day sequence to get a stable timeunit for the EMA.
     JOIN daily_price_sequence s FINAL ON p.date = s.date

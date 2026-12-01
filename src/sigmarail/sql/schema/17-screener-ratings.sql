@@ -141,7 +141,7 @@ CREATE VIEW IF NOT EXISTS xform_screener_ratings (
     is_stage_2_advancing,
     lastupdated
 )
-COMMENT '{"order":82,"target":"screener_ratings","sources":["daily_fundamentals","stage_analysis","daily_metrics_derived","market_regime_signals_daily","technical_ratings","daily_valuation","tickers","industry_group_strength"],"chunk_size":"3m"}'
+COMMENT '{"order":82,"target":"screener_ratings","sources":["daily_fundamentals","stage_analysis","daily_metrics_derived","market_regime_signals_daily","technical_ratings","daily_valuation","tickers","industry_group_strength"],"chunk_size":"3m","grain":"date"}'
 AS
 SELECT
     ticker,

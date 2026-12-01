@@ -42,7 +42,7 @@ CREATE VIEW IF NOT EXISTS xform_ticker_classification_daily (
     sicindustry,
     lastupdated
 )
-COMMENT '{"order":2,"target":"ticker_classification_daily","sources":["daily_metrics","tickers"],"chunk_size":"1m"}'
+COMMENT '{"order":2,"target":"ticker_classification_daily","sources":["daily_metrics","tickers"],"chunk_size":"1m","grain":"date"}'
 AS
 WITH
 -- Seed current Sharadar classification at the beginning of the timeline so an

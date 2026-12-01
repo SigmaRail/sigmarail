@@ -68,7 +68,7 @@ CREATE VIEW IF NOT EXISTS xform_screener_forward_returns_daily (
     ew_universe_ret_21d,
     lastupdated
 )
-COMMENT '{"order":132,"target":"screener_forward_returns_daily","sources":["screener_price_tech_daily"],"chunk_size":"3m"}'
+COMMENT '{"order":132,"target":"screener_forward_returns_daily","sources":["screener_price_tech_daily"],"chunk_size":"3m","grain":"ticker","lookahead_sessions":21}'
 AS
 WITH
   toDate({chunk_start_date:String}) AS cs,
@@ -84,10 +84,12 @@ prices AS (
     coalesce(toFloat64(closeadj), toFloat64(`close`)) AS px_adj
   FROM screener_price_tech_daily FINAL
   WHERE date BETWEEN cs AND fwd_end
+    AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
     AND ticker IN (
       SELECT DISTINCT ticker
       FROM screener_price_tech_daily
       WHERE date BETWEEN cs AND ce
+        AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
     )
 ),
 
@@ -120,17 +122,37 @@ rets AS (
     if(px_adj > 0 AND px_adj_21 > 0, px_adj_21 / px_adj - 1.0, NULL) AS fwd_ret_21d
   FROM fwd
   WHERE date BETWEEN cs AND ce
+),
+
+-- A ticker-scoped run rewrites restated tickers on dates before the refresh
+-- plan's action date, where no window crosses a corporate action. Universe
+-- averages there are unchanged, so they are read back, not recomputed from
+-- the scoped tickers alone (ADR 0032).
+stored_ew AS (
+  SELECT
+    date,
+    any(ew_universe_ret_5d) AS ew_universe_ret_5d,
+    any(ew_universe_ret_21d) AS ew_universe_ret_21d
+  FROM screener_forward_returns_daily FINAL
+  WHERE {scope_all:UInt8} = 0
+    AND date BETWEEN cs AND ce
+  GROUP BY date
 )
 
 SELECT
-  date,
-  ticker,
-  toFloat32(px) AS close,
-  toFloat32(fwd_ret_5d) AS fwd_ret_5d,
-  toFloat32(fwd_ret_21d) AS fwd_ret_21d,
-  toFloat32(avg(fwd_ret_5d)  OVER (PARTITION BY date)) AS ew_universe_ret_5d,
-  toFloat32(avg(fwd_ret_21d) OVER (PARTITION BY date)) AS ew_universe_ret_21d,
+  r.date AS date,
+  r.ticker AS ticker,
+  toFloat32(r.px) AS close,
+  toFloat32(r.fwd_ret_5d) AS fwd_ret_5d,
+  toFloat32(r.fwd_ret_21d) AS fwd_ret_21d,
+  if({scope_all:UInt8} = 1,
+     toFloat32(avg(r.fwd_ret_5d) OVER (PARTITION BY r.date)),
+     stored.ew_universe_ret_5d) AS ew_universe_ret_5d,
+  if({scope_all:UInt8} = 1,
+     toFloat32(avg(r.fwd_ret_21d) OVER (PARTITION BY r.date)),
+     stored.ew_universe_ret_21d) AS ew_universe_ret_21d,
   now() AS lastupdated
-FROM rets
+FROM rets AS r
+LEFT JOIN stored_ew AS stored ON stored.date = r.date
 ORDER BY date, ticker
 SETTINGS do_not_merge_across_partitions_select_final = 1;

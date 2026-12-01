@@ -98,7 +98,7 @@ CREATE VIEW IF NOT EXISTS xform_screener_ratings_daily (
     `volume_ratio_score`,
     `obv_score`
 )
-COMMENT '{"order":122,"target":"screener_ratings_daily","sources":["screener_ratings","technical_ratings","accumulation_distribution_rating"],"chunk_size":"1w"}'
+COMMENT '{"order":122,"target":"screener_ratings_daily","sources":["screener_ratings","technical_ratings","accumulation_distribution_rating"],"chunk_size":"1w","grain":"date"}'
 AS
 SELECT
     sr.ticker AS ticker,

@@ -39,7 +39,7 @@ CREATE VIEW IF NOT EXISTS xform_daily_prices (
     closeadj,
     closeunadj
 )
-COMMENT '{"order":0,"target":"daily_prices","sources":["sep","tickers","sfp"],"chunk_size":"1m"}'
+COMMENT '{"order":0,"target":"daily_prices","sources":["sep","tickers","sfp"],"chunk_size":"1m","grain":"ticker"}'
 AS
 SELECT
     p.ticker,
@@ -50,6 +50,7 @@ SELECT
 FROM sep AS p FINAL
 INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
 WHERE p.date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
+  AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
 UNION ALL
 SELECT
     p.ticker,
@@ -59,4 +60,5 @@ SELECT
     p.open, p.high, p.low, p.close, p.volume, p.closeadj, p.closeunadj
 FROM sfp AS p FINAL
 INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
-WHERE p.date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String});
+WHERE p.date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
+  AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker));

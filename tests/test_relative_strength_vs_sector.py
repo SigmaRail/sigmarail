@@ -80,7 +80,7 @@ def mart(global_client):
     run_transform_file(
         client,
         _transform_path(),
-        {"chunk_start_date": CHUNK[0], "chunk_end_date": CHUNK[1]},
+        {"chunk_start_date": CHUNK[0], "chunk_end_date": CHUNK[1], "scope_all": 1, "scope_tickers": [""]},
     )
     res = client.query(
         """

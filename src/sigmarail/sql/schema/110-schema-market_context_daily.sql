@@ -193,7 +193,7 @@ CREATE VIEW IF NOT EXISTS xform_market_context_daily (
     `vix_spike_flag`,
     `vix_above_sma200d`
 )
-COMMENT '{"order":110,"target":"market_context_daily","sources":["market_regime_signals_daily","broad_market_breadth","broad_market_breadth_weekly","market_regime_signals","enhanced_bear_market_signals","market_trend_template","daily_metrics","daily_metrics_derived"],"chunk_size":"1m"}'
+COMMENT '{"order":110,"target":"market_context_daily","sources":["market_regime_signals_daily","broad_market_breadth","broad_market_breadth_weekly","market_regime_signals","enhanced_bear_market_signals","market_trend_template","daily_metrics","daily_metrics_derived"],"chunk_size":"1m","grain":"date","benchmarks":["SPY","UVXY","SVXY"]}'
 AS
 SELECT
     spine.date AS `date`,

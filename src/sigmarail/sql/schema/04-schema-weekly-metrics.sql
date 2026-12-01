@@ -101,7 +101,7 @@ CREATE VIEW IF NOT EXISTS xform_weekly_metrics (
     atr_20w,
     atr_10w_pct
 )
-COMMENT '{"order":3,"target":"weekly_metrics","sources":["sep","tickers","sfp","daily_price_sequence"],"chunk_size":"12m"}'
+COMMENT '{"order":3,"target":"weekly_metrics","sources":["sep","tickers","sfp","daily_price_sequence"],"chunk_size":"12m","grain":"ticker"}'
 AS
 WITH
 -- Check freshness per ticker - only process tickers where source data is newer
@@ -112,6 +112,7 @@ ticker_freshness_check AS (
         max(dm.lastupdated) as target_last_updated
     FROM weekly_metrics dm FINAL
     WHERE dm.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) AND toMonday(CAST({chunk_end_date:String}, 'Date'))
+      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, dm.ticker))
     GROUP BY dm.ticker
 ),
 -- Get source freshness per ticker using Sharadar's returned SEP/SFP ticker labels.
@@ -125,11 +126,13 @@ source_freshness_check AS (
         FROM sep AS p FINAL
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
         WHERE p.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date'))
+          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
         UNION ALL
         SELECT p.ticker, p.lastupdated
         FROM sfp AS p FINAL
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
         WHERE p.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date'))
+          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
     ) s
     GROUP BY ticker
 ),
@@ -166,12 +169,14 @@ price_data_with_adjustments AS (
         FROM sep AS p FINAL
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
         WHERE p.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date'))
+          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
         UNION ALL
         SELECT
             p.ticker, p.date, p.open, p.high, p.low, p.close, p.volume, p.closeadj
         FROM sfp AS p FINAL
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
         WHERE p.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date'))
+          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
     ) p
     -- NEW: Only process tickers that need updating
     JOIN tickers_needing_update t ON p.ticker = t.ticker

@@ -1,0 +1,323 @@
+"""Refresh planning for sigmarail-populate (ADR 0031, refined by ADR 0032).
+
+Unit tests use a fake client. The restatement query itself runs against
+synthetic SEP/SFP and daily_metrics rows in ``clickhouse local`` when the
+binary is installed; it needs no server and no Docker.
+"""
+from __future__ import annotations
+
+import shutil
+import subprocess
+from datetime import date
+from types import SimpleNamespace
+from typing import List
+
+import pytest
+
+from sigmarail.populate import DataPopulator
+from sigmarail.refresh_scope import (
+    RefreshPlan,
+    RestatedTicker,
+    detect_restatements,
+    price_derived_targets,
+    restatement_query,
+    ticker_ranges,
+    transform_benchmarks,
+    transform_grain,
+    transform_lookahead_sessions,
+)
+from sigmarail.transform_sql import _param_literal, discover_transform_specs, parse_transform
+
+
+# --- metadata ----------------------------------------------------------------
+
+
+def test_price_derived_targets_follow_sources_transitively():
+    sources = {
+        "daily_metrics": ["sep", "sfp", "tickers"],
+        "relative_strength_ranks": ["relative_strength_base"],
+        "relative_strength_base": ["daily_metrics"],
+        "arq": ["sf1"],
+        "arq_derived": ["arq"],
+        "daily_fundamentals": ["daily_metrics", "arq_derived"],
+    }
+    assert price_derived_targets(sources) == {
+        "daily_metrics",
+        "relative_strength_base",
+        "relative_strength_ranks",
+        "daily_fundamentals",
+    }
+
+
+def test_transform_metadata_readers():
+    assert transform_grain({"grain": "Ticker"}) == "ticker"
+    assert transform_grain({}) is None
+    with pytest.raises(ValueError):
+        transform_grain({"grain": "weekly"})
+    assert transform_benchmarks({"benchmarks": ["SPY"]}) == ["SPY"]
+    assert transform_benchmarks(None) == []
+    assert transform_lookahead_sessions({"lookahead_sessions": 21}) == 21
+    assert transform_lookahead_sessions({}) == 0
+
+
+def test_array_parameter_literal():
+    assert _param_literal(["AAPL", "O'K"], "Array(String)") == "['AAPL', 'O\\'K']"
+    assert _param_literal(1, "UInt8") == "1"
+
+
+# --- plan --------------------------------------------------------------------
+
+
+def _ticker(name, first, last, ratio_break=None, split=False):
+    return RestatedTicker(name, date.fromisoformat(first), date.fromisoformat(last),
+                          date.fromisoformat(ratio_break) if ratio_break else None, split)
+
+
+def test_action_date_is_last_differing_row_unless_an_older_ratio_break():
+    dividend = _ticker("AAA", "1998-01-02", "2026-11-27")
+    assert dividend.action_date == date(2026, 11, 27)
+    stale = _ticker("CCC", "1998-01-02", "2026-11-27", ratio_break="2024-11-01")
+    assert stale.action_date == date(2024, 11, 1)
+
+
+def test_plan_ranges_and_benchmarks():
+    plan = RefreshPlan({
+        "AAA": _ticker("AAA", "1998-01-02", "2026-11-27"),
+        "SPY": _ticker("SPY", "1999-03-01", "2026-11-20"),
+        "UVXY": _ticker("UVXY", "2011-10-04", "2026-11-25", split=True),
+    })
+    assert plan.tickers == ["AAA", "SPY", "UVXY"]
+    assert plan.history_start == date(1998, 1, 2)
+    assert plan.action_date == date(2026, 11, 20)
+    # SPY's dividend restates closeadj only; benchmark readers use close.
+    assert plan.restated_benchmarks(["SPY", "UVXY", "SVXY"]) == ["UVXY"]
+    assert RefreshPlan().action_date is None
+    assert "no restated" in RefreshPlan().summary()
+
+
+class _FakeClient:
+    def __init__(self, tickers, rows_by_low):
+        self.tickers = tickers
+        self.rows_by_low = rows_by_low
+        self.calls: List[dict] = []
+
+    def query(self, sql, parameters=None, settings=None):
+        if parameters is None:
+            return SimpleNamespace(result_rows=[(t,) for t in self.tickers])
+        self.calls.append(parameters)
+        return SimpleNamespace(result_rows=self.rows_by_low.get(parameters["lo"], []))
+
+
+def test_ticker_ranges_cover_every_ticker_contiguously():
+    ranges = ticker_ranges(["A", "B", "C", "D", "E"], 2)
+    assert ranges == [("", "D"), ("D", "")]
+    assert ticker_ranges([], 4) == [("", "")]
+    assert ticker_ranges(["A", "B"], 8) == [("", "B"), ("B", "")]
+
+
+def test_detect_restatements_reads_every_range():
+    client = _FakeClient(["AAA", "BBB", "DDD"], {
+        "": [("AAA", date(1998, 1, 2), date(2026, 11, 27), date(1970, 1, 1), 0)],
+        "DDD": [("DDD", "2024-07-29", "2024-07-29", "1970-01-01", 1)],
+    })
+    plan = detect_restatements(client, buckets=3)
+    assert [(c["lo"], c["hi"]) for c in client.calls] == [("", "BBB"), ("BBB", "DDD"), ("DDD", "")]
+    assert plan.restated["AAA"].ratio_break is None
+    assert plan.restated["AAA"].split_adjusted_changed is False
+    assert plan.restated["DDD"].action_date == date(2024, 7, 29)
+    assert plan.restated["DDD"].split_adjusted_changed is True
+
+
+# --- transform contract ------------------------------------------------------
+
+
+def _core_specs():
+    return [s for s in discover_transform_specs() if s.shape == "view" and s.target]
+
+
+def test_every_price_derived_transform_declares_grain():
+    specs = _core_specs()
+    derived = price_derived_targets({s.target: s.config.get("sources", []) for s in specs})
+    missing = sorted(s.target for s in specs if s.target in derived and transform_grain(s.config) is None)
+    assert not missing, f"price-derived transforms without grain: {missing}"
+
+
+def test_per_ticker_transforms_take_a_ticker_list():
+    for spec in _core_specs():
+        if transform_grain(spec.config) != "ticker" or spec.config.get("on_hold"):
+            continue
+        assert spec.param_types.get("scope_tickers") == "Array(String)", spec.target
+        assert spec.param_types.get("scope_all") == "UInt8", spec.target
+
+
+def test_membership_floors_compare_traded_prices():
+    by_target = {s.target: s for s in _core_specs()}
+    for target in ("broad_market_constituents", "group_strength_daily"):
+        body = by_target[target].body
+        assert "closeunadj >= 10.0" in body, target
+        assert "`close` >= 10.0" not in body, target
+
+
+# --- populate integration (fake execution) -----------------------------------
+
+
+def _populator(latest="2026-11-27"):
+    pop = DataPopulator.__new__(DataPopulator)
+    pop.client = None
+    pop._price_coverage_gap_start = None
+    pop._chunk_scope = None
+    pop.chunk_size_mappings = {"1w": 7, "1m": 30, "3m": 90, "12m": 365}
+    pop.calls = []
+    pop._latest_target_start = lambda target: latest
+    pop._get_freshness_start_date_for_source = lambda *a, **k: None
+
+    def run(spec, start, end, size, merge_table=None, force_refresh=False):
+        pop.calls.append((start, end, None if pop._chunk_scope is None else list(pop._chunk_scope), force_refresh))
+        return True
+
+    pop._execute_transform_for_chunk_with_recovery = run
+    return pop
+
+
+def _spec(target, grain, **extra):
+    config = {"order": 1, "target": target, "sources": ["daily_metrics"], "chunk_size": "1m", **extra}
+    if grain:
+        config["grain"] = grain
+    import json
+    ddl = (
+        f"CREATE VIEW xform_{target} (ticker, date) COMMENT '{json.dumps(config)}' AS "
+        "SELECT ticker, date FROM daily_metrics WHERE date BETWEEN {chunk_start_date:String} "
+        "AND {chunk_end_date:String} AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))"
+    )
+    return parse_transform(ddl, name=target)
+
+
+PLAN = RefreshPlan({
+    "AAA": _ticker("AAA", "1998-01-02", "2026-11-20"),
+    "SPY": _ticker("SPY", "1999-03-01", "2026-11-24"),
+})
+
+
+def test_per_ticker_transform_refreshes_restated_history_then_all_tickers_from_action_date():
+    pop = _populator()
+    pop._run_planned_transform(_spec("daily_metrics", "ticker"), PLAN, {"daily_metrics"}, "2026-11-30")
+    scoped = [c for c in pop.calls if c[2] is not None]
+    unscoped = [c for c in pop.calls if c[2] is None]
+    assert scoped[0][0] == "1998-01-02" and scoped[-1][1] == "2026-11-19"
+    assert all(c[2] == ["AAA", "SPY"] for c in scoped)
+    assert unscoped[0][0] == "2026-11-20" and unscoped[-1][1] == "2026-11-30"
+    assert all(c[3] for c in pop.calls), "planned chunks bypass internal freshness"
+
+
+def test_date_transform_refreshes_every_ticker_from_action_date_only():
+    pop = _populator()
+    pop._run_planned_transform(_spec("relative_strength_ranks", "date"), PLAN, {"relative_strength_ranks"}, "2026-11-30")
+    assert all(c[2] is None for c in pop.calls)
+    assert pop.calls[0][0] == "2026-11-20"
+
+
+def test_new_sessions_only_when_nothing_restated():
+    pop = _populator(latest="2026-11-27")
+    pop._run_planned_transform(_spec("daily_metrics", "ticker"), RefreshPlan(), {"daily_metrics"}, "2026-11-30")
+    assert pop.calls == [("2026-11-27", "2026-11-30", None, True)]
+
+
+def test_forward_window_moves_the_date_refresh_earlier():
+    pop = _populator()
+    pop._run_planned_transform(
+        _spec("screener_forward_returns_daily", "ticker", lookahead_sessions=21),
+        PLAN, {"screener_forward_returns_daily"}, "2026-11-30",
+    )
+    unscoped = [c for c in pop.calls if c[2] is None]
+    assert unscoped[0][0] <= "2026-10-21"  # 21 sessions before 2026-11-20
+
+
+def test_restated_benchmark_split_refreshes_every_ticker():
+    plan = RefreshPlan({
+        "AAA": _ticker("AAA", "1998-01-02", "2026-11-20"),
+        "SPY": _ticker("SPY", "1999-03-01", "2026-11-24", split=True),
+    })
+    pop = _populator()
+    pop._run_planned_transform(
+        _spec("relative_strength_base", "ticker", benchmarks=["SPY"]), plan, {"relative_strength_base"}, "2026-11-30"
+    )
+    assert all(c[2] is None for c in pop.calls)
+    assert pop.calls[0][0] == "1998-01-02"
+
+
+def test_price_derived_transform_without_grain_fails_loudly():
+    pop = _populator()
+    with pytest.raises(ValueError, match="declares no grain"):
+        pop._run_planned_transform(_spec("daily_metrics", None), PLAN, {"daily_metrics"}, "2026-11-30")
+
+
+def test_plan_only_executes_nothing():
+    pop = _populator()
+    pop._run_planned_transform(_spec("daily_metrics", "ticker"), PLAN, {"daily_metrics"}, "2026-11-30", plan_only=True)
+    assert pop.calls == []
+
+
+def test_chunk_params_carry_the_ticker_scope():
+    pop = _populator()
+    spec = _spec("daily_metrics", "ticker")
+    assert pop._chunk_sql_params(spec, "2026-01-01", "2026-01-31")["scope_all"] == 1
+    pop._chunk_scope = ["AAA"]
+    params = pop._chunk_sql_params(spec, "2026-01-01", "2026-01-31")
+    assert params["scope_all"] == 0 and params["scope_tickers"] == ["AAA"]
+
+
+# --- the restatement query on synthetic rows ---------------------------------
+
+_SYNTHETIC = """
+CREATE TABLE tickers (ticker String, `table` String, lastupdated DateTime) ENGINE=ReplacingMergeTree(lastupdated) ORDER BY ticker;
+CREATE TABLE sep (ticker String, date Date, open Nullable(Float64), high Nullable(Float64), low Nullable(Float64),
+  close Nullable(Float64), volume Nullable(Float64), closeadj Nullable(Float64), lastupdated DateTime)
+  ENGINE=ReplacingMergeTree(lastupdated) ORDER BY (ticker, date);
+CREATE TABLE sfp AS sep;
+CREATE TABLE daily_metrics AS sep;
+INSERT INTO tickers VALUES ('AAA','SEP',now()),('BBB','SEP',now()),('CCC','SEP',now()),('DDD','SEP',now()),('EEE','SEP',now()),('FFF','SFP',now());
+CREATE TABLE days ENGINE=Memory AS
+  SELECT d, toUInt32(row_number() OVER (ORDER BY d) - 1) AS i
+  FROM (SELECT toDate('2024-01-01') + number AS d FROM numbers(430) WHERE toDayOfWeek(toDate('2024-01-01') + number) <= 5)
+  ORDER BY d LIMIT 300;
+CREATE TABLE base ENGINE=Memory AS
+  SELECT t, d, i, if(t='EEE', 0.05 + i*0.0001, 50 + i*0.1) AS p
+  FROM days CROSS JOIN (SELECT arrayJoin(['AAA','BBB','CCC','DDD','EEE','FFF']) AS t) AS tt;
+INSERT INTO daily_metrics SELECT t, d, p, p*1.01, p*0.99, p, 1000, round(p, 3), now() FROM base;
+-- AAA: dividend at session 250. CCC: an older restatement at session 100 that
+-- was never applied, plus a dividend at 280. DDD: one corrected close at 150.
+-- EEE: a penny stock (rounding noise) with a dividend at 290. BBB, FFF: unchanged.
+INSERT INTO sep SELECT t, d, p, p*1.01, p*0.99, if(t='DDD' AND i=150, p+1, p), 1000,
+  round(p * multiIf(t='AAA' AND i<250, 0.99, t='CCC' AND i<100, 0.98*0.995, t='CCC' AND i<280, 0.995,
+                    t='EEE' AND i<290, 0.97, 1.0), 3), now()
+FROM base WHERE t != 'FFF';
+INSERT INTO sfp SELECT t, d, p, p*1.01, p*0.99, p, 1000, round(p, 3), now() FROM base WHERE t = 'FFF';
+-- GGG: a rename moved sessions 0-199 to it; daily_metrics holds 200 onward.
+INSERT INTO tickers VALUES ('GGG','SEP',now());
+INSERT INTO sep SELECT 'GGG', d, p, p, p, p, 1000, p, now() FROM base WHERE t = 'BBB';
+INSERT INTO daily_metrics SELECT 'GGG', d, p, p, p, p, 1000, p, now() FROM base WHERE t = 'BBB' AND i >= 200;
+-- BBB: a new session after daily_metrics' latest date is not a restatement.
+INSERT INTO sep SELECT 'BBB', d + 7, p, p*1.01, p*0.99, p, 1000, round(p, 3), now() FROM base WHERE t = 'BBB' AND i = 299;
+"""
+
+
+@pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
+def test_restatement_query_on_synthetic_prices():
+    sql = _SYNTHETIC + restatement_query() + " FORMAT TSV;"
+    out = subprocess.run(
+        ["clickhouse", "local", "--param_lo=", "--param_hi=", "--multiquery", "--query", sql],
+        capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL, check=True,
+    ).stdout
+    rows = {r.split("\t")[0]: r.split("\t")[1:] for r in out.strip().splitlines()}
+    assert set(rows) == {"AAA", "CCC", "DDD", "EEE", "GGG"}
+    # GGG: rows moved in by a rename count as restated, split-adjusted history.
+    assert rows["GGG"][0] == "2024-01-01" and rows["GGG"][3] == "1"
+    assert rows["GGG"][1] < "2024-10-11"
+    # AAA: rescaled before the ex-date; refreshed from the last rescaled row.
+    assert rows["AAA"] == ["2024-01-01", "2024-12-13", "1970-01-01", "0"]
+    # CCC: an older ratio break moves its action date back to that month.
+    assert rows["CCC"][2] == "2024-05-01"
+    # DDD: one corrected close; split-adjusted prices changed on that date only.
+    assert rows["DDD"] == ["2024-07-29", "2024-07-29", "1970-01-01", "1"]
+    # EEE: rounding noise in a sub-$1 price raises no false ratio break.
+    assert rows["EEE"][2] == "1970-01-01"

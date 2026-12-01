@@ -115,7 +115,7 @@ def fwd_mart(global_client: clickhouse_connect.driver.Client) -> clickhouse_conn
         run_transform_file(
             client,
             path,
-            {"chunk_start_date": start, "chunk_end_date": end},
+            {"chunk_start_date": start, "chunk_end_date": end, "scope_all": 1, "scope_tickers": [""]},
         )
     return client
 

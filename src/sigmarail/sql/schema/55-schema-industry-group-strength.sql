@@ -30,7 +30,7 @@ CREATE VIEW IF NOT EXISTS xform_industry_group_strength (
     avg_rs_rating,
     industry_group_rank
 )
-COMMENT '{"order":55,"target":"industry_group_strength","sources":["relative_strength","ticker_classification_daily"],"chunk_size":"12m"}'
+COMMENT '{"order":55,"target":"industry_group_strength","sources":["relative_strength","ticker_classification_daily"],"chunk_size":"12m","grain":"date"}'
 AS
 WITH
 -- Check freshness per date - only process dates where source data is newer

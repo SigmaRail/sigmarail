@@ -340,7 +340,7 @@ CREATE VIEW IF NOT EXISTS xform_screener_fundamentals_daily (
     `art_cash_posture`,
     `art_cash_posture_disagree`
 )
-COMMENT '{"order":121,"target":"screener_fundamentals_daily","sources":["daily_fundamentals"],"chunk_size":"1w"}'
+COMMENT '{"order":121,"target":"screener_fundamentals_daily","sources":["daily_fundamentals"],"chunk_size":"1w","grain":"date"}'
 AS
 SELECT
     ticker,

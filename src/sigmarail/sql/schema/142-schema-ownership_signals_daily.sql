@@ -45,7 +45,7 @@ SETTINGS index_granularity = 8192;
 DROP VIEW IF EXISTS xform_ownership_signals_daily;
 
 CREATE VIEW IF NOT EXISTS xform_ownership_signals_daily
-COMMENT '{"order":85,"target":"ownership_signals_daily","sources":["daily_metrics","sf3a","sf2"],"chunk_size":"1w"}'
+COMMENT '{"order":85,"target":"ownership_signals_daily","sources":["daily_metrics","sf3a","sf2"],"chunk_size":"1w","grain":"date"}'
 AS
 WITH
 chunk_start AS (

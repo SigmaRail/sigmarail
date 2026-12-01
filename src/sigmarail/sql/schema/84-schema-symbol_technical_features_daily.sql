@@ -38,7 +38,7 @@ SETTINGS index_granularity = 8192;
 DROP VIEW IF EXISTS xform_symbol_technical_features_daily;
 
 CREATE VIEW IF NOT EXISTS xform_symbol_technical_features_daily
-COMMENT '{"order":84,"target":"symbol_technical_features_daily","sources":["daily_metrics","market_regime_signals_daily"],"chunk_size":"1w"}'
+COMMENT '{"order":84,"target":"symbol_technical_features_daily","sources":["daily_metrics","market_regime_signals_daily"],"chunk_size":"1w","grain":"ticker"}'
 AS
 SELECT
     ticker,
@@ -96,6 +96,7 @@ FROM (
         -- holiday-thinned months; 120d keeps every emitted row fully warmed.
         WHERE dm.date BETWEEN toDate({chunk_start_date:String}) - INTERVAL 120 DAY
                           AND toDate({chunk_end_date:String})
+                          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, dm.ticker))
     ),
     flags AS (
         SELECT
@@ -193,6 +194,7 @@ FROM (
             max(date) AS seed_date
         FROM symbol_technical_features_daily FINAL
         WHERE date < toDate({chunk_start_date:String})
+          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
         GROUP BY ticker
     ),
     marked AS (

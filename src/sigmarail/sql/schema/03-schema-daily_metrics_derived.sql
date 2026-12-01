@@ -179,7 +179,7 @@ CREATE VIEW IF NOT EXISTS xform_daily_metrics_derived (
     fundamental_risk_pct,
     independent_risk_score
 )
-COMMENT '{"order":5,"target":"daily_metrics_derived","sources":["daily_metrics"],"chunk_size":"1m"}'
+COMMENT '{"order":5,"target":"daily_metrics_derived","sources":["daily_metrics"],"chunk_size":"1m","grain":"ticker"}'
 AS
 WITH
 -- BEGIN DETAILED STAGE MACHINE
@@ -231,6 +231,7 @@ ticker_freshness_check AS (
         max(dmd.lastupdated) as target_last_updated
     FROM daily_metrics_derived dmd FINAL
     WHERE dmd.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, dmd.ticker))
     GROUP BY dmd.ticker
 ),
 -- Get source freshness per ticker
@@ -241,6 +242,7 @@ source_freshness_check AS (
         max(lastupdated) as source_last_updated
     FROM daily_metrics FINAL
     WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
     GROUP BY ticker
 ),
 -- Determine which tickers need updating
@@ -279,6 +281,7 @@ stage_seed_state AS (
     WHERE dmd.date >= toDate({chunk_start_date:String}) - INTERVAL 400 DAY
       AND dmd.date < toDate({chunk_start_date:String})
       AND dmd.ticker IN (SELECT ticker FROM source_freshness_check)
+      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, dmd.ticker))
     GROUP BY dmd.ticker
 ),
 stage_history_arrays AS (
@@ -311,6 +314,7 @@ stage_history_arrays AS (
     INNER JOIN tickers_needing_update AS tnu ON d.ticker = tnu.ticker
     LEFT JOIN stage_seed_state AS seed ON d.ticker = seed.ticker
     WHERE d.date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
+      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, d.ticker))
       AND tnu.needs_update = 1
     GROUP BY d.ticker
 ),
@@ -405,6 +409,7 @@ base_data AS (
     -- ~365 calendar days — or perf_1y writes NULL for the first ~12 sessions of every
     -- chunk. 400 days of pad keeps the full 1y leg inside the read window.
     WHERE date BETWEEN toDate({chunk_start_date:String}) - INTERVAL 400 DAY AND {chunk_end_date:String}
+      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, daily_metrics.ticker))
       AND tnu.needs_update = 1
 ),
 base_data_with_true_range AS (

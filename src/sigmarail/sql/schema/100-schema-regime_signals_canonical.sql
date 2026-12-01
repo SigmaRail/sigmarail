@@ -107,7 +107,7 @@ CREATE VIEW IF NOT EXISTS xform_regime_signals_canonical (
     s_rvol_self,
     lastupdated
 )
-COMMENT '{"order":99,"target":"regime_signals_canonical","sources":["daily_metrics","daily_metrics_derived","broad_market_breadth","stage_analysis","daily_price_sequence"],"chunk_size":"6m"}'
+COMMENT '{"order":99,"target":"regime_signals_canonical","sources":["daily_metrics","daily_metrics_derived","broad_market_breadth","stage_analysis","daily_price_sequence"],"chunk_size":"6m","grain":"date"}'
 AS
 WITH
 -- === Default normalization parameters (override-able later via policies) ===

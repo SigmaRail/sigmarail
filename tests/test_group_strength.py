@@ -30,7 +30,7 @@ PCTS = {
     "GS_E": (0.95, 0.95, 0.95, 0.95),     # Energy
     "GS_F": (0.20, 0.20, 0.20, 0.20),     # Materials
 }
-# close, avg_vol_20d — dollar_vol = close*avg_vol_20d; gate needs >= $20M & close >= 10
+# close, avg_vol_20d — dollar_vol = close*avg_vol_20d; gate needs >= $20M & closeunadj >= 10
 GATE = {
     "GS_A": (50.0, 1_000_000), "GS_B": (50.0, 1_000_000), "GS_C": (5.0, 1_000_000),
     "GS_D": (50.0, 1_000_000), "GS_E": (50.0, 1_000_000), "GS_F": (50.0, 1_000_000),
@@ -72,6 +72,10 @@ def grid(global_client):
         parameters={"t": tickers},
     )
     client.command(
+        "ALTER TABLE daily_prices DELETE WHERE ticker IN %(t)s",
+        parameters={"t": tickers},
+    )
+    client.command(
         "ALTER TABLE group_strength_daily DELETE WHERE date IN %(d)s",
         parameters={"d": (D1, D2)},
     )
@@ -89,6 +93,13 @@ def grid(global_client):
         [(t, d, c, v, stamp)
          for t, (c, v) in GATE.items() for d in (D1, D2)],
         column_names=["ticker", "date", "close", "avg_vol_20d", "lastupdated"],
+    )
+    # The price floor reads the traded close (ADR 0020); here it equals close.
+    client.insert(
+        "daily_prices",
+        [(t, d, "SEP", c, c, stamp)
+         for t, (c, _v) in GATE.items() for d in (D1, D2)],
+        column_names=["ticker", "date", "source_table", "close", "closeunadj", "lastupdated"],
     )
     cls_rows = [
         (t, date(1970, 1, 1), SECTOR[t], INDUSTRY[t], "Fama",
@@ -110,6 +121,11 @@ def grid(global_client):
         client,
         _transform_path("209-schema-group_strength_daily.sql"),
         {"chunk_start_date": CHUNK[0], "chunk_end_date": CHUNK[1]},
+    )
+    # Other tests count daily_prices rows in the shared database; leave none behind.
+    client.command(
+        "ALTER TABLE daily_prices DELETE WHERE ticker IN %(t)s SETTINGS mutations_sync = 2",
+        parameters={"t": tickers},
     )
     res = client.query(
         """

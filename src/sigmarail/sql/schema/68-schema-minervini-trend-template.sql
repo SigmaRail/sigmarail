@@ -61,7 +61,7 @@ CREATE VIEW IF NOT EXISTS xform_minervini_trend_template (
     tt_all_conditions_enhanced,
     tt_buy_signal
 )
-COMMENT '{"order":68,"target":"minervini_trend_template","sources":["daily_metrics_derived","relative_strength"],"chunk_size":"1m"}'
+COMMENT '{"order":68,"target":"minervini_trend_template","sources":["daily_metrics_derived","relative_strength"],"chunk_size":"1m","grain":"date"}'
 AS
 WITH
 -- Determine freshness of existing records
