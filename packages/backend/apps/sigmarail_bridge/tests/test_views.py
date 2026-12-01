@@ -999,7 +999,7 @@ def test_workspace_screen_list_is_scoped_and_keeps_legacy_screens_read_only(
     assert response.status_code == 200
     screens = response.json()["screens"]
     system_screens = [screen for screen in screens if screen.get("is_system")]
-    assert len(system_screens) == 23
+    assert len(system_screens) == 18
     assert "canslim" in {str(screen["id"]) for screen in system_screens}
     assert [(screen["id"], screen.get("is_shared", False)) for screen in screens if not screen.get("is_system")] == [
         ("shared:old-123", True),
@@ -1041,7 +1041,7 @@ def test_workspace_screen_list_marks_malformed_shared_catalog_unavailable(
     assert "temporarily unavailable" in payload["shared_catalog_warning"]
     assert "Built-in templates" in payload["shared_catalog_warning"]
     screens = payload["screens"]
-    assert len([screen for screen in screens if screen.get("is_system")]) == 23
+    assert len([screen for screen in screens if screen.get("is_system")]) == 18
     system_screens = [screen for screen in screens if screen.get("is_system")]
     assert all(screen.get("spec", {}).get("from") == "daily_screener" for screen in system_screens)
     assert [screen["name"] for screen in screens if not screen.get("is_system")] == ["Workspace screen"]
@@ -1143,7 +1143,7 @@ def test_saved_screens_are_private_between_members_of_the_same_workspace(
 
     assert listed.status_code == 200
     listed_screens = listed.json()["screens"]
-    assert len([screen for screen in listed_screens if screen.get("is_system")]) == 23
+    assert len([screen for screen in listed_screens if screen.get("is_system")]) == 18
     assert all(screen.get("is_system") for screen in listed_screens)
     assert hidden.status_code == 404
     assert deleted.status_code == 404

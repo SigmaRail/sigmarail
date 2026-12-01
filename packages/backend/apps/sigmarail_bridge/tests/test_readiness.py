@@ -2,9 +2,13 @@ from datetime import date
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import pytest
 from django.test import override_settings
 
 from apps.sigmarail_bridge.graphql import Query
+
+# The finances app's autouse fixtures write to the database for every backend test.
+pytestmark = pytest.mark.django_db
 
 
 def _info():

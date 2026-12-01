@@ -21,9 +21,15 @@ def test_packaged_screen_templates_list_and_detail_require_membership(user, tena
         assert response.status_code == 200
         templates = response.json()["templates"]
         ids = {template["id"] for template in templates}
-        assert len(templates) == 23
-        assert "minervini_trend_template" in ids
-        assert all(template["status"] == "active" for template in templates)
+        # The 16 screen presets in SigmaRail's template catalog, plus the two older ids
+        # the UI still uses for the Minervini and CANSLIM presets.
+        assert len(templates) == 18
+        assert {"minervini_tt", "minervini_trend_template", "canslim", "canslim_template"} <= ids
+        # Deprecated presets are listed with their status; the UI hides them by default.
+        statuses = {template["id"]: template["status"] for template in templates}
+        assert set(statuses.values()) == {"active", "deprecated"}
+        assert statuses["minervini_trend_template"] == "active"
+        assert statuses["vcp_tight"] == "deprecated"
 
         detail = client.get("/api/screens/templates/minervini_trend_template")
         assert detail.status_code == 200
