@@ -8,7 +8,12 @@ it runs, on data through D-1 (ADR 0015):
 3. **Portfolio** rules on each symbol with a live insight or a holding, then the
    allocation step (ADR 0013).
 4. **Risk** rules on each open position: ``exit_fraction``, ``set_stop``, ``cooldown``,
-   ``pause_entries``. Risk exits override Portfolio targets.
+   ``pause_entries``. Risk exits override Portfolio targets. Stops a decision sets are
+   visible to that decision's Risk rules: when ``set_stop`` changes a position's stop, the
+   Risk rules that have not matched yet run again on the new stop. So a stop set at the
+   first decision after a fill is checked against the fill session's close in that
+   decision, and breached, exits at the next session (ADR 0015 ``decision_time``). Each
+   rule matches at most once per decision, so each effect applies once.
 5. **Execution** rules on each target that differs from holdings: ``order``. A target
    that no Execution rule matches makes the run fail (ADR 0006: not runnable).
 
@@ -125,6 +130,8 @@ class StrategyRuntime:
         risk_rules = getattr(self.doc.risk, "rules", None)
         if risk_rules is not None:
             self.slots["risk"] = RuleSet(slot="risk", rules=risk_rules)
+        #: Each Risk pass after the first needs a newly matched rule, so this bounds the passes.
+        self._risk_pass_limit = len(risk_rules or ()) + 1
         self.once: dict[str, OnceState] = {slot: OnceState() for slot in self.slots}
         self.insights: dict[str, _Insight] = {}
         self.records: list[dict[str, Any]] = []
@@ -226,9 +233,8 @@ class StrategyRuntime:
         if "risk" in self.slots:
             record["risk"] = []
             for symbol in held:
-                values = {**row_values[symbol], **self._state_ns(symbol, max_positions), **common}
-                trace = self._run("risk", symbol, values)
-                for e in trace.effects:
+                effects, traces = self._run_risk(symbol, row_values[symbol], max_positions, common)
+                for e in effects:
                     if isinstance(e, fx.ExitFraction):
                         if symbol in desired:
                             # Portfolio changed this target: scale the new target weight.
@@ -241,13 +247,9 @@ class StrategyRuntime:
                             sell = int((Decimal(shares) * Decimal(str(e.fraction))).to_integral_value(ROUND_FLOOR))
                             quantity_targets[symbol] = max(shares - sell, 0)
                             targets.setdefault(symbol, holdings[symbol])
-                    elif isinstance(e, fx.SetStop):
-                        self.book.set_stop(symbol, float(e.price))
-                    elif isinstance(e, fx.Cooldown):
-                        self.book.cooldown(symbol, int(e.sessions))
-                    elif isinstance(e, fx.PauseEntries):
-                        self.book.pause_entries(int(e.days))
-                record["risk"].append(_trace_json(trace))
+                    # set_stop, cooldown and pause_entries are state: _run_risk applies them
+                    # after each pass, so a later pass reads them.
+                record["risk"].append(_risk_trace_json(traces))
             if self.book.paused:
                 # A pause started this decision also stops this decision's entries.
                 self._drop_entries_targets(targets, quantity_targets, holdings)
@@ -325,6 +327,46 @@ class StrategyRuntime:
 
         return int(evaluate(getattr(self.allocation, name), dict(param_ns)))
 
+    def _run_risk(self, symbol: str, row: Mapping[tuple[str, str], Any], max_positions: int | None,
+                  common: Mapping[tuple[str, str], Any]):
+        """Run Risk for one position so that rules see the stops this decision sets.
+
+        Rules stay pure: each pass evaluates rules on the position's current state, and the
+        slot applies the effects. When a pass's ``set_stop`` effects change the stop, they are
+        applied and the rules that have not matched yet in this decision run again on the new
+        stop. State effects (``set_stop``, ``cooldown``, ``pause_entries``) are applied after
+        each pass, so a later pass reads them; ``exit_fraction`` effects are returned in order
+        for the caller. A rule matches at most once per decision and the once-state carries
+        from pass to pass, so each effect applies once and each ``once`` rule fires once. A
+        full exit ends the passes.
+        """
+        rules = list(self.slots["risk"].rules)
+        once = self.once["risk"]
+        matched: set[str] = set()
+        effects: list[Any] = []
+        traces = []
+        for _ in range(self._risk_pass_limit):
+            ruleset = RuleSet(slot="risk", rules=[r for r in rules if r.id not in matched])
+            values = {**row, **self._state_ns(symbol, max_positions), **common}
+            trace = ruleset.evaluate(symbol, values, once)
+            once = trace.once_state
+            traces.append(trace)
+            matched |= {r.rule_id for r in trace.rules if r.status == "matched"}
+            effects.extend(trace.effects)
+            stops = [float(e.price) for e in trace.effects if isinstance(e, fx.SetStop)]
+            changed = bool(stops) and stops[-1] != self.book.positions[symbol].stop
+            for e in trace.effects:
+                if isinstance(e, fx.SetStop):
+                    self.book.set_stop(symbol, float(e.price))
+                elif isinstance(e, fx.Cooldown):
+                    self.book.cooldown(symbol, int(e.sessions))
+                elif isinstance(e, fx.PauseEntries):
+                    self.book.pause_entries(int(e.days))
+            if not changed or trace.stopped_by is not None:
+                self.once["risk"] = once
+                return effects, traces
+        raise NotRunnable(f"{symbol}: Risk stops did not settle after {self._risk_pass_limit} passes")
+
     def _run(self, slot: str, symbol: str, values: dict[tuple[str, str], Any]):
         trace = self.slots[slot].evaluate(symbol, values, self.once[slot])
         self.once[slot] = trace.once_state
@@ -395,6 +437,21 @@ class StrategyRuntime:
                 if state is not None:
                     state.pending_quantity = 0
         self.book.cash = float(context.cash)
+
+
+def _risk_trace_json(traces) -> dict[str, Any]:
+    """One Risk record across passes: each rule as it matched, or as it last evaluated."""
+    passes = [_trace_json(t) for t in traces]
+    rules: dict[str, dict[str, Any]] = {}
+    for index, trace in enumerate(passes):
+        for rule in trace["rules"]:
+            if rules.get(rule["id"], {}).get("status") != "matched":
+                rules[rule["id"]] = {**rule, "pass": index + 1} if len(passes) > 1 else rule
+    record = {"symbol": passes[0]["symbol"], "rules": list(rules.values()),
+              "stopped_by": next((t["stopped_by"] for t in reversed(passes) if t["stopped_by"]), None)}
+    if len(passes) > 1:
+        record["passes"] = len(passes)
+    return record
 
 
 def _trace_json(trace, **extra: Any) -> dict[str, Any]:
