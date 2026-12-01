@@ -21,17 +21,23 @@ only the standard library.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import subprocess
 import sys
+import time
+from pathlib import Path
 
 OWNER = "SigmaRail"
 PROJECT = "1"
 REPO = "SigmaRail/sigmarail"
 IN_FLIGHT = ("In Progress", "Review", "Staging Acceptance", "Blocked")
 QUEUED = ("Ready", "Todo", "Inbox")
-TEXT_FIELDS = {"session": "Session", "cycle": "Cycle", "waiting": "Waiting on"}
+# Reading the board costs GitHub API quota that every session shares, so the
+# session-start hook reuses its last output for a few minutes.
+HOOK_CACHE = Path.home() / ".cache" / "sigmarail" / "agent-board-hook.txt"
+HOOK_CACHE_SECONDS = 300
 
 
 def gh(*args: str, timeout: int = 30) -> str:
@@ -44,15 +50,17 @@ def gh(*args: str, timeout: int = 30) -> str:
 
 
 def items() -> list[dict]:
-    out = gh("project", "item-list", PROJECT, "--owner", OWNER, "--limit", "500", "--format", "json")
+    out = gh("project", "item-list", PROJECT, "--owner", OWNER, "--limit", "200", "--format", "json")
     return json.loads(out)["items"]
 
 
+@functools.cache
 def fields() -> dict[str, dict]:
     out = gh("project", "field-list", PROJECT, "--owner", OWNER, "--format", "json")
     return {field["name"]: field for field in json.loads(out)["fields"]}
 
 
+@functools.cache
 def project_id() -> str:
     return gh("project", "view", PROJECT, "--owner", OWNER, "--format", "json", "-q", ".id").strip()
 
@@ -133,21 +141,41 @@ def pull_requests() -> str:
     return "\n".join(lines if prs else lines + ["  none"])
 
 
+def cached_hook() -> tuple[str, float] | None:
+    try:
+        return HOOK_CACHE.read_text(), time.time() - HOOK_CACHE.stat().st_mtime
+    except OSError:
+        return None
+
+
 def hook() -> str:
     session = os.environ.get("CLAUDE_CODE_HOST_SESSION_ID") or os.environ.get("CLAUDE_CODE_SESSION_ID") or ""
-    try:
-        board = show(include_queued=False) + "\n\n" + pull_requests()
-    except (RuntimeError, OSError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
-        # the hook must never block a session
-        return f"SigmaRail work board: unavailable ({str(error).splitlines()[0][:120]}). Run scripts/agent-board.py to retry."
+    cached = cached_hook()
+    note = ""
+    if cached and cached[1] < HOOK_CACHE_SECONDS:
+        board = cached[0]
+    else:
+        try:
+            board = show(include_queued=False) + "\n\n" + pull_requests()
+            HOOK_CACHE.parent.mkdir(parents=True, exist_ok=True)
+            HOOK_CACHE.write_text(board)
+        except (RuntimeError, OSError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
+            # The hook must never block a session: fall back to the last copy.
+            reason = str(error).splitlines()[0][:120]
+            if not cached:
+                return f"SigmaRail work board: unavailable ({reason}). Run scripts/agent-board.py to retry."
+            board = cached[0]
+            note = f"Could not refresh ({reason}); this copy is {int(cached[1] // 60)} minutes old."
     lines = [
-        "SigmaRail work board (private GitHub project; AGENTS.md, \"Development cycle\").",
+        'SigmaRail work board (private GitHub project; AGENTS.md, "Development cycle").',
         "Before starting work, check whether an item below already covers it. If another session",
         "holds it, message that session instead of starting the same work. Otherwise claim your",
-        "issue with scripts/agent-board.py claim <issue> --session \"<this chat's title>\" --area <area>.",
+        'issue with scripts/agent-board.py claim <issue> --session "<this chat title>" --area <area>.',
         "",
         board,
     ]
+    if note:
+        lines += ["", note]
     if session:
         lines += ["", "This session's ID: " + session]
     return "\n".join(lines)
