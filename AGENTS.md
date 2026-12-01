@@ -70,8 +70,8 @@ Lead (Opus) sequences, briefs and keeps the owner's decision list, and writes no
 The platform desk is the Architect and Product designer (Fable) and the Data engineer, Quant
 developer and Operator (Opus). The research desk is the Researcher (Fable), Risk and portfolio,
 and Execution analyst (Opus). The Validator (Opus) checks research results; reviewers, the spec
-checker and the verifier (Sonnet) check code. Builders run on Opus at most: pass the model when you
-start a session. No role approves its own work.
+checker and the verifier (Sonnet) check code. Code builders (Data engineer, Quant developer) run on
+Opus at most: pass the model when you start a session. No role approves its own work.
 
 - **A handoff is a written artifact** the receiver can send back: an issue, a design record, a
   pull request, a saved strategy version, a run ID or a validation report. A chat message is not
@@ -79,9 +79,11 @@ start a session. No role approves its own work.
 
 - **A pushed branch is the claim.** Before working on an issue, run
   `scripts/agent-board.py claim <issue> <type>/<issue>-<slug> --session "<chat title>" --area <area>`.
-  It creates the branch on `origin` and its worktree, and fails if the issue is already taken; then
-  message the session that holds it rather than starting the same work. Any session, here or in
-  the cloud, can see the claims with `git ls-remote --heads origin`.
+  It creates the branch on `origin` and its worktree, and fails if the issue is already taken,
+  including by a session on another machine or in the cloud; then message the session that holds
+  it rather than starting the same work. Only the holder continues its own claim elsewhere, with
+  `--resume`. Any session, here or in the cloud, can see the claims with
+  `git ls-remote --heads origin`.
 - **Session names stay local.** Who holds a claim and what it waits for
   (`scripts/agent-board.py wait <issue> "owner: ..."`) is kept in the repository's local Git
   config, shared by the worktrees on this machine and never pushed. Do not put session names or
@@ -96,7 +98,8 @@ start a session. No role approves its own work.
   promotes a strategy to paper trading. Never use auto-merge. A pull request is ready for the
   owner when the `ci-ok` check passes; fixes for `main` or CI go first. After the merge, delete
   the branch and remove the worktree; release a claim you abandon
-  (`scripts/agent-board.py release <issue>`).
+  (`scripts/agent-board.py release <issue> --session "<chat title>"`). Only the Lead releases
+  another session's claim, with `--force`, once that session has ended.
 - **The GitHub project "SigmaRail" is the owner's planning view, not the lock.** Only the lead
   session writes to it (`scripts/agent-board.py project ...`), once per step of a cycle: its API
   quota is small and shared by every session. Read issues and pull requests through the REST API

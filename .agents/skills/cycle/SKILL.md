@@ -19,7 +19,7 @@ The cycle runs: issue, design (when a contract or the authoring experience chang
 
 ## 2. Brief each builder
 
-Start one session per issue, in its own worktree, and name its role in the title (for example "Quant developer: <issue title>"). Builders run on Opus at most: pass the model when you start the session rather than letting it inherit the lead's, and use Sonnet for a small, bounded job. Give it only this:
+Start one session per issue, in its own worktree, and name its role in the title (for example "Quant developer: <issue title>"). Code builders (Data engineer, Quant developer) run on Opus at most: pass the model when you start the session rather than letting it inherit the lead's, and use Sonnet for a small, bounded job. Give it only this:
 
 ```text
 Objective: <one sentence>. Issue: #<n>.
@@ -62,9 +62,9 @@ Order to offer merges in: fixes for `main` or CI first, then pull requests other
 
 ## 5. Deploy and verify
 
-1. Fast-forward the primary checkout to `origin/main` and rebuild only the services the change touches. Do not run LEAN tests while a production data job is running.
+1. Start an Operator session (Opus) for the deploy; ADR 0035 gives deploys and production jobs to the Operator, one holder at a time, and the Lead does not deploy. Brief it to fast-forward the primary checkout to `origin/main` and rebuild only the services the change touches, and not to run LEAN tests while a production data job is running. It reports back with the deployed revision.
 2. Run the `verifier` agent for each issue with its merge commit and the behaviour to check.
-3. Only on `verified`: post the evidence on the issue, close it if the pull request did not, delete the merged branch, remove the worktree, release the claim (`scripts/agent-board.py release <n>`) and set the owner's view (`project <n> --status Done`).
+3. Only on `verified`: post the evidence on the issue, close it if the pull request did not, delete the merged branch, remove the worktree, have the builder release its claim (`scripts/agent-board.py release <n> --session "<its chat title>"`), or release it yourself with `--force` if that session has ended, and set the owner's view (`project <n> --status Done`).
 
 ## 6. Close the cycle
 
