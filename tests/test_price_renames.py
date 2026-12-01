@@ -357,3 +357,23 @@ def test_apply_backs_up_moves_removes_and_logs_once(global_client):
     finally:
         for name in ("sep", "sfp", "tickers", "actions", "backup", "log"):
             client.command(f"DROP TABLE IF EXISTS {getattr(tables, name)}")
+
+
+def test_a_read_refused_for_memory_is_retried_in_halves():
+    bars = {("sep", "MERC"): _bars(_days("2021-09-01", "2021-10-01"), 10.0),
+            ("sep", "MERCQ"): _bars(_days("2021-09-30", "2021-10-01"), 10.0)}
+    client = _FakeClient(bars, [("sep", MERCQ_SECURITY)], [MERC])
+    real_query, failures = client.query, []
+
+    def flaky(sql, parameters=None, settings=None):
+        if parameters and "t" in parameters and len(parameters["t"]) > 1 and not failures:
+            failures.append(1)
+            raise RuntimeError("Code: 241. DB::Exception: User memory limit exceeded (MEMORY_LIMIT_EXCEEDED)")
+        return real_query(sql, parameters, settings)
+
+    client.query = flaky
+    renamer = PriceRenamer(client)
+    renamer._sleep = lambda seconds: None
+    results = renamer.run()
+    assert failures and results[0].status == APPLIED
+    assert sorted(len(f) for f in client.fetches) == [1, 1]

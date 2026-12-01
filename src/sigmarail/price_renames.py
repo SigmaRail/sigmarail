@@ -34,6 +34,7 @@ import argparse
 import json
 import logging
 import math
+import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -53,6 +54,15 @@ FACTOR_TOLERANCE = 1e-9
 # Symbols read per query. A FINAL read costs about the same for one symbol as
 # for hundreds, because it visits every monthly partition.
 FETCH_BATCH = 400
+# A read refused by the server's memory limit is retried after a pause, with
+# half the symbols, this many times.
+MEMORY_RETRIES = 6
+MEMORY_RETRY_SECONDS = 15.0
+
+
+def is_memory_limit_error(error: Exception) -> bool:
+    text = str(error)
+    return "MEMORY_LIMIT_EXCEEDED" in text or "Code: 241" in text
 
 APPLIED = "applied"
 REFUSED = "refused"
@@ -434,7 +444,25 @@ class PriceRenamer:
                 break
         return out[: FETCH_BATCH - 1]
 
-    def _fetch(self, table: str, tickers: Sequence[str]) -> None:
+    def _fetch(self, table: str, tickers: Sequence[str], attempt: int = 0) -> None:
+        try:
+            self._fetch_once(table, tickers)
+        except Exception as error:
+            if not is_memory_limit_error(error) or attempt >= MEMORY_RETRIES:
+                raise
+            logger.warning(
+                "Memory limit reading %d symbol(s) from %s; retrying in halves after %.0fs",
+                len(tickers), table, MEMORY_RETRY_SECONDS * (attempt + 1),
+            )
+            self._sleep(MEMORY_RETRY_SECONDS * (attempt + 1))
+            half = max(1, len(tickers) // 2)
+            for part in (tickers[:half], tickers[half:]):
+                if part:
+                    self._fetch(table, part, attempt + 1)
+
+    _sleep = staticmethod(time.sleep)
+
+    def _fetch_once(self, table: str, tickers: Sequence[str]) -> None:
         rows = self._query(
             f"SELECT ticker, date, open, high, low, close, volume, closeadj, closeunadj, lastupdated "
             f"FROM {self.tables.price(table)} FINAL WHERE ticker IN {{t:Array(String)}} ORDER BY ticker, date",
