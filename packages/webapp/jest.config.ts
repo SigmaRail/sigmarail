@@ -5,7 +5,8 @@ export default {
     '^(?!.*\\.(js|jsx|ts|tsx|css|json)$)': '@nx/react/plugins/jest',
     '^.+\\.[tj]sx?$': ['babel-jest', { presets: ['@nx/react/babel'] }],
   },
-  transformIgnorePatterns: ['/node_modules/(?!(@iconify-icons|react-markdown)/)'],
+  // pnpm keeps packages under node_modules/.pnpm/<name>@<version>/; ES-module packages must be transformed.
+  transformIgnorePatterns: ['/node_modules/(?!(\\.pnpm/)?(@iconify-icons|react-markdown|lightweight-charts|fancy-canvas)[@/])'],
   moduleNameMapper: {
     'react-markdown': '<rootDir>/src/tests/mocks/reactMarkdown.tsx',
     'remark-gfm': '<rootDir>/src/tests/mocks/remarkGfm.ts',

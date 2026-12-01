@@ -2,7 +2,7 @@
 
 ## Project boundary
 
-SigmaRail Studio owns the research and strategy-authoring application, its UI, consolidated MCP, and adapters to the SigmaRail data and strategy services. SigmaRail core owns database schema, transforms, load/populate, and data semantics. SigmaRail Spec owns versioned machine-readable contracts. SigmaRail Lean owns strategy execution when migrated.
+This directory is being retired ([ADR 0029](../docs/adr/0029-application-boundaries.md)). Add no new code here. The application service is `packages/backend/apps/sigmarail_bridge`, the MCP is Apollo MCP in `packages/mcp-server`, and the UI is `packages/webapp/src/sigmaRail`. When a change touches code here, move it as [system-architecture.md §5](../docs/architecture/system-architecture.md) describes.
 
 ## Migration rules
 

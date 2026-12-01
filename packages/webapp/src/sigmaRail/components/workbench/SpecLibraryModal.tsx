@@ -57,7 +57,7 @@ export function SpecLibraryModal({
     "templates",
     "catalog",
   ]);
-  const [schemaFilters, setSchemaFilters] = useState<Array<"modern" | "legacy">>(["modern", "legacy"]);
+  const [schemaFilters, setSchemaFilters] = useState<Array<"v3" | "legacy">>(["v3", "legacy"]);
   const [alphaFilters, setAlphaFilters] = useState<string[] | null>(null);
   const [inspectingJsonSpec, setInspectingJsonSpec] = useState<BacktestSpecSummary | null>(null);
 
@@ -66,7 +66,7 @@ export function SpecLibraryModal({
       checked ? [...new Set([...current, filter])] : current.filter((value) => value !== filter),
     );
   };
-  const toggleSchemaFilter = (filter: "modern" | "legacy", checked: boolean) => {
+  const toggleSchemaFilter = (filter: "v3" | "legacy", checked: boolean) => {
     setSchemaFilters((current) =>
       checked ? [...new Set([...current, filter])] : current.filter((value) => value !== filter),
     );
@@ -83,7 +83,7 @@ export function SpecLibraryModal({
   const resetFilters = () => {
     setSearchTerm("");
     setCategoryFilters(["strategies", "templates", "catalog"]);
-    setSchemaFilters(["modern", "legacy"]);
+    setSchemaFilters(["v3", "legacy"]);
     setAlphaFilters(null);
   };
 
@@ -117,7 +117,8 @@ export function SpecLibraryModal({
           universe_type: "SigmaRailClickHouseUniverseSelection",
           catalog_template_id: row.id,
           has_pipeline: true,
-          schema_status: "modern",
+          // Catalog templates are schema 2 presets (ADR 0025).
+          schema_status: "legacy",
         })),
     [catalogQuery.data],
   );
@@ -149,7 +150,7 @@ export function SpecLibraryModal({
     let catalog = 0;
     let templates = 0;
     let strategies = 0;
-    let modern = 0;
+    let v3 = 0;
     let legacy = 0;
 
     for (const s of allSpecs) {
@@ -161,14 +162,14 @@ export function SpecLibraryModal({
         strategies++;
       }
 
-      if (s.schema_status === "modern" || s.has_pipeline || s.catalog_template_id) {
-        modern++;
+      if (s.schema_status === "v3") {
+        v3++;
       } else {
         legacy++;
       }
     }
 
-    return { total: allSpecs.length, catalog, templates, strategies, modern, legacy };
+    return { total: allSpecs.length, catalog, templates, strategies, v3, legacy };
   }, [allSpecs]);
 
   // Filtered specs list
@@ -181,8 +182,8 @@ export function SpecLibraryModal({
           : "strategies";
       if (!categoryFilters.includes(category)) return false;
 
-      const isModern = Boolean(s.schema_status === "modern" || s.has_pipeline || s.catalog_template_id);
-      if (!schemaFilters.includes(isModern ? "modern" : "legacy")) return false;
+      const isV3 = s.schema_status === "v3";
+      if (!schemaFilters.includes(isV3 ? "v3" : "legacy")) return false;
 
       if (alphaFilters !== null && !alphaFilters.includes(s.alpha_type ?? "")) return false;
 
@@ -304,8 +305,8 @@ export function SpecLibraryModal({
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuLabel className="text-[10px] uppercase tracking-wide text-ink-muted">Schema</DropdownMenuLabel>
-                <DropdownMenuCheckboxItem checked={schemaFilters.includes("modern")} onSelect={(event) => event.preventDefault()} onCheckedChange={(checked) => toggleSchemaFilter("modern", checked)}>
-                  Modern <span className="ml-auto text-[10px] text-ink-muted">{counts.modern}</span>
+                <DropdownMenuCheckboxItem checked={schemaFilters.includes("v3")} onSelect={(event) => event.preventDefault()} onCheckedChange={(checked) => toggleSchemaFilter("v3", checked)}>
+                  Version 3 <span className="ml-auto text-[10px] text-ink-muted">{counts.v3}</span>
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuCheckboxItem checked={schemaFilters.includes("legacy")} onSelect={(event) => event.preventDefault()} onCheckedChange={(checked) => toggleSchemaFilter("legacy", checked)}>
                   Legacy <span className="ml-auto text-[10px] text-ink-muted">{counts.legacy}</span>
@@ -394,16 +395,23 @@ export function SpecLibraryModal({
                             ) : null}
 
                             {/* Schema Version Badge */}
-                            {spec.catalog_template_id || spec.has_pipeline || spec.schema_status === "modern" ? (
+                            {spec.schema_status === "v3" ? (
                               <span className="rounded bg-emerald-500/10 border border-emerald-500/25 px-1.5 py-0.5 text-[9.5px] font-medium text-emerald-400">
-                                v2 Pipeline
+                                Version 3
+                              </span>
+                            ) : spec.catalog_template_id ? (
+                              <span
+                                className="rounded bg-amber-500/10 border border-amber-500/25 px-1.5 py-0.5 text-[9.5px] font-medium text-amber-400"
+                                title="Schema 2 preset; schema 2 gets no fixes (ADR 0025)"
+                              >
+                                Schema 2 template
                               </span>
                             ) : (
                               <span
                                 className="rounded bg-amber-500/10 border border-amber-500/25 px-1.5 py-0.5 text-[9.5px] font-medium text-amber-400"
-                                title="Legacy AST spec (lacks pipeline_json stage definitions)"
+                                title="Stored before version 3; kept as read-only history (ADR 0025)"
                               >
-                                v1 Legacy AST
+                                Legacy · read-only
                               </span>
                             )}
 

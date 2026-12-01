@@ -5,6 +5,10 @@ not add Alpaca objects to the Sharadar-owned core schema manifest. The extension
 contains raw five-minute bars, Alpaca's regular-session calendar, and a view of
 session-open-anchored 65-minute bars.
 
+Retained five-minute history from Alpaca and from the MarketParquet archive lives in
+`ext_price_5m`, described in [INTRADAY_BARS.md](INTRADAY_BARS.md). The importer on this page
+remains for small, bounded pulls into `ext_alpaca_price`.
+
 ## Credentials
 
 The loader reads an existing SigmaRail Studio Alpaca profile by UUID. Studio keeps

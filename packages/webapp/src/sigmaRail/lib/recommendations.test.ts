@@ -1,4 +1,3 @@
-import { describe, it, expect } from "vitest";
 import { buildBacktestRecommendations } from "./recommendations";
 import type { BacktestReport } from "../types";
 

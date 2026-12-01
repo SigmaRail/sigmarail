@@ -182,8 +182,13 @@ def fetch_bars(
     request_interval_seconds: float = 0.25,
     max_retries: int = 5,
     session: Any = None,
+    asof: Optional[date] = None,
 ) -> tuple[list[tuple[Any, ...]], int]:
-    """Fetch a bounded multi-symbol 5-minute interval with pagination/retries."""
+    """Fetch a bounded multi-symbol 5-minute interval with pagination/retries.
+
+    ``asof`` names the date on which the symbols are read. Without it Alpaca reads them
+    as of today and returns a renamed security's history under its current symbol.
+    """
     if not symbols:
         raise ValueError("provide at least one symbol; current Alpaca assets are not used as a historical universe")
     if feed not in {"sip", "iex"}:
@@ -203,6 +208,8 @@ def fetch_bars(
         "adjustment": adjustment,
         "sort": "asc",
     }
+    if asof is not None:
+        base_params["asof"] = asof.isoformat()
     rows: list[tuple[Any, ...]] = []
     request_count = 0
     try:

@@ -103,12 +103,18 @@ services:
     env_file:
       - ${SIGMARAIL_WORKSPACE_ROOT:-../..}/.sigmarail/backend.env
     environment:
-      DB_CONNECTION: '{"dbname":"backend","username":"backend","password":"${SIGMARAIL_BACKTEST_DB_PASSWORD:?Set SIGMARAIL_BACKTEST_DB_PASSWORD}","host":"db","port":5432}'
+      # Same local stack database and settings as the backend service.
+      DB_CONNECTION: '{"dbname":"backend","username":"backend","password":"backend","host":"db","port":5432}'
       REDIS_CONNECTION: redis://redis:6379
       SIGMARAIL_LEAN_WORKSPACE_ROOT: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}/.sigmarail/lean
       SIGMARAIL_REPO_ROOT: /workspace
       SIGMARAIL_TRADING_LAB_SOURCE: /workspace/trading_lab
       SIGMARAIL_CLICKHOUSE_HOST: host.docker.internal
+      # The LEAN engine image, pinned by digest to the image CI's lean-smoke tests
+      # (SigmaRail/Lean 5c0e550: raw daily_prices bars with Sharadar factor and map
+      # files, #67). Without it the runner falls back to the mutable lean-local:latest.
+      # Change it together with LEAN_IMAGE in .github/workflows/ci.yml.
+      LEAN_IMAGE: ${SIGMARAIL_LEAN_IMAGE:-ghcr.io/sigmarail/lean/lean-clickhouse@sha256:802fe2e08a41e6acc0ca0de8a64819e4e099b8af9c793327b6bca0f98fb9de03}
       # Backtest containers join this Compose network and call Django directly;
       # the host-published API port is intentionally loopback-only.
       SIGMARAIL_API_URL: http://backend:80
@@ -190,14 +196,20 @@ services:
       SIGMARAIL_DATABASE_USER: ${SIGMARAIL_DATA_UPDATER_DATABASE_USER:-default}
       SIGMARAIL_DATABASE_PASSWORD_FILE: /run/secrets/clickhouse_password
       SIGMARAIL_SHARADAR_API_KEY_FILE: /run/secrets/sharadar_api_key
+      # Optional five-minute bar inputs; see docs/INTRADAY_BARS.md.
+      SIGMARAIL_ALPACA_CREDENTIALS_FILE: /run/secrets/alpaca_credentials
+      SIGMARAIL_MARKETPARQUET_ROOT: /mnt/marketparquet
       SIGMARAIL_SCHEDULE_TIME: ${SIGMARAIL_DATA_UPDATER_SCHEDULE_TIME:-20:00}
       SIGMARAIL_SCHEDULE_TIMEZONE: ${SIGMARAIL_DATA_UPDATER_TIMEZONE:-America/New_York}
       SIGMARAIL_UPDATE_SCRIPT: /app/scripts/daily-update.sh
     secrets:
       - clickhouse_password
       - sharadar_api_key
+      - alpaca_credentials
     volumes:
       - sigmarail_data_updater:/var/lib/sigmarail
+      # scripts/data-updater.sh sets the folder; the fallback only keeps the file parseable without it.
+      - ${SIGMARAIL_MARKETPARQUET_DIR:-/tmp/sigmarail-marketparquet-not-configured}:/mnt/marketparquet:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
@@ -327,4 +339,6 @@ secrets:
     environment: SIGMARAIL_DATA_UPDATER_CLICKHOUSE_PASSWORD
   sharadar_api_key:
     environment: SIGMARAIL_DATA_UPDATER_SHARADAR_API_KEY
+  alpaca_credentials:
+    environment: SIGMARAIL_DATA_UPDATER_ALPACA_CREDENTIALS
 

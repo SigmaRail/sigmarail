@@ -41,6 +41,8 @@ sigmarail-schema = "sigmarail.schema:main"
 sigmarail-test-data = "sigmarail.testing.cli:main"
 sigmarail-load-alpaca = "sigmarail.alpaca_bars:main"
 sigmarail-alpaca-schema = "sigmarail.alpaca_schema:main"
+sigmarail-load-intraday = "sigmarail.intraday_bars:main"
+sigmarail-intraday-schema = "sigmarail.intraday_schema:main"
 sigmarail-credentials = "sigmarail.credentials:main"
 
 [tool.setuptools]

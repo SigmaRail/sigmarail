@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import {
   CHART_SETTINGS_STORAGE_KEY,
   DEFAULTS,

@@ -5,8 +5,8 @@ One decision per file. Read only the records your task touches; the index below 
 ## Process
 
 1. **Propose:** copy [template.md](template.md) to the next number with status `Proposed`, link the section of `docs/architecture/` it implements, and open a PR.
-2. **Review:** the owner comments on the PR. Discussion and changes stay on the PR, not only in chat.
-3. **Accept:** change the status to `Accepted` with the date in the same or a follow-up PR.
+2. **Review:** the owner reviews on the PR or in a working session. A decision reached in a session is quoted in a PR comment, so the PR keeps the record.
+3. **Accept and merge:** once the owner agrees, change the status to `Accepted` with the date and PR number, and merge the PR as soon as `ci-ok` passes. The author (person or agent) merges it; the owner does not need to. This applies to PRs that change only `docs/adr/`, `docs/architecture/` and the design-record skill; code PRs follow their own review.
 4. **Change:** never rewrite an accepted record's decision. Write a new record and set the old one to `Superseded by NNNN`.
 5. **Implement:** implementation work is a GitHub issue labeled `design` that names the records it implements; its PRs cite them.
 
@@ -39,4 +39,10 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0021](0021-source-field-names.md) | Exposed fields keep their source field name | Accepted | adding or renaming screener, catalog or MCP fields |
 | [0022](0022-structure-bands-and-extension.md) | Moving-average structure bands and volatility-scaled extension metrics | Accepted | `ema21d`, EMA transforms, ATR-distance or z-scored extension metrics |
 | [0023](0023-breadth-by-universe.md) | Market breadth components by point-in-time universe | Accepted | `broad_market_breadth`, McClellan breadth, regime breadth inputs |
-| [0024](0024-price-history-renames.md) | Keep every stored price row; the loader applies Sharadar renames | Proposed | `sep`/`sfp` loading, `daily_prices`, ticker renames, price-mart inputs |
+| [0024](0024-price-history-renames.md) | Keep every stored price row; the loader applies Sharadar renames | Proposed | `sep`/`sfp` loading, `daily_prices`, ticker renames and reused symbols, price-mart inputs, LEAN map files |
+| [0025](0025-v3-only.md) | Version 3 is the only strategy implementation; schema 2 is abandoned | Accepted | anything that reads, edits or runs schema 2 strategies, `PipelineDocument`, legacy editors or MCP pipeline tools |
+| [0026](0026-shared-strategy-editing.md) | People and agents edit one strategy document; runs keep their own copy | Accepted | strategy saving and versioning, MCP strategy editing tools, Studio editor sync |
+| [0027](0027-save-incomplete-run-valid.md) | Saving accepts an incomplete strategy; running requires a valid one | Accepted | strategy save validation, run admission, diagnostics |
+| [0028](0028-resting-session-orders.md) | Resting session orders: buy stops at a pivot and limit targets | Accepted | Execution order types, sessions, fill models, entry stops |
+| [0029](0029-application-boundaries.md) | One application service, one MCP, one library per layer | Accepted | where SigmaRail code goes, backend, MCP, UI, worker, anything under `studio/` |
+| [0031](0031-ticker-scoped-refresh.md) | Refresh derived tables by ticker for restatements and by date for new sessions | Accepted | `sigmarail-populate`, transform freshness checks, refresh scope, per-ticker or cross-sectional transforms |

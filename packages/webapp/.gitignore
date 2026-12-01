@@ -16,3 +16,5 @@ npm-debug.log
 .idea
 yalc.lock
 .yalc
+e2e-results/
+e2e-report/

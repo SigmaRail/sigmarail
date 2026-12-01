@@ -25,6 +25,7 @@ from .strategy_catalog import (
     StrategyPresetView,
     StrategyPresetsView,
 )
+from .strategy_v3 import StrategyV3AuthoringView, StrategyV3ValidateView
 from .template_catalog import CatalogTemplateDetailView, CatalogTemplatesView
 from .screen_templates import UniverseScreenTemplateView, UniverseScreenTemplatesView
 from .strategy_framework_templates import (
@@ -34,8 +35,10 @@ from .strategy_framework_templates import (
 from .views import (
     DomainAPIRouteView,
     RuntimeIdentityView,
+    WorkspaceBacktestRunsView,
     WorkspaceSavedScreenDetailView,
     WorkspaceSavedScreensView,
+    WorkspaceStrategyEditView,
     WorkspaceStrategySpecDetailView,
     WorkspaceStrategySpecsView,
 )
@@ -69,6 +72,8 @@ urlpatterns.extend(
             name="screen-template-detail",
         ),
         path("strategy/factors", StrategyFactorsView.as_view(), name="strategy-factors"),
+        path("strategy/v3/authoring", StrategyV3AuthoringView.as_view(), name="strategy-v3-authoring"),
+        path("strategy/v3/validate", StrategyV3ValidateView.as_view(), name="strategy-v3-validate"),
         path("strategy/position-fields", StrategyPositionFieldsView.as_view(), name="strategy-position-fields"),
         path("strategy/presets", StrategyPresetsView.as_view(), name="strategy-presets"),
         path("strategy/presets/<str:preset_id>", StrategyPresetView.as_view(), name="strategy-preset"),
@@ -111,7 +116,13 @@ urlpatterns += [
         WorkspaceSavedScreenDetailView.as_view(),
         name="workspace-saved-screen-detail",
     ),
+    re_path(r"^backtests/runs/?$", WorkspaceBacktestRunsView.as_view(), name="workspace-backtest-runs"),
     re_path(r"^backtests/specs/?$", WorkspaceStrategySpecsView.as_view(), name="workspace-strategy-specs"),
+    re_path(
+        r"^backtests/specs/(?P<ir_id>[^/]+)/edit/?$",
+        WorkspaceStrategyEditView.as_view(),
+        name="workspace-strategy-edit",
+    ),
     re_path(
         r"^backtests/specs/(?P<ir_id>[^/]+)/?$",
         WorkspaceStrategySpecDetailView.as_view(),

@@ -1,8 +1,6 @@
 """Saving and submitting version 3 strategy documents (ADR 0007, ADR 0009; issue #33 M1)."""
 
 import copy
-import json
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -14,19 +12,15 @@ from apps.sigmarail_bridge.graphql import Mutation
 from apps.sigmarail_bridge.models import WorkspaceBacktestReference, WorkspaceStrategyReference
 from sigmarail_studio_mcp.backtest_runner.worker import _claim_pending_job
 
+from .v3_examples import example
+
 pytestmark = pytest.mark.django_db
 
 STATED_COSTS = {"commission_per_share": 0.005, "commission_minimum": 1.0, "slippage_bps": 5.0}
 
 
 def _spy_document() -> dict:
-    import sigmarail_spec
-
-    root = Path(sigmarail_spec.__file__).resolve().parents[2]
-    path = root / "examples" / "v3" / "spy-buy-and-hold.json"
-    if path.is_file():
-        return json.loads(path.read_text(encoding="utf-8"))
-    pytest.skip("the Spec examples are not mounted")
+    return example("spy-buy-and-hold")
 
 
 def _client(user, tenant, tenant_membership_factory):
@@ -53,35 +47,75 @@ def test_valid_v3_document_is_saved_as_schema_version_3(user, tenant, tenant_mem
     assert reference.spec == document
     assert reference.spec_schema_version == 3
     assert reference.pipeline_document is None
+    assert response.json()["schema_status"] == "v3"
+
+
+def test_schema_2_strategy_is_listed_as_legacy(user, tenant, tenant_membership_factory):
+    """ADR 0025: a stored schema 2 pipeline is read-only legacy history, never "modern"."""
+    client = _client(user, tenant, tenant_membership_factory)
+    WorkspaceStrategyReference.objects.create(
+        tenant=tenant,
+        owner_user=user,
+        ir_id="old-pipeline",
+        title="Old",
+        spec={"Kind": "VeraLabV1", "Framework": {"Alpha": {"Type": "VeraCompositeAlphaModel"}}},
+        spec_schema_version=2,
+        pipeline_document={"stages": [], "alpha": {"type": "VeraCompositeAlphaModel", "parameters": {}}},
+    )
+    response = client.get("/api/backtests/specs/old-pipeline",
+                          HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id))
+
+    assert response.status_code == 200, response.json()
+    assert response.json()["schema_status"] == "legacy"
 
 
 @pytest.mark.parametrize("mutate, code", [
-    (lambda d: d.pop("execution"), "invalid_document"),
-    (lambda d: d["universe"]["query"].update(fields={"symbol": {"type": "ref", "ns": "row", "field": "ticker"}}),
-     "missing_ticker"),
+    (lambda d: d.pop("execution"), "invalid_outline"),
     (lambda d: d.update(version=2), "unsupported_version"),
 ])
-def test_invalid_v3_document_is_rejected_with_diagnostics(user, tenant, tenant_membership_factory, mutate, code):
+def test_a_document_without_a_valid_outline_is_refused(user, tenant, tenant_membership_factory, mutate, code):
+    """ADR 0027 rule 1: only the outline refuses a save; schema 2 is refused outright (ADR 0025)."""
     client = _client(user, tenant, tenant_membership_factory)
     document = _spy_document()
     mutate(document)
     response = _post(client, tenant, "/api/backtests/specs", {"ir_id": "bad-v3", "title": "Bad", "spec": document})
 
     assert response.status_code == 400
-    body = response.json()
-    assert body["code"] == "invalid_strategy_document"
-    assert code in {d["code"] for d in body["diagnostics"]}, body
+    assert response.json()["code"] == code
     assert not WorkspaceStrategyReference.objects.filter(ir_id="bad-v3").exists()
+
+
+def test_an_incomplete_document_is_saved_with_its_diagnostics(user, tenant, tenant_membership_factory):
+    """ADR 0027 rule 2: anything beyond the outline is a diagnostic, not a refusal."""
+    client = _client(user, tenant, tenant_membership_factory)
+    document = _spy_document()
+    document["universe"]["query"]["fields"] = {"symbol": {"type": "ref", "ns": "row", "field": "ticker"}}
+    response = _post(client, tenant, "/api/backtests/specs", {"ir_id": "partial", "title": "Partial", "spec": document})
+
+    assert response.status_code == 201, response.json()
+    assert response.json()["runnable"] is False
+    assert "missing_ticker" in {d["code"] for d in response.json()["diagnostics"]}
+    assert WorkspaceStrategyReference.objects.get(ir_id="partial").spec == document
+
+
+@pytest.mark.parametrize("spec", [{"SchemaVersion": 2}, {"SchemaVersion": 3, "Kind": "SigmaRailStrategyV1"}])
+def test_schema_2_documents_are_no_longer_saved(user, tenant, tenant_membership_factory, spec):
+    """ADR 0025: legacy algorithm specs (some also say SchemaVersion 3) can't be saved."""
+    client = _client(user, tenant, tenant_membership_factory)
+    response = _post(client, tenant, "/api/backtests/specs", {"ir_id": "legacy", "title": "Legacy", "spec": spec})
+    assert response.status_code == 400
+    assert response.json()["code"] == "unsupported_version"
+    assert not WorkspaceStrategyReference.objects.filter(ir_id="legacy").exists()
 
 
 def test_legacy_spec_with_schema_version_3_stays_legacy(user, tenant, tenant_membership_factory):
     """Legacy algorithm specs also say SchemaVersion 3; only the document kind selects v3."""
     client = _client(user, tenant, tenant_membership_factory)
-    legacy = {"SchemaVersion": 3, "Kind": "SigmaRailStrategyV1"}
-    response = _post(client, tenant, "/api/backtests/specs",
-                     {"ir_id": "legacy-3", "title": "Legacy", "spec": legacy, "spec_schema_version": 3})
-    assert response.status_code == 201
-    assert WorkspaceStrategyReference.objects.get(ir_id="legacy-3").spec_schema_version == 3
+    WorkspaceStrategyReference.objects.create(
+        tenant=tenant, owner_user=user, created_by=user, ir_id="legacy-3", title="Legacy",
+        spec={"SchemaVersion": 3, "Kind": "SigmaRailStrategyV1"}, spec_schema_version=3,
+        content_hash="d" * 64, synced=True,
+    )
     response = _post(client, tenant, "/api/backtests/jobs", {
         "ir_id": "legacy-3", "start_date": "2024-12-02", "end_date": "2024-12-05", "cost_assumptions": STATED_COSTS,
     })
@@ -96,25 +130,14 @@ def test_v3_document_cannot_carry_a_legacy_pipeline(user, tenant, tenant_members
     response = _post(client, tenant, "/api/backtests/specs",
                      {"ir_id": "spy-v3", "title": "SPY", "spec": _spy_document(), "pipeline_document": {}})
     assert response.status_code == 400
-    assert response.json()["code"] == "invalid_strategy_document"
+    assert response.json()["code"] == "unsupported_version"
 
 
-def test_legacy_save_is_unchanged(user, tenant, tenant_membership_factory):
-    client = _client(user, tenant, tenant_membership_factory)
-    response = _post(client, tenant, "/api/backtests/specs",
-                     {"ir_id": "legacy", "title": "Legacy", "spec": {"SchemaVersion": 2}, "spec_schema_version": 2})
-    assert response.status_code == 201
-    assert WorkspaceStrategyReference.objects.get(ir_id="legacy").spec_schema_version == 2
-
-
-def test_save_strategy_mutation_validates_and_saves_v3_documents_whole():
-    tenant = SimpleNamespace(pk="tenant-1")
-    info = SimpleNamespace(context=SimpleNamespace(user=object()))
+def test_save_strategy_mutation_saves_v3_documents_whole(user, tenant):
+    info = SimpleNamespace(context=SimpleNamespace(user=user))
     document = _spy_document()
-    expected = {"ok": True, "result": {"ir_id": "spy-v3"}}
     with (
         patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=tenant),
-        patch("apps.sigmarail_bridge.graphql._workspace_api_call", return_value=expected) as api_call,
         patch("sigmarail_spec.strategy.compile_pipeline") as compile_pipeline,
     ):
         result = Mutation.resolve_sigmarail_save_strategy(None, info, "tenant-relay-id", "spy-v3", "SPY", document)
@@ -122,14 +145,15 @@ def test_save_strategy_mutation_validates_and_saves_v3_documents_whole():
         del broken["risk"]
         rejected = Mutation.resolve_sigmarail_save_strategy(None, info, "tenant-relay-id", "bad", "Bad", broken)
 
-    assert result is expected
-    payload = api_call.call_args.args[4]
-    assert api_call.call_count == 1
-    assert payload["spec"] == document and payload["spec_schema_version"] == 3
-    assert "pipeline_document" not in payload
+    assert result["ok"] is True and result["created"] is True and result["runnable"] is True, result
+    reference = WorkspaceStrategyReference.objects.get(ir_id="spy-v3")
+    assert reference.spec == document and reference.spec_schema_version == 3
+    assert reference.pipeline_document is None
+    assert result["irContentHash"] == reference.content_hash
     compile_pipeline.assert_not_called()
-    assert rejected["ok"] is False and rejected["code"] == "INVALID_STRATEGY_DOCUMENT"
+    assert rejected["ok"] is False and rejected["code"] == "invalid_outline"
     assert rejected["diagnostics"]
+    assert not WorkspaceStrategyReference.objects.filter(ir_id="bad").exists()
 
 
 # --- submitting -------------------------------------------------------------------------------
@@ -228,3 +252,47 @@ def test_submit_mutation_forwards_run_settings(user, tenant):
     with_settings, without = (call.args[4] for call in api_call.call_args_list)
     assert with_settings["extra_env"] == {"initial-cash": 100000.0, "benchmark": "SPY"}
     assert "extra_env" not in without
+
+
+# --- authoring endpoints for Studio (ADR 0004, 0025) ---------------------------------------
+
+def test_v3_authoring_metadata_is_served(user, tenant, tenant_membership_factory):
+    client = _client(user, tenant, tenant_membership_factory)
+    response = client.get("/api/strategy/v3/authoring", HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id))
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [s["slot"] for s in body["slots"]] == ["universe", "alpha", "portfolio", "risk", "execution"]
+    assert {a["type"] for a in body["actions"]} >= {"insight", "target_weight", "set_stop", "order"}
+
+
+def test_v3_validate_returns_path_diagnostics_without_saving(user, tenant, tenant_membership_factory):
+    client = _client(user, tenant, tenant_membership_factory)
+    document = _spy_document()
+    ok = _post(client, tenant, "/api/strategy/v3/validate", {"document": document})
+    assert ok.status_code == 200
+    assert ok.json()["valid"] is True and ok.json()["diagnostics"] == []
+    assert set(ok.json()["rules"]) == {f"{slot}.rule.{rule['id']}" for slot in
+                                       ("universe", "alpha", "portfolio", "risk", "execution")
+                                       for rule in document[slot].get("rules", [])}
+
+    document["alpha"]["rules"] = []
+    bad = _post(client, tenant, "/api/strategy/v3/validate", {"document": document})
+    assert bad.status_code == 200
+    assert bad.json()["valid"] is False
+    assert any(d["path"] == "alpha.rules" and d["code"] == "empty_slot" for d in bad.json()["diagnostics"])
+
+
+def test_incomplete_rule_is_located_by_rule_id(user, tenant, tenant_membership_factory):
+    """A rule missing its actions is one problem at that rule, not one unlocated problem."""
+    client = _client(user, tenant, tenant_membership_factory)
+    document = _spy_document()
+    rule_id = document["alpha"]["rules"][0]["id"]
+    document["alpha"]["rules"][0]["then"] = []
+    response = _post(client, tenant, "/api/backtests/specs", {"ir_id": "partial-v3", "title": "Partial", "spec": document})
+
+    assert response.status_code == 201
+    assert response.json()["runnable"] is False
+    assert response.json()["diagnostics"] == [{
+        "code": "schema", "path": f"alpha.rules[id={rule_id}].then", "rule_id": rule_id,
+        "message": "List should have at least 1 item after validation, not 0"}]

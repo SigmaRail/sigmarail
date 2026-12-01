@@ -14,6 +14,8 @@ from apps.sigmarail_bridge.models import (
 )
 from sigmarail_studio_mcp.backtest_runner.worker import _claim_pending_job
 
+from .v3_examples import example
+
 pytestmark = pytest.mark.django_db
 
 
@@ -152,7 +154,7 @@ def test_new_strategy_save_registers_workspace_ownership(user, tenant, tenant_me
     with patch("apps.sigmarail_bridge.views.dispatch_api_request") as upstream:
         response = client.post(
             "/api/backtests/specs",
-            {"ir_id": "tenant-owned", "title": "Owned strategy", "spec": {"SchemaVersion": 2}},
+            {"ir_id": "tenant-owned", "title": "Owned strategy", "spec": example("spy-buy-and-hold")},
             format="json",
             HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id),
         )
@@ -163,7 +165,7 @@ def test_new_strategy_save_registers_workspace_ownership(user, tenant, tenant_me
     assert reference.tenant == tenant
     assert reference.created_by == user
     assert reference.synced is True
-    assert reference.spec == {"SchemaVersion": 2}
+    assert reference.spec == example("spy-buy-and-hold")
     assert len(reference.content_hash) == 64
     upstream.assert_not_called()
 
@@ -175,7 +177,7 @@ def test_strategy_save_does_not_query_clickhouse_for_existing_ids(user, tenant, 
     with patch("apps.sigmarail_bridge.views.dispatch_api_request") as upstream:
         response = client.post(
             "/api/backtests/specs",
-            {"ir_id": "shared", "title": "Changed", "spec": {"SchemaVersion": 2}},
+            {"ir_id": "shared", "title": "Changed", "spec": example("spy-buy-and-hold")},
             format="json",
             HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id),
         )
@@ -445,33 +447,118 @@ def test_backtest_catalog_hides_other_workspaces_and_unassigned_legacy_rows(
         job_id="private-job",
         run_id="private-job",
     )
+    WorkspaceStrategyReference.objects.create(
+        tenant=tenant, created_by=user, owner_user=user, ir_id="owned-strategy",
+        title="Owned strategy", spec={"kind": "x"}, content_hash="b" * 64, synced=True,
+    )
+    WorkspaceBacktestReference.objects.filter(job_id="owned-job").update(strategy_content_hash="a" * 64)
+    warehouse = FakeRunTables([
+        {"run_id": "owned-job", "ir_id": "owned-strategy", "run_timestamp": "2026-11-30 10:00:00"},
+        {"run_id": "private-job", "ir_id": "private-strategy", "run_timestamp": "2026-11-30 11:00:00"},
+        {"run_id": "legacy-run", "ir_id": "legacy-strategy", "run_timestamp": "2026-11-30 12:00:00"},
+    ])
     client = APIClient()
     client.force_authenticate(user=user)
-    upstream_request = httpx.Request("GET", "http://studio-api.internal:8001/api/backtests/runs")
-    upstream_response = httpx.Response(
-        200,
-        request=upstream_request,
-        json={
-            "runs": [
-                {"run_id": "owned-job", "ir_id": "owned-strategy"},
-                {"run_id": "private-job", "ir_id": "private-strategy"},
-                {"run_id": "legacy-run", "ir_id": "legacy-strategy"},
-            ],
-            "count": 3,
-        },
-    )
 
-    with patch("apps.sigmarail_bridge.views.dispatch_api_request", return_value=upstream_response):
+    with patch("apps.sigmarail_bridge.core_data._clickhouse_client", return_value=warehouse), \
+            patch("apps.sigmarail_bridge.views.dispatch_api_request") as studio:
         response = client.get(
             "/api/backtests/runs",
             HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id),
         )
 
     assert response.status_code == 200
+    studio.assert_not_called()
     runs = {run["run_id"]: run for run in response.json()["runs"]}
     assert set(runs) == {"owned-job"}
     assert runs["owned-job"]["is_shared"] is False
+    # The title and current revision come from the stored strategy, not a ClickHouse table.
+    assert runs["owned-job"]["spec_title"] == "Owned strategy"
+    assert runs["owned-job"]["spec_ir_content_hash"] == "b" * 64
+    assert runs["owned-job"]["revision_stale"] is True
     assert response.json()["count"] == 1
+    assert not any("strategy_algorithm_specs" in sql or "backtest_jobs" in sql for sql in warehouse.statements)
+    assert warehouse.closed
+
+
+def test_backtest_run_list_takes_unfinished_jobs_from_the_job_records(user, tenant, tenant_membership_factory):
+    tenant_membership_factory(user=user, tenant=tenant)
+    WorkspaceStrategyReference.objects.create(
+        tenant=tenant, created_by=user, owner_user=user, ir_id="s1",
+        title="Queued strategy", spec={"kind": "x"}, content_hash="c" * 64, synced=True,
+    )
+    WorkspaceBacktestReference.objects.create(
+        tenant=tenant, ir_id="s1", job_id="queued", run_id="queued", created_by=user, status="running",
+        progress={"progress_pct": 0.4}, configuration={"start_date": "2022-06-15", "end_date": "2022-09-30"},
+    )
+    WorkspaceBacktestReference.objects.create(
+        tenant=tenant, ir_id="s1", job_id="finished", run_id="finished", created_by=user, status="done",
+    )
+    warehouse = FakeRunTables([{"run_id": "finished", "ir_id": "s1", "run_timestamp": "2026-11-30 10:00:00"}])
+    client = APIClient()
+    client.force_authenticate(user=user)
+
+    with patch("apps.sigmarail_bridge.core_data._clickhouse_client", return_value=warehouse):
+        response = client.get("/api/backtests/runs?ir_id=s1", HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id))
+
+    assert response.status_code == 200
+    runs = response.json()["runs"]
+    assert [(run["run_id"], run["status"]) for run in runs] == [("queued", "running"), ("finished", "done")]
+    queued = runs[0]
+    assert queued["progress_pct"] == 0.4
+    assert (queued["period_start"], queued["period_end"]) == ("2022-06-15", "2022-09-30")
+    assert queued["spec_title"] == "Queued strategy"
+    assert queued["total_return"] is None
+    assert response.json()["total"] == 2
+
+    # A status filter for unfinished jobs reads no completed runs.
+    warehouse.statements.clear()
+    with patch("apps.sigmarail_bridge.core_data._clickhouse_client", return_value=warehouse):
+        response = client.get("/api/backtests/runs?status=running",
+                              HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id))
+    assert [run["run_id"] for run in response.json()["runs"]] == ["queued"]
+    assert warehouse.statements == []
+
+
+def test_backtest_run_list_reports_a_warehouse_failure(user, tenant, tenant_membership_factory):
+    tenant_membership_factory(user=user, tenant=tenant)
+    WorkspaceBacktestReference.objects.create(tenant=tenant, ir_id="s", job_id="j", run_id="j", created_by=user)
+    warehouse = FakeRunTables([], fail=True)
+    client = APIClient()
+    client.force_authenticate(user=user)
+
+    with patch("apps.sigmarail_bridge.core_data._clickhouse_client", return_value=warehouse):
+        response = client.get("/api/backtests/runs", HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id))
+
+    assert response.status_code == 502
+
+
+class FakeRunTables:
+    """``strategy_runs`` with the given rows."""
+
+    def __init__(self, runs, fail=False):
+        self.runs, self.fail, self.statements, self.closed = runs, fail, [], False
+
+    def query(self, sql, parameters=None):
+        if self.fail:
+            raise RuntimeError("warehouse down")
+        self.statements.append(sql)
+        ids = set((parameters or {}).get("ids") or [])
+        rows = [r for r in self.runs if r["run_id"] in ids]
+        if "count()" in sql:
+            return _result(["n"], [[len(rows)]])
+        columns = ["run_id", "ir_id", "run_timestamp"]
+        return _result(columns, [[r[c] for c in columns] for r in rows])
+
+    def close(self):
+        self.closed = True
+
+
+def _result(columns, rows):
+    class Result:
+        column_names = columns
+        result_rows = rows
+    return Result()
 
 
 def test_optimizer_launch_assigns_session_variants_and_jobs_to_workspace(user, tenant, tenant_membership_factory):

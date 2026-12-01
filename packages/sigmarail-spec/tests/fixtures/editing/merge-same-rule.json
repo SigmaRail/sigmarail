@@ -1,0 +1,1378 @@
+{
+  "description": "Different edits to the same rule conflict.",
+  "base": {
+    "kind": "sigmarail.strategy",
+    "version": 3,
+    "name": "Liquid relative-strength leaders",
+    "params": {
+      "max_names": {
+        "type": "number",
+        "value": 10,
+        "min": 5,
+        "max": 20
+      },
+      "min_rs": {
+        "type": "number",
+        "value": 80,
+        "min": 70,
+        "max": 95
+      },
+      "exit_rs": {
+        "type": "number",
+        "value": 70,
+        "min": 50,
+        "max": 85
+      },
+      "min_dollar_volume": {
+        "type": "number",
+        "value": 20000000,
+        "min": 5000000,
+        "max": 100000000
+      }
+    },
+    "defs": {
+      "liquid": {
+        "type": "all",
+        "items": [
+          {
+            "type": "eq",
+            "left": {
+              "type": "ref",
+              "ns": "row",
+              "field": "security_type"
+            },
+            "right": {
+              "type": "lit",
+              "value": "common_stock"
+            }
+          },
+          {
+            "type": "gte",
+            "left": {
+              "type": "ref",
+              "ns": "row",
+              "field": "closeunadj"
+            },
+            "right": {
+              "type": "lit",
+              "value": 10
+            }
+          },
+          {
+            "type": "gte",
+            "left": {
+              "type": "ref",
+              "ns": "row",
+              "field": "adv20_dollar"
+            },
+            "right": {
+              "type": "ref",
+              "ns": "param",
+              "field": "min_dollar_volume"
+            }
+          }
+        ]
+      }
+    },
+    "schedule": {
+      "decide": "before_open",
+      "minutes": 30
+    },
+    "universe": {
+      "query": {
+        "type": "query",
+        "version": 3,
+        "from": "screener",
+        "fields": {
+          "ticker": {
+            "type": "ref",
+            "ns": "row",
+            "field": "ticker"
+          },
+          "rs_rating": {
+            "type": "ref",
+            "ns": "row",
+            "field": "rs_rating"
+          },
+          "price_above_sma200d": {
+            "type": "ref",
+            "ns": "row",
+            "field": "price_above_sma200d"
+          }
+        },
+        "where": {
+          "type": "all",
+          "items": [
+            {
+              "type": "ref",
+              "ns": "def",
+              "field": "liquid"
+            },
+            {
+              "type": "gte",
+              "left": {
+                "type": "ref",
+                "ns": "row",
+                "field": "rs_rating"
+              },
+              "right": {
+                "type": "ref",
+                "ns": "param",
+                "field": "min_rs"
+              }
+            }
+          ]
+        },
+        "order_by": [
+          {
+            "expr": {
+              "type": "ref",
+              "ns": "row",
+              "field": "rs_rating"
+            },
+            "direction": "desc"
+          },
+          {
+            "expr": {
+              "type": "ref",
+              "ns": "row",
+              "field": "ticker"
+            },
+            "direction": "asc"
+          }
+        ],
+        "limit": {
+          "type": "lit",
+          "value": 100
+        }
+      },
+      "rules": [
+        {
+          "id": "u1",
+          "label": "Include query rows",
+          "when": {
+            "type": "lit",
+            "value": true
+          },
+          "then": [
+            {
+              "type": "include"
+            }
+          ]
+        }
+      ]
+    },
+    "alpha": {
+      "rules": [
+        {
+          "id": "a1",
+          "label": "Long while above the 200-day average",
+          "when": {
+            "type": "ref",
+            "ns": "row",
+            "field": "price_above_sma200d"
+          },
+          "then": [
+            {
+              "type": "insight",
+              "direction": "up",
+              "period_days": {
+                "type": "lit",
+                "value": 1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "portfolio": {
+      "rules": [
+        {
+          "id": "p1",
+          "label": "Exit leaders that lost leadership",
+          "when": {
+            "type": "all",
+            "items": [
+              {
+                "type": "ref",
+                "ns": "pos",
+                "field": "is_open"
+              },
+              {
+                "type": "any",
+                "items": [
+                  {
+                    "type": "not",
+                    "item": {
+                      "type": "ref",
+                      "ns": "row",
+                      "field": "in_universe"
+                    }
+                  },
+                  {
+                    "type": "lt",
+                    "left": {
+                      "type": "ref",
+                      "ns": "row",
+                      "field": "rs_rating"
+                    },
+                    "right": {
+                      "type": "ref",
+                      "ns": "param",
+                      "field": "exit_rs"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": [
+            {
+              "type": "exit"
+            }
+          ],
+          "priority": 10
+        },
+        {
+          "id": "p2",
+          "label": "Enter at an equal weight",
+          "when": {
+            "type": "all",
+            "items": [
+              {
+                "type": "not",
+                "item": {
+                  "type": "ref",
+                  "ns": "pos",
+                  "field": "is_open"
+                }
+              },
+              {
+                "type": "not",
+                "item": {
+                  "type": "ref",
+                  "ns": "order",
+                  "field": "is_pending"
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "type": "target_weight",
+              "weight": {
+                "type": "div",
+                "left": {
+                  "type": "lit",
+                  "value": 0.95
+                },
+                "right": {
+                  "type": "ref",
+                  "ns": "param",
+                  "field": "max_names"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "allocation": {
+        "order_by": [
+          {
+            "expr": {
+              "type": "ref",
+              "ns": "row",
+              "field": "rs_rating"
+            },
+            "direction": "desc"
+          },
+          {
+            "expr": {
+              "type": "ref",
+              "ns": "row",
+              "field": "ticker"
+            },
+            "direction": "asc"
+          }
+        ],
+        "max_positions": {
+          "type": "ref",
+          "ns": "param",
+          "field": "max_names"
+        },
+        "max_weight": {
+          "type": "lit",
+          "value": 0.1
+        },
+        "max_exposure": {
+          "type": "lit",
+          "value": 0.95
+        },
+        "cash_buffer": {
+          "type": "lit",
+          "value": 0.02
+        },
+        "overflow": "skip"
+      }
+    },
+    "risk": {
+      "mode": "none"
+    },
+    "execution": {
+      "rules": [
+        {
+          "id": "e1",
+          "label": "Market on open",
+          "when": {
+            "type": "lit",
+            "value": true
+          },
+          "then": [
+            {
+              "type": "order",
+              "order_type": "market",
+              "session": "open"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "mine_operations": [
+    {
+      "op": "set_rule",
+      "slot": "alpha",
+      "rule": "a1",
+      "field": "label",
+      "value": "Mine"
+    }
+  ],
+  "theirs_operations": [
+    {
+      "op": "set_rule",
+      "slot": "alpha",
+      "rule": "a1",
+      "field": "label",
+      "value": "Theirs"
+    }
+  ],
+  "mine": {
+    "kind": "sigmarail.strategy",
+    "version": 3,
+    "name": "Liquid relative-strength leaders",
+    "params": {
+      "max_names": {
+        "type": "number",
+        "value": 10,
+        "min": 5,
+        "max": 20
+      },
+      "min_rs": {
+        "type": "number",
+        "value": 80,
+        "min": 70,
+        "max": 95
+      },
+      "exit_rs": {
+        "type": "number",
+        "value": 70,
+        "min": 50,
+        "max": 85
+      },
+      "min_dollar_volume": {
+        "type": "number",
+        "value": 20000000,
+        "min": 5000000,
+        "max": 100000000
+      }
+    },
+    "defs": {
+      "liquid": {
+        "type": "all",
+        "items": [
+          {
+            "type": "eq",
+            "left": {
+              "type": "ref",
+              "ns": "row",
+              "field": "security_type"
+            },
+            "right": {
+              "type": "lit",
+              "value": "common_stock"
+            }
+          },
+          {
+            "type": "gte",
+            "left": {
+              "type": "ref",
+              "ns": "row",
+              "field": "closeunadj"
+            },
+            "right": {
+              "type": "lit",
+              "value": 10
+            }
+          },
+          {
+            "type": "gte",
+            "left": {
+              "type": "ref",
+              "ns": "row",
+              "field": "adv20_dollar"
+            },
+            "right": {
+              "type": "ref",
+              "ns": "param",
+              "field": "min_dollar_volume"
+            }
+          }
+        ]
+      }
+    },
+    "schedule": {
+      "decide": "before_open",
+      "minutes": 30
+    },
+    "universe": {
+      "query": {
+        "type": "query",
+        "version": 3,
+        "from": "screener",
+        "fields": {
+          "ticker": {
+            "type": "ref",
+            "ns": "row",
+            "field": "ticker"
+          },
+          "rs_rating": {
+            "type": "ref",
+            "ns": "row",
+            "field": "rs_rating"
+          },
+          "price_above_sma200d": {
+            "type": "ref",
+            "ns": "row",
+            "field": "price_above_sma200d"
+          }
+        },
+        "where": {
+          "type": "all",
+          "items": [
+            {
+              "type": "ref",
+              "ns": "def",
+              "field": "liquid"
+            },
+            {
+              "type": "gte",
+              "left": {
+                "type": "ref",
+                "ns": "row",
+                "field": "rs_rating"
+              },
+              "right": {
+                "type": "ref",
+                "ns": "param",
+                "field": "min_rs"
+              }
+            }
+          ]
+        },
+        "order_by": [
+          {
+            "expr": {
+              "type": "ref",
+              "ns": "row",
+              "field": "rs_rating"
+            },
+            "direction": "desc"
+          },
+          {
+            "expr": {
+              "type": "ref",
+              "ns": "row",
+              "field": "ticker"
+            },
+            "direction": "asc"
+          }
+        ],
+        "limit": {
+          "type": "lit",
+          "value": 100
+        }
+      },
+      "rules": [
+        {
+          "id": "u1",
+          "label": "Include query rows",
+          "when": {
+            "type": "lit",
+            "value": true
+          },
+          "then": [
+            {
+              "type": "include"
+            }
+          ]
+        }
+      ]
+    },
+    "alpha": {
+      "rules": [
+        {
+          "id": "a1",
+          "label": "Mine",
+          "when": {
+            "type": "ref",
+            "ns": "row",
+            "field": "price_above_sma200d"
+          },
+          "then": [
+            {
+              "type": "insight",
+              "direction": "up",
+              "period_days": {
+                "type": "lit",
+                "value": 1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "portfolio": {
+      "rules": [
+        {
+          "id": "p1",
+          "label": "Exit leaders that lost leadership",
+          "when": {
+            "type": "all",
+            "items": [
+              {
+                "type": "ref",
+                "ns": "pos",
+                "field": "is_open"
+              },
+              {
+                "type": "any",
+                "items": [
+                  {
+                    "type": "not",
+                    "item": {
+                      "type": "ref",
+                      "ns": "row",
+                      "field": "in_universe"
+                    }
+                  },
+                  {
+                    "type": "lt",
+                    "left": {
+                      "type": "ref",
+                      "ns": "row",
+                      "field": "rs_rating"
+                    },
+                    "right": {
+                      "type": "ref",
+                      "ns": "param",
+                      "field": "exit_rs"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": [
+            {
+              "type": "exit"
+            }
+          ],
+          "priority": 10
+        },
+        {
+          "id": "p2",
+          "label": "Enter at an equal weight",
+          "when": {
+            "type": "all",
+            "items": [
+              {
+                "type": "not",
+                "item": {
+                  "type": "ref",
+                  "ns": "pos",
+                  "field": "is_open"
+                }
+              },
+              {
+                "type": "not",
+                "item": {
+                  "type": "ref",
+                  "ns": "order",
+                  "field": "is_pending"
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "type": "target_weight",
+              "weight": {
+                "type": "div",
+                "left": {
+                  "type": "lit",
+                  "value": 0.95
+                },
+                "right": {
+                  "type": "ref",
+                  "ns": "param",
+                  "field": "max_names"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "allocation": {
+        "order_by": [
+          {
+            "expr": {
+              "type": "ref",
+              "ns": "row",
+              "field": "rs_rating"
+            },
+            "direction": "desc"
+          },
+          {
+            "expr": {
+              "type": "ref",
+              "ns": "row",
+              "field": "ticker"
+            },
+            "direction": "asc"
+          }
+        ],
+        "max_positions": {
+          "type": "ref",
+          "ns": "param",
+          "field": "max_names"
+        },
+        "max_weight": {
+          "type": "lit",
+          "value": 0.1
+        },
+        "max_exposure": {
+          "type": "lit",
+          "value": 0.95
+        },
+        "cash_buffer": {
+          "type": "lit",
+          "value": 0.02
+        },
+        "overflow": "skip"
+      }
+    },
+    "risk": {
+      "mode": "none"
+    },
+    "execution": {
+      "rules": [
+        {
+          "id": "e1",
+          "label": "Market on open",
+          "when": {
+            "type": "lit",
+            "value": true
+          },
+          "then": [
+            {
+              "type": "order",
+              "order_type": "market",
+              "session": "open"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "theirs": {
+    "kind": "sigmarail.strategy",
+    "version": 3,
+    "name": "Liquid relative-strength leaders",
+    "params": {
+      "max_names": {
+        "type": "number",
+        "value": 10,
+        "min": 5,
+        "max": 20
+      },
+      "min_rs": {
+        "type": "number",
+        "value": 80,
+        "min": 70,
+        "max": 95
+      },
+      "exit_rs": {
+        "type": "number",
+        "value": 70,
+        "min": 50,
+        "max": 85
+      },
+      "min_dollar_volume": {
+        "type": "number",
+        "value": 20000000,
+        "min": 5000000,
+        "max": 100000000
+      }
+    },
+    "defs": {
+      "liquid": {
+        "type": "all",
+        "items": [
+          {
+            "type": "eq",
+            "left": {
+              "type": "ref",
+              "ns": "row",
+              "field": "security_type"
+            },
+            "right": {
+              "type": "lit",
+              "value": "common_stock"
+            }
+          },
+          {
+            "type": "gte",
+            "left": {
+              "type": "ref",
+              "ns": "row",
+              "field": "closeunadj"
+            },
+            "right": {
+              "type": "lit",
+              "value": 10
+            }
+          },
+          {
+            "type": "gte",
+            "left": {
+              "type": "ref",
+              "ns": "row",
+              "field": "adv20_dollar"
+            },
+            "right": {
+              "type": "ref",
+              "ns": "param",
+              "field": "min_dollar_volume"
+            }
+          }
+        ]
+      }
+    },
+    "schedule": {
+      "decide": "before_open",
+      "minutes": 30
+    },
+    "universe": {
+      "query": {
+        "type": "query",
+        "version": 3,
+        "from": "screener",
+        "fields": {
+          "ticker": {
+            "type": "ref",
+            "ns": "row",
+            "field": "ticker"
+          },
+          "rs_rating": {
+            "type": "ref",
+            "ns": "row",
+            "field": "rs_rating"
+          },
+          "price_above_sma200d": {
+            "type": "ref",
+            "ns": "row",
+            "field": "price_above_sma200d"
+          }
+        },
+        "where": {
+          "type": "all",
+          "items": [
+            {
+              "type": "ref",
+              "ns": "def",
+              "field": "liquid"
+            },
+            {
+              "type": "gte",
+              "left": {
+                "type": "ref",
+                "ns": "row",
+                "field": "rs_rating"
+              },
+              "right": {
+                "type": "ref",
+                "ns": "param",
+                "field": "min_rs"
+              }
+            }
+          ]
+        },
+        "order_by": [
+          {
+            "expr": {
+              "type": "ref",
+              "ns": "row",
+              "field": "rs_rating"
+            },
+            "direction": "desc"
+          },
+          {
+            "expr": {
+              "type": "ref",
+              "ns": "row",
+              "field": "ticker"
+            },
+            "direction": "asc"
+          }
+        ],
+        "limit": {
+          "type": "lit",
+          "value": 100
+        }
+      },
+      "rules": [
+        {
+          "id": "u1",
+          "label": "Include query rows",
+          "when": {
+            "type": "lit",
+            "value": true
+          },
+          "then": [
+            {
+              "type": "include"
+            }
+          ]
+        }
+      ]
+    },
+    "alpha": {
+      "rules": [
+        {
+          "id": "a1",
+          "label": "Theirs",
+          "when": {
+            "type": "ref",
+            "ns": "row",
+            "field": "price_above_sma200d"
+          },
+          "then": [
+            {
+              "type": "insight",
+              "direction": "up",
+              "period_days": {
+                "type": "lit",
+                "value": 1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "portfolio": {
+      "rules": [
+        {
+          "id": "p1",
+          "label": "Exit leaders that lost leadership",
+          "when": {
+            "type": "all",
+            "items": [
+              {
+                "type": "ref",
+                "ns": "pos",
+                "field": "is_open"
+              },
+              {
+                "type": "any",
+                "items": [
+                  {
+                    "type": "not",
+                    "item": {
+                      "type": "ref",
+                      "ns": "row",
+                      "field": "in_universe"
+                    }
+                  },
+                  {
+                    "type": "lt",
+                    "left": {
+                      "type": "ref",
+                      "ns": "row",
+                      "field": "rs_rating"
+                    },
+                    "right": {
+                      "type": "ref",
+                      "ns": "param",
+                      "field": "exit_rs"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": [
+            {
+              "type": "exit"
+            }
+          ],
+          "priority": 10
+        },
+        {
+          "id": "p2",
+          "label": "Enter at an equal weight",
+          "when": {
+            "type": "all",
+            "items": [
+              {
+                "type": "not",
+                "item": {
+                  "type": "ref",
+                  "ns": "pos",
+                  "field": "is_open"
+                }
+              },
+              {
+                "type": "not",
+                "item": {
+                  "type": "ref",
+                  "ns": "order",
+                  "field": "is_pending"
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "type": "target_weight",
+              "weight": {
+                "type": "div",
+                "left": {
+                  "type": "lit",
+                  "value": 0.95
+                },
+                "right": {
+                  "type": "ref",
+                  "ns": "param",
+                  "field": "max_names"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "allocation": {
+        "order_by": [
+          {
+            "expr": {
+              "type": "ref",
+              "ns": "row",
+              "field": "rs_rating"
+            },
+            "direction": "desc"
+          },
+          {
+            "expr": {
+              "type": "ref",
+              "ns": "row",
+              "field": "ticker"
+            },
+            "direction": "asc"
+          }
+        ],
+        "max_positions": {
+          "type": "ref",
+          "ns": "param",
+          "field": "max_names"
+        },
+        "max_weight": {
+          "type": "lit",
+          "value": 0.1
+        },
+        "max_exposure": {
+          "type": "lit",
+          "value": 0.95
+        },
+        "cash_buffer": {
+          "type": "lit",
+          "value": 0.02
+        },
+        "overflow": "skip"
+      }
+    },
+    "risk": {
+      "mode": "none"
+    },
+    "execution": {
+      "rules": [
+        {
+          "id": "e1",
+          "label": "Market on open",
+          "when": {
+            "type": "lit",
+            "value": true
+          },
+          "then": [
+            {
+              "type": "order",
+              "order_type": "market",
+              "session": "open"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "expected": {
+    "document": {
+      "kind": "sigmarail.strategy",
+      "version": 3,
+      "name": "Liquid relative-strength leaders",
+      "params": {
+        "max_names": {
+          "type": "number",
+          "value": 10,
+          "min": 5,
+          "max": 20
+        },
+        "min_rs": {
+          "type": "number",
+          "value": 80,
+          "min": 70,
+          "max": 95
+        },
+        "exit_rs": {
+          "type": "number",
+          "value": 70,
+          "min": 50,
+          "max": 85
+        },
+        "min_dollar_volume": {
+          "type": "number",
+          "value": 20000000,
+          "min": 5000000,
+          "max": 100000000
+        }
+      },
+      "defs": {
+        "liquid": {
+          "type": "all",
+          "items": [
+            {
+              "type": "eq",
+              "left": {
+                "type": "ref",
+                "ns": "row",
+                "field": "security_type"
+              },
+              "right": {
+                "type": "lit",
+                "value": "common_stock"
+              }
+            },
+            {
+              "type": "gte",
+              "left": {
+                "type": "ref",
+                "ns": "row",
+                "field": "closeunadj"
+              },
+              "right": {
+                "type": "lit",
+                "value": 10
+              }
+            },
+            {
+              "type": "gte",
+              "left": {
+                "type": "ref",
+                "ns": "row",
+                "field": "adv20_dollar"
+              },
+              "right": {
+                "type": "ref",
+                "ns": "param",
+                "field": "min_dollar_volume"
+              }
+            }
+          ]
+        }
+      },
+      "schedule": {
+        "decide": "before_open",
+        "minutes": 30
+      },
+      "universe": {
+        "query": {
+          "type": "query",
+          "version": 3,
+          "from": "screener",
+          "fields": {
+            "ticker": {
+              "type": "ref",
+              "ns": "row",
+              "field": "ticker"
+            },
+            "rs_rating": {
+              "type": "ref",
+              "ns": "row",
+              "field": "rs_rating"
+            },
+            "price_above_sma200d": {
+              "type": "ref",
+              "ns": "row",
+              "field": "price_above_sma200d"
+            }
+          },
+          "where": {
+            "type": "all",
+            "items": [
+              {
+                "type": "ref",
+                "ns": "def",
+                "field": "liquid"
+              },
+              {
+                "type": "gte",
+                "left": {
+                  "type": "ref",
+                  "ns": "row",
+                  "field": "rs_rating"
+                },
+                "right": {
+                  "type": "ref",
+                  "ns": "param",
+                  "field": "min_rs"
+                }
+              }
+            ]
+          },
+          "order_by": [
+            {
+              "expr": {
+                "type": "ref",
+                "ns": "row",
+                "field": "rs_rating"
+              },
+              "direction": "desc"
+            },
+            {
+              "expr": {
+                "type": "ref",
+                "ns": "row",
+                "field": "ticker"
+              },
+              "direction": "asc"
+            }
+          ],
+          "limit": {
+            "type": "lit",
+            "value": 100
+          }
+        },
+        "rules": [
+          {
+            "id": "u1",
+            "label": "Include query rows",
+            "when": {
+              "type": "lit",
+              "value": true
+            },
+            "then": [
+              {
+                "type": "include"
+              }
+            ]
+          }
+        ]
+      },
+      "alpha": {
+        "rules": [
+          {
+            "id": "a1",
+            "label": "Theirs",
+            "when": {
+              "type": "ref",
+              "ns": "row",
+              "field": "price_above_sma200d"
+            },
+            "then": [
+              {
+                "type": "insight",
+                "direction": "up",
+                "period_days": {
+                  "type": "lit",
+                  "value": 1
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "portfolio": {
+        "rules": [
+          {
+            "id": "p1",
+            "label": "Exit leaders that lost leadership",
+            "when": {
+              "type": "all",
+              "items": [
+                {
+                  "type": "ref",
+                  "ns": "pos",
+                  "field": "is_open"
+                },
+                {
+                  "type": "any",
+                  "items": [
+                    {
+                      "type": "not",
+                      "item": {
+                        "type": "ref",
+                        "ns": "row",
+                        "field": "in_universe"
+                      }
+                    },
+                    {
+                      "type": "lt",
+                      "left": {
+                        "type": "ref",
+                        "ns": "row",
+                        "field": "rs_rating"
+                      },
+                      "right": {
+                        "type": "ref",
+                        "ns": "param",
+                        "field": "exit_rs"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "then": [
+              {
+                "type": "exit"
+              }
+            ],
+            "priority": 10
+          },
+          {
+            "id": "p2",
+            "label": "Enter at an equal weight",
+            "when": {
+              "type": "all",
+              "items": [
+                {
+                  "type": "not",
+                  "item": {
+                    "type": "ref",
+                    "ns": "pos",
+                    "field": "is_open"
+                  }
+                },
+                {
+                  "type": "not",
+                  "item": {
+                    "type": "ref",
+                    "ns": "order",
+                    "field": "is_pending"
+                  }
+                }
+              ]
+            },
+            "then": [
+              {
+                "type": "target_weight",
+                "weight": {
+                  "type": "div",
+                  "left": {
+                    "type": "lit",
+                    "value": 0.95
+                  },
+                  "right": {
+                    "type": "ref",
+                    "ns": "param",
+                    "field": "max_names"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "allocation": {
+          "order_by": [
+            {
+              "expr": {
+                "type": "ref",
+                "ns": "row",
+                "field": "rs_rating"
+              },
+              "direction": "desc"
+            },
+            {
+              "expr": {
+                "type": "ref",
+                "ns": "row",
+                "field": "ticker"
+              },
+              "direction": "asc"
+            }
+          ],
+          "max_positions": {
+            "type": "ref",
+            "ns": "param",
+            "field": "max_names"
+          },
+          "max_weight": {
+            "type": "lit",
+            "value": 0.1
+          },
+          "max_exposure": {
+            "type": "lit",
+            "value": 0.95
+          },
+          "cash_buffer": {
+            "type": "lit",
+            "value": 0.02
+          },
+          "overflow": "skip"
+        }
+      },
+      "risk": {
+        "mode": "none"
+      },
+      "execution": {
+        "rules": [
+          {
+            "id": "e1",
+            "label": "Market on open",
+            "when": {
+              "type": "lit",
+              "value": true
+            },
+            "then": [
+              {
+                "type": "order",
+                "order_type": "market",
+                "session": "open"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "conflicts": [
+      "alpha.rule.a1"
+    ]
+  }
+}

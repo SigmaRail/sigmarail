@@ -1,0 +1,189 @@
+# End-to-end test stack (docs/architecture/strategy-editing.md, section 7.4).
+#
+# Built from the checkout it runs in, isolated from the live `sigmarail` stack:
+# its own Compose project (`sigmarail-test-e2e`), its own images (tag `e2e`), temporary
+# storage, and no fixed host ports other than the UI. Every container carries the test label,
+# so `docker rm -f $(docker ps -aq --filter label=org.sigmarail.purpose=test)`
+# removes anything a cancelled run left behind. Start it with scripts/e2e-local.sh.
+#
+# The `lean` profile adds a backtest worker that runs jobs in the custom LEAN image
+# (scenario 6). It needs that image and a host directory Docker can mount into LEAN's
+# containers, so it runs only on the self-hosted workstation: scripts/e2e-local.sh --lean.
+#
+# The credentials below are test values for this throwaway stack only.
+name: sigmarail-test-e2e
+
+x-test-labels: &test-labels
+  org.sigmarail.purpose: test
+  org.sigmarail.suite: e2e
+
+x-backend-env: &backend-env
+  DB_CONNECTION: '{"dbname":"backend","username":"backend","password":"backend","host":"db","port":5432}'
+  REDIS_CONNECTION: redis://redis:6379
+  DJANGO_SECRET_KEY: e2e-not-secret
+  DJANGO_DEBUG: "False"
+  DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,backend
+  CSRF_TRUSTED_ORIGINS: http://localhost:${SIGMARAIL_E2E_PORT:-4310},http://127.0.0.1:${SIGMARAIL_E2E_PORT:-4310}
+  HASHID_FIELD_SALT: e2e-salt
+  JWT_AUTH_COOKIE_SECURE: "False"
+  EMAIL_BACKEND: django.core.mail.backends.locmem.EmailBackend
+  AWS_EC2_METADATA_DISABLED: "true"
+  TRACING_BACKEND: none
+  AWS_XRAY_SDK_ENABLED: "false"
+  # One test user, from one IP, runs every scenario within a minute or two. The per-user
+  # limit (300 a minute; every signed-in user is "standard") and the per-IP anonymous limit
+  # (60) throttle the later scenarios. Live stacks keep the defaults.
+  RATE_LIMIT_GQL_USER: 5000/min
+  RATE_LIMIT_GQL_ANON: 5000/min
+  RATE_LIMIT_AUTH_LOGIN: 120/min
+  # The synthetic test database (sigmarail.testing.e2e_seed), never production. Reports
+  # and trades read it directly, as on the live stack.
+  SIGMARAIL_CLICKHOUSE_ENABLED: "True"
+  SIGMARAIL_CLICKHOUSE_HOST: clickhouse
+  SIGMARAIL_CLICKHOUSE_HTTP_PORT: "8123"
+  SIGMARAIL_CLICKHOUSE_NATIVE_PORT: "9000"
+  SIGMARAIL_CLICKHOUSE_USER: default
+  SIGMARAIL_CLICKHOUSE_PASSWORD: ""
+  SIGMARAIL_CLICKHOUSE_DATABASE: sigmarail_test
+
+services:
+  db:
+    image: postgres:16.1-alpine
+    environment:
+      PGUSER: backend
+      POSTGRES_USER: backend
+      POSTGRES_PASSWORD: backend
+      POSTGRES_DB: backend
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U backend -d backend"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    labels: *test-labels
+
+  redis:
+    image: redis:7.2.4-alpine
+    labels: *test-labels
+
+  # Seeded from the host by scripts/e2e-local.sh before the backend starts.
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.5
+    ports:
+      - target: 8123
+        published: "0"
+        host_ip: 127.0.0.1
+      - target: 9000
+        published: "0"
+        host_ip: 127.0.0.1
+    volumes:
+      - ${SIGMARAIL_TEST_FIXTURE_DIR:?scripts/e2e-local.sh generates the synthetic fixture directory}:/var/lib/clickhouse/user_files
+    tmpfs:
+      - /var/lib/clickhouse:size=4G
+    environment:
+      CLICKHOUSE_DB: sigmarail_test
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "--query", "SELECT 1"]
+      interval: 2s
+      timeout: 30s
+      retries: 30
+    labels: *test-labels
+
+  # Migrates the empty database and creates the test user, then exits.
+  seed:
+    image: sigmarail/backend:e2e
+    build:
+      context: ..
+      dockerfile: packages/backend/Dockerfile
+      target: backend
+    environment:
+      <<: *backend-env
+      SIGMARAIL_E2E_EMAIL: ${SIGMARAIL_E2E_EMAIL:-e2e@example.com}
+      SIGMARAIL_E2E_PASSWORD: ${SIGMARAIL_E2E_PASSWORD:-e2e-Password-1}
+    command:
+      - sh
+      - -c
+      - uv run --no-sync python manage.py migrate --noinput && uv run --no-sync python manage.py shell < scripts/e2e/seed_user.py
+    depends_on:
+      db:
+        condition: service_healthy
+    labels: *test-labels
+
+  backend:
+    image: sigmarail/backend:e2e
+    environment: *backend-env
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:80/api/graphql/ -H 'Content-Type: application/json' -d '{\"query\":\"{__typename}\"}' || exit 1"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+      clickhouse:
+        condition: service_healthy
+    labels: *test-labels
+
+  frontend:
+    image: sigmarail/frontend:e2e
+    build:
+      context: ..
+      dockerfile: packages/webapp/Dockerfile.prod
+      args:
+        VITE_BASE_API_URL: /api
+        VITE_ENVIRONMENT_NAME: e2e
+    ports:
+      - "127.0.0.1:${SIGMARAIL_E2E_PORT:-4310}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1/health || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      backend:
+        condition: service_healthy
+    labels: *test-labels
+
+  # Claims queued backtests and runs each in the custom LEAN image, like the live
+  # stack's worker. LEAN's containers (named lean_cli_* by the LEAN CLI, which can't
+  # label them) join this project's network and read bars from the e2e ClickHouse.
+  backtest-worker:
+    # scripts/e2e-local.sh --lean sets SIGMARAIL_E2E_LEAN_DIR and SIGMARAIL_LEAN_IMAGE; the
+    # placeholders only let Compose read this file when the profile is off.
+    image: sigmarail/backtest-worker:e2e
+    profiles: [lean]
+    build:
+      context: ..
+      dockerfile: packages/backtest-worker/Dockerfile
+    environment:
+      <<: *backend-env
+      SIGMARAIL_LEAN_WORKSPACE_ROOT: ${SIGMARAIL_E2E_LEAN_DIR:-/nonexistent}
+      SIGMARAIL_REPO_ROOT: /workspace
+      SIGMARAIL_TRADING_LAB_SOURCE: /workspace/trading_lab
+      LEAN_IMAGE: ${SIGMARAIL_LEAN_IMAGE:-unset}
+      SIGMARAIL_API_URL: http://backend:80
+      SIGMARAIL_BACKTEST_DOCKER_NETWORK: sigmarail-test-e2e_default
+      # LEAN's containers reach ClickHouse by service name on this project's network.
+      CLICKHOUSE_DOCKER_HOST: clickhouse
+      CLICKHOUSE_PORT: "8123"
+      # The LEAN CLI's temporary files are bind-mounted into LEAN's containers, so they
+      # live under the host directory too.
+      TMPDIR: ${SIGMARAIL_E2E_LEAN_DIR:-/nonexistent}/docker-tmp
+      RUNNER_ID: sigmarail-test-e2e-backtest-worker
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # The same path inside and out, so Docker can mount each staged project into LEAN.
+      - ${SIGMARAIL_E2E_LEAN_DIR:-/nonexistent}:${SIGMARAIL_E2E_LEAN_DIR:-/nonexistent}
+    depends_on:
+      backend:
+        condition: service_healthy
+    stop_grace_period: 60s
+    labels: *test-labels

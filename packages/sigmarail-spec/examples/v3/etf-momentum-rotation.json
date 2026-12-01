@@ -1,0 +1,280 @@
+{
+  "kind": "sigmarail.strategy",
+  "version": 3,
+  "name": "ETF momentum rotation",
+  "params": {
+    "top_n": {
+      "type": "number",
+      "value": 3,
+      "min": 1,
+      "max": 6
+    }
+  },
+  "defs": {},
+  "schedule": {
+    "decide": "before_open",
+    "minutes": 30
+  },
+  "universe": {
+    "query": {
+      "type": "query",
+      "version": 3,
+      "from": "screener",
+      "fields": {
+        "ticker": {
+          "type": "ref",
+          "ns": "row",
+          "field": "ticker"
+        },
+        "perf_3m": {
+          "type": "ref",
+          "ns": "row",
+          "field": "perf_3m"
+        },
+        "price_above_sma200d": {
+          "type": "ref",
+          "ns": "row",
+          "field": "price_above_sma200d"
+        }
+      },
+      "where": {
+        "type": "all",
+        "items": [
+          {
+            "type": "eq",
+            "left": {
+              "type": "ref",
+              "ns": "row",
+              "field": "security_type"
+            },
+            "right": {
+              "type": "lit",
+              "value": "etf"
+            }
+          },
+          {
+            "type": "gte",
+            "left": {
+              "type": "ref",
+              "ns": "row",
+              "field": "adv20_dollar"
+            },
+            "right": {
+              "type": "lit",
+              "value": 50000000
+            }
+          }
+        ]
+      },
+      "order_by": [
+        {
+          "expr": {
+            "type": "ref",
+            "ns": "row",
+            "field": "perf_3m"
+          },
+          "direction": "desc"
+        },
+        {
+          "expr": {
+            "type": "ref",
+            "ns": "row",
+            "field": "ticker"
+          },
+          "direction": "asc"
+        }
+      ],
+      "limit": {
+        "type": "lit",
+        "value": 20
+      }
+    },
+    "rules": [
+      {
+        "id": "u1",
+        "label": "Only ETFs above their 200-day average",
+        "when": {
+          "type": "ref",
+          "ns": "row",
+          "field": "price_above_sma200d"
+        },
+        "then": [
+          {
+            "type": "include"
+          }
+        ]
+      }
+    ]
+  },
+  "alpha": {
+    "rules": [
+      {
+        "id": "a1",
+        "label": "Hold for a month, weighted by momentum",
+        "when": {
+          "type": "lit",
+          "value": true
+        },
+        "then": [
+          {
+            "type": "insight",
+            "direction": "up",
+            "period_days": {
+              "type": "lit",
+              "value": 21
+            },
+            "weight": {
+              "type": "ref",
+              "ns": "row",
+              "field": "perf_3m"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "portfolio": {
+    "rules": [
+      {
+        "id": "p1",
+        "label": "Exit ETFs that left the universe",
+        "when": {
+          "type": "all",
+          "items": [
+            {
+              "type": "ref",
+              "ns": "pos",
+              "field": "is_open"
+            },
+            {
+              "type": "not",
+              "item": {
+                "type": "ref",
+                "ns": "row",
+                "field": "in_universe"
+              }
+            }
+          ]
+        },
+        "then": [
+          {
+            "type": "exit"
+          }
+        ],
+        "priority": 10
+      },
+      {
+        "id": "p2",
+        "label": "Enter members at an equal weight",
+        "when": {
+          "type": "all",
+          "items": [
+            {
+              "type": "all",
+              "items": [
+                {
+                  "type": "not",
+                  "item": {
+                    "type": "ref",
+                    "ns": "pos",
+                    "field": "is_open"
+                  }
+                },
+                {
+                  "type": "not",
+                  "item": {
+                    "type": "ref",
+                    "ns": "order",
+                    "field": "is_pending"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "ref",
+              "ns": "row",
+              "field": "in_universe"
+            }
+          ]
+        },
+        "then": [
+          {
+            "type": "target_weight",
+            "weight": {
+              "type": "div",
+              "left": {
+                "type": "lit",
+                "value": 0.95
+              },
+              "right": {
+                "type": "ref",
+                "ns": "param",
+                "field": "top_n"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "allocation": {
+      "order_by": [
+        {
+          "expr": {
+            "type": "ref",
+            "ns": "row",
+            "field": "perf_3m"
+          },
+          "direction": "desc"
+        },
+        {
+          "expr": {
+            "type": "ref",
+            "ns": "row",
+            "field": "ticker"
+          },
+          "direction": "asc"
+        }
+      ],
+      "max_positions": {
+        "type": "ref",
+        "ns": "param",
+        "field": "top_n"
+      },
+      "max_weight": {
+        "type": "lit",
+        "value": 0.34
+      },
+      "max_exposure": {
+        "type": "lit",
+        "value": 0.95
+      },
+      "cash_buffer": {
+        "type": "lit",
+        "value": 0
+      },
+      "overflow": "skip"
+    }
+  },
+  "risk": {
+    "mode": "none"
+  },
+  "execution": {
+    "rules": [
+      {
+        "id": "e1",
+        "label": "Market on open",
+        "when": {
+          "type": "lit",
+          "value": true
+        },
+        "then": [
+          {
+            "type": "order",
+            "order_type": "market",
+            "session": "open"
+          }
+        ]
+      }
+    ]
+  }
+}

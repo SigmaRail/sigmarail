@@ -10,8 +10,14 @@ as a second source of Spec behavior.
   decompiler contracts, generated capability documents, and package tests.
 - `src/sigmarail/` owns ClickHouse schema, transforms, loading, population, and data/query services.
 - `src/sigmarail_lab/` owns SigmaRail's LEAN integration and runtime adapters.
-- `studio/` owns Studio UI, API, MCP adapter, and authoring experience. It consumes Spec and does
-  not define independent strategy semantics.
+- `packages/backend/` (AppTension Django) is the only application service. SigmaRail code lives in
+  `apps/sigmarail_bridge/`: strategy storage, run admission and the GraphQL that serves both
+  clients. It consumes Spec and does not define independent strategy semantics.
+- `packages/mcp-server/` (Apollo MCP) is the only MCP; each tool is a GraphQL operation on the
+  backend. `packages/webapp/src/sigmaRail/` is the only Studio UI.
+- `studio/` is being retired ([ADR 0029](docs/adr/0029-application-boundaries.md)). Add no new code
+  there; move what you touch to the owners above. The component map is
+  [`docs/architecture/system-architecture.md`](docs/architecture/system-architecture.md).
 - `trading_lab/` owns LEAN project templates and runners. Its `sigmarail_spec/` subset is generated
   from `packages/sigmarail-spec/` and must not be edited by hand.
 - `packages/` contains deployable services and frontend packages. Services in this repository
@@ -52,3 +58,38 @@ The root `spec/` contains SigmaRail implementation manifests. The package's
 - Regenerate Spec artifacts with `packages/sigmarail-spec/tools/build.py` and the LEAN subset with
   `packages/sigmarail-spec/tools/sync_lean_vendor.py`; review generated diffs.
 - Do not commit credentials, local runtime output, or user data.
+
+## Test containers
+
+This Mac's Docker runs the live stack, CI's self-hosted runner and local test runs, so test
+containers must be recognisable and removable without touching the live stack.
+
+- The live stack is Compose project `sigmarail` (`deploy/compose.primary.yml`) and nothing else.
+  Its containers are named `sigmarail-<service>-1` and never carry the test label.
+- Every test container is named `sigmarail-test-<suite>-...` and carries the label
+  `org.sigmarail.purpose=test` (with `org.sigmarail.suite=<suite>`). Today's suites:
+  `clickhouse` (pytest's ClickHouse, project `sigmarail-test-clickhouse-<pid>`) and `e2e`
+  (project `sigmarail-test-e2e`, `deploy/compose.e2e.yml`).
+- Test stacks are temporary: no named volumes, no fixed host ports except the e2e UI (4310),
+  and they are torn down when the run ends. They are the one exception to "no Compose stacks
+  run from a worktree".
+- Check for running test containers with
+  `docker ps --filter label=org.sigmarail.purpose=test`; remove leftovers with
+  `scripts/docker-test-cleanup.sh`. Never remove containers by name pattern or image.
+- LEAN backtest containers are named by the LEAN CLI (`lean_cli_*`) and can't be labelled;
+  check for them separately.
+
+## Production and LEAN
+
+- Read production ClickHouse only through the data-updater container's own connection:
+  `docker exec sigmarail-data-updater-1 python -c "from sigmarail.database import get_client; ..."`.
+  Never use stored credentials. Any write, load, populate or `schema --apply` needs the owner's
+  explicit approval for that action. Production also holds views defined in no source file;
+  audit `system.tables` as well as the repository.
+- Run the lean-smoke tests locally with `scripts/lean-smoke-local.sh [image]`. It uses CI's exact
+  command and refuses to start while a test container or LEAN container is running.
+- The LEAN runtime is the fork `SigmaRail/Lean`. Its working branch is `SigmaRail/master`; `master`
+  mirrors upstream QuantConnect. Upstream workflows there need QuantConnect runners and never run.
+  Merging to `SigmaRail/master` publishes `ghcr.io/sigmarail/lean/lean-clickhouse:<sha12>`;
+  test a branch first by running `scripts/lean-smoke-local.sh lean-local:<sha>`.
+- Source data semantics are in [`docs/architecture/data-sources.md`](docs/architecture/data-sources.md).

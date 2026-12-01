@@ -9,6 +9,11 @@ case "$REPO_ROOT" in
 esac
 COMPOSE_FILE="$REPO_ROOT/deploy/compose.primary.yml"
 PYTHON_BIN="${SIGMARAIL_CREDENTIALS_PYTHON:-$REPO_ROOT/.venv/bin/python}"
+# Optional five-minute bar inputs: the MarketParquet archive folder and the saved Alpaca profile.
+ALPACA_PROFILE_FILE="${SIGMARAIL_ALPACA_PROFILE_FILE:-$HOME/Library/Application Support/sigmarail/alpaca-profile-id}"
+EMPTY_JSON='{}'
+export SIGMARAIL_MARKETPARQUET_DIR="${SIGMARAIL_MARKETPARQUET_DIR:-$WORKSPACE_ROOT/data/marketparquet}"
+export SIGMARAIL_DATA_UPDATER_ALPACA_CREDENTIALS="${SIGMARAIL_DATA_UPDATER_ALPACA_CREDENTIALS:-$EMPTY_JSON}"
 
 usage() {
   cat <<EOF
@@ -26,6 +31,13 @@ build   Build the updater image without starting it.
 The updater reads ClickHouse and Sharadar credentials from the macOS Keychain
 when this helper invokes Docker Compose. Compose grants them to the updater
 only as files under /run/secrets. It does not pass them as application env vars.
+
+Five-minute bars are optional. The MarketParquet archive folder
+(SIGMARAIL_MARKETPARQUET_DIR, default <workspace>/data/marketparquet) is mounted
+read-only. If SIGMARAIL_ALPACA_PROFILE_ID is set, or
+"$ALPACA_PROFILE_FILE"
+holds a saved Studio Alpaca profile ID, that profile's key pair is read from the
+Keychain and granted to the updater as a secret file in the same way.
 EOF
 }
 
@@ -60,14 +72,22 @@ load_keychain_secrets() {
     echo "Store it with: $PYTHON_BIN -m sigmarail.credentials set-sharadar" >&2
     exit 2
   fi
+
+  local alpaca_profile="${SIGMARAIL_ALPACA_PROFILE_ID:-}"
+  if [[ -z "$alpaca_profile" && -f "$ALPACA_PROFILE_FILE" ]]; then
+    alpaca_profile="$(tr -d '[:space:]' < "$ALPACA_PROFILE_FILE")"
+  fi
+  if [[ -n "$alpaca_profile" ]]; then
+    SIGMARAIL_DATA_UPDATER_ALPACA_CREDENTIALS="$("$PYTHON_BIN" -c 'import sys; from sigmarail.credentials import get_studio_alpaca_credentials_json; print(get_studio_alpaca_credentials_json(sys.argv[1]))' "$alpaca_profile")"
+    export SIGMARAIL_DATA_UPDATER_ALPACA_CREDENTIALS
+    if [[ "$SIGMARAIL_DATA_UPDATER_ALPACA_CREDENTIALS" == "$EMPTY_JSON" ]]; then
+      echo "No Alpaca credentials are saved for the configured Studio profile; five-minute updates will be skipped." >&2
+    fi
+  fi
 }
 
 compose() {
-  # Compose interpolates every service in the file. The updater never reads the
-  # backtest worker's database password, so supply a placeholder only for
-  # interpolation; a real value already in the environment is left unchanged.
-  SIGMARAIL_BACKTEST_DB_PASSWORD="${SIGMARAIL_BACKTEST_DB_PASSWORD:-unused-by-data-updater}" \
-    docker compose --project-directory "$REPO_ROOT/deploy" -f "$COMPOSE_FILE" --profile data-update "$@"
+  docker compose --project-directory "$REPO_ROOT/deploy" -f "$COMPOSE_FILE" --profile data-update "$@"
 }
 
 # List SigmaRail load/populate processes in any data-updater container (the scheduler or
@@ -80,7 +100,7 @@ updates_in_progress() {
     docker exec "$id" python -c '
 import os
 me = os.getpid()
-keys = ("sigmarail.populate", "sigmarail-populate", "sigmarail.load", "sigmarail-load", "daily-update.sh")
+keys = ("sigmarail.populate", "sigmarail-populate", "sigmarail.load", "sigmarail-load", "sigmarail.intraday_bars", "daily-update.sh")
 for pid in os.listdir("/proc"):
     if not pid.isdigit() or int(pid) == me:
         continue

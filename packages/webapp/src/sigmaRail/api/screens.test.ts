@@ -1,12 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
 import { authenticatedFetch } from "./authenticatedFetch";
 import { fetchSavedScreens, fetchTemplates } from "./screens";
 
-vi.mock("./authenticatedFetch", () => ({
-  authenticatedFetch: vi.fn(),
+jest.mock("./authenticatedFetch", () => ({
+  authenticatedFetch: jest.fn(),
 }));
 
-const authenticatedFetchMock = vi.mocked(authenticatedFetch);
+const authenticatedFetchMock = jest.mocked(authenticatedFetch);
 
 function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), {
