@@ -104,6 +104,12 @@ Opus at most: pass the model when you start a session. No role approves its own 
   session writes to it (`scripts/agent-board.py project ...`), once per step of a cycle: its API
   quota is small and shared by every session. Read issues and pull requests through the REST API
   (`gh api repos/SigmaRail/sigmarail/...`) when `gh pr` or `gh issue` reports a rate limit.
+- **Session lifecycle.** Every role session has one written brief (an issue or a pull request)
+  with a finish line, and is named for its role. At each of its turn-ends the Lead checks it: done
+  means the Lead verifies the artifact, then archives the session or gives it the next brief for
+  its role; waiting means its blocker and next step are on record; off track means it is
+  redirected to its brief. While work is open the Lead sweeps every 30 minutes for sessions that
+  stall without ending a turn. The `cycle` skill has the procedure.
 - **Two cycles.** The Lead runs a platform cycle with the `cycle` skill: issue, design (when a
   contract or the authoring experience changes), build, review, merge, deploy, live verification.
   A research cycle, with the `research-cycle` skill, runs: hypothesis written before any backtest,

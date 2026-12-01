@@ -44,6 +44,15 @@ Next: <one line>
 
 Results live on GitHub. Pass pull request and comment links between sessions; do not retell their content.
 
+## Session lifecycle (throughout the cycle)
+
+- **One brief, one role.** Every role session has one written brief, an issue or a pull request, with a finish line, and its title names its role (for example "Quant developer: <issue title>").
+- **At each turn-end, check the session:**
+  - done: verify the artifact (the pull request, its `ci-ok`, the report), then archive the session or give it the next brief for its role;
+  - waiting: its blocker and next step are on record, on the issue or pull request and with `scripts/agent-board.py wait`;
+  - off track: redirect it to its brief.
+- **Sweep every 30 minutes** while any work is open, to catch sessions that stall without ending a turn.
+
 ## 3. Review
 
 When a pull request reports `ready for review`, run the `review-panel` skill on it and update the owner's view (`scripts/agent-board.py project <n> --status Review`). Send the surviving findings to the builder. Repeat until no blocking finding remains and `ci-ok` passes.
