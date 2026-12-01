@@ -1,6 +1,6 @@
 # 0034. Size positions from factors written as rules, with a cross-sectional rank
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-01, #116)
 - **Date:** 2026-12-01
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), sections 4.2, 4.4 and 4.6; [example-strategies.md](../architecture/reference/example-strategies.md) section 6
 
