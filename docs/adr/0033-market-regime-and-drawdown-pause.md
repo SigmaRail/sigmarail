@@ -1,6 +1,6 @@
 # 0033. Strategies read the market regime and pause after an account drawdown
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-01, #112)
 - **Date:** 2026-12-01
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), sections 4.2 (namespaces) and 4.6 (slots); [example-strategies.md](../architecture/reference/example-strategies.md) section 6
 
