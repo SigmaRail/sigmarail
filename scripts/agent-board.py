@@ -412,8 +412,10 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.command == "hook":
-        print(hook())
-        return 0
+        print(hook(), flush=True)
+        # Exit now: lookups the deadline abandoned may still be running in worker
+        # threads, and a normal exit would wait for them.
+        os._exit(0)
     if args.command in (None, "show"):
         print(board())
         return 0

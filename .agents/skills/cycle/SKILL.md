@@ -16,6 +16,7 @@ The cycle runs: issue, design (when a contract or the authoring experience chang
 3. Pick 2–4 issues for this cycle. Each must be unblocked, and no two may touch the same files. At most 3 builders run at once. Treat every path listed in `SOURCES` in `packages/sigmarail-spec/tools/build.py` as one shared file: only one builder per cycle may touch them.
 4. For an issue that changes a strategy, expression, metric, query, rule, slot or run contract, run the `spec-checker` agent first. If it reports that a record is needed, the issue goes to a design session (the `sigmarail-design-record` skill), not a builder.
 5. Name the cycle by its start date, for example `2026-12-01`.
+6. Start the 30-minute sweep (see "Session lifecycle") as a recurring task in this session, for example `/loop 30m`, and stop it when the cycle closes.
 
 ## 2. Brief each builder
 
@@ -47,11 +48,11 @@ Results live on GitHub. Pass pull request and comment links between sessions; do
 ## Session lifecycle (throughout the cycle)
 
 - **One brief, one role.** Every role session has one written brief, an issue or a pull request, with a finish line, and its title names its role (for example "Quant developer: <issue title>").
-- **At each turn-end, check the session:**
-  - done: verify the artifact (the pull request, its `ci-ok`, the report), then archive the session or give it the next brief for its role;
+- **Who checks, and when.** You, the Lead, check a role session you briefed each time the app tells you it ended a turn, and in a recurring 30-minute sweep (a session cron started at step 1.6) while any work is open, to catch sessions that stall without ending a turn.
+- **What the check decides:**
+  - done: verify the artifact, then archive the session or give it the next brief for its role. A builder is done only when its pull request is merged and its cleanup is finished (branch deleted, worktree removed, claim released; step 5.3). A ready pull request is "waiting on the owner", not done: the builder keeps its branch current with `origin/main` (step 4) until the merge;
   - waiting: its blocker and next step are on record, on the issue or pull request and with `scripts/agent-board.py wait`;
   - off track: redirect it to its brief.
-- **Sweep every 30 minutes** while any work is open, to catch sessions that stall without ending a turn.
 
 ## 3. Review
 
