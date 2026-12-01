@@ -224,7 +224,6 @@ def test_native_query_fails_closed_when_database_connection_is_not_configured(us
         "select": [{"field_id": "sigmarail.field.screener_price_tech_daily.ticker.ticker"}],
         "as_of_date": "2024-12-31",
     }
-    _clickhouse_client.cache_clear()
 
     with (
         override_settings(
@@ -246,7 +245,6 @@ def test_native_query_fails_closed_when_database_connection_is_not_configured(us
 
 
 def test_clickhouse_client_does_not_override_server_readonly_settings():
-    _clickhouse_client.cache_clear()
     password_for_test = "test-secret"
     with (
         override_settings(
@@ -264,7 +262,6 @@ def test_clickhouse_client_does_not_override_server_readonly_settings():
 
     assert "settings" not in create.call_args.kwargs
     assert create.call_args.kwargs["username"] == "studio_reader"
-    _clickhouse_client.cache_clear()
 
 
 def test_latest_trading_date_uses_typed_query_and_preserves_response_shape(user, tenant, tenant_membership_factory):
