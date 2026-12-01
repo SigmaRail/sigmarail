@@ -76,12 +76,17 @@ test(
     expect(Number(report.metrics.total_orders)).toBeGreaterThan(0);
     expect(report.accounting_evidence.order_count).toBe(Number(report.metrics.total_orders));
 
-    // And Studio's queue shows the finished job with its result.
-    // (The run list and run details also join strategy_algorithm_specs, a production-only
-    // ClickHouse table no source file defines, so they can't load on the test database.)
+    // Studio's queue shows the finished job with its result.
     await page.reload();
     const card = page.getByRole('listitem').filter({ has: page.getByTitle(job!.job_id) });
     await expect(card).toContainText('done');
     await expect(card).toContainText(/Return -?\d/);
+
+    // The run list names the run's strategy, and selecting the run opens its report.
+    const row = page.getByTitle('Completed run').locator('xpath=ancestor::div[contains(@class, "cursor-pointer")][1]')
+      .filter({ hasText: 'E2E trend breakout' });
+    await expect(row).toHaveCount(1);
+    await row.click();
+    await expect(page.getByText(/Execution Orders Log \([1-9]\d*\)/)).toBeVisible();
   }
 );
