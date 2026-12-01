@@ -139,3 +139,38 @@ def test_split_rescales_the_book_instead_of_booking_a_trade():
     assert (pos.quantity, pos.entry_price, pos.stop, pos.initial_stop) == (380, 251.0, 240.0, 240.0)
     assert pos.last_price == pytest.approx(504.00 / 2)
     assert pos.entry_session == 2 and pos.highest_price == pytest.approx(505.00 / 2)  # no phantom re-entry
+
+
+def test_a_second_decision_on_the_same_data_date_is_skipped():
+    # Run 2143c3bd (#138): LEAN fired the 2025-09-09 decision again after it raised, with the
+    # same data_through, and the book refused it ("session ... is not after ...").
+    rt = StrategyRuntime(SPY_DOC, {}, capture_for(DAYS), initial_cash=100_000.0)
+    broker = Broker(100_000.0)
+    first = rt.decide(broker.context(DAYS[1], DAYS[0], {"target": 0.95}))
+    again = rt.decide(broker.context(DAYS[1], DAYS[0], {"target": 0.95}))
+
+    assert [(i.symbol, i.quantity) for i in first] == [("SPY", 190)]
+    assert again == []
+    assert rt.records[-1]["skipped"] == "no new data date: data through 2024-12-02 was already decided"
+    # The next data date decides normally.
+    broker.submit(first, DAYS[1])
+    broker.open_session(DAYS[1])
+    assert rt.decide(broker.context(DAYS[2], DAYS[1], {"target": 0.95})) == []
+    assert "skipped" not in rt.records[-1]
+    assert rt.book.positions["SPY"].quantity == 190
+
+
+def test_a_candidate_without_a_raw_close_takes_no_target():
+    # SATS is a captured member, but LEAN has no bar for it on the data date (in run 2143c3bd
+    # its recycled ticker started in 2026). It ranks first by ticker; before #138 it took the
+    # only slot and the run failed with "SATS: no raw close for the decision date".
+    rt = StrategyRuntime(SPY_DOC, {}, capture_for(DAYS, tickers=("SATS", "SPY")), initial_cash=100_000.0)
+
+    intents = rt.decide(Broker(100_000.0).context(DAYS[1], DAYS[0], {"target": 0.95}))
+
+    assert [(i.symbol, i.quantity) for i in intents] == [("SPY", 190)]
+    record = rt.records[0]
+    assert record["allocation"]["unpriced"] == ["SATS"]
+    assert record["allocation"]["targets"] == {"SPY": 0.95}
+    sats = next(t for t in record["portfolio"] if t["symbol"] == "SATS")
+    assert sats["skipped"] == "no raw close for the decision date"

@@ -145,6 +145,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._decisions = []
         self._sessions = []
         self._corporate_actions = []
+        self._decided_sessions = set()
         self._pending_splits = {}
         self.Schedule.On(
             self.DateRules.EveryDay(anchor),
@@ -172,6 +173,12 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
     def _decide_session(self):
         session = _as_date(self.Time)
+        if session in self._decided_sessions:
+            # LEAN fires a scheduled event again at the next time step when its callback raised.
+            # The first error stands; deciding the session twice would only mask it.
+            self.Log(f"SigmaRail v3: session {session.isoformat()} was already decided; ignoring the repeat")
+            return
+        self._decided_sessions.add(session)
         anchor = self._anchor
         previous = _as_date(self.Securities[anchor].Exchange.Hours.GetPreviousTradingDay(self.Time))
         record = {"session": session.isoformat(), "data_through": previous.isoformat()}

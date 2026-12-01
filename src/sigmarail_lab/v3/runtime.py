@@ -138,6 +138,12 @@ class StrategyRuntime:
     def decide(self, context: DecisionContext) -> list[OrderIntent]:
         record: dict[str, Any] = {"session": context.session.isoformat(),
                                   "data_through": context.data_through.isoformat()}
+        if self.book.session_date is not None and context.data_through == self.book.session_date:
+            # ADR 0015: a decision uses data through the previous completed session; a second
+            # decision on the same data date has nothing new to decide.
+            record["skipped"] = f"no new data date: data through {context.data_through.isoformat()} was already decided"
+            self.records.append(record)
+            return []
         self._reconcile(context)
         self.book.begin_decision(context.session)
         param_ns = {("param", k): v for k, v in self.params.items()}
@@ -196,12 +202,21 @@ class StrategyRuntime:
         record["portfolio"] = []
         desired: dict[str, Desired] = {}
         quantity_targets: dict[str, int] = {}
+        unpriced: list[str] = []
         for symbol in sorted(set(live) | set(held)):
             if symbol not in row_values:
                 row_values[symbol] = self._row_ns(self.capture.other(context.data_through, symbol), in_universe=False)
             values = {**row_values[symbol], **self._state_ns(symbol, max_positions),
                       **self._cand_ns(live.get(symbol)), **common}
             trace = self._run("portfolio", symbol, values)
+            if symbol not in self.book.positions and symbol not in context.bars:
+                # A candidate with no raw close for the decision date cannot be sized or
+                # traded (ADR 0015: stale data is never used), so it takes no target and
+                # leaves its place in the allocation to priced candidates.
+                if any(isinstance(e, (fx.TargetWeight, fx.TargetQuantity)) for e in trace.effects):
+                    unpriced.append(symbol)
+                    record["portfolio"].append(_trace_json(trace, skipped="no raw close for the decision date"))
+                    continue
             for e in trace.effects:
                 if isinstance(e, fx.Exit):
                     desired[symbol] = Desired(exit=True)
@@ -219,7 +234,7 @@ class StrategyRuntime:
         result = allocate(self.allocation, desired=desired, holdings=holdings,
                           rows={s: v for s, v in row_values.items()}, params=param_ns)
         targets = dict(result.targets)
-        record["allocation"] = {"limits": result.limits,
+        record["allocation"] = {"unpriced": unpriced, "limits": result.limits,
                                 "decisions": [d.__dict__ for d in result.decisions], "targets": targets}
 
         # 4. Risk.
