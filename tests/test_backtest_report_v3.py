@@ -1,0 +1,191 @@
+"""Version 3 run reports state the run's costs and final accounting from ``v3_sessions`` (#126).
+
+Synthetic run shaped like run 4e0c5bef: stated costs, two fills, a 38-for-1 split with cash in
+lieu, and open positions at the end. Version 3 runs record no ``accounting_ledger``.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from sigmarail.features.backtest_report import get_backtest_accounting, get_backtest_report
+
+RUN_ID = "00000000-0000-0000-0000-000000000126"
+COSTS = {"commission_minimum": 1.0, "commission_per_share": 0.005, "slippage_bps": 5.0}
+
+
+def _order(order_id, symbol, quantity, session, price, fee):
+    return {
+        "order_id": order_id, "symbol": symbol, "quantity": quantity, "order_type": "moo",
+        "tag": "v3:e1", "submitted_for": session, "status": "filled", "fill_price": price,
+        "fill_quantity": quantity, "fees": fee,
+        "events": [
+            {"time": f"{session}T09:00:00", "status": "pending", "fill_price": 0.0,
+             "fill_quantity": 0, "fee": 0.0, "message": ""},
+            {"time": f"{session}T09:30:00", "processed_at": f"{session}T16:00:00", "status": "filled",
+             "fill_price": price, "fill_quantity": quantity, "fee": fee, "message": ""},
+        ],
+    }
+
+
+def _position(quantity, close, average_price=0.0):
+    return {"quantity": quantity, "average_price": average_price, "close": close, "volume": 1000.0,
+            "close_session": None, "value": quantity * close}
+
+
+# AAA: buy 100 at 50.025 (open 50 + 5 bps), fee 1. BBB: buy 3 at 748.374 (open 748), fee 1;
+# 38-for-1 split leaves 113 shares and 15.66 cash in lieu.
+CASH_AFTER_BUYS = 100000.0 - 100 * 50.025 - 3 * 748.374 - 2.0
+SESSIONS = [
+    {"session": "2025-06-02", "cash": 100000.0, "equity": 100000.0, "total_fees": 0.0,
+     "positions": {"AAA": _position(0, 49.0), "BBB": _position(0, 740.0)}, "orders": []},
+    {"session": "2025-06-03", "cash": CASH_AFTER_BUYS, "equity": CASH_AFTER_BUYS + 100 * 51.0 + 3 * 750.0,
+     "total_fees": 2.0, "positions": {"AAA": _position(100, 51.0), "BBB": _position(3, 750.0)}, "orders": []},
+    {"session": "2025-06-16", "cash": CASH_AFTER_BUYS + 15.66, "equity": CASH_AFTER_BUYS + 15.66 + 100 * 52.0 + 113 * 20.0,
+     "total_fees": 2.0, "positions": {"AAA": _position(100, 52.0), "BBB": _position(113, 20.0)}, "orders": []},
+]
+V3_SESSIONS = {
+    "kind": "sigmarail.v3.sessions",
+    "version": 0,
+    "run_spec": {"benchmark": "SPY", "brokerage": {"account_type": "cash", "model": "default"},
+                 "cash": 100000.0, "costs": COSTS, "data_snapshot": "synthetic",
+                 "start": "2025-06-02", "end": "2025-06-16"},
+    "decision_minutes_before_open": 30,
+    "decisions": [],
+    "slot_records": [],
+    "sessions": SESSIONS,
+    "corporate_actions": [
+        {"session": "2025-06-16", "symbol": "BBB", "type": "split", "split_factor": 1 / 38,
+         "reference_price": 760.0, "quantity_after": 113, "cash_after": CASH_AFTER_BUYS + 15.66},
+    ],
+    "orders": [
+        _order(1, "AAA", 100, "2025-06-03", 50.025, 1.0),
+        _order(2, "BBB", 3, "2025-06-03", 748.374, 1.0),
+    ],
+}
+
+
+# SPY closeadj: 2025-05-30 is the close before the first run session.
+BENCHMARK_CLOSES = {"2025-05-29": 99.0, "2025-05-30": 100.0, "2025-06-02": 101.0,
+                    "2025-06-03": 102.0, "2025-06-16": 104.0, "2025-06-17": 105.0}
+TOTAL_RETURN = 0.031
+
+
+class _Rows:
+    def __init__(self, columns, rows):
+        self.column_names = columns
+        self.result_rows = rows
+
+
+class _Client:
+    """Answers the report's ClickHouse queries from one synthetic v3 run."""
+
+    def __init__(self, artifacts, benchmark_closes=None):
+        self.artifacts = artifacts
+        self.benchmark_closes = BENCHMARK_CLOSES if benchmark_closes is None else benchmark_closes
+        self.benchmark_queries = []
+
+    def query(self, sql, parameters=None):
+        artifact_type = (parameters or {}).get("artifact_type")
+        if "FROM daily_prices" in sql:
+            self.benchmark_queries.append(parameters)
+            rows = [(day, close) for day, close in sorted(self.benchmark_closes.items())
+                    if parameters["start"] <= day <= parameters["end"]]
+            return _Rows(["date", "closeadj"], rows if parameters["ticker"] == "SPY" else [])
+        if "FROM strategy_runs" in sql:
+            columns = ["run_id", "strategy_id", "run_timestamp", "period_start", "period_end", "ir_id",
+                       "ir_schema_version", "ir_content_hash", "run_type", "trigger", "total_return",
+                       "annual_return", "sharpe_ratio", "sortino_ratio", "max_drawdown", "win_rate",
+                       "profit_factor", "total_orders", "total_fees", "start_equity", "end_equity",
+                       "git_commit", "git_branch", "image"]
+            row = {name: None for name in columns}
+            row.update(run_id=RUN_ID, period_start="2025-06-02", period_end="2025-06-16",
+                       total_return=TOTAL_RETURN, total_orders=2, total_fees=2.0, start_equity=100000.0)
+            return _Rows(columns, [tuple(row[name] for name in columns)])
+        if "length(artifact_json)" in sql:
+            return _Rows(["artifact_type", "json_bytes"], [(t, len(j)) for t, j in self.artifacts.items()])
+        if "SELECT artifact_type FROM" in sql:
+            return _Rows(["artifact_type"], [(t,) for t in self.artifacts])
+        if "CAST(artifact_type AS String)" in sql:
+            return _Rows(["artifact_type", "artifact_json"], list(self.artifacts.items()))
+        for name in ("summary", "backtest_results", "v3_sessions"):
+            if f"artifact_type = '{name}'" in sql:
+                artifact_type = name
+        payload = self.artifacts.get(artifact_type)
+        return _Rows(["artifact_json"], [(payload,)] if payload is not None else [])
+
+
+@pytest.fixture
+def client():
+    return _Client({"v3_sessions": json.dumps(V3_SESSIONS)})
+
+
+def test_v3_report_states_the_run_spec_costs(client):
+    report = get_backtest_report(client, RUN_ID)
+
+    assert report["costs"]["stated"] is True
+    assert {k: report["costs"][k] for k in COSTS} == COSTS
+    assert "costs_unstated" not in {w["code"] for w in report["validity_warnings"]}
+
+
+def test_v3_report_states_the_final_accounting(client):
+    evidence = get_backtest_report(client, RUN_ID)["accounting_evidence"]
+
+    final = SESSIONS[-1]
+    assert evidence["evidence_source"] == "v3_sessions"
+    assert evidence["missing_evidence"] == []
+    assert float(evidence["initial_cash"]) == 100000.0
+    assert float(evidence["final_cash"]) == pytest.approx(final["cash"])
+    assert float(evidence["final_equity"]) == pytest.approx(final["equity"])
+    assert evidence["final_holdings_count"] == 2
+    assert evidence["final_holdings_mark_count"] == 2
+    assert float(evidence["final_equity_residual"]) == pytest.approx(0.0, abs=1e-6)
+    assert (evidence["fill_count"], evidence["fills_with_fee"], evidence["order_count"]) == (2, 2, 2)
+    assert evidence["fees_by_currency"] == {"USD": "2.0"}
+    assert evidence["corporate_actions_by_kind"] == {"split": 1}
+    # Fills and fees explain cash except the split's cash in lieu, which the bridge shows.
+    assert float(evidence["cash_bridge"]["residual"]) == pytest.approx(15.66)
+
+
+def test_v3_accounting_query_reads_v3_sessions(client):
+    result = get_backtest_accounting(client, RUN_ID)
+
+    assert result["artifact_refs"] == ["v3_sessions"]
+    assert float(result["accounting_evidence"]["final_equity"]) == pytest.approx(SESSIONS[-1]["equity"])
+
+
+def test_a_recorded_ledger_still_wins_over_v3_sessions():
+    ledger = {"account_currency": "USD", "initial": {"cash": "1"}, "final": {"cash": "2", "equity": "2"}}
+    client = _Client({"v3_sessions": json.dumps(V3_SESSIONS), "accounting_ledger": json.dumps(ledger)})
+
+    evidence = get_backtest_report(client, RUN_ID)["accounting_evidence"]
+
+    assert evidence["evidence_source"] == "accounting_ledger"
+    assert evidence["final_cash"] == "2"
+
+
+def test_v3_report_states_the_benchmark_total_return(client):
+    report = get_backtest_report(client, RUN_ID)
+
+    benchmark = report["metric_metadata"]["benchmark"]
+    assert benchmark["status"] == "available", benchmark
+    assert (benchmark["ticker"], benchmark["base_session"], benchmark["end_session"]) == ("SPY", "2025-05-30", "2025-06-16")
+    assert report["metrics"]["benchmark_return"] == pytest.approx(0.04)
+    assert report["metrics"]["spy_return"] == pytest.approx(0.04)
+    assert report["metrics"]["relative_return"] == pytest.approx(TOTAL_RETURN - 0.04)
+    assert "benchmark_invalid_or_unavailable" not in {w["code"] for w in report["validity_warnings"]}
+
+
+def test_v3_benchmark_is_unavailable_when_a_session_has_no_close():
+    closes = {day: close for day, close in BENCHMARK_CLOSES.items() if day != "2025-06-03"}
+    client = _Client({"v3_sessions": json.dumps(V3_SESSIONS)}, benchmark_closes=closes)
+
+    report = get_backtest_report(client, RUN_ID)
+
+    benchmark = report["metric_metadata"]["benchmark"]
+    assert (benchmark["status"], benchmark["reason"]) == ("unavailable", "missing_market_observation")
+    assert benchmark["missing_sessions"] == ["2025-06-03"]
+    assert report["metrics"]["benchmark_return"] is None
+    assert "benchmark_invalid_or_unavailable" in {w["code"] for w in report["validity_warnings"]}

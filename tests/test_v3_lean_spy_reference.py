@@ -177,6 +177,9 @@ def _assert_case_1(artifact: dict, engine_text: str, package_hash: str) -> None:
     assert order["fill_quantity"] == 190
     assert order["fill_price"] == pytest.approx(502.00, abs=1e-9)
     assert order["fees"] == 0.0
+    # The fill executed at D1's open (ADR 0015); LEAN processed it when the daily bar closed.
+    fill = [e for e in order["events"] if e["fill_quantity"]]
+    assert [(e["time"], e["processed_at"]) for e in fill] == [(f"{D1}T09:30:00", f"{D1}T16:00:00")], fill
 
     expected = {
         D0: (100000.00, 0, 100000.00),

@@ -75,6 +75,18 @@ def _as_date(value) -> date:
     return date(int(value.Year), int(value.Month), int(value.Day))
 
 
+def _as_datetime(value) -> datetime:
+    """A naive exchange-time ``datetime`` from a Python or .NET date/time value."""
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, date):
+        return datetime(value.year, value.month, value.day)
+    return datetime(
+        int(value.Year), int(value.Month), int(value.Day),
+        int(value.Hour), int(value.Minute), int(value.Second),
+    )
+
+
 def _status_name(status) -> str:
     """Map LEAN's OrderStatus to the hook's vocabulary (Invalid -> rejected)."""
     mapping = {
@@ -281,9 +293,17 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if fill_quantity:
             record["fill_quantity"] += fill_quantity
             record["fill_price"] = float(order_event.FillPrice)
+        processed_at = _as_datetime(self.Time)
+        executed_at = processed_at
+        if fill_quantity and record["order_type"] == "moo":
+            # LEAN fills a market-on-open order at the daily bar's open but processes the fill
+            # when that bar closes (16:00). The execution time is the session's open (ADR 0015).
+            hours = self.Securities[order_event.Symbol].Exchange.Hours
+            executed_at = _as_datetime(hours.GetNextMarketOpen(_as_datetime(_as_date(self.Time)), False))
         record["events"].append(
             {
-                "time": self.Time.isoformat(),
+                "time": executed_at.isoformat(),
+                "processed_at": processed_at.isoformat(),
                 "status": status,
                 "fill_price": float(order_event.FillPrice),
                 "fill_quantity": fill_quantity,

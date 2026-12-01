@@ -186,6 +186,82 @@ def benchmark_metrics(
         result["reason"] = "invalid_series"
         return result
 
+def v3_benchmark_metrics(client: Any, v3_sessions: Any, portfolio_return: Any = None) -> dict[str, Any]:
+    """Benchmark evidence for a version 3 run, from the run spec's benchmark ticker.
+
+    Version 3 runs write no benchmark sidecar, and LEAN's own Benchmark chart is empty on the
+    ClickHouse image. The benchmark's total return is read from ``daily_prices.closeadj`` over
+    the run's own sessions (the ``v3_sessions`` artifact): from the close of the session before
+    the first run session, when the run held only its starting cash, to the close of the last
+    run session. That is the same interval as the portfolio's total return from starting cash
+    to final equity. Every run session must have a benchmark close, or the benchmark is
+    unavailable with a reason.
+    """
+    import math
+    from datetime import date, timedelta
+
+    result = {"status": "unavailable", "reason": "missing_series", "ticker": None,
+              "price_basis": "adjusted_total_return", "source": "daily_prices.closeadj",
+              "evaluated": "when_report_built", "observation_count": 0,
+              "base_session": None, "end_session": None,
+              "relative_return": None, "benchmark_return": None}
+    run_spec = v3_sessions.get("run_spec") if isinstance(v3_sessions, dict) else None
+    ticker = run_spec.get("benchmark") if isinstance(run_spec, dict) else None
+    if not isinstance(ticker, str) or not ticker.strip():
+        result["reason"] = "invalid_series"
+        return result
+    ticker = ticker.strip().upper()
+    result["ticker"] = ticker
+    try:
+        sessions = sorted({date.fromisoformat(str(s["session"])[:10])
+                           for s in v3_sessions.get("sessions") or [] if isinstance(s, dict)})
+    except (KeyError, TypeError, ValueError):
+        result["reason"] = "invalid_market_observations"
+        return result
+    if not sessions:
+        result["reason"] = "missing_market_observations"
+        return result
+    rows = client.query(
+        "SELECT toString(date), closeadj FROM daily_prices FINAL"
+        " WHERE ticker = %(ticker)s AND date >= %(start)s AND date <= %(end)s ORDER BY date",
+        parameters={"ticker": ticker, "start": (sessions[0] - timedelta(days=10)).isoformat(),
+                    "end": sessions[-1].isoformat()},
+    )
+    closes: dict[date, float] = {}
+    for day, close in rows.result_rows:
+        try:
+            value = float(close)
+            closes[date.fromisoformat(str(day)[:10])] = value
+        except (TypeError, ValueError):
+            continue
+    if any(not math.isfinite(v) or v <= 0 for v in closes.values()):
+        result["reason"] = "invalid_price"
+        return result
+    before = [day for day in closes if day < sessions[0]]
+    if not before:
+        result["reason"] = "short_series"
+        return result
+    base = max(before)
+    missing = [day for day in sessions if day not in closes]
+    if missing:
+        result["reason"] = "missing_market_observation"
+        result["missing_sessions"] = [day.isoformat() for day in missing]
+        return result
+    benchmark_return = closes[sessions[-1]] / closes[base] - 1.0
+    try:
+        strategy_return = float(portfolio_return)
+        if not math.isfinite(strategy_return):
+            strategy_return = None
+    except (TypeError, ValueError, OverflowError):
+        strategy_return = None
+    result.update(status="available", reason=None, observation_count=len(sessions) + 1,
+                  base_session=base.isoformat(), end_session=sessions[-1].isoformat(),
+                  benchmark_return=benchmark_return,
+                  relative_return=(strategy_return - benchmark_return
+                                   if strategy_return is not None else None))
+    return result
+
+
 def closed_trade_metrics(artifact: Any) -> dict[str, Any]:
     """Derive gross metrics only from complete LEAN totalPerformance evidence.
 
@@ -295,6 +371,96 @@ def _run_costs(ledger: Any) -> dict[str, Any]:
     return {
         "stated": False,
         "reason": "The run recorded no cost model; fees and slippage are unknown and results are not cost-adjusted.",
+    }
+
+
+#: The version 3 harness never sets an account currency, and its fee model states fees in
+#: USD (``sigmarail_lab.v3.lean_algorithm.SigmaRailV3StatedFeeModel``).
+V3_ACCOUNT_CURRENCY = "USD"
+
+
+def _v3_holdings(positions: Any) -> list[dict[str, str]]:
+    """Open positions of a v3 session record, marked at that session's close."""
+    holdings = []
+    for ticker, position in sorted((positions or {}).items()) if isinstance(positions, dict) else ():
+        if not isinstance(position, dict) or not position.get("quantity"):
+            continue
+        close = position.get("close")
+        holdings.append({
+            "ticker": str(ticker),
+            "quantity": str(position["quantity"]),
+            "price": str(close) if close is not None else None,
+            "value": str(position.get("value")),
+        })
+    return holdings
+
+
+def _v3_accounting_ledger(v3_sessions: Any) -> dict[str, Any] | None:
+    """A version 3 sessions artifact in the accounting-ledger shape the report reads.
+
+    Version 3 runs write no ``accounting_ledger``; their ``v3_sessions`` artifact records the
+    stated run spec (cash, costs), every order with its fill events and fees, the corporate
+    actions LEAN applied, and the account after each session. The last session is the final
+    account state.
+    """
+    if not isinstance(v3_sessions, dict) or v3_sessions.get("kind") != "sigmarail.v3.sessions":
+        return None
+    run_spec = v3_sessions.get("run_spec") if isinstance(v3_sessions.get("run_spec"), dict) else {}
+    costs = None
+    if run_spec.get("costs") is not None:
+        from sigmarail_spec.run_costs import RunCostsError, parse_run_costs
+
+        try:
+            costs = parse_run_costs(run_spec["costs"]).describe()
+        except RunCostsError:
+            costs = None
+    cash = run_spec.get("cash")
+    orders, fills = [], []
+    for order in v3_sessions.get("orders") or []:
+        if not isinstance(order, dict) or order.get("order_id") is None:
+            continue
+        orders.append({"id": str(order["order_id"]), "symbol": str(order.get("symbol") or ""),
+                       "quantity": str(order.get("quantity") or 0)})
+        for event in order.get("events") or []:
+            if isinstance(event, dict) and event.get("fill_quantity"):
+                fills.append({
+                    "order_id": str(order["order_id"]),
+                    "symbol": str(order.get("symbol") or ""),
+                    "time": event.get("time"),
+                    "fill_quantity": str(event["fill_quantity"]),
+                    "fill_price": str(event.get("fill_price")),
+                    "fee_amount": str(event.get("fee")) if event.get("fee") is not None else None,
+                    "fee_currency": V3_ACCOUNT_CURRENCY,
+                })
+    snapshots = []
+    for session in v3_sessions.get("sessions") or []:
+        if not isinstance(session, dict):
+            continue
+        snapshots.append({
+            "date": session.get("session"),
+            "observed_at": session.get("session"),
+            "cash": str(session["cash"]) if session.get("cash") is not None else None,
+            "equity": str(session["equity"]) if session.get("equity") is not None else None,
+            "holdings": _v3_holdings(session.get("positions")),
+        })
+    actions = [
+        {**action, "kind": action.get("type")}
+        for action in v3_sessions.get("corporate_actions") or [] if isinstance(action, dict)
+    ]
+    initial = {"cash": str(cash), "equity": str(cash)} if cash is not None else {}
+    final = {key: value for key, value in snapshots[-1].items() if key != "date"} if snapshots else {}
+    return {
+        "source": "v3_sessions",
+        "account_currency": V3_ACCOUNT_CURRENCY,
+        "costs": costs,
+        "initial": initial,
+        "orders": orders,
+        "fills": fills,
+        "corporate_actions": actions,
+        # The harness records every split and dividend slice it sees, held or not.
+        "corporate_action_slices_seen": len({a.get("session") for a in actions}),
+        "daily_snapshots": snapshots,
+        "final": final,
     }
 
 
@@ -485,6 +651,7 @@ def _accounting_summary(ledger: Any = None, order_events: Any = None) -> dict[st
 
     return {
         "evidence_status": "evidence_available" if ledger else ("partial" if fills else "unavailable"),
+        "evidence_source": ledger.get("source", "accounting_ledger") if ledger else None,
         "reconciliation_status": "not_evaluated",
         "account_currency": ledger.get("account_currency"),
         "initial_cash": initial.get("cash"),
@@ -702,14 +869,19 @@ def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
             except (ValueError, TypeError, RecursionError):
                 pass
     derived = closed_trade_metrics(evidence)
-    benchmark = benchmark_metrics(
-        evidence,
-        run.get("period_start"),
-        run.get("period_end"),
-        run.get("total_return"),
-    )
     accounting_ledger, order_events = _read_accounting_artifacts(client, run_id, artifact_types)
     v3_sessions = _read_v3_sessions(client, run_id, artifact_types)
+    if v3_sessions is not None:
+        benchmark = v3_benchmark_metrics(client, v3_sessions, run.get("total_return"))
+    else:
+        benchmark = benchmark_metrics(
+            evidence,
+            run.get("period_start"),
+            run.get("period_end"),
+            run.get("total_return"),
+        )
+    if accounting_ledger is None:
+        accounting_ledger = _v3_accounting_ledger(v3_sessions)
     try:
         average_ratio = float(summary_stats.get("Profit-Loss Ratio"))
         import math
@@ -806,11 +978,13 @@ def get_backtest_accounting(client: Any, run_id: str) -> dict[str, Any]:
     )
     artifact_types = [str(row[0]) for row in rows.result_rows]
     ledger, events = _read_accounting_artifacts(client, run_id, artifact_types)
+    if ledger is None:
+        ledger = _v3_accounting_ledger(_read_v3_sessions(client, run_id, artifact_types))
     return {
         "run_id": run_id,
         "accounting_evidence": _accounting_summary(ledger, events),
         "artifact_refs": [
-            artifact_type for artifact_type in ("accounting_ledger", "order_events")
+            artifact_type for artifact_type in ("accounting_ledger", "order_events", "v3_sessions")
             if artifact_type in artifact_types
         ],
     }
