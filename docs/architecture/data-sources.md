@@ -23,6 +23,10 @@ Sharadar rewrites a ticker's whole history after a split (`close` and the rest) 
 
 `daily_prices` is SigmaRail's raw price spine built from SEP and SFP. LEAN reads raw bars from it and applies Sharadar splits and dividends itself, through factor files built from ACTIONS (#67).
 
+### Renames in stored history
+
+The subscription serves about five years, so stored rows older than that are the only copy. `sigmarail-price-renames` applies each distinct ACTIONS `tickerchangefrom` rename to stored SEP/SFP rows ([ADR 0024](../adr/0024-price-history-renames.md), rule 3). It moves the old symbol's rows to dates the new symbol lacks, rescales them to the new symbol's basis, and removes old rows the new symbol already covers. It refuses renames between different securities. Without `--apply` it only reads and reports. With `--apply` it copies every removed row to `price_history_backup` first and writes one `price_rename_log` row per rename, so no rename is applied twice. Those two audit tables are defined in `src/sigmarail/sql/operations/price_renames.sql`.
+
 ## TICKERS: one row per security per source table
 
 TICKERS has one row for each Sharadar table a security appears in. The `table` column says which: `stocks`, `funds`, `fundamentals`, `insiders` and `holdings_investor` (older rows use `SEP`, `SFP`, `SF1`). Each row has its own `lastupdated`. `holdings_investor` rows are investment managers, not securities.
