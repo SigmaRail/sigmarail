@@ -26,9 +26,11 @@ x-backend-env: &backend-env
   AWS_EC2_METADATA_DISABLED: "true"
   TRACING_BACKEND: none
   AWS_XRAY_SDK_ENABLED: "false"
-  # One test user runs every scenario within a minute or two; the free-tier limit of
-  # 150 requests a minute would throttle the later ones. Live stacks keep the defaults.
-  RATE_LIMIT_GQL_USER_FREE: 1000/min
+  # One test user, from one IP, runs every scenario within a minute or two. The per-user
+  # limit (300 a minute; every signed-in user is "standard") and the per-IP anonymous limit
+  # (60) throttle the later scenarios. Live stacks keep the defaults.
+  RATE_LIMIT_GQL_USER: 5000/min
+  RATE_LIMIT_GQL_ANON: 5000/min
   RATE_LIMIT_AUTH_LOGIN: 120/min
   # The synthetic test database (sigmarail.testing.e2e_seed), never production.
   SIGMARAIL_CLICKHOUSE_HOST: clickhouse
