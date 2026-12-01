@@ -1,6 +1,6 @@
 # 0041. A holding outside the universe is ranked against the universe's population
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-01, #145)
 - **Date:** 2026-12-01
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.4. Refines 0034 rule 1 for symbols that are held but not members. Builds on 0003 and 0014. Audit #142, row 3.
 
