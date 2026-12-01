@@ -135,7 +135,9 @@ def test_run_job_v3_runs_lean_with_the_package_and_records_the_sessions_artifact
     monkeypatch.setattr(runner, "python_for_lean", lambda: "python")
     monkeypatch.setattr(runner, "_clickhouse_host_for_lean_container", lambda: "ch-host")
     statuses = []
-    monkeypatch.setattr(runner, "_update_postgres_job", lambda job_id, *, status, **kw: statuses.append(status) or True)
+    updates = []
+    monkeypatch.setattr(runner, "_update_postgres_job",
+                        lambda job_id, *, status, **kw: statuses.append(status) or updates.append(kw) or True)
     monkeypatch.setattr(runner, "_postgres_job_status", lambda job_id: "running")
     monkeypatch.setattr(runner, "_read_lean_result_summary", lambda path: {"total_return": 0.01})
     recorded = {}
@@ -174,6 +176,13 @@ def test_run_job_v3_runs_lean_with_the_package_and_records_the_sessions_artifact
 
     assert result["status"] == "done", result
     assert statuses[0] == "running" and statuses[-1] == "done"
+    # Issue #135: the capture reports its stage, progress and a heartbeat before LEAN starts.
+    stages = [u.get("stage") for u in updates]
+    assert stages.index("capture") < stages.index("backtest")
+    capture = [u for u in updates if u.get("stage") == "capture"]
+    assert [(u["capture_phase"], u["capture_dates_done"], u["capture_dates_total"]) for u in capture] == [
+        ("members", 0, 4), ("members", 4, 4), ("others", 0, 4), ("others", 4, 4)]
+    assert all(u["last_heartbeat"] and "of 4 decision dates" in u["last_log_line"] for u in capture)
     cmd = launched["cmd"]
     package = json.loads((tmp_path / ".sigmarail/runs/job-v3/project/run-package.json").read_text())
     assert _params(cmd) == {"sigmarail-run-package": "run-package.json",
@@ -184,3 +193,22 @@ def test_run_job_v3_runs_lean_with_the_package_and_records_the_sessions_artifact
     assert launched["lean_config"]["clickhouse-backtest-start"] == "2024-12-02"
     assert launched["lean_config"]["clickhouse-backtest-end"] == "2024-12-05"
     assert not (tmp_path / ".lean-config-job-v3.json").exists()
+
+
+def test_capture_progress_is_throttled_but_reports_each_phase_start_and_end(monkeypatch):
+    calls = []
+    monkeypatch.setattr(runner, "_update_postgres_job", lambda job_id, *, status, **kw: calls.append(kw) or True)
+    clock = iter([0.0, 1.0, 2.0, 11.0, 12.0, 13.0])
+    monkeypatch.setattr(runner.time, "monotonic", lambda: next(clock))
+    report = runner._v3_capture_progress("job-v3", _env())
+    for done in (0, 1, 2, 3, 4):
+        report("members", done, 4)
+    report("others", 0, 4)
+    # 0 (start), 3 (10 s after the last report), 4 (end); then the next phase's start.
+    assert [(c["capture_phase"], c["capture_dates_done"]) for c in calls] == [
+        ("members", 0), ("members", 3), ("members", 4), ("others", 0)]
+    assert {c["stage"] for c in calls} == {"capture"}
+
+
+def test_capture_progress_is_only_for_jobs_with_a_postgres_record():
+    assert runner._v3_capture_progress("job-legacy", {}) is None

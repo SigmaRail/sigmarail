@@ -295,6 +295,36 @@ def _uses_postgres_job_control(extra_env: dict[str, str] | None) -> bool:
     return bool(str((extra_env or {}).get("SIGMARAIL_STRATEGY_BASE64") or "").strip())
 
 
+#: Seconds between progress updates while a version 3 job captures its Universe rows.
+CAPTURE_PROGRESS_SECONDS = 10
+
+
+def _v3_capture_progress(job_id: str, extra_env: dict[str, str] | None):
+    """Report a version 3 capture's progress on the job record (issue #135), or None.
+
+    The capture runs before LEAN starts and takes minutes, so the heartbeat and the
+    ``capture`` stage show that the worker is busy. Updates are at most every
+    CAPTURE_PROGRESS_SECONDS, plus the start and end of each phase.
+    """
+    if not _uses_postgres_job_control(extra_env):
+        return None
+    last = [float("-inf")]
+
+    def report(phase: str, done: int, total: int) -> None:
+        now = time.monotonic()
+        if 0 < done < total and now - last[0] < CAPTURE_PROGRESS_SECONDS:
+            return
+        last[0] = now
+        _update_postgres_job(
+            job_id, status="running", runner_id=_runner_id(), stage="capture",
+            capture_phase=phase, capture_dates_done=done, capture_dates_total=total,
+            last_heartbeat=datetime.utcnow(),
+            last_log_line=f"Capturing Universe rows ({phase}): {done} of {total} decision dates",
+        )
+
+    return report
+
+
 def _update_postgres_job(job_id: str, *, status: str, **telemetry: Any) -> bool:
     """Update AppTension's authoritative job record for pinned strategy runs."""
     try:
@@ -311,6 +341,7 @@ def _update_postgres_job(job_id: str, *, status: str, **telemetry: Any) -> bool:
                 "progress_pct", "current_sim_date", "elapsed_seconds",
                 "estimated_remaining_seconds", "last_heartbeat", "last_log_line",
                 "started_at", "completed_at", "lean_output_path", "runner_id",
+                "stage", "capture_phase", "capture_dates_done", "capture_dates_total",
             )
             if key in telemetry and telemetry[key] is not None
         }
@@ -1034,7 +1065,7 @@ def run_job(
         try:
             v3_package = v3_jobs.build_v3_run_package(
                 strategy_document, stated_run_spec, client=capture_client,
-                source=_clickhouse_source_name(),
+                source=_clickhouse_source_name(), progress=_v3_capture_progress(job_id, extra_env),
             )
         finally:
             capture_client.close()
@@ -1142,7 +1173,7 @@ def run_job(
         if postgres_control:
             if not _update_postgres_job(
                 job_id, status="running", runner_id=runner_id, started_at=started_at,
-                lean_output_path=str(output_path), last_heartbeat=started_at,
+                lean_output_path=str(output_path), last_heartbeat=started_at, stage="backtest",
             ):
                 raise RuntimeError(f"PostgreSQL backtest record was not found for job {job_id}")
         else:
@@ -1268,6 +1299,7 @@ def run_job(
                                 progress_pct=prog, current_sim_date=sim_d,
                                 elapsed_seconds=elapsed, estimated_remaining_seconds=est_rem,
                                 last_heartbeat=datetime.utcnow(), last_log_line=last_line,
+                                stage="backtest",
                             )
                         else:
                             _insert_job_state(
