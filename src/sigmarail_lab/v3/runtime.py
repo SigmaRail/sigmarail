@@ -208,15 +208,17 @@ class StrategyRuntime:
                 row_values[symbol] = self._row_ns(self.capture.other(context.data_through, symbol), in_universe=False)
             values = {**row_values[symbol], **self._state_ns(symbol, max_positions),
                       **self._cand_ns(live.get(symbol)), **common}
-            trace = self._run("portfolio", symbol, values)
             if symbol not in self.book.positions and symbol not in context.bars:
                 # A candidate with no raw close for the decision date cannot be sized or
-                # traded (ADR 0015: stale data is never used), so it takes no target and
-                # leaves its place in the allocation to priced candidates.
-                if any(isinstance(e, (fx.TargetWeight, fx.TargetQuantity)) for e in trace.effects):
-                    unpriced.append(symbol)
-                    record["portfolio"].append(_trace_json(trace, skipped="no raw close for the decision date"))
-                    continue
+                # traded (ADR 0015: stale data is never used). Its Portfolio rules do not run,
+                # so no ``once`` rule is spent on it; it takes no target and leaves its place
+                # in the allocation to priced candidates. Its insight stays live, so it is
+                # considered again at the next decision.
+                unpriced.append(symbol)
+                record["portfolio"].append({"symbol": symbol, "rules": [], "stopped_by": None,
+                                            "skipped": "no raw close for the decision date"})
+                continue
+            trace = self._run("portfolio", symbol, values)
             for e in trace.effects:
                 if isinstance(e, fx.Exit):
                     desired[symbol] = Desired(exit=True)
@@ -235,7 +237,15 @@ class StrategyRuntime:
                           rows={s: v for s, v in row_values.items()}, params=param_ns)
         targets = dict(result.targets)
         record["allocation"] = {"unpriced": unpriced, "limits": result.limits,
-                                "decisions": [d.__dict__ for d in result.decisions], "targets": targets}
+                                "decisions": [d.__dict__ for d in result.decisions] + [
+                                    {"symbol": s, "status": "skipped", "weight": 0.0,
+                                     "reason": "no raw close for the decision date"} for s in unpriced],
+                                "targets": targets}
+        # Held positions keep their last close for sizing when the data date has no bar. The
+        # LEAN harness skips such a session before deciding; a direct caller sees it recorded.
+        stale_holdings = sorted(s for s in held if s not in context.bars)
+        if stale_holdings:
+            record["unpriced_holdings"] = stale_holdings
 
         # 4. Risk.
         if "risk" in self.slots:

@@ -173,4 +173,33 @@ def test_a_candidate_without_a_raw_close_takes_no_target():
     assert record["allocation"]["unpriced"] == ["SATS"]
     assert record["allocation"]["targets"] == {"SPY": 0.95}
     sats = next(t for t in record["portfolio"] if t["symbol"] == "SATS")
-    assert sats["skipped"] == "no raw close for the decision date"
+    assert (sats["skipped"], sats["rules"]) == ("no raw close for the decision date", [])
+    assert {"symbol": "SATS", "status": "skipped", "weight": 0.0,
+            "reason": "no raw close for the decision date"} in record["allocation"]["decisions"]
+
+
+def test_an_unpriced_candidate_spends_no_once_rule():
+    # A once-per-strategy entry rule must go to the priced candidate, not the unpriced one.
+    doc = json.loads(json.dumps(SPY_DOC))
+    doc["portfolio"]["rules"][0]["once"] = "strategy"
+    rt = StrategyRuntime(doc, {}, capture_for(DAYS, tickers=("SATS", "SPY")), initial_cash=100_000.0)
+
+    intents = rt.decide(Broker(100_000.0).context(DAYS[1], DAYS[0], {"target": 0.95}))
+
+    assert [(i.symbol, i.quantity) for i in intents] == [("SPY", 190)]
+    # The single strategy-wide firing went to SPY; SATS's rules never ran.
+    traces = {t["symbol"]: t for t in rt.records[0]["portfolio"]}
+    assert [r["status"] for r in traces["SPY"]["rules"]] == ["matched"]
+    assert traces["SATS"]["rules"] == []
+    assert "SATS" in rt.insights  # still a candidate at the next decision
+
+
+def test_a_held_position_without_a_bar_is_recorded():
+    rt = StrategyRuntime(SPY_DOC, {}, capture_for(DAYS), initial_cash=100_000.0)
+    broker = Broker(100_000.0)
+    broker.submit(rt.decide(broker.context(DAYS[1], DAYS[0], {"target": 0.95})), DAYS[1])
+    broker.open_session(DAYS[1])
+    ctx = broker.context(DAYS[2], DAYS[1], {"target": 0.95})
+    rt.decide(type(ctx)(**{**ctx.__dict__, "bars": {}}))
+
+    assert rt.records[-1]["unpriced_holdings"] == ["SPY"]
