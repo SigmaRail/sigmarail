@@ -1,6 +1,6 @@
 # 0031. Refresh derived tables by ticker for restatements and by date for new sessions
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-01, #106)
 - **Date:** 2026-12-01
 - **Context doc:** [data-sources.md, Prices](../architecture/data-sources.md#prices-sep-stocks-and-sfp-funds)
 
