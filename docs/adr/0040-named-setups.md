@@ -1,6 +1,6 @@
 # 0040. Alpha insights name their setup; Portfolio and Risk act on it
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-01, #144)
 - **Date:** 2026-12-01
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), sections 4.5 and 4.6. Refines 0005 (the insight effect) and 0012 (`pos` fields). Audit #142, row 2.
 
