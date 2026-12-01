@@ -95,7 +95,7 @@ CREATE VIEW IF NOT EXISTS xform_screener_stage_weekly_daily (
     `trend_regime`,
     `breakout_strength`
 )
-COMMENT '{"order":123,"target":"screener_stage_weekly_daily","sources":["stage_analysis"],"chunk_size":"1w"}'
+COMMENT '{"order":123,"target":"screener_stage_weekly_daily","sources":["stage_analysis"],"chunk_size":"1w","grain":"date"}'
 AS
 SELECT
     sa.ticker,

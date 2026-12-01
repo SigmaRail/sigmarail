@@ -34,7 +34,7 @@ CREATE VIEW IF NOT EXISTS xform_sata_score (
     sata_score,
     lastupdated
 )
-COMMENT '{"order":61,"target":"sata_score","sources":["daily_metrics","relative_strength"],"chunk_size":"6m"}'
+COMMENT '{"order":61,"target":"sata_score","sources":["daily_metrics","relative_strength"],"chunk_size":"6m","grain":"date"}'
 AS
 WITH
 -- Check freshness per ticker - only process tickers where source data is newer

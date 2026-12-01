@@ -35,7 +35,7 @@ SETTINGS index_granularity = 8192;
 DROP VIEW IF EXISTS xform_market_trend_template;
 
 CREATE VIEW IF NOT EXISTS xform_market_trend_template
-COMMENT '{"order":57,"target":"market_trend_template","sources":["weekly_metrics","daily_price_sequence"],"chunk_size":"12m"}'
+COMMENT '{"order":57,"target":"market_trend_template","sources":["weekly_metrics","daily_price_sequence"],"chunk_size":"12m","grain":"date"}'
 AS
 WITH
 -- Check freshness per date - only process dates where source data is newer

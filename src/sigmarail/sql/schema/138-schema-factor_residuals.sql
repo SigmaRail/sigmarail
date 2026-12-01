@@ -64,7 +64,7 @@ CREATE VIEW IF NOT EXISTS xform_factor_residuals (
     n_obs,
     lastupdated
 )
-COMMENT '{"order":101,"target":"factor_residuals","sources":["asset_returns_daily","tickers","sector_factor_residuals_daily"],"chunk_size":"6m"}'
+COMMENT '{"order":101,"target":"factor_residuals","sources":["asset_returns_daily","tickers","sector_factor_residuals_daily"],"chunk_size":"6m","grain":"date"}'
 AS
 WITH
   addDays(toDate({chunk_start_date:String}), -430) AS lookback_start,

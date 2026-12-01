@@ -51,7 +51,7 @@ CREATE VIEW IF NOT EXISTS xform_ticker_rvab_daily (
     above_21ema,
     lastupdated
 )
-COMMENT '{"order":128,"target":"ticker_rvab_daily","sources":["screener_price_tech_daily","screener_factor_daily"],"chunk_size":"1w"}'
+COMMENT '{"order":128,"target":"ticker_rvab_daily","sources":["screener_price_tech_daily","screener_factor_daily"],"chunk_size":"1w","grain":"ticker","benchmarks":["SPY"]}'
 AS
 WITH
     spy_atr AS (
@@ -92,4 +92,5 @@ FROM screener_price_tech_daily AS px FINAL
 LEFT ANY JOIN screener_factor_daily AS fa FINAL
     ON px.ticker = fa.ticker AND px.date = fa.date
 LEFT ANY JOIN spy_atr AS spy ON spy.date = px.date
-WHERE px.date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String});
+WHERE px.date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
+  AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, px.ticker));

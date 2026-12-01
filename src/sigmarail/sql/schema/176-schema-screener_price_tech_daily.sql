@@ -259,7 +259,7 @@ CREATE VIEW IF NOT EXISTS xform_screener_price_tech_daily (
     `marketcap`,
     `adv20_dollar`
 )
-COMMENT '{"order":120,"target":"screener_price_tech_daily","sources":["daily_metrics","daily_metrics_derived","daily_prices","daily","tickers","relative_strength","industry_group_strength","minervini_trend_template"],"chunk_size":"1w"}'
+COMMENT '{"order":120,"target":"screener_price_tech_daily","sources":["daily_metrics","daily_metrics_derived","daily_prices","daily","tickers","relative_strength","industry_group_strength","minervini_trend_template"],"chunk_size":"1w","grain":"ticker"}'
 AS
 SELECT
     dm.ticker AS ticker,
@@ -386,12 +386,15 @@ FROM daily_metrics AS dm FINAL
 LEFT JOIN daily_metrics_derived AS dmd FINAL
     ON dm.ticker = dmd.ticker AND dm.date = dmd.date
    AND dmd.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+   AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, dmd.ticker))
 LEFT JOIN daily_prices AS dp FINAL
     ON dm.ticker = dp.ticker AND dm.date = dp.date
    AND dp.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+   AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, dp.ticker))
 LEFT JOIN daily AS dly FINAL
     ON dm.ticker = dly.ticker AND dm.date = dly.date
    AND dly.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+   AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, dly.ticker))
 LEFT JOIN (
     -- 40 calendar days of preload give every row in the chunk a full 20-session window.
     SELECT
@@ -402,6 +405,7 @@ LEFT JOIN (
         ) AS adv20_dollar
     FROM daily_metrics FINAL
     WHERE date BETWEEN addDays(toDate({chunk_start_date:String}), -40) AND toDate({chunk_end_date:String})
+      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
 ) AS dv
     ON dm.ticker = dv.ticker AND dm.date = dv.date
 LEFT JOIN (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t
@@ -444,10 +448,13 @@ LEFT JOIN (
 LEFT JOIN relative_strength AS rs FINAL
     ON dm.ticker = rs.ticker AND dm.date = rs.date
    AND rs.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+   AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, rs.ticker))
 LEFT JOIN industry_group_strength AS igs FINAL
     ON dm.date = igs.date AND t.sicindustry = igs.industry
    AND igs.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
 LEFT JOIN minervini_trend_template AS mttt FINAL
     ON dm.ticker = mttt.ticker AND dm.date = mttt.date
    AND mttt.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-WHERE dm.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String};
+   AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, mttt.ticker))
+WHERE dm.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+  AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, dm.ticker));

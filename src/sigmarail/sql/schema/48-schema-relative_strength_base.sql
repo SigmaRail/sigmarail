@@ -51,7 +51,7 @@ CREATE VIEW IF NOT EXISTS xform_relative_strength_base (
     pool,
     lastupdated
 )
-COMMENT '{"order":48,"target":"relative_strength_base","sources":["daily_metrics","daily_metrics_derived","tickers"],"chunk_size":"1m"}'
+COMMENT '{"order":48,"target":"relative_strength_base","sources":["daily_metrics","daily_metrics_derived","tickers"],"chunk_size":"1m","grain":"ticker","benchmarks":["SPY"]}'
 AS
 WITH
 updates_dates AS (
@@ -62,6 +62,7 @@ updates_dates AS (
             SELECT date, lastupdated
             FROM daily_metrics FINAL
             WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+              AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
             UNION ALL
             -- perf_* columns come from daily_metrics_derived (#163): a derived
             -- rewrite must re-fire this transform even when daily_metrics is
@@ -69,6 +70,7 @@ updates_dates AS (
             SELECT date, lastupdated
             FROM daily_metrics_derived FINAL
             WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+              AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
         )
         GROUP BY date
     ) s
@@ -76,6 +78,7 @@ updates_dates AS (
         SELECT date, max(lastupdated) AS target_last_updated
         FROM relative_strength_base FINAL
         WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
         GROUP BY date
     ) t ON s.date = t.date
     WHERE t.target_last_updated IS NULL
@@ -121,6 +124,7 @@ base AS (
     LEFT JOIN daily_metrics_derived dmd FINAL ON dm.ticker = dmd.ticker AND dm.date = dmd.date
     LEFT JOIN spy_prices sp ON dm.date = sp.date
     WHERE dm.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, dm.ticker))
       AND NOT startsWith(dm.ticker, '^')
 )
 SELECT

@@ -62,7 +62,7 @@ CREATE VIEW IF NOT EXISTS xform_relative_strength (
     price_relative_ratio_rebased,
     lastupdated
 )
-COMMENT '{"order":50,"target":"relative_strength","sources":["relative_strength_ranks","relative_strength_base"],"chunk_size":"1m"}'
+COMMENT '{"order":50,"target":"relative_strength","sources":["relative_strength_ranks","relative_strength_base"],"chunk_size":"1m","grain":"date"}'
 AS
 WITH
 updates_dates AS (

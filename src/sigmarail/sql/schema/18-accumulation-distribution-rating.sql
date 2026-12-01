@@ -167,7 +167,7 @@ CREATE VIEW IF NOT EXISTS xform_accumulation_distribution_rating (
     accumulation_distribution_rating,
     lastupdated
 )
-COMMENT '{"order":67,"target":"accumulation_distribution_rating","sources":["daily_metrics"],"chunk_size":"3m"}'
+COMMENT '{"order":67,"target":"accumulation_distribution_rating","sources":["daily_metrics"],"chunk_size":"3m","grain":"date"}'
 AS
 WITH
 -- ----------------------------------------------------------------------------

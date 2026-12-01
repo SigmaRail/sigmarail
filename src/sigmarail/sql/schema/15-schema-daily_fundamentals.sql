@@ -331,7 +331,7 @@ CREATE VIEW IF NOT EXISTS xform_daily_fundamentals (
     art_cash_posture,
     art_cash_posture_disagree
 )
-COMMENT '{"order":25,"target":"daily_fundamentals","sources":["daily_metrics","mrt","mrt_derived","art","art_derived","mrq","mrq_derived","arq","arq_derived","mry","mry_derived","ary","ary_derived","tickers"],"chunk_size":"1m"}'
+COMMENT '{"order":25,"target":"daily_fundamentals","sources":["daily_metrics","mrt","mrt_derived","art","art_derived","mrq","mrq_derived","arq","arq_derived","mry","mry_derived","ary","ary_derived","tickers"],"chunk_size":"1m","grain":"date"}'
 AS
 WITH
 ticker_freshness_check AS (

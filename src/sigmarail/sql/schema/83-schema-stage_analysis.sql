@@ -95,7 +95,7 @@ SETTINGS index_granularity = 8192;
 DROP VIEW IF EXISTS xform_stage_analysis;
 
 CREATE VIEW IF NOT EXISTS xform_stage_analysis
-COMMENT '{"order":64,"target":"stage_analysis","sources":["daily_metrics","weekly_metrics_derived","weekly_metrics","daily_metrics_derived","relative_strength","ticker_classification_daily"],"chunk_size":"3m","do_not_merge_across_partitions_select_final":1}'
+COMMENT '{"order":64,"target":"stage_analysis","sources":["daily_metrics","weekly_metrics_derived","weekly_metrics","daily_metrics_derived","relative_strength","ticker_classification_daily"],"chunk_size":"3m","do_not_merge_across_partitions_select_final":1,"grain":"ticker"}'
 AS
 WITH
 chunk_stock_first AS (
@@ -103,6 +103,7 @@ chunk_stock_first AS (
     FROM daily_metrics FINAL
     WHERE date BETWEEN addDays(toDate({chunk_start_date:String}), -14)
                    AND toDate({chunk_end_date:String})
+                   AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
     GROUP BY ticker
 ),
 weekly_derived_recent AS (
@@ -115,6 +116,7 @@ weekly_derived_recent AS (
     FROM weekly_metrics_derived FINAL
     WHERE date <= addDays(toDate({chunk_end_date:String}), -4)
       AND date >= addDays(toDate({chunk_start_date:String}), -25)
+      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
 ),
 weekly_derived_missing AS (
     SELECT stock.ticker
@@ -162,6 +164,7 @@ weekly_sma_recent AS (
     FROM weekly_metrics FINAL
     WHERE date <= addDays(toDate({chunk_end_date:String}), -4)
       AND date >= addDays(toDate({chunk_start_date:String}), -25)
+      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
 ),
 weekly_sma_missing AS (
     SELECT stock.ticker
@@ -349,7 +352,12 @@ SELECT
     -- sector members have perf_3m, or when the ticker's own perf_3m is NULL.
     -- ASC ordering puts NULL perfs last; the denominator counts only members
     -- with perf_3m so NULLs never stretch valid members' percentiles.
-    if(
+    -- A ticker-scoped run (restated tickers before the refresh plan's action
+    -- date) sees only those tickers, so it keeps the stored percentile, which
+    -- a rescale of earlier history does not change (ADR 0032).
+    if({scope_all:UInt8} = 0,
+       stored_sa.relative_strength_vs_sector,
+       if(
         cls.sector IS NULL OR cls.sector = ''
         OR countIf(rs.performance_3m IS NOT NULL) OVER (PARTITION BY stock.date, cls.sector) < 5
         OR rs.performance_3m IS NULL,
@@ -360,6 +368,7 @@ SELECT
         ) - 1)
         / greatest(countIf(rs.performance_3m IS NOT NULL) OVER (PARTITION BY stock.date, cls.sector) - 1, 1)
         * 100
+       )
     ) AS relative_strength_vs_sector,
 
     -- Compatibility duration fields now reflect the canonical detailed stage.
@@ -457,6 +466,13 @@ ASOF LEFT JOIN (
     ORDER BY ticker, available_date
 ) AS weekly_sma ON (stock.ticker = weekly_sma.ticker) AND (stock.date >= weekly_sma.available_date)
 LEFT JOIN relative_strength AS rs FINAL ON (stock.ticker = rs.ticker) AND (stock.date = rs.date)
+LEFT JOIN (
+    SELECT ticker, date, relative_strength_vs_sector
+    FROM stage_analysis FINAL
+    WHERE {scope_all:UInt8} = 0
+      AND has({scope_tickers:Array(String)}, ticker)
+      AND date BETWEEN addDays(toDate({chunk_start_date:String}), -14) AND toDate({chunk_end_date:String})
+) AS stored_sa ON (stock.ticker = stored_sa.ticker) AND (stock.date = stored_sa.date)
 -- PIT sector labels for relative_strength_vs_sector (#168) — no lookahead
 -- from current-state tickers.
 ASOF LEFT JOIN (
@@ -468,6 +484,7 @@ ASOF LEFT JOIN (
 -- inside the subquery is always fully populated for the rows we actually INSERT.
 WHERE stock.date >= addDays(toDate({chunk_start_date:String}), -14)
   AND stock.date <= toDate({chunk_end_date:String})
+  AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, stock.ticker))
 ) AS scored
 -- Outer filter drops the lookback rows so only the real chunk range is inserted.
 WHERE scored.date >= toDate({chunk_start_date:String});

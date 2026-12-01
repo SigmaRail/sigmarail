@@ -37,7 +37,7 @@ CREATE VIEW IF NOT EXISTS xform_asset_returns_daily (
     cash_source,
     lastupdated
 )
-COMMENT '{"order":98,"target":"asset_returns_daily","sources":["daily_metrics"],"chunk_size":"6m"}'
+COMMENT '{"order":98,"target":"asset_returns_daily","sources":["daily_metrics"],"chunk_size":"6m","grain":"date"}'
 AS
 WITH
   -- Minimal lookback for lag() inside a chunk

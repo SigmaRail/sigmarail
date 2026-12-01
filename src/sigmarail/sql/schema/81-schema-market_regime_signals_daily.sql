@@ -164,7 +164,7 @@ CREATE VIEW IF NOT EXISTS xform_market_regime_signals_daily (
     clamp_release_eligible,
     tuning_bands
 )
-COMMENT '{"order":81,"target":"market_regime_signals_daily","sources":["daily_metrics","broad_market_breadth","market_regime_signals","daily_price_sequence"],"chunk_size":"6m"}'
+COMMENT '{"order":81,"target":"market_regime_signals_daily","sources":["daily_metrics","broad_market_breadth","market_regime_signals","daily_price_sequence"],"chunk_size":"6m","grain":"date","benchmarks":["SPY"]}'
 AS
 WITH
 -- -----------------------------------------------------------------------------

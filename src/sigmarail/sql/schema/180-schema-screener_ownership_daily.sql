@@ -69,7 +69,7 @@ CREATE VIEW IF NOT EXISTS xform_screener_ownership_daily (
     `insider_sentiment_90d`,
     `insider_last_filingdate`
 )
-COMMENT '{"order":124,"target":"screener_ownership_daily","sources":["ownership_signals_daily"],"chunk_size":"1w"}'
+COMMENT '{"order":124,"target":"screener_ownership_daily","sources":["ownership_signals_daily"],"chunk_size":"1w","grain":"date"}'
 AS
 SELECT
     os.ticker,

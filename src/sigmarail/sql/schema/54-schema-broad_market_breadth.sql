@@ -45,7 +45,7 @@ CREATE VIEW IF NOT EXISTS xform_broad_market_breadth (
     pct_above_sma50d_sma5,
     pct_above_sma200d_sma5
 )
-COMMENT '{"order":54,"target":"broad_market_breadth","sources":["daily_metrics","broad_market_constituents"],"chunk_size":"12m","target_timestamp_column":"last_populated"}'
+COMMENT '{"order":54,"target":"broad_market_breadth","sources":["daily_metrics","broad_market_constituents"],"chunk_size":"12m","target_timestamp_column":"last_populated","grain":"date"}'
 AS
 WITH
 -- Check freshness per date - only process dates where source data is newer

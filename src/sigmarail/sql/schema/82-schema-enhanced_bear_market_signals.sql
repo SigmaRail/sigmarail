@@ -39,7 +39,7 @@ CREATE VIEW IF NOT EXISTS xform_enhanced_bear_market_signals (
     primary_condition,
     confirmation_conditions
 )
-COMMENT '{"order":79,"target":"enhanced_bear_market_signals","sources":["daily_metrics","daily_metrics_derived","broad_market_breadth"],"chunk_size":"6m"}'
+COMMENT '{"order":79,"target":"enhanced_bear_market_signals","sources":["daily_metrics","daily_metrics_derived","broad_market_breadth"],"chunk_size":"6m","grain":"date"}'
 AS
 WITH
 -- Check freshness per date - only process dates where source data is newer

@@ -64,7 +64,7 @@ CREATE VIEW IF NOT EXISTS xform_screener_forecast_models_daily (
     valuation_spread_pct,
     valuation_status
 )
-COMMENT '{"order":129,"target":"screener_forecast_models_daily","sources":["screener_fundamentals_daily","screener_price_tech_daily"],"chunk_size":"1w"}'
+COMMENT '{"order":129,"target":"screener_forecast_models_daily","sources":["screener_fundamentals_daily","screener_price_tech_daily"],"chunk_size":"1w","grain":"date"}'
 AS
 SELECT
     f.ticker,

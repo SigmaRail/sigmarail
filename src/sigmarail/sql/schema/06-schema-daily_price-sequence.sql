@@ -20,7 +20,7 @@ CREATE VIEW IF NOT EXISTS xform_daily_price_sequence (
     date,
     trade_day_num
 )
-COMMENT '{"order":0,"target":"daily_price_sequence","sources":["sep","sfp"],"source_timestamp_column":"lastupdated","target_timestamp_column":"none"}'
+COMMENT '{"order":0,"target":"daily_price_sequence","sources":["sep","sfp"],"source_timestamp_column":"lastupdated","target_timestamp_column":"none","grain":"date"}'
 AS
 WITH all_trading_days AS (
     SELECT DISTINCT date FROM sep FINAL

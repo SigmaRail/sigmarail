@@ -62,7 +62,7 @@ CREATE VIEW IF NOT EXISTS xform_relative_strength_ranks (
     momentum_rank,
     lastupdated
 )
-COMMENT '{"order":49,"target":"relative_strength_ranks","sources":["relative_strength_base"],"chunk_size":"1m"}'
+COMMENT '{"order":49,"target":"relative_strength_ranks","sources":["relative_strength_base"],"chunk_size":"1m","grain":"date"}'
 AS
 WITH
 updates_dates AS (
