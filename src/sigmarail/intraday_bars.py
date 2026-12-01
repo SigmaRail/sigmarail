@@ -263,14 +263,17 @@ def marketparquet_last_sessions(client: Any) -> dict[str, date]:
     return {symbol: last for symbol, last in result.result_rows}
 
 
-def session_symbols(client: Any, session_date: date, history: SymbolHistory) -> tuple[list[str], int]:
+def session_symbols(
+    client: Any, session_date: date, history: Callable[[], SymbolHistory],
+) -> tuple[list[str], int]:
     """Alpaca request list for a session and how many stored symbols had a different symbol on the date.
 
     The archive sometimes keeps a name that another security held on the date, so a
     stored symbol is asked for both as stored and as the rename walk reads it. Requests
     are read as of the session date, so every bar Alpaca returns is the security that
     traded under that symbol that day; matching them to archive rows is left to a
-    price comparison downstream.
+    price comparison downstream. ``history`` is called only when the session has archive
+    rows, so sessions after the archive ends read no renames.
     """
     result = client.query(
         f"SELECT DISTINCT source, symbol FROM {PRICE_TABLE} WHERE session_date = {{day:Date}}",
@@ -282,7 +285,7 @@ def session_symbols(client: Any, session_date: date, history: SymbolHistory) -> 
         plain = symbol.strip().upper().removesuffix(DELISTED_SUFFIX)
         requested.append(plain)
         if source == MARKETPARQUET:
-            walked = history.symbol_on(symbol, session_date)
+            walked = history().symbol_on(symbol, session_date)
             if walked != plain:
                 requested.append(walked)
                 renamed += 1
@@ -447,14 +450,18 @@ def load_alpaca(
         column_names=list(alpaca_bars.CALENDAR_COLUMNS),
     )
     explicit = alpaca_symbols(symbols) if symbols else None
-    history: Optional[SymbolHistory] = None
-    if not explicit:
-        today = (now or datetime.now(UTC)).astimezone(NY).date()
-        renames = fetch_symbol_renames(
-            credentials=credentials, start_date=min(item[0] for item in pending), end_date=today, session=session,
-        )
-        history = SymbolHistory(renames, marketparquet_last_sessions(client))
-        summary["renames"] = len(renames)
+    loaded_history: list[SymbolHistory] = []
+
+    def history() -> SymbolHistory:
+        # Read once per run, and only when a session has archive rows to walk.
+        if not loaded_history:
+            today = (now or datetime.now(UTC)).astimezone(NY).date()
+            renames = fetch_symbol_renames(
+                credentials=credentials, start_date=min(item[0] for item in pending), end_date=today, session=session,
+            )
+            loaded_history.append(SymbolHistory(renames, marketparquet_last_sessions(client)))
+            summary["renames"] = len(renames)
+        return loaded_history[0]
     active: Optional[list[str]] = None
     for session_date, _market_open, _market_close in pending:
         renamed = 0

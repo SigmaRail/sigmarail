@@ -228,6 +228,8 @@ def test_alpaca_load_falls_back_to_current_listings_and_leaves_out_otc() -> None
     summary = _load(client, alpaca)
 
     assert summary["sessions_loaded"] == 2 and alpaca.asset_requests == 1
+    # Sessions without archive rows read no renames.
+    assert alpaca.rename_requests == [] and "renames" not in summary
     assert [request["symbols"] for request in alpaca.bar_requests] == ["AAPL,SPY", "AAPL,SPY"]
     assert [row[1] for row in client.rows(intraday_bars.LOG_TABLE)] == ["2026-11-25:sip:raw", "2026-11-24:sip:raw"]
 
