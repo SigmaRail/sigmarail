@@ -18,6 +18,5 @@ class TestInitCustomerCommand:
 
         Command().handle()
 
-        _, last_call_kwargs = mock.call_args_list[-1]
-
-        assert last_call_kwargs == {"tenant": tenant}
+        # The command gives no order, so look for this test's tenant among the calls.
+        mock.assert_any_call(tenant=tenant)
