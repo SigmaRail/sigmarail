@@ -283,21 +283,39 @@ def v3_benchmark_metrics(
         if reason:
             result["reason"] = reason
             return result
+        # Chain over every captured benchmark close in the interval, not only run sessions: a
+        # session record needs a bar for a strategy symbol, the benchmark close does not.
+        days = sorted(day for day in closes if sessions[0] <= day <= sessions[-1])
+        unmatched = sorted(day for day in set(dividends) | set(split_factors)
+                           if sessions[0] < day <= sessions[-1] and day not in closes)
+        if unmatched:
+            # An action with no close that day cannot be placed in the chain.
+            result["reason"] = "corporate_action_without_close"
+            result["unmatched_actions"] = [day.isoformat() for day in unmatched]
+            return result
+        if any(not math.isfinite(closes[day]) or closes[day] <= 0 for day in days):
+            result["reason"] = "invalid_price"
+            return result
         growth = 1.0
-        for previous, day in zip(sessions, sessions[1:]):
+        for previous, day in zip(days, days[1:]):
             # A split's factor (old/new shares) restates the previous close to the new basis.
             growth *= (closes[day] + dividends.get(day, 0.0)) / (closes[previous] * split_factors.get(day, 1.0))
         result["dividends_applied"] = sum(1 for day in dividends if sessions[0] < day <= sessions[-1])
+        result["splits_applied"] = sum(1 for day in split_factors if sessions[0] < day <= sessions[-1])
         return finish(growth)
 
     read_on = read_on or datetime.now(timezone.utc).date()
     result.update(source="daily_prices.closeadj", captured_with_run=False,
                   note=BENCHMARK_READ_AT_REPORT_TIME, read_on=str(read_on))
-    rows = client.query(
-        "SELECT toString(date), closeadj FROM daily_prices FINAL"
-        " WHERE ticker = %(ticker)s AND date >= %(start)s AND date <= %(end)s ORDER BY date",
-        parameters={"ticker": ticker, "start": sessions[0].isoformat(), "end": sessions[-1].isoformat()},
-    )
+    try:
+        rows = client.query(
+            "SELECT toString(date), closeadj FROM daily_prices FINAL"
+            " WHERE ticker = %(ticker)s AND date >= %(start)s AND date <= %(end)s ORDER BY date",
+            parameters={"ticker": ticker, "start": sessions[0].isoformat(), "end": sessions[-1].isoformat()},
+        )
+    except Exception:  # noqa: BLE001 - a failed read leaves the benchmark unavailable, not the report
+        result["reason"] = "benchmark_read_failed"
+        return result
     closes = {}
     for day, close in rows.result_rows:
         try:
@@ -439,7 +457,7 @@ def _v3_holdings(positions: Any) -> list[dict[str, str]]:
             "ticker": str(ticker),
             "quantity": str(position["quantity"]),
             "price": str(close) if close is not None else None,
-            "value": str(position.get("value")),
+            "value": str(position["value"]) if position.get("value") is not None else None,
         })
     return holdings
 
@@ -997,7 +1015,7 @@ def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
             "total_fees": {"definition": "separate fee amount; not deducted from gross trade P&L"},
             "total_return": {"definition": "LEAN portfolio net return"},
             "benchmark": benchmark,
-            "relative_return": {"definition": "same-period arithmetic excess return: portfolio total return minus adjusted benchmark return",
+            "relative_return": {"definition": "same-period arithmetic excess return: portfolio total return minus benchmark total return",
                                 "status": benchmark["status"]},
         },
         "summary_statistics_keys": sorted(summary_stats.keys()) if summary_stats else [],

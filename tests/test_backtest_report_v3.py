@@ -236,3 +236,52 @@ def test_a_captured_benchmark_missing_a_session_close_is_unavailable():
         "unavailable", "missing_market_observation", ["2025-06-03"])
     # A captured series is never silently replaced by the warehouse.
     assert client.benchmark_queries == []
+
+
+def _captured_run(closes, actions):
+    captured = {"symbol": "SPY", "price_basis": "raw", "corporate_actions": actions,
+                "closes": [{"session": day, "close": close} for day, close in closes]}
+    return _Client({"v3_sessions": json.dumps({**V3_SESSIONS, "benchmark": captured})}, benchmark_closes={})
+
+
+def test_a_captured_benchmark_action_on_a_day_without_a_session_record_is_applied():
+    # SPY traded on 2025-06-13, but no strategy symbol had a bar, so there is no session record.
+    # Its split and dividend that day still count.
+    client = _captured_run(
+        [("2025-06-02", 200.0), ("2025-06-03", 202.0), ("2025-06-13", 100.0), ("2025-06-16", 103.0)],
+        [{"session": "2025-06-13", "type": "split", "split_factor": 0.5, "reference_price": 202.0},
+         {"session": "2025-06-13", "type": "dividend", "distribution": 1.0, "reference_price": 202.0}],
+    )
+
+    benchmark = get_backtest_report(client, RUN_ID)["metric_metadata"]["benchmark"]
+
+    assert benchmark["status"] == "available", benchmark
+    assert (benchmark["dividends_applied"], benchmark["splits_applied"]) == (1, 1)
+    expected = (202.0 / 200.0) * ((100.0 + 1.0) / (202.0 * 0.5)) * (103.0 / 100.0) - 1
+    assert benchmark["benchmark_return"] == pytest.approx(expected)
+
+
+def test_a_captured_benchmark_action_without_a_close_is_unavailable():
+    client = _captured_run(
+        [("2025-06-02", 200.0), ("2025-06-03", 202.0), ("2025-06-16", 103.0)],
+        [{"session": "2025-06-13", "type": "dividend", "distribution": 1.0, "reference_price": 202.0}],
+    )
+
+    benchmark = get_backtest_report(client, RUN_ID)["metric_metadata"]["benchmark"]
+
+    assert (benchmark["status"], benchmark["reason"], benchmark["unmatched_actions"]) == (
+        "unavailable", "corporate_action_without_close", ["2025-06-13"])
+
+
+def test_a_failed_report_time_read_leaves_the_benchmark_unavailable():
+    class FailingClient(_Client):
+        def query(self, sql, parameters=None):
+            if "FROM daily_prices" in sql:
+                raise RuntimeError("ClickHouse is unavailable")
+            return super().query(sql, parameters)
+
+    report = get_backtest_report(FailingClient({"v3_sessions": json.dumps(V3_SESSIONS)}), RUN_ID)
+
+    benchmark = report["metric_metadata"]["benchmark"]
+    assert (benchmark["status"], benchmark["reason"]) == ("unavailable", "benchmark_read_failed")
+    assert report["costs"]["stated"] is True  # the rest of the report is still built
