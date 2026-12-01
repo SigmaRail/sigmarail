@@ -179,6 +179,27 @@ def test_market_calendar_insert_uses_extension_namespace() -> None:
     assert client.calls[0][0] == "ext_alpaca_market_calendar"
 
 
+def test_market_calendar_insert_never_spans_more_than_a_year() -> None:
+    """ClickHouse refuses an insert over more than 100 of the table's monthly partitions."""
+
+    class Client:
+        def __init__(self) -> None:
+            self.calls: list[list[tuple[object, ...]]] = []
+
+        def insert(self, table, rows, *, column_names) -> None:
+            self.calls.append(list(rows))
+
+    client = Client()
+    sessions = [
+        (date(year, month, 15), "09:30", "16:00") for year in range(2016, 2027) for month in range(1, 13)
+    ]
+    assert alpaca_bars.insert_market_calendar(client, sessions) == 132
+    assert len(client.calls) == 11
+    for rows in client.calls:
+        assert len({(row[0].year, row[0].month) for row in rows}) <= 12
+    assert sorted(row[0] for rows in client.calls for row in rows) == [item[0] for item in sessions]
+
+
 def test_schema_is_three_extension_objects() -> None:
     from sigmarail.alpaca_schema import schema_path
     from sigmarail.database import _split_sql_statements

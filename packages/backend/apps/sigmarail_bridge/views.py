@@ -387,6 +387,50 @@ class WorkspaceStrategySpecsView(APIView):
                         status=status.HTTP_201_CREATED if result.created else status.HTTP_200_OK)
 
 
+def _optional_float(value):
+    if value is None or value == "":
+        return None
+    return float(value)
+
+
+class WorkspaceBacktestRunsView(APIView):
+    """The workspace's backtest runs (``GET /api/backtests/runs``)."""
+
+    def get(self, request: Request) -> Response:
+        workspace, error = _workspace_for_request(request)
+        if error:
+            return error
+        query = request.query_params
+        try:
+            filters = {
+                "limit": max(1, min(int(query.get("limit") or 50), 500)),
+                "min_sharpe": _optional_float(query.get("min_sharpe")),
+                "min_return": _optional_float(query.get("min_return")),
+                "max_dd": _optional_float(query.get("max_dd")),
+            }
+        except (TypeError, ValueError):
+            return Response({"detail": "limit, min_sharpe, min_return and max_dd must be numbers"},
+                            status=status.HTTP_400_BAD_REQUEST)
+        for key in ("strategy_id", "ir_id", "ir_content_hash", "status", "run_type"):
+            filters[key] = (query.get(key) or "").strip() or None
+        filters["include_jobs"] = query.get("include_jobs", "true").lower() in ("true", "1", "yes")
+
+        from .backtest_runs import list_workspace_backtest_runs
+        from .core_data import _clickhouse_client
+
+        try:
+            client = _clickhouse_client()
+        except RuntimeError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        try:
+            return Response(list_workspace_backtest_runs(workspace, client, search=query.get("search"), **filters))
+        except Exception as exc:  # noqa: BLE001 - a warehouse failure must never read as an empty list
+            logger.exception("Backtest run list failed")
+            return Response({"detail": f"ClickHouse error: {exc}"}, status=status.HTTP_502_BAD_GATEWAY)
+        finally:
+            client.close()
+
+
 def _save_source(request: Request) -> str:
     """``studio`` for a signed-in browser (the access-token cookie or a session), else ``api``.
 
