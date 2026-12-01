@@ -177,6 +177,7 @@ function OrderKeysEditor({
   authoring,
   doc,
   label,
+  path,
 }: {
   keys: V3OrderKey[];
   onChange: (keys: V3OrderKey[]) => void;
@@ -184,6 +185,8 @@ function OrderKeysEditor({
   authoring: V3Authoring;
   doc: V3Document;
   label: string;
+  /** Document path of the key list, e.g. `universe.query.order_by`. */
+  path: string;
 }) {
   return (
     <div className="space-y-1">
@@ -192,6 +195,7 @@ function OrderKeysEditor({
         <div key={i} className="flex flex-wrap items-center gap-1.5">
           <V3ExprEditor
             label={`${label} ${i + 1}`}
+            path={`${path}[${i}].expr`}
             value={key.expr}
             onChange={(expr) => onChange(keys.map((k, j) => (j === i ? { ...k, expr } : k)))}
             expect="any"
@@ -201,6 +205,7 @@ function OrderKeysEditor({
           />
           <select
             aria-label={`${label} ${i + 1} direction`}
+            data-path={`${path}[${i}].direction`}
             className={selectClass}
             value={key.direction}
             onChange={(e) =>
@@ -213,11 +218,13 @@ function OrderKeysEditor({
           <Button type="button" variant="ghost" size="sm" className="h-7 px-2" aria-label="Move up"
             disabled={i === 0} onClick={() => onChange(moveItem(keys, i, -1))}>↑</Button>
           <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-danger" aria-label="Remove sort key"
+            data-path={`${path}[${i}]:remove`}
             onClick={() => onChange(keys.filter((_, j) => j !== i))}>×</Button>
         </div>
       ))}
       <button
         type="button"
+        data-path={`${path}:add`}
         className="text-[11px] text-accent hover:underline"
         onClick={() => onChange([...keys, { expr: null, direction: "desc" }])}
       >
@@ -272,6 +279,7 @@ function UniverseQueryEditor({
         <span className="mt-1.5 w-14 shrink-0 text-[11px] font-semibold text-ink-muted">where</span>
         <V3ExprEditor
           label="Query filter"
+          path="universe.query.where"
           value={query.where ?? null}
           onChange={(where) => setQuery({ where })}
           expect="bool"
@@ -288,6 +296,7 @@ function UniverseQueryEditor({
             <span className="font-mono text-[11px]">{name}</span>
             <V3ExprEditor
               label={`Field ${name}`}
+              path={`universe.query.fields.${name}`}
               value={expr}
               onChange={(next) => setQuery({ fields: { ...query.fields, [name]: next as V3Expr } })}
               expect="any"
@@ -317,6 +326,7 @@ function UniverseQueryEditor({
       </div>
       <OrderKeysEditor
         label="Order by"
+        path="universe.query.order_by"
         keys={query.order_by}
         onChange={(order_by) => setQuery({ order_by })}
         namespaces={namespaces}
@@ -327,6 +337,7 @@ function UniverseQueryEditor({
         <span className="w-14 text-[11px] font-semibold text-ink-muted">limit</span>
         <V3ExprEditor
           label="Query limit"
+          path="universe.query.limit"
           value={query.limit}
           onChange={(limit) => setQuery({ limit })}
           expect="number"
@@ -362,6 +373,7 @@ function AllocationEditor({
       </p>
       <OrderKeysEditor
         label="Candidate order"
+        path="portfolio.allocation.order_by"
         keys={allocation.order_by}
         onChange={(order_by) => onChange({ ...allocation, order_by })}
         namespaces={["row", "param"]}
@@ -375,6 +387,7 @@ function AllocationEditor({
             <span className="w-28 text-[11px] font-semibold text-ink-muted">{field.name}</span>
             <V3ExprEditor
               label={field.name}
+              path={`portfolio.allocation.${field.name}`}
               value={allocation[field.name as keyof V3Allocation] as V3Expr | null}
               onChange={(expr) => onChange({ ...allocation, [field.name]: expr })}
               expect="number"
@@ -388,6 +401,7 @@ function AllocationEditor({
         <span className="w-28">overflow</span>
         <select
           aria-label="overflow"
+          data-path="portfolio.allocation.overflow"
           className={selectClass}
           value={allocation.overflow ?? ""}
           onChange={(e) => onChange({ ...allocation, overflow: (e.target.value || null) as V3Allocation["overflow"] })}
@@ -510,6 +524,7 @@ function SettingsEditor({
             <span className="w-28 font-mono text-[11px]">{name}</span>
             <V3ExprEditor
               label={`Definition ${name}`}
+              path={`defs.${name}`}
               value={expr}
               onChange={(next) => onChange({ ...doc, defs: { ...doc.defs, [name]: next as V3Expr } })}
               expect="any"

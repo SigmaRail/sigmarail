@@ -52,16 +52,24 @@ export type V3ExprEditorProps = {
   /** Accessible name for the top-level control. */
   label?: string;
   depth?: number;
+  /**
+   * Document path of this expression, e.g. `alpha.rules[id=a1].when`. Set as `data-path` on
+   * each control (`<path>:ns`, `<path>:field`, `<path>:value`) so tests can address any node.
+   */
+  path?: string;
 };
 
+const sub = (path: string | undefined, suffix: string) => (path ? `${path}${suffix}` : undefined);
+
 /** Edits one expression tree node by node, offering only what the Spec allows here. */
-export function V3ExprEditor({ value, onChange, expect, namespaces, authoring, doc, label, depth = 0 }: V3ExprEditorProps) {
+export function V3ExprEditor({ value, onChange, expect, namespaces, authoring, doc, label, depth = 0, path }: V3ExprEditorProps) {
   const nodes = useMemo(() => authoring.nodes.filter((n) => fits(n, expect)), [authoring.nodes, expect]);
   const meta = value ? authoring.nodes.find((n) => n.type === value.type) : undefined;
 
   const typeSelect = (
     <select
       aria-label={label ?? "Expression type"}
+      data-path={path}
       className={selectClass}
       value={value?.type ?? ""}
       onChange={(e) => {
@@ -90,6 +98,7 @@ export function V3ExprEditor({ value, onChange, expect, namespaces, authoring, d
         doc={doc}
         typeSelect={typeSelect}
         expect={expect}
+        path={path}
       />
     );
   }
@@ -99,6 +108,7 @@ export function V3ExprEditor({ value, onChange, expect, namespaces, authoring, d
         {typeSelect}
         <input
           aria-label="Value"
+          data-path={sub(path, ":value")}
           className={cn(selectClass, "w-24")}
           value={String(value.value ?? "")}
           onChange={(e) => onChange({ type: "lit", value: parseLiteral(e.target.value) })}
@@ -138,11 +148,12 @@ export function V3ExprEditor({ value, onChange, expect, namespaces, authoring, d
           doc,
           depth: depth + 1,
         };
+        const childPath = sub(path, `.${field.name}`);
         if (field.kind === "expr") {
           return (
             <span key={field.name} className="inline-flex items-center gap-1">
               {meta.fields.length > 1 ? <span className="text-[10px] text-ink-muted">{field.name}</span> : null}
-              <V3ExprEditor {...childProps} label={field.name} value={current as V3Expr | null} onChange={update} />
+              <V3ExprEditor {...childProps} path={childPath} label={field.name} value={current as V3Expr | null} onChange={update} />
             </span>
           );
         }
@@ -154,6 +165,7 @@ export function V3ExprEditor({ value, onChange, expect, namespaces, authoring, d
                 <span key={i} className="inline-flex items-start gap-1">
                   <V3ExprEditor
                     {...childProps}
+                    path={sub(childPath, `[${i}]`)}
                     label={`${field.name} ${i + 1}`}
                     value={item}
                     onChange={(next) => update(items.map((x, j) => (j === i ? next : x)))}
@@ -172,6 +184,7 @@ export function V3ExprEditor({ value, onChange, expect, namespaces, authoring, d
               ))}
               <button
                 type="button"
+                data-path={sub(childPath, ":add")}
                 className="self-start text-[10px] text-accent hover:underline"
                 onClick={() => update([...items, null])}
               >
@@ -186,6 +199,7 @@ export function V3ExprEditor({ value, onChange, expect, namespaces, authoring, d
             <input
               key={field.name}
               aria-label={`${field.name} (comma separated)`}
+              data-path={childPath}
               className={cn(selectClass, "w-48")}
               value={items.map(String).join(", ")}
               onChange={(e) =>
@@ -246,6 +260,7 @@ function RefEditor({
   doc,
   typeSelect,
   expect,
+  path,
 }: {
   value: V3Expr;
   onChange: (next: V3Expr | null) => void;
@@ -254,6 +269,7 @@ function RefEditor({
   doc: V3Document;
   typeSelect: ReactElement;
   expect: ExprExpect;
+  path?: string;
 }) {
   const ns = typeof value.ns === "string" ? value.ns : "";
   const choices = useMemo(() => fieldChoices(ns, expect, authoring, doc), [ns, expect, authoring, doc]);
@@ -265,6 +281,7 @@ function RefEditor({
       {typeSelect}
       <select
         aria-label="Namespace"
+        data-path={sub(path, ":ns")}
         className={selectClass}
         value={ns}
         onChange={(e) => onChange({ type: "ref", ns: e.target.value, field: null })}
@@ -278,6 +295,7 @@ function RefEditor({
       </select>
       <select
         aria-label="Field"
+        data-path={sub(path, ":field")}
         className={cn(selectClass, "max-w-48")}
         value={field}
         onChange={(e) => onChange({ type: "ref", ns, field: e.target.value })}

@@ -158,6 +158,7 @@ export function V3RuleListEditor({
               <span className="mt-1.5 w-10 shrink-0 text-[11px] font-semibold text-ink-muted">when</span>
               <V3ExprEditor
                 label="Condition"
+                path={`${path}[id=${rule.id}].when`}
                 value={rule.when}
                 onChange={(when) => updateRule(index, { ...rule, when })}
                 expect="bool"
@@ -173,6 +174,7 @@ export function V3RuleListEditor({
                 {rule.then.map((action, ai) => (
                   <ActionCard
                     key={ai}
+                    path={`${path}[id=${rule.id}].then[${ai}]`}
                     action={action}
                     meta={actionMetas.find((m) => m.type === action.type)}
                     namespaces={slotMeta.namespaces}
@@ -222,6 +224,7 @@ export function V3RuleListEditor({
 }
 
 function ActionCard({
+  path,
   action,
   meta,
   namespaces,
@@ -230,6 +233,7 @@ function ActionCard({
   onChange,
   onRemove,
 }: {
+  path: string;
   action: V3Action;
   meta: V3Authoring["actions"][number] | undefined;
   namespaces: string[];
@@ -256,6 +260,7 @@ function ActionCard({
               {field.name}
               <select
                 aria-label={field.name}
+                data-path={`${path}.${field.name}`}
                 className={selectClass}
                 value={current == null ? "" : String(current)}
                 onChange={(e) => set(e.target.value === "" ? undefined : e.target.value)}
@@ -278,6 +283,7 @@ function ActionCard({
               {present ? (
                 <V3ExprEditor
                   label={field.name}
+                  path={`${path}.${field.name}`}
                   value={current as V3Expr | null}
                   onChange={(next) => set(next === null && !field.required ? undefined : next)}
                   expect="number"
@@ -286,7 +292,12 @@ function ActionCard({
                   doc={doc}
                 />
               ) : (
-                <button type="button" className="text-accent hover:underline" onClick={() => set(null)}>
+                <button
+                  type="button"
+                  data-path={`${path}.${field.name}:set`}
+                  className="text-accent hover:underline"
+                  onClick={() => set(null)}
+                >
                   + set
                 </button>
               )}
