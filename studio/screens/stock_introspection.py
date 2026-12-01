@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 import datetime
+import logging
 
 from screens.marketsurge_payload import (
     append_missing_quarterly_actuals,
@@ -25,6 +26,8 @@ from screens.marketsurge_payload import (
     overlay_street_eps_on_events,
     rollup_street_annual_eps,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def get_stock_introspection(
@@ -834,7 +837,7 @@ def get_stock_introspection(
             act_sql = """
             SELECT
                 period_end_date,
-                argMax(available_at, (available_at, lastupdated, vendor)) AS available_at,
+                argMax(available_at, (available_at, lastupdated, vendor)) AS released_at,
                 metric,
                 argMax(reported, (available_at, lastupdated, vendor)) AS reported,
                 argMax(estimate_at_print, (available_at, lastupdated, vendor)) AS estimate_at_print,
@@ -859,6 +862,7 @@ def get_stock_introspection(
                     "surprise_pct": float(ar[5]) if ar[5] is not None else None,
                 })
         except Exception:
+            logger.exception("Could not read analyst actuals for %s", sym)
             analyst_actuals_rows = []
 
         try:
@@ -898,7 +902,7 @@ def get_stock_introspection(
                 elif rel == 1:
                     nq_period_end = ped_str
         except Exception:
-            pass
+            logger.exception("Could not read analyst consensus periods for %s", sym)
 
         try:
             cons_hist_sql = """
@@ -907,7 +911,7 @@ def get_stock_introspection(
                 metric,
                 periodicity,
                 argMax(mean, (available_at, lastupdated, vendor)) AS estimate,
-                argMax(available_at, (available_at, lastupdated, vendor)) AS available_at
+                argMax(available_at, (available_at, lastupdated, vendor)) AS released_at
             FROM ext_analyst_estimates_analyst_consensus_asof FINAL
             WHERE ticker = %(ticker)s
               AND available_at > toDateTime64(0, 3, 'America/New_York')
@@ -956,7 +960,7 @@ def get_stock_introspection(
                     except (ValueError, TypeError):
                         pass
         except Exception:
-            pass
+            logger.exception("Could not read analyst consensus values for %s", sym)
 
         if fye_month is None:
             fye_month = infer_fye_month(
