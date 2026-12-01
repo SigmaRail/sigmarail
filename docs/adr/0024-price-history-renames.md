@@ -1,7 +1,7 @@
 # 0024. Keep every stored price row; the loader applies Sharadar renames
 
-- **Status:** Proposed
-- **Date:** 2026-11-30
+- **Status:** Accepted (2026-12-01, #78)
+- **Date:** 2026-12-01
 - **Context doc:** [data-sources.md](../architecture/data-sources.md) (prices and TICKERS sections); issues #71, #75
 
 ## Decision
