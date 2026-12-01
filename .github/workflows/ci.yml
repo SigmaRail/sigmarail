@@ -307,7 +307,7 @@ jobs:
           SIGMARAIL_LEAN_PYTHON: ${{ steps.local-python.outputs.python-path }}
           SIGMARAIL_LEAN_IMAGE: ${{ env.LEAN_IMAGE }}
         # The workstation keeps one database snapshot across runs (see db_snapshot.py).
-        run: SIGMARAIL_TEST_DB_CACHE="$HOME/.cache/sigmarail/test-db" python3.11 -m pytest -s -q tests/test_lean_smoke.py tests/test_v3_lean_spy_reference.py tests/test_v3_lean_corporate_actions.py --sigmarail-clickhouse --basetemp="$RUNNER_TEMP/lean-smoke"
+        run: SIGMARAIL_TEST_DB_CACHE="$HOME/.cache/sigmarail/test-db" python3.11 -m pytest -s -q tests/test_lean_smoke.py tests/test_v3_lean_spy_reference.py tests/test_v3_lean_corporate_actions.py tests/test_v3_lean_trend_breakout.py --sigmarail-clickhouse --basetemp="$RUNNER_TEMP/lean-smoke"
 
       - name: Upload LEAN smoke logs
         if: failure()
