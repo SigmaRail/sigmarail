@@ -14,9 +14,13 @@ SETTINGS index_granularity = 8192;
 -- Populates sigmarail.broad_market_constituents with daily records of tickers meeting broad market criteria.
 -- This transform runs once for the entire dataset (no chunking).
 --
--- NORMALIZATION POLICY (Option A):
---   - Constituent inclusion thresholds (min price, dollar-volume ADV) use split-adjusted sep.close.
---   - This keeps the investable universe definition aligned with the same price series used for technical signals.
+-- NORMALIZATION POLICY (ADR 0020, ADR 0032):
+--   - The $10 price floor compares closeunadj, the close as traded.
+--   - The share-volume floor compares shares as traded: split-adjusted volume
+--     times close / closeunadj undoes the split adjustment.
+--   - The dollar-volume floor uses close × volume, which splits do not change.
+--   Membership on a past date therefore does not change when Sharadar restates
+--   a ticker's history after a split or dividend.
 --
 DROP VIEW IF EXISTS xform_broad_market_constituents;
 
@@ -24,15 +28,15 @@ CREATE VIEW IF NOT EXISTS xform_broad_market_constituents (
     date,
     ticker
 )
-COMMENT '{"order":0,"target":"broad_market_constituents","sources":["sep","tickers"],"source_timestamp_column":"lastupdated","target_timestamp_column":"none","max_partitions_per_insert_block":400}'
+COMMENT '{"order":0,"target":"broad_market_constituents","sources":["sep","tickers"],"source_timestamp_column":"lastupdated","target_timestamp_column":"none","max_partitions_per_insert_block":400,"grain":"date"}'
 AS
 WITH volume_20d AS (
     SELECT
         ticker,
         date,
-        `close`,
+        closeunadj,
         volume,
-        avg(volume) OVER (PARTITION BY ticker ORDER BY date ROWS BETWEEN 19 PRECEDING AND CURRENT ROW) AS avg_vol_20d,
+        avg(if(closeunadj > 0, volume * `close` / closeunadj, volume)) OVER (PARTITION BY ticker ORDER BY date ROWS BETWEEN 19 PRECEDING AND CURRENT ROW) AS avg_vol_20d,
         avg(`close` * volume) OVER (PARTITION BY ticker ORDER BY date ROWS BETWEEN 19 PRECEDING AND CURRENT ROW) AS adv20_dollar
     FROM sep FINAL
 )
@@ -42,7 +46,7 @@ SELECT
 FROM volume_20d AS v
 JOIN (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t ON v.ticker = t.ticker
 WHERE
-    v.`close` >= 10.0
+    v.closeunadj >= 10.0
     AND v.avg_vol_20d >= 400000
     AND v.adv20_dollar >= 20000000
     AND t.exchange IN ('NASDAQ', 'NYSE', 'NYSE ARCA', 'NYSE MKT', 'BATS')

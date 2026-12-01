@@ -30,8 +30,8 @@ SETTINGS index_granularity = 8192;
 -- Expects parameters: chunk_start_date, chunk_end_date
 --
 -- Members: shared-universe ranks rows gated to tradeable names
--- (close >= 10 AND close*avg_vol_20d >= $20M, matching the
--- broad_market_constituents liquidity bar) and PIT-classified via
+-- (closeunadj >= 10 AND close*avg_vol_20d >= $20M, matching the
+-- broad_market_constituents liquidity bar; ADR 0020 and 0032) and PIT-classified via
 -- ASOF-joined ticker_classification_daily (#164) — no lookahead.
 -- Score = mean of method-1 (mean member component pct) and method-2
 -- (breadth: share of members at pct >= 0.80), mirroring Deepvue's two
@@ -54,7 +54,7 @@ CREATE VIEW IF NOT EXISTS xform_group_strength_daily (
     rank_change_1d,
     lastupdated
 )
-COMMENT '{"order":134,"target":"group_strength_daily","sources":["relative_strength_ranks","daily_metrics","ticker_classification_daily"],"chunk_size":"1m"}'
+COMMENT '{"order":134,"target":"group_strength_daily","sources":["relative_strength_ranks","daily_metrics","ticker_classification_daily","daily_prices"],"chunk_size":"1m","grain":"date"}'
 AS
 WITH
 -- Freshness: only dates whose ranks data is newer than the grid.
@@ -92,8 +92,10 @@ members AS (
         ON c.ticker = r.ticker AND r.date >= c.date
     INNER JOIN daily_metrics dm FINAL
         ON dm.ticker = r.ticker AND dm.date = r.date
+    INNER JOIN daily_prices dp FINAL
+        ON dp.ticker = r.ticker AND dp.date = r.date
     WHERE r.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-      AND dm.`close` >= 10.0
+      AND dp.closeunadj >= 10.0
       AND dm.`close` * dm.avg_vol_20d >= 20000000
 ),
 -- Long form: one row per member x (level, horizon). Unclassified members
