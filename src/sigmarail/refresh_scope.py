@@ -60,6 +60,10 @@ class RestatedTicker:
     # True when split-adjusted prices (open, high, low, close, volume) changed,
     # i.e. a split; False when only closeadj changed (a cash dividend).
     split_adjusted_changed: bool = True
+    # Earliest SEP/SFP row missing from daily_prices. Absent rows are not a
+    # rescaled history: every missing session must be refilled, so date-scoped
+    # transforms start from the first one, not the last.
+    first_missing: Optional[date] = None
 
     @property
     def action_date(self) -> date:
@@ -70,9 +74,12 @@ class RestatedTicker:
         older shift in the source/stored ratio means an earlier restatement was
         never applied; windows that reach it changed too.
         """
+        candidates = [self.last_diff]
         if self.ratio_break and self.ratio_break < self.last_diff:
-            return self.ratio_break
-        return self.last_diff
+            candidates.append(self.ratio_break)
+        if self.first_missing:
+            candidates.append(self.first_missing)
+        return min(candidates)
 
 
 @dataclass
@@ -108,12 +115,14 @@ class RefreshPlan:
             self.restated[found.ticker] = found
             return
         breaks = [b for b in (known.ratio_break, found.ratio_break) if b]
+        missing = [m for m in (known.first_missing, found.first_missing) if m]
         self.restated[found.ticker] = RestatedTicker(
             ticker=found.ticker,
             first_diff=min(known.first_diff, found.first_diff),
             last_diff=max(known.last_diff, found.last_diff),
             ratio_break=min(breaks) if breaks else None,
             split_adjusted_changed=known.split_adjusted_changed or found.split_adjusted_changed,
+            first_missing=min(missing) if missing else None,
         )
 
     def restated_benchmarks(self, benchmarks: Iterable[str]) -> List[str]:
@@ -408,7 +417,8 @@ def detect_restatements(client, *, buckets: int = DEFAULT_BUCKETS, settings: Opt
             # daily_metrics does not read the spine, so a row missing only
             # from daily_prices changes no stored benchmark price.
             plan.add(RestatedTicker(
-                ticker=ticker, first_diff=first, last_diff=last, split_adjusted_changed=False,
+                ticker=ticker, first_diff=first, last_diff=last,
+                split_adjusted_changed=False, first_missing=first,
             ))
             plan.missing_price_rows.add(ticker)
     return plan
