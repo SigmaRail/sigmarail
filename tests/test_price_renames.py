@@ -5,6 +5,7 @@ The planner tests need no database. The last test runs the whole apply path
 """
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from typing import List
@@ -61,7 +62,7 @@ MERCQ_SECURITY = Listing("MERCQ", "199999", date(1997, 12, 31), None)
 def test_merc_history_moves_to_mercq_and_fills_only_missing_dates():
     old = _bars(_days("2021-09-01", "2021-10-29"), 10.0)
     old += _bars(_days("2026-11-23", "2026-11-25"), 3.0)  # after the rename: stays
-    new = _bars(_days("2021-09-30", "2026-11-25"), 10.0)
+    new = _bars(_days("2021-09-30", "2026-11-20"), 10.0)
     result = plan_rename(MERC, "sep", old, new, MERCQ_SECURITY, [])
     assert result.status == APPLIED
     moved = [b.date for b in result.moved]
@@ -179,17 +180,30 @@ def test_split_factor_ignores_splits_a_row_already_includes():
 
 # --- reused symbols: rows after the rename belong to a later company --------------
 
+SATS = Rename(date(2026, 6, 24), "SATS", "ECHO")
+ECHO_SECURITY = Listing("ECHO", "777", date(2008, 1, 2), None)
+STRIVE = [Listing("SATS", "888", date(2026, 10, 20), None)]
 
-def test_a_reused_old_symbols_later_rows_neither_move_nor_block():
+
+def test_a_reused_old_symbols_later_rows_never_move():
     # EchoStar became ECHO on 2026-06-24; Strive took SATS from 2026-10-20.
-    rename = Rename(date(2026, 6, 24), "SATS", "ECHO")
+    # ECHO has no rows after the rename here, so no date overlaps Strive's.
     old = _bars(_days("2021-09-01", "2026-06-23"), 30.0) + _bars(_days("2026-10-20", "2026-11-20"), 5.0)
-    new = _bars(_days("2021-09-30", "2026-11-20"), 30.0)
-    security = Listing("ECHO", "777", date(2008, 1, 2), None)
-    own = [Listing("SATS", "888", date(2026, 10, 20), None)]
-    result = plan_rename(rename, "sep", old, new, security, own)
+    new = _bars(_days("2021-09-30", "2026-06-23"), 30.0)
+    result = plan_rename(SATS, "sep", old, new, ECHO_SECURITY, STRIVE)
     assert result.status == APPLIED
     assert {b.date for b, _ in result.removed} == set(_days("2021-09-01", "2026-06-23"))
+
+
+def test_the_overlap_check_covers_every_date_both_symbols_have():
+    # ADR 0024, rule 3: "On every date where both symbols have a row". Where
+    # ECHO and Strive's SATS both trade, their closeunadj disagree, and the
+    # whole rename is refused, rows after the rename date included.
+    old = _bars(_days("2021-09-01", "2026-06-23"), 30.0) + _bars(_days("2026-10-20", "2026-11-20"), 5.0)
+    new = _bars(_days("2021-09-30", "2026-11-20"), 30.0)
+    result = plan_rename(SATS, "sep", old, new, ECHO_SECURITY, STRIVE)
+    assert result.status == REFUSED and result.check == CLOSEUNADJ_MISMATCH
+    assert result.detail.startswith("2026-10-20")
 
 
 # --- the renamer: chains, dry run, once only ----------------------------------------
@@ -202,11 +216,21 @@ class _FakeClient:
         self.bars, self.listings, self.renames = bars, listings, renames
         self.splits, self.applied = list(splits), list(applied)
         self.fetches: List[List[str]] = []
+        self.backup_dates: List[date] = []
+        self.writes: List[tuple] = []
+
+    def insert(self, table, rows, column_names=None):
+        self.writes.append(("insert", table, len(rows), list(column_names or []), rows))
+
+    def command(self, sql, parameters=None, settings=None):
+        self.writes.append(("command", "CREATE" if "CREATE TABLE" in sql else sql.split()[0], parameters))
 
     def query(self, sql, parameters=None, settings=None):
         p = parameters or {}
         if "tickerchangefrom" in sql:
-            rows = [(r.date, r.new, r.old) for r in self.renames]
+            rows = [(r.date, r.new, r.old, r.name, r.contraname) for r in self.renames]
+        elif "new_ticker = " in sql:
+            rows = [(d,) for d in self.backup_dates]
         elif "SELECT DISTINCT ticker FROM" in sql:
             table = "sfp" if sql.rstrip().endswith("sfp") else "sep"
             rows = [(t,) for (tb, t) in self.bars if tb == table]
@@ -377,3 +401,43 @@ def test_a_read_refused_for_memory_is_retried_in_halves():
     results = renamer.run()
     assert failures and results[0].status == APPLIED
     assert sorted(len(f) for f in client.fetches) == [1, 1]
+
+
+def test_without_overlap_only_the_old_symbols_splits_count():
+    renamer = PriceRenamer(_FakeClient({}, [], []))
+    renamer._splits["OLD"] = [(date(2019, 6, 3), 2.0)]
+    renamer._splits["NEW"] = [(date(2022, 6, 1), 4.0)]
+    assert renamer._splits_for(Rename(date(2020, 1, 2), "OLD", "NEW")) == [(date(2019, 6, 3), 2.0)]
+
+
+def test_apply_writes_backup_fill_log_then_delete_with_the_actions_row():
+    rename = Rename(MERC.date, "MERC", "MERCQ", name="Mercer International", contraname="Mercer")
+    bars = {("sep", "MERC"): _bars(_days("2021-09-01", "2021-10-01"), 10.0),
+            ("sep", "MERCQ"): _bars(_days("2021-09-30", "2021-10-01"), 10.0)}
+    client = _FakeClient(bars, [("sep", MERCQ_SECURITY)], [rename])
+    PriceRenamer(client, apply=True).run()
+    kinds = [(w[0], w[1]) for w in client.writes if not (w[0] == "command" and w[1] == "CREATE")]
+    assert kinds == [("insert", "price_history_backup"), ("insert", "sep"),
+                     ("insert", "price_rename_log"), ("command", "DELETE")]
+    log = next(w for w in client.writes if w[1] == "price_rename_log")
+    row = dict(zip(log[3], log[4][0]))
+    assert json.loads(row["actions_row"]) == {
+        "date": "2026-11-20", "action": "tickerchangefrom", "ticker": "MERCQ", "contraticker": "MERC",
+        "name": "Mercer International", "contraname": "Mercer",
+    }
+
+
+def test_a_logged_rename_whose_delete_did_not_run_is_finished():
+    # The log row was written, then the run stopped before the DELETE: MERC's
+    # backed-up rows are still stored.
+    bars = {("sep", "MERC"): _bars(_days("2021-09-01", "2021-10-01"), 10.0)}
+    applied = [("sep", MERC.date, "MERC", "MERCQ")]
+    client = _FakeClient(bars, [("sep", MERCQ_SECURITY)], [MERC], applied=applied)
+    client.backup_dates = _days("2021-09-01", "2021-09-15")
+    dry = PriceRenamer(client).run()
+    assert dry[0].status == ALREADY_APPLIED and "11 backed-up row(s) still stored" in dry[0].detail
+    assert client.writes == []
+    results = PriceRenamer(client, apply=True).run()
+    assert results[0].status == ALREADY_APPLIED and results[0].detail.endswith("removed")
+    delete = next(w for w in client.writes if w[0] == "command" and w[1] == "DELETE")
+    assert delete[2]["t"] == "MERC" and delete[2]["d"] == _days("2021-09-01", "2021-09-15")

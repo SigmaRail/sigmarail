@@ -11,18 +11,18 @@ an ACTIONS ``tickerchangefrom`` row (``date``, ``ticker`` = new symbol,
   new security's span (its ``firstpricedate`` to the rename date) and only when
   the old symbol has no TICKERS row of its own, under another permaticker,
   covering that date.
-* **Same security, by overlap.** Wherever a candidate date also has a
-  new-symbol row, ``closeunadj`` must agree within $0.01 or 0.1%, whichever is
-  larger. One disagreement refuses the whole rename.
+* **Same security, by overlap.** On every date where both symbols have a
+  row, ``closeunadj`` must agree within $0.01 or 0.1%, whichever is larger.
+  One disagreement refuses the whole rename.
 * **New basis.** Moved rows are rescaled at the latest overlap date: prices by
   new / old ``close``, ``closeadj`` by new / old ``closeadj``, ``volume`` by
   old / new ``close``. ``closeunadj`` never changes. With no overlap, the
-  factor comes from splits dated after the rows were stored.
+  factor comes from the old symbol's splits dated after the rows were stored.
 * **Fill, never overwrite.** A row moves only to a date the new symbol lacks.
   Old rows on dates the new symbol has are vendor-superseded copies and are
   removed. Every removed row is first copied, unchanged, to
   ``price_history_backup``; each applied rename writes a ``price_rename_log``
-  row and is never applied twice.
+  row, with its ACTIONS row, and is never applied twice.
 
 A rename that fails a check moves nothing and is reported with the check.
 The default run is a dry run that only reads.
@@ -88,6 +88,18 @@ class Rename:
     date: date
     old: str
     new: str
+    # The rest of the ACTIONS row, for the move log. Not part of the identity:
+    # ACTIONS repeats renames, and each distinct (date, ticker, contraticker)
+    # is applied once.
+    name: str = field(default="", compare=False)
+    contraname: str = field(default="", compare=False)
+
+    def actions_row(self) -> str:
+        return json.dumps({
+            "date": self.date.isoformat(), "action": "tickerchangefrom",
+            "ticker": self.new, "contraticker": self.old,
+            "name": self.name, "contraname": self.contraname,
+        }, sort_keys=True)
 
 
 @dataclass(frozen=True)
@@ -225,7 +237,7 @@ def plan_rename(
 
     ``security`` is the TICKERS row of the security the new symbol belongs to;
     ``old_listings`` are the old symbol's own TICKERS rows; ``splits`` are the
-    security's split actions (date, ratio), used only when there is no overlap.
+    old symbol's split actions (date, ratio), used only when there is no overlap.
     """
     result = RenameResult(rename=rename, table=table, status=NOTHING_TO_MOVE)
     candidates = [b for b in old_bars if b.date <= rename.date]
@@ -257,7 +269,7 @@ def plan_rename(
         )
 
     new_by_date = {b.date: b for b in new_bars}
-    overlap = [(b, new_by_date[b.date]) for b in candidates if b.date in new_by_date]
+    overlap = [(b, new_by_date[b.date]) for b in old_bars if b.date in new_by_date]
     for old_bar, new_bar in overlap:
         if not closeunadj_agrees(old_bar.closeunadj, new_bar.closeunadj):
             return refuse(
@@ -386,11 +398,14 @@ class PriceRenamer:
 
     def distinct_renames(self) -> List[Rename]:
         rows = self._query(
-            f"SELECT DISTINCT date, ticker, contraticker FROM {self.tables.actions} FINAL "
+            f"SELECT date, ticker, contraticker, min(name), min(contraname) FROM {self.tables.actions} FINAL "
             "WHERE action = 'tickerchangefrom' AND ticker != '' AND contraticker != '' "
-            "AND ticker != contraticker ORDER BY date, ticker, contraticker"
+            "AND ticker != contraticker GROUP BY date, ticker, contraticker ORDER BY date, ticker, contraticker"
         )
-        return [Rename(date=_as_date(d), old=str(old), new=str(new)) for d, new, old in rows]
+        return [
+            Rename(date=_as_date(d), old=str(old), new=str(new), name=str(name or ""), contraname=str(cname or ""))
+            for d, new, old, name, cname in rows
+        ]
 
     def _load_reference(self) -> None:
         for table in PRICE_TABLES:
@@ -500,11 +515,8 @@ class PriceRenamer:
         return None
 
     def _splits_for(self, rename: Rename) -> List[Tuple[date, Optional[float]]]:
-        """Splits of the security: the old symbol's up to the rename, the new symbol's after."""
-        return sorted(
-            [s for s in self._splits.get(rename.old, []) if s[0] <= rename.date]
-            + [s for s in self._splits.get(rename.new, []) if s[0] > rename.date]
-        )
+        """The old symbol's splits (ADR 0024, rule 3); ``split_factor`` keeps those after each row was stored."""
+        return sorted(self._splits.get(rename.old, []))
 
     # run
 
@@ -541,7 +553,7 @@ class PriceRenamer:
             if rename.old not in self._stored[table]:
                 continue
             if (table, rename.date, rename.old, rename.new) in self._applied:
-                results.append(RenameResult(rename, table, ALREADY_APPLIED))
+                results.append(self._finish(table, rename))
                 continue
             result = plan_rename(
                 rename,
@@ -573,8 +585,43 @@ class PriceRenamer:
             self._stored[table].add(rename.new)
         self._applied.add((table, rename.date, rename.old, rename.new))
 
+    def _finish(self, table: str, rename: Rename) -> RenameResult:
+        """A logged rename: remove backed-up old rows a crash left stored.
+
+        ``_write`` logs a rename before removing its old rows. If it stopped in
+        between, the old rows on the backed-up dates are still stored; they are
+        removed now. Each was copied to the backup before the log was written.
+        """
+        result = RenameResult(rename, table, ALREADY_APPLIED)
+        backed_up = sorted({
+            _as_date(r[0]) for r in self._query(
+                f"SELECT DISTINCT date FROM {self.tables.backup} WHERE source_table = {{s:String}} "
+                "AND ticker = {o:String} AND new_ticker = {n:String} AND rename_date = {d:Date}",
+                {"s": table, "o": rename.old, "n": rename.new, "d": rename.date},
+            )
+        })
+        left = sorted({b.date for b in self._bars_for(table, rename.old)} & set(backed_up))
+        if left:
+            result.detail = f"{len(left)} backed-up row(s) still stored under {rename.old}"
+            if self.apply:
+                self._delete(table, rename.old, left)
+                result.detail += "; removed"
+            self._bars[(table, rename.old)] = [b for b in self._bars_for(table, rename.old) if b.date not in set(left)]
+        return result
+
+    def _delete(self, table: str, ticker: str, dates: Sequence[date]) -> None:
+        self.client.command(
+            f"DELETE FROM {self.tables.price(table)} WHERE ticker = {{t:String}} AND has({{d:Array(Date)}}, date)",
+            parameters={"t": ticker, "d": list(dates)},
+        )
+
     def _write(self, result: RenameResult) -> None:
-        """Back up, fill, remove, log: in that order, so a crash loses nothing."""
+        """Back up, fill, log, remove: in that order, so a crash loses nothing.
+
+        A crash before the log leaves the rename unlogged; the next run applies
+        it again, finding the filled dates superseded. A crash after the log
+        leaves old rows stored; the next run removes them (``_finish``).
+        """
         table, rename = result.table, result.rename
         price_table = self.tables.price(table)
         bar_cols = list(BAR_COLUMNS) + ["lastupdated"]
@@ -595,10 +642,6 @@ class PriceRenamer:
                 column_names=["ticker", "date", *bar_cols],
             )
         removed_dates = sorted({b.date for b, _ in result.removed})
-        self.client.command(
-            f"DELETE FROM {price_table} WHERE ticker = {{t:String}} AND has({{d:Array(Date)}}, date)",
-            parameters={"t": rename.old, "d": removed_dates},
-        )
         summary = result.summary()
         self.client.insert(
             self.tables.log,
@@ -607,14 +650,17 @@ class PriceRenamer:
                 min(removed_dates), max(removed_dates),
                 len(result.moved), len(result.superseded), result.rows_kept,
                 result.px_factor, result.tr_factor, summary["factor_source"], result.factor_date,
+                rename.actions_row(),
             ]],
             column_names=[
                 "source_table", "rename_date", "old_ticker", "new_ticker",
                 "first_date", "last_date",
                 "rows_moved", "rows_superseded", "rows_kept",
                 "px_factor", "tr_factor", "factor_source", "factor_date",
+                "actions_row",
             ],
         )
+        self._delete(table, rename.old, removed_dates)
         logger.info(
             "Applied %s %s -> %s (%s): moved %d, superseded %d, kept %d, px %.6g, tr %.6g",
             table, rename.old, rename.new, rename.date,
