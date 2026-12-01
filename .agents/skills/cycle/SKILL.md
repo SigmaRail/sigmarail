@@ -17,7 +17,7 @@ You are the lead. You plan, brief, collect and sequence. You do not write the co
 
 ## 2. Brief each builder
 
-Start one session per issue, in its own worktree. Give it only this:
+Start one session per issue, in its own worktree. Builders run on Opus at most: pass the model when you start the session rather than letting it inherit the lead's, and use Sonnet for a small, bounded job. Give it only this:
 
 ```text
 Objective: <one sentence>. Issue: #<n>.
