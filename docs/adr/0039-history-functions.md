@@ -1,6 +1,6 @@
 # 0039. History functions are Universe query nodes over each ticker's sessions
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-01, #143)
 - **Date:** 2026-12-01
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.2 ("Market-data functions are SQL-side nodes"). Builds on 0002, 0003, 0004, 0014, 0015, 0018 and 0034. Audit #142, row 1.
 
