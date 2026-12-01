@@ -20,7 +20,8 @@ from sigmarail.price_renames import (
     NO_TICKERS_ROW,
     NOTHING_TO_MOVE,
     REFUSED,
-    TICKERS_SPAN,
+    BEFORE_FIRST_PRICE,
+    OLD_SYMBOL_LISTING,
     Bar,
     Listing,
     PriceRenamer,
@@ -98,7 +99,8 @@ def test_pmgmu_is_refused_because_its_own_tickers_row_covers_its_rows():
     security = Listing("PMGMU1", "634753", date(2021, 3, 1), None)
     own = [Listing("PMGMU", "633986", date(2021, 3, 1), date(2023, 7, 21))]
     result = plan_rename(PMGMU, "sep", old, new, security, own)
-    assert result.status == REFUSED and result.check == TICKERS_SPAN
+    assert result.status == REFUSED and result.check == OLD_SYMBOL_LISTING
+    assert result.detail.startswith(f"of {len(old)} row(s), {len(old)} are covered by PMGMU's own TICKERS row")
     assert not result.moved and not result.removed
 
 
@@ -344,7 +346,7 @@ def test_apply_backs_up_moves_removes_and_logs_once(global_client):
 
         results = PriceRenamer(client, apply=True, tables=tables).run()
         by_old = {r.rename.old: r for r in results}
-        assert by_old["PMGMU"].check == TICKERS_SPAN
+        assert by_old["PMGMU"].check == OLD_SYMBOL_LISTING
 
         def count(ticker):
             return client.query(f"SELECT count() FROM {tables.sep} FINAL WHERE ticker = '{ticker}'").result_rows[0][0]
@@ -441,3 +443,58 @@ def test_a_logged_rename_whose_delete_did_not_run_is_finished():
     assert results[0].status == ALREADY_APPLIED and results[0].detail.endswith("removed")
     delete = next(w for w in client.writes if w[0] == "command" and w[1] == "DELETE")
     assert delete[2]["t"] == "MERC" and delete[2]["d"] == _days("2021-09-01", "2021-09-15")
+
+
+def test_rows_before_the_new_securitys_first_price_date_are_their_own_refusal():
+    security = Listing("MERCQ", "199999", date(2022, 1, 3), None)
+    old = _bars(_days("2021-09-01", "2021-09-30"), 10.0)
+    result = plan_rename(MERC, "sep", old, [], security, [])
+    assert result.status == REFUSED and result.check == BEFORE_FIRST_PRICE
+    assert "0 are covered" in result.detail and f"{len(old)} predate MERCQ's first price date 2022-01-03" in result.detail
+
+
+def test_a_rescale_measured_differently_at_the_first_overlap_is_flagged():
+    security = Listing("BRNX", "555", date(2021, 1, 4), None)
+    old = _bars(_days("2021-01-04", "2022-05-24"), 46200.0, closeunadj=4.40)
+    new = _bars(_days("2022-05-02", "2022-05-24"), 184800.0, closeunadj=4.40)
+    new[0] = Bar(new[0].date, 92400, 92400, 92400, 92400, 200, 160000, 4.40, STORED)  # one bad close
+    result = plan_rename(BNRG, "sep", old, new, security, [])
+    assert result.px_factor == pytest.approx(4.0) and result.px_factor_earliest == pytest.approx(2.0)
+    assert result.factor_disagrees
+    assert "differ by more than 1%: 1" in report([result], applied=False)
+    clean = plan_rename(BNRG, "sep", old, _bars(_days("2022-05-02", "2022-05-24"), 184800.0, closeunadj=4.40), security, [])
+    assert not clean.factor_disagrees
+
+
+def test_the_new_securitys_tickers_row_is_the_one_covering_the_rename_date():
+    # BID was Sotheby's until 2019 and is a SPAC from 2026: the rename into BID
+    # in 2026 belongs to the later company.
+    listings = [("sep", Listing("BID", "1", date(1997, 12, 31), date(2019, 10, 2))),
+                ("sep", Listing("BID", "2", date(2026, 3, 2), None))]
+    renamer = PriceRenamer(_FakeClient({}, listings, []))
+    renamer._load_reference()
+    picked = renamer._security("sep", Rename(date(2026, 3, 2), "XYZ", "BID"), [])
+    assert picked.permaticker == "2"
+
+
+def test_a_two_step_split_chain_applies_each_split_once():
+    # A -> B in 2019 and B -> C in 2023, with no overlap at either step. A's
+    # 2018 rows were stored in 2018; A split 2:1 in 2019 before its rename,
+    # and B split 3:1 in 2021.
+    stored = datetime(2018, 6, 1)
+    bars = {("sep", "A"): _bars(_days("2018-01-02", "2018-01-05"), 60.0, stored=stored)}
+    listings = [("sep", Listing("C", "42", date(2010, 1, 4), None))]
+    renames = [Rename(date(2019, 6, 3), "A", "B"), Rename(date(2023, 1, 3), "B", "C")]
+    splits = [("A", date(2019, 3, 1), 2.0), ("B", date(2021, 5, 3), 3.0)]
+    renamer = PriceRenamer(_FakeClient(bars, listings, renames, splits))
+    first, second = renamer.run()
+    assert first.px_factor == pytest.approx(0.5)
+    assert second.px_factor == pytest.approx(1 / 3)
+    assert second.moved[0].close == pytest.approx(10.0), "60 / 2 / 3: each split once"
+
+
+def test_tickers_cannot_be_combined_with_apply(monkeypatch):
+    import sigmarail.price_renames as module
+    monkeypatch.setattr("sigmarail.database.get_client", lambda *a, **k: None)
+    with pytest.raises(SystemExit):
+        module.main(["--apply", "--tickers", "C"])

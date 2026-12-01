@@ -71,7 +71,14 @@ ALREADY_APPLIED = "already_applied"
 
 # Refusal checks, as reported.
 NO_TICKERS_ROW = "no_tickers_row"
-TICKERS_SPAN = "tickers_span"
+# The TICKERS span check has two causes: rows the old symbol's own TICKERS row
+# (another permaticker) covers, which belong to that security; and rows dated
+# before the new security's first price date (rule 5: they stay).
+OLD_SYMBOL_LISTING = "old_symbol_listing"
+BEFORE_FIRST_PRICE = "before_first_price"
+# Relative disagreement between the scale factors measured at the earliest and
+# latest overlap dates that the report flags for a check before --apply.
+FACTOR_CHECK_TOLERANCE = 0.01
 CLOSEUNADJ_MISMATCH = "closeunadj_mismatch"
 NO_SCALE_FACTOR = "no_scale_factor"
 
@@ -157,6 +164,15 @@ class RenameResult:
     tr_factor: float = 1.0
     factor_source: str = "none"
     factor_date: Optional[date] = None
+    # Price factor measured at the earliest overlap date, as a cross-check of
+    # the one measured at the latest (ADR 0024 scales at the latest).
+    px_factor_earliest: Optional[float] = None
+
+    @property
+    def factor_disagrees(self) -> bool:
+        if not self.moved or self.px_factor_earliest is None:
+            return False
+        return abs(self.px_factor / self.px_factor_earliest - 1) > FACTOR_CHECK_TOLERANCE
 
     @property
     def removed(self) -> List[Tuple[Bar, str]]:
@@ -184,6 +200,8 @@ class RenameResult:
             "tr_factor": self.tr_factor,
             "factor_source": self.factor_source,
             "factor_date": self.factor_date.isoformat() if self.factor_date else None,
+            "px_factor_earliest": self.px_factor_earliest,
+            "factor_disagrees": self.factor_disagrees,
         }
 
 
@@ -262,11 +280,16 @@ def plan_rename(
     eligible = [b for b in candidates if in_span(b.date)]
     result.rows_kept = len(candidates) - len(eligible)
     if not eligible:
-        return refuse(
-            TICKERS_SPAN,
-            f"none of {len(candidates)} row(s) lie in {rename.new}'s span from {security.first} "
-            f"outside {rename.old}'s own TICKERS rows",
+        covered = sum(
+            1 for b in candidates
+            if any(l.permaticker != security.permaticker and l.covers(b.date) for l in old_listings)
         )
+        before = sum(1 for b in candidates if b.date < security.first)
+        detail = (
+            f"of {len(candidates)} row(s), {covered} are covered by {rename.old}'s own TICKERS row "
+            f"and {before} predate {rename.new}'s first price date {security.first}"
+        )
+        return refuse(OLD_SYMBOL_LISTING if covered else BEFORE_FIRST_PRICE, detail)
 
     new_by_date = {b.date: b for b in new_bars}
     overlap = [(b, new_by_date[b.date]) for b in old_bars if b.date in new_by_date]
@@ -288,6 +311,9 @@ def plan_rename(
             result.px_factor = new_bar.close / old_bar.close
             result.tr_factor = new_bar.closeadj / old_bar.closeadj
             result.factor_source, result.factor_date = "overlap", old_bar.date
+            first_old, first_new = min(overlap, key=lambda pair: pair[0].date)
+            if first_old.close > 0 and first_new.close > 0:
+                result.px_factor_earliest = first_new.close / first_old.close
         else:
             factors = {split_factor(b, splits) for b in to_move}
             if None in factors:
@@ -506,7 +532,12 @@ class PriceRenamer:
         while symbol not in seen:
             seen.add(symbol)
             if listings.get(symbol):
-                return min(listings[symbol], key=lambda l: (l.first is None, l.first))
+                # A reused symbol can list an earlier company too: prefer the
+                # row whose span covers the rename date.
+                covering = [l for l in listings[symbol] if l.first and l.first <= rename.date
+                            and (l.last is None or rename.date <= l.last)]
+                pool = covering or listings[symbol]
+                return min(pool, key=lambda l: (l.first is None, l.first))
             nxt = [r for r in self._renames_from.get(symbol, []) if r.date >= after]
             if not nxt:
                 return None
@@ -684,6 +715,16 @@ def report(results: Sequence[RenameResult], *, applied: bool, limit: int = 25) -
         "  moved with a rescale (px or tr factor not 1): "
         f"{sum(1 for r in done if r.moved and (abs(r.px_factor - 1) > 1e-6 or abs(r.tr_factor - 1) > 1e-6))}",
     ]
+    disagree = [r for r in done if r.factor_disagrees]
+    lines.append(
+        f"  rescales whose earliest and latest overlap factors differ by more than "
+        f"{FACTOR_CHECK_TOLERANCE:.0%}: {len(disagree)}"
+    )
+    for r in disagree[:limit]:
+        lines.append(
+            f"    {r.table} {r.rename.old} -> {r.rename.new} ({r.rename.date}): latest {r.px_factor:.6g}, "
+            f"earliest {r.px_factor_earliest:.6g}"
+        )
     if checks:
         lines.append("Refused by check: " + ", ".join(f"{k}={v}" for k, v in sorted(checks.items())))
         for r in [r for r in results if r.status == REFUSED][:limit]:
@@ -708,7 +749,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         description="Apply ACTIONS renames to stored SEP/SFP history (ADR 0024). Read-only unless --apply.",
         parents=[create_shared_parser()],
     )
-    parser.add_argument("--apply", action="store_true", help="Write: back up, move, remove and log. Default is a dry run.")
+    parser.add_argument(
+        "--apply",
+        action="store_true",
+        help="Write: back up, move, log and remove. Default is a dry run. Pause the daily load while it runs.",
+    )
     parser.add_argument("--tickers", nargs="+", help="Only renames involving these symbols")
     parser.add_argument("--report", type=Path, help="Also write every result as JSON lines to this file")
     parser.add_argument("--limit", type=int, default=25, help="Rows per section in the printed report")
@@ -718,6 +763,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     client = get_client()
     renamer = PriceRenamer(client, apply=args.apply)
     tickers = {t.strip().upper() for v in (args.tickers or []) for t in v.split(",") if t.strip()}
+    if tickers and args.apply:
+        # A subset can apply B -> C before A -> B, leaving A's history on B.
+        parser.error("--tickers is for dry runs; --apply runs every rename so chains apply in order")
     results = renamer.run(tickers=tickers or None)
     print(report(results, applied=args.apply, limit=args.limit), flush=True)
     if args.report:
