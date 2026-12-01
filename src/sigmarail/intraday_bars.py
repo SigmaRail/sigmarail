@@ -2,7 +2,8 @@
 
 Rows are stored as each vendor delivered them. MarketParquet timestamps are New York
 wall-clock times labelled UTC, so the loader converts them to true UTC and changes
-nothing else. Both loaders record each completed unit in ``ext_price_5m_load_log``
+nothing else. Alpaca bars are requested and stored under the symbol each security
+traded under on the session date. Both loaders record each completed unit in ``ext_price_5m_load_log``
 and skip logged units, so an interrupted run can be started again.
 """
 
@@ -12,6 +13,7 @@ import argparse
 import os
 import re
 import time
+from collections import defaultdict
 from datetime import date, datetime, time as wall_time, timedelta
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional, Sequence
@@ -52,6 +54,7 @@ _ALPACA_SYMBOL = re.compile(r"^[A-Z][A-Z0-9]*(\.[A-Z0-9]+)?$")
 SIP_DELAY = timedelta(minutes=16)
 EXTENDED_OPEN = wall_time(4, 0)
 EXTENDED_CLOSE = wall_time(20, 0)
+CORPORATE_ACTIONS_URL = f"{alpaca_bars.DATA_URL}/v1/corporate-actions"
 # Exchanges whose listings trade on the consolidated tape. OTC symbols are left out.
 ALPACA_EXCHANGES = frozenset({"NYSE", "NASDAQ", "ARCA", "AMEX", "BATS"})
 
@@ -185,6 +188,107 @@ def alpaca_symbols(symbols: Iterable[str]) -> list[str]:
     return sorted(result)
 
 
+class SymbolHistory:
+    """Reads a MarketParquet symbol as the symbol its security traded under on a date.
+
+    MarketParquet files a security's whole history under one later symbol: a renamed
+    company appears under its new symbol, and a delisted one under its last symbol with
+    a ``-DELISTED`` suffix. Alpaca reads symbols as of the session date. Walking
+    Alpaca's ticker renames backward from the MarketParquet symbol gives the symbol for
+    the date. Only renames up to the last session the archive holds for that symbol
+    are walked, so a ticker taken by another company after a delisting is not followed.
+    """
+
+    def __init__(self, renames: Iterable[tuple[date, str, str]], last_sessions: dict[str, date]) -> None:
+        into: dict[str, list[tuple[date, str]]] = defaultdict(list)
+        for effective, old_symbol, new_symbol in renames:
+            into[new_symbol.upper()].append((effective, old_symbol.upper()))
+        self._into = {symbol: sorted(steps, reverse=True) for symbol, steps in into.items()}
+        self._last_sessions = last_sessions
+
+    def symbol_on(self, vendor_symbol: str, session_date: date) -> str:
+        current = vendor_symbol.strip().upper().removesuffix(DELISTED_SUFFIX)
+        # A rename takes effect on its date, so the old symbol applies to earlier sessions.
+        latest = self._last_sessions.get(vendor_symbol, date.max)
+        while True:
+            step = next(
+                ((effective, old) for effective, old in self._into.get(current, ()) if session_date < effective <= latest),
+                None,
+            )
+            if step is None:
+                return current
+            latest = step[0] - timedelta(days=1)
+            current = step[1]
+
+
+def fetch_symbol_renames(
+    *, credentials: dict[str, str], start_date: date, end_date: date, session: Any = None,
+) -> list[tuple[date, str, str]]:
+    """Read Alpaca's ticker renames as (effective date, old symbol, new symbol)."""
+    http = session or requests
+    renames: list[tuple[date, str, str]] = []
+    window_start = start_date
+    while window_start <= end_date:
+        window_end = min(end_date, date(window_start.year, 12, 31))
+        params: dict[str, Any] = {
+            "types": "name_change", "start": window_start.isoformat(), "end": window_end.isoformat(), "limit": 1000,
+        }
+        while True:
+            try:
+                response = http.get(CORPORATE_ACTIONS_URL, headers=alpaca_bars._headers(credentials), params=params, timeout=90)
+            except requests.RequestException as exc:
+                raise AlpacaImportError("Alpaca corporate-actions request failed") from exc
+            if response.status_code in (401, 403):
+                raise AlpacaImportError("Alpaca rejected the saved profile credentials for market data")
+            if response.status_code >= 400:
+                raise AlpacaImportError(f"Alpaca corporate-actions request failed (HTTP {response.status_code})")
+            payload = response.json()
+            for item in (payload.get("corporate_actions") or {}).get("name_changes") or []:
+                old_symbol, new_symbol = item.get("old_symbol"), item.get("new_symbol")
+                if old_symbol and new_symbol and old_symbol != new_symbol and item.get("process_date"):
+                    renames.append((date.fromisoformat(item["process_date"]), old_symbol, new_symbol))
+            if not payload.get("next_page_token"):
+                break
+            params["page_token"] = payload["next_page_token"]
+        window_start = window_end + timedelta(days=1)
+    return renames
+
+
+def marketparquet_last_sessions(client: Any) -> dict[str, date]:
+    """Last session the archive holds for each MarketParquet symbol."""
+    result = client.query(
+        f"SELECT symbol, max(session_date) FROM {PRICE_TABLE} WHERE source = {{source:String}} GROUP BY symbol",
+        parameters={"source": MARKETPARQUET},
+    )
+    return {symbol: last for symbol, last in result.result_rows}
+
+
+def session_symbols(client: Any, session_date: date, history: SymbolHistory) -> tuple[list[str], int]:
+    """Alpaca request list for a session and how many stored symbols had a different symbol on the date.
+
+    The archive sometimes keeps a name that another security held on the date, so a
+    stored symbol is asked for both as stored and as the rename walk reads it. Requests
+    are read as of the session date, so every bar Alpaca returns is the security that
+    traded under that symbol that day; matching them to archive rows is left to a
+    price comparison downstream.
+    """
+    result = client.query(
+        f"SELECT DISTINCT source, symbol FROM {PRICE_TABLE} WHERE session_date = {{day:Date}}",
+        parameters={"day": session_date},
+    )
+    requested: list[str] = []
+    renamed = 0
+    for source, symbol in result.result_rows:
+        plain = symbol.strip().upper().removesuffix(DELISTED_SUFFIX)
+        requested.append(plain)
+        if source == MARKETPARQUET:
+            walked = history.symbol_on(symbol, session_date)
+            if walked != plain:
+                requested.append(walked)
+                renamed += 1
+    return alpaca_symbols(requested), renamed
+
+
 def stored_symbols(client: Any, session_date: date) -> list[str]:
     """Symbols any vendor recorded on a session: the point-in-time list for that date."""
     result = client.query(
@@ -265,6 +369,9 @@ def load_alpaca_session(
 ) -> dict[str, Any]:
     """Fetch one session's 04:00 to 20:00 bars and insert them batch by batch.
 
+    Symbols are read as of the session date, so each bar is stored under the symbol
+    its security traded under that day.
+
     A session whose window has not fully passed the SIP delay is loaded as far as
     allowed and reported as incomplete, so the caller does not log it as done.
     """
@@ -282,7 +389,7 @@ def load_alpaca_session(
                 symbols[offset : offset + symbol_batch_size],
                 start_utc=start_utc, end_utc=end_utc, credentials=credentials,
                 feed=feed, adjustment=adjustment,
-                request_interval_seconds=request_interval_seconds, session=session,
+                request_interval_seconds=request_interval_seconds, session=session, asof=session_date,
             )
             requests_made += calls
             if rows:
@@ -315,9 +422,10 @@ def load_alpaca(
     """Load every unlogged session in a date range, one session at a time.
 
     Symbols for a session are, in order: the explicit list, the symbols already
-    stored for that date (MarketParquet's point-in-time list), or Alpaca's current
-    listings when the date has no stored bars yet. Sessions loaded for an explicit
-    list are not recorded in the load log.
+    stored for that date (MarketParquet's point-in-time list, plus the symbols Alpaca's
+    ticker renames give for that date), or Alpaca's current listings
+    when the date has no stored bars yet. Explicit symbols are read as of each session
+    date. Sessions loaded for an explicit list are not recorded in the load log.
     """
     sessions = alpaca_bars.fetch_market_calendar(
         start_date=start_date, end_date=end_date, credentials=credentials,
@@ -339,18 +447,30 @@ def load_alpaca(
         column_names=list(alpaca_bars.CALENDAR_COLUMNS),
     )
     explicit = alpaca_symbols(symbols) if symbols else None
+    history: Optional[SymbolHistory] = None
+    if not explicit:
+        today = (now or datetime.now(UTC)).astimezone(NY).date()
+        renames = fetch_symbol_renames(
+            credentials=credentials, start_date=min(item[0] for item in pending), end_date=today, session=session,
+        )
+        history = SymbolHistory(renames, marketparquet_last_sessions(client))
+        summary["renames"] = len(renames)
     active: Optional[list[str]] = None
     for session_date, _market_open, _market_close in pending:
-        session_symbols = explicit or stored_symbols(client, session_date)
-        symbol_source = "explicit" if explicit else "stored"
-        if not session_symbols:
+        renamed = 0
+        if explicit:
+            requested, symbol_source = explicit, "explicit"
+        else:
+            requested, renamed = session_symbols(client, session_date, history)
+            symbol_source = "stored"
+        if not requested:
             if active is None:
                 active = fetch_active_symbols(credentials=credentials, environment=environment, session=session)
-            session_symbols, symbol_source = active, "alpaca-active"
-        if not session_symbols:
+            requested, symbol_source = active, "alpaca-active"
+        if not requested:
             raise AlpacaImportError(f"No symbols are available for {session_date}")
         result = load_alpaca_session(
-            client, session_date=session_date, symbols=session_symbols, credentials=credentials,
+            client, session_date=session_date, symbols=requested, credentials=credentials,
             feed=feed, adjustment=adjustment, request_interval_seconds=request_interval_seconds,
             now=now, session=session,
         )
@@ -360,13 +480,13 @@ def load_alpaca(
         if result["complete"] and not explicit:
             _write_log(
                 client, ALPACA, alpaca_unit(session_date, feed, adjustment), session_date, result["bars"],
-                f"symbols={result['symbols']} symbol_source={symbol_source} requests={result['requests']}",
+                f"symbols={result['symbols']} symbol_source={symbol_source} renamed={renamed} requests={result['requests']}",
             )
             summary["sessions_loaded"] += 1
         else:
             summary["sessions_incomplete"] += 1
         log(
-            f"alpaca session={session_date} symbols={result['symbols']} source={symbol_source} "
+            f"alpaca session={session_date} symbols={result['symbols']} source={symbol_source} renamed={renamed} "
             f"bars={result['bars']} requests={result['requests']} complete={'yes' if result['complete'] else 'no'}"
         )
     return summary
