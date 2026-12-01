@@ -12,6 +12,7 @@ Living design documents. Each states its status and the revision it describes. D
 | [reference/liquid-universe.md](reference/liquid-universe.md) | Accepted | screening, price basis, missing history, incomplete-strategy rejection |
 | [reference/daily-momentum.md](reference/daily-momentum.md) | Accepted | ranking, allocation, exits and slot reuse |
 | [reference/example-strategies.md](reference/example-strategies.md) | Accepted | four example strategies beyond SPY, their capabilities, and what v3 can't express yet |
+| [reference/trend-template-breakout.md](reference/trend-template-breakout.md) | Reference | one stock through `trend-template-breakout`, slot by slot and session by session; what connects the slots |
 | [data-sources.md](data-sources.md) | Reference | Sharadar price bases, TICKERS rows per table, coverage dates, storage caveats |
 
 Superseded documents carry a note at the top pointing to their replacement and should not be followed.

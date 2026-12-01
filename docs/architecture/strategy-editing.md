@@ -238,7 +238,7 @@ The [example strategies](reference/example-strategies.md) are the shared fixture
   - every example loads into the editor and saves back unchanged;
   - priority and `once` controls, rule descriptions, and fields filtered by type.
 - **Runtime** (no LEAN, `StrategyRuntime` on synthetic sessions): each example has a short scenario with expected decisions per session, written like the existing reference documents:
-  - `trend-template-breakout`: entry size from risk, stop set, stop moved to breakeven at 2R once, a third sold at 3R once, a full exit below the 50-day average, and a 10-session cooldown that keeps the symbol out of the Universe.
+  - `trend-template-breakout`: entry size from risk, stop set, stop moved to breakeven at 2R once, a third sold at 3R once, a full exit below the 50-day average, and a 10-session cooldown that the Portfolio entry rule reads, so the symbol isn't bought back.
   - `pullback-in-uptrend`: a time exit after `hold_days`, and an exit on recovery.
   - `liquid-rs-leaders`: an exit when the name leaves the universe, and allocation capped at `max_names`.
   - `etf-momentum-rotation`: rotation, and going to cash.
