@@ -28,7 +28,6 @@ from __future__ import annotations
 import argparse
 import functools
 import json
-import os
 import re
 import subprocess
 import sys
@@ -206,7 +205,6 @@ def merged(branch: str) -> bool:
 
 
 def hook() -> str:
-    session = os.environ.get("CLAUDE_CODE_HOST_SESSION_ID") or os.environ.get("CLAUDE_CODE_SESSION_ID") or ""
     try:
         cached = (HOOK_CACHE.read_text(), time.time() - HOOK_CACHE.stat().st_mtime)
     except OSError:
@@ -236,8 +234,6 @@ def hook() -> str:
     ]
     if stale:
         lines += ["", stale]
-    if session:
-        lines += ["", "This session's ID: " + session]
     return "\n".join(lines)
 
 
