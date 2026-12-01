@@ -157,6 +157,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._decisions = []
         self._sessions = []
         self._corporate_actions = []
+        # The benchmark's raw closes and corporate actions, captured with the run (ADR 0014)
+        # so its total return is computed from the run's own evidence.
+        self._benchmark = {"symbol": spec.benchmark, "price_basis": "raw", "closes": [], "corporate_actions": []}
         self._pending_splits = {}
         self.Schedule.On(
             self.DateRules.EveryDay(anchor),
@@ -314,6 +317,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
     def OnData(self, data):
         self._record_corporate_actions(data)
+        self._record_benchmark(data)
         has_bars = False
         for ticker, symbol in self._symbols.items():
             if not data.Bars.ContainsKey(symbol):
@@ -331,6 +335,27 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         # Split and dividend slices arrive before the session's bar; record one state per session.
         if has_bars:
             self._record_session()
+
+    def _record_benchmark(self, data):
+        """Record the benchmark's raw close and any split or dividend LEAN applied to it."""
+        anchor = self._anchor
+        session = _as_date(self.Time).isoformat()
+        if data.Splits.ContainsKey(anchor):
+            split = data.Splits[anchor]
+            if split.Type == SplitType.SplitOccurred:
+                self._benchmark["corporate_actions"].append(
+                    {"session": session, "type": "split", "split_factor": float(split.SplitFactor),
+                     "reference_price": float(split.ReferencePrice)}
+                )
+        if data.Dividends.ContainsKey(anchor):
+            dividend = data.Dividends[anchor]
+            self._benchmark["corporate_actions"].append(
+                {"session": session, "type": "dividend", "distribution": float(dividend.Distribution),
+                 "reference_price": float(dividend.ReferencePrice)}
+            )
+        if data.Bars.ContainsKey(anchor):
+            bar = data.Bars[anchor]
+            self._benchmark["closes"].append({"session": _as_date(bar.Time).isoformat(), "close": float(bar.Close)})
 
     def _record_corporate_actions(self, data):
         """Record splits and dividends LEAN applied before this slice reached OnData."""
@@ -407,6 +432,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             "slot_records": self._runtime.records,
             "sessions": self._sessions,
             "corporate_actions": self._corporate_actions,
+            "benchmark": self._benchmark,
             "orders": [r for _, r in sorted(self._orders.items())],
         }
         results = Path("/Results")

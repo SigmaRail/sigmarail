@@ -166,16 +166,22 @@ def test_a_recorded_ledger_still_wins_over_v3_sessions():
     assert evidence["final_cash"] == "2"
 
 
-def test_v3_report_states_the_benchmark_total_return(client):
+def test_v3_report_reads_an_uncaptured_benchmark_at_report_time_and_says_so(client):
     report = get_backtest_report(client, RUN_ID)
 
     benchmark = report["metric_metadata"]["benchmark"]
     assert benchmark["status"] == "available", benchmark
-    assert (benchmark["ticker"], benchmark["base_session"], benchmark["end_session"]) == ("SPY", "2025-05-30", "2025-06-16")
-    assert report["metrics"]["benchmark_return"] == pytest.approx(0.04)
-    assert report["metrics"]["spy_return"] == pytest.approx(0.04)
-    assert report["metrics"]["relative_return"] == pytest.approx(TOTAL_RETURN - 0.04)
-    assert "benchmark_invalid_or_unavailable" not in {w["code"] for w in report["validity_warnings"]}
+    assert (benchmark["ticker"], benchmark["base_session"], benchmark["end_session"]) == ("SPY", "2025-06-02", "2025-06-16")
+    assert (benchmark["source"], benchmark["captured_with_run"]) == ("daily_prices.closeadj", False)
+    assert benchmark["note"] == "benchmark read at report time, not captured with the run"
+    assert benchmark["read_on"]
+    assert report["metrics"]["benchmark_return"] == pytest.approx(104.0 / 101.0 - 1)
+    assert report["metrics"]["spy_return"] == pytest.approx(104.0 / 101.0 - 1)
+    assert report["metrics"]["relative_return"] == pytest.approx(TOTAL_RETURN - (104.0 / 101.0 - 1))
+    codes = {w["code"]: w["message"] for w in report["validity_warnings"]}
+    assert "benchmark_invalid_or_unavailable" not in codes
+    assert "not captured with the run" in codes["benchmark_read_at_report_time"]
+    assert benchmark["read_on"] in codes["benchmark_read_at_report_time"]
 
 
 def test_v3_benchmark_is_unavailable_when_a_session_has_no_close():
@@ -189,3 +195,44 @@ def test_v3_benchmark_is_unavailable_when_a_session_has_no_close():
     assert benchmark["missing_sessions"] == ["2025-06-03"]
     assert report["metrics"]["benchmark_return"] is None
     assert "benchmark_invalid_or_unavailable" in {w["code"] for w in report["validity_warnings"]}
+
+
+def test_v3_report_uses_the_benchmark_captured_with_the_run():
+    # Raw closes 200 -> 202 -> 101 after a 2-for-1 split -> 103 with a 1.00 dividend on its ex-date.
+    sessions = [{**s, "session": day} for s, day in zip(SESSIONS + [SESSIONS[-1]],
+                                                        ["2025-06-02", "2025-06-03", "2025-06-16", "2025-06-17"])]
+    captured = {
+        "symbol": "SPY", "price_basis": "raw",
+        "closes": [{"session": "2025-06-02", "close": 200.0}, {"session": "2025-06-03", "close": 202.0},
+                   {"session": "2025-06-16", "close": 101.0}, {"session": "2025-06-17", "close": 103.0}],
+        "corporate_actions": [
+            {"session": "2025-06-16", "type": "split", "split_factor": 0.5, "reference_price": 202.0},
+            {"session": "2025-06-17", "type": "dividend", "distribution": 1.0, "reference_price": 101.0},
+        ],
+    }
+    client = _Client({"v3_sessions": json.dumps({**V3_SESSIONS, "sessions": sessions, "benchmark": captured})},
+                     benchmark_closes={})
+
+    report = get_backtest_report(client, RUN_ID)
+
+    benchmark = report["metric_metadata"]["benchmark"]
+    assert (benchmark["status"], benchmark["source"], benchmark["captured_with_run"]) == (
+        "available", "v3_sessions.benchmark", True)
+    assert "note" not in benchmark and client.benchmark_queries == []
+    expected = (202.0 / 200.0) * (101.0 / (202.0 * 0.5)) * ((103.0 + 1.0) / 101.0) - 1
+    assert report["metrics"]["benchmark_return"] == pytest.approx(expected)
+    assert benchmark["dividends_applied"] == 1
+    assert "benchmark_read_at_report_time" not in {w["code"] for w in report["validity_warnings"]}
+
+
+def test_a_captured_benchmark_missing_a_session_close_is_unavailable():
+    captured = {"symbol": "SPY", "price_basis": "raw", "corporate_actions": [],
+                "closes": [{"session": "2025-06-02", "close": 200.0}, {"session": "2025-06-16", "close": 210.0}]}
+    client = _Client({"v3_sessions": json.dumps({**V3_SESSIONS, "benchmark": captured})})
+
+    benchmark = get_backtest_report(client, RUN_ID)["metric_metadata"]["benchmark"]
+
+    assert (benchmark["status"], benchmark["reason"], benchmark["missing_sessions"]) == (
+        "unavailable", "missing_market_observation", ["2025-06-03"])
+    # A captured series is never silently replaced by the warehouse.
+    assert client.benchmark_queries == []

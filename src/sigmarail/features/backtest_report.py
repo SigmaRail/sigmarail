@@ -186,31 +186,42 @@ def benchmark_metrics(
         result["reason"] = "invalid_series"
         return result
 
-def v3_benchmark_metrics(client: Any, v3_sessions: Any, portfolio_return: Any = None) -> dict[str, Any]:
-    """Benchmark evidence for a version 3 run, from the run spec's benchmark ticker.
+#: Label for a benchmark the report reads from the warehouse instead of the run's own evidence.
+BENCHMARK_READ_AT_REPORT_TIME = "benchmark read at report time, not captured with the run"
 
-    Version 3 runs write no benchmark sidecar, and LEAN's own Benchmark chart is empty on the
-    ClickHouse image. The benchmark's total return is read from ``daily_prices.closeadj`` over
-    the run's own sessions (the ``v3_sessions`` artifact): from the close of the session before
-    the first run session, when the run held only its starting cash, to the close of the last
-    run session. That is the same interval as the portfolio's total return from starting cash
-    to final equity. Every run session must have a benchmark close, or the benchmark is
-    unavailable with a reason.
+
+def v3_benchmark_metrics(
+    client: Any, v3_sessions: Any, portfolio_return: Any = None, *, read_on: Any = None,
+) -> dict[str, Any]:
+    """Benchmark evidence for a version 3 run, for the run spec's benchmark ticker.
+
+    The interval is the run's own sessions (``v3_sessions``), from the first run session's close
+    to the last run session's close. The first session is never traded (it has no completed
+    prior session to decide on), so equity at its close is the starting cash and the portfolio's
+    total return covers the same interval.
+
+    Runs capture the benchmark's raw closes and the splits and dividends LEAN applied in
+    ``v3_sessions.benchmark`` (ADR 0014); the total return chains
+    ``(close + dividend) / (previous close * split factor)`` over those sessions. Runs recorded
+    before that capture fall back to ``daily_prices.closeadj`` read when the report is built,
+    labelled as such with the read date, because the warehouse can be restated later. LEAN's own
+    Benchmark chart is not used: it is empty on the ClickHouse image.
     """
     import math
-    from datetime import date, timedelta
+    from datetime import date, datetime, timezone
 
-    result = {"status": "unavailable", "reason": "missing_series", "ticker": None,
-              "price_basis": "adjusted_total_return", "source": "daily_prices.closeadj",
-              "evaluated": "when_report_built", "observation_count": 0,
-              "base_session": None, "end_session": None,
-              "relative_return": None, "benchmark_return": None}
+    result: dict[str, Any] = {
+        "status": "unavailable", "reason": "missing_series", "ticker": None,
+        "price_basis": "total_return", "source": None, "captured_with_run": None,
+        "observation_count": 0, "base_session": None, "end_session": None,
+        "relative_return": None, "benchmark_return": None,
+    }
     run_spec = v3_sessions.get("run_spec") if isinstance(v3_sessions, dict) else None
     ticker = run_spec.get("benchmark") if isinstance(run_spec, dict) else None
     if not isinstance(ticker, str) or not ticker.strip():
         result["reason"] = "invalid_series"
         return result
-    ticker = ticker.strip().upper()
+    ticker = ticker.strip()
     result["ticker"] = ticker
     try:
         sessions = sorted({date.fromisoformat(str(s["session"])[:10])
@@ -218,48 +229,86 @@ def v3_benchmark_metrics(client: Any, v3_sessions: Any, portfolio_return: Any = 
     except (KeyError, TypeError, ValueError):
         result["reason"] = "invalid_market_observations"
         return result
-    if not sessions:
-        result["reason"] = "missing_market_observations"
+    if len(sessions) < 2:
+        result["reason"] = "short_series"
         return result
+
+    def finish(growth: float) -> dict[str, Any]:
+        benchmark_return = growth - 1.0
+        try:
+            strategy_return = float(portfolio_return)
+            if not math.isfinite(strategy_return):
+                strategy_return = None
+        except (TypeError, ValueError, OverflowError):
+            strategy_return = None
+        result.update(status="available", reason=None, observation_count=len(sessions),
+                      base_session=sessions[0].isoformat(), end_session=sessions[-1].isoformat(),
+                      benchmark_return=benchmark_return,
+                      relative_return=(strategy_return - benchmark_return
+                                       if strategy_return is not None else None))
+        return result
+
+    def check(closes: dict[date, float]) -> str | None:
+        missing = [day for day in sessions if day not in closes]
+        if missing:
+            result["missing_sessions"] = [day.isoformat() for day in missing]
+            return "missing_market_observation"
+        if any(not math.isfinite(closes[day]) or closes[day] <= 0 for day in sessions):
+            return "invalid_price"
+        return None
+
+    captured = v3_sessions.get("benchmark")
+    if isinstance(captured, dict):
+        result.update(source="v3_sessions.benchmark", captured_with_run=True)
+        if captured.get("symbol") != ticker or captured.get("price_basis") != "raw":
+            result["reason"] = "invalid_series"
+            return result
+        try:
+            closes = {date.fromisoformat(str(row["session"])[:10]): float(row["close"])
+                      for row in captured.get("closes") or []}
+            dividends: dict[date, float] = {}
+            split_factors: dict[date, float] = {}
+            for action in captured.get("corporate_actions") or []:
+                day = date.fromisoformat(str(action["session"])[:10])
+                if action.get("type") == "dividend":
+                    dividends[day] = dividends.get(day, 0.0) + float(action["distribution"])
+                elif action.get("type") == "split":
+                    split_factors[day] = split_factors.get(day, 1.0) * float(action["split_factor"])
+        except (KeyError, TypeError, ValueError):
+            result["reason"] = "invalid_observation"
+            return result
+        reason = check(closes)
+        if reason is None and any(not math.isfinite(f) or f <= 0 for f in split_factors.values()):
+            reason = "invalid_observation"
+        if reason:
+            result["reason"] = reason
+            return result
+        growth = 1.0
+        for previous, day in zip(sessions, sessions[1:]):
+            # A split's factor (old/new shares) restates the previous close to the new basis.
+            growth *= (closes[day] + dividends.get(day, 0.0)) / (closes[previous] * split_factors.get(day, 1.0))
+        result["dividends_applied"] = sum(1 for day in dividends if sessions[0] < day <= sessions[-1])
+        return finish(growth)
+
+    read_on = read_on or datetime.now(timezone.utc).date()
+    result.update(source="daily_prices.closeadj", captured_with_run=False,
+                  note=BENCHMARK_READ_AT_REPORT_TIME, read_on=str(read_on))
     rows = client.query(
         "SELECT toString(date), closeadj FROM daily_prices FINAL"
         " WHERE ticker = %(ticker)s AND date >= %(start)s AND date <= %(end)s ORDER BY date",
-        parameters={"ticker": ticker, "start": (sessions[0] - timedelta(days=10)).isoformat(),
-                    "end": sessions[-1].isoformat()},
+        parameters={"ticker": ticker, "start": sessions[0].isoformat(), "end": sessions[-1].isoformat()},
     )
-    closes: dict[date, float] = {}
+    closes = {}
     for day, close in rows.result_rows:
         try:
-            value = float(close)
-            closes[date.fromisoformat(str(day)[:10])] = value
+            closes[date.fromisoformat(str(day)[:10])] = float(close)
         except (TypeError, ValueError):
             continue
-    if any(not math.isfinite(v) or v <= 0 for v in closes.values()):
-        result["reason"] = "invalid_price"
+    reason = check(closes)
+    if reason:
+        result["reason"] = reason
         return result
-    before = [day for day in closes if day < sessions[0]]
-    if not before:
-        result["reason"] = "short_series"
-        return result
-    base = max(before)
-    missing = [day for day in sessions if day not in closes]
-    if missing:
-        result["reason"] = "missing_market_observation"
-        result["missing_sessions"] = [day.isoformat() for day in missing]
-        return result
-    benchmark_return = closes[sessions[-1]] / closes[base] - 1.0
-    try:
-        strategy_return = float(portfolio_return)
-        if not math.isfinite(strategy_return):
-            strategy_return = None
-    except (TypeError, ValueError, OverflowError):
-        strategy_return = None
-    result.update(status="available", reason=None, observation_count=len(sessions) + 1,
-                  base_session=base.isoformat(), end_session=sessions[-1].isoformat(),
-                  benchmark_return=benchmark_return,
-                  relative_return=(strategy_return - benchmark_return
-                                   if strategy_return is not None else None))
-    return result
+    return finish(closes[sessions[-1]] / closes[sessions[0]])
 
 
 def closed_trade_metrics(artifact: Any) -> dict[str, Any]:
@@ -482,6 +531,11 @@ def _validity_warnings(
     if benchmark.get("status") != "available":
         add("benchmark_invalid_or_unavailable", "Benchmark-relative metrics are unavailable.",
             "Review metric_metadata.benchmark.reason and provide valid, aligned benchmark evidence for the run period.")
+    if benchmark.get("status") == "available" and benchmark.get("captured_with_run") is False:
+        add("benchmark_read_at_report_time",
+            f"Benchmark: {benchmark.get('ticker')} total return from {benchmark.get('source')}, "
+            f"read {benchmark.get('read_on')}; {BENCHMARK_READ_AT_REPORT_TIME}.",
+            "Treat benchmark-relative metrics as indicative; a re-run captures the benchmark with the run.")
     if costs is not None and costs.get("stated") is not True:
         add("costs_unstated", "The run did not state fees and slippage; results are not cost-adjusted.",
             "Re-run with explicit costAssumptions (commission_per_share, commission_minimum, slippage_bps).")
