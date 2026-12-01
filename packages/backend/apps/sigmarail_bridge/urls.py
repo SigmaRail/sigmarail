@@ -35,6 +35,7 @@ from .strategy_framework_templates import (
 from .views import (
     DomainAPIRouteView,
     RuntimeIdentityView,
+    WorkspaceBacktestRunsView,
     WorkspaceSavedScreenDetailView,
     WorkspaceSavedScreensView,
     WorkspaceStrategyEditView,
@@ -115,6 +116,7 @@ urlpatterns += [
         WorkspaceSavedScreenDetailView.as_view(),
         name="workspace-saved-screen-detail",
     ),
+    re_path(r"^backtests/runs/?$", WorkspaceBacktestRunsView.as_view(), name="workspace-backtest-runs"),
     re_path(r"^backtests/specs/?$", WorkspaceStrategySpecsView.as_view(), name="workspace-strategy-specs"),
     re_path(
         r"^backtests/specs/(?P<ir_id>[^/]+)/edit/?$",

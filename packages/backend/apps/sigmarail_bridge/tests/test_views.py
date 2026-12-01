@@ -447,33 +447,82 @@ def test_backtest_catalog_hides_other_workspaces_and_unassigned_legacy_rows(
         job_id="private-job",
         run_id="private-job",
     )
+    WorkspaceStrategyReference.objects.create(
+        tenant=tenant, created_by=user, owner_user=user, ir_id="owned-strategy",
+        title="Owned strategy", spec={"kind": "x"}, content_hash="b" * 64, synced=True,
+    )
+    WorkspaceBacktestReference.objects.filter(job_id="owned-job").update(strategy_content_hash="a" * 64)
+    warehouse = FakeRunTables([
+        {"run_id": "owned-job", "ir_id": "owned-strategy", "run_timestamp": "2026-11-30 10:00:00"},
+        {"run_id": "private-job", "ir_id": "private-strategy", "run_timestamp": "2026-11-30 11:00:00"},
+        {"run_id": "legacy-run", "ir_id": "legacy-strategy", "run_timestamp": "2026-11-30 12:00:00"},
+    ])
     client = APIClient()
     client.force_authenticate(user=user)
-    upstream_request = httpx.Request("GET", "http://studio-api.internal:8001/api/backtests/runs")
-    upstream_response = httpx.Response(
-        200,
-        request=upstream_request,
-        json={
-            "runs": [
-                {"run_id": "owned-job", "ir_id": "owned-strategy"},
-                {"run_id": "private-job", "ir_id": "private-strategy"},
-                {"run_id": "legacy-run", "ir_id": "legacy-strategy"},
-            ],
-            "count": 3,
-        },
-    )
 
-    with patch("apps.sigmarail_bridge.views.dispatch_api_request", return_value=upstream_response):
+    with patch("apps.sigmarail_bridge.core_data._clickhouse_client", return_value=warehouse), \
+            patch("apps.sigmarail_bridge.views.dispatch_api_request") as studio:
         response = client.get(
             "/api/backtests/runs",
             HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id),
         )
 
     assert response.status_code == 200
+    studio.assert_not_called()
     runs = {run["run_id"]: run for run in response.json()["runs"]}
     assert set(runs) == {"owned-job"}
     assert runs["owned-job"]["is_shared"] is False
+    # The title and current revision come from the stored strategy, not a ClickHouse table.
+    assert runs["owned-job"]["spec_title"] == "Owned strategy"
+    assert runs["owned-job"]["spec_ir_content_hash"] == "b" * 64
+    assert runs["owned-job"]["revision_stale"] is True
     assert response.json()["count"] == 1
+    assert not any("strategy_algorithm_specs" in sql for sql in warehouse.statements)
+    assert warehouse.closed
+
+
+def test_backtest_run_list_reports_a_warehouse_failure(user, tenant, tenant_membership_factory):
+    tenant_membership_factory(user=user, tenant=tenant)
+    WorkspaceBacktestReference.objects.create(tenant=tenant, ir_id="s", job_id="j", run_id="j", created_by=user)
+    warehouse = FakeRunTables([], fail=True)
+    client = APIClient()
+    client.force_authenticate(user=user)
+
+    with patch("apps.sigmarail_bridge.core_data._clickhouse_client", return_value=warehouse):
+        response = client.get("/api/backtests/runs", HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id))
+
+    assert response.status_code == 502
+
+
+class FakeRunTables:
+    """``strategy_runs`` with the given rows and an empty ``backtest_jobs``."""
+
+    def __init__(self, runs, fail=False):
+        self.runs, self.fail, self.statements, self.closed = runs, fail, [], False
+
+    def query(self, sql, parameters=None):
+        if self.fail:
+            raise RuntimeError("warehouse down")
+        self.statements.append(sql)
+        ids = set((parameters or {}).get("ids") or [])
+        if "backtest_jobs" in sql:
+            rows = []
+        else:
+            rows = [r for r in self.runs if r["run_id"] in ids]
+        if "count()" in sql:
+            return _result(["n"], [[len(rows)]])
+        columns = ["run_id", "ir_id", "run_timestamp"]
+        return _result(columns, [[r[c] for c in columns] for r in rows])
+
+    def close(self):
+        self.closed = True
+
+
+def _result(columns, rows):
+    class Result:
+        column_names = columns
+        result_rows = rows
+    return Result()
 
 
 def test_optimizer_launch_assigns_session_variants_and_jobs_to_workspace(user, tenant, tenant_membership_factory):
