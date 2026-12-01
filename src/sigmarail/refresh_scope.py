@@ -6,8 +6,9 @@ Two kinds of change are planned separately:
   own latest stored date. The latest date is rewritten too, so a partly written
   last session is completed.
 * **Restated history.** A ticker is restated when its SEP/SFP prices differ from
-  the values stored in ``daily_metrics``, or SEP/SFP has a row ``daily_metrics``
-  lacks on a date it already covers (history moved by a rename, ADR 0024). Restated tickers are refreshed over
+  the values stored in ``daily_metrics``, or SEP/SFP has a row that
+  ``daily_metrics`` or ``daily_prices`` lacks on a date the table already covers
+  (history moved by a rename, ADR 0024, or a partly written insert). Restated tickers are refreshed over
   their full history in per-ticker transforms. Date-scoped transforms refresh
   every ticker from the earliest *action date*, the date from which a restated
   ticker's scale-invariant inputs (returns, ratios, ranks) changed.
@@ -79,6 +80,8 @@ class RefreshPlan:
     """The restatements found at the start of one populate run."""
 
     restated: Dict[str, RestatedTicker] = field(default_factory=dict)
+    # Restated tickers with SEP/SFP rows that daily_prices lacks.
+    missing_price_rows: Set[str] = field(default_factory=set)
 
     @property
     def tickers(self) -> List[str]:
@@ -98,6 +101,21 @@ class RefreshPlan:
             return None
         return min(r.first_diff for r in self.restated.values())
 
+    def add(self, found: RestatedTicker) -> None:
+        """Record a restated ticker, widening an entry already in the plan."""
+        known = self.restated.get(found.ticker)
+        if known is None:
+            self.restated[found.ticker] = found
+            return
+        breaks = [b for b in (known.ratio_break, found.ratio_break) if b]
+        self.restated[found.ticker] = RestatedTicker(
+            ticker=found.ticker,
+            first_diff=min(known.first_diff, found.first_diff),
+            last_diff=max(known.last_diff, found.last_diff),
+            ratio_break=min(breaks) if breaks else None,
+            split_adjusted_changed=known.split_adjusted_changed or found.split_adjusted_changed,
+        )
+
     def restated_benchmarks(self, benchmarks: Iterable[str]) -> List[str]:
         """Declared benchmarks whose split-adjusted prices were restated."""
         return [
@@ -115,6 +133,8 @@ class RefreshPlan:
         more = len(self.restated) - limit
         if more > 0:
             preview += f", … (+{more} more)"
+        if self.missing_price_rows:
+            preview += f"; {len(self.missing_price_rows)} with rows missing from daily_prices"
         return (
             f"{len(self.restated)} restated ticker(s); history from {self.history_start}, "
             f"action date {self.action_date}: {preview}"
@@ -314,9 +334,39 @@ def ticker_ranges(tickers: Iterable[str], buckets: int) -> List[tuple]:
     return list(zip(lows, highs))
 
 
-def detect_restatements(client, *, buckets: int = DEFAULT_BUCKETS, settings: Optional[Dict] = None) -> RefreshPlan:
-    """Compare SEP/SFP with daily_metrics and return the restated tickers."""
-    sql = restatement_query()
+def price_coverage_query() -> str:
+    """Per-ticker SEP/SFP rows missing from ``daily_prices``, for one range [lo, hi).
+
+    Returns (ticker, first_missing, last_missing). Only dates the price spine
+    already covers count: later dates are new sessions. Value comparison cannot
+    see a partly written insert, so keys are compared over full history.
+    """
+    in_range = "ticker >= {lo:String} AND ({hi:String} = '' OR ticker < {hi:String})"
+    in_range_p = in_range.replace("ticker", "p.ticker")
+    return f"""
+WITH
+src AS (
+    SELECT p.ticker AS ticker, p.date AS date
+    FROM sep AS p
+    INNER JOIN tickers AS tk FINAL ON tk.ticker = p.ticker AND tk.`table` IN ('SEP', 'stocks')
+    WHERE {in_range_p}
+    UNION ALL
+    SELECT p.ticker AS ticker, p.date AS date
+    FROM sfp AS p
+    INNER JOIN tickers AS tk FINAL ON tk.ticker = p.ticker AND tk.`table` IN ('SFP', 'funds')
+    WHERE {in_range_p}
+)
+SELECT s.ticker AS ticker, min(s.date) AS first_missing, max(s.date) AS last_missing
+FROM src AS s
+LEFT ANTI JOIN (SELECT ticker, date FROM daily_prices WHERE {in_range}) AS t
+    ON s.ticker = t.ticker AND s.date = t.date
+WHERE s.date <= (SELECT max(date) FROM daily_prices)
+GROUP BY s.ticker
+ORDER BY s.ticker
+"""
+
+
+def _price_ticker_ranges(client, buckets: int, settings: Optional[Dict]) -> List[tuple]:
     names = [
         r[0] for r in client.query(
             "SELECT DISTINCT ticker FROM tickers FINAL "
@@ -324,20 +374,43 @@ def detect_restatements(client, *, buckets: int = DEFAULT_BUCKETS, settings: Opt
             settings=settings or {},
         ).result_rows
     ]
+    return ticker_ranges(names, buckets)
+
+
+def detect_restatements(client, *, buckets: int = DEFAULT_BUCKETS, settings: Optional[Dict] = None) -> RefreshPlan:
+    """Compare SEP/SFP with daily_metrics and daily_prices; return the restated tickers.
+
+    Every query runs per ticker range, over full history. A query that fails
+    raises: a check that could not run must not read as "nothing to refresh".
+    """
+    sql = restatement_query()
+    coverage_sql = price_coverage_query()
     plan = RefreshPlan()
-    for lo, hi in ticker_ranges(names, buckets):
-        result = client.query(sql, parameters={"lo": lo, "hi": hi}, settings=settings or {})
+    for lo, hi in _price_ticker_ranges(client, buckets, settings):
+        parameters = {"lo": lo, "hi": hi}
+        result = client.query(sql, parameters=parameters, settings=settings or {})
         for ticker, first_diff, last_diff, ratio_break, split_changed in result.result_rows:
             first, last = _as_date(first_diff), _as_date(last_diff)
             if first is None or last is None:
                 continue
-            plan.restated[ticker] = RestatedTicker(
+            plan.add(RestatedTicker(
                 ticker=ticker,
                 first_diff=first,
                 last_diff=last,
                 ratio_break=_as_date(ratio_break),
                 split_adjusted_changed=bool(split_changed),
-            )
+            ))
+        result = client.query(coverage_sql, parameters=parameters, settings=settings or {})
+        for ticker, first_missing, last_missing in result.result_rows:
+            first, last = _as_date(first_missing), _as_date(last_missing)
+            if first is None or last is None:
+                continue
+            # daily_metrics does not read the spine, so a row missing only
+            # from daily_prices changes no stored benchmark price.
+            plan.add(RestatedTicker(
+                ticker=ticker, first_diff=first, last_diff=last, split_adjusted_changed=False,
+            ))
+            plan.missing_price_rows.add(ticker)
     return plan
 
 

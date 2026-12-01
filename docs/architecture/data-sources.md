@@ -16,7 +16,7 @@ Field names follow the source ([ADR 0021](../adr/0021-source-field-names.md)): a
 
 Sharadar rewrites a ticker's whole history after a split (`close` and the rest) or a cash dividend (`closeadj` only), and restamps `lastupdated` on many rows it does not change. The nightly `sigmarail-populate` therefore plans its refresh from values, not timestamps ([ADR 0031](../adr/0031-ticker-scoped-refresh.md), [ADR 0032](../adr/0032-refresh-from-action-date.md)):
 
-- A ticker is restated when its SEP/SFP prices differ from `daily_metrics`. Its action date is the last differing row, or an older month where the source-to-stored `closeadj` ratio shifts.
+- A ticker is restated when its SEP/SFP prices differ from `daily_metrics`, or SEP/SFP has a row that `daily_metrics` or `daily_prices` lacks on a date the table already covers. Its action date is the last differing or missing row, or an older month where the source-to-stored `closeadj` ratio shifts. Both comparisons cover full history, one ticker range at a time.
 - Transforms with `"grain": "ticker"` (they store adjusted price levels or read forward windows) rewrite restated tickers over their full history.
 - Every price-derived transform rewrites all tickers from the earliest action date, and from its own latest stored date for new sessions.
 - `sigmarail-populate --metrics all --plan` logs the plan and each transform's range without writing anything.
