@@ -1,10 +1,11 @@
 """The 2026-12-01 migration copies legacy analyst estimate tables into the module tables."""
 
-import re
+import time
 from datetime import date
 from pathlib import Path
 
 import clickhouse_connect
+from clickhouse_connect.driver.exceptions import OperationalError
 import pytest
 
 from sigmarail.sql_script import split_sql_statements
@@ -49,7 +50,14 @@ LEGACY_TABLES = [
     ENGINE = ReplacingMergeTree(lastupdated)
     ORDER BY (ticker, date, dimension, reportperiod)
     """,
+    """
+    CREATE TABLE screener_price_tech_daily
+    (ticker String, date Date, lastupdated DateTime DEFAULT now())
+    ENGINE = ReplacingMergeTree(lastupdated)
+    ORDER BY (ticker, date)
+    """,
 ]
+SESSIONS = [date(2024, 1, d) for d in range(2, 32) if date(2024, 1, d).weekday() < 5]
 
 CONSENSUS_COLUMNS = ["ticker", "asof_date", "vendor", "metric", "periodicity", "relative_period", "period_end_date", "mean"]
 CONSENSUS_ROWS = [
@@ -86,12 +94,21 @@ def _end_of(day: date):
 def migrated(sigmarail_clickhouse_service):
     if sigmarail_clickhouse_service is None:
         pytest.skip("Use --sigmarail-clickhouse to run ClickHouse migration tests")
-    admin = clickhouse_connect.get_client(
-        host=sigmarail_clickhouse_service["host"],
-        port=int(sigmarail_clickhouse_service["http_port"]),
-        username="default",
-        password="",
-    )
+    # The service fixture can hand over the port a moment before ClickHouse accepts queries.
+    deadline = time.monotonic() + 60
+    while True:
+        try:
+            admin = clickhouse_connect.get_client(
+                host=sigmarail_clickhouse_service["host"],
+                port=int(sigmarail_clickhouse_service["http_port"]),
+                username="default",
+                password="",
+            )
+            break
+        except OperationalError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(1)
     admin.command(f"DROP DATABASE IF EXISTS {DATABASE}")
     admin.command(f"CREATE DATABASE {DATABASE}")
     client = clickhouse_connect.get_client(
@@ -104,10 +121,11 @@ def migrated(sigmarail_clickhouse_service):
     try:
         for ddl in LEGACY_TABLES:
             client.command(ddl)
+        # Module tables and the module's transform view, as sigmarail-schema installs them.
         for name in sorted(p.name for p in MODULE.glob("*.sql")):
             for statement in split_sql_statements((MODULE / name).read_text(encoding="utf-8")):
-                if re.search(r"(?im)^\s*CREATE\s+TABLE\b", statement):
-                    client.command(statement)
+                client.command(statement)
+        client.insert("screener_price_tech_daily", [(t, d) for t in ("AAA", "BBB") for d in SESSIONS], column_names=["ticker", "date"])
         client.insert("analyst_consensus_asof", CONSENSUS_ROWS, column_names=CONSENSUS_COLUMNS)
         client.insert("analyst_actuals", ACTUAL_ROWS, column_names=ACTUAL_COLUMNS)
         client.insert("sf1", SF1_ROWS, column_names=SF1_COLUMNS)
@@ -161,3 +179,32 @@ def test_running_again_adds_no_rows(migrated):
         migrated.command(statement)
     assert migrated.query("SELECT count() FROM ext_analyst_estimates_analyst_actuals FINAL").result_rows[0][0] == len(ACTUAL_ROWS)
     assert migrated.query("SELECT count() FROM ext_analyst_estimates_analyst_consensus_asof FINAL").result_rows[0][0] == len(CONSENSUS_ROWS)
+
+
+def test_transform_projects_estimates_by_release_time(migrated):
+    columns = ", ".join(
+        r[0] for r in migrated.query(
+            "SELECT name FROM system.columns WHERE database = currentDatabase()"
+            " AND table = 'ext_analyst_estimates_screener_estimates_daily' ORDER BY position"
+        ).result_rows
+    )
+    migrated.command(
+        f"INSERT INTO ext_analyst_estimates_screener_estimates_daily ({columns}) SELECT {columns}"
+        " FROM xform_screener_estimates_daily(chunk_start_date = '2024-01-01', chunk_end_date = '2024-01-31')"
+    )
+    rows = migrated.query(
+        "SELECT ticker, toString(date), eps_cq_mean, eps_last_reported"
+        " FROM ext_analyst_estimates_screener_estimates_daily FINAL"
+    ).result_rows
+    got = {(t, d): (mean, reported) for t, d, mean, reported in rows}
+    assert len(got) == 2 * len(SESSIONS)
+    # Before the first snapshot, nothing is known.
+    assert got[("AAA", "2024-01-05")] == (0.0, 0.0)
+    # The Sunday 2024-01-07 snapshot counts from Monday's close.
+    assert got[("AAA", "2024-01-08")] == (1.0, 0.0)
+    # The Q4 actual is known once the quarter rolls off on Sunday 2024-01-21.
+    assert got[("AAA", "2024-01-19")] == (1.1, 0.0)
+    assert got[("AAA", "2024-01-22")] == (1.2, 1.2)
+    # BBB's actual is known from its 2024-01-10 filing.
+    assert got[("BBB", "2024-01-10")] == (2.0, 0.0)
+    assert got[("BBB", "2024-01-11")] == (2.0, 2.1)
