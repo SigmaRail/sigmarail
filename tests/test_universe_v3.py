@@ -72,6 +72,30 @@ def test_run_universe_query_returns_declared_fields_as_json_values():
     assert params["as_of"] == AS_OF
 
 
+def test_an_empty_result_is_no_members_and_wrong_columns_still_fail():
+    from sigmarail.universe_v3 import execute_universe_query
+
+    # ClickHouse reports no column names for a result with no rows.
+    assert execute_universe_query(membership_query(), AS_OF, {}, client=_FakeClient([], []))["rows"] == []
+    with pytest.raises(RuntimeError, match="returned columns"):
+        execute_universe_query(membership_query(), AS_OF, {}, client=_FakeClient(["ticker"], [("AAA",)]))
+
+
+def test_true_false_fields_come_back_as_booleans():
+    from sigmarail.universe_v3 import execute_universe_query
+
+    q = membership_query()
+    q["fields"] = {"ticker": ref("ticker"), "breakout_signal": ref("breakout_signal"),
+                   "big": {"type": "gte", "left": ref("closeunadj"), "right": lit(100)}}
+    # ClickHouse returns flags and comparisons as UInt8; an unknown flag stays unknown.
+    client = _FakeClient(["ticker", "breakout_signal", "big"], [("AAA", 1, 0), ("BBB", 0, 1), ("CCC", None, 1)])
+    rows = execute_universe_query(q, AS_OF, {}, client=client)["rows"]
+
+    assert rows == [{"ticker": "AAA", "breakout_signal": True, "big": False},
+                    {"ticker": "BBB", "breakout_signal": False, "big": True},
+                    {"ticker": "CCC", "breakout_signal": None, "big": True}]
+
+
 def test_dates_serialize_as_iso_text():
     from sigmarail.universe_v3 import run_universe_query
 
@@ -210,6 +234,29 @@ def test_output_alias_does_not_shadow_the_stored_column(seeded):
              {"type": "gte", "left": ref("close"), "right": lit(40)},
              {"type": "lt", "left": ref("closeunadj"), "right": lit(10)}]}}
     assert run_universe_query(q, AS_OF, {}, client=seeded) == [{"ticker": "V3LOWPX", "close": 9.99}]
+
+
+@pytest.mark.integration
+def test_flags_and_comparisons_are_booleans_on_clickhouse(seeded):
+    from sigmarail.universe_v3 import run_universe_query
+
+    q = membership_query()
+    q["fields"] = {"ticker": ref("ticker"), "breakout_signal": ref("breakout_signal"),
+                   "big": {"type": "gte", "left": ref("closeunadj"), "right": lit(100)}}
+    rows = run_universe_query(q, AS_OF, {}, client=seeded)
+
+    # The seeded rows leave the flag NULL: unknown, not false.
+    assert rows[0] == {"ticker": "V3BIG", "breakout_signal": None, "big": True}
+    assert [type(r["big"]) for r in rows] == [bool] * len(rows)
+
+
+@pytest.mark.integration
+def test_a_query_matching_nothing_returns_no_rows(seeded):
+    from sigmarail.universe_v3 import run_universe_query
+
+    q = membership_query()
+    q["where"]["items"][1]["right"] = lit(1e9)
+    assert run_universe_query(q, AS_OF, {}, client=seeded) == []
 
 
 @pytest.mark.integration

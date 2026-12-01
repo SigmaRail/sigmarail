@@ -53,6 +53,8 @@ Buys trend-template leaders near their highs. Size comes from a fixed account ri
 
 Allocation can't order by `cand.*` fields: its order keys read only the query's row fields and params, so the example orders by `rs_rating`.
 
+A slot-by-slot walk through this scenario, with every session's decisions and account state, is in [trend-template-breakout.md](trend-template-breakout.md).
+
 ## 3. `pullback-in-uptrend`: short-term mean reversion
 
 Buys a liquid stock in a long-term uptrend after a sharp short pullback. It exits on recovery or after a fixed number of sessions, and waits before buying the same name again.

@@ -120,7 +120,7 @@ def test_trend_template_breakout_risk_ladder():
     bars = {d: {"AAA": (o, c)} for d, o, c in zip(sessions, opens, closes)}
     rows = {d: [{"ticker": "AAA", "rs_rating": 92, "atr_14_pct": 2.5, "closeunadj": c,
                  "breakout_signal": True, "price_above_sma50d": True}] for d, c in zip(sessions, closes)}
-    rt, _, log = run(doc, sessions, bars, rows)
+    rt, broker, log = run(doc, sessions, bars, rows)
     orders = [entry["orders"].get("AAA", 0) for entry in log]
     risk = [matched(rec, "risk", "AAA") for rec in rt.records]
     # Size: $100,000 x 1% risk / ($100 x 2.5% ATR x 2) = 200 shares.
@@ -134,6 +134,13 @@ def test_trend_template_breakout_risk_ladder():
     # The breakout flag stays on, but the cooldown blocks re-entry.
     assert orders[5:] == [0, 0, 0]
     assert all(matched(rec, "portfolio", "AAA") == [] for rec in rt.records[5:])
+    # Shares held after each session, as in docs/architecture/reference/trend-template-breakout.md.
+    assert [entry["held"].get("AAA", 0) for entry in log] == [200, 200, 200, 134, 0, 0, 0, 0]
+    # Bought 200 at 100, sold 66 at 115 and 134 at 98: the session opens after each decision.
+    assert broker.cash == 100_000 - 200 * 100 + 66 * 115 + 134 * 98 == 100_722
+    assert broker.equity(sessions[-1]) == 100_722
+    # The insight's confidence (rs_rating / 100) is emitted, but nothing downstream reads it.
+    assert rt.records[0]["alpha"][0]["rules"][0]["effects"][0]["confidence"] == 0.92
 
 
 # ----- pullback-in-uptrend: volatility sizing, recovery and time exits, no churn -----------
