@@ -302,7 +302,11 @@ def stored_symbols(client: Any, session_date: date) -> list[str]:
 
 
 def fetch_active_symbols(*, credentials: dict[str, str], environment: str, session: Any = None) -> list[str]:
-    """Read Alpaca's currently listed US equities. Valid for current sessions only."""
+    """Read Alpaca's currently listed US equities.
+
+    For a past session, request these symbols with ``asof`` set to that date, so each
+    symbol returns the security that traded under it then, or nothing.
+    """
     http = session or requests
     base_url = alpaca_bars.PAPER_TRADING_URL if environment == "paper" else alpaca_bars.LIVE_TRADING_URL
     try:
@@ -424,11 +428,12 @@ def load_alpaca(
 ) -> dict[str, int]:
     """Load every unlogged session in a date range, one session at a time.
 
-    Symbols for a session are, in order: the explicit list, the symbols already
-    stored for that date (MarketParquet's point-in-time list, plus the symbols Alpaca's
-    ticker renames give for that date), or Alpaca's current listings
-    when the date has no stored bars yet. Explicit symbols are read as of each session
-    date. Sessions loaded for an explicit list are not recorded in the load log.
+    Symbols for a session are the explicit list when one is given. Otherwise they are
+    the symbols already stored for that date (MarketParquet's point-in-time list, plus
+    the symbols Alpaca's ticker renames give for that date) together with Alpaca's
+    current listings. Every request is read as of the session date, so each bar belongs
+    to the security that traded under its symbol that day. Sessions loaded for an
+    explicit list are not recorded in the load log.
     """
     sessions = alpaca_bars.fetch_market_calendar(
         start_date=start_date, end_date=end_date, credentials=credentials,
@@ -468,12 +473,14 @@ def load_alpaca(
         if explicit:
             requested, symbol_source = explicit, "explicit"
         else:
-            requested, renamed = session_symbols(client, session_date, history)
-            symbol_source = "stored"
-        if not requested:
+            stored, renamed = session_symbols(client, session_date, history)
+            # The archive leaves out about 10% of the symbols Alpaca lists, mostly thinly
+            # traded ones, so the current listings are always added. Requests are read as
+            # of the session date, so a listed symbol returns only what traded under it then.
             if active is None:
                 active = fetch_active_symbols(credentials=credentials, environment=environment, session=session)
-            requested, symbol_source = active, "alpaca-active"
+            requested = alpaca_symbols([*stored, *active])
+            symbol_source = "stored+alpaca-active" if stored else "alpaca-active"
         if not requested:
             raise AlpacaImportError(f"No symbols are available for {session_date}")
         result = load_alpaca_session(

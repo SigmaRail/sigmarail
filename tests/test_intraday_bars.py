@@ -202,7 +202,7 @@ def _load(client: FakeClient, alpaca: FakeAlpaca, **overrides) -> dict[str, int]
     return intraday_bars.load_alpaca(client, **arguments)
 
 
-def test_alpaca_load_uses_stored_symbols_newest_first_and_skips_logged_sessions() -> None:
+def test_alpaca_load_adds_current_listings_to_stored_symbols_newest_first_and_skips_logged_sessions() -> None:
     client = FakeClient(
         logged={"alpaca": {"2026-11-25:sip:raw"}},
         stored={date(2026, 11, 24): ["SPY", "TWTR-DELISTED"]},
@@ -211,18 +211,20 @@ def test_alpaca_load_uses_stored_symbols_newest_first_and_skips_logged_sessions(
     summary = _load(client, alpaca)
 
     assert summary["sessions_found"] == 2 and summary["sessions_pending"] == 1 and summary["sessions_loaded"] == 1
-    assert [request["symbols"] for request in alpaca.bar_requests] == ["SPY,TWTR"]
+    # The archive's symbols and Alpaca's listings together, less the OTC listing.
+    assert [request["symbols"] for request in alpaca.bar_requests] == ["AAPL,SPY,TWTR"]
     assert alpaca.bar_requests[0]["start"] == "2026-11-24T09:00:00Z" and alpaca.bar_requests[0]["end"] == "2026-11-25T01:00:00Z"
     assert alpaca.bar_requests[0]["feed"] == "sip" and alpaca.bar_requests[0]["adjustment"] == "raw"
     assert alpaca.bar_requests[0]["asof"] == "2026-11-24"
-    assert sorted(row[1] for row in client.rows(intraday_bars.PRICE_TABLE)) == ["SPY", "TWTR"]
+    assert sorted(row[1] for row in client.rows(intraday_bars.PRICE_TABLE)) == ["AAPL", "SPY", "TWTR"]
     assert client.rows(intraday_bars.LOG_TABLE) == [
-        ("alpaca", "2026-11-24:sip:raw", date(2026, 11, 24), 2, "symbols=2 symbol_source=stored renamed=0 requests=1"),
+        ("alpaca", "2026-11-24:sip:raw", date(2026, 11, 24), 3,
+         "symbols=3 symbol_source=stored+alpaca-active renamed=0 requests=1"),
     ]
     assert len(client.rows(intraday_bars.CALENDAR_TABLE)) == 2
 
 
-def test_alpaca_load_falls_back_to_current_listings_and_leaves_out_otc() -> None:
+def test_alpaca_load_uses_current_listings_without_stored_symbols_and_reads_them_once() -> None:
     client = FakeClient()
     alpaca = FakeAlpaca(["2026-11-24", "2026-11-25"])
     summary = _load(client, alpaca)
@@ -293,8 +295,8 @@ def test_alpaca_load_requests_each_security_under_its_symbol_on_the_session_date
     assert summary["sessions_loaded"] == 1 and summary["renames"] == 1
     assert alpaca.rename_requests[0]["start"] == "2021-06-15"
     # META is asked for as stored too: on that date it was the Roundhill fund's symbol.
-    assert [(r["symbols"], r["asof"]) for r in alpaca.bar_requests] == [("FB,META,TWTR", "2021-06-15")]
-    assert sorted(row[1] for row in client.rows(intraday_bars.PRICE_TABLE)) == ["FB", "META", "TWTR"]
+    assert [(r["symbols"], r["asof"]) for r in alpaca.bar_requests] == [("AAPL,FB,META,SPY,TWTR", "2021-06-15")]
+    assert sorted(row[1] for row in client.rows(intraday_bars.PRICE_TABLE)) == ["AAPL", "FB", "META", "SPY", "TWTR"]
     assert "renamed=1" in client.rows(intraday_bars.LOG_TABLE)[0][4]
 
 
@@ -308,7 +310,7 @@ def test_a_stale_archive_name_is_asked_for_both_as_stored_and_as_renamed() -> No
     alpaca = FakeAlpaca(["2016-03-14"], renames=[_rename("2019-11-05", "SYMC", "NLOK"), _rename("2022-11-08", "NLOK", "GEN")])
     _load(client, alpaca, start_date=date(2016, 3, 14), end_date=date(2016, 3, 14))
 
-    assert [r["symbols"] for r in alpaca.bar_requests] == ["GEN,NLOK,SYMC"]
+    assert [r["symbols"] for r in alpaca.bar_requests] == ["AAPL,GEN,NLOK,SPY,SYMC"]
     assert "renamed=2" in client.rows(intraday_bars.LOG_TABLE)[0][4]
 
 

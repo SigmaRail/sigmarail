@@ -74,12 +74,15 @@ sigmarail-load-intraday alpaca --mode prod --recent-days 7 --write
   the archive sometimes keeps a name that another security held on the date; every bar Alpaca
   returns is still the security that traded under that symbol that day. Matching Alpaca rows to
   archive rows needs a same-day price comparison, not the symbol alone. Renames Alpaca does not
-  record, such as `TASR` to `AAXN` in 2017, are missed. The renames and each archive symbol's last session are read once
-  per run, and only when a session has archive rows, so the nightly run for recent sessions skips
-  them. A date with no stored bars uses Alpaca's
-  current listings on the consolidated tape. That fallback is correct only for current sessions,
-  so load the archive before backfilling history. `--symbols` loads an explicit list, read as of
-  each session date, without marking the session done.
+  record, such as `TASR` to `AAXN` in 2017, are missed. The renames and each archive symbol's
+  last session are read once per run, and only when a session has archive rows, so runs over
+  sessions after the archive ends skip them. Alpaca's current listings on the consolidated tape
+  are added to every session's list: the archive leaves out about 10% of the symbols Alpaca has,
+  mostly thinly traded ones (11,501 to 12,089 stored against 13,232 listed in late November
+  2026). Because requests are read as of the session date, a listed symbol returns only what
+  traded under it that day, or nothing. Securities that are neither in the archive nor listed
+  today are not requested, so load the archive before backfilling history. `--symbols` loads an
+  explicit list, read as of each session date, without marking the session done.
 - **Order and resuming.** Sessions load newest first, one at a time, and each completed session
   is logged. `--max-sessions` bounds a run.
 - **Today's session.** A session whose window has not passed the 15-minute delay is loaded as far
