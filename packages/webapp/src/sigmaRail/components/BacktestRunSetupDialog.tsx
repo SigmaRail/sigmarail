@@ -72,11 +72,11 @@ export function BacktestRunSetupDialog({
         cost_assumptions: parsedCosts.costs,
       });
     },
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["backtest-jobs"] }),
-        queryClient.invalidateQueries({ queryKey: ["backtest-runs"] }),
-      ]);
+    onSuccess: () => {
+      // The job is queued once the submit returns. Refresh the lists without waiting for
+      // them: a slow or failing run list must not hold the dialog open on "Queuing…".
+      void queryClient.invalidateQueries({ queryKey: ["backtest-jobs"] });
+      void queryClient.invalidateQueries({ queryKey: ["backtest-runs"] });
       onQueued?.(irId);
       onOpenChange(false);
     },
