@@ -139,3 +139,77 @@ def test_split_rescales_the_book_instead_of_booking_a_trade():
     assert (pos.quantity, pos.entry_price, pos.stop, pos.initial_stop) == (380, 251.0, 240.0, 240.0)
     assert pos.last_price == pytest.approx(504.00 / 2)
     assert pos.entry_session == 2 and pos.highest_price == pytest.approx(505.00 / 2)  # no phantom re-entry
+
+
+def _ref(ns, field):
+    return {"type": "ref", "ns": ns, "field": field}
+
+
+def _lit(value):
+    return {"type": "lit", "value": value}
+
+
+STOP_EXIT = {
+    "id": "r0", "label": "Stopped out", "priority": 40,
+    "when": {"type": "all", "items": [{"type": "is_known", "arg": _ref("pos", "stop")},
+                                      {"type": "lt", "left": _ref("pos", "last_price"), "right": _ref("pos", "stop")}]},
+    "then": [{"type": "exit_fraction", "fraction": _lit(1)}],
+}
+
+
+def _initial_stop(offset):
+    return {
+        "id": "r1", "label": "Initial stop", "priority": 30,
+        "when": {"type": "not", "item": {"type": "is_known", "arg": _ref("pos", "stop")}},
+        "then": [{"type": "set_stop", "price": {"type": "add", "left": _ref("pos", "entry_price"), "right": _lit(offset)}}],
+    }
+
+
+def _with_risk(*rules):
+    doc = json.loads(json.dumps(SPY_DOC))
+    doc["risk"] = {"rules": list(rules)}
+    return doc
+
+
+def _buy_then_decide(doc):
+    """D1 buys 190 SPY filled at D1's open (502); returns the runtime and D2's decision."""
+    rt = StrategyRuntime(doc, {}, capture_for(DAYS), initial_cash=100_000.0)
+    broker = Broker(100_000.0)
+    broker.submit(rt.decide(broker.context(DAYS[1], DAYS[0], {"target": 0.95})), DAYS[1])
+    broker.open_session(DAYS[1])
+    return rt, broker, rt.decide(broker.context(DAYS[2], DAYS[1], {"target": 0.95}))
+
+
+def test_a_stop_set_after_the_fill_is_checked_against_the_fill_session_close():
+    # The first decision after the fill sets the stop at entry + 5 = 507. The fill session
+    # (D1) closed at 505, below it, so the position exits at D2's open (ADR 0015).
+    rt, _, intents = _buy_then_decide(_with_risk(STOP_EXIT, _initial_stop(5.0)))
+
+    assert [(i.symbol, i.quantity) for i in intents] == [("SPY", -190)]
+    risk = rt.records[1]["risk"][0]
+    statuses = {r["id"]: r["status"] for r in risk["rules"]}
+    assert statuses == {"r0": "matched", "r1": "skipped"}  # the full exit is terminal
+    # The pass that set the stop is kept in the record.
+    assert [{r["id"]: r["status"] for r in p["rules"]} for p in risk["stop_passes"]] == [{"r0": "false", "r1": "matched"}]
+    pos = rt.book.positions["SPY"]
+    assert (pos.stop, pos.initial_stop) == (507.0, 507.0)
+
+
+def test_a_stop_set_after_the_fill_and_not_breached_holds():
+    rt, broker, intents = _buy_then_decide(_with_risk(STOP_EXIT, _initial_stop(-5.0)))
+
+    assert intents == []
+    assert rt.book.positions["SPY"].stop == 497.0
+    # Once the stop is set and unchanged, Risk runs once per decision.
+    assert rt.decide(broker.context(DAYS[3], DAYS[2], {"target": 0.95})) == []
+    assert "stop_passes" not in rt.records[2]["risk"][0]
+
+
+def test_stops_that_never_settle_make_the_run_fail():
+    ratchet = {
+        "id": "r2", "label": "Raise the stop every pass", "priority": 10,
+        "when": {"type": "is_known", "arg": _ref("pos", "stop")},
+        "then": [{"type": "set_stop", "price": {"type": "add", "left": _ref("pos", "stop"), "right": _lit(1)}}],
+    }
+    with pytest.raises(NotRunnable, match="Risk stops did not settle"):
+        _buy_then_decide(_with_risk(_initial_stop(-50.0), ratchet))

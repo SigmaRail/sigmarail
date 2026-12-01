@@ -8,7 +8,11 @@ it runs, on data through D-1 (ADR 0015):
 3. **Portfolio** rules on each symbol with a live insight or a holding, then the
    allocation step (ADR 0013).
 4. **Risk** rules on each open position: ``exit_fraction``, ``set_stop``, ``cooldown``,
-   ``pause_entries``. Risk exits override Portfolio targets.
+   ``pause_entries``. Risk exits override Portfolio targets. Stops a decision sets are
+   visible to that decision's Risk rules: when ``set_stop`` changes a position's stop, its
+   Risk rules run again on the new stop until the stops settle. So a stop set at the first
+   decision after a fill is checked against the fill session's close in that decision, and
+   breached, exits at the next session (ADR 0015 ``decision_time``).
 5. **Execution** rules on each target that differs from holdings: ``order``. A target
    that no Execution rule matches makes the run fail (ADR 0006: not runnable).
 
@@ -125,6 +129,8 @@ class StrategyRuntime:
         risk_rules = getattr(self.doc.risk, "rules", None)
         if risk_rules is not None:
             self.slots["risk"] = RuleSet(slot="risk", rules=risk_rules)
+        #: Risk passes allowed for one position before its stops must have settled.
+        self._risk_pass_limit = len(risk_rules or ()) + 1
         self.once: dict[str, OnceState] = {slot: OnceState() for slot in self.slots}
         self.insights: dict[str, _Insight] = {}
         self.records: list[dict[str, Any]] = []
@@ -226,8 +232,7 @@ class StrategyRuntime:
         if "risk" in self.slots:
             record["risk"] = []
             for symbol in held:
-                values = {**row_values[symbol], **self._state_ns(symbol, max_positions), **common}
-                trace = self._run("risk", symbol, values)
+                trace, earlier = self._run_risk(symbol, row_values[symbol], max_positions, common)
                 for e in trace.effects:
                     if isinstance(e, fx.ExitFraction):
                         if symbol in desired:
@@ -247,7 +252,8 @@ class StrategyRuntime:
                         self.book.cooldown(symbol, int(e.sessions))
                     elif isinstance(e, fx.PauseEntries):
                         self.book.pause_entries(int(e.days))
-                record["risk"].append(_trace_json(trace))
+                record["risk"].append(_trace_json(trace, **(
+                    {"stop_passes": [_trace_json(t) for t in earlier]} if earlier else {})))
             if self.book.paused:
                 # A pause started this decision also stops this decision's entries.
                 self._drop_entries_targets(targets, quantity_targets, holdings)
@@ -324,6 +330,30 @@ class StrategyRuntime:
         from sigmarail_spec.lang import evaluate
 
         return int(evaluate(getattr(self.allocation, name), dict(param_ns)))
+
+    def _run_risk(self, symbol: str, row: Mapping[tuple[str, str], Any], max_positions: int | None,
+                  common: Mapping[tuple[str, str], Any]):
+        """Run Risk for one position until the stops its rules set have settled.
+
+        Rules stay pure: each pass evaluates every Risk rule on the position's current state.
+        When a pass's ``set_stop`` effects change the stop, they are applied and the rules run
+        again from the same once-state, so a rule reading ``pos.stop`` sees the stop this
+        decision set. The first pass whose stops change nothing is the decision; the earlier
+        passes are returned for the record. Stops that never settle make the run fail.
+        """
+        once = self.once["risk"]
+        earlier = []
+        for _ in range(self._risk_pass_limit):
+            values = {**row, **self._state_ns(symbol, max_positions), **common}
+            trace = self.slots["risk"].evaluate(symbol, values, once)
+            stops = [float(e.price) for e in trace.effects if isinstance(e, fx.SetStop)]
+            if not stops or stops[-1] == self.book.positions[symbol].stop:
+                self.once["risk"] = trace.once_state
+                return trace, earlier
+            for price in stops:
+                self.book.set_stop(symbol, price)
+            earlier.append(trace)
+        raise NotRunnable(f"{symbol}: Risk stops did not settle after {self._risk_pass_limit} passes")
 
     def _run(self, slot: str, symbol: str, values: dict[tuple[str, str], Any]):
         trace = self.slots[slot].evaluate(symbol, values, self.once[slot])
