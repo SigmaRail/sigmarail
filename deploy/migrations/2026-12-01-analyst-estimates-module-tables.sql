@@ -37,7 +37,8 @@ SELECT
     vendor, metric, periodicity, relative_period, period_end_date,
     mean, median, high, low, stdev, n_estimates, recent, eps_basis, currency, n_up, n_down,
     rev_window_days, lastupdated
-FROM analyst_consensus_asof FINAL;
+FROM analyst_consensus_asof FINAL
+SETTINGS max_partitions_per_insert_block = 1000;
 
 INSERT INTO ext_analyst_estimates_analyst_actuals
 (
@@ -101,4 +102,6 @@ SELECT
         toDateTime64(concat(toString(available_date), ' 23:59:59.999'), 3, 'America/New_York')
     ) AS available_at,
     metric, vendor, reported, estimate_at_print, surprise_pct, eps_basis, lastupdated
-FROM dated;
+FROM dated
+-- One insert spans every monthly partition since 2016 (about 125).
+SETTINGS max_partitions_per_insert_block = 1000;
