@@ -100,9 +100,6 @@ class DataPopulator:
         'events', 'sf2', 'sf3', 'sf3a', 'sf3b', 'sp500',
     }
 
-    # Completeness guard for the price spine: a partial daily_prices insert is
-    # invisible to value comparison, so recent sessions are checked by key.
-    PRICE_COVERAGE_LOOKBACK_DAYS = 730
     # Before the earliest SEP/SFP session (1997-12-31); a full-history
     # refresh starts here.
     FULL_HISTORY_START = '1997-01-01'
@@ -127,7 +124,6 @@ class DataPopulator:
         self.client = get_client()
         if not self.client:
             raise RuntimeError(f"Failed to get ClickHouse client for mode '{app_config.mode}'")
-        self._price_coverage_gap_start: Optional[str] = None
         self._chunk_scope = None
         self.use_file_specs = False
 
@@ -1017,71 +1013,11 @@ class DataPopulator:
                 else:
                     earliest_date = source_date
 
-        # Timestamps alone cannot detect a partial INSERT: a target can have a
-        # recent lastupdated value while thousands of source tickers are absent.
-        # daily_prices is the canonical price spine, so compare its ticker
-        # coverage with the SEP/SFP source on each session before trusting it.
-        if target == 'daily_prices':
-            coverage_gap = self._get_daily_prices_coverage_gap_start()
-            if coverage_gap:
-                earliest_date = min(earliest_date, coverage_gap) if earliest_date else coverage_gap
-
         # Filter out 1970-01-01 (means nothing needs updating)
         if earliest_date == '1970-01-01':
             return None
 
         return earliest_date
-
-    def _get_daily_prices_coverage_gap_start(self) -> Optional[str]:
-        """Return the earliest recent date where the price spine misses source tickers.
-
-        ``lastupdated`` freshness cannot reveal a partially inserted date. Compare
-        exact ticker/date keys after applying the canonical SEP/SFP ticker labels.
-        Counts by date are insufficient: stale target rows can offset missing source
-        keys and make a partial date look complete. This bounded check also drives
-        downstream price marts to refresh from the same date when a gap is found.
-        """
-        from datetime import date, timedelta
-
-        start = (date.today() - timedelta(days=self.PRICE_COVERAGE_LOOKBACK_DAYS)).strftime('%Y-%m-%d')
-        try:
-            result = self.client.query(f"""
-                WITH
-                source_rows AS (
-                    SELECT p.date, p.ticker
-                    FROM sep AS p FINAL
-                    INNER JOIN tickers AS t FINAL
-                        ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
-                    WHERE p.date >= toDate('{start}')
-                    UNION ALL
-                    SELECT p.date, p.ticker
-                    FROM sfp AS p FINAL
-                    INNER JOIN tickers AS t FINAL
-                        ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
-                    WHERE p.date >= toDate('{start}')
-                ),
-                expected AS (
-                    SELECT DISTINCT date, ticker
-                    FROM source_rows
-                ),
-                actual AS (
-                    SELECT DISTINCT date, ticker
-                    FROM daily_prices FINAL
-                    WHERE date >= toDate('{start}')
-                )
-                SELECT toString(min(e.date))
-                FROM expected AS e
-                LEFT ANTI JOIN actual AS a
-                    ON e.date = a.date AND e.ticker = a.ticker
-            """)
-            if result.result_rows and result.result_rows[0][0]:
-                value = str(result.result_rows[0][0])
-                return None if value == '1970-01-01' else value
-        except Exception as e:
-            # Fail closed: if the completeness check is unavailable, do not
-            # force a broad rewrite or hide the normal freshness result.
-            logger.warning("Could not check daily_prices source coverage: %s", e)
-        return None
 
     def _latest_target_start(self, target: Optional[str]) -> str:
         """Start at the target's latest stored date, so it is completed and extended.
@@ -1149,7 +1085,6 @@ class DataPopulator:
             sql_files = self._get_transform_specs(metrics_to_process)
             explicit_start = start_date
             manual = bool(explicit_start or force_refresh)
-            self._price_coverage_gap_start = None
             self._chunk_scope = None
 
             if force_refresh and not explicit_start:
@@ -1170,12 +1105,8 @@ class DataPopulator:
             price_derived = set() if manual else self._price_derived_targets()
             plan: Optional[RefreshPlan] = None
             if any(spec.target in price_derived for spec in sql_files):
-                self._price_coverage_gap_start = self._get_daily_prices_coverage_gap_start()
-                if self._price_coverage_gap_start:
-                    logger.warning(
-                        "daily_prices has incomplete source coverage since %s; refreshing price-derived marts from that date",
-                        self._price_coverage_gap_start,
-                    )
+                # Also finds SEP/SFP rows missing from daily_prices, which
+                # value comparison cannot see (a partly written insert).
                 plan = detect_restatements(self.client, settings=self._populate_query_settings())
                 logger.info("Refresh plan: %s", plan.summary())
                 print(f"🧭 Refresh plan: {plan.summary()}", flush=True)
@@ -1261,8 +1192,8 @@ class DataPopulator:
         """Earliest date this transform refreshes for every ticker.
 
         The minimum of: the target's latest stored date (new sessions), the
-        plan's action date less any forward window, the freshness of sources
-        outside the price pipeline, and the price-spine coverage gap.
+        plan's action date less any forward window, and the freshness of
+        sources outside the price pipeline.
         """
         config = spec.config or {}
         starts = [self._latest_target_start(spec.target)]
@@ -1275,8 +1206,6 @@ class DataPopulator:
             if restated_benchmarks and transform_grain(config) == 'date':
                 # Stored benchmark levels (e.g. spy_close) change on every date.
                 starts.append(min(plan.restated[b].first_diff for b in restated_benchmarks).strftime('%Y-%m-%d'))
-        if self._price_coverage_gap_start:
-            starts.append(self._price_coverage_gap_start)
         for source in config.get('sources', []):
             if source in price_derived or source in PRICE_SOURCES or source == 'tickers':
                 continue
