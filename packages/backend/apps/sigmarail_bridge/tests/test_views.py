@@ -477,8 +477,47 @@ def test_backtest_catalog_hides_other_workspaces_and_unassigned_legacy_rows(
     assert runs["owned-job"]["spec_ir_content_hash"] == "b" * 64
     assert runs["owned-job"]["revision_stale"] is True
     assert response.json()["count"] == 1
-    assert not any("strategy_algorithm_specs" in sql for sql in warehouse.statements)
+    assert not any("strategy_algorithm_specs" in sql or "backtest_jobs" in sql for sql in warehouse.statements)
     assert warehouse.closed
+
+
+def test_backtest_run_list_takes_unfinished_jobs_from_the_job_records(user, tenant, tenant_membership_factory):
+    tenant_membership_factory(user=user, tenant=tenant)
+    WorkspaceStrategyReference.objects.create(
+        tenant=tenant, created_by=user, owner_user=user, ir_id="s1",
+        title="Queued strategy", spec={"kind": "x"}, content_hash="c" * 64, synced=True,
+    )
+    WorkspaceBacktestReference.objects.create(
+        tenant=tenant, ir_id="s1", job_id="queued", run_id="queued", created_by=user, status="running",
+        progress={"progress_pct": 0.4}, configuration={"start_date": "2022-06-15", "end_date": "2022-09-30"},
+    )
+    WorkspaceBacktestReference.objects.create(
+        tenant=tenant, ir_id="s1", job_id="finished", run_id="finished", created_by=user, status="done",
+    )
+    warehouse = FakeRunTables([{"run_id": "finished", "ir_id": "s1", "run_timestamp": "2026-11-30 10:00:00"}])
+    client = APIClient()
+    client.force_authenticate(user=user)
+
+    with patch("apps.sigmarail_bridge.core_data._clickhouse_client", return_value=warehouse):
+        response = client.get("/api/backtests/runs?ir_id=s1", HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id))
+
+    assert response.status_code == 200
+    runs = response.json()["runs"]
+    assert [(run["run_id"], run["status"]) for run in runs] == [("queued", "running"), ("finished", "done")]
+    queued = runs[0]
+    assert queued["progress_pct"] == 0.4
+    assert (queued["period_start"], queued["period_end"]) == ("2022-06-15", "2022-09-30")
+    assert queued["spec_title"] == "Queued strategy"
+    assert queued["total_return"] is None
+    assert response.json()["total"] == 2
+
+    # A status filter for unfinished jobs reads no completed runs.
+    warehouse.statements.clear()
+    with patch("apps.sigmarail_bridge.core_data._clickhouse_client", return_value=warehouse):
+        response = client.get("/api/backtests/runs?status=running",
+                              HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id))
+    assert [run["run_id"] for run in response.json()["runs"]] == ["queued"]
+    assert warehouse.statements == []
 
 
 def test_backtest_run_list_reports_a_warehouse_failure(user, tenant, tenant_membership_factory):
@@ -495,7 +534,7 @@ def test_backtest_run_list_reports_a_warehouse_failure(user, tenant, tenant_memb
 
 
 class FakeRunTables:
-    """``strategy_runs`` with the given rows and an empty ``backtest_jobs``."""
+    """``strategy_runs`` with the given rows."""
 
     def __init__(self, runs, fail=False):
         self.runs, self.fail, self.statements, self.closed = runs, fail, [], False
@@ -505,10 +544,7 @@ class FakeRunTables:
             raise RuntimeError("warehouse down")
         self.statements.append(sql)
         ids = set((parameters or {}).get("ids") or [])
-        if "backtest_jobs" in sql:
-            rows = []
-        else:
-            rows = [r for r in self.runs if r["run_id"] in ids]
+        rows = [r for r in self.runs if r["run_id"] in ids]
         if "count()" in sql:
             return _result(["n"], [[len(rows)]])
         columns = ["run_id", "ir_id", "run_timestamp"]

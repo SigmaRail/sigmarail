@@ -12,15 +12,13 @@ class _Result:
 
 
 class FakeClient:
-    def __init__(self, runs=(), jobs=()):
-        self.runs, self.jobs, self.calls = list(runs), list(jobs), []
+    def __init__(self, runs=()):
+        self.runs, self.calls = list(runs), []
 
     def query(self, sql, parameters=None):
         parameters = parameters or {}
         self.calls.append((sql, parameters))
-        table = self.jobs if "backtest_jobs" in sql else self.runs
-        key = "run_id"
-        rows = [r for r in table if "ids" not in parameters or r[key] in parameters["ids"]]
+        rows = [r for r in self.runs if "ids" not in parameters or r["run_id"] in parameters["ids"]]
         if "count()" in sql:
             return _Result(["n"], [[len(rows)]])
         columns = list(rows[0]) if rows else []
@@ -28,7 +26,6 @@ class FakeClient:
 
 
 RUN = {"run_id": "r1", "ir_id": "s", "run_timestamp": "2026-11-30 10:00:00", "period_start": "2022-06-15"}
-JOB = {"run_id": "j1", "ir_id": "s", "status": "running", "run_timestamp": "2026-11-29 09:00:00"}
 
 
 def test_no_visible_runs_reads_nothing():
@@ -39,24 +36,18 @@ def test_no_visible_runs_reads_nothing():
 
 def test_runs_are_limited_to_the_given_ids_and_no_strategy_table_is_read():
     client = FakeClient([RUN, {**RUN, "run_id": "other"}])
-    out = list_backtest_runs(client, ["r1"], include_jobs=False)
+    out = list_backtest_runs(client, ["r1"])
     assert [r["run_id"] for r in out["runs"]] == ["r1"]
     assert out["runs"][0]["status"] == "done"
     assert out["total"] == 1
     assert all("has(%(ids)s" in sql for sql, _ in client.calls)
-    assert not any("strategy_algorithm_specs" in sql for sql, _ in client.calls)
+    assert not any("strategy_algorithm_specs" in sql or "backtest_jobs" in sql for sql, _ in client.calls)
 
 
-def test_unfinished_jobs_come_first_with_empty_metrics():
-    client = FakeClient([RUN], [JOB, {**JOB, "run_id": "r1", "status": "failed"}])
-    out = list_backtest_runs(client, ["r1", "j1"])
-    assert [(r["run_id"], r["status"]) for r in out["runs"]] == [("j1", "running"), ("r1", "done")]
-    assert out["runs"][0]["total_return"] is None and out["runs"][0]["total_orders"] == 0
-
-
-def test_an_active_status_filter_skips_completed_runs():
-    client = FakeClient([RUN], [JOB])
-    out = list_backtest_runs(client, None, status="running")
-    assert [r["run_id"] for r in out["runs"]] == ["j1"]
-    assert not any("strategy_runs" in sql for sql, _ in client.calls)
-    assert client.calls[0][1]["j_status"] == "running"
+def test_filters_become_bound_parameters():
+    client = FakeClient([RUN])
+    list_backtest_runs(client, ["r1"], ir_id=" s ", min_sharpe=1, run_type="all")
+    sql, params = client.calls[-1]
+    assert "ir_id = %(ir_id)s" in sql and params["ir_id"] == "s"
+    assert params["min_sharpe"] == 1.0
+    assert "run_type" not in sql.split("FROM", 1)[1]
