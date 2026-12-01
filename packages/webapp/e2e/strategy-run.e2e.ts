@@ -82,11 +82,12 @@ test(
     await expect(card).toContainText('done');
     await expect(card).toContainText(/Return -?\d/);
 
-    // The run list names the run's strategy, and selecting the run opens its report.
+    // The run list names the run's strategy, and selecting the run opens its report with the
+    // same order count.
     const row = page.getByTitle('Completed run').locator('xpath=ancestor::div[contains(@class, "cursor-pointer")][1]')
       .filter({ hasText: 'E2E trend breakout' });
     await expect(row).toHaveCount(1);
     await row.click();
-    await expect(page.getByText(/Execution Orders Log \([1-9]\d*\)/)).toBeVisible();
+    await expect(page.getByText(`Orders: ${report.metrics.total_orders}`, { exact: true })).toBeVisible();
   }
 );

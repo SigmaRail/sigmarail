@@ -280,7 +280,7 @@ The tests run against the Docker stack built from the PR, with the synthetic Cli
 5. **Legacy:** a schema 2 strategy opens read-only.
 6. **Run:** run `trend-template-breakout` as a backtest from Studio, and check that the job completes and its report lists trades.
    - The test queues the run from **New backtest** (July–September 2022, when the synthetic database has breakouts), waits for the job, and reads the report through the query behind `GetSigmaRailBacktestReport`. The report must list the run's orders, and Studio's queue must show the job as done.
-   - Studio's run list and run details can't be checked yet: they join `strategy_algorithm_specs`, a production-only ClickHouse table that no source file defines.
+   - Studio's run list must name the run's strategy, and selecting the run opens its report with the same order count. The run list reads completed runs from `strategy_runs` and everything else from the backend's PostgreSQL, so it needs neither `strategy_algorithm_specs` nor `backtest_jobs`, production-only ClickHouse tables that no source file defines.
 
 ### 7.5 CI changes (done first, in PR 0)
 
