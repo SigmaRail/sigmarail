@@ -264,7 +264,9 @@ The [example strategies](reference/example-strategies.md) are the shared fixture
 
 ### 7.3 LEAN (CI job `lean-smoke`)
 
-- `trend-template-breakout` runs a backtest on the synthetic test database alongside SPY. The test checks that it finishes, places entries, triggers at least one stop or partial exit, and that its decision trace matches the runtime scenario in 7.1.
+- `trend-template-breakout` runs a backtest in the test ClickHouse alongside SPY (`tests/test_v3_lean_trend_breakout.py`). The test checks that it finishes, places entries, triggers at least one stop or partial exit, and that its decision trace matches the runtime scenario in 7.1.
+  - Like the SPY reference, it seeds a database of its own with the runtime scenario's sessions, and the Universe rows travel in the run package's capture. LEAN therefore sees exactly the scenario's data.
+  - It compares LEAN's orders and matched Risk rules, session by session, with `StrategyRuntime` on the same data.
 - The other examples are added once the test database has fitting symbols.
 
 ### 7.4 End to end (CI job `e2e`, new; Playwright in `packages/webapp`)
@@ -277,16 +279,22 @@ The tests run against the Docker stack built from the PR, with the synthetic Cli
 4. **Conflict:** as in 3, but both sides edit the same rule. The conflict panel appears; choose **Keep mine**, save, and confirm the agent's edit is replaced and recorded.
 5. **Legacy:** a schema 2 strategy opens read-only.
 6. **Run:** run `trend-template-breakout` as a backtest from Studio, and check that the job completes and its report lists trades.
+   - The test queues the run from **New backtest** (July–September 2022, when the synthetic database has breakouts), waits for the job, and reads the report through the query behind `GetSigmaRailBacktestReport`. The report must list the run's orders, and Studio's queue must show the job as done.
+   - Studio's run list and run details can't be checked yet: they join `strategy_algorithm_specs`, a production-only ClickHouse table that no source file defines.
 
 ### 7.5 CI changes (done first, in PR 0)
 
 - **`webapp`:** add `pnpm --filter webapp test`. Jest doesn't run in CI today.
 - **`backend`** (new): Postgres 16 and Redis 7 service containers, then `pytest packages/backend`. The backend's tests don't run in CI today.
 - **`e2e`** (new):
-  - runs on a GitHub-hosted Ubuntu runner: the stack (`deploy/compose.e2e.yml`) needs no LEAN, and the workstation's Docker is shared with the live stack and `lean-smoke`. Scenario 6 needs LEAN and moves to the self-hosted runner in PR 4;
+  - runs on a GitHub-hosted Ubuntu runner: the stack (`deploy/compose.e2e.yml`) needs no LEAN, and the workstation's Docker is shared with the live stack and `lean-smoke`;
   - builds and starts the stack, seeds the synthetic ClickHouse database, runs Playwright, and uploads traces when it fails (`scripts/e2e-local.sh` runs the same steps locally);
   - runs when `packages/webapp`, `packages/backend`, `packages/sigmarail-spec` or `src/sigmarail_lab` change.
-- **`ci-ok`** requires `backend`, and `e2e` when it ran.
+- **`e2e-lean`** (PR 4): scenario 6 on the self-hosted workstation, which has the LEAN image.
+  - `scripts/e2e-local.sh --lean` adds the stack's backtest worker (Compose profile `lean`) and runs only the tests tagged `@lean`. Without `--lean` those tests are skipped.
+  - LEAN's containers join the stack's network and read the e2e ClickHouse.
+  - It runs when the `e2e` or `lean` areas change.
+- **`ci-ok`** requires `backend`, and `e2e` and `e2e-lean` when they ran.
 
 ## 8. Delivery
 

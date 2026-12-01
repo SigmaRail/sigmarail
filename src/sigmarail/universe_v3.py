@@ -13,6 +13,8 @@ from typing import Any
 
 from pydantic import ValidationError
 from sigmarail_spec.lang import (
+    QUERY_NAMESPACES,
+    CheckContext,
     Diagnostic,
     FieldCatalog,
     Query,
@@ -85,6 +87,22 @@ def compile_universe_query(
     return query, sql, values
 
 
+def bool_fields(query: Query, params: dict[str, Any] | None = None) -> set[str]:
+    """The query's output fields whose expression is true/false.
+
+    ClickHouse stores the screener's flags (``breakout_signal``, ``price_above_sma50d``,
+    ...) as ``UInt8``, so their rows hold 1 and 0. A rule tests a field for true/false,
+    and the runtime does not read 1 as true, so these values are returned as booleans.
+    """
+    catalog = catalog_for(dict(params or {}))
+    out = set()
+    for name, expr in query.fields.items():
+        typed = expr.check(CheckContext(catalog, QUERY_NAMESPACES, "sql"), f"fields.{name}")
+        if typed is not None and typed.type == "bool":
+            out.add(name)
+    return out
+
+
 def sql_hash(sql: str) -> str:
     """Identity of the compiled statement text (parameter values are not included)."""
     return "sha256:" + hashlib.sha256(sql.encode("utf-8")).hexdigest()
@@ -109,9 +127,12 @@ def execute_universe_query(
         client = get_client()
     result = client.query(sql, parameters=values)
     names = list(query.fields)
-    if list(result.column_names) != names:
+    # An empty result carries no column names: a day with no Universe members is not an error.
+    if (result.result_rows or result.column_names) and list(result.column_names) != names:
         raise RuntimeError(f"ClickHouse returned columns {list(result.column_names)}, expected {names}")
-    rows = [{k: _json_value(v) for k, v in zip(names, row)} for row in result.result_rows]
+    flags = bool_fields(query, params)
+    rows = [{k: (None if v is None else bool(v)) if k in flags else _json_value(v) for k, v in zip(names, row)}
+            for row in result.result_rows]
     return {"rows": rows, "sql_hash": sql_hash(sql)}
 
 

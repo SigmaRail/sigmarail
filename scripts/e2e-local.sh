@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build this checkout's e2e stack, run the Playwright tests against it, tear it down.
 #
-#   scripts/e2e-local.sh [playwright args]
+#   scripts/e2e-local.sh [--lean] [playwright args]
 #
 # The stack is Compose project sigmarail-test-e2e (deploy/compose.e2e.yml): its
 # own images, a temporary Postgres, a ClickHouse holding the synthetic test database
@@ -9,13 +9,31 @@
 # on 127.0.0.1:${SIGMARAIL_E2E_PORT:-4310}. Needs Docker, python3.11 with SigmaRail's
 # dependencies, and Node with the workspace installed.
 # Set SIGMARAIL_E2E_KEEP=1 to leave it running after the tests.
+#
+# Without --lean the stack has no backtest worker and the tests tagged @lean are skipped.
+# --lean adds the worker (Compose profile `lean`) and runs only the @lean tests, which run
+# backtests in the custom LEAN image: SIGMARAIL_LEAN_IMAGE, or the image pinned in
+# .github/workflows/ci.yml. Like scripts/lean-smoke-local.sh, it refuses to start while a
+# LEAN container is running.
 set -eu
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 COMPOSE="docker compose -f $ROOT/deploy/compose.e2e.yml"
 
-BUSY=$(docker ps --filter label=org.sigmarail.purpose=test --format '{{.Names}}' | grep -v '^sigmarail-test-e2e-' || true)
+LEAN=0
+if [ "${1:-}" = "--lean" ]; then
+  LEAN=1
+  shift
+fi
+
+# Every run uses the one Compose project sigmarail-test-e2e, so a second run would tear
+# down the first one's stack. Refuse while any test container runs, e2e ones included;
+# remove a cancelled run's leftovers with scripts/docker-test-cleanup.sh.
+BUSY=$(docker ps --filter label=org.sigmarail.purpose=test --format '{{.Names}}' || true)
+if [ "$LEAN" = 1 ]; then
+  BUSY="$BUSY$(docker ps --format '{{.Names}}' | grep '^lean_cli_' || true)"
+fi
 if [ -n "$BUSY" ]; then
   echo "Docker busy; not starting. Running test containers:" >&2
   echo "$BUSY" >&2
@@ -24,8 +42,9 @@ fi
 
 down() {
   if [ "${SIGMARAIL_E2E_KEEP:-0}" != 1 ]; then
-    $COMPOSE down -v --remove-orphans >/dev/null 2>&1 || true
+    COMPOSE_PROFILES=lean $COMPOSE down -v --remove-orphans >/dev/null 2>&1 || true
     rm -rf "${SIGMARAIL_TEST_FIXTURE_DIR:-/nonexistent}" 2>/dev/null || true
+    [ -n "${SIGMARAIL_E2E_LEAN_DIR:-}" ] && rm -rf "$SIGMARAIL_E2E_LEAN_DIR" 2>/dev/null || true
   fi
 }
 trap down EXIT INT TERM
@@ -43,10 +62,25 @@ runpy.run_module(sys.argv[0], run_name="__main__")
 ' "$@"
 }
 
-$COMPOSE down -v --remove-orphans >/dev/null 2>&1 || true
+# The lean profile, so a worker a cancelled --lean run left behind goes too.
+SIGMARAIL_TEST_FIXTURE_DIR=/nonexistent COMPOSE_PROFILES=lean $COMPOSE down -v --remove-orphans >/dev/null 2>&1 || true
 SIGMARAIL_TEST_FIXTURE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/sigmarail-e2e-fixture-XXXXXX")
 export SIGMARAIL_TEST_FIXTURE_DIR
 py sigmarail.testing.e2e_seed generate "$SIGMARAIL_TEST_FIXTURE_DIR"
+
+if [ "$LEAN" = 1 ]; then
+  PINNED=$(sed -n 's/^ *LEAN_IMAGE: *//p' .github/workflows/ci.yml | head -n 1 | tr -d "\"'")
+  SIGMARAIL_LEAN_IMAGE=${SIGMARAIL_LEAN_IMAGE:-$PINNED}
+  # Under the run's temporary directory, which Docker can mount into LEAN's containers.
+  SIGMARAIL_E2E_LEAN_DIR=$(mktemp -d "${TMPDIR:-/tmp}/sigmarail-e2e-lean-XXXXXX")
+  mkdir -p "$SIGMARAIL_E2E_LEAN_DIR/docker-tmp"
+  COMPOSE_PROFILES=lean
+  export SIGMARAIL_LEAN_IMAGE SIGMARAIL_E2E_LEAN_DIR COMPOSE_PROFILES
+  echo "LEAN image: $SIGMARAIL_LEAN_IMAGE" >&2
+  set -- --grep @lean "$@"
+else
+  set -- --grep-invert @lean "$@"
+fi
 
 $COMPOSE build
 $COMPOSE up --wait --wait-timeout 120 clickhouse
@@ -63,5 +97,9 @@ status=0
 npx playwright test "$@" || status=$?
 if [ "$status" -ne 0 ]; then
   mkdir -p e2e-results; $COMPOSE logs --no-color --tail 200 backend seed frontend > e2e-results/stack.log 2>&1 || true
+  if [ "$LEAN" = 1 ]; then
+    $COMPOSE logs --no-color --tail 400 backtest-worker > e2e-results/backtest-worker.log 2>&1 || true
+    find "$SIGMARAIL_E2E_LEAN_DIR" -name log.txt -exec cp {} e2e-results/ \; 2>/dev/null || true
+  fi
 fi
 exit "$status"

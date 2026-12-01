@@ -14,7 +14,7 @@ import {
   uniqueId,
 } from './support';
 
-// Strategy-editing design, section 7.4, scenarios 1-5. Scenario 6 (a LEAN run) is PR 4.
+// Strategy-editing design, section 7.4, scenarios 1-5. Scenario 6 (a LEAN run) is in strategy-run.e2e.ts.
 // Each scenario works on strategies of its own, so scenarios never see each other's saves.
 
 const STATED_COSTS = { commission_per_share: 0.005, commission_minimum: 1.0, slippage_bps: 5.0 };
