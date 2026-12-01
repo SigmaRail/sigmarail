@@ -44,4 +44,5 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0027](0027-save-incomplete-run-valid.md) | Saving accepts an incomplete strategy; running requires a valid one | Accepted | strategy save validation, run admission, diagnostics |
 | [0028](0028-resting-session-orders.md) | Resting session orders: buy stops at a pivot and limit targets | Accepted | Execution order types, sessions, fill models, entry stops |
 | [0029](0029-application-boundaries.md) | One application service, one MCP, one library per layer | Accepted | where SigmaRail code goes, backend, MCP, UI, worker, anything under `studio/` |
-| [0031](0031-ticker-scoped-refresh.md) | Refresh derived tables by ticker for restatements and by date for new sessions | Accepted | `sigmarail-populate`, transform freshness checks, refresh scope, per-ticker or cross-sectional transforms |
+| [0031](0031-ticker-scoped-refresh.md) | Refresh derived tables by ticker for restatements and by date for new sessions | Accepted; refined by 0032 | `sigmarail-populate`, transform freshness checks, refresh scope, per-ticker or cross-sectional transforms |
+| [0032](0032-refresh-from-action-date.md) | Date-scoped transforms refresh from a restated ticker's action date | Accepted | `sigmarail-populate` refresh scope, transform `grain`, price floors in breadth or group transforms |
