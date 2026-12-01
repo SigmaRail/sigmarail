@@ -1,0 +1,28 @@
+# 0037. The Validator's decision on a strategy version gates promotion to paper
+
+- **Status:** Accepted (2026-12-01, #130)
+- **Date:** 2026-12-01
+- **Context doc:** none yet; implements ADR 0035 rules 4 and 5 and its promotion consequence. Builds on 0026 and the Risk sign-off in 0036.
+
+## Decision
+
+1. **The Validator decides on a version.** The record names a strategy's `ir_id` and content hash, and the run IDs the Validator reproduced or examined. The decision is `accept` or `reject`. A rejection lists one or more reasons. The record holds the role (`validator`), the authenticated user, the declared agent or session label and the server time. It is append-only.
+2. **The latest decision on a version stands.** A rejection stands until a later `accept` on the same hash, or an owner override. A new hash has no decision until the Validator makes one.
+3. **Promotion is creating a paper deployment.** Deployment admission already requires an approval run and deploys that run's stored copy. It also refuses when:
+   - the approval run is `exploratory`, or its Risk sign-off has since been withdrawn (0036);
+   - a rejection stands on the approval run's `strategy_content_hash` and no owner override covers it.
+   The same checks apply to live deployments.
+4. **Only the owner overrides.** An override names the rejection it overrides and a reason, and is recorded with the user and time. It is a Studio action. Its GraphQL mutation is not an Apollo operation and is not in `mutation-allowlist.txt`, because SigmaRail MCP acts with the owner's credentials (0036 rule 6).
+5. **The MCP records and shows it.** A mutation records a Validator decision. Strategy reads list a version's decisions and overrides. Deployment refusals return a code for each failed check.
+
+`RecordSigmaRailExperimentDecision` stays as the research log on one run (`retain`, `revise`, `discard`, `defer`). It gates nothing.
+
+## Why
+
+ADR 0035 makes an independent rejection binding, but today a paper deployment needs only an approval run. Deciding on the content hash, not the run, means the decision follows the document that would be deployed: two runs of one version share it, and an edited document needs a new decision. Keeping the override out of the MCP makes "the owner alone" something the tool list enforces, not only a rule agents follow.
+
+## Consequences
+
+- A validation-decision table and an override table in `sigmarail_bridge`, service functions, GraphQL fields, one Apollo mutation and new refusal codes in deployment admission (0029; strategy-editing design section 4.4).
+- Studio shows a version's sign-offs, decisions and overrides, and offers the override to the owner.
+- Promotion needs no `accept`, only no standing rejection, as 0035 rule 4 says. The owner chose this on 2026-12-01 ("No, not yet"). Requiring an `accept` would be a new record.
