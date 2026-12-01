@@ -1,0 +1,169 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { readFileSync, readdirSync } from "fs";
+import { join } from "path";
+import { V3ConflictPanel } from "./V3ConflictPanel";
+import { fieldChoices } from "./V3ExprEditor";
+import { V3StrategyEditor } from "./V3StrategyEditor";
+import { documentForEditing, documentForSave, type V3Authoring, type V3Document } from "./v3Document";
+
+const SPEC = join(__dirname, "../../../../../sigmarail-spec");
+const EXAMPLES = join(SPEC, "examples/v3");
+const read = <T,>(path: string): T => JSON.parse(readFileSync(path, "utf-8")) as T;
+
+// Generated from `sigmarail_spec.authoring_v3` by `tools/editing_fixtures.py`.
+const authoring = read<V3Authoring>(join(SPEC, "tests/fixtures/editing/authoring.json"));
+const descriptions = read<Record<string, Record<string, string>>>(join(SPEC, "tests/fixtures/editing/describe-rules.json"));
+const exampleNames = readdirSync(EXAMPLES)
+  .filter((f) => f.endsWith(".json"))
+  .map((f) => f.replace(/\.json$/, ""));
+const example = (name: string) => read<V3Document>(join(EXAMPLES, `${name}.json`));
+const TABS = ["universe", "alpha", "portfolio", "risk", "execution", "settings"];
+
+function renderEditor(doc: V3Document, props: Partial<Parameters<typeof V3StrategyEditor>[0]> = {}) {
+  const onChange = jest.fn<void, [V3Document]>();
+  const utils = render(
+    <V3StrategyEditor
+      doc={doc}
+      onChange={onChange}
+      authoring={authoring}
+      diagnostics={[]}
+      activeTab="alpha"
+      onTabChange={() => undefined}
+      {...props}
+    />,
+  );
+  return { ...utils, onChange };
+}
+
+const lastChange = (onChange: jest.Mock<void, [V3Document]>) => onChange.mock.calls[onChange.mock.calls.length - 1]![0];
+
+describe("V3StrategyEditor (design section 6.5)", () => {
+  it.each(exampleNames)("%s loads into every tab and saves back unchanged", (name) => {
+    const doc = example(name);
+    const editable = documentForEditing(doc);
+    for (const tab of TABS) {
+      const { unmount, onChange } = renderEditor(editable, { activeTab: tab });
+      expect(onChange).not.toHaveBeenCalled();
+      unmount();
+    }
+    expect(documentForSave(editable)).toEqual(doc);
+  });
+
+  it("shows each rule's description", () => {
+    renderEditor(example("liquid-rs-leaders"), {
+      activeTab: "portfolio",
+      ruleDescriptions: Object.fromEntries(
+        Object.entries(descriptions["liquid-rs-leaders"]!).filter(([key]) => key.startsWith("portfolio.")),
+      ),
+    });
+    const card = screen.getByRole("article", { name: "Rule p1" });
+    expect(within(card).getByTestId("rule-description").textContent).toBe(
+      descriptions["liquid-rs-leaders"]!["portfolio.rule.p1"],
+    );
+  });
+
+  it("shows diagnostics on the rule they name by id", () => {
+    renderEditor(example("liquid-rs-leaders"), {
+      activeTab: "portfolio",
+      diagnostics: [{ code: "schema", path: "portfolio.rules[id=p2].then", message: "needs an action", rule_id: "p2" }],
+    });
+    expect(within(screen.getByRole("article", { name: "Rule p2" })).getByText(/needs an action/)).toBeTruthy();
+    expect(within(screen.getByRole("article", { name: "Rule p1" })).queryByText(/needs an action/)).toBeNull();
+  });
+
+  it("edits priority, and drops it at the default", () => {
+    const doc = example("liquid-rs-leaders");
+    const { onChange } = renderEditor(doc, { activeTab: "portfolio" });
+    const card = screen.getByRole("article", { name: "Rule p2" });
+    const priority = within(card).getByLabelText("Rule priority") as HTMLInputElement;
+    expect(priority.value).toBe("0");
+    fireEvent.change(priority, { target: { value: "5" } });
+    expect(lastChange(onChange).portfolio.rules[1]!.priority).toBe(5);
+
+    const p1 = within(screen.getByRole("article", { name: "Rule p1" })).getByLabelText("Rule priority");
+    expect((p1 as HTMLInputElement).value).toBe("10");
+    fireEvent.change(p1, { target: { value: "0" } });
+    expect("priority" in lastChange(onChange).portfolio.rules[0]!).toBe(false);
+  });
+
+  it("offers once scopes from the Spec and clears them with none", () => {
+    const doc = example("liquid-rs-leaders");
+    const first = renderEditor(doc, { activeTab: "alpha" });
+    const once = screen.getByLabelText("Rule once") as HTMLSelectElement;
+    expect(Array.from(once.options).map((o) => o.value)).toEqual(["", "symbol", "position", "strategy"]);
+    fireEvent.change(once, { target: { value: "position" } });
+    const withOnce = lastChange(first.onChange);
+    expect(withOnce.alpha.rules[0]!.once).toBe("position");
+    first.unmount();
+
+    const second = renderEditor(withOnce, { activeTab: "alpha" });
+    expect((screen.getByLabelText("Rule once") as HTMLSelectElement).value).toBe("position");
+    fireEvent.change(screen.getByLabelText("Rule once"), { target: { value: "" } });
+    expect("once" in lastChange(second.onChange).alpha.rules[0]!).toBe(false);
+  });
+
+  it("highlights rules another author changed", () => {
+    renderEditor(example("liquid-rs-leaders"), {
+      activeTab: "portfolio",
+      highlighted: new Set(["portfolio.rule.p2"]),
+    });
+    expect(screen.getByRole("article", { name: "Rule p2" }).getAttribute("data-changed-elsewhere")).toBe("true");
+    expect(screen.getByRole("article", { name: "Rule p1" }).getAttribute("data-changed-elsewhere")).toBeNull();
+  });
+
+  it("opens a document saved without a query and starts one", () => {
+    const doc = example("spy-buy-and-hold");
+    const blank = { ...doc, universe: { ...doc.universe, query: null } };
+    const { onChange } = renderEditor(blank, { activeTab: "universe" });
+    fireEvent.click(screen.getByRole("button", { name: "Start query" }));
+    expect(lastChange(onChange).universe.query?.from).toBe("screener");
+  });
+});
+
+describe("fieldChoices (design section 6.5)", () => {
+  const doc = example("liquid-rs-leaders");
+
+  it("offers only boolean fields where a condition is expected", () => {
+    const choices = fieldChoices("row", "bool", authoring, doc);
+    expect(choices.length).toBeGreaterThan(0);
+    const types = new Map(authoring.fields.filter((f) => f.ns === "row").map((f) => [f.name, f.type]));
+    expect(choices.every((c) => types.get(c.name) === "bool")).toBe(true);
+  });
+
+  it("offers only numbers where a number is expected, with description and basis", () => {
+    const choices = fieldChoices("row", "number", authoring, doc);
+    const close = choices.find((c) => c.name === "closeunadj");
+    expect(close).toMatchObject({ type: "number", basis: "raw" });
+    expect(close?.description).toBeTruthy();
+    expect(choices.some((c) => c.type !== "number")).toBe(false);
+  });
+
+  it("filters params by their declared type, and offers every field where anything fits", () => {
+    expect(fieldChoices("param", "number", authoring, doc).map((c) => c.name)).toEqual(
+      Object.entries(doc.params)
+        .filter(([, p]) => p.type === "number")
+        .map(([n]) => n)
+        .sort(),
+    );
+    expect(fieldChoices("row", "any", authoring, doc).length).toBe(authoring.fields.filter((f) => f.ns === "row").length);
+  });
+});
+
+describe("V3ConflictPanel (design section 6.3)", () => {
+  it("lists each conflict with Keep mine and Take theirs", () => {
+    const onResolve = jest.fn();
+    const conflict = {
+      key: "alpha.rule.a1",
+      base: { label: "Base" },
+      mine: { label: "Mine" },
+      theirs: { label: "Theirs" },
+    };
+    render(<V3ConflictPanel conflicts={[conflict]} onResolve={onResolve} />);
+    expect(screen.getByText("Alpha rule a1")).toBeTruthy();
+    expect(screen.getByText(/mine: “Mine” · theirs: “Theirs”/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Keep mine" }));
+    expect(onResolve).toHaveBeenCalledWith(conflict, "mine");
+    fireEvent.click(screen.getByRole("button", { name: "Take theirs" }));
+    expect(onResolve).toHaveBeenLastCalledWith(conflict, "theirs");
+  });
+});

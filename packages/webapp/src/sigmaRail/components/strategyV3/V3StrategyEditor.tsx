@@ -7,6 +7,7 @@ import { V3DiagnosticList } from "./V3DiagnosticList";
 import { V3ExprEditor } from "./V3ExprEditor";
 import { V3RuleListEditor } from "./V3RuleListEditor";
 import {
+  blankV3Document,
   diagnosticsUnder,
   moveItem,
   slotRules,
@@ -18,6 +19,7 @@ import {
   type V3Expr,
   type V3OrderKey,
   type V3Param,
+  type V3RuleDescriptions,
   type V3SlotKey,
 } from "./v3Document";
 
@@ -40,10 +42,23 @@ export type V3StrategyEditorProps = {
   diagnostics: V3Diagnostic[];
   activeTab: string;
   onTabChange: (tab: string) => void;
+  /** Rule descriptions from validation, keyed `<slot>.rule.<id>`. */
+  ruleDescriptions?: V3RuleDescriptions;
+  /** Item keys another author changed since this editor last saved (design section 6.3). */
+  highlighted?: ReadonlySet<string>;
 };
 
 /** Version 3 document editor: five rule slots plus document settings (ADR 0009, 0025). */
-export function V3StrategyEditor({ doc, onChange, authoring, diagnostics, activeTab, onTabChange }: V3StrategyEditorProps) {
+export function V3StrategyEditor({
+  doc,
+  onChange,
+  authoring,
+  diagnostics,
+  activeTab,
+  onTabChange,
+  ruleDescriptions = {},
+  highlighted = new Set<string>(),
+}: V3StrategyEditorProps) {
   const countFor = (tab: string) =>
     tab === "settings"
       ? diagnostics.filter((d) => /^(name|params|defs|schedule|\$)/.test(d.path)).length
@@ -58,6 +73,8 @@ export function V3StrategyEditor({ doc, onChange, authoring, diagnostics, active
       doc={doc}
       diagnostics={diagnostics}
       path={`${slot}.rules`}
+      descriptions={ruleDescriptions}
+      highlighted={highlighted}
     />
   );
 
@@ -222,7 +239,26 @@ function UniverseQueryEditor({
   diagnostics: V3Diagnostic[];
 }) {
   const query = doc.universe.query;
-  const setQuery = (next: Partial<typeof query>) =>
+  if (!query) {
+    return (
+      <section aria-label="Universe query" className="space-y-2">
+        <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">Query</h3>
+        <p className="text-[11px] italic text-ink-muted">No query yet.</p>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() =>
+            onChange({ ...doc, universe: { ...doc.universe, query: blankV3Document(doc.name).universe.query } })
+          }
+        >
+          Start query
+        </Button>
+        <V3DiagnosticList diagnostics={diagnosticsUnder(diagnostics, "universe.query")} />
+      </section>
+    );
+  }
+  const setQuery = (next: Partial<NonNullable<typeof query>>) =>
     onChange({ ...doc, universe: { ...doc.universe, query: { ...query, ...next } } });
   const namespaces = ["row", "param", "def"];
   const extraFields = Object.entries(query.fields).filter(([name]) => name !== "ticker");

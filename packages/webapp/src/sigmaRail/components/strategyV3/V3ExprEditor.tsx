@@ -81,7 +81,17 @@ export function V3ExprEditor({ value, onChange, expect, namespaces, authoring, d
   if (!value || !meta) return typeSelect;
 
   if (value.type === "ref") {
-    return <RefEditor value={value} onChange={onChange} namespaces={namespaces} authoring={authoring} doc={doc} typeSelect={typeSelect} />;
+    return (
+      <RefEditor
+        value={value}
+        onChange={onChange}
+        namespaces={namespaces}
+        authoring={authoring}
+        doc={doc}
+        typeSelect={typeSelect}
+        expect={expect}
+      />
+    );
   }
   if (value.type === "lit") {
     return (
@@ -196,6 +206,38 @@ export function V3ExprEditor({ value, onChange, expect, namespaces, authoring, d
   );
 }
 
+/** Whether a value of `type` (`number`, `bool`, `string`) can stand where `expect` is wanted. */
+export function typeFits(type: string | undefined, expect: ExprExpect): boolean {
+  return expect === "any" || type === undefined || type === expect;
+}
+
+type FieldChoice = { name: string; type?: string; basis?: string; description?: string };
+
+/** The fields a reference in `ns` may name here: only those of the expected type. */
+export function fieldChoices(
+  ns: string,
+  expect: ExprExpect,
+  authoring: V3Authoring,
+  doc: Pick<V3Document, "params" | "defs">,
+): FieldChoice[] {
+  let choices: FieldChoice[];
+  if (ns === "param") {
+    choices = Object.entries(doc.params ?? {})
+      .map(([name, spec]) => ({ name, type: spec.type }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  } else if (ns === "def") {
+    // A def's type is that of its expression, which the editor doesn't infer: offer them all.
+    choices = Object.keys(doc.defs ?? {})
+      .sort()
+      .map((name) => ({ name }));
+  } else {
+    choices = authoring.fields
+      .filter((f) => f.ns === ns)
+      .map((f) => ({ name: f.name, type: f.type, basis: f.basis, description: f.description }));
+  }
+  return choices.filter((c) => typeFits(c.type, expect));
+}
+
 function RefEditor({
   value,
   onChange,
@@ -203,6 +245,7 @@ function RefEditor({
   authoring,
   doc,
   typeSelect,
+  expect,
 }: {
   value: V3Expr;
   onChange: (next: V3Expr | null) => void;
@@ -210,13 +253,12 @@ function RefEditor({
   authoring: V3Authoring;
   doc: V3Document;
   typeSelect: ReactElement;
+  expect: ExprExpect;
 }) {
   const ns = typeof value.ns === "string" ? value.ns : "";
-  const names = useMemo(() => {
-    if (ns === "param") return Object.keys(doc.params ?? {}).sort();
-    if (ns === "def") return Object.keys(doc.defs ?? {}).sort();
-    return authoring.fields.filter((f) => f.ns === ns).map((f) => f.name);
-  }, [ns, doc.params, doc.defs, authoring.fields]);
+  const choices = useMemo(() => fieldChoices(ns, expect, authoring, doc), [ns, expect, authoring, doc]);
+  const field = typeof value.field === "string" ? value.field : "";
+  const selected = choices.find((c) => c.name === field);
 
   return (
     <span className="inline-flex items-center gap-1">
@@ -237,17 +279,25 @@ function RefEditor({
       <select
         aria-label="Field"
         className={cn(selectClass, "max-w-48")}
-        value={typeof value.field === "string" ? value.field : ""}
+        value={field}
         onChange={(e) => onChange({ type: "ref", ns, field: e.target.value })}
         disabled={!ns}
       >
         <option value="">field…</option>
-        {names.map((n) => (
-          <option key={n} value={n}>
-            {n}
+        {field && !selected ? <option value={field}>{field} (not offered here)</option> : null}
+        {choices.map((c) => (
+          <option key={c.name} value={c.name} title={c.description}>
+            {c.name}
+            {c.basis && c.basis !== "none" ? ` · ${c.basis.replace(/_/g, "-")}` : ""}
           </option>
         ))}
       </select>
+      {selected && (selected.description || (selected.basis && selected.basis !== "none")) ? (
+        <span className="max-w-72 text-[10px] leading-tight text-ink-muted" data-testid="field-description">
+          {selected.basis && selected.basis !== "none" ? <strong className="font-semibold">{selected.basis.replace(/_/g, "-")} · </strong> : null}
+          {selected.description}
+        </span>
+      ) : null}
     </span>
   );
 }

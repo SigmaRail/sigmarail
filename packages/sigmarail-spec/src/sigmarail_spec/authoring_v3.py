@@ -19,7 +19,7 @@ from .document import DOCUMENT_KIND, DOCUMENT_VERSION, STATE_FIELDS, Allocation,
 from .lang import FieldSpec
 from .lang.nodes import NODE_TYPES, Expr, Node
 from .lang.screener import screener_catalog
-from .rules import ACTION_TYPES, SLOT_RULES, SLOTS
+from .rules import ACTION_TYPES, SLOT_RULES, SLOTS, Rule
 
 AUTHORING_VERSION = 1
 
@@ -150,6 +150,7 @@ def v3_authoring() -> dict[str, Any]:
         "allocation": {"fields": _model_fields(Allocation)},
         "schedule": {"fields": _model_fields(Schedule)},
         "param": {"fields": _model_fields(ParamSpec)},
+        "rule": {"fields": _model_fields(Rule)},
         "risk_modes": ["none", "rules"],
     }
 
