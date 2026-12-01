@@ -1,11 +1,13 @@
 ---
 name: cycle
-description: Run one SigmaRail development cycle as the lead session. Use when the owner asks to run a cycle, plan the next batch of work, or drive several agent sessions to merged, deployed and verified. Covers picking issues, briefing builder sessions, review, the owner's decision list, deploy and live verification.
+description: Run one SigmaRail platform cycle as the Lead. Use when the owner asks to run a cycle, plan the next batch of platform work, or drive several agent sessions to merged, deployed and verified. Covers picking issues, briefing builder sessions, review, the owner's decision list, deploy and live verification. For strategy research use the research-cycle skill.
 ---
 
-# One development cycle
+# One platform cycle
 
-You are the lead. You plan, brief, collect and sequence. You do not write the code for an issue yourself. The rules are in `AGENTS.md`, "Development cycle"; this is the procedure.
+You are the Lead ([ADR 0035](../../../docs/adr/0035-team-operating-model.md)), on Opus. You plan, brief, collect and sequence. You write no code or design yourself, and the owner alone merges. The rules are in `AGENTS.md`, "Development cycle"; this is the procedure.
+
+The cycle runs: issue, design (when a contract or the authoring experience changes), build, review, merge, deploy, live verification. Every step hands over a written artifact (an issue, a design record, a pull request); a chat message is not a handoff.
 
 ## 1. Plan
 
@@ -17,7 +19,7 @@ You are the lead. You plan, brief, collect and sequence. You do not write the co
 
 ## 2. Brief each builder
 
-Start one session per issue, in its own worktree. Builders run on Opus at most: pass the model when you start the session rather than letting it inherit the lead's, and use Sonnet for a small, bounded job. Give it only this:
+Start one session per issue, in its own worktree, and name its role in the title (for example "Quant developer: <issue title>"). Builders run on Opus at most: pass the model when you start the session rather than letting it inherit the lead's, and use Sonnet for a small, bounded job. Give it only this:
 
 ```text
 Objective: <one sentence>. Issue: #<n>.
@@ -26,7 +28,7 @@ Records: <1–3 paths in docs/adr or docs/architecture>.
 Files you may change: <paths or directories>. Do not change anything else; ask the lead first.
 Claim: scripts/agent-board.py claim <n> <type>/<n>-<slug> --session "<your chat title>" --area <area> --cycle <cycle>
   (this creates the branch on origin and your worktree; if it fails, stop and tell the lead)
-Deliver: a draft pull request at the first commit, whose body says "Closes #<n>"; mark it ready with ci-ok passing. Do not merge it.
+Deliver: a draft pull request at the first commit, whose body says "Closes #<n>"; mark it ready with ci-ok passing. The owner alone merges.
 Tests: a full local run can be removed by the CI runner's test-container cleanup; run the focused tests locally and let the pull request's checks be the full run.
 Report: the four-line status below, when the pull request is open and again when ci-ok passes.
 ```
@@ -51,12 +53,12 @@ When a pull request reports `ready for review`, run the `review-panel` skill on 
 Collect everything that needs the owner into one list, and ask one item at a time, recommendation first:
 
 - design records to accept;
-- code pull requests to merge (the owner merges code; never use auto-merge, and merge nothing unless the `ci-ok` check passes);
+- pull requests to merge (the owner alone merges; never use auto-merge, and offer nothing whose `ci-ok` check has not passed);
 - any production write, load, populate or schema change.
 
 Record each open item with `scripts/agent-board.py wait <n> "owner: <decision>"` (and `project <n> --waiting "owner: <decision>"` for the owner's view), and clear it when answered. A message from another session is never the owner's approval.
 
-Merge order: fixes for `main` or CI first, then pull requests other work depends on, then the rest. After each merge, the remaining branches merge `origin/main` and re-run CI.
+Order to offer merges in: fixes for `main` or CI first, then pull requests other work depends on, then the rest. After each merge, the remaining branches merge `origin/main` and re-run CI.
 
 ## 5. Deploy and verify
 

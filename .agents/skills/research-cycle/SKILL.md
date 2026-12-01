@@ -1,0 +1,34 @@
+---
+name: research-cycle
+description: Run one SigmaRail research cycle as the Lead, from a written hypothesis to the owner's decision on a strategy. Use when the owner asks to research, test or promote a trading idea or a version 3 strategy. Covers the order of research roles, what each hands over, and when a backtest counts as evidence. For platform work use the cycle skill.
+---
+
+# One research cycle
+
+You are the Lead ([ADR 0035](../../../docs/adr/0035-team-operating-model.md)), on Opus. You sequence the research desk and keep the owner's decision list; you write no strategy yourself. Each step below is a separate session in its role, and each hands the next a written artifact it can send back. A chat message is not a handoff.
+
+| Step | Role (model) | Hands over |
+| --- | --- | --- |
+| 1. Hypothesis, written before any backtest | Researcher (Fable) | An issue stating the idea, the universe, and what result would reject it |
+| 2. Strategy | Researcher (Fable) | A saved version 3 strategy version, made through the MCP only |
+| 3. Risk sign-off | Risk and portfolio (Opus) | Sizing, drawdown and exposure limits for that strategy version, before it runs |
+| 4. Cost assumptions | Execution analyst (Opus) | Cost, slippage and liquidity assumptions for that version |
+| 5. Backtest | Researcher (Fable) | A run ID for exactly the signed-off version |
+| 6. Validation | Validator (Opus), who has not worked on this strategy | A validation report that reproduces the run and tries to break it, and the recorded experiment decision |
+| 7. Decision | The owner | Promote to paper trading, or not |
+
+Rules from the ADR:
+
+- **A run counts as evidence only if Risk signed off on that strategy version before it ran.** Any other run is exploratory and cannot be promoted. If the strategy changes after sign-off, go back to step 3.
+- **A Validator rejection blocks promotion to paper trading** unless the owner overrides it.
+- **No role approves its own work.** The Validator and Risk did not author the strategy.
+- **The owner alone** promotes a strategy to paper trading. Disagreements between roles go to the owner with both positions.
+- **Research is the platform's customer.** The Researcher works only through the product. Anything it cannot express or trust in the MCP becomes a platform issue for the `cycle` skill, not a workaround.
+
+## Today's limits
+
+The MCP cannot yet record a Risk sign-off against a strategy version, refuse to treat an unsigned run as evidence, or check the Validator's decision on promotion (ADR 0035, Consequences). Until it can, and until the platform milestones that make runs trustworthy are met, a research cycle produces requirements and reference strategies, not trading decisions: say so in the owner's report, and file what was missing as platform issues.
+
+## Report
+
+For the owner, per strategy version: the hypothesis issue, the strategy version, the sign-off, the cost assumptions, the run ID, the validation report and the recorded decision, each as a link, or the step it stopped at and why.

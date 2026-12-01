@@ -64,6 +64,19 @@ The root `spec/` contains SigmaRail implementation manifests. The package's
 Several agent sessions work on this repository at once. `scripts/agent-board.py` shows what each
 holds, and every Claude session is shown it when it starts.
 
+Each session takes one role ([ADR 0035](docs/adr/0035-team-operating-model.md)); the owner is the
+portfolio manager. The ADR's table lists every role, what it owns and its model. In short: the
+Lead (Opus) sequences, briefs and keeps the owner's decision list, and writes no code or design.
+The platform desk is the Architect and Product designer (Fable) and the Data engineer, Quant
+developer and Operator (Opus). The research desk is the Researcher (Fable), Risk and portfolio,
+and Execution analyst (Opus). The Validator (Opus) checks research results; reviewers, the spec
+checker and the verifier (Sonnet) check code. Builders run on Opus at most: pass the model when you
+start a session. No role approves its own work.
+
+- **A handoff is a written artifact** the receiver can send back: an issue, a design record, a
+  pull request, a saved strategy version, a run ID or a validation report. A chat message is not
+  a handoff; sessions pass each other links to those artifacts, not summaries.
+
 - **A pushed branch is the claim.** Before working on an issue, run
   `scripts/agent-board.py claim <issue> <type>/<issue>-<slug> --session "<chat title>" --area <area>`.
   It creates the branch on `origin` and its worktree, and fails if the issue is already taken; then
@@ -76,19 +89,24 @@ holds, and every Claude session is shown it when it starts.
 - **One writer per set of files.** Sessions working at the same time take different areas. The
   paths listed in `SOURCES` in `packages/sigmarail-spec/tools/build.py` count as one shared file.
 - **A pull request closes its issue** (`Closes #<n>`, or `Part of #<n>`). Open it as a draft at the
-  first commit. Results go on the pull request or the issue; sessions pass each other links, not
-  summaries.
+  first commit. Results go on the pull request or the issue.
 - **Done means verified live.** An issue is done when the change is merged, deployed and its
   behaviour confirmed on the running stack, not when the pull request opens or merges.
-- **Merging.** Never use auto-merge. Merge only when the `ci-ok` check passes, and merge fixes for
-  `main` or CI before anything else. The owner merges code changes. Delete the branch after the
-  merge, and release a claim you abandon (`scripts/agent-board.py release <issue>`).
+- **The owner alone merges**, and alone accepts design records, approves production writes and
+  promotes a strategy to paper trading. Never use auto-merge. A pull request is ready for the
+  owner when the `ci-ok` check passes; fixes for `main` or CI go first. After the merge, delete
+  the branch and remove the worktree; release a claim you abandon
+  (`scripts/agent-board.py release <issue>`).
 - **The GitHub project "SigmaRail" is the owner's planning view, not the lock.** Only the lead
   session writes to it (`scripts/agent-board.py project ...`), once per step of a cycle: its API
   quota is small and shared by every session. Read issues and pull requests through the REST API
   (`gh api repos/SigmaRail/sigmarail/...`) when `gh pr` or `gh issue` reports a rate limit.
-- A lead session runs the whole cycle with the `cycle` skill and reviews with the `review-panel`
-  skill. The `reviewer`, `spec-checker` and `verifier` agents in `.claude/agents/` do the checks.
+- **Two cycles.** The Lead runs a platform cycle with the `cycle` skill: issue, design (when a
+  contract or the authoring experience changes), build, review, merge, deploy, live verification.
+  A research cycle, with the `research-cycle` skill, runs: hypothesis written before any backtest,
+  strategy, Risk sign-off, cost assumptions, backtest, validation, the owner's decision. Reviews
+  use the `review-panel` skill; the `reviewer`, `spec-checker` and `verifier` agents in
+  `.claude/agents/` do the checks.
 
 ## Test containers
 
