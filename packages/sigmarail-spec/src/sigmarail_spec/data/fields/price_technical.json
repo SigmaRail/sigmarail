@@ -585,7 +585,7 @@
     },
     {
       "column": "high_30d",
-      "description": "Highest closeadj over last 30d",
+      "description": "Highest split-adjusted high over the last 30 price rows of the ticker (daily_metrics.high_30d)",
       "id": "sigmarail.field.screener_price_tech_daily.high_30d.high_30d",
       "lineage_roots": [
         "daily",
@@ -595,7 +595,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Highest closeadj over last 30d",
+        "definition": "Highest split-adjusted high over the last 30 price rows of the ticker (daily_metrics.high_30d)",
         "id": "sigmarail.mart.screener_price_tech_daily.high_30d",
         "kind": "concept",
         "title": "high 30d"
@@ -607,7 +607,7 @@
     },
     {
       "column": "high_52w",
-      "description": "52-week high (daily_metrics.high_52w)",
+      "description": "Highest split-adjusted high over the last 252 price rows of the ticker (daily_metrics.high_52w)",
       "id": "sigmarail.field.screener_price_tech_daily.high_52w.high_52w",
       "lineage_roots": [
         "daily",
@@ -617,7 +617,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "52-week high (daily_metrics.high_52w)",
+        "definition": "Highest split-adjusted high over the last 252 price rows of the ticker (daily_metrics.high_52w)",
         "id": "sigmarail.mart.screener_price_tech_daily.high_52w",
         "kind": "concept",
         "title": "high 52w"
@@ -629,7 +629,7 @@
     },
     {
       "column": "high_5d",
-      "description": "Highest closeadj over last 5d",
+      "description": "Highest split-adjusted high over the last 5 price rows of the ticker (daily_metrics.high_5d)",
       "id": "sigmarail.field.screener_price_tech_daily.high_5d.high_5d",
       "lineage_roots": [
         "daily",
@@ -639,7 +639,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Highest closeadj over last 5d",
+        "definition": "Highest split-adjusted high over the last 5 price rows of the ticker (daily_metrics.high_5d)",
         "id": "sigmarail.mart.screener_price_tech_daily.high_5d",
         "kind": "concept",
         "title": "high 5d"
@@ -651,7 +651,7 @@
     },
     {
       "column": "high_90d",
-      "description": "Highest closeadj over last 90d",
+      "description": "Highest split-adjusted high over the last 90 price rows of the ticker (daily_metrics.high_90d)",
       "id": "sigmarail.field.screener_price_tech_daily.high_90d.high_90d",
       "lineage_roots": [
         "daily",
@@ -661,7 +661,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Highest closeadj over last 90d",
+        "definition": "Highest split-adjusted high over the last 90 price rows of the ticker (daily_metrics.high_90d)",
         "id": "sigmarail.mart.screener_price_tech_daily.high_90d",
         "kind": "concept",
         "title": "high 90d"
@@ -778,7 +778,7 @@
     },
     {
       "column": "low_30d",
-      "description": "Lowest closeadj over last 30d",
+      "description": "Lowest split-adjusted low over the last 30 price rows of the ticker (daily_metrics.low_30d)",
       "id": "sigmarail.field.screener_price_tech_daily.low_30d.low_30d",
       "lineage_roots": [
         "daily",
@@ -788,7 +788,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Lowest closeadj over last 30d",
+        "definition": "Lowest split-adjusted low over the last 30 price rows of the ticker (daily_metrics.low_30d)",
         "id": "sigmarail.mart.screener_price_tech_daily.low_30d",
         "kind": "concept",
         "title": "low 30d"
@@ -800,7 +800,7 @@
     },
     {
       "column": "low_52w",
-      "description": "52-week low (daily_metrics.low_52w)",
+      "description": "Lowest split-adjusted low over the last 252 price rows of the ticker (daily_metrics.low_52w)",
       "id": "sigmarail.field.screener_price_tech_daily.low_52w.low_52w",
       "lineage_roots": [
         "daily",
@@ -810,7 +810,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "52-week low (daily_metrics.low_52w)",
+        "definition": "Lowest split-adjusted low over the last 252 price rows of the ticker (daily_metrics.low_52w)",
         "id": "sigmarail.mart.screener_price_tech_daily.low_52w",
         "kind": "concept",
         "title": "low 52w"
@@ -822,7 +822,7 @@
     },
     {
       "column": "low_5d",
-      "description": "Lowest closeadj over last 5d",
+      "description": "Lowest split-adjusted low over the last 5 price rows of the ticker (daily_metrics.low_5d)",
       "id": "sigmarail.field.screener_price_tech_daily.low_5d.low_5d",
       "lineage_roots": [
         "daily",
@@ -832,7 +832,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Lowest closeadj over last 5d",
+        "definition": "Lowest split-adjusted low over the last 5 price rows of the ticker (daily_metrics.low_5d)",
         "id": "sigmarail.mart.screener_price_tech_daily.low_5d",
         "kind": "concept",
         "title": "low 5d"
@@ -844,7 +844,7 @@
     },
     {
       "column": "low_90d",
-      "description": "Lowest closeadj over last 90d",
+      "description": "Lowest split-adjusted low over the last 90 price rows of the ticker (daily_metrics.low_90d)",
       "id": "sigmarail.field.screener_price_tech_daily.low_90d.low_90d",
       "lineage_roots": [
         "daily",
@@ -854,7 +854,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Lowest closeadj over last 90d",
+        "definition": "Lowest split-adjusted low over the last 90 price rows of the ticker (daily_metrics.low_90d)",
         "id": "sigmarail.mart.screener_price_tech_daily.low_90d",
         "kind": "concept",
         "title": "low 90d"

@@ -4725,7 +4725,7 @@
         {
           "name": "high_5d",
           "type": "Nullable(Float64)",
-          "comment": "Highest high price over last 5 trading days",
+          "comment": "Highest split-adjusted high (SEP/SFP high, not dividend-adjusted) over the last 5 price rows of the ticker",
           "id": "sigmarail.field.daily_metrics.high_5d.high_5d",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -4738,7 +4738,7 @@
         {
           "name": "high_30d",
           "type": "Nullable(Float64)",
-          "comment": "Highest high price over last 30 trading days",
+          "comment": "Highest split-adjusted high (SEP/SFP high, not dividend-adjusted) over the last 30 price rows of the ticker",
           "id": "sigmarail.field.daily_metrics.high_30d.high_30d",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -4751,7 +4751,7 @@
         {
           "name": "high_90d",
           "type": "Nullable(Float64)",
-          "comment": "Highest high price over last 90 trading days",
+          "comment": "Highest split-adjusted high (SEP/SFP high, not dividend-adjusted) over the last 90 price rows of the ticker",
           "id": "sigmarail.field.daily_metrics.high_90d.high_90d",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -4764,7 +4764,7 @@
         {
           "name": "high_52w",
           "type": "Nullable(Float64)",
-          "comment": "Highest high price over last 252 trading days",
+          "comment": "Highest split-adjusted high (SEP/SFP high, not dividend-adjusted) over the last 252 price rows of the ticker",
           "id": "sigmarail.field.daily_metrics.high_52w.high_52w",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -4777,7 +4777,7 @@
         {
           "name": "low_5d",
           "type": "Nullable(Float64)",
-          "comment": "Lowest low price over last 5 trading days",
+          "comment": "Lowest split-adjusted low (SEP/SFP low, not dividend-adjusted) over the last 5 price rows of the ticker",
           "id": "sigmarail.field.daily_metrics.low_5d.low_5d",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -4790,7 +4790,7 @@
         {
           "name": "low_30d",
           "type": "Nullable(Float64)",
-          "comment": "Lowest low price over last 30 trading days",
+          "comment": "Lowest split-adjusted low (SEP/SFP low, not dividend-adjusted) over the last 30 price rows of the ticker",
           "id": "sigmarail.field.daily_metrics.low_30d.low_30d",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -4803,7 +4803,7 @@
         {
           "name": "low_90d",
           "type": "Nullable(Float64)",
-          "comment": "Lowest low price over last 90 trading days",
+          "comment": "Lowest split-adjusted low (SEP/SFP low, not dividend-adjusted) over the last 90 price rows of the ticker",
           "id": "sigmarail.field.daily_metrics.low_90d.low_90d",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -4816,7 +4816,7 @@
         {
           "name": "low_52w",
           "type": "Nullable(Float64)",
-          "comment": "Lowest low price over last 252 trading days",
+          "comment": "Lowest split-adjusted low (SEP/SFP low, not dividend-adjusted) over the last 252 price rows of the ticker",
           "id": "sigmarail.field.daily_metrics.low_52w.low_52w",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -15937,7 +15937,7 @@
         {
           "name": "high_5d",
           "type": "Nullable(Float64)",
-          "comment": "Highest closeadj over last 5d",
+          "comment": "Highest split-adjusted high over the last 5 price rows of the ticker (daily_metrics.high_5d)",
           "id": "sigmarail.field.screener_price_tech_daily.high_5d.high_5d",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -15951,7 +15951,7 @@
         {
           "name": "high_30d",
           "type": "Nullable(Float64)",
-          "comment": "Highest closeadj over last 30d",
+          "comment": "Highest split-adjusted high over the last 30 price rows of the ticker (daily_metrics.high_30d)",
           "id": "sigmarail.field.screener_price_tech_daily.high_30d.high_30d",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -15965,7 +15965,7 @@
         {
           "name": "high_90d",
           "type": "Nullable(Float64)",
-          "comment": "Highest closeadj over last 90d",
+          "comment": "Highest split-adjusted high over the last 90 price rows of the ticker (daily_metrics.high_90d)",
           "id": "sigmarail.field.screener_price_tech_daily.high_90d.high_90d",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -15979,7 +15979,7 @@
         {
           "name": "high_52w",
           "type": "Nullable(Float64)",
-          "comment": "52-week high (daily_metrics.high_52w)",
+          "comment": "Highest split-adjusted high over the last 252 price rows of the ticker (daily_metrics.high_52w)",
           "id": "sigmarail.field.screener_price_tech_daily.high_52w.high_52w",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -15993,7 +15993,7 @@
         {
           "name": "low_5d",
           "type": "Nullable(Float64)",
-          "comment": "Lowest closeadj over last 5d",
+          "comment": "Lowest split-adjusted low over the last 5 price rows of the ticker (daily_metrics.low_5d)",
           "id": "sigmarail.field.screener_price_tech_daily.low_5d.low_5d",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -16007,7 +16007,7 @@
         {
           "name": "low_30d",
           "type": "Nullable(Float64)",
-          "comment": "Lowest closeadj over last 30d",
+          "comment": "Lowest split-adjusted low over the last 30 price rows of the ticker (daily_metrics.low_30d)",
           "id": "sigmarail.field.screener_price_tech_daily.low_30d.low_30d",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -16021,7 +16021,7 @@
         {
           "name": "low_90d",
           "type": "Nullable(Float64)",
-          "comment": "Lowest closeadj over last 90d",
+          "comment": "Lowest split-adjusted low over the last 90 price rows of the ticker (daily_metrics.low_90d)",
           "id": "sigmarail.field.screener_price_tech_daily.low_90d.low_90d",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -16035,7 +16035,7 @@
         {
           "name": "low_52w",
           "type": "Nullable(Float64)",
-          "comment": "52-week low (daily_metrics.low_52w)",
+          "comment": "Lowest split-adjusted low over the last 252 price rows of the ticker (daily_metrics.low_52w)",
           "id": "sigmarail.field.screener_price_tech_daily.low_52w.low_52w",
           "classification": "sharadar_derived",
           "lineage_roots": [
