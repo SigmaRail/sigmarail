@@ -335,9 +335,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 self._orders[order_id] = self._rejected_at_submission(order_id, intent, session, ticket)
                 self._count_record_bytes(self._orders[order_id])
             else:
-                if order_id not in self._orders:
-                    self._orders[order_id] = self._new_order_record(order_id, intent, session)
-                    self._count_record_bytes(self._orders[order_id])
+                self._record_intent(order_id, intent, session)
                 # A submission-time rejection may already have arrived as an order event.
                 if _status_name(ticket.Status) == "rejected":
                     self._orders[order_id]["status"] = "rejected"
@@ -404,6 +402,18 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 record[name] = float(getattr(intent, name))
         return record
 
+    def _record_intent(self, order_id, intent, session):
+        """Record a placed order. LEAN reports the submission while the order call runs, so
+        OnOrderEvent may have recorded it first, without the intent: keep its events, add the intent."""
+        record = self._new_order_record(order_id, intent, session)
+        early = self._orders.get(order_id)
+        if early is None:
+            self._orders[order_id] = record
+            self._count_record_bytes(record)
+        else:
+            self._orders[order_id] = {**record, **{k: early[k] for k in
+                                                   ("status", "fill_price", "fill_quantity", "fees", "events")}}
+
     # -- resting orders (ADR 0028) --------------------------------------------
 
     def _place(self, symbol, intent):
@@ -434,7 +444,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         """Place or resize the protective sell stop of a filled entry that carries ``attach_stop``,
         and judge it on the entry's own bar (rule 4)."""
         symbol = self._symbols[ticker]
-        held = int(self.Portfolio[symbol].Quantity)
+        # The portfolio may not show this fill yet while its event is handled: at least the
+        # order's own filled shares are held.
+        held = max(int(self.Portfolio[symbol].Quantity), int(record.get("fill_quantity") or 0))
         if held <= 0:
             return
         stop = float(record["attach_stop"])
@@ -451,6 +463,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         order_id = int(ticket.OrderId)
         if order_id <= 0:
             return
+        early = self._orders.get(order_id)  # the submission event may already have been recorded
         self._orders[order_id] = {
             "order_id": order_id, "symbol": ticker, "quantity": -held, "order_type": PROTECTIVE_STOP,
             "tag": f"v3:attach_stop:{record['order_id']}", "setup": record.get("setup"),
@@ -460,6 +473,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             "entry_bar_fill": None if entry_fill is None else {
                 "price": entry_fill.price, "assumed": entry_fill.assumed, "reason": entry_fill.reason},
         }
+        if early is not None:
+            self._orders[order_id].update({k: early[k] for k in ("status", "fill_price", "fill_quantity", "fees", "events")})
         self._protective[ticker] = order_id
         self._count_record_bytes(self._orders[order_id])
 
@@ -505,15 +520,15 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
     def _resting_fill(self, asset, order):
         """The fill event of a resting order on the bar after it was placed (rule 4)."""
-        utc = asset.LocalTime.ConvertToUtc(asset.Exchange.TimeZone)
-        event = OrderEvent(order, utc, OrderFee.Zero)
+        # The algorithm's clock is the fill's time (asset.LocalTime is a Python datetime here).
+        event = OrderEvent(order, self.UtcTime, OrderFee.Zero)
         if order.Status == OrderStatus.Canceled:
             return event
-        data = asset.GetLastData()
-        if data is None or not hasattr(data, "Open") or data.EndTime <= order.Time:
-            return event  # no bar after the order yet
-        session, bar = self._last_bar_of(asset)
+        latest = self._last_bar_of(asset)
         record = self._orders.get(int(order.Id), {})
+        if latest is None or latest[0] < record.get("submitted_for", ""):
+            return event  # no bar of the order's session yet
+        session, bar = latest
         fill = self._judge(record, order, session, bar)
         if fill is None:
             return event
