@@ -1,0 +1,46 @@
+-- Lineage of every rename applied to stored SEP/SFP rows (ADR 0024, rule 3).
+-- Created by `sigmarail-price-renames --apply`. These are audit tables, not
+-- part of the data contract: no transform reads them.
+
+-- Append-only copy of each stored row a rename moved or removed, unchanged.
+CREATE TABLE IF NOT EXISTS price_history_backup
+(
+    `source_table` LowCardinality(String) COMMENT 'sep or sfp',
+    `ticker` String COMMENT 'Symbol the row was stored under (the old symbol)',
+    `date` Date COMMENT 'Price date',
+    `open` Float64,
+    `high` Float64,
+    `low` Float64,
+    `close` Float64,
+    `volume` Float64,
+    `closeadj` Float64,
+    `closeunadj` Float64,
+    `lastupdated` DateTime('America/New_York') COMMENT 'Original lastupdated of the stored row',
+    `new_ticker` String COMMENT 'Symbol the rename moved this security to',
+    `rename_date` Date COMMENT 'ACTIONS tickerchangefrom date',
+    `reason` LowCardinality(String) COMMENT 'moved (copied to the new symbol, rescaled) or superseded (the new symbol already had this date)',
+    `backed_up_at` DateTime('America/New_York') DEFAULT now()
+)
+ENGINE = MergeTree
+ORDER BY (source_table, ticker, date, backed_up_at);
+
+-- One row per applied rename.
+CREATE TABLE IF NOT EXISTS price_rename_log
+(
+    `source_table` LowCardinality(String) COMMENT 'sep or sfp',
+    `rename_date` Date COMMENT 'ACTIONS tickerchangefrom date',
+    `old_ticker` String COMMENT 'ACTIONS contraticker',
+    `new_ticker` String COMMENT 'ACTIONS ticker',
+    `first_date` Date COMMENT 'Earliest row moved or removed',
+    `last_date` Date COMMENT 'Latest row moved or removed',
+    `rows_moved` UInt32 COMMENT 'Rows copied to the new symbol',
+    `rows_superseded` UInt32 COMMENT 'Rows removed because the new symbol already had the date',
+    `rows_kept` UInt32 COMMENT 'Rows on or before the rename date left with the old symbol by the TICKERS span check',
+    `px_factor` Float64 COMMENT 'open, high, low and close multiplier (volume is divided by it)',
+    `tr_factor` Float64 COMMENT 'closeadj multiplier',
+    `factor_source` LowCardinality(String) COMMENT 'overlap, splits, or none (nothing moved)',
+    `factor_date` Nullable(Date) COMMENT 'Overlap date the factors were measured on',
+    `applied_at` DateTime('America/New_York') DEFAULT now()
+)
+ENGINE = MergeTree
+ORDER BY (source_table, rename_date, old_ticker, new_ticker);

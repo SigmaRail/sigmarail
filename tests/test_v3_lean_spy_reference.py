@@ -154,6 +154,12 @@ def _assert_case_1(artifact: dict, engine_text: str, package_hash: str) -> None:
     assert "ClickHouseDataProvider.Fetch(): cache MISS live ClickHouse SPY" in engine_text, engine_text[-12000:]
     assert artifact["run_package"]["package"] == package_hash
     assert [s["session"] for s in artifact["sessions"]] == [D0, D1, D2, D3]
+    # The benchmark's raw closes are captured with the run, one per session.
+    benchmark = artifact["benchmark"]
+    assert (benchmark["symbol"], benchmark["price_basis"]) == ("SPY", "raw")
+    assert [c["session"] for c in benchmark["closes"]] == [D0, D1, D2, D3]
+    closes = {c["session"]: c["close"] for c in benchmark["closes"]}
+    assert all(closes[day] == session_record(artifact, day)["positions"]["SPY"]["close"] for day in closes)
 
     # Decisions: D0 has no completed prior session; D1 buys; D2 and D3 hold.
     decisions = {d["session"]: d for d in artifact["decisions"]}
@@ -177,6 +183,9 @@ def _assert_case_1(artifact: dict, engine_text: str, package_hash: str) -> None:
     assert order["fill_quantity"] == 190
     assert order["fill_price"] == pytest.approx(502.00, abs=1e-9)
     assert order["fees"] == 0.0
+    # The fill executed at D1's open (ADR 0015); LEAN processed it when the daily bar closed.
+    fill = [e for e in order["events"] if e["fill_quantity"]]
+    assert [(e["time"], e["processed_at"]) for e in fill] == [(f"{D1}T09:30:00", f"{D1}T16:00:00")], fill
 
     expected = {
         D0: (100000.00, 0, 100000.00),

@@ -75,6 +75,18 @@ def _as_date(value) -> date:
     return date(int(value.Year), int(value.Month), int(value.Day))
 
 
+def _as_datetime(value) -> datetime:
+    """A naive exchange-time ``datetime`` from a Python or .NET date/time value."""
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, date):
+        return datetime(value.year, value.month, value.day)
+    return datetime(
+        int(value.Year), int(value.Month), int(value.Day),
+        int(value.Hour), int(value.Minute), int(value.Second),
+    )
+
+
 def _status_name(status) -> str:
     """Map LEAN's OrderStatus to the hook's vocabulary (Invalid -> rejected)."""
     mapping = {
@@ -146,6 +158,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._sessions = []
         self._corporate_actions = []
         self._decided_sessions = set()
+        # The benchmark's raw closes and corporate actions, captured with the run (ADR 0014)
+        # so its total return is computed from the run's own evidence.
+        self._benchmark = {"symbol": spec.benchmark, "price_basis": "raw", "closes": [], "corporate_actions": []}
         self._pending_splits = {}
         self.Schedule.On(
             self.DateRules.EveryDay(anchor),
@@ -288,9 +303,17 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if fill_quantity:
             record["fill_quantity"] += fill_quantity
             record["fill_price"] = float(order_event.FillPrice)
+        processed_at = _as_datetime(self.Time)
+        executed_at = processed_at
+        if fill_quantity and record["order_type"] == "moo":
+            # LEAN fills a market-on-open order at the daily bar's open but processes the fill
+            # when that bar closes (16:00). The execution time is the session's open (ADR 0015).
+            hours = self.Securities[order_event.Symbol].Exchange.Hours
+            executed_at = _as_datetime(hours.GetNextMarketOpen(_as_datetime(_as_date(self.Time)), False))
         record["events"].append(
             {
-                "time": self.Time.isoformat(),
+                "time": executed_at.isoformat(),
+                "processed_at": processed_at.isoformat(),
                 "status": status,
                 "fill_price": float(order_event.FillPrice),
                 "fill_quantity": fill_quantity,
@@ -301,6 +324,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
     def OnData(self, data):
         self._record_corporate_actions(data)
+        self._record_benchmark(data)
         has_bars = False
         for ticker, symbol in self._symbols.items():
             if not data.Bars.ContainsKey(symbol):
@@ -318,6 +342,27 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         # Split and dividend slices arrive before the session's bar; record one state per session.
         if has_bars:
             self._record_session()
+
+    def _record_benchmark(self, data):
+        """Record the benchmark's raw close and any split or dividend LEAN applied to it."""
+        anchor = self._anchor
+        session = _as_date(self.Time).isoformat()
+        if data.Splits.ContainsKey(anchor):
+            split = data.Splits[anchor]
+            if split.Type == SplitType.SplitOccurred:
+                self._benchmark["corporate_actions"].append(
+                    {"session": session, "type": "split", "split_factor": float(split.SplitFactor),
+                     "reference_price": float(split.ReferencePrice)}
+                )
+        if data.Dividends.ContainsKey(anchor):
+            dividend = data.Dividends[anchor]
+            self._benchmark["corporate_actions"].append(
+                {"session": session, "type": "dividend", "distribution": float(dividend.Distribution),
+                 "reference_price": float(dividend.ReferencePrice)}
+            )
+        if data.Bars.ContainsKey(anchor):
+            bar = data.Bars[anchor]
+            self._benchmark["closes"].append({"session": _as_date(bar.Time).isoformat(), "close": float(bar.Close)})
 
     def _record_corporate_actions(self, data):
         """Record splits and dividends LEAN applied before this slice reached OnData."""
@@ -394,6 +439,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             "slot_records": self._runtime.records,
             "sessions": self._sessions,
             "corporate_actions": self._corporate_actions,
+            "benchmark": self._benchmark,
             "orders": [r for _, r in sorted(self._orders.items())],
         }
         results = Path("/Results")
