@@ -838,6 +838,50 @@ def _insert_strategy_run(
         )
 
 
+def _record_failed_run(
+    *,
+    lean_root: Path,
+    project: dict[str, Any],
+    output_path: Path,
+    job_id: str,
+    start_date: str,
+    end_date: str,
+    returncode: int,
+    error_message: str,
+    engine_log: str,
+    clickhouse: tuple[str, Any, str, str, str],
+    v3_sessions_json: Path | None,
+) -> str:
+    """Record a failed run's evidence (``sigmarail_lab.run_failure``); return the job error.
+
+    Recording never changes the job's outcome: on any problem the original error stands.
+    """
+    from sigmarail_lab.run_failure import failure_message, recorder_arguments, write_failure_record
+
+    try:
+        failure_json, record = write_failure_record(
+            output_path, returncode=returncode, error_message=error_message, engine_log=engine_log,
+        )
+        message = failure_message(record)
+        lean_cli_name = str(project.get("lean_cli_name") or project.get("id"))
+        insert_script = lean_root / lean_cli_name / "scripts" / "insert_strategy_run.py"
+        host, port, user, password, database = clickhouse
+        env = {**os.environ, "CLICKHOUSE_HOST": host, "CLICKHOUSE_PORT": str(port),
+               "CLICKHOUSE_USER": user, "CLICKHOUSE_PASSWORD": password, "CLICKHOUSE_DATABASE": database}
+        cmd = [sys.executable, str(insert_script), *recorder_arguments(
+            run_id=job_id, strategy_id=str(project.get("id") or lean_cli_name),
+            period_start=start_date, period_end=end_date, failure_json=failure_json,
+            output_path=output_path, v3_sessions_json=v3_sessions_json,
+        )]
+        result = subprocess.run(cmd, env=env, capture_output=True, text=True)
+        if result.returncode != 0:
+            logger.error("Could not record failed run %s: %s", job_id, result.stderr.strip())
+        return message
+    except Exception:
+        logger.exception("Could not record failed run %s", job_id)
+        return error_message
+
+
 def _read_strategy_run_summary(job_id: str) -> dict[str, int | float | None] | None:
     """Read the compact result metrics written by the LEAN run recorder."""
     from sigmarail_studio_mcp.backtest_runner.ch_client import get_client
@@ -1426,6 +1470,17 @@ def run_job(
         except Exception as exc:
             final_status = "failed"
             error_msg = f"Backtest result persistence failed: {exc}"
+    elif not is_cancelled:
+        # #148: keep what the failed LEAN run left (its runtime errors, log tail, order events
+        # and partial v3 sessions) so its report is readable instead of not_found.
+        error_msg = _record_failed_run(
+            lean_root=lean_root, project=project, output_path=output_path, job_id=job_id,
+            start_date=start_date, end_date=end_date, returncode=returncode,
+            error_message=error_msg, engine_log=log_text,
+            clickhouse=(container_ch_host, container_ch_port, container_ch_user,
+                        container_ch_password, container_ch_database),
+            v3_sessions_json=(output_path / v3_jobs.SESSIONS_ARTIFACT if v3_package is not None else None),
+        )
 
     elapsed_final = int((completed_at - started_at).total_seconds())
     if postgres_control:

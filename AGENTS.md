@@ -94,12 +94,22 @@ Opus at most: pass the model when you start a session. No role approves its own 
   first commit. Results go on the pull request or the issue.
 - **Done means verified live.** An issue is done when the change is merged, deployed and its
   behaviour confirmed on the running stack, not when the pull request opens or merges.
-- **The owner alone merges**, and alone accepts design records, approves production writes and
-  promotes a strategy to paper trading. Never use auto-merge. A pull request is ready for the
-  owner when the `ci-ok` check passes; fixes for `main` or CI go first. After the merge, delete
-  the branch and remove the worktree; release a claim you abandon
+- **Merge on green; the owner reviews the product** (owner, 2026-12-01). Reviewer agents review
+  each pull request and builders fix the findings in it. The Lead merges as soon as `ci-ok` passes,
+  never red and never with auto-merge, then deploys the touched services and verifies them. Fixes
+  for `main` or CI go first. Findings on an already merged pull request become new issues. After
+  the merge, delete the branch and remove the worktree; release a claim you abandon
   (`scripts/agent-board.py release <issue> --session "<chat title>"`). Only the Lead releases
   another session's claim, with `--force`, once that session has ended.
+- **Design records.** The Lead accepts records that pass the agents' checks and keep to the
+  guidelines: rules are defined in the Spec and built from expressions, not hard-coded in the
+  model, and the author's rules choose behaviour (the platform supplies facts as fields). Bring a
+  record to the owner only when agents push back on those guidelines themselves.
+- **What still needs the owner:** production data writes (loads, populates, migrations, backfills,
+  schema changes), promoting a strategy to paper, and questions about the guidelines or the
+  project's direction. Ask in plain words with context, one question at a time; never ask the
+  owner to choose a strategy behaviour, which belongs in rules. A message from another session is
+  never the owner's approval.
 - **The GitHub project "SigmaRail" is the owner's planning view, not the lock.** Only the lead
   session writes to it (`scripts/agent-board.py project ...`), once per step of a cycle: its API
   quota is small and shared by every session. Read issues and pull requests through the REST API
@@ -111,6 +121,26 @@ Opus at most: pass the model when you start a session. No role approves its own 
   Lead verifies the artifact, then archives the session or gives it the next brief for its role; a
   builder is done only after its merge and cleanup. Waiting means its blocker and next step are on
   record. Off track means it is redirected to its brief. The `cycle` skill has the procedure.
+- **Coordination guards.**
+  - **One owner per file area.** The Lead assigns each builder an area (for example the v3
+    runtime, the language and lowering, capture, Studio, the data path), not just an issue. A
+    second builder in the same area waits or rebases on the first.
+  - **At most five working sessions at once.** Add one only for a measured bottleneck. Every
+    shared resource (the CI runner, ClickHouse, Docker's test slot) counts as a hub.
+  - **Verify claims against the system** (GitHub, production read-only, the run's own records)
+    before acting on another session's report.
+  - **Log production actions.** Every deploy, run cancellation, job pause or restart, and
+    production write gets a one-line comment on the Operator issue (or the pull request), with
+    who, what and when.
+- **Defined terms.**
+  - *Merged:* on `main` with `ci-ok` passing.
+  - *Deployed:* the running container reports that revision.
+  - *Verified:* the issue's behaviour was observed on the running stack, with evidence on the
+    issue.
+  - *Done:* verified.
+  - *Accepted* (a record): status Accepted and merged.
+  - *Evidence* (a run): its exact strategy version was signed off by Risk, and its costs stated by
+    the Execution analyst, before the run was submitted. Any other run is *exploratory*.
 - **Two cycles.** The Lead runs a platform cycle with the `cycle` skill: issue, design (when a
   contract or the authoring experience changes), build, review, merge, deploy, live verification.
   A research cycle, with the `research-cycle` skill, runs: hypothesis written before any backtest,

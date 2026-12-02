@@ -62,6 +62,8 @@ Diagnostics use code `invalid_outline`. A non-empty result means the document ca
 
 `edits.describe_rules(document) -> dict[str, str]`, keyed by `<slot>.rule.<id>`. It holds `Rule.describe()` for every rule that parses, and omits the rest.
 
+`edits.describe_expressions(document) -> dict[str, str]` holds `describe()` for every expression Studio's editor shows, keyed by the editor's path (`universe.query.where`, `defs.<name>`, `<slot>.rules[id=<id>].when`, `<slot>.rules[id=<id>].then[<i>].<field>`, `portfolio.allocation.<field>`, ...). It omits expressions that do not parse. Studio shows each expression collapsed to this one line and opens the form on demand (issue #152).
+
 ### 3.4 Edit operations (ADR 0026 rule 5)
 
 Pydantic models with `extra="forbid"`, discriminated by `op`. Rules are named by `slot` and `rule` (the rule ID), never by position.
@@ -134,7 +136,7 @@ Both REST and GraphQL call this module directly. The MCP path stops going throug
 | `POST /api/backtests/specs` | Calls `save_document` with source `studio`, or `api` when the request isn't from a browser session. Returns diagnostics. Problems beyond the outline no longer refuse the save. |
 | `POST /api/backtests/specs/<ir_id>/edit` | New. Body `{expected_hash, operations}`. Calls `edit_document` with source `api`. |
 | `GET /api/backtests/specs/<ir_id>` and `/head` | Add `last_saved` with `source`, `user` and `at`, taken from the latest revision. |
-| `POST /api/strategy/v3/validate` | Returns `diagnose` and `describe_rules`. |
+| `POST /api/strategy/v3/validate` | Returns `diagnose`, `describe_rules` and `describe_expressions` (`expressions`). |
 | `POST /api/backtests/specs/<ir_id>/pipeline-ops` | Unchanged here. Removed with schema 2 (ADR 0025). |
 
 ### 4.4 Admission

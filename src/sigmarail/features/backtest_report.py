@@ -883,6 +883,44 @@ def _strategy_lineage(client: Any, run_id: str, ir_content_hash: Any) -> dict[st
     }
 
 
+def _failed_run_report(client: Any, run_id: str) -> dict[str, Any] | None:
+    """The report of a run whose LEAN backtest failed (#148), or ``None`` if none was recorded.
+
+    The worker records a failed run as artifacts only (``sigmarail_lab.run_failure``): the
+    failure record as ``algorithm_log``, plus the order events and any partial version 3
+    sessions. The report shows them and never any metrics.
+    """
+    rows = client.query(
+        "SELECT CAST(artifact_type AS String) AS artifact_type, artifact_json"
+        " FROM strategy_run_artifacts FINAL WHERE run_id = %(run_id)s",
+        parameters={"run_id": run_id},
+    )
+    payloads: dict[str, Any] = {}
+    for artifact_type, payload in rows.result_rows:
+        try:
+            payloads[str(artifact_type)] = json.loads(payload)
+        except (ValueError, TypeError, RecursionError):
+            payloads[str(artifact_type)] = None
+    failure = payloads.get("algorithm_log")
+    if not isinstance(failure, dict) or failure.get("kind") != "sigmarail.run_failure":
+        return None
+    v3_sessions = payloads.get("v3_sessions") if isinstance(payloads.get("v3_sessions"), dict) else None
+    order_events = payloads.get("order_events") if isinstance(payloads.get("order_events"), list) else None
+    cause = failure.get("cause") or failure.get("error_message") or "unknown error"
+    report: dict[str, Any] = {
+        "run_id": run_id,
+        "status": "failed",
+        "failure": sanitize_artifact(failure),
+        "metrics": None,
+        "warnings": [f"The run failed and has no metrics: {cause}"],
+        "artifact_refs": [{"artifact_type": t} for t in sorted(payloads)],
+        "accounting_evidence": _accounting_summary(_v3_accounting_ledger(v3_sessions), order_events),
+    }
+    if v3_sessions is not None:
+        report["v3_sessions"] = sanitize_artifact(v3_sessions)
+    return report
+
+
 @safe_artifact_output
 def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
     """Build LLM-friendly digest for one backtest run."""
@@ -900,7 +938,8 @@ def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
         parameters={"run_id": run_id},
     )
     if not run_rows.result_rows:
-        return {"error": f"run not found: {run_id}", "code": "not_found"}
+        failed = _failed_run_report(client, run_id)
+        return failed if failed is not None else {"error": f"run not found: {run_id}", "code": "not_found"}
 
     run = _row_dict(run_rows.column_names, run_rows.result_rows[0])
     run["ir_content_hash"] = _fixed_string(run.get("ir_content_hash"))
@@ -991,6 +1030,7 @@ def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
 
     return {
         "run_id": run_id,
+        "status": "completed",
         "quality_status": "pending_unverified",
         "data_quality_run_id": None,
         "ir_id": run.get("ir_id"),
