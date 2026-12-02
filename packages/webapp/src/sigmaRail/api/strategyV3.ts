@@ -24,6 +24,8 @@ export type V3ValidationResult = {
   diagnostics: V3Diagnostic[];
   /** Rule descriptions keyed `<slot>.rule.<id>`. */
   rules?: V3RuleDescriptions;
+  /** Expression descriptions keyed by editor path (Spec `describe_expressions`); absent from older servers. */
+  expressions?: Record<string, string>;
 };
 
 export function validateV3Document(document: V3Document): Promise<V3ValidationResult> {
