@@ -13,7 +13,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
 
-from .nodes import Expr, Node, Rank, Ref
+from .nodes import HISTORY_TYPES, Expr, Node, Rank, Ref
 from .schema import CheckContext, Diagnostic, FieldCatalog, FieldSpec
 from .values import ResultType
 
@@ -98,6 +98,10 @@ def _has_rank(node: Node) -> bool:
     return isinstance(node, Rank) or any(_has_rank(child) for _, child in node.children())
 
 
+def _has_history(node: Node) -> bool:
+    return isinstance(node, HISTORY_TYPES) or any(_has_history(child) for _, child in node.children())
+
+
 def _check(node: Node, catalog: FieldCatalog, path: str, expected: ResultType | None) -> list[Diagnostic]:
     cx = CheckContext(catalog, QUERY_NAMESPACES, "sql")
     typed = node.check(cx, path)
@@ -132,7 +136,8 @@ def check_query(query: Query, catalog: FieldCatalog) -> list[Diagnostic]:
     if query.limit is not None:
         diags = _check(query.limit, catalog, "limit", "number")
         out += diags
-        if not diags and any(r.ns != "param" for r in _refs(query.limit)):
+        # A history node of literals still reads each ticker's sessions (#182).
+        if not diags and (_has_history(query.limit) or any(r.ns != "param" for r in _refs(query.limit))):
             out.append(Diagnostic("limit_not_constant", "limit",
                                   "limit may use only literals and parameters"))
     return out

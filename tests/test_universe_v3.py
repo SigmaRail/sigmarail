@@ -365,7 +365,9 @@ def _history_rows() -> dict[str, list[dict]]:
     gap = [dict(r) for r in rising]
     gap[9]["close"] = None  # two sessions back: inside 3-session windows, outside 2-session ones
     new = [{"close": 30.0 + i, "highadj": 31.0 + i, "breakout_signal": 0} for i in range(3)]
-    return {"V3HRISE": rising, "V3HNEW": new, "V3HGAP": gap}
+    # A constant price that binary floating point can't hold exactly (#182, std).
+    flat = [{"close": 33.3, "highadj": 34.3, "breakout_signal": 0} for _ in range(12)]
+    return {"V3HRISE": rising, "V3HNEW": new, "V3HGAP": gap, "V3HFLAT": flat}
 
 
 @pytest.fixture
@@ -381,10 +383,11 @@ def history_seeded(global_client):
     data = []
     for ticker, series in _history_rows().items():
         for day, row in zip(HISTORY_DAYS[-len(series):], series):
-            data.append((ticker, day, "common_stock", row["close"], row["highadj"], row["breakout_signal"],
-                         datetime(2031, 3, 14, 18, 0)))
-    global_client.insert(table, data, column_names=["ticker", "date", "security_type", "close", "highadj",
-                                                    "breakout_signal", "lastupdated"])
+            # The raw close equals the split-adjusted one: these synthetic series never split.
+            data.append((ticker, day, "common_stock", row["close"], row["close"], row["highadj"],
+                         row["breakout_signal"], datetime(2031, 3, 14, 18, 0)))
+    global_client.insert(table, data, column_names=["ticker", "date", "security_type", "close", "closeunadj",
+                                                    "highadj", "breakout_signal", "lastupdated"])
     yield global_client
     clear()
 
@@ -436,6 +439,32 @@ def test_history_nodes_read_each_tickers_own_sessions(history_seeded):
     gap = rows["V3HGAP"]
     assert (gap["sum2"], gap["avg3"], gap["std3"], gap["streak"], gap["hi5"], gap["pivot"]) == (
         41.0, None, None, None, 22.0, 19.0)
+
+
+@pytest.mark.integration
+def test_the_std_of_a_constant_window_is_zero(history_seeded):
+    """#182: stddevPop's single-pass formula left tiny values or NaN for a constant series."""
+    from sigmarail.universe_v3 import run_universe_query
+
+    close = ref("close")
+    fields = {f"std{n}": {"type": "window", "fn": "std", "of": close, "sessions": lit(n)} for n in (2, 3, 10, 12)}
+    rows = {r["ticker"]: r for r in run_universe_query(_history_query(fields), HISTORY_AS_OF, {}, client=history_seeded)}
+
+    assert rows["V3HFLAT"] == {"ticker": "V3HFLAT", "std2": 0.0, "std3": 0.0, "std10": 0.0, "std12": 0.0}
+
+
+@pytest.mark.integration
+def test_a_raw_price_level_counts_over_sessions(history_seeded):
+    """ADR 0049: sessions traded at $20 or more, counted on the raw close."""
+    from sigmarail.universe_v3 import run_universe_query
+
+    fields = {"days": {"type": "count", "when": {"type": "gte", "left": ref("closeunadj"), "right": lit(20)},
+                       "sessions": lit(3)}}
+    rows = {r["ticker"]: r["days"] for r in run_universe_query(_history_query(fields), HISTORY_AS_OF, {},
+                                                                client=history_seeded)}
+
+    # Last three closes: 19, 20, 21; 30, 31, 32; unknown two sessions back; 33.3 throughout.
+    assert rows == {"V3HRISE": 2, "V3HNEW": 3, "V3HGAP": None, "V3HFLAT": 3}
 
 
 @pytest.mark.integration
@@ -503,6 +532,35 @@ def test_history_recipes_filter_rows_and_bind_session_parameters(history_seeded)
     ]}
     rows = run_universe_query(_history_query({}, where=trigger), HISTORY_AS_OF, {}, client=history_seeded)
     assert [r["ticker"] for r in rows] == ["V3HGAP", "V3HRISE"]
+
+
+@pytest.mark.integration
+def test_a_504_session_history_is_known_over_real_session_dates(global_client):
+    """#182: the synthetic baseline's sessions follow the NYSE calendar, holidays included.
+
+    504 sessions back from its last date, a ticker's longest history is known and reads
+    exactly the rows the calendar gives (``history_from`` reads far enough back).
+    """
+    from sigmarail.universe_v3 import run_universe_query
+
+    as_of = date(2024, 12, 31)
+    stored = global_client.query(
+        "SELECT date, closeadj FROM screener_price_tech_daily FINAL WHERE ticker = 'SPY' AND date <= %(d)s "
+        "ORDER BY date DESC LIMIT 504", parameters={"d": as_of}).result_rows
+    assert len(stored) == 504 and stored[0][0] == as_of and all(c is not None for _, c in stored)
+    close = ref("closeadj")
+    q = {"type": "query", "version": 3, "from": "screener",
+         "fields": {"ticker": ref("ticker"),
+                    "first": {"type": "lag", "of": close, "sessions": lit(503)},
+                    "hi": {"type": "window", "fn": "max", "of": close, "sessions": lit(504)},
+                    "beyond": {"type": "lag", "of": close, "sessions": lit(504)}},
+         "where": {"type": "eq", "left": ref("ticker"), "right": lit("SPY")}}
+
+    rows = run_universe_query(q, as_of, {}, client=global_client)
+
+    # A 504-session lag needs 505 sessions: the 505th lies inside the read range, so it is known.
+    assert rows[0]["first"] == stored[-1][1] and rows[0]["hi"] == max(c for _, c in stored)
+    assert rows[0]["beyond"] is not None
 
 
 @pytest.mark.integration
