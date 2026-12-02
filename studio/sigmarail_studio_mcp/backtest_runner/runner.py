@@ -874,6 +874,7 @@ def _record_failed_run(
     error_message: str,
     engine_log: str,
     clickhouse: tuple[str, Any, str, str, str],
+    container: dict[str, Any] | None = None,
     v3_sessions_json: Path | None,
 ) -> str:
     """Record a failed run's evidence (``sigmarail_lab.run_failure``); return the job error.
@@ -885,6 +886,7 @@ def _record_failed_run(
     try:
         failure_json, record = write_failure_record(
             output_path, returncode=returncode, error_message=error_message, engine_log=engine_log,
+            container=container,
         )
         message = failure_message(record)
         lean_cli_name = str(project.get("lean_cli_name") or project.get("id"))
@@ -1318,98 +1320,37 @@ def run_job(
             "output_path": str(output_path),
         }
 
-    with open(log_path, "wb") as log_fh:
-        proc = subprocess.Popen(
-            cmd, cwd=str(lean_root), stdout=log_fh, stderr=subprocess.STDOUT,
-        )
-
-        stop_telemetry = threading.Event()
-
-        def _telemetry_worker() -> None:
-            client_t = get_client()
-            try:
-                while not stop_telemetry.is_set():
-                    time.sleep(2.0)
-                    if proc.poll() is not None:
-                        break
-                    prog, sim_d, last_line = _parse_progress_from_log(log_path, start_date, end_date)
-                    elapsed = int((datetime.utcnow() - started_at).total_seconds())
-                    est_rem = max(0, int((elapsed / prog) - elapsed)) if prog > 0.02 else 0
-
-                    cancelled = False
-                    try:
-                        if postgres_control:
-                            from apps.sigmarail_bridge.models import WorkspaceBacktestReference
-
-                            cancelled = WorkspaceBacktestReference.objects.filter(
-                                job_id=job_id, status="cancelled"
-                            ).exists()
-                        else:
-                            status_rows = client_t.query(
-                                "SELECT status FROM backtest_jobs FINAL WHERE job_id = %(jid)s LIMIT 1",
-                                parameters={"jid": job_id},
-                            ).result_rows
-                            cancelled = bool(status_rows and status_rows[0][0] == "cancelled")
-                        if cancelled:
-                            _stop_lean_container(job_id)
-                            proc.terminate()
-                            try:
-                                proc.wait(timeout=5)
-                            except subprocess.TimeoutExpired:
-                                proc.kill()
-                            break
-                    except Exception:
-                        if cancelled:
-                            logger.exception(
-                                "Could not stop LEAN Docker container for cancelled job %s",
-                                job_id,
-                            )
-                            continue
-                        logger.exception("Could not check cancellation status for job %s", job_id)
-
-                    try:
-                        if postgres_control:
-                            _update_postgres_job(
-                                job_id, status="running", runner_id=runner_id,
-                                started_at=started_at, lean_output_path=str(output_path),
-                                progress_pct=prog, current_sim_date=sim_d,
-                                elapsed_seconds=elapsed, estimated_remaining_seconds=est_rem,
-                                last_heartbeat=datetime.utcnow(), last_log_line=last_line,
-                                stage="backtest",
-                            )
-                        else:
-                            _insert_job_state(
-                                client_t,
-                                job_id=job_id,
-                                ir_id=ir_id,
-                                start_date=start_date,
-                                end_date=end_date,
-                                status="running",
-                                runner_id=runner_id,
-                                submitted_at=original_submitted_at,
-                                started_at=started_at,
-                                lean_output_path=str(output_path),
-                                extra_env=json.dumps(merged_env),
-                                lean_project=lean_project,
-                                progress_pct=prog,
-                                current_sim_date=sim_d,
-                                elapsed_seconds=elapsed,
-                                estimated_remaining_seconds=est_rem,
-                                last_heartbeat=datetime.utcnow(),
-                                last_log_line=last_line,
-                            )
-                    except Exception:
-                        pass
-            finally:
-                client_t.close()
-
-        telemetry_thread = threading.Thread(target=_telemetry_worker, daemon=True)
-        telemetry_thread.start()
-
-        returncode = proc.wait()
+    # #197: a live backtest takes the Docker slot so no LEAN or end-to-end test run overlaps it.
+    # The image is pulled first, so the slot's start grace covers only starting the container.
+    if os.environ.get(DOCKER_SLOT_WAIT_ENV):
+        _ensure_lean_image(image)
+    slot_owner = _take_docker_slot(job_id, postgres_control=postgres_control, runner_id=runner_id,
+                                   started_at=started_at, output_path=output_path)
+    if slot_owner is False:
         lean_config_path.unlink(missing_ok=True)
-        stop_telemetry.set()
-        telemetry_thread.join(timeout=3.0)
+        return {"job_id": job_id, "status": "cancelled", "lean_project": lean_project,
+                "log_path": str(log_path), "output_path": str(output_path)}
+    from sigmarail_lab.container_watch import ContainerWatch
+
+    watch = ContainerWatch(_lean_container_name(job_id)).start()
+    try:
+        returncode = _run_lean_process(
+            cmd, lean_root=lean_root, log_path=log_path, job_id=job_id, ir_id=ir_id,
+            start_date=start_date, end_date=end_date, started_at=started_at, output_path=output_path,
+            postgres_control=postgres_control, runner_id=runner_id, merged_env=merged_env,
+            original_submitted_at=original_submitted_at, lean_project=lean_project, get_client=get_client,
+        )
+    finally:
+        container_exit = watch.result()
+        lean_config_path.unlink(missing_ok=True)
+        if slot_owner:
+            from sigmarail_lab.docker_slot import release
+
+            try:
+                release(slot_owner)
+            except Exception:
+                logger.exception("Could not release the Docker slot held by job %s", job_id)
+
 
     completed_at = datetime.utcnow()
     succeeded = returncode == 0
@@ -1508,7 +1449,7 @@ def run_job(
         error_msg = _record_failed_run(
             lean_root=lean_root, project=project, output_path=output_path, job_id=job_id,
             start_date=start_date, end_date=end_date, returncode=returncode,
-            error_message=error_msg, engine_log=log_text,
+            error_message=error_msg, engine_log=log_text, container=container_exit.as_record(),
             clickhouse=(container_ch_host, container_ch_port, container_ch_user,
                         container_ch_password, container_ch_database),
             v3_sessions_json=(output_path / v3_jobs.SESSIONS_ARTIFACT if v3_package is not None else None),
@@ -1569,6 +1510,172 @@ def run_job(
         "result_summary": result_summary,
     }
 
+
+
+#: Seconds a live backtest waits for the Docker slot (#197); unset or 0 means it doesn't take it.
+DOCKER_SLOT_WAIT_ENV = "SIGMARAIL_DOCKER_SLOT_WAIT"
+
+
+def _ensure_lean_image(image: str) -> None:
+    """Pull the LEAN image if Docker doesn't have it; a failure is left to the LEAN CLI to report."""
+    try:
+        import docker
+        from docker.errors import ImageNotFound
+
+        client = docker.from_env()
+        try:
+            try:
+                client.images.get(image)
+            except ImageNotFound:
+                logger.info("Pulling LEAN image %s before taking the Docker slot", image)
+                client.images.pull(image)
+        finally:
+            client.close()
+    except Exception:
+        logger.warning("Could not check or pull LEAN image %s before the run", image, exc_info=True)
+
+
+def _take_docker_slot(
+    job_id: str, *, postgres_control: bool, runner_id: str, started_at: datetime, output_path: Path,
+) -> str | None | bool:
+    """Take the Docker slot for this job's LEAN container (``sigmarail_lab.docker_slot``).
+
+    Returns the owner to release, None when this worker doesn't use the slot (the test
+    stack's worker, whose test run already holds it), or False when the job was cancelled
+    while waiting. Raises ``SlotBusy`` when Docker stays busy for the whole wait.
+    """
+    try:
+        wait_seconds = int(os.environ.get(DOCKER_SLOT_WAIT_ENV) or 0)
+    except ValueError:
+        wait_seconds = 0
+    if wait_seconds <= 0:
+        return None
+    from sigmarail_lab.docker_slot import SlotWaitCancelled, acquire
+
+    owner = f"backtest-{job_id}"
+
+    def on_wait(reason: str, waited: int) -> None:
+        logger.info("Backtest %s waits for Docker (%ss): %s", job_id, waited, reason)
+        if postgres_control:
+            _update_postgres_job(
+                job_id, status="running", runner_id=runner_id, started_at=started_at,
+                lean_output_path=str(output_path), last_heartbeat=datetime.utcnow(), stage="waiting",
+                last_log_line=f"Waiting for Docker: {reason}",
+            )
+
+    def cancelled() -> bool:
+        return postgres_control and _postgres_job_status(job_id) == "cancelled"
+
+    try:
+        acquire(owner, _lean_container_name(job_id), wait_seconds=wait_seconds, on_wait=on_wait,
+                should_stop=cancelled)
+    except SlotWaitCancelled:
+        return False
+    if postgres_control:
+        _update_postgres_job(job_id, status="running", runner_id=runner_id, started_at=started_at,
+                             lean_output_path=str(output_path), last_heartbeat=datetime.utcnow(),
+                             stage="backtest")
+    return owner
+
+
+def _run_lean_process(
+    cmd: list[str], *, lean_root: Path, log_path: Path, job_id: str, ir_id: str, start_date: str,
+    end_date: str, started_at: datetime, output_path: Path, postgres_control: bool, runner_id: str,
+    merged_env: dict[str, str], original_submitted_at: datetime, lean_project: str, get_client: Any,
+) -> int:
+    """Run LEAN, report progress and stop it on cancellation; return its exit code."""
+    with open(log_path, "wb") as log_fh:
+        proc = subprocess.Popen(
+            cmd, cwd=str(lean_root), stdout=log_fh, stderr=subprocess.STDOUT,
+        )
+
+        stop_telemetry = threading.Event()
+
+        def _telemetry_worker() -> None:
+            client_t = get_client()
+            try:
+                while not stop_telemetry.is_set():
+                    time.sleep(2.0)
+                    if proc.poll() is not None:
+                        break
+                    prog, sim_d, last_line = _parse_progress_from_log(log_path, start_date, end_date)
+                    elapsed = int((datetime.utcnow() - started_at).total_seconds())
+                    est_rem = max(0, int((elapsed / prog) - elapsed)) if prog > 0.02 else 0
+
+                    cancelled = False
+                    try:
+                        if postgres_control:
+                            from apps.sigmarail_bridge.models import WorkspaceBacktestReference
+
+                            cancelled = WorkspaceBacktestReference.objects.filter(
+                                job_id=job_id, status="cancelled"
+                            ).exists()
+                        else:
+                            status_rows = client_t.query(
+                                "SELECT status FROM backtest_jobs FINAL WHERE job_id = %(jid)s LIMIT 1",
+                                parameters={"jid": job_id},
+                            ).result_rows
+                            cancelled = bool(status_rows and status_rows[0][0] == "cancelled")
+                        if cancelled:
+                            _stop_lean_container(job_id)
+                            proc.terminate()
+                            try:
+                                proc.wait(timeout=5)
+                            except subprocess.TimeoutExpired:
+                                proc.kill()
+                            break
+                    except Exception:
+                        if cancelled:
+                            logger.exception(
+                                "Could not stop LEAN Docker container for cancelled job %s",
+                                job_id,
+                            )
+                            continue
+                        logger.exception("Could not check cancellation status for job %s", job_id)
+
+                    try:
+                        if postgres_control:
+                            _update_postgres_job(
+                                job_id, status="running", runner_id=runner_id,
+                                started_at=started_at, lean_output_path=str(output_path),
+                                progress_pct=prog, current_sim_date=sim_d,
+                                elapsed_seconds=elapsed, estimated_remaining_seconds=est_rem,
+                                last_heartbeat=datetime.utcnow(), last_log_line=last_line,
+                                stage="backtest",
+                            )
+                        else:
+                            _insert_job_state(
+                                client_t,
+                                job_id=job_id,
+                                ir_id=ir_id,
+                                start_date=start_date,
+                                end_date=end_date,
+                                status="running",
+                                runner_id=runner_id,
+                                submitted_at=original_submitted_at,
+                                started_at=started_at,
+                                lean_output_path=str(output_path),
+                                extra_env=json.dumps(merged_env),
+                                lean_project=lean_project,
+                                progress_pct=prog,
+                                current_sim_date=sim_d,
+                                elapsed_seconds=elapsed,
+                                estimated_remaining_seconds=est_rem,
+                                last_heartbeat=datetime.utcnow(),
+                                last_log_line=last_line,
+                            )
+                    except Exception:
+                        pass
+            finally:
+                client_t.close()
+
+        telemetry_thread = threading.Thread(target=_telemetry_worker, daemon=True)
+        telemetry_thread.start()
+
+        returncode = proc.wait()
+        stop_telemetry.set()
+        telemetry_thread.join(timeout=3.0)
+    return returncode
 
 def cancel_job(job_id: str) -> dict[str, Any]:
     """Cancel AppTension-owned jobs in PostgreSQL; retain CH for legacy jobs only."""

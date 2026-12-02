@@ -65,8 +65,13 @@ fi
 if [ "$WAITED" -gt 0 ]; then
   echo "Docker test slot free after ${WAITED}s; starting." >&2
 fi
+# #197: take the slot live backtests share, so neither this stack nor its LEAN runs
+# overlap a live LEAN container (scripts/docker-slot.sh). The wait left is what remains.
+SLOT_OWNER="${GITHUB_RUN_ID:+ci-$GITHUB_RUN_ID-}e2e-$$"
+"$ROOT/scripts/docker-slot.sh" acquire "$SLOT_OWNER" $((WAIT > WAITED ? WAIT - WAITED : 0))
 
 down() {
+  "$ROOT/scripts/docker-slot.sh" release "$SLOT_OWNER" || true
   if [ "${SIGMARAIL_E2E_KEEP:-0}" != 1 ]; then
     COMPOSE_PROFILES=lean $COMPOSE down -v --remove-orphans >/dev/null 2>&1 || true
     rm -rf "${SIGMARAIL_TEST_FIXTURE_DIR:-/nonexistent}" 2>/dev/null || true

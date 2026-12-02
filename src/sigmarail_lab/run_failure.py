@@ -8,7 +8,9 @@ next to the order events and any partial version 3 sessions LEAN wrote:
   LEAN can re-fire a failed scheduled event before it stops, and the algorithm log keeps only
   the last error;
 - the tail of the algorithm's own log (``<id>-log.txt``), which carries the stack;
-- the partial LEAN statistics at the point of failure.
+- the partial LEAN statistics at the point of failure;
+- how its container ended, from Docker: the exit code and whether it was killed for memory
+  (``OOMKilled``, #197), when the worker saw it.
 
 This record is evidence of a failed run, never a result: it has no metrics.
 """
@@ -84,8 +86,13 @@ def build_failure_record(
     engine_log: str = "",
     algorithm_log: str = "",
     summary: Any = None,
+    container: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """The ``algorithm_log`` artifact for a failed run."""
+    """The ``algorithm_log`` artifact for a failed run.
+
+    ``container`` is ``{"oom_killed": bool, "exit_code": int | None}`` from Docker, or None
+    when the worker did not see how the container ended.
+    """
     errors = runtime_errors(engine_log)
     last = algorithm_runtime_error(algorithm_log)
     if not errors and last is not None:
@@ -93,8 +100,16 @@ def build_failure_record(
     statistics = summary.get("statistics") if isinstance(summary, dict) else None
     tail = (algorithm_log or "").splitlines()[-LOG_TAIL_LINES:]
     step = last_engine_step(engine_log)
-    if errors:
+    exit_code = (container or {}).get("exit_code")
+    exited = f", exit code {exit_code}" if exit_code is not None else ""
+    if container and container.get("oom_killed"):
+        # #197: Docker's OOMKilled flag, so a memory kill is a fact, not a guess.
+        cause = f"LEAN's container was killed for memory (OOMKilled{exited})" + (f" after: {step}" if step else "") + "."
+    elif errors:
         cause = errors[0]["message"]
+    elif step and container is not None:
+        cause = (f"LEAN stopped without a runtime error after: {step}. "
+                 f"Its container was not killed for memory (OOMKilled false{exited}).")
     elif step:
         # #188: LEAN can stop with no runtime error, for example when its container is killed
         # for memory; the engine's last step is the only evidence of where.
@@ -113,6 +128,7 @@ def build_failure_record(
         "last_engine_step": step,
         "algorithm_log_tail": tail,
         "partial_statistics": statistics if isinstance(statistics, dict) else None,
+        "container": container,
     }
 
 
@@ -129,6 +145,7 @@ def write_failure_record(
     returncode: int | None,
     error_message: str,
     engine_log: str = "",
+    container: dict[str, Any] | None = None,
 ) -> tuple[Path, dict[str, Any]]:
     """Build the failure record from a LEAN results folder and write it beside the results."""
     algorithm_logs = sorted(output_path.glob("*-log.txt"))
@@ -143,7 +160,8 @@ def write_failure_record(
     engine_log = engine_log or ((output_path / "log.txt").read_text(errors="replace")
                                 if (output_path / "log.txt").is_file() else "")
     record = build_failure_record(returncode=returncode, error_message=error_message,
-                                  engine_log=engine_log, algorithm_log=algorithm_log, summary=summary)
+                                  engine_log=engine_log, algorithm_log=algorithm_log, summary=summary,
+                                  container=container)
     path = output_path / "sigmarail-run-failure.json"
     path.write_text(json.dumps(record, separators=(",", ":")), encoding="utf-8")
     return path, record

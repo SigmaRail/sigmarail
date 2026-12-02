@@ -9,7 +9,9 @@
 #
 # CI's workstation runner shares this Mac's Docker, and a second test
 # ClickHouse, end-to-end stack or LEAN container causes out-of-memory errors and dropped
-# connections, so the script refuses to start while either is running.
+# connections, so the script refuses to start while either is running. It also takes the
+# Docker slot that live backtests share (scripts/docker-slot.sh, #197), so it never runs
+# beside a live LEAN backtest.
 set -eu
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -27,6 +29,10 @@ if [ -n "$BUSY" ]; then
   exit 3
 fi
 
+SLOT_OWNER="lean-smoke-local-$$"
+"$ROOT/scripts/docker-slot.sh" acquire "$SLOT_OWNER" "${SIGMARAIL_TEST_SLOT_WAIT:-0}"
+trap '"$ROOT/scripts/docker-slot.sh" release "$SLOT_OWNER" || true' EXIT INT TERM
+
 PY=$(command -v python3.11)
 export SIGMARAIL_LEAN_SMOKE=1
 export SIGMARAIL_TRADING_LAB_SOURCE="$ROOT/trading_lab"
@@ -43,7 +49,7 @@ done
 echo "LEAN image: $IMAGE" >&2
 # Homebrew python3.11 has editable installs pointing at the CI runner's checkout;
 # drop those finders and import this checkout first.
-exec "$PY" -c '
+"$PY" -c '
 import sys, pathlib
 r = pathlib.Path.cwd()
 sys.meta_path[:] = [f for f in sys.meta_path if "editable" not in type(f).__name__.lower() and "editable" not in type(f).__module__.lower()]

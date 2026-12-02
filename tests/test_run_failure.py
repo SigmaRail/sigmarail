@@ -86,6 +86,34 @@ def test_a_silent_stop_names_the_engines_last_step():
     assert "out of memory" in failure_message(record)
 
 
+SILENT_LOG = "2026-12-02T04:42:35.1Z TRACE:: AlgorithmManager.Run(): Firing On End Of Algorithm..."
+
+
+def test_docker_s_oom_flag_makes_a_memory_kill_a_fact():
+    # #197: the container's OOMKilled state, from Docker, replaces "likely".
+    record = build_failure_record(returncode=1, error_message="lean exited rc=1", engine_log=SILENT_LOG,
+                                  container={"oom_killed": True, "exit_code": 137})
+
+    assert record["container"] == {"oom_killed": True, "exit_code": 137}
+    assert record["cause"] == ("LEAN's container was killed for memory (OOMKilled, exit code 137) after: "
+                               "AlgorithmManager.Run(): Firing On End Of Algorithm....")
+    assert "likely" not in failure_message(record)
+
+
+def test_a_silent_stop_without_oom_says_it_was_not_a_memory_kill():
+    record = build_failure_record(returncode=1, error_message="lean exited rc=1", engine_log=SILENT_LOG,
+                                  container={"oom_killed": False, "exit_code": 1})
+
+    assert record["cause"].endswith("Its container was not killed for memory (OOMKilled false, exit code 1).")
+    assert "likely" not in record["cause"]
+
+
+def test_a_runtime_error_stays_the_cause_when_the_container_was_not_oom_killed():
+    record = build_failure_record(returncode=1, error_message="lean exited rc=1", engine_log=ENGINE_LOG,
+                                  container={"oom_killed": False, "exit_code": 1})
+    assert record["cause"] == "AAA: no raw close for the decision date"
+
+
 def test_the_record_is_written_from_a_results_folder_and_recorded_with_its_artifacts(tmp_path):
     (tmp_path / "1-log.txt").write_text(ALGORITHM_LOG)
     (tmp_path / "1-summary.json").write_text(json.dumps(SUMMARY))

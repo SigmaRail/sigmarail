@@ -109,6 +109,11 @@ containers must be recognisable and removable without touching the live stack.
   `scripts/docker-test-cleanup.sh`. Never remove containers by name pattern or image.
 - LEAN backtest containers are named by the LEAN CLI (`lean_cli_*`) and can't be labelled;
   check for them separately.
+- Live backtests and the LEAN and e2e test runs share one Docker slot, the network
+  `sigmarail-lean-slot` ([#197](https://github.com/SigmaRail/sigmarail/issues/197)). The worker
+  takes it before each LEAN container, and `scripts/e2e-local.sh`, `scripts/lean-smoke-local.sh`
+  and CI's lean-smoke take it through `scripts/docker-slot.sh`. `scripts/docker-slot.sh status`
+  says who holds it.
 
 ## Production and LEAN
 
