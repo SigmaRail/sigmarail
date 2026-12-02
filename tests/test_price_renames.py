@@ -943,7 +943,7 @@ def _merc_client():
 
 def test_a_delete_runs_asynchronously_and_its_own_mutation_is_polled_until_done(monkeypatch):
     import sigmarail.price_renames as pr
-    monkeypatch.setattr(pr, "DELETE_POLL_SECONDS", 0)
+    monkeypatch.setattr(pr.ch_deletes, "DELETE_POLL_SECONDS", 0)
     client = _merc_client()
     client.new_mutation_polls = 4  # unfinished for four reads after the submit
     results = PriceRenamer(client, apply=True).run()
@@ -956,7 +956,7 @@ def test_a_delete_runs_asynchronously_and_its_own_mutation_is_polled_until_done(
 
 def test_a_transient_fail_reason_does_not_abort_a_healthy_delete(monkeypatch):
     import sigmarail.price_renames as pr
-    monkeypatch.setattr(pr, "DELETE_POLL_SECONDS", 0)
+    monkeypatch.setattr(pr.ch_deletes, "DELETE_POLL_SECONDS", 0)
     client = _merc_client()
     client.new_mutation_polls = 4
     client.new_mutation_reasons = ["", "Code: 241. MEMORY_LIMIT_EXCEEDED", "", ""]  # one retry, then fine
@@ -966,8 +966,8 @@ def test_a_transient_fail_reason_does_not_abort_a_healthy_delete(monkeypatch):
 
 def test_a_persistent_fail_reason_stops_the_run_and_names_kill_mutation(monkeypatch):
     import sigmarail.price_renames as pr
-    monkeypatch.setattr(pr, "DELETE_POLL_SECONDS", 0)
-    monkeypatch.setattr(pr, "MUTATION_FAIL_SECONDS", 0)
+    monkeypatch.setattr(pr.ch_deletes, "DELETE_POLL_SECONDS", 0)
+    monkeypatch.setattr(pr.ch_deletes, "MUTATION_FAIL_SECONDS", 0)
     client = _merc_client()
     client.new_mutation_polls = 10
     client.new_mutation_reasons = ["Code: 241. MEMORY_LIMIT_EXCEEDED"] * 10
@@ -979,7 +979,7 @@ def test_a_persistent_fail_reason_stops_the_run_and_names_kill_mutation(monkeypa
 
 def test_an_old_unfinished_delete_is_waited_for_at_the_start_and_unrelated_alters_are_not(monkeypatch):
     import sigmarail.price_renames as pr
-    monkeypatch.setattr(pr, "DELETE_POLL_SECONDS", 0)
+    monkeypatch.setattr(pr.ch_deletes, "DELETE_POLL_SECONDS", 0)
     client = _merc_client()
     # An earlier run's DELETE is still running when --apply starts.
     client.mutations = [{"id": "mutation_7.txt", "table": "sep", "polls": 3, "reasons": []}]
@@ -997,7 +997,7 @@ def test_an_old_unfinished_delete_is_waited_for_at_the_start_and_unrelated_alter
     assert client.mutations[0]["polls"] == 0, "and the run waited for it to finish"
     # Only lightweight DELETEs (UPDATE _row_exists = 0) are read.
     import inspect
-    assert "position(command, '_row_exists') > 0" in inspect.getsource(original)
+    assert "position(command, '_row_exists') > 0" in inspect.getsource(pr.ch_deletes.unfinished_deletes)
 
 
 def test_the_report_counts_rows_the_deletes_removed_and_rows_they_kept():
