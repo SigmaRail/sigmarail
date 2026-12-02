@@ -303,7 +303,7 @@ class RuleSet:
 - **Python only.** Rules read metric values from the row plus state namespaces. They never recompute market data.
 - **Pure.** Actions return typed effects such as `TargetWeight(symbol, 0.95)`. The slot applies them. A rule is tested with a dictionary of inputs and an expected list of effects.
 - **Traced.** `RuleTrace` records each condition's result, including unknown parts, and each effect. It feeds decision evidence, the UI and MCP dry runs.
-- **Ordered.** Priority, then authored order. A terminal action such as a full exit stops later rules for that symbol.
+- **Ordered.** Priority, then authored order. A terminal action, a full exit or an Alpha insight (0040), stops later rules for that symbol.
 - **One rule model and one executor** replace `Rule`, `SlotRule`, `ExecutableRule` and `ExecutableSlotRule`.
 
 ### 4.6 Slots
@@ -313,7 +313,7 @@ Each slot is one fixed SigmaRail class per LEAN slot. It declares its decision u
 | Slot | Decision unit | Context | Effects | No match means |
 |---|---|---|---|---|
 | Universe | each query row | `row`, `def`, `param` | `include`, `exclude` | not included |
-| Alpha | each member and each holding | `row`, `pos`, `param` | `insight(direction, period, confidence, weight)` | no new insight |
+| Alpha | each member and each holding | `row`, `pos`, `param` | `insight(direction, period, confidence, weight, setup)`, terminal: the first matching rule names the setup ([0040](../adr/0040-named-setups.md)) | no new insight |
 | Portfolio | each symbol with an insight or holding, plus the book | `cand`, `pos`, `acct`, `order`, `row` | `target_weight`, `target_quantity`, `scale_book` | **no change** to the position or working orders |
 | Risk | each open position | `pos`, `acct`, `order`, `row` | `exit_fraction`, `set_stop`, `cooldown` | no change |
 | Execution | each target that differs from holdings | `order`, `row`, `acct` | `order(type, session, limit, tif)` | **not runnable**: every target must match a rule |

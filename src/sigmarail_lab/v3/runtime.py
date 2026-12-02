@@ -4,9 +4,12 @@
 it runs, on data through D-1 (ADR 0015):
 
 1. **Universe** rules on each captured query row: ``include`` / ``exclude``.
-2. **Alpha** rules on each member and each holding: ``insight``.
+2. **Alpha** rules on each member and each holding: ``insight``. An insight is terminal:
+   the first matching rule in priority order sets the symbol's insight and names its
+   setup (ADR 0040). The record lists later rules whose condition was also true.
 3. **Portfolio** rules on each symbol with a live insight or a holding, then the
-   allocation step (ADR 0013).
+   allocation step (ADR 0013). ``cand.setup`` is the live insight's setup; an order that
+   opens a position gives it that setup, read later as ``pos.entry_setup``.
 4. **Risk** rules on each open position: ``exit_fraction``, ``set_stop``, ``cooldown``,
    ``pause_entries``. Risk exits override Portfolio targets. Stops a decision sets are
    visible to that decision's Risk rules: when ``set_stop`` changes a position's stop, the
@@ -42,7 +45,7 @@ from decimal import ROUND_FLOOR, Decimal
 from typing import Any, Mapping
 
 from sigmarail_spec.document import MARKET_FIELDS, StrategyDocument, load_document, param_values, reads_market
-from sigmarail_spec.rules import OnceState, RuleSet
+from sigmarail_spec.rules import OnceState, RuleContext, RuleSet, RuleTrace
 from sigmarail_spec.rules import effects as fx
 
 from .allocation import AllocationConfig, Desired, allocate
@@ -73,8 +76,9 @@ class Capture:
 
     @classmethod
     def from_json(cls, data: Mapping[str, Any]) -> Capture:
-        if data.get("kind") != "sigmarail.universe_capture" or data.get("version") != 1:
-            raise ValueError("capture must be {kind: sigmarail.universe_capture, version: 1}")
+        # Version 2 differs only in how ``others`` ranks were computed (ADR 0041).
+        if data.get("kind") != "sigmarail.universe_capture" or data.get("version") not in (1, 2):
+            raise ValueError("capture must be {kind: sigmarail.universe_capture, version: 1 or 2}")
         fields = tuple(data["fields"])
         members = {d: tuple(rows) for d, rows in data["members"].items()}
         others = {d: dict(rows) for d, rows in data.get("others", {}).items()}
@@ -103,6 +107,7 @@ class _Insight:
     confidence: float | None
     weight: float | None
     expires_after_session: int
+    setup: str | None = None
 
 
 class StrategyRuntime:
@@ -200,8 +205,13 @@ class StrategyRuntime:
             for e in trace.effects:
                 if isinstance(e, fx.Insight):
                     self.insights[symbol] = _Insight(e.direction, e.period_days, e.confidence, e.weight,
-                                                     self.book.session + max(int(round(e.period_days)), 1) - 1)
-            record["alpha"].append(_trace_json(trace))
+                                                     self.book.session + max(int(round(e.period_days)), 1) - 1,
+                                                     e.setup)
+            alpha_extra = {}
+            shadowed = self._shadowed("alpha", trace, values)
+            if shadowed:
+                alpha_extra["also_true"] = shadowed
+            record["alpha"].append(_trace_json(trace, **alpha_extra))
         live = {s: i for s, i in self.insights.items() if i.expires_after_session >= self.book.session}
         self.insights = live
 
@@ -291,10 +301,16 @@ class StrategyRuntime:
             want = quantity_targets.get(symbol)
             if want is None:
                 want = whole_shares(targets[symbol], equity, price)
-            held_qty = self.book.positions[symbol].quantity if symbol in self.book.positions else 0
+            position = self.book.positions.get(symbol)
+            held_qty = position.quantity if position is not None else 0
             delta = want - held_qty
             if delta == 0:
                 continue
+            # ADR 0040: an entry takes the candidate's setup; other orders carry the position's.
+            if position is not None:
+                setup = position.entry_setup
+            else:
+                setup = live[symbol].setup if symbol in live else None
             values = {**row_values.get(symbol, self._row_ns(None, in_universe=False)),
                       **self._state_ns(symbol, max_positions), **common}
             trace = self._run("execution", symbol, values)
@@ -307,11 +323,13 @@ class StrategyRuntime:
                 raise NotRunnable(f"{symbol}: {order.order_type} orders at the {order.session} are not supported yet")
             intents.append(OrderIntent(symbol=symbol, quantity=int(delta), order_type="moo",
                                        tag=f"v3:{trace.matched[0] if trace.matched else 'execution'}",
-                                       reason={"target_weight": targets[symbol], "target_quantity": want}))
-            self.book.order_submitted(symbol, int(delta))
+                                       reason={"target_weight": targets[symbol], "target_quantity": want,
+                                               "setup": setup}))
+            self.book.order_submitted(symbol, int(delta), entry_setup=setup if position is None else None)
         record["orders"] = [i.to_dict() for i in intents]
         record["state"] = {"cash": self.book.cash, "equity": self.book.equity(),
                            "positions": {s: p.quantity for s, p in self.book.positions.items()},
+                           "entry_setups": {s: p.entry_setup for s, p in self.book.positions.items()},
                            "peak_equity": self.book.peak_equity, "drawdown": self.book.drawdown(),
                            "paused_until": None if self.book.paused_until is None else self.book.paused_until.isoformat()}
         self.records.append(record)
@@ -392,6 +410,24 @@ class StrategyRuntime:
                 return effects, traces
         raise NotRunnable(f"{symbol}: Risk stops did not settle after {self._risk_pass_limit} passes")
 
+    def _shadowed(self, slot: str, trace: RuleTrace, values: dict[tuple[str, str], Any]) -> list[str]:
+        """Rules a terminal effect stopped whose condition was also true (ADR 0040).
+
+        Only the condition is evaluated, for the record; the rules produce no effects. When
+        this list is not empty, the last-match behaviour before ADR 0040 could have kept a
+        different insight, so a re-run can differ here.
+        """
+        if trace.stopped_by is None:
+            return []
+        skipped = {r.rule_id for r in trace.rules if r.status == "skipped" and r.skipped_reason
+                   and r.skipped_reason.startswith("stopped by")}
+        ctx = RuleContext(values, trace.symbol)
+        once = trace.once_state
+        return [rule.id for rule in self.slots[slot].ordered()
+                if rule.id in skipped
+                and not (rule.once is not None and once.has_fired(rule.once, rule.id, trace.symbol))
+                and rule.when.evaluate(ctx) is True]
+
     def _run(self, slot: str, symbol: str, values: dict[tuple[str, str], Any]):
         trace = self.slots[slot].evaluate(symbol, values, self.once[slot])
         self.once[slot] = trace.once_state
@@ -408,9 +444,10 @@ class StrategyRuntime:
     @staticmethod
     def _cand_ns(insight: _Insight | None) -> dict[tuple[str, str], Any]:
         if insight is None:
-            return {("cand", f): None for f in ("direction", "period_days", "confidence", "weight")}
+            return {("cand", f): None for f in ("direction", "period_days", "confidence", "weight", "setup")}
         return {("cand", "direction"): insight.direction, ("cand", "period_days"): insight.period_days,
-                ("cand", "confidence"): insight.confidence, ("cand", "weight"): insight.weight}
+                ("cand", "confidence"): insight.confidence, ("cand", "weight"): insight.weight,
+                ("cand", "setup"): insight.setup}
 
     def _price(self, symbol: str) -> float:
         price = self.book.last_prices.get(symbol)
