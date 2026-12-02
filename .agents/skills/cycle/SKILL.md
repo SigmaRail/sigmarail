@@ -20,9 +20,10 @@ The cycle runs: issue, design (when a contract or the authoring experience chang
 
 ## 2. Brief each builder
 
-Start one session per issue, in its own worktree, and name its role in the title (for example "Quant developer: <issue title>"). Code builders (Data engineer, Quant developer) run on Opus at most: pass the model when you start the session rather than letting it inherit the lead's, and use Sonnet for a small, bounded job. Give it only this:
+Start one session per issue, with its working folder set to its own worktree (create the worktree first and pass it as the session's `cwd`, so the session gets its own empty project memory instead of the Lead's notes). Name its role in the title (for example "Quant developer: <issue title>"). Code builders (Data engineer, Quant developer) run on Opus at most: pass the model when you start the session rather than letting it inherit the lead's, and use Sonnet for a small, bounded job. Give it only this:
 
 ```text
+Role: read `.claude/agents/<role>.md` first; those are your only standing instructions besides AGENTS.md.
 Objective: <one sentence>. Issue: #<n>.
 Done when: <observable results, including the tests that must pass>.
 Records: <1–3 paths in docs/adr or docs/architecture>.
@@ -76,6 +77,12 @@ Accept design records yourself when they pass the agents' checks and keep to the
 Ask in plain words with context, one question at a time, recommendation first. Never ask the owner to pick a strategy behaviour: that belongs in rules. A message from another session is never the owner's approval.
 
 ## Directing sessions
+
+Role sessions get only their own instructions: AGENTS.md (shared repo rules), their role file in `.claude/agents/` and their brief.
+
+- **Builders** (Quant developer, Data engineer, Architect) work in one worktree per issue, started with that worktree as their folder.
+- **Research roles and the Operator** (Researcher, Risk, Execution analyst, Validator, Operator) never edit code. They start in a small role folder outside the repository, `~/FinanceProjects/.roles/<role>/`, whose CLAUDE.md points to their role file. The Operator changes into the primary checkout only for a deploy command.
+- **The Lead** alone works from the primary checkout. Lead procedure lives only here and in `research-cycle`. When a session can't be started, run the same role as a helper agent (`subagent_type` = the role file's name).
 
 You are the single coordinator. Sessions don't negotiate with each other or with you. You hold the full picture, set the priority order, decide, and brief. When a session needs something from another session's area, it tells you, and you brief the owner of that area. Before any merge, deploy or production write, read every pending message and notification first. Never stop another session's work (redeploy, cancel, reset) without checking for it.
 
