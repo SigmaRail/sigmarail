@@ -295,3 +295,47 @@ def test_rank_is_a_percentile_within_groups_over_rows_that_pass_where(seeded):
     q["limit"] = lit(2)
     top = run_universe_query(q, AS_OF, {}, client=seeded)
     assert [(r["ticker"], r["adv_pct"]) for r in top] == [("SPY", 1.0), ("V3BIG", 1.0)]
+
+
+@pytest.mark.integration
+def test_held_rows_rank_against_the_population_without_changing_it(seeded):
+    """ADR 0041: a held row that fails where gets the rank it would have if added alone."""
+    from sigmarail.universe_v3 import run_held_rows_query, run_universe_query
+
+    q = {
+        "type": "query", "version": 3, "from": "screener",
+        "fields": {
+            "ticker": ref("ticker"),
+            "adv_pct": {"type": "rank", "of": ref("adv20_dollar"), "direction": "desc", "within": ref("security_type")},
+            "cheap_pct": {"type": "rank", "of": ref("closeunadj"), "direction": "asc"},
+        },
+        # Population: V3BIG, V3ADR, V3THIN, V3NULL (common stock and ADRs priced 12 and up).
+        "where": {"type": "all", "items": [
+            {"type": "gte", "left": ref("closeunadj"), "right": lit(12)},
+            {"type": "neq", "left": ref("security_type"), "right": lit("etf")}]},
+        "order_by": [{"expr": ref("adv20_dollar"), "direction": "desc"}],
+        "limit": lit(1),
+    }
+    members = run_universe_query({**q, "limit": None}, AS_OF, {}, client=seeded)
+    held = ["V3MID", "V3LOWPX", "V3ETF", "V3BIG", "V3NOPE"]
+    rows = {r["ticker"]: r for r in run_held_rows_query(q, AS_OF, held, {}, client=seeded)}
+
+    # One row per held ticker that has a screener row, by ticker; order_by and limit don't apply.
+    assert [r["ticker"] for r in run_held_rows_query(q, AS_OF, held, {}, client=seeded)] == [
+        "V3BIG", "V3ETF", "V3LOWPX", "V3MID"]
+    # A held ticker that passes where has its ordinary rank, the same as in the members query.
+    by_member = {r["ticker"]: r for r in members}
+    assert rows["V3BIG"] == by_member["V3BIG"]
+    # Common stock population by liquidity: V3THIN 19.9e6 < V3BIG 900e6 (V3NULL is unknown).
+    # V3MID (20e6) and V3LOWPX (500e6) would each be second of three: (2 + 2) / 6.
+    assert rows["V3MID"]["adv_pct"] == pytest.approx(2 / 3)
+    assert rows["V3LOWPX"]["adv_pct"] == pytest.approx(2 / 3)
+    # No ETF passes where: one row alone ranks 1.
+    assert rows["V3ETF"]["adv_pct"] == 1.0
+    # Cheapest is best. Population prices 120, 50, 30, 15; each held row is placed on its own,
+    # so V3MID (10) and V3LOWPX (9.99) are both cheapest of five, and V3ETF (100) is second worst.
+    assert rows["V3MID"]["cheap_pct"] == 1.0 and rows["V3LOWPX"]["cheap_pct"] == 1.0
+    assert rows["V3ETF"]["cheap_pct"] == pytest.approx(4 / 10)
+    # The members' ranks are untouched by the held rows.
+    assert {r["ticker"]: r["cheap_pct"] for r in members} == pytest.approx(
+        {"V3BIG": 0.25, "V3THIN": 0.5, "V3NULL": 0.75, "V3ADR": 1.0})

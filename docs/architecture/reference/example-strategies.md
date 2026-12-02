@@ -121,6 +121,7 @@ Alpha combines factors into the insight's `confidence`, for example
 `min(1, 0.5 × row.rs_pct + 0.3 × row.trend_pct + 0.2 × row.volume_pct)`. Portfolio sizes with one visible rule:
 `target_weight = min(param.max_weight, param.risk_pct ÷ (param.atr_mult × row.atr_14_pct) × cand.confidence × max(param.min_scale, regime.score))`.
 A rank-based exit is a Portfolio rule such as `row.rs_pct < param.hold_rank → exit`.
+A holding that has left the universe (`row.in_universe` false) is ranked against the same day's rows that pass `where`, as if it were added to them (ADR 0041). So a hold buffer works: `where` and `limit` pick entries near the top, for example the top 10% by `rs_pct`, and the rule keeps a name until its rank falls below `param.hold_rank`, for example 0.70.
 
 ## 7. Not expressible yet
 

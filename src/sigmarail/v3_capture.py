@@ -8,18 +8,25 @@ screener has one) and every session from ``start`` up to, but not including, ``e
 For each decision date the document's Universe query runs once; its rows, in query
 order, are that date's ``members``. Every ticker that is a member on any date may be
 held, so for each date where such a ticker is not a member its query fields are read
-with a second query that keeps the same fields, filters on ``ticker IN (...)`` and
-has no limit. Those rows are ``others``; held symbols that leave the universe keep a
-row (``row.in_universe`` false). A ticker with no screener row on a date has none.
+with a second query (``sigmarail.universe_v3.run_held_rows_query``) that keeps the same
+fields and has no order or limit. Those rows are ``others``; held symbols that leave the
+universe keep a row (``row.in_universe`` false). A ticker with no screener row on a date
+has none.
+
+ADR 0041: the second query ranks against the Universe population, the rows that pass
+``where`` on that date. A ticker that passed ``where`` but fell outside the limit has its
+ordinary rank; one that fails ``where`` gets the rank it would have if added to the
+population. Version 1 captures ranked others only among the other held tickers; they stay
+readable and unchanged.
 
 For a strategy that reads the market (ADR 0033), the market row of each decision date is
 read once for the whole run: the ``mkt`` fields of ``regime_signals_canonical``'s SPY row.
 A date with no row has none, which the runtime treats as missing market data.
 
-The result is the ``sigmarail.universe_capture`` version 1 document the run package
+The result is the ``sigmarail.universe_capture`` version 2 document the run package
 carries (``sigmarail_lab.v3.runtime.Capture``)::
 
-    {"kind": "sigmarail.universe_capture", "version": 1, "fields": [...],
+    {"kind": "sigmarail.universe_capture", "version": 2, "fields": [...],
      "members": {as_of: [row, ...]}, "others": {as_of: {ticker: row}},
      "market": {as_of: {field: value}}, "query_sql_hash": "sha256:..."}
 
@@ -44,13 +51,11 @@ from sigmarail_spec.document import (
 from sigmarail_spec.lang.query import dump_query
 
 from sigmarail.universe import universe_session_dates
-from sigmarail.universe_v3 import execute_universe_query
+from sigmarail.universe_v3 import execute_universe_query, run_held_rows_query
 
 CAPTURE_KIND = "sigmarail.universe_capture"
-CAPTURE_VERSION = 1
-
-#: ``in`` expressions accept at most this many items (sigmarail_spec.lang.nodes.In).
-MAX_IN_ITEMS = 1000
+#: Version 2: ``others`` rank against the Universe population (ADR 0041).
+CAPTURE_VERSION = 2
 
 
 def _iso(value: date | str) -> date:
@@ -71,16 +76,6 @@ def decision_dates(sessions: Iterable[str], *, start: date | str, end: date | st
     before = [d for d in ordered if d < start_d]
     inside = [d for d in ordered if start_d <= d < end_d]
     return [d.isoformat() for d in (before[-1:] + inside)]
-
-
-def _others_query(query_json: dict[str, Any], tickers: list[str]) -> dict[str, Any]:
-    """The Universe query's fields for the listed tickers: no filter, order or limit."""
-    return {
-        **query_json,
-        "where": {"type": "in", "value": {"type": "ref", "ns": "row", "field": "ticker"}, "items": tickers},
-        "order_by": [],
-        "limit": None,
-    }
 
 
 def build_capture(
@@ -113,12 +108,11 @@ def build_capture(
     for as_of in dates:
         present = {str(row["ticker"]) for row in members[as_of]}
         missing = [t for t in universe if t not in present]
-        found: dict[str, dict[str, Any]] = {}
-        for i in range(0, len(missing), MAX_IN_ITEMS):
-            chunk = missing[i:i + MAX_IN_ITEMS]
-            rows = execute_universe_query(_others_query(query_json, chunk), as_of, values, client=client)["rows"]
-            for row in rows:
-                found[str(row["ticker"])] = row
+        if not missing:
+            continue
+        # One statement however many tickers: they are one Array parameter (issue #141).
+        found = {str(row["ticker"]): row
+                 for row in run_held_rows_query(query_json, as_of, missing, values, client=client)}
         if found:
             others[as_of] = {t: found[t] for t in sorted(found)}
 

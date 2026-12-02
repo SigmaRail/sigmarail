@@ -24,7 +24,7 @@ from sigmarail_spec.lang import (
     screener_catalog,
 )
 
-from sigmarail.lang.query_sql import query_to_sql
+from sigmarail.lang.query_sql import held_rows_to_sql, query_to_sql
 from sigmarail.lang.sql import SqlLoweringError
 
 
@@ -59,11 +59,8 @@ def catalog_for(params: dict[str, Any]) -> FieldCatalog:
     return FieldCatalog([*screener_catalog(), *param_specs(params)])
 
 
-def compile_universe_query(
-    query_json: dict[str, Any] | Query, as_of: date | str, params: dict[str, Any] | None = None,
-) -> tuple[Query, str, dict[str, Any]]:
-    """Validate ``query_json`` and return the query, its SQL and the SQL parameters."""
-    params = dict(params or {})
+def _checked_query(query_json: dict[str, Any] | Query, params: dict[str, Any]) -> Query:
+    """Parse and type-check ``query_json`` against the screener and the supplied parameters."""
     if not all(isinstance(k, str) for k in params):
         raise UniverseQueryError([{"code": "invalid_params", "path": "params", "message": "parameter names must be strings"}])
     try:
@@ -80,6 +77,15 @@ def compile_universe_query(
     problems = check_query(query, catalog)
     if problems:
         raise UniverseQueryError([_diag(d) for d in problems])
+    return query
+
+
+def compile_universe_query(
+    query_json: dict[str, Any] | Query, as_of: date | str, params: dict[str, Any] | None = None,
+) -> tuple[Query, str, dict[str, Any]]:
+    """Validate ``query_json`` and return the query, its SQL and the SQL parameters."""
+    params = dict(params or {})
+    query = _checked_query(query_json, params)
     try:
         sql, values = query_to_sql(query, as_of=_as_date(as_of), params=params)
     except SqlLoweringError as exc:
@@ -116,6 +122,16 @@ def _json_value(value: Any) -> Any:
     return value
 
 
+def _rows(query: Query, params: dict[str, Any] | None, result: Any) -> list[dict[str, Any]]:
+    names = list(query.fields)
+    # An empty result carries no column names: a day with no Universe members is not an error.
+    if (result.result_rows or result.column_names) and list(result.column_names) != names:
+        raise RuntimeError(f"ClickHouse returned columns {list(result.column_names)}, expected {names}")
+    flags = bool_fields(query, params)
+    return [{k: (None if v is None else bool(v)) if k in flags else _json_value(v) for k, v in zip(names, row)}
+            for row in result.result_rows]
+
+
 def execute_universe_query(
     query_json: dict[str, Any] | Query, as_of: date | str, params: dict[str, Any] | None = None, client=None,
 ) -> dict[str, Any]:
@@ -126,14 +142,31 @@ def execute_universe_query(
 
         client = get_client()
     result = client.query(sql, parameters=values)
-    names = list(query.fields)
-    # An empty result carries no column names: a day with no Universe members is not an error.
-    if (result.result_rows or result.column_names) and list(result.column_names) != names:
-        raise RuntimeError(f"ClickHouse returned columns {list(result.column_names)}, expected {names}")
-    flags = bool_fields(query, params)
-    rows = [{k: (None if v is None else bool(v)) if k in flags else _json_value(v) for k, v in zip(names, row)}
-            for row in result.result_rows]
-    return {"rows": rows, "sql_hash": sql_hash(sql)}
+    return {"rows": _rows(query, params, result), "sql_hash": sql_hash(sql)}
+
+
+def run_held_rows_query(
+    query_json: dict[str, Any] | Query, as_of: date | str, tickers: list[str],
+    params: dict[str, Any] | None = None, client=None,
+) -> list[dict[str, Any]]:
+    """The query's fields for ``tickers`` on ``as_of``, ranked against the Universe population.
+
+    ADR 0041: each ``rank`` places a ticker that fails ``where`` among the rows that pass it,
+    without changing their ranks. One row per ticker that has a screener row, by ticker.
+    """
+    params = dict(params or {})
+    query = _checked_query(query_json, params)
+    if not tickers:
+        return []
+    try:
+        sql, values = held_rows_to_sql(query, as_of=_as_date(as_of), tickers=list(tickers), params=params)
+    except SqlLoweringError as exc:
+        raise UniverseQueryError([{"code": "not_compilable", "path": "$", "message": str(exc)}]) from exc
+    if client is None:
+        from sigmarail.database import get_client
+
+        client = get_client()
+    return _rows(query, params, client.query(sql, parameters=values))
 
 
 def run_universe_query(
@@ -184,6 +217,7 @@ __all__ = [
     "catalog_for",
     "compile_universe_query",
     "execute_universe_query",
+    "run_held_rows_query",
     "run_universe_query",
     "sql_hash",
     "universe_query_request",
