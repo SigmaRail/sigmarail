@@ -252,7 +252,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.high_5d
   kind: concept
   title: high 5d
-  definition: Highest closeadj over last 5d
+  definition: Highest split-adjusted high over the last 5 price rows of the ticker (daily_metrics.high_5d)
   binds:
     column: high_5d
     table: screener_price_tech_daily
@@ -260,7 +260,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.high_30d
   kind: concept
   title: high 30d
-  definition: Highest closeadj over last 30d
+  definition: Highest split-adjusted high over the last 30 price rows of the ticker (daily_metrics.high_30d)
   binds:
     column: high_30d
     table: screener_price_tech_daily
@@ -268,7 +268,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.high_90d
   kind: concept
   title: high 90d
-  definition: Highest closeadj over last 90d
+  definition: Highest split-adjusted high over the last 90 price rows of the ticker (daily_metrics.high_90d)
   binds:
     column: high_90d
     table: screener_price_tech_daily
@@ -276,7 +276,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.high_52w
   kind: concept
   title: high 52w
-  definition: 52-week high (daily_metrics.high_52w)
+  definition: Highest split-adjusted high over the last 252 price rows of the ticker (daily_metrics.high_52w)
   binds:
     column: high_52w
     table: screener_price_tech_daily
@@ -284,7 +284,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.low_5d
   kind: concept
   title: low 5d
-  definition: Lowest closeadj over last 5d
+  definition: Lowest split-adjusted low over the last 5 price rows of the ticker (daily_metrics.low_5d)
   binds:
     column: low_5d
     table: screener_price_tech_daily
@@ -292,7 +292,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.low_30d
   kind: concept
   title: low 30d
-  definition: Lowest closeadj over last 30d
+  definition: Lowest split-adjusted low over the last 30 price rows of the ticker (daily_metrics.low_30d)
   binds:
     column: low_30d
     table: screener_price_tech_daily
@@ -300,7 +300,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.low_90d
   kind: concept
   title: low 90d
-  definition: Lowest closeadj over last 90d
+  definition: Lowest split-adjusted low over the last 90 price rows of the ticker (daily_metrics.low_90d)
   binds:
     column: low_90d
     table: screener_price_tech_daily
@@ -308,7 +308,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.low_52w
   kind: concept
   title: low 52w
-  definition: 52-week low (daily_metrics.low_52w)
+  definition: Lowest split-adjusted low over the last 252 price rows of the ticker (daily_metrics.low_52w)
   binds:
     column: low_52w
     table: screener_price_tech_daily
