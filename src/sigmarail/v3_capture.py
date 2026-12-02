@@ -122,13 +122,13 @@ def build_capture(
     for done, as_of in enumerate(dates, start=1):
         present = {str(row["ticker"]) for row in members[as_of]}
         missing = [t for t in universe if t not in present]
-        if not missing:
-            continue
-        # One statement however many tickers: they are one Array parameter (issue #141).
-        found = {str(row["ticker"]): row
-                 for row in run_held_rows_query(query_json, as_of, missing, values, client=client)}
-        if found:
-            others[as_of] = {t: found[t] for t in sorted(found)}
+        if missing:
+            # One statement however many tickers: they are one Array parameter (issue #141).
+            found = {str(row["ticker"]): row
+                     for row in run_held_rows_query(query_json, as_of, missing, values, client=client)}
+            if found:
+                others[as_of] = {t: found[t] for t in sorted(found)}
+        # Every date counts toward progress, including one with nothing to look up.
         report("others", done, len(dates))
 
     # Only strategies that read the market carry market rows (ADR 0033).
