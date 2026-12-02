@@ -22,10 +22,11 @@ L=org.sigmarail.slot
 # Matches LIVE_START_GRACE_SECONDS in src/sigmarail_lab/docker_slot.py.
 LIVE_START_GRACE=600
 
-# One line: id|holder|owner|since|container|expires, or nothing when the slot is free.
+# One line: id|holder|owner|since|container|expires|end, or nothing when the slot is free.
+# The trailing "end" keeps empty label fields from being dropped when the line is split.
 inspect_slot() {
   docker network inspect "$NET" --format \
-    "{{.Id}}|{{index .Labels \"$L.holder\"}}|{{index .Labels \"$L.owner\"}}|{{index .Labels \"$L.since\"}}|{{index .Labels \"$L.container\"}}|{{index .Labels \"$L.expires\"}}" \
+    "{{.Id}}|{{index .Labels \"$L.holder\"}}|{{index .Labels \"$L.owner\"}}|{{index .Labels \"$L.since\"}}|{{index .Labels \"$L.container\"}}|{{index .Labels \"$L.expires\"}}|end" \
     2>/dev/null | sed 's/<no value>//g' || true
 }
 
@@ -34,7 +35,7 @@ num() { case "$1" in ''|*[!0-9]*) echo 0 ;; *) echo "$1" ;; esac; }
 # Exit status 0 when the slot described by "$@" (id holder owner since container expires)
 # has no live holder any more.
 stale() {
-  _holder=$2 _since=$(num "$4") _container=$5 _expires=$(num "$6") _now=$(date +%s)
+  _holder=${2:-} _since=$(num "${4:-}") _container=${5:-} _expires=$(num "${6:-}") _now=$(date +%s)
   case "$_holder" in
     live)
       if [ -n "$_container" ] && [ "$(docker inspect -f '{{.State.Running}}' "$_container" 2>/dev/null || true)" = true ]; then
@@ -75,7 +76,7 @@ case "${1:-}" in
       # shellcheck disable=SC2086
       set -- $S
       IFS=$OLDIFS
-      ID=$1 WHO="${2:-unlabelled} ${3:-?}"
+      ID=${1:-} WHO="${2:-unlabelled} ${3:-?}"
       if stale "$@"; then
         echo "Removing the stale Docker slot held by: $WHO" >&2
         docker network rm "$ID" >/dev/null 2>&1 || true
@@ -98,7 +99,7 @@ case "${1:-}" in
       # shellcheck disable=SC2086
       set -- $S
       IFS=$OLDIFS
-      if [ "${3:-}" = "$OWNER" ]; then docker network rm "$1" >/dev/null 2>&1 || true; fi
+      if [ "${3:-}" = "$OWNER" ]; then docker network rm "${1:-}" >/dev/null 2>&1 || true; fi
     fi
     ;;
   status)

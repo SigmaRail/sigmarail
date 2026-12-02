@@ -1321,6 +1321,9 @@ def run_job(
         }
 
     # #197: a live backtest takes the Docker slot so no LEAN or end-to-end test run overlaps it.
+    # The image is pulled first, so the slot's start grace covers only starting the container.
+    if os.environ.get(DOCKER_SLOT_WAIT_ENV):
+        _ensure_lean_image(image)
     slot_owner = _take_docker_slot(job_id, postgres_control=postgres_control, runner_id=runner_id,
                                    started_at=started_at, output_path=output_path)
     if slot_owner is False:
@@ -1511,6 +1514,25 @@ def run_job(
 
 #: Seconds a live backtest waits for the Docker slot (#197); unset or 0 means it doesn't take it.
 DOCKER_SLOT_WAIT_ENV = "SIGMARAIL_DOCKER_SLOT_WAIT"
+
+
+def _ensure_lean_image(image: str) -> None:
+    """Pull the LEAN image if Docker doesn't have it; a failure is left to the LEAN CLI to report."""
+    try:
+        import docker
+        from docker.errors import ImageNotFound
+
+        client = docker.from_env()
+        try:
+            try:
+                client.images.get(image)
+            except ImageNotFound:
+                logger.info("Pulling LEAN image %s before taking the Docker slot", image)
+                client.images.pull(image)
+        finally:
+            client.close()
+    except Exception:
+        logger.warning("Could not check or pull LEAN image %s before the run", image, exc_info=True)
 
 
 def _take_docker_slot(

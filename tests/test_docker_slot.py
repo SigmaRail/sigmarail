@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import shutil
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -268,3 +270,57 @@ def test_the_script_removes_a_slot_whose_holder_is_gone(labels):
         if holder is not None and holder.owner in {"", "backtest-dead"}:
             subprocess.run(["docker", "network", "rm", docker_slot.SLOT_NETWORK], capture_output=True)
         client.close()
+
+
+def _local_image() -> str | None:
+    for image in ("python:3.11-slim-bookworm", "python:3.11.9-slim-bookworm", "busybox:1.36"):
+        if subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode == 0:
+            return image
+    return None
+
+
+@pytest.mark.skipif(not _docker_available(), reason="needs Docker")
+def test_the_script_waits_for_a_live_slot_whose_container_runs():
+    """A live slot has no expires label: the script must report it busy (exit 3), not crash (round 2, A)."""
+    import docker
+
+    image = _local_image()
+    if image is None:
+        pytest.skip("no small local image to run")
+    client = docker.from_env()
+    if docker_slot.current_holder(client) is not None:
+        pytest.skip("the Docker slot is in use")
+    name = f"sigmarail-test-slot-{os.getpid()}"
+    try:
+        subprocess.run(["docker", "run", "-d", "--rm", "--name", name, "--label", "org.sigmarail.purpose=test",
+                        "--label", "org.sigmarail.suite=slot", image, "sleep", "120"], check=True, capture_output=True)
+        assert docker_slot.try_acquire(client, "backtest-held", name)
+        for shell in ("sh", "dash"):
+            if shell == "dash" and not shutil.which("dash"):
+                continue
+            busy = subprocess.run([shell, str(SCRIPT), "acquire", "pytest-held-check"], capture_output=True, text=True)
+            assert busy.returncode == 3, (shell, busy.stderr)
+            assert "unbound" not in busy.stderr and "parameter not set" not in busy.stderr, (shell, busy.stderr)
+            assert "Docker slot busy; held by: live backtest-held" in busy.stderr
+        assert docker_slot.current_holder(client).owner == "backtest-held"
+    finally:
+        docker_slot.release("backtest-held", client=client)
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+        client.close()
+
+
+def test_the_worker_pulls_a_missing_image_before_the_slot(monkeypatch):
+    import docker
+    from docker.errors import ImageNotFound
+
+    from sigmarail_studio_mcp.backtest_runner import runner
+
+    pulled = []
+
+    def get(image):
+        raise ImageNotFound("missing")
+
+    fake = SimpleNamespace(images=SimpleNamespace(get=get, pull=pulled.append), close=lambda: None)
+    monkeypatch.setattr(docker, "from_env", lambda: fake)
+    runner._ensure_lean_image("ghcr.io/sigmarail/lean/lean-clickhouse@sha256:abc")
+    assert pulled == ["ghcr.io/sigmarail/lean/lean-clickhouse@sha256:abc"]
