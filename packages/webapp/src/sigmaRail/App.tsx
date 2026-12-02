@@ -233,12 +233,14 @@ function SigmaRailAppContent() {
   // path (/stock/NVDA/chart). The first pass normalises with replace, later changes push
   // so back/forward walks the state changes (C: screener <-> chart).
   useEffect(() => {
+    // React Router runs a navigation inside a transition: the browser address changes at
+    // once, the router's location only when the transition commits. While they differ a
+    // navigation is in flight, and writing the screener's address now would replace it
+    // (a click on Strategies right after sign-in landed on /screens?view=list). Wait for
+    // it to land; the location.pathname dependency runs this again then.
+    if (window.location.pathname !== location.pathname) return;
     const path = location.pathname;
-    // Compare with the router's location, never window.location. React Router runs a
-    // navigation inside a transition, so a render for other state (screener data arriving)
-    // can still see the old location while window.location already shows the new one;
-    // comparing the two navigated straight back (a click on Strategies right after sign-in
-    // landed on /screens?view=list).
+    // Compare with the router's location, which is what the target is built from.
     const current = `${location.pathname}${location.search}`;
     const replace = firstSyncRef.current;
 
