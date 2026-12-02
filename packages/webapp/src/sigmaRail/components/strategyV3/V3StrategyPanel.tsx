@@ -20,6 +20,7 @@ import {
   type V3Document,
   type V3RuleDescriptions,
 } from "./v3Document";
+import type { V3ExprDescriptions } from "./V3ExprView";
 import {
   canonical,
   describeItemKey,
@@ -99,6 +100,7 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
   const [doc, setDoc] = useState<V3Document | null>(null);
   const [diagnostics, setDiagnostics] = useState<V3Diagnostic[] | null>(null);
   const [ruleDescriptions, setRuleDescriptions] = useState<V3RuleDescriptions>({});
+  const [expressionDescriptions, setExpressionDescriptions] = useState<V3ExprDescriptions>({});
   const [changed, setChanged] = useState<Set<string>>(() => new Set());
   const [pending, setPending] = useState<Pending | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -158,6 +160,16 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
 
   const savedDoc = useMemo(() => (doc ? documentForSave(doc) : null), [doc]);
   const isNew = !loaded?.ir_id;
+
+  // Opening another saved strategy starts with every expression collapsed again (issue #152);
+  // saving a new strategy, which gives it an id, keeps what the author has open.
+  const [editorSession, setEditorSession] = useState(0);
+  const shownId = useRef(loaded?.ir_id);
+  useEffect(() => {
+    const id = loaded?.ir_id;
+    if (id && shownId.current && id !== shownId.current) setEditorSession((n) => n + 1);
+    if (id) shownId.current = id;
+  }, [loaded?.ir_id]);
   const dirty = Boolean(savedDoc && base && canonical(savedDoc) !== canonical(base.doc));
 
   // Validate as the author edits; diagnostics carry rule-id paths, plus rule descriptions.
@@ -166,6 +178,7 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
     if (!savedDoc) {
       setDiagnostics(null);
       setRuleDescriptions({});
+      setExpressionDescriptions({});
       return;
     }
     const seq = ++validateSeq.current;
@@ -175,6 +188,7 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
           if (seq !== validateSeq.current) return;
           setDiagnostics(result.diagnostics);
           setRuleDescriptions(result.rules ?? {});
+          setExpressionDescriptions(result.expressions ?? {});
         })
         .catch((err: unknown) => {
           if (seq === validateSeq.current) setError(err instanceof Error ? err.message : "Validation failed");
@@ -369,6 +383,7 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
 
         {doc && authoringQuery.data ? (
           <V3StrategyEditor
+            key={editorSession}
             doc={doc}
             onChange={setDoc}
             authoring={authoringQuery.data}
@@ -376,6 +391,7 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
             activeTab={activeTab}
             onTabChange={setActiveTab}
             ruleDescriptions={ruleDescriptions}
+            expressionDescriptions={expressionDescriptions}
             highlighted={changed}
           />
         ) : null}

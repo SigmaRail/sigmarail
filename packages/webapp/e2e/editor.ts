@@ -5,6 +5,8 @@ import { expect, type Page } from '@playwright/test';
  *
  * Every expression control carries `data-path` (its document path, e.g.
  * `alpha.rules[id=a1].when.items[0].left`), so the driver can reach any node of any example.
+ * A top-level expression that has a value shows collapsed as one line (`<path>:open`) until
+ * it is opened (issue #152).
  */
 
 type Json = Record<string, unknown>;
@@ -31,8 +33,15 @@ export async function openTab(page: Page, tab: string): Promise<void> {
   await page.getByRole('tab', { name: new RegExp(`^${TAB_NAMES[tab]}`) }).click();
 }
 
+/** Open a collapsed top-level expression, if it is one. */
+async function openExpr(page: Page, path: string): Promise<void> {
+  const collapsed = at(page, `${path}:open`);
+  if ((await collapsed.count()) > 0) await collapsed.click();
+}
+
 /** Choose the node type, then fill its children depth first. */
 export async function fillExpr(page: Page, path: string, expr: Expr): Promise<void> {
+  await openExpr(page, path);
   await at(page, path).selectOption(expr.type);
   if (expr.type === 'ref') {
     await at(page, `${path}:ns`).selectOption(String(expr.ns));
@@ -89,7 +98,7 @@ async function addRule(page: Page, slot: string, rule: Rule): Promise<void> {
       if (key === 'type') continue;
       const path = `${base}.then[${i}].${key}`;
       if (isExpr(value)) {
-        if ((await at(page, path).count()) === 0) await at(page, `${path}:set`).click();
+        if ((await at(page, `${path}:set`).count()) > 0) await at(page, `${path}:set`).click();
         await fillExpr(page, path, value);
       } else {
         await at(page, path).selectOption(String(value));

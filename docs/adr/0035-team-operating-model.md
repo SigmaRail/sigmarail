@@ -1,6 +1,6 @@
 # 0035. Agents work as a quant team: platform, research and independent validation
 
-- **Status:** Accepted (2026-12-01, #120)
+- **Status:** Accepted (2026-12-01, #120); rule 5 refined by [0048](0048-merge-on-green-and-lead-acceptance.md)
 - **Date:** 2026-12-01
 - **Context doc:** none yet; the procedures are the `cycle` and `review-panel` skills
 

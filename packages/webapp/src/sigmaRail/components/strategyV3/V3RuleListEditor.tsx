@@ -154,7 +154,7 @@ export function V3RuleListEditor({
             ) : null}
             {changedElsewhere ? <p className="text-[10px] font-semibold text-accent">Changed by another author</p> : null}
 
-            <div className="flex items-start gap-2">
+            <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
               <span className="mt-1.5 w-10 shrink-0 text-[11px] font-semibold text-ink-muted">when</span>
               <V3ExprEditor
                 label="Condition"
@@ -278,7 +278,7 @@ function ActionCard({
         if (field.kind === "expr") {
           const present = field.required || current != null;
           return (
-            <span key={field.name} className="inline-flex items-center gap-1 text-[10px] text-ink-muted">
+            <span key={field.name} className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1 text-[10px] text-ink-muted">
               {field.name}
               {present ? (
                 <V3ExprEditor

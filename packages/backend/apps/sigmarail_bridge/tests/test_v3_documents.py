@@ -275,6 +275,10 @@ def test_v3_validate_returns_path_diagnostics_without_saving(user, tenant, tenan
     assert set(ok.json()["rules"]) == {f"{slot}.rule.{rule['id']}" for slot in
                                        ("universe", "alpha", "portfolio", "risk", "execution")
                                        for rule in document[slot].get("rules", [])}
+    # Issue #152: each expression's description, keyed by the editor's path.
+    expressions = ok.json()["expressions"]
+    assert expressions["universe.query.where"] == 'ticker equals "SPY"'
+    assert expressions["universe.query.limit"] == "1"
 
     document["alpha"]["rules"] = []
     bad = _post(client, tenant, "/api/strategy/v3/validate", {"document": document})
