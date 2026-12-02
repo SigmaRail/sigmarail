@@ -9,7 +9,7 @@ names the inputs that were unknown so the rule trace can say why.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Annotated, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -19,11 +19,23 @@ from ..lang.values import Basis
 from . import effects as fx
 
 
+#: Rule ids and setup names (ADR 0027, ADR 0040).
+ID_PATTERN = r"^[a-z][a-z0-9_]{0,62}$"
+
+
 @dataclass(frozen=True)
 class RuleContext(EvalContext):
-    """An :class:`EvalContext` for one decision unit, with the ``symbol`` it is about."""
+    """An :class:`EvalContext` for one decision unit, with the ``symbol`` it is about.
+
+    ``rule_id`` is the rule being run; an insight without a ``setup`` is named after it
+    (ADR 0040).
+    """
 
     symbol: str
+    rule_id: str | None = None
+
+    def for_rule(self, rule_id: str) -> RuleContext:
+        return replace(self, rule_id=rule_id)
 
 
 @dataclass(frozen=True)
@@ -104,24 +116,36 @@ class ExcludeAction(Action):
 
 
 class InsightAction(Action):
+    """Set the symbol's insight. Terminal: later Alpha rules do not run for the symbol (ADR 0040).
+
+    ``setup`` names the setup the insight comes from; without it, the setup is the rule's id.
+    """
+
     type: Literal["insight"] = "insight"
     direction: fx.Direction
     period_days: Expr
     confidence: Expr | None = None
     weight: Expr | None = None
+    setup: str | None = Field(default=None, pattern=ID_PATTERN)
     numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (
         NumericInput("period_days", SCALE_FREE),
         NumericInput("confidence", SCALE_FREE),
         NumericInput("weight", SCALE_FREE),
     )
 
-    def _effect(self, symbol, numbers):
-        return fx.Insight(
-            symbol, self.direction, numbers["period_days"], numbers.get("confidence"), numbers.get("weight"),
-        )
+    def effects(self, ctx: RuleContext) -> list[fx.Effect]:
+        numbers = self._numbers(ctx)
+        if numbers is None:
+            return []
+        return [fx.Insight(
+            ctx.symbol, self.direction, numbers["period_days"], numbers.get("confidence"), numbers.get("weight"),
+            self.setup or ctx.rule_id,
+        )]
 
     def describe(self) -> str:
         text = f"emit a {self.direction} insight for {self.period_days.describe()} days"
+        if self.setup is not None:
+            text = f"emit a {self.direction} {self.setup} insight for {self.period_days.describe()} days"
         if self.confidence is not None:
             text += f" with confidence {self.confidence.describe()}"
         if self.weight is not None:
@@ -276,6 +300,7 @@ __all__ = [
     "ExcludeAction",
     "ExitAction",
     "ExitFractionAction",
+    "ID_PATTERN",
     "IncludeAction",
     "InsightAction",
     "NumericInput",
