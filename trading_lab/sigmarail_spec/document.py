@@ -120,6 +120,10 @@ MARKET_FIELDS: tuple[FieldSpec, ...] = tuple(
     for name in (base, f"{base}_raw")
 )
 
+#: Suffixes of the ``grp`` fields each group limit adds (ADR 0045): ``grp.<by>_positions``
+#: and ``grp.<by>_weight``, the holdings and their current weights in the symbol's group.
+GROUP_FIELD_SUFFIXES = ("positions", "weight")
+
 #: The confirmed regime state a document's ``regime`` block declares (ADR 0033).
 REGIME_FIELDS: tuple[FieldSpec, ...] = (
     FieldSpec("regime", "score", "number", backends=_PY),
@@ -184,8 +188,26 @@ class AllocationKey(_Model):
     direction: Literal["asc", "desc"]
 
 
+class GroupLimit(_Model):
+    """A cap on positions and weight per group of symbols, such as a sector (ADR 0045).
+
+    ``by`` names a string field of the Universe query. The limits are expressions over
+    literals and ``param``. ``overflow`` decides what happens to a candidate that would take
+    the group past ``max_weight``: ``skip`` it, or ``clip`` it to the room left.
+    """
+
+    by: str = Field(pattern=r"^[a-z][a-z0-9_]{0,62}$")
+    max_positions: Any
+    max_weight: Any
+    overflow: Literal["skip", "clip"]
+
+
 class Allocation(_Model):
-    """The Portfolio allocation step (ADR 0013). Every field is required."""
+    """The Portfolio allocation step (ADR 0013). Every field is required except ``groups``.
+
+    ``groups`` (ADR 0045) is the one optional field: absent means no group limits, and an
+    empty list is invalid, so a document has one canonical form.
+    """
 
     order_by: list[AllocationKey]
     max_positions: Any
@@ -193,6 +215,14 @@ class Allocation(_Model):
     max_exposure: Any
     cash_buffer: Any
     overflow: Literal["skip", "scale"]
+    groups: list[GroupLimit] | None = Field(default=None, min_length=1)
+
+    def limits_json(self) -> dict[str, Any]:
+        """The allocation as JSON, without ``groups`` when it is absent."""
+        data = self.model_dump(mode="json")
+        if data["groups"] is None:
+            del data["groups"]
+        return data
 
 
 class PortfolioSlot(_Model):
@@ -333,6 +363,51 @@ def row_catalog(doc: StrategyDocument, screener: FieldCatalog | None = None) -> 
     return specs
 
 
+def group_fields(doc: StrategyDocument, screener: FieldCatalog | None = None) -> list[FieldSpec]:
+    """``grp`` fields Portfolio and Risk rules can read (ADR 0045).
+
+    Each group limit whose ``by`` is a string field of the query adds ``grp.<by>_positions``
+    and ``grp.<by>_weight``: the holdings in the symbol's group and their current weights,
+    before this decision's targets. Both are unknown when the symbol's ``by`` is unknown.
+    """
+    groups = doc.portfolio.allocation.groups or []
+    strings = {f.name for f in row_catalog(doc, screener) if f.type == "string"}
+    names = dict.fromkeys(g.by for g in groups if g.by in strings)
+    return [FieldSpec("grp", f"{by}_{suffix}", "number", backends=_PY) for by in names for suffix in GROUP_FIELD_SUFFIXES]
+
+
+def check_groups(doc: StrategyDocument, screener: FieldCatalog | None = None) -> list[Diagnostic]:
+    """Each group limit's ``by`` is a string field of the query and appears once; its limits are
+    numbers over literals and ``param`` (ADR 0045)."""
+    groups = doc.portfolio.allocation.groups or []
+    rows = {f.name: f for f in row_catalog(doc, screener) if f.name != "in_universe"}
+    limit_catalog = FieldCatalog(_param_specs(doc))
+    out: list[Diagnostic] = []
+    seen: set[str] = set()
+    for i, group in enumerate(groups):
+        path = f"portfolio.allocation.groups[{i}]"
+        field = rows.get(group.by)
+        if field is None:
+            out.append(Diagnostic("group_by_unknown", f"{path}.by",
+                                  f"{group.by!r} is not one of the query's fields; add it to universe.query.fields"))
+        elif field.type != "string":
+            out.append(Diagnostic("group_by_type", f"{path}.by",
+                                  f"row.{group.by} is a {field.type}; a group is named by a string field, such as sector"))
+        if group.by in seen:
+            out.append(Diagnostic("group_by_duplicate", f"{path}.by",
+                                  f"{group.by!r} already has a group limit; each by appears once"))
+        seen.add(group.by)
+        for name in ("max_positions", "max_weight"):
+            try:
+                node = parse_expr(getattr(group, name))
+            except ValueError as exc:
+                out.append(Diagnostic("invalid_expression", f"{path}.{name}", str(exc)))
+                continue
+            out += [Diagnostic(d.code, f"{path}.{name}" if d.path in ("", "$") else f"{path}.{name}.{d.path}", d.message)
+                    for d in check_expr(node, limit_catalog, namespaces={"param"}, expected="number", backend="python")]
+    return out
+
+
 def _query_roots(query: Query) -> list[Node]:
     return [*query.fields.values(), *([query.where] if query.where is not None else []),
             *(k.expr for k in query.order_by)]
@@ -399,7 +474,7 @@ def validate_document(doc: StrategyDocument, *, screener: FieldCatalog | None = 
 
     regime = list(REGIME_FIELDS) if doc.regime is not None else []
     rules_catalog = FieldCatalog(row_catalog(doc, screener) + list(STATE_FIELDS) + list(MARKET_FIELDS)
-                                 + regime + params)
+                                 + regime + group_fields(doc, screener) + params)
     slots = {"universe": doc.universe.rules, "alpha": doc.alpha.rules, "portfolio": doc.portfolio.rules,
              "execution": doc.execution.rules}
     if isinstance(doc.risk, RuleSlot):
@@ -433,6 +508,7 @@ def validate_document(doc: StrategyDocument, *, screener: FieldCatalog | None = 
             continue
         out += prefixed(f"portfolio.allocation.order_by[{i}].expr",
                         check_expr(node, order_catalog, namespaces={"row", "param"}, backend="python"))
+    out += check_groups(doc, screener)
     return out
 
 
@@ -546,9 +622,10 @@ def document_hash(data: dict[str, Any]) -> str:
 
 __all__ = [
     "DOCUMENT_KIND", "DOCUMENT_VERSION", "MARKET_FIELDS", "MARKET_TABLE", "MARKET_TICKER", "REGIME_FIELDS",
-    "SETUP_FIELDS", "STATE_FIELDS", "Allocation", "DocumentError", "NoRisk", "ParamSpec", "PortfolioSlot",
-    "RegimeBlock", "RuleSlot", "Schedule", "StrategyDocument", "UniverseSlot",
-    "check_history_params", "document_hash", "side_diagnostics", "document_setups", "inline_defs", "load_document", "param_values",
+    "SETUP_FIELDS", "STATE_FIELDS", "GROUP_FIELD_SUFFIXES", "Allocation", "DocumentError", "GroupLimit", "NoRisk",
+    "ParamSpec", "PortfolioSlot", "RegimeBlock", "RuleSlot", "Schedule", "StrategyDocument", "UniverseSlot",
+    "check_groups", "check_history_params", "document_hash", "document_setups", "group_fields", "inline_defs",
+    "load_document", "param_values", "side_diagnostics",
     "parse_document", "reads_market", "row_catalog", "setup_diagnostics",
     "validate_document",
 ]

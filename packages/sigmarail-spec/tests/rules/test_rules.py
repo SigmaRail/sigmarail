@@ -335,7 +335,7 @@ def test_slot_table_is_exported_data():
     assert SLOT_ACTIONS["universe"] == {"include", "exclude"}
     assert SLOT_ACTIONS["execution"] == {"order"}
     assert SLOT_NAMESPACES["universe"] == {"row", "def", "param", "mkt", "regime"}
-    assert SLOT_NAMESPACES["risk"] == {"pos", "sym", "acct", "order", "row", "param", "def", "mkt", "regime"}
+    assert SLOT_NAMESPACES["risk"] == {"pos", "sym", "acct", "order", "row", "grp", "param", "def", "mkt", "regime"}
     assert "pause_entries" in SLOT_ACTIONS["risk"]
     # Cooldowns (ADR 0012 ``sym``) are set by Risk and read by Portfolio to block re-entry.
     assert "sym" in SLOT_NAMESPACES["portfolio"]

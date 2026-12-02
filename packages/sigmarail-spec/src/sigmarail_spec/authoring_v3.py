@@ -18,8 +18,10 @@ from pydantic import BaseModel
 from .document import (
     DOCUMENT_KIND,
     DOCUMENT_VERSION,
+    GROUP_FIELD_SUFFIXES,
     STATE_FIELDS,
     Allocation,
+    GroupLimit,
     ParamSpec,
     Schedule,
 )
@@ -52,7 +54,8 @@ def _is_expr(annotation: Any) -> bool:
 
 
 #: Fields typed ``Any`` that the document validator parses as expressions (ADR 0013).
-_EXPR_ANY = {"Allocation": {"max_positions", "max_weight", "max_exposure", "cash_buffer"}}
+_EXPR_ANY = {"Allocation": {"max_positions", "max_weight", "max_exposure", "cash_buffer"},
+             "GroupLimit": {"max_positions", "max_weight"}}
 
 
 def _describe_field(name: str, info: Any, owner: str = "") -> dict[str, Any]:
@@ -70,6 +73,9 @@ def _describe_field(name: str, info: Any, owner: str = "") -> dict[str, Any]:
     origin = get_origin(annotation)
     if origin is list and name == "order_by":
         out["kind"] = "order_keys"
+    elif origin is list and owner == "Allocation" and name == "groups":
+        out["kind"] = "group_limits"  # ADR 0045
+        out["item_fields"] = _model_fields(GroupLimit)
     elif origin is list or origin is list:
         (item,) = get_args(annotation)
         out["kind"] = "expr_list" if _is_expr(item) else "literal_list"
@@ -152,6 +158,8 @@ def v3_authoring() -> dict[str, Any]:
         "nodes": [_node(cls) for cls in NODE_TYPES],
         "fields": [_field(s) for s in screener_catalog()] + [_field(s) for s in STATE_FIELDS],
         "allocation": {"fields": _model_fields(Allocation)},
+        # ADR 0045: each group limit adds grp.<by>_<suffix> for the slots that list grp.
+        "group_fields": {"ns": "grp", "type": "number", "suffixes": list(GROUP_FIELD_SUFFIXES)},
         "schedule": {"fields": _model_fields(Schedule)},
         "param": {"fields": _model_fields(ParamSpec)},
         "rule": {"fields": _model_fields(Rule)},

@@ -52,6 +52,7 @@ from decimal import ROUND_FLOOR, Decimal
 from typing import Any, Mapping
 
 from sigmarail_spec.document import MARKET_FIELDS, StrategyDocument, load_document, param_values, reads_market
+from sigmarail_spec.lang import is_unknown
 from sigmarail_spec.rules import OnceState, RuleContext, RuleSet, RuleTrace
 from sigmarail_spec.rules import effects as fx
 
@@ -132,7 +133,7 @@ class StrategyRuntime:
             raise ValueError("the strategy reads mkt or regime, but the capture has no market rows")
         self.regime = RegimeState(self.doc.regime) if self.doc.regime is not None else None
         self.book = StateBook(cash=float(initial_cash))
-        self.allocation = AllocationConfig.from_json(self.doc.portfolio.allocation.model_dump(mode="json"))
+        self.allocation = AllocationConfig.from_json(self.doc.portfolio.allocation.limits_json())
         self.slots = {
             "universe": RuleSet(slot="universe", rules=self.doc.universe.rules),
             "alpha": RuleSet(slot="alpha", rules=self.doc.alpha.rules),
@@ -226,6 +227,7 @@ class StrategyRuntime:
         self.insights = live
 
         # 3. Portfolio rules, then allocation.
+        group_facts = self._group_facts(held, row_values)
         record["portfolio"] = []
         desired: dict[str, Desired] = {}
         quantity_targets: dict[str, int] = {}
@@ -236,7 +238,7 @@ class StrategyRuntime:
             if symbol not in row_values:
                 row_values[symbol] = self._row_ns(self.capture.other(context.data_through, symbol), in_universe=False)
             values = {**row_values[symbol], **self._state_ns(symbol, max_positions),
-                      **self._cand_ns(live.get(symbol)), **common}
+                      **self._cand_ns(live.get(symbol)), **group_facts(symbol), **common}
             trace = self._run("portfolio", symbol, values)
             for e in trace.effects:
                 if isinstance(e, fx.Exit):
@@ -262,9 +264,10 @@ class StrategyRuntime:
                           rows={s: v for s, v in row_values.items()}, params=param_ns)
         targets = dict(result.targets)
         record["allocation"] = {"limits": result.limits,
-                                # held and requested are set for increases only (ADR 0044).
+                                # held and requested are set for increases only (ADR 0044), limit
+                                # and group when a group limit decided (ADR 0045).
                                 "decisions": [{k: v for k, v in d.__dict__.items()
-                                               if v is not None or k not in ("held", "requested")}
+                                               if v is not None or k not in _OPTIONAL_DECISION_KEYS}
                                               for d in result.decisions], "targets": targets}
         no_price = {"holdings": self.book.stale_holdings(),
                     "candidates": sorted(s for s in live if s not in self.book.positions
@@ -276,7 +279,8 @@ class StrategyRuntime:
         if "risk" in self.slots:
             record["risk"] = []
             for symbol in held:
-                effects, traces = self._run_risk(symbol, row_values[symbol], max_positions, common)
+                effects, traces = self._run_risk(symbol, {**row_values[symbol], **group_facts(symbol)},
+                                                 max_positions, common)
                 for e in effects:
                     if isinstance(e, fx.ExitFraction):
                         weight_target = symbol in desired and symbol not in quantity_targets
@@ -496,6 +500,41 @@ class StrategyRuntime:
         values[("row", "in_universe")] = in_universe
         return values
 
+    def _group_facts(self, held: list[str], row_values: Mapping[str, Mapping[tuple[str, str], Any]]):
+        """``grp`` values for Portfolio and Risk (ADR 0045), as a function of the symbol.
+
+        For each group limit, ``grp.<by>_positions`` and ``grp.<by>_weight`` are the holdings
+        in the symbol's group and their current weights, before this decision's targets.
+        Both are unknown when the symbol's ``by`` is unknown.
+        """
+        bys = [g.by for g in self.allocation.groups]
+        if not bys:
+            return lambda symbol: {}
+
+        def group(symbol: str, by: str) -> Any:
+            value = row_values.get(symbol, {}).get(("row", by))
+            return None if value is None or is_unknown(value) else value
+
+        weights = {s: self.book.namespaces(s, max_positions=None)[("pos", "weight")] or 0.0 for s in held}
+        totals: dict[tuple[str, Any], tuple[int, float]] = {}
+        for symbol in held:
+            for by in bys:
+                value = group(symbol, by)
+                if value is not None:
+                    count, weight = totals.get((by, value), (0, 0.0))
+                    totals[(by, value)] = (count + 1, weight + weights[symbol])
+
+        def facts(symbol: str) -> dict[tuple[str, str], Any]:
+            out: dict[tuple[str, str], Any] = {}
+            for by in bys:
+                value = group(symbol, by)
+                count, weight = (None, None) if value is None else totals.get((by, value), (0, 0.0))
+                out[("grp", f"{by}_positions")] = count
+                out[("grp", f"{by}_weight")] = weight
+            return out
+
+        return facts
+
     def _state_ns(self, symbol: str, max_positions: int | None) -> dict[tuple[str, str], Any]:
         return self.book.namespaces(symbol, max_positions=max_positions)
 
@@ -605,6 +644,10 @@ def _order_result(order) -> dict[str, Any]:
     if order.message:
         result["message"] = order.message
     return result
+
+
+#: Decision keys recorded only when set (ADR 0044, 0045).
+_OPTIONAL_DECISION_KEYS = ("held", "requested", "limit", "group")
 
 
 def _risk_trace_json(traces) -> dict[str, Any]:
