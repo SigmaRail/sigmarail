@@ -42,6 +42,14 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
+from sigmarail import ch_deletes
+from sigmarail.ch_deletes import (  # noqa: F401  (re-exported for callers and tests)
+    RANGES_PER_STATEMENT,
+    date_ranges,
+    range_statements,
+    where_ranges,
+)
+
 logger = logging.getLogger(__name__)
 
 PRICE_TABLES = ("sep", "sfp")
@@ -82,45 +90,12 @@ def month_chunks(rows: Sequence[Any], day_of) -> List[List[Any]]:
     return chunks
 
 
-# Deletes. The server reads query parameters as HTTP form fields: each value
-# is at most http_max_field_value_size (128 KiB by default) and a request has
-# at most http_max_fields (1,000) fields. A rename's dates are therefore sent
-# as date ranges, never as one array, and each statement carries at most
-# RANGES_PER_STATEMENT ranges (two parameters each). A lightweight DELETE
+# Deletes go through sigmarail.ch_deletes: date ranges within the server's
+# form limits, submitted asynchronously and polled. A lightweight DELETE
 # costs about the same for one symbol as for many, so the old rows of up to
 # RENAMES_PER_DELETE logged renames are removed by one statement per table.
-RANGES_PER_STATEMENT = 150
 RENAMES_PER_DELETE = 50
-# A DELETE runs asynchronously and is polled (PriceRenamer._delete_where), so
-# its duration is not bound by the HTTP client's timeout.
-DELETE_POLL_SECONDS = 5.0
-DELETE_WAIT_SECONDS = 3 * 3600
-# A mutation's latest_fail_reason is also set while it retries a transient
-# error; it counts as a failure only once it has persisted this long.
-MUTATION_FAIL_SECONDS = 180.0
-
-
-def date_ranges(dates: Iterable[date], keep: Iterable[date] = ()) -> List[Tuple[date, date]]:
-    """The fewest [first, last] ranges that cover ``dates`` and no date in ``keep``.
-
-    ``keep`` are stored dates that must survive; a range never spans one, so a
-    range may include weekends and holidays, where nothing is stored.
-    """
-    doomed, kept = set(dates), set(keep)
-    ranges: List[Tuple[date, date]] = []
-    start = last = None
-    for day in sorted(doomed | kept):
-        if day in kept:
-            if start is not None:
-                ranges.append((start, last))
-            start = last = None
-        elif start is None:
-            start = last = day
-        else:
-            last = day
-    if start is not None:
-        ranges.append((start, last))
-    return ranges
+_where_ranges = where_ranges
 
 
 @dataclass
@@ -135,38 +110,6 @@ class PendingDelete:
     # row newer than its own date's backed-up copy is kept.
     stamps: Dict[date, int]
     result: "RenameResult"
-
-
-def _where_ranges(items: Sequence[Tuple[str, Sequence[Tuple[date, date]]]]) -> Tuple[str, Dict[str, Any]]:
-    """``(ticker = t AND (date BETWEEN a AND b OR ...)) OR ...`` with its parameters."""
-    clauses, params = [], {}
-    for i, (ticker, ranges) in enumerate(items):
-        params[f"t{i}"] = ticker
-        spans = []
-        for j, (lo, hi) in enumerate(ranges):
-            params[f"a{i}_{j}"], params[f"b{i}_{j}"] = lo, hi
-            spans.append(f"date BETWEEN {{a{i}_{j}:Date}} AND {{b{i}_{j}:Date}}")
-        clauses.append(f"(ticker = {{t{i}:String}} AND ({' OR '.join(spans)}))")
-    return " OR ".join(clauses), params
-
-
-def range_statements(
-    items: Sequence[Tuple[str, Sequence[Tuple[date, date]]]],
-) -> List[List[Tuple[str, List[Tuple[date, date]]]]]:
-    """Group (ticker, ranges) into statements of at most RANGES_PER_STATEMENT ranges."""
-    statements: List[List[Tuple[str, List[Tuple[date, date]]]]] = [[]]
-    used = 0
-    for ticker, ranges in items:
-        ranges = list(ranges)
-        while ranges:
-            if used == RANGES_PER_STATEMENT:
-                statements.append([])
-                used = 0
-            take = ranges[: RANGES_PER_STATEMENT - used]
-            ranges = ranges[len(take):]
-            statements[-1].append((ticker, take))
-            used += len(take)
-    return [s for s in statements if s]
 
 
 def is_memory_limit_error(error: Exception) -> bool:
@@ -979,76 +922,20 @@ class PriceRenamer:
             )
 
     def _delete_where(self, price_table: str, where: str, params: Dict[str, Any]) -> None:
-        """One lightweight DELETE, waited for by polling, not over the HTTP request.
-
-        A DELETE over many renames can run longer than the client's
-        send_receive_timeout (300 s in production). It is therefore submitted
-        asynchronously (``lightweight_deletes_sync=0``). The renamer then
-        waits for the DELETE mutations that were unfinished before it
-        submitted, plus the one it created (``_wait_for_deletes``).
-        """
-        before = self._unfinished_deletes(price_table)
-        self.client.command(
-            f"DELETE FROM {price_table} WHERE {where}",
-            parameters=params,
-            settings={"lightweight_deletes_sync": 0},
+        """One lightweight DELETE, submitted and polled (``ch_deletes.delete_and_wait``)."""
+        ch_deletes.delete_and_wait(
+            self.client, self._query, price_table, where, params,
+            rerun_hint="then rerun; the logged renames are finished by the rerun",
         )
-        after = self._unfinished_deletes(price_table)
-        self._wait_for_deletes(price_table, set(before) | set(after))
 
     def _unfinished_deletes(self, price_table: str) -> Dict[str, str]:
-        """Unfinished lightweight-DELETE mutations on a table: mutation_id -> latest fail reason.
-
-        A lightweight DELETE is stored as the mutation ``UPDATE _row_exists = 0
-        WHERE ...``; other ALTERs on the table are not waited for.
-        """
-        return {
-            str(mutation_id): str(reason or "")
-            for mutation_id, reason in self._query(
-                "SELECT mutation_id, latest_fail_reason FROM system.mutations "
-                "WHERE database = currentDatabase() AND table = {t:String} AND NOT is_done "
-                "AND position(command, '_row_exists') > 0",
-                {"t": price_table},
-            )
-        }
+        return ch_deletes.unfinished_deletes(self._query, price_table)
 
     def _wait_for_deletes(self, price_table: str, ids: Set[str]) -> None:
-        """Poll until the DELETE mutations ``ids`` are done (or gone).
-
-        ``latest_fail_reason`` is also set while a mutation retries a transient
-        error, so a reason counts as a failure only once it has persisted for
-        MUTATION_FAIL_SECONDS. A mutation that fails that long, or a wait over
-        DELETE_WAIT_SECONDS, raises; the message names the mutation to stop.
-        """
-        if not ids:
-            return
-        deadline = time.monotonic() + DELETE_WAIT_SECONDS
-        failing_since: Dict[str, float] = {}
-        while True:
-            unfinished = {k: v for k, v in self._unfinished_deletes(price_table).items() if k in ids}
-            if not unfinished:
-                return
-            now = time.monotonic()
-            for mutation_id, reason in unfinished.items():
-                if not reason:
-                    failing_since.pop(mutation_id, None)
-                    continue
-                if now - failing_since.setdefault(mutation_id, now) >= MUTATION_FAIL_SECONDS:
-                    raise RuntimeError(
-                        f"DELETE mutation {mutation_id} on {price_table} has failed for "
-                        f"{MUTATION_FAIL_SECONDS:.0f} s: {reason}. It will not finish by itself: stop it with "
-                        f"KILL MUTATION WHERE database = currentDatabase() AND table = '{price_table}' "
-                        f"AND mutation_id = '{mutation_id}', then rerun; the logged renames are finished "
-                        "by the rerun."
-                    )
-            if now > deadline:
-                raise TimeoutError(
-                    f"DELETE mutation(s) {', '.join(sorted(unfinished))} on {price_table} still running after "
-                    f"{DELETE_WAIT_SECONDS} s. Rerun once they finish; if one is stuck, stop it with "
-                    f"KILL MUTATION WHERE database = currentDatabase() AND table = '{price_table}' "
-                    "AND mutation_id = '<id>'."
-                )
-            time.sleep(DELETE_POLL_SECONDS)
+        ch_deletes.wait_for_deletes(
+            self._query, price_table, ids,
+            rerun_hint="then rerun; the logged renames are finished by the rerun",
+        )
 
     def wait_for_deletes(self) -> None:
         """Wait for every unfinished DELETE mutation on the price tables.

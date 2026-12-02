@@ -278,6 +278,7 @@ def _populator(latest="2026-11-27"):
     pop.calls = []
     pop._latest_target_start = lambda target: latest
     pop._get_freshness_start_date_for_source = lambda *a, **k: None
+    pop._stale_in_target = lambda target: {}  # no client: nothing stale (see _target_populator)
 
     def run(spec, start, end, size, merge_table=None, force_refresh=False):
         pop.calls.append((start, end, None if pop._chunk_scope is None else list(pop._chunk_scope), force_refresh))
@@ -365,75 +366,175 @@ def test_plan_only_executes_nothing():
     assert pop.calls == []
 
 
-class _CommandClient:
-    """Answers the system.columns read and records commands, in order."""
+class _Target:
+    """A price-derived target over synthetic source keys, answering populate's reads and writes."""
 
-    def __init__(self, columns=("ticker", "date", "close"), events=None):
+    def __init__(self, source, stored, columns=("ticker", "date", "close"), fail_deletes=0):
+        self.source = set(source)  # (ticker, date) SEP/SFP still has
+        self.rows = set(stored)  # (ticker, date) the target holds
         self.columns = columns
-        self.commands: List[tuple] = []
-        self.events = events if events is not None else []
+        self.deletes: List[dict] = []
+        self.delete_settings: List[dict] = []
+        self.fail_deletes = fail_deletes  # DELETE statements to accept before one fails
 
     def query(self, sql, parameters=None, settings=None):
-        assert "system.columns" in sql
-        return SimpleNamespace(result_rows=[(c,) for c in self.columns])
+        p = parameters or {}
+        if "system.columns" in sql:
+            rows = [(c,) for c in self.columns]
+        elif "system.mutations" in sql:
+            rows = []
+        elif "SELECT DISTINCT ticker FROM tickers" in sql:
+            rows = [(t,) for t in sorted({t for t, _ in self.source | self.rows})]
+        elif "AS stale_rows" in sql:
+            lo, hi = p["lo"], p["hi"]
+            found = {}
+            for t, d in sorted(self.rows - self.source):
+                if t >= lo and (hi == "" or t < hi):
+                    first, n = found.get(t, (d, 0))
+                    found[t] = (min(first, d), n + 1)
+            rows = [(t, first, n) for t, (first, n) in sorted(found.items())]
+        elif "AS stale" in sql:
+            rows = [(t, d, (t, d) not in self.source) for t, d in sorted(self.rows) if t in p["tickers"]]
+        else:
+            raise AssertionError(sql)
+        return SimpleNamespace(result_rows=rows)
 
     def command(self, sql, parameters=None, settings=None):
-        self.commands.append((sql, dict(parameters or {}), dict(settings or {})))
-        self.events.append("delete")
+        assert sql.startswith("DELETE FROM")
+        if self.fail_deletes == 0:
+            raise RuntimeError("Code: 159. TIMEOUT_EXCEEDED")
+        self.fail_deletes -= 1
+        p = dict(parameters or {})
+        self.deletes.append(p)
+        self.delete_settings.append(dict(settings or {}))
+        for key, lo in p.items():
+            if key.startswith("a"):
+                ticker, hi = p["t" + key[1:].split("_")[0]], p["b" + key[1:]]
+                self.rows = {(t, d) for t, d in self.rows if not (t == ticker and lo <= d <= hi)}
+
+    def refresh(self, start, end, scope):
+        """What a refresh writes: the source's keys in [start, end] for the scope."""
+        lo, hi = date.fromisoformat(start), date.fromisoformat(end)
+        self.rows |= {(t, d) for t, d in self.source if lo <= d <= hi and (scope is None or t in scope)}
 
 
-def _stale_plan(n=1):
-    plan = RefreshPlan({"AAA": _ticker("AAA", "1998-01-02", "2026-11-20")})
-    for i in range(n):
-        name = f"OLD{i:03d}"
-        plan.add(RestatedTicker(name, date(1997, 12, 31), date(2026, 11, 20),
-                                split_adjusted_changed=False, first_missing=date(1997, 12, 31)))
-        plan.stale_from[name] = date(1997, 12, 31) + timedelta(days=i)
-    return plan
+def _days(n, start=date(2026, 11, 2)):
+    out, d = [], start
+    while len(out) < n:
+        if d.weekday() < 5:
+            out.append(d)
+        d += timedelta(days=1)
+    return out
 
 
-def test_stale_rows_are_deleted_before_the_target_refreshes():
-    pop = _populator()
-    events: List[str] = []
-    pop.client = _CommandClient(events=events)
-    original = pop._execute_transform_for_chunk_with_recovery
+DAYS = _days(15)  # 2026-11-02 .. 2026-11-20
 
-    def run(*args, **kwargs):
-        events.append("insert")
-        return original(*args, **kwargs)
+
+def _stale_world(**kw):
+    # OLD's history moved away (a rename): SEP has none of it. MIX keeps its
+    # first ten sessions in SEP; its last five are gone. AAA is untouched.
+    source = {("AAA", d) for d in DAYS} | {("MIX", d) for d in DAYS[:10]}
+    stored = source | {("OLD", d) for d in DAYS} | {("MIX", d) for d in DAYS[10:]}
+    return _Target(source, stored, **kw)
+
+
+def _target_populator(target, *, fail_chunks=0, latest="2026-11-20"):
+    pop = _populator(latest=latest)
+    del pop._stale_in_target  # the real per-target check, against the simulated target
+    pop.client = target
+    pop._populate_query_settings = lambda *a, **k: {}
+    failures = {"left": fail_chunks}
+
+    def run(spec, start, end, size, merge_table=None, force_refresh=False):
+        if failures["left"]:
+            failures["left"] -= 1
+            return False
+        scope = None if pop._chunk_scope is None else list(pop._chunk_scope)
+        pop.calls.append((start, end, scope, force_refresh))
+        target.refresh(start, end, scope)
+        return True
 
     pop._execute_transform_for_chunk_with_recovery = run
-    pop._run_planned_transform(_spec("daily_prices", "ticker"), _stale_plan(), {"daily_prices"}, "2026-11-30")
-    assert events[0] == "delete" and "insert" in events[1:], "cleared before any chunk is written"
-    (sql, params, settings), = pop.client.commands
-    assert sql == "DELETE FROM daily_prices WHERE (ticker = {t0:String} AND date >= {d0:Date})"
-    assert params == {"t0": "OLD000", "d0": date(1997, 12, 31)}
-    assert settings == {"lightweight_deletes_sync": 2}
-    # The first stale date is the plan's action date (ADR 0032 rule 5), so every
-    # ticker, the stale one included, is rewritten from it: whatever SEP/SFP
-    # still has for the stale ticker comes back, and the rest stays deleted.
-    assert pop.calls[0][0] == "1997-12-31" and all(c[2] is None for c in pop.calls)
+    pop._execute_transform_without_params = lambda spec: target.refresh("1990-01-01", "2100-01-01", None) or True
+    return pop
 
 
-def test_date_scoped_targets_clear_stale_tickers_too_and_refresh_from_their_first_stale_date():
-    pop = _populator()
-    pop.client = _CommandClient()
-    plan = _stale_plan()
-    pop._run_planned_transform(_spec("relative_strength_ranks", "date"), plan, {"relative_strength_ranks"}, "2026-11-30")
-    assert len(pop.client.commands) == 1
-    assert pop.calls[0][0] == "1997-12-31", "every ticker is refreshed from the first stale date"
+@pytest.fixture
+def fast_deletes(monkeypatch):
+    import sigmarail.ch_deletes as ch
+    monkeypatch.setattr(ch, "DELETE_POLL_SECONDS", 0)
 
 
-def test_stale_deletes_are_batched_and_skip_tables_without_ticker_and_date():
-    pop = _populator()
-    pop.client = _CommandClient()
-    pop._clear_stale_rows("daily_prices", _stale_plan(n=120))
-    assert [len(p) // 2 for _, p, _ in pop.client.commands] == [50, 50, 20]
-    pop.client = _CommandClient(columns=("date", "breadth"))
-    pop._clear_stale_rows("market_breadth_daily", _stale_plan())
-    assert pop.client.commands == []
-    pop._clear_stale_rows("daily_prices", RefreshPlan({"AAA": _ticker("AAA", "1998-01-02", "2026-11-20")}))
-    assert pop.client.commands == [], "nothing stale, nothing read or deleted"
+def test_a_targets_stale_keys_are_removed_after_its_refresh_and_reported(fast_deletes, capsys):
+    target = _stale_world(fail_deletes=10)
+    pop = _target_populator(target)
+    pop._run_planned_transform(_spec("daily_prices", "ticker"), RefreshPlan(), {"daily_prices"}, "2026-11-20")
+    assert target.rows == target.source, "exactly the keys SEP/SFP no longer has are gone"
+    # The stale tickers were rewritten from source over the stale window first.
+    scoped = [c for c in pop.calls if c[2] is not None]
+    assert scoped and scoped[0][0] == "2026-11-02" and set(scoped[0][2]) == {"MIX", "OLD"}
+    assert target.delete_settings == [{"lightweight_deletes_sync": 0}], "submitted, then polled"
+    # MIX's deleted range stops before its dates SEP still has.
+    assert {(v) for k, v in target.deletes[0].items() if k.startswith("a")} == {DAYS[0], DAYS[10]}
+    out = capsys.readouterr().out
+    assert "STALE ROWS REMOVED from daily_prices: 20 row(s) of 2 ticker(s)" in out
+    assert "MIX 5 from 2026-11-16, OLD 15 from 2026-11-02" in out
+
+
+def test_a_refresh_that_stops_leaves_the_stale_keys_and_the_rerun_removes_them(fast_deletes):
+    target = _stale_world(fail_deletes=10)
+    with pytest.raises(Exception, match="Failed to execute"):
+        _target_populator(target, fail_chunks=1)._run_planned_transform(
+            _spec("screener_price_tech_daily", "ticker"), RefreshPlan(), {"screener_price_tech_daily"}, "2026-11-20")
+    assert ("OLD", DAYS[0]) in target.rows and target.deletes == [], "nothing deleted before the refresh"
+    # The next night's plan no longer lists them (daily_metrics was fixed);
+    # the target finds its own stale keys again.
+    _target_populator(target)._run_planned_transform(
+        _spec("screener_price_tech_daily", "ticker"), RefreshPlan(), {"screener_price_tech_daily"}, "2026-11-20")
+    assert target.rows == target.source
+
+
+def test_a_delete_that_stops_part_way_is_finished_by_the_rerun(fast_deletes, monkeypatch):
+    # One DELETE per ticker (batch of one): the first succeeds, the second fails.
+    monkeypatch.setattr(DataPopulator, "STALE_DELETE_BATCH", 1)
+    target = _stale_world(fail_deletes=1)
+    with pytest.raises(RuntimeError, match="TIMEOUT_EXCEEDED"):
+        _target_populator(target)._run_planned_transform(
+            _spec("daily_prices", "ticker"), RefreshPlan(), {"daily_prices"}, "2026-11-20")
+    assert target.rows != target.source, "MIX was removed, OLD is still there"
+    target.fail_deletes = 10
+    _target_populator(target)._run_planned_transform(
+        _spec("daily_prices", "ticker"), RefreshPlan(), {"daily_prices"}, "2026-11-20")
+    assert target.rows == target.source, "no hole: rows SEP still has were never deleted"
+
+
+def test_date_scoped_targets_refresh_every_ticker_from_the_first_stale_date(fast_deletes):
+    target = _stale_world(fail_deletes=10)
+    pop = _target_populator(target)
+    pop._run_planned_transform(_spec("relative_strength_ranks", "date"), RefreshPlan(), {"relative_strength_ranks"}, "2026-11-20")
+    assert pop.calls[0][0] == "2026-11-02" and all(c[2] is None for c in pop.calls)
+    assert target.rows == target.source
+
+
+def test_unchunked_targets_remove_stale_keys_after_their_full_rewrite(fast_deletes):
+    target = _stale_world(fail_deletes=10)
+    spec = _spec("broad_market_constituents", "date")
+    spec.config.pop("chunk_size")
+    _target_populator(target)._run_planned_transform(spec, RefreshPlan(), {"broad_market_constituents"}, "2026-11-20")
+    assert target.rows == target.source
+
+
+def test_tables_without_ticker_and_date_are_not_checked_or_deleted(fast_deletes):
+    target = _stale_world(columns=("date", "breadth"))
+    _target_populator(target)._run_planned_transform(_spec("market_breadth_daily", "date"), RefreshPlan(), {"market_breadth_daily"}, "2026-11-20")
+    assert target.deletes == [] and ("OLD", DAYS[0]) in target.rows
+
+
+def test_plan_only_neither_checks_nor_deletes():
+    target = _stale_world()
+    target.query = lambda *a, **k: pytest.fail("plan-only reads nothing")
+    _target_populator(target)._run_planned_transform(
+        _spec("daily_prices", "ticker"), RefreshPlan(), {"daily_prices"}, "2026-11-20", plan_only=True)
 
 
 def test_chunk_params_carry_the_ticker_scope():
@@ -611,3 +712,32 @@ def test_restatement_query_on_the_test_clickhouse(global_client):
 @pytest.mark.integration
 def test_price_coverage_query_on_the_test_clickhouse(global_client):
     _check_coverage(_run_server(_SYNTHETIC + _SYNTHETIC_SPINE, price_coverage_query()))
+
+
+def _check_target_stale(rows: dict) -> None:
+    # daily_prices holds OLD's 50 moved-away sessions and MIX's 10 gone ones.
+    assert rows == {"OLD": ["2024-01-01", "50"], "MIX": ["2024-01-15", "10"]}
+
+
+def _run_local_dates(script: str, query: str) -> list:
+    out = subprocess.run(
+        ["clickhouse", "local", "--param_tickers=['MIX']", "--multiquery", "--query", script + query + " FORMAT TSV;"],
+        capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL, check=True,
+    ).stdout
+    return [r.split("\t") for r in out.strip().splitlines()]
+
+
+@_needs_local
+def test_target_stale_queries_on_synthetic_prices():
+    from sigmarail.refresh_scope import target_stale_dates_query, target_stale_query
+    script = _SYNTHETIC + _SYNTHETIC_SPINE + _SYNTHETIC_STALE
+    _check_target_stale(_run_local(script, target_stale_query("daily_prices")))
+    rows = _run_local_dates(script, target_stale_dates_query("daily_prices"))
+    assert len(rows) == 20 and {r[0] for r in rows} == {"MIX"}
+    assert [r[2] for r in rows] == ["0"] * 10 + ["1"] * 10, "SEP keeps sessions 0-9; 10-19 are stale"
+
+
+@pytest.mark.integration
+def test_target_stale_query_on_the_test_clickhouse(global_client):
+    from sigmarail.refresh_scope import target_stale_query
+    _check_target_stale(_run_server(_SYNTHETIC + _SYNTHETIC_SPINE + _SYNTHETIC_STALE, target_stale_query("daily_prices")))

@@ -415,6 +415,61 @@ ORDER BY t.ticker
 """
 
 
+def target_stale_query(target: str) -> str:
+    """Per-ticker rows of one target that SEP/SFP no longer has, for one range [lo, hi).
+
+    The same test as ``stale_rows_query``, run against each price-derived
+    target, so whatever a stopped run left behind in any target is found
+    again. Returns (ticker, first_stale, stale_rows).
+    """
+    in_range = "ticker >= {lo:String} AND ({hi:String} = '' OR ticker < {hi:String})"
+    return f"""
+WITH src AS (
+    SELECT ticker, date FROM sep WHERE {in_range}
+    UNION ALL
+    SELECT ticker, date FROM sfp WHERE {in_range}
+)
+SELECT t.ticker AS ticker, min(t.date) AS first_stale, count() AS stale_rows
+FROM (SELECT DISTINCT ticker, date FROM {target} WHERE {in_range}) AS t
+LEFT ANTI JOIN src AS s ON s.ticker = t.ticker AND s.date = t.date
+GROUP BY t.ticker
+ORDER BY t.ticker
+"""
+
+
+def target_stale_dates_query(target: str) -> str:
+    """Every stored date of the given tickers in one target, flagged stale or not.
+
+    Returns (ticker, date, stale) for ``{tickers:Array(String)}``; a caller
+    passes a few tickers at a time, so the array stays small.
+    """
+    return f"""
+WITH src AS (
+    SELECT ticker, date FROM sep WHERE has({{tickers:Array(String)}}, ticker)
+    UNION ALL
+    SELECT ticker, date FROM sfp WHERE has({{tickers:Array(String)}}, ticker)
+)
+SELECT t.ticker AS ticker, t.date AS date, s.ticker = '' AS stale
+FROM (SELECT DISTINCT ticker, date FROM {target} WHERE has({{tickers:Array(String)}}, ticker)) AS t
+LEFT JOIN (SELECT DISTINCT ticker, date FROM src) AS s ON s.ticker = t.ticker AND s.date = t.date
+ORDER BY t.ticker, t.date
+"""
+
+
+def find_target_stale(
+    client, target: str, *, buckets: int = DEFAULT_BUCKETS, settings: Optional[Dict] = None,
+) -> Dict[str, tuple]:
+    """Tickers with rows in ``target`` that SEP/SFP no longer has: ticker -> (first_stale, stale_rows)."""
+    sql = target_stale_query(target)
+    found: Dict[str, tuple] = {}
+    for lo, hi in _price_ticker_ranges(client, buckets, settings):
+        for ticker, first, rows in client.query(sql, parameters={"lo": lo, "hi": hi}, settings=settings or {}).result_rows:
+            first = _as_date(first)
+            if first is not None:
+                found[str(ticker)] = (first, int(rows))
+    return found
+
+
 def _price_ticker_ranges(client, buckets: int, settings: Optional[Dict]) -> List[tuple]:
     names = [
         r[0] for r in client.query(
