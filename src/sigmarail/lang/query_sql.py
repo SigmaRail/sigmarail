@@ -14,11 +14,15 @@ from datetime import date, timedelta
 from typing import Any
 
 from sigmarail_spec.lang import (
+    AS_RAW_RATIO,
     HISTORY_TYPES,
     MAX_HISTORY_SESSIONS,
     SCREENER_TABLE,
     All,
+    AsRaw,
+    CheckContext,
     EvaluationError,
+    FieldCatalog,
     Lag,
     Node,
     Query,
@@ -26,6 +30,8 @@ from sigmarail_spec.lang import (
     evaluate,
     history_lookback,
     literal_sessions,
+    param_specs,
+    screener_catalog,
 )
 from sqlglot import exp
 
@@ -52,6 +58,19 @@ def history_from(as_of: date, sessions: int) -> date:
     sessions than that has too few rows, so its history is unknown, never shorter (ADR 0003).
     """
     return as_of - timedelta(days=(sessions * 3 + 1) // 2 + 30)
+
+
+def _basis_resolver(params: dict[str, Any]):
+    """The price basis of a query node, for ``as_raw`` (ADR 0043), from the screener and the params."""
+    catalog = FieldCatalog([*screener_catalog(), *param_specs(params)])
+
+    def basis(node: Node) -> str:
+        typed = node.check(CheckContext(catalog, frozenset({"row", "param"}), "sql"))
+        if typed is None:
+            raise SqlLoweringError(f"as_raw: {node.describe()} does not check against the screener")
+        return typed.basis
+
+    return basis
 
 
 def _placeholder(name: str, kind: str) -> exp.Placeholder:
@@ -185,6 +204,7 @@ def query_to_sql(query: Query, *, as_of: date, params: dict[str, Any] | None = N
         raise SqlLoweringError(f"unsupported query source {query.from_!r}")
     bag = SqlParams()
     history = _History(query, params)
+    basis = _basis_resolver(params)
 
     def column(ref: Ref) -> exp.Expression:
         if ref.ns == "row":
@@ -199,10 +219,10 @@ def query_to_sql(query: Query, *, as_of: date, params: dict[str, Any] | None = N
                                                       alias=exp.TableAlias(this=exp.to_identifier(TABLE_ALIAS))))
     series: HistorySeries | None = None
     if history.nodes:
-        source, series = _history_source(query, history, source, column, bag)
+        source, series = _history_source(query, history, source, column, bag, basis)
 
     def lo(node: Any) -> exp.Expression:
-        return lower(node, column=column, params=bag, series=series)[0]
+        return lower(node, column=column, params=bag, series=series, basis=basis)[0]
 
     projections = [exp.alias_(lo(e), name, quoted=True) for name, e in query.fields.items()]
     session = exp.EQ(this=exp.column("date", table=TABLE_ALIAS), expression=_placeholder("as_of", "Date"))
@@ -251,6 +271,7 @@ def held_rows_to_sql(
         raise SqlLoweringError(f"unsupported query source {query.from_!r}")
     bag = SqlParams()
     history = _History(query, params)
+    basis = _basis_resolver(params)
 
     def column(ref: Ref) -> exp.Expression:
         if ref.ns == "row":
@@ -271,7 +292,7 @@ def held_rows_to_sql(
         # ADR 0039 history fields: read each ticker's sessions as query_to_sql does, and also
         # the listed tickers, which may fail the parts of ``where`` that prune the read.
         source, series = _history_source(
-            query, history, source, column, bag,
+            query, history, source, column, bag, basis,
             also=exp.Anonymous(this="has", expressions=[listed.copy(), exp.column("ticker", table=TABLE_ALIAS)]),
         )
     session = exp.EQ(this=exp.column("date", table=TABLE_ALIAS), expression=_placeholder("as_of", "Date"))
@@ -281,12 +302,12 @@ def held_rows_to_sql(
     else:
         # Unknown is not true (ADR 0003): a row whose filter is unknown is not in the population.
         population = exp.Coalesce(
-            this=exp.Paren(this=lower(query.where, column=column, params=bag, series=series)[0]),
+            this=exp.Paren(this=lower(query.where, column=column, params=bag, series=series, basis=basis)[0]),
             expressions=[exp.false()])
         where = exp.and_(session, exp.Paren(this=exp.or_(population.copy(), held.copy())))
 
     def lo(node: Any) -> exp.Expression:
-        return lower(node, column=column, params=bag, population=population, series=series)[0]
+        return lower(node, column=column, params=bag, population=population, series=series, basis=basis)[0]
 
     projections = [exp.alias_(lo(e), name, quoted=True) for name, e in query.fields.items()]
     projections += [exp.alias_(held, HELD_FLAG, quoted=True), exp.alias_(ticker, HELD_TICKER, quoted=True)]
@@ -304,7 +325,7 @@ def held_rows_to_sql(
 
 
 def _history_source(
-    query: Query, history: _History, table: exp.Expression, column: Any, bag: SqlParams,
+    query: Query, history: _History, table: exp.Expression, column: Any, bag: SqlParams, basis: Any,
     *, also: exp.Expression | None = None,
 ) -> tuple[exp.Expression, HistorySeries]:
     """The ticker sessions with every history node computed, as a subquery aliased ``s``.
@@ -317,6 +338,9 @@ def _history_source(
         for node in _walk(root):
             if isinstance(node, Ref) and node.ns == "row" and node.field not in names:
                 names.append(node.field)
+            elif isinstance(node, AsRaw):
+                # as_raw reads its ratio's fields from the row (ADR 0043).
+                names.extend(f for f in AS_RAW_RATIO[basis(node.of)] if f not in names)
 
     def col(name: str) -> exp.Expression:
         return exp.column(name, table=TABLE_ALIAS, quoted=True)
@@ -336,7 +360,7 @@ def _history_source(
     free = [c for c in conjuncts if not any(isinstance(n, HISTORY_TYPES) for n in _walk(c))]
     if free:
         session = exp.EQ(this=exp.column("date", table=TABLE_ALIAS), expression=_placeholder("as_of", "Date"))
-        passing = exp.and_(session, *(exp.Paren(this=lower(c, column=column, params=bag)[0]) for c in free))
+        passing = exp.and_(session, *(exp.Paren(this=lower(c, column=column, params=bag, basis=basis)[0]) for c in free))
         tickers = exp.Select(expressions=[exp.column("ticker", table=TABLE_ALIAS)]).from_(table.copy()).where(passing)
         read = exp.In(this=ticker.copy(), query=exp.Subquery(this=tickers))
         if also is not None:
@@ -355,7 +379,8 @@ def _history_source(
         added: dict[str, exp.Expression] = {}
         for key, node in layer:
             name = HISTORY_COLUMN.format(len(series.computed) + len(added))
-            projections.append(exp.alias_(lower(node, column=column, params=bag, series=series)[0], name, quoted=True))
+            projections.append(exp.alias_(lower(node, column=column, params=bag, series=series, basis=basis)[0], name,
+                                          quoted=True))
             added[key] = col(name)
             names.append(name)
         series.computed.update(added)

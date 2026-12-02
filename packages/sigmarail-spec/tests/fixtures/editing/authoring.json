@@ -635,6 +635,17 @@
       ]
     },
     {
+      "type": "as_raw",
+      "returns": "number",
+      "fields": [
+        {
+          "name": "of",
+          "required": true,
+          "kind": "expr"
+        }
+      ]
+    },
+    {
       "type": "lag",
       "returns": "any",
       "fields": [
