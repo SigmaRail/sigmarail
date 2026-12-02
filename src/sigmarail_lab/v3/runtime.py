@@ -27,7 +27,9 @@ declares one, the confirmed ``regime`` state (ADR 0033). While entries are pause
 Symbols without a close for the data date (ADR 0042): rules see ``sym.price_known``,
 ``sym.sessions_since_price``, ``acct.stale_positions`` and ``acct.stale_weight`` and decide,
 with ADR 0006 defaults. The runtime only refuses what it cannot size: a nonzero weight target
-without a price is traced as ``unsized``; exits and share targets are placed.
+without a price is traced as ``unsized``; exits and share targets are placed, sized in shares.
+What LEAN then does with an order (filled, rejected with its reason, canceled) is recorded at
+the next decision as ``order_results``.
 
 No match means the ADR 0006 default for that slot. Every rule result, effect, allocation
 decision and order is recorded in ``self.records`` (one record per session).
@@ -161,7 +163,10 @@ class StrategyRuntime:
             record["skipped"] = f"no new data date: data through {context.data_through.isoformat()} was already decided"
             self.records.append(record)
             return []
-        self._reconcile(context)
+        results = self._reconcile(context)
+        if results:
+            # What LEAN did with earlier orders: a broker refusal is a fact (ADR 0042 §3).
+            record["order_results"] = results
         self.book.begin_decision(context.session)
         param_ns = {("param", k): v for k, v in self.params.items()}
         market = self.capture.market_row(context.data_through)
@@ -239,17 +244,16 @@ class StrategyRuntime:
                 elif isinstance(e, fx.TargetWeight):
                     desired[symbol] = Desired(weight=float(e.weight))
                 elif isinstance(e, fx.TargetQuantity):
-                    # Sized in shares (ADR 0042); its allocation weight uses the last known close.
-                    price = self.book.last_prices.get(symbol)
-                    if price is None:
-                        # Never priced in this run: there is no close to weigh it, and LEAN
-                        # cannot fill a security that has never had a price.
-                        unsized.append({"symbol": symbol, "target_quantity": int(e.quantity),
-                                        "reason": "no price in this run to weigh a share target"})
-                        continue
+                    # Sized in shares and placed (ADR 0042 §3). Its allocation weight uses the
+                    # last known close; with none in the run it takes a slot and adds no weight.
+                    # What LEAN then does with the order is recorded at the next decision.
                     quantity_targets[symbol] = int(e.quantity)
+                    price = self.book.last_prices.get(symbol)
                     equity = self.book.equity()
-                    desired[symbol] = Desired(weight=(e.quantity * price / equity) if equity > 0 else 0.0)
+                    if price is None:
+                        desired[symbol] = Desired(weight=0.0, unweighed=True)
+                    else:
+                        desired[symbol] = Desired(weight=(e.quantity * price / equity) if equity > 0 else 0.0)
             record["portfolio"].append(_trace_json(trace))
         holdings = {s: self.book.namespaces(s, max_positions=None)[("pos", "weight")] or 0.0 for s in held}
         if self.book.paused:
@@ -272,13 +276,21 @@ class StrategyRuntime:
                 effects, traces = self._run_risk(symbol, row_values[symbol], max_positions, common)
                 for e in effects:
                     if isinstance(e, fx.ExitFraction):
-                        if symbol in desired:
-                            # Portfolio changed this target: scale the new target weight.
+                        weight_target = symbol in desired and symbol not in quantity_targets
+                        if weight_target and targets.get(symbol) == 0.0:
+                            pass  # Portfolio already exits the position in full
+                        elif weight_target and self.book.price_known(symbol):
+                            # Portfolio set a new target weight: scale it.
                             current = targets.get(symbol, holdings[symbol])
                             targets[symbol] = max(current * (1.0 - float(e.fraction)), 0.0)
-                            quantity_targets.pop(symbol, None)
                         else:
-                            # A fraction of the position, in whole shares: sell floor(shares * fraction).
+                            # An exit is sized in shares (ADR 0042 §3): sell floor(shares * fraction)
+                            # of the share target, or of the position. A new target weight without a
+                            # price can't become shares, so the fraction applies to the position.
+                            if weight_target and symbol in targets:
+                                unsized.append({"symbol": symbol, "target_weight": targets[symbol],
+                                                "reason": "no price for the data date to convert a weight to shares;"
+                                                          " exit_fraction sized from the position instead"})
                             shares = quantity_targets.get(symbol, self.book.positions[symbol].quantity)
                             sell = int((Decimal(shares) * Decimal(str(e.fraction))).to_integral_value(ROUND_FLOOR))
                             quantity_targets[symbol] = max(shares - sell, 0)
@@ -468,8 +480,12 @@ class StrategyRuntime:
             raise NotRunnable(f"{symbol}: no raw close for the decision date")
         return price
 
-    def _reconcile(self, context: DecisionContext) -> None:
-        """Align the book with LEAN (authoritative for cash, positions, order status)."""
+    def _reconcile(self, context: DecisionContext) -> list[dict[str, Any]]:
+        """Align the book with LEAN (authoritative for cash, positions, order status).
+
+        Returns the orders LEAN resolved since the last decision: filled, rejected or canceled.
+        """
+        results: list[dict[str, Any]] = []
         self.book.begin_session(context.data_through)
         for symbol, bar in context.bars.items():
             self.book.mark(symbol, bar.close)
@@ -484,9 +500,11 @@ class StrategyRuntime:
             if order.status == "rejected":
                 self.book.order_rejected(symbol)
                 self._seen_orders.add(order.order_id)
+                results.append(_order_result(order))
             elif order.status == "canceled":
                 self.book.order_canceled(symbol)
                 self._seen_orders.add(order.order_id)
+                results.append(_order_result(order))
         for symbol in sorted(set(context.positions) | set(self.book.positions)):
             lean_qty = context.position(symbol).quantity
             book_qty = self.book.positions[symbol].quantity if symbol in self.book.positions else 0
@@ -506,12 +524,22 @@ class StrategyRuntime:
             if symbol in self.book.positions and symbol in context.bars:
                 self.book.mark(symbol, context.bars[symbol].close / float(context.splits.get(symbol, 1.0)))
         for symbol, order in context.last_orders.items():
-            if order.status == "filled":
+            if order.status == "filled" and order.order_id not in self._seen_orders:
                 self._seen_orders.add(order.order_id)
+                results.append(_order_result(order))
                 state = self.book.orders.get(symbol)
                 if state is not None:
                     state.pending_quantity = 0
         self.book.cash = float(context.cash)
+        return results
+
+
+def _order_result(order) -> dict[str, Any]:
+    result = {"order_id": order.order_id, "symbol": order.symbol, "quantity": order.quantity,
+              "status": order.status}
+    if order.message:
+        result["message"] = order.message
+    return result
 
 
 def _risk_trace_json(traces) -> dict[str, Any]:

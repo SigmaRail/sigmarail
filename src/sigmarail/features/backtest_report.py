@@ -533,8 +533,9 @@ def _v3_accounting_ledger(v3_sessions: Any) -> dict[str, Any] | None:
 
 
 def v3_price_gaps(v3_sessions: Any) -> dict[str, Any] | None:
-    """ADR 0042 data-quality findings of a version 3 run: orders it could not size, and
-    symbol-sessions without a price. Gaps the pre-run coverage check (ADR 0003) missed."""
+    """ADR 0042 data-quality findings of a version 3 run: orders it could not size, orders
+    LEAN refused, and symbol-sessions without a price. Gaps the pre-run coverage check
+    (ADR 0003) missed."""
     if not isinstance(v3_sessions, dict) or not isinstance(v3_sessions.get("slot_records"), list):
         return None
     unsized: list[dict[str, Any]] = []
@@ -551,9 +552,18 @@ def v3_price_gaps(v3_sessions: Any) -> dict[str, Any] | None:
         candidates += len(no_price.get("candidates") or [])
         symbols.update(no_price.get("holdings") or [])
         symbols.update(no_price.get("candidates") or [])
+    rejected = []
+    for order in v3_sessions.get("orders") or []:
+        if isinstance(order, dict) and order.get("status") == "rejected":
+            message = next((e.get("message") for e in reversed(order.get("events") or [])
+                            if isinstance(e, dict) and e.get("message")), None)
+            rejected.append({"session": order.get("submitted_for"), "symbol": order.get("symbol"),
+                             "quantity": order.get("quantity"), "message": message})
     return {
         "unsized_orders": len(unsized),
         "unsized": unsized[:50],
+        "rejected_orders": len(rejected),
+        "rejected": rejected[:50],
         "holding_sessions_without_price": holdings,
         "candidate_sessions_without_price": candidates,
         "symbols_without_price": sorted(symbols),
@@ -674,9 +684,11 @@ def _validity_warnings(
     if costs is not None and costs.get("stated") is not True:
         add("costs_unstated", "The run did not state fees and slippage; results are not cost-adjusted.",
             "Re-run with explicit costAssumptions (commission_per_share, commission_minimum, slippage_bps).")
-    if price_gaps and (price_gaps.get("unsized_orders") or price_gaps.get("symbols_without_price")):
+    if price_gaps and (price_gaps.get("unsized_orders") or price_gaps.get("rejected_orders")
+                       or price_gaps.get("symbols_without_price")):
         add("price_gaps",
-            f"{price_gaps['unsized_orders']} order(s) could not be sized and "
+            f"{price_gaps['unsized_orders']} order(s) could not be sized, "
+            f"{price_gaps['rejected_orders']} order(s) were rejected by LEAN and "
             f"{len(price_gaps['symbols_without_price'])} symbol(s) had sessions without a price.",
             "Review data_quality.price_gaps: a capture row without a LEAN bar is a coverage gap (ADR 0042).")
     if lineage.get("exact_reproduction_available") is not True:

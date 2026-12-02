@@ -199,14 +199,40 @@ def test_an_entry_rule_that_asks_for_a_price_leaves_the_slot_to_priced_candidate
     assert "unsized" not in rt.records[0]
 
 
-def test_a_share_target_for_a_symbol_never_priced_is_unsized():
+def test_a_share_target_for_a_symbol_never_priced_is_placed_and_lean_s_refusal_is_recorded():
+    # ADR 0042 §3: target_quantity is sized in shares and placed, even with no price in the run.
+    # It takes the slot and adds no weight. LEAN refuses it at submission (SecurityPriceZero);
+    # the next decision records that, with LEAN's reason.
     doc = json.loads(json.dumps(SPY_DOC))
     doc["portfolio"]["rules"][0]["then"] = [{"type": "target_quantity", "quantity": {"type": "lit", "value": 10}}]
     rt = StrategyRuntime(doc, {}, capture_for(DAYS, tickers=("SATS",)), initial_cash=100_000.0)
+    broker = Broker(100_000.0)
 
-    assert rt.decide(Broker(100_000.0).context(DAYS[1], DAYS[0], {"target": 0.95})) == []
-    assert rt.records[0]["unsized"] == [{"symbol": "SATS", "target_quantity": 10,
-                                         "reason": "no price in this run to weigh a share target"}]
+    intents = rt.decide(broker.context(DAYS[1], DAYS[0], {"target": 0.95}))
+
+    assert [(i.symbol, i.quantity, i.reason["target_quantity"]) for i in intents] == [("SATS", 10, 10)]
+    record = rt.records[0]
+    assert "unsized" not in record
+    assert {"symbol": "SATS", "status": "added", "weight": 0.0,
+            "reason": "a share target with no price to weigh it: takes a slot, adds no weight"} in record["allocation"]["decisions"]
+
+    message = "SecurityPriceZero: SATS: The security does not have an accurate price"
+    ctx = broker.context(DAYS[2], DAYS[1], {"target": 0.95})
+    refused = OrderState(-1, "SATS", 10, "moo", "rejected", DAYS[1], message)
+    again = rt.decide(type(ctx)(**{**ctx.__dict__, "last_orders": {"SATS": refused}}))
+
+    assert rt.records[1]["order_results"] == [
+        {"order_id": -1, "symbol": "SATS", "quantity": 10, "status": "rejected", "message": message}]
+    # Nothing is pending after the refusal, so the author's rule places the target again.
+    assert [(i.symbol, i.quantity) for i in again] == [("SATS", 10)]
+
+
+def test_a_fill_is_recorded_once_at_the_next_decision():
+    rt, broker, _ = _buy_then_decide(SPY_DOC)
+
+    assert rt.records[1]["order_results"] == [{"order_id": 1, "symbol": "SPY", "quantity": 190, "status": "filled"}]
+    rt.decide(broker.context(DAYS[3], DAYS[2], {"target": 0.95}))
+    assert "order_results" not in rt.records[2]
 
 
 def _held_then_stale(doc):
@@ -243,6 +269,72 @@ def test_a_risk_rule_can_exit_a_stale_holding_without_a_price():
 
     assert [(i.symbol, i.quantity) for i in intents] == [("SPY", -190)]
     assert "unsized" not in rt.records[-1]
+
+
+def _retarget_held(then):
+    """SPY_DOC plus a Portfolio rule that sets a new target for the held position."""
+    doc = json.loads(json.dumps(SPY_DOC))
+    doc["portfolio"]["rules"].append({"id": "p2", "label": "Retarget the holding",
+                                      "when": {"type": "ref", "ns": "pos", "field": "is_open"}, "then": [then]})
+    return doc
+
+
+HALF_WHEN_STALE = {
+    "id": "r1", "label": "Sell half when stale",
+    "when": {"type": "gte", "left": {"type": "ref", "ns": "sym", "field": "sessions_since_price"},
+             "right": {"type": "lit", "value": 1}},
+    "then": [{"type": "exit_fraction", "fraction": {"type": "lit", "value": 0.5}}],
+}
+
+
+def test_exit_fraction_on_a_stale_holding_after_a_new_target_weight_is_placed_in_shares():
+    # ADR 0042 §3: Portfolio's new weight can't become shares without a price; the exit can.
+    doc = _retarget_held({"type": "target_weight", "weight": {"type": "lit", "value": 0.5}})
+    doc["risk"] = {"rules": [HALF_WHEN_STALE]}
+    rt, intents = _held_then_stale(doc)
+
+    assert [(i.symbol, i.quantity) for i in intents] == [("SPY", -95)]
+    assert rt.records[-1]["unsized"] == [{
+        "symbol": "SPY", "target_weight": 0.5,
+        "reason": "no price for the data date to convert a weight to shares; exit_fraction sized from the position instead"}]
+
+
+def test_exit_fraction_on_a_stale_holding_after_a_full_portfolio_exit_stays_a_full_exit():
+    doc = _retarget_held({"type": "exit"})
+    doc["risk"] = {"rules": [HALF_WHEN_STALE]}
+    rt, intents = _held_then_stale(doc)
+
+    assert [(i.symbol, i.quantity) for i in intents] == [("SPY", -190)]
+    assert "unsized" not in rt.records[-1]
+
+
+def test_exit_fraction_after_a_share_target_sells_a_fraction_of_the_shares():
+    # Priced or not, an exit after target_quantity is sized from the share target.
+    doc = _retarget_held({"type": "target_quantity", "quantity": {"type": "lit", "value": 100}})
+    doc["risk"] = {"rules": [{**HALF_WHEN_STALE, "when": {"type": "lit", "value": True}}]}
+    _, _, intents = _buy_then_decide(doc)
+    assert [(i.symbol, i.quantity) for i in intents] == [("SPY", -140)]  # hold 50 of 100
+
+    doc["risk"] = {"rules": [HALF_WHEN_STALE]}
+    _, intents = _held_then_stale(doc)
+    assert [(i.symbol, i.quantity) for i in intents] == [("SPY", -140)]
+
+
+def test_stale_weight_can_pause_entries():
+    # The recipe: pause on stale valuation, acct.stale_weight > param.max_stale_weight.
+    doc = json.loads(json.dumps(SPY_DOC))
+    doc["params"]["max_stale_weight"] = {"type": "number", "value": 0.5, "min": 0.0, "max": 1.0}
+    doc["risk"] = {"rules": [{
+        "id": "r1", "label": "Pause on stale valuation",
+        "when": {"type": "gt", "left": {"type": "ref", "ns": "acct", "field": "stale_weight"},
+                 "right": {"type": "ref", "ns": "param", "field": "max_stale_weight"}},
+        "then": [{"type": "pause_entries", "days": {"type": "lit", "value": 3}}],
+    }]}
+    rt, intents = _held_then_stale(doc)
+
+    assert intents == []
+    assert rt.book.paused
+    assert [(r["id"], r["status"]) for r in rt.records[-1]["risk"][0]["rules"]] == [("r1", "matched")]
 
 
 def test_price_fields_of_a_priced_and_a_never_priced_symbol():
