@@ -180,7 +180,7 @@ entities:
 - id: sigmarail.mart.daily_metrics.high_5d
   kind: concept
   title: high 5d
-  definition: Highest high price over last 5 trading days
+  definition: Highest split-adjusted high (SEP/SFP high, not dividend-adjusted) over the last 5 trading days
   binds:
     column: high_5d
     table: daily_metrics
@@ -188,7 +188,7 @@ entities:
 - id: sigmarail.mart.daily_metrics.high_30d
   kind: concept
   title: high 30d
-  definition: Highest high price over last 30 trading days
+  definition: Highest split-adjusted high (SEP/SFP high, not dividend-adjusted) over the last 30 trading days
   binds:
     column: high_30d
     table: daily_metrics
@@ -196,7 +196,7 @@ entities:
 - id: sigmarail.mart.daily_metrics.high_90d
   kind: concept
   title: high 90d
-  definition: Highest high price over last 90 trading days
+  definition: Highest split-adjusted high (SEP/SFP high, not dividend-adjusted) over the last 90 trading days
   binds:
     column: high_90d
     table: daily_metrics
@@ -204,7 +204,7 @@ entities:
 - id: sigmarail.mart.daily_metrics.high_52w
   kind: concept
   title: high 52w
-  definition: Highest high price over last 252 trading days
+  definition: Highest split-adjusted high (SEP/SFP high, not dividend-adjusted) over the last 252 trading days
   binds:
     column: high_52w
     table: daily_metrics
@@ -212,7 +212,7 @@ entities:
 - id: sigmarail.mart.daily_metrics.low_5d
   kind: concept
   title: low 5d
-  definition: Lowest low price over last 5 trading days
+  definition: Lowest split-adjusted low (SEP/SFP low, not dividend-adjusted) over the last 5 trading days
   binds:
     column: low_5d
     table: daily_metrics
@@ -220,7 +220,7 @@ entities:
 - id: sigmarail.mart.daily_metrics.low_30d
   kind: concept
   title: low 30d
-  definition: Lowest low price over last 30 trading days
+  definition: Lowest split-adjusted low (SEP/SFP low, not dividend-adjusted) over the last 30 trading days
   binds:
     column: low_30d
     table: daily_metrics
@@ -228,7 +228,7 @@ entities:
 - id: sigmarail.mart.daily_metrics.low_90d
   kind: concept
   title: low 90d
-  definition: Lowest low price over last 90 trading days
+  definition: Lowest split-adjusted low (SEP/SFP low, not dividend-adjusted) over the last 90 trading days
   binds:
     column: low_90d
     table: daily_metrics
@@ -236,7 +236,7 @@ entities:
 - id: sigmarail.mart.daily_metrics.low_52w
   kind: concept
   title: low 52w
-  definition: Lowest low price over last 252 trading days
+  definition: Lowest split-adjusted low (SEP/SFP low, not dividend-adjusted) over the last 252 trading days
   binds:
     column: low_52w
     table: daily_metrics
