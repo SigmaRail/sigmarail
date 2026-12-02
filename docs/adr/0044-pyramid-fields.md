@@ -1,6 +1,6 @@
 # 0044. Positions record their entries, so adds can be written as rules
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-01, #157), by the Lead under the owner's standing rule
 - **Date:** 2026-12-01
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.5. Adds `pos` fields, as 0012 requires; 0012's fields, `r` included, are unchanged. Refines 0013 for increases to holdings. Builds on 0015 and 0040. Build sequence on #142, step 2c.
 
