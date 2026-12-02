@@ -140,7 +140,7 @@ def v3_authoring() -> dict[str, Any]:
             {
                 "type": action_type,
                 "fields": _model_fields(action_by_type[action_type], discriminated=True),
-                "terminal": action_type in {"exit"},
+                "terminal": action_type in {"exit", "insight"},
                 "doc": (action_by_type[action_type].__doc__ or "").strip() or None,
             }
             for action_type in sorted(action_by_type)

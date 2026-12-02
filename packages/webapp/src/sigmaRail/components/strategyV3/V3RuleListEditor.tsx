@@ -177,6 +177,7 @@ export function V3RuleListEditor({
                     path={`${path}[id=${rule.id}].then[${ai}]`}
                     action={action}
                     meta={actionMetas.find((m) => m.type === action.type)}
+                    ruleId={rule.id}
                     namespaces={slotMeta.namespaces}
                     authoring={authoring}
                     doc={doc}
@@ -227,6 +228,7 @@ function ActionCard({
   path,
   action,
   meta,
+  ruleId,
   namespaces,
   authoring,
   doc,
@@ -236,6 +238,7 @@ function ActionCard({
   path: string;
   action: V3Action;
   meta: V3Authoring["actions"][number] | undefined;
+  ruleId: string;
   namespaces: string[];
   authoring: V3Authoring;
   doc: V3Document;
@@ -272,6 +275,22 @@ function ActionCard({
                   </option>
                 ))}
               </select>
+            </label>
+          );
+        }
+        if (field.kind === "string") {
+          // An insight's setup defaults to the rule id (ADR 0040), so the id is the placeholder.
+          return (
+            <label key={field.name} className="inline-flex items-center gap-1 text-[10px] text-ink-muted">
+              {field.name}
+              <Input
+                aria-label={field.name}
+                data-path={`${path}.${field.name}`}
+                className="h-7 w-28 font-mono text-[11px]"
+                value={current == null ? "" : String(current)}
+                placeholder={field.name === "setup" ? ruleId : undefined}
+                onChange={(e) => set(e.target.value === "" && !field.required ? undefined : e.target.value)}
+              />
             </label>
           );
         }

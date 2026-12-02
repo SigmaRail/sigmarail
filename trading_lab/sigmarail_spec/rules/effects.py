@@ -37,11 +37,16 @@ class Exclude(Effect):
 
 @dataclass(frozen=True)
 class Insight(Effect):
+    """The symbol's insight from the setup ``setup`` (ADR 0040). Terminal: one insight per
+    symbol per decision, from the first matching Alpha rule."""
+
     kind: ClassVar[str] = "insight"
+    terminal: ClassVar[bool] = True
     direction: Direction
     period_days: float
     confidence: float | None = None
     weight: float | None = None
+    setup: str | None = None
 
 
 @dataclass(frozen=True)

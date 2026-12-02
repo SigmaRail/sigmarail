@@ -90,3 +90,38 @@ def test_allocation_limits_are_checked_expressions():
     doc = copy.deepcopy(SPY)
     del doc["portfolio"]["allocation"]["cash_buffer"]
     assert codes(doc)[0].startswith("parse:")
+
+
+def _with_setups() -> dict:
+    """SPY with two Alpha setups, ``breakout`` (named) and ``a2`` (the rule id)."""
+    doc = copy.deepcopy(SPY)
+    insight = doc["alpha"]["rules"][0]["then"][0]
+    doc["alpha"]["rules"][0]["then"][0] = {**insight, "setup": "breakout"}
+    doc["alpha"]["rules"].append({**doc["alpha"]["rules"][0], "id": "a2", "then": [insight]})
+    return doc
+
+
+def _setup_check(node: dict) -> dict:
+    return {"type": "all", "items": [node, {"type": "not", "item": REF("pos", "is_open")}]}
+
+
+def test_rules_read_setup_names_from_cand_and_pos():
+    doc = _with_setups()
+    doc["portfolio"]["rules"][0]["when"] = _setup_check(
+        {"type": "eq", "left": REF("cand", "setup"), "right": {"type": "lit", "value": "breakout"}})
+    doc["alpha"]["rules"][1]["when"] = {
+        "type": "in", "value": REF("pos", "entry_setup"), "items": ["breakout", "a2"]}
+    assert codes(doc) == []
+
+
+def test_comparing_with_a_setup_no_insight_produces_is_a_diagnostic():
+    doc = _with_setups()
+    doc["portfolio"]["rules"][0]["when"] = _setup_check(
+        {"type": "neq", "left": {"type": "lit", "value": "pullback"}, "right": REF("cand", "setup")})
+    doc["alpha"]["rules"][1]["when"] = {
+        "type": "in", "value": REF("pos", "entry_setup"), "items": ["a2", "a1"]}
+    diags = [d for d in validate_document(parse_document(doc)) if d.code == "unknown_setup"]
+    assert [d.path for d in diags] == ["alpha.rules[1].when.items[1]", "portfolio.rules[0].when.items[0].left"]
+    assert "pullback" in diags[1].message and "a2, breakout" in diags[1].message
+    # The rule id stops being a setup name once the insight names its own.
+    assert "'a1'" in diags[0].message

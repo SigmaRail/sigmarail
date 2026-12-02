@@ -289,3 +289,63 @@ def test_a_later_pass_reads_cooldown_and_pause_set_by_an_earlier_pass():
     assert [(i.symbol, i.quantity) for i in intents] == [("SPY", -190)]
     assert [(r["id"], r["pass"]) for r in rt.records[1]["risk"][0]["rules"] if r["status"] == "matched"] == [
         ("r1", 1), ("r4", 2)]
+
+
+# --- named setups (ADR 0040) ---------------------------------------------------------------
+
+def _insight_rule(rule_id, setup=None, priority=0):
+    insight = {"type": "insight", "direction": "up", "period_days": _lit(1)}
+    if setup is not None:
+        insight["setup"] = setup
+    return {"id": rule_id, "label": rule_id, "priority": priority, "when": _lit(True), "then": [insight]}
+
+
+def _setup_is(ns, field, name):
+    return {"type": "eq", "left": _ref(ns, field), "right": _lit(name)}
+
+
+def _two_setups(risk_rules=()):
+    """Pullback (a1) and breakout (a2, higher priority) both match; Portfolio sizes by setup."""
+    doc = json.loads(json.dumps(SPY_DOC))
+    doc["alpha"]["rules"] = [_insight_rule("a1"), _insight_rule("breakout_v2", "breakout", priority=5)]
+    entry = doc["portfolio"]["rules"][0]
+    doc["portfolio"]["rules"] = [
+        {**entry, "id": "p_breakout", "when": {"type": "all", "items": [
+            *entry["when"]["items"], _setup_is("cand", "setup", "breakout")]}},
+        {**entry, "id": "p_pullback", "when": {"type": "all", "items": [
+            *entry["when"]["items"], _setup_is("cand", "setup", "a1")]},
+         "then": [{"type": "target_weight", "weight": _lit(0.5)}]},
+    ]
+    if risk_rules:
+        doc["risk"] = {"rules": list(risk_rules)}
+    return doc
+
+
+def test_the_first_matching_alpha_rule_names_the_setup_and_portfolio_sizes_by_it():
+    rt = StrategyRuntime(_two_setups(), {}, capture_for(DAYS), initial_cash=100_000.0)
+    intents = rt.decide(Broker(100_000.0).context(DAYS[1], DAYS[0], {"target": 0.95}))
+
+    # breakout_v2 has the higher priority: its setup wins, so the 0.95 breakout sizing applies.
+    assert [(i.symbol, i.quantity, i.reason["setup"]) for i in intents] == [("SPY", 190, "breakout")]
+    alpha = rt.records[0]["alpha"][0]
+    assert alpha["stopped_by"] == "breakout_v2"
+    assert alpha["rules"][0]["effects"][0]["setup"] == "breakout"
+    # a1 was also true: before ADR 0040 its insight, the last match, would have won.
+    assert alpha["also_true"] == ["a1"]
+    assert [r["status"] for r in rt.records[0]["portfolio"][0]["rules"]] == ["matched", "false"]
+
+
+def test_the_position_remembers_its_entry_setup_for_risk_rules():
+    widen = {"id": "r_breakout", "label": "Wide stop for breakouts",
+             "when": {"type": "all", "items": [_setup_is("pos", "entry_setup", "breakout"),
+                                               {"type": "not", "item": {"type": "is_known", "arg": _ref("pos", "stop")}}]},
+             "then": [{"type": "set_stop", "price": {"type": "sub", "left": _ref("pos", "entry_price"), "right": _lit(20)}}]}
+    tight = {**widen, "id": "r_pullback", "when": {"type": "all", "items": [
+        _setup_is("pos", "entry_setup", "a1"), widen["when"]["items"][1]]},
+        "then": [{"type": "set_stop", "price": {"type": "sub", "left": _ref("pos", "entry_price"), "right": _lit(5)}}]}
+    rt, _, intents = _buy_then_decide(_two_setups([widen, tight]))
+
+    assert intents == []
+    pos = rt.book.positions["SPY"]
+    assert (pos.entry_setup, pos.stop) == ("breakout", 482.0)
+    assert rt.records[1]["state"]["entry_setups"] == {"SPY": "breakout"}

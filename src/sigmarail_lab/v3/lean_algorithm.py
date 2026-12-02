@@ -259,6 +259,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             "quantity": int(intent.quantity),
             "order_type": intent.order_type,
             "tag": intent.tag,
+            # ADR 0040: the position's entry setup, or the candidate's for an entry.
+            "setup": intent.reason.get("setup"),
             "submitted_for": session.isoformat(),
             "status": "pending",
             "fill_price": None,

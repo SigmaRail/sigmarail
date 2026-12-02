@@ -37,8 +37,11 @@ def test_every_action_and_node_is_described_with_known_kinds():
             assert field["kind"] in KINDS, (item["type"], field)
     insight = next(a for a in meta["actions"] if a["type"] == "insight")
     assert {f["name"]: f["kind"] for f in insight["fields"]} == {
-        "direction": "enum", "period_days": "expr", "confidence": "expr", "weight": "expr",
+        "direction": "enum", "period_days": "expr", "confidence": "expr", "weight": "expr", "setup": "string",
     }
+    assert not next(f for f in insight["fields"] if f["name"] == "setup")["required"]
+    # ADR 0040: an insight is terminal in Alpha.
+    assert insight["terminal"]
 
 
 def test_allocation_limits_are_expressions_and_all_required():
