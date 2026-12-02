@@ -102,6 +102,12 @@ def describe_rules(document: dict[str, Any]) -> dict[str, str]:
     return describe(document)
 
 
+def describe_expressions(document: dict[str, Any]) -> dict[str, str]:
+    from sigmarail_spec.edits import describe_expressions as describe
+
+    return describe(document)
+
+
 def last_saved(reference: WorkspaceStrategyReference) -> dict[str, Any] | None:
     """Who saved the strategy last, from where and when; None before its first revision."""
     revision = reference.revisions.select_related("user").order_by("-created_at").first()
