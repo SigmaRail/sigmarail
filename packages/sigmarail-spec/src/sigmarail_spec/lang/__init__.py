@@ -12,11 +12,13 @@ from typing import Any
 from pydantic import TypeAdapter
 
 from .nodes import (
+    AS_RAW_RATIO,
     HISTORY_TYPES,
     MAX_HISTORY_SESSIONS,
     NODE_TYPES,
     WINDOW_FUNCTIONS,
     Abs,
+    AsRaw,
     Add,
     All,
     Any_,
@@ -109,6 +111,7 @@ def evaluate(expr: Node, values: dict[tuple[str, str], Any]) -> Value:
 
 __all__ = [
     "ALL_BACKENDS",
+    "AS_RAW_RATIO",
     "HISTORY_TYPES",
     "MAX_HISTORY_SESSIONS",
     "NODE_TYPES",
@@ -120,6 +123,7 @@ __all__ = [
     "UNKNOWN",
     "WINDOW_FUNCTIONS",
     "Abs",
+    "AsRaw",
     "Add",
     "All",
     "Any_",

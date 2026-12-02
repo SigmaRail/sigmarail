@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from sigmarail_spec.lang import (
+    AS_RAW_RATIO,
     HISTORY_TYPES,
     NODE_TYPES,
     SQL_NAMESPACES,
@@ -21,6 +22,7 @@ from sigmarail_spec.lang import (
     Add,
     All,
     Any_,
+    AsRaw,
     Coalesce,
     Count,
     Div,
@@ -134,6 +136,8 @@ class _Lowering:
     #: True for the rows a ``rank`` ranks among; ``None`` when every row counts (ADR 0041).
     population: exp.Expression | None = None
     series: HistorySeries | None = None
+    #: The price basis of a checked node, for ``as_raw`` (ADR 0043); the query compiler supplies it.
+    basis: Callable[[Node], str] | None = None
 
     def __call__(self, node: Node) -> exp.Expression:
         if self.series is not None and isinstance(node, HISTORY_TYPES):
@@ -213,6 +217,20 @@ def _extreme(name: str) -> Callable[[Any, _Lowering], exp.Expression]:
 
 def _abs(n: Abs, lo: _Lowering) -> exp.Expression:
     return exp.Abs(this=lo(n.arg))
+
+
+def _as_raw(n: AsRaw, lo: _Lowering) -> exp.Expression:
+    # ADR 0043: of × closeunadj ÷ close (split_adjusted) or ÷ closeadj (total_return), all from
+    # the row the value is computed for. NULL in any input or a zero close gives NULL.
+    if lo.basis is None:
+        raise SqlLoweringError("as_raw needs the price basis of its input and the query compiler")
+    basis = lo.basis(n.of)
+    if basis not in AS_RAW_RATIO:
+        raise SqlLoweringError(f"as_raw converts a split_adjusted or total_return price, got {basis!r}")
+    raw, adjusted = (lo.column(Ref(ns="row", field=name)) for name in AS_RAW_RATIO[basis])
+    divisor = exp.Anonymous(this="nullIf", expressions=[adjusted, lo.params.add(0)])
+    product = exp.Mul(this=_paren(lo(n.of)), expression=_paren(raw))
+    return exp.Paren(this=exp.Div(this=exp.Paren(this=product), expression=divisor))
 
 
 def _is_known(n: IsKnown, lo: _Lowering) -> exp.Expression:
@@ -432,7 +450,7 @@ LOWERINGS: dict[type[Node], Callable[[Any, _Lowering], exp.Expression]] = {
     All: _all, Any_: _any, Not: _not,
     Add: _arith(exp.Add), Sub: _arith(exp.Sub), Mul: _arith(exp.Mul), Div: _div,
     Min: _extreme("least"), Max: _extreme("greatest"), Abs: _abs,
-    IsKnown: _is_known, Coalesce: _coalesce, If: _if, Rank: _rank,
+    IsKnown: _is_known, Coalesce: _coalesce, If: _if, Rank: _rank, AsRaw: _as_raw,
     Lag: _lag, Window: _window, Count: _count, Since: _since, ValueAt: _value_at,
 }
 """Node type → lowering. A host adding a node with an ``sql`` backend registers it here."""
@@ -443,15 +461,16 @@ assert set(LOWERINGS) == set(NODE_TYPES), "every expression node needs a SQL low
 def lower(
     node: Node, *, column: ColumnResolver, params: SqlParams | None = None,
     population: exp.Expression | None = None, series: HistorySeries | None = None,
+    basis: Callable[[Node], str] | None = None,
 ) -> tuple[exp.Expression, SqlParams]:
     """Lower ``node`` to a sqlglot expression and the parameters it uses.
 
     ``population`` is a non-NULL boolean expression that is true for the rows a ``rank``
     ranks among. Leave it out when every row of the statement is in the population.
-    History nodes need ``series`` (see :mod:`sigmarail.lang.query_sql`).
+    History nodes need ``series`` and ``as_raw`` needs ``basis`` (see :mod:`sigmarail.lang.query_sql`).
     """
     params = params or SqlParams()
-    return _Lowering(column, params, population=population, series=series)(node), params
+    return _Lowering(column, params, population=population, series=series, basis=basis)(node), params
 
 
 def to_sql(node: Node, *, column: ColumnResolver, params: SqlParams | None = None) -> tuple[str, dict[str, Any]]:

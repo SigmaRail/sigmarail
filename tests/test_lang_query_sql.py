@@ -244,3 +244,46 @@ def test_history_lowering_needs_the_query_compiler():
 
     with pytest.raises(SqlLoweringError, match="needs the query compiler"):
         lower(parse_expr(HIGH_20), column=lambda r: sqlglot.exp.column(r.field))
+
+
+# --- as_raw (ADR 0043) ------------------------------------------------------------------------
+
+def as_raw(of: dict) -> dict:
+    return {"type": "as_raw", "of": of}
+
+
+def test_as_raw_multiplies_by_the_rows_own_traded_to_adjusted_ratio():
+    text, params = compile_(fields={"ticker": ref("ticker"), "sma": as_raw(ref("sma50d")),
+                                    "tr": as_raw(ref("highadj"))})
+    sqlglot.parse_one(text, read="clickhouse")
+    # split_adjusted over close, total_return over closeadj; a zero close gives NULL.
+    assert '((s.sma50d * s.closeunadj) / nullIf(s.close, {p0: Float64})) AS "sma"' in text
+    assert '((s.highadj * s.closeunadj) / nullIf(s.closeadj, {p1: Float64})) AS "tr"' in text
+    assert params["p0"] == 0 and params["p1"] == 0
+
+
+def test_as_raw_of_history_converts_on_the_data_dates_row():
+    pivot = as_raw({"type": "value_at", "when": ref("breakout_signal"), "of": ref("high"), "sessions": lit(10)})
+    text, _ = compile_(fields={"ticker": ref("ticker"), "pivot_raw": pivot})
+    # The history scan carries the ratio's columns, and the outer row (the data date) converts.
+    inner = text[text.index("FROM (SELECT"):]
+    assert '"s"."closeunadj"' in inner and '"s"."close"' in inner
+    assert text.startswith('SELECT s.ticker AS "ticker", (("s"."_history_0" * s.closeunadj) / nullIf(s.close,')
+
+
+def test_held_rows_convert_the_same_way():
+    from sigmarail.lang.query_sql import held_rows_to_sql
+
+    q = parse_query({"type": "query", "version": 3, "from": "screener",
+                     "fields": {"ticker": ref("ticker"), "sma": as_raw(ref("sma50d"))}})
+    text, _ = held_rows_to_sql(q, as_of=AS_OF, tickers=["AAA"])
+    assert "((s.sma50d * s.closeunadj) / nullIf(s.close," in text
+
+
+def test_as_raw_needs_the_query_compiler():
+    from sigmarail_spec.lang import parse_expr
+
+    from sigmarail.lang import lower
+
+    with pytest.raises(SqlLoweringError, match="as_raw needs the price basis"):
+        lower(parse_expr(as_raw(ref("close"))), column=lambda r: sqlglot.exp.column(r.field))
