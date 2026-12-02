@@ -111,6 +111,26 @@ def test_a_failed_load_stops_before_the_renames(tmp_path, renamer, monkeypatch):
     assert renamer.instances[0].runs == []
 
 
+def test_the_nightly_log_gets_one_summary_line_with_would_apply_and_refused_counts():
+    from sigmarail.price_renames import APPLIED, NOTHING_TO_MOVE, REFUSED, Bar, RenameResult
+    bar = Bar(date(2021, 9, 1), 1, 1, 1, 1, 1, 1, 1)
+    ok = RenameResult(NEW, "sep", APPLIED, moved=[bar, bar], superseded=[bar])
+    ok._moved_originals = [(bar, "moved"), (bar, "moved")]
+    results = [
+        ok,
+        RenameResult(LOGGED, "sep", REFUSED, check="closeunadj_mismatch"),
+        RenameResult(OLD, "sfp", REFUSED, check="old_symbol_listing"),
+        RenameResult(OLD, "sep", NOTHING_TO_MOVE),
+    ]
+    line = load.rename_step_summary(results, applied=False)
+    assert line == (
+        "RENAME STEP (read-only, renames from the last 30 days): 4 checked; would apply 1 "
+        "(rows moved 2, old rows removed 3); refused 2 (closeunadj_mismatch 1, old_symbol_listing 1); "
+        "nothing to move 1; already applied 0"
+    )
+    assert load.rename_step_summary([], applied=True).startswith("RENAME STEP (applied, ")
+
+
 def _args(**overrides):
     base = dict(no_renames=False, download=True, tickers=None, years=None, tables=None)
     base.update(overrides)

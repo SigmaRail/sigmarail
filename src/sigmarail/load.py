@@ -697,7 +697,7 @@ def apply_new_renames(
     renamer = PriceRenamer(loader.client, apply=apply)
     renames = recent_renames(renamer.distinct_renames(), today, lookback_days)
     if not renames:
-        logger.info("No ACTIONS renames in the last %d days", lookback_days)
+        print(rename_step_summary([], applied=apply, window=lookback_days), flush=True)
         return []
     logged = logged_renames(loader.client)
     to_fetch = sorted({r.new for r in renames if (r.date, r.old, r.new) not in logged})
@@ -712,8 +712,33 @@ def apply_new_renames(
                 raise RuntimeError(f"loading {path.name} into {table.lower()} failed")
     symbols = {r.old for r in renames} | {r.new for r in renames}
     results = renamer.run(renames=renames, tickers=symbols)
+    print(rename_step_summary(results, applied=apply, window=lookback_days), flush=True)
     print(report(results, applied=apply), flush=True)
     return results
+
+
+def rename_step_summary(results: Sequence[Any], *, applied: bool, window: int = RENAME_LOOKBACK_DAYS) -> str:
+    """One line for the nightly log: what the rename step did, or would do."""
+    from sigmarail.price_renames import ALREADY_APPLIED, APPLIED, NOTHING_TO_MOVE, REFUSED
+
+    counts = {status: sum(1 for r in results if r.status == status)
+              for status in (APPLIED, REFUSED, NOTHING_TO_MOVE, ALREADY_APPLIED)}
+    checks: Dict[str, int] = {}
+    for r in results:
+        if r.status == REFUSED:
+            checks[r.check] = checks.get(r.check, 0) + 1
+    moved = sum(len(r.moved) for r in results if r.status == APPLIED)
+    removed = sum(len(r.removed) for r in results if r.status == APPLIED)
+    mode = "applied" if applied else "read-only"
+    verb = "applied" if applied else "would apply"
+    refused = f"refused {counts[REFUSED]}"
+    if checks:
+        refused += " (" + ", ".join(f"{k} {v}" for k, v in sorted(checks.items())) + ")"
+    return (
+        f"RENAME STEP ({mode}, renames from the last {window} days): {len(results)} checked; "
+        f"{verb} {counts[APPLIED]} (rows moved {moved}, old rows removed {removed}); {refused}; "
+        f"nothing to move {counts[NOTHING_TO_MOVE]}; already applied {counts[ALREADY_APPLIED]}"
+    )
 
 
 def should_check_renames(args: argparse.Namespace, successful_downloads: bool) -> bool:
