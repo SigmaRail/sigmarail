@@ -1,6 +1,6 @@
 # 0046. A run's costs and fill limit are expressions over each fill
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-01, #172), by the Lead under the owner's standing rule
 - **Date:** 2026-12-01
 - **Context doc:** none. Refines [0007](0007-explicit-run-settings.md) (fees and slippage in the run spec), 0028 rule 4 (costs on fills) and rule 6 (`partial`, now in backtests too). Builds on 0003, 0004, 0014, 0015 and 0018. Issue #136.
 
