@@ -9,7 +9,7 @@
  */
 
 import { useCallback, useMemo, useRef } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { fetchTickerCandles } from "../../api/backtests";
 import type { ChartCandlePoint, UniverseRangeSummary } from "../../types";
@@ -103,7 +103,11 @@ export function MembershipPriceChart({
     queryFn: () => fetchTickerCandles(ticker, startDate, range.to),
     enabled: Boolean(ticker && range.from && range.to),
     staleTime: 5 * 60_000,
+    // The chart stays mounted while the next ticker or window loads, so its zoom, pan and
+    // pane sizes carry over instead of resetting (#240 review).
+    placeholderData: keepPreviousData,
   });
+  const shownTicker = candlesQuery.isPlaceholderData ? (candlesQuery.data?.ticker ?? ticker) : ticker;
   const candles = useMemo<ChartCandlePoint[]>(
     () =>
       (candlesQuery.data?.candles ?? []).map((candle) => ({
@@ -129,6 +133,7 @@ export function MembershipPriceChart({
       <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-ink-muted">
         <span>
           <span className="font-semibold text-ink">{ticker}</span> price · members · sector mix (100% stacked)
+          {candlesQuery.isPlaceholderData ? <span className="text-ink-faint"> · loading {ticker}…</span> : null}
         </span>
         {onOpenTicker ? (
           <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-[10px]"
@@ -147,7 +152,8 @@ export function MembershipPriceChart({
         <p className="font-mono text-[10px] text-ink-faint">No prices found for {ticker}.</p>
       ) : (
         <StockChartEngine
-          ticker={ticker}
+          ticker={shownTicker}
+          heightStorageKey="sigmarail.membershipPriceChart.height"
           candles={candles}
           screenAsOfDate={range.to}
           inspectedDate={range.to}

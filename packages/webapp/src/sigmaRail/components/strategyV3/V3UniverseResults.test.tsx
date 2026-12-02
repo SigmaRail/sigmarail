@@ -157,3 +157,21 @@ test("selecting a row charts that ticker; the range controls drive the visible d
   fireEvent.click(screen.getByRole("button", { name: "Stock review" }));
   expect(await screen.findByText("review BBB")).toBeTruthy();
 });
+
+
+test("switching ticker keeps the chart mounted while the new prices load (#240 review)", async () => {
+  let resolve: (value: unknown) => void = () => {};
+  renderResults();
+  const rows = await screen.findByTestId("v3-universe-rows");
+  expect(await screen.findByTestId("price-engine")).toHaveTextContent(/^AAA/);
+  jest.mocked(fetchTickerCandles).mockImplementationOnce(() => new Promise((r) => { resolve = r; }) as any);
+
+  fireEvent.click(within(rows).getByRole("button", { name: "BBB" }));
+  // Still the same chart (AAA's prices) while BBB loads: no "Loading" placeholder in its place.
+  expect(await screen.findByText(/loading BBB/)).toBeTruthy();
+  expect(screen.getByTestId("price-engine")).toHaveTextContent(/^AAA/);
+  expect(screen.queryByText(/Loading BBB prices/)).toBeNull();
+
+  resolve({ ticker: "BBB", candles: [{ date: "2026-11-27", open: 1, high: 2, low: 1, close: 2, volume: 10 }] });
+  await waitFor(() => expect(screen.getByTestId("price-engine")).toHaveTextContent(/^BBB · 1 candles/));
+});

@@ -76,6 +76,11 @@ interface StockChartEngineProps {
    * caller's own range controls drive the time scale (#240). Pan and zoom still work.
    */
   visibleRange?: { from: string; to: string } | null;
+  /**
+   * Keep this chart's height under its own browser key instead of the account-wide chart
+   * height, so resizing an inline chart doesn't resize the full stock chart (#240 review).
+   */
+  heightStorageKey?: string;
   candles: ChartCandlePoint[];
   screenAsOfDate: string;
   inspectedDate: string;
@@ -101,6 +106,9 @@ type IndicatorOption = {
   description: string;
   weeklyOnly?: boolean;
 };
+
+/** Starting height of a chart that keeps its own height (``heightStorageKey``). */
+const INLINE_CHART_HEIGHT = 460;
 
 /** Price, relative strength and volume use separate panes and scales. */
 const PRICE_PANE_MARGINS = { top: 0.05, bottom: 0.04 } as const;
@@ -252,6 +260,24 @@ function withLegacyChartSettings(settings: ChartSettingsV2): ChartSettingsV2 {
   };
 }
 
+/**
+ * Stretch weights that give the extra panes their current heights again after a rebuild.
+ *
+ * The base panes' weights add up to 1, so an extra pane's weight is its height over the base
+ * panes' total height: rebuilding with these weights reproduces the heights exactly, however
+ * often it happens (#240 review).
+ */
+export function extraPaneWeights(heights: number[], basePaneCount: number, keys: string[]): Record<string, number> {
+  const baseTotal = heights.slice(0, basePaneCount).reduce((sum, value) => sum + value, 0);
+  const weights: Record<string, number> = {};
+  if (baseTotal <= 0) return weights;
+  keys.forEach((key, i) => {
+    const height = heights[basePaneCount + i];
+    if (height !== undefined && height > 0) weights[key] = height / baseTotal;
+  });
+  return weights;
+}
+
 /** Show exactly ``range``'s dates; out-of-data ends fall back to fitting the content. */
 function applyVisibleRange(chart: IChartApi, range: { from: string; to: string }) {
   try {
@@ -265,6 +291,7 @@ export function StockChartEngine({
   ticker,
   extraPanes,
   visibleRange,
+  heightStorageKey,
   candles,
   screenAsOfDate,
   inspectedDate,
@@ -303,6 +330,8 @@ export function StockChartEngine({
   const extraPaneStretchRef = useRef<Record<string, number>>({});
   const visibleRangeRef = useRef(visibleRange);
   visibleRangeRef.current = visibleRange;
+  /** The dates on screen when the caller drives the range: a rebuild (new ticker or data) keeps them. */
+  const visibleTimeRef = useRef<{ from: string; to: string } | null>(null);
   const prevTickerRef = useRef<string | undefined>(ticker);
   const profileUserIdRef = useRef<string | null>(null);
 
@@ -456,7 +485,16 @@ export function StockChartEngine({
     );
   });
 
-  const chartHeight = settings.chartHeight;
+  const [ownHeight, setOwnHeight] = useState<number | null>(() => {
+    if (!heightStorageKey) return null;
+    try {
+      const saved = Number(window.localStorage.getItem(heightStorageKey));
+      return Number.isFinite(saved) && saved >= 320 ? Math.min(850, Math.round(saved)) : null;
+    } catch {
+      return null;
+    }
+  });
+  const chartHeight = heightStorageKey ? (ownHeight ?? INLINE_CHART_HEIGHT) : settings.chartHeight;
   const [isCompactViewport, setIsCompactViewport] = useState(() =>
     typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches,
   );
@@ -491,6 +529,15 @@ export function StockChartEngine({
   }, []);
 
   const handleChartHeightChange = (newHeight: number) => {
+    if (heightStorageKey) {
+      setOwnHeight(newHeight);
+      try {
+        window.localStorage.setItem(heightStorageKey, String(newHeight));
+      } catch {
+        // The height still applies for this view.
+      }
+      return;
+    }
     setSettings((previous) =>
       persistSettings({ ...previous, chartHeight: newHeight }, profileUserIdRef.current),
     );
@@ -665,6 +712,7 @@ export function StockChartEngine({
   const handleResetView = () => {
     lastLogicalRangeRef.current = null;
     if (chartApiRef.current && visibleRangeRef.current) {
+      visibleTimeRef.current = { ...visibleRangeRef.current };
       applyVisibleRange(chartApiRef.current, visibleRangeRef.current);
       chartApiRef.current.priceScale("right").applyOptions({ autoScale: true });
       return;
@@ -838,7 +886,12 @@ export function StockChartEngine({
           priceScaleId: spec.priceScaleId ?? "right",
           ...(range ? { autoscaleInfoProvider: () => ({ priceRange: { minValue: range.min, maxValue: range.max } }) } : {}),
         };
-        const data = dedupeByTime(spec.data.map((point) => ({ time: point.time as Time, value: point.value })));
+        // On 1W the price bars sit on each week's Monday: put the pane points there too, the
+        // week's last value winning, so the panes line up with the bars (#240 review).
+        const data = dedupeByTime(spec.data.map((point) => ({
+          time: (timeframe === "1W" ? getMondayIso(point.time) : point.time) as Time,
+          value: point.value,
+        })));
         if (spec.kind === "area") {
           chart.addSeries(AreaSeries, {
             ...common,
@@ -1391,7 +1444,8 @@ export function StockChartEngine({
     // had an active zoom/position (or panned/zoomed before this re-render), preserve that exact
     // visible logical range so the chart NEVER snaps or jumps when data renders.
     if (visibleRangeRef.current) {
-      applyVisibleRange(chart, visibleRangeRef.current);
+      // #240 review: a new ticker or new data keeps the user's pan and zoom.
+      applyVisibleRange(chart, visibleTimeRef.current ?? visibleRangeRef.current);
     } else if (lastLogicalRangeRef.current) {
       try {
         chart.timeScale().setVisibleLogicalRange(lastLogicalRangeRef.current);
@@ -1401,6 +1455,11 @@ export function StockChartEngine({
     } else {
       applyRangeToChart(chart, activeRange, bars);
     }
+
+    // Subscribed after the range is applied, so the build's own fitting isn't remembered.
+    chart.timeScale().subscribeVisibleTimeRangeChange((range) => {
+      if (range && visibleRangeRef.current) visibleTimeRef.current = { from: String(range.from), to: String(range.to) };
+    });
 
     // Resize observer
     const resizeObserver = new ResizeObserver((entries) => {
@@ -1417,13 +1476,8 @@ export function StockChartEngine({
     const paneObserver = new ResizeObserver(() => {
       const panes = chart.panes();
       const allHeights = panes.map((pane) => pane.getHeight());
-      const allTotal = allHeights.reduce((sum, value) => sum + value, 0);
-      if (allTotal > 0) {
-        (extraPanes ?? []).forEach((pane, i) => {
-          const height = allHeights[basePaneCount + i];
-          if (height > 0) extraPaneStretchRef.current[pane.key] = height / allTotal;
-        });
-      }
+      Object.assign(extraPaneStretchRef.current,
+        extraPaneWeights(allHeights, basePaneCount, (extraPanes ?? []).map((pane) => pane.key)));
       const heights = allHeights.slice(0, basePaneCount);
       if (heights.length !== (showRsLine ? 3 : 2) || heights.some((value) => value <= 0)) return;
       if (paneLayoutTimer !== null) window.clearTimeout(paneLayoutTimer);
@@ -1497,7 +1551,9 @@ export function StockChartEngine({
 
   // #240: follow the caller's range without rebuilding the chart.
   useEffect(() => {
-    if (chartApiRef.current && visibleRange) applyVisibleRange(chartApiRef.current, visibleRange);
+    if (!visibleRange) return;
+    visibleTimeRef.current = { from: visibleRange.from, to: visibleRange.to };
+    if (chartApiRef.current) applyVisibleRange(chartApiRef.current, visibleRange);
   }, [visibleRange?.from, visibleRange?.to]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Handle range preset selection with on-demand historical loading
