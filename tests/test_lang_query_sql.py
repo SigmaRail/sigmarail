@@ -218,6 +218,16 @@ def test_one_history_expression_is_computed_once_and_nesting_adds_a_step():
     assert params["history_from"] == "2024-11-01"
 
 
+def test_a_raw_price_compared_within_the_session_lowers_as_a_history_input():
+    # ADR 0049: count(closeunadj >= 5, 20) counts the sessions traded at $5 or more.
+    at_least_5 = {"type": "count", "when": {"type": "gte", "left": ref("closeunadj"), "right": ref("floor", "param")},
+                  "sessions": lit(20)}
+    text, params = compile_({"floor": 5.0}, fields={"ticker": ref("ticker"), "days": at_least_5})
+    sqlglot.parse_one(text, read="clickhouse")
+    assert 'countIf(s.closeunadj >= {p' in text and 5.0 in params.values() and 20 in params.values()
+    assert params["history_from"] == "2024-11-01"
+
+
 def test_sessions_can_be_a_parameter_with_whole_values_from_1_to_504():
     q = {"fields": {"ticker": ref("ticker"), "hi": {**HIGH_20, "sessions": ref("n", "param")}}}
     _, params = compile_({"n": 504.0}, **q)

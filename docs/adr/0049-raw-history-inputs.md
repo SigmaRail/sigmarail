@@ -1,6 +1,6 @@
 # 0049. A history input may read raw prices when its result carries no price basis
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-02, #182; [Lead acceptance](https://github.com/SigmaRail/sigmarail/pull/219#issuecomment-7342140888))
 - **Date:** 2026-12-02
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.2. Refines [0039](0039-history-functions.md) §4; builds on [0015](0015-timing-price-basis-stops.md). Issue #182, item 5.
 

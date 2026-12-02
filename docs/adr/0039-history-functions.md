@@ -18,7 +18,7 @@
 
 2. **Sessions** are the ticker's own trading sessions in the screener, counted back from the decision's data date (0015). `sessions` is an integer literal or a declared `param`, from 1 to 504, so warm-up is bounded. Nodes may nest; the total lookback is capped at 504.
 3. **Unknown values** (0003): if a ticker has fewer sessions than the window needs, or any input inside the window is unknown, the result is unknown. Authors who want gaps skipped write `coalesce` inside `of`.
-4. **Basis** (0015): `lag`, `window` and `value_at` keep the basis of `of`, and `count` and `since` are scale-free. A `raw` price can't be an input, because a split inside the window would change it. Use the `split_adjusted` or `total_return` field instead.
+4. **Basis** (0015): `lag`, `window` and `value_at` keep the basis of `of`, and `count` and `since` are scale-free. A `raw` price can't be an input, because a split inside the window would change it (refined by [0049](0049-raw-history-inputs.md): only a raw result is rejected). Use the `split_adjusted` or `total_return` field instead.
 5. **Recipes, not nodes:**
    - crossover: `x > y` and `lag(x, 1) ≤ lag(y, 1)`;
    - N days in a row: `count(c, N) = N`;

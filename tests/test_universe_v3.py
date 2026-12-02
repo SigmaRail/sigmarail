@@ -383,10 +383,11 @@ def history_seeded(global_client):
     data = []
     for ticker, series in _history_rows().items():
         for day, row in zip(HISTORY_DAYS[-len(series):], series):
-            data.append((ticker, day, "common_stock", row["close"], row["highadj"], row["breakout_signal"],
-                         datetime(2031, 3, 14, 18, 0)))
-    global_client.insert(table, data, column_names=["ticker", "date", "security_type", "close", "highadj",
-                                                    "breakout_signal", "lastupdated"])
+            # The raw close equals the split-adjusted one: these synthetic series never split.
+            data.append((ticker, day, "common_stock", row["close"], row["close"], row["highadj"],
+                         row["breakout_signal"], datetime(2031, 3, 14, 18, 0)))
+    global_client.insert(table, data, column_names=["ticker", "date", "security_type", "close", "closeunadj",
+                                                    "highadj", "breakout_signal", "lastupdated"])
     yield global_client
     clear()
 
@@ -450,6 +451,20 @@ def test_the_std_of_a_constant_window_is_zero(history_seeded):
     rows = {r["ticker"]: r for r in run_universe_query(_history_query(fields), HISTORY_AS_OF, {}, client=history_seeded)}
 
     assert rows["V3HFLAT"] == {"ticker": "V3HFLAT", "std2": 0.0, "std3": 0.0, "std10": 0.0, "std12": 0.0}
+
+
+@pytest.mark.integration
+def test_a_raw_price_level_counts_over_sessions(history_seeded):
+    """ADR 0049: sessions traded at $20 or more, counted on the raw close."""
+    from sigmarail.universe_v3 import run_universe_query
+
+    fields = {"days": {"type": "count", "when": {"type": "gte", "left": ref("closeunadj"), "right": lit(20)},
+                       "sessions": lit(3)}}
+    rows = {r["ticker"]: r["days"] for r in run_universe_query(_history_query(fields), HISTORY_AS_OF, {},
+                                                                client=history_seeded)}
+
+    # Last three closes: 19, 20, 21; 30, 31, 32; unknown two sessions back; 33.3 throughout.
+    assert rows == {"V3HRISE": 2, "V3HNEW": 3, "V3HGAP": None, "V3HFLAT": 3}
 
 
 @pytest.mark.integration

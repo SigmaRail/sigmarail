@@ -133,6 +133,16 @@ def test_raw_prices_cannot_be_history_inputs():
     nested = {"type": "count", "when": {"type": "gt", "left": ref("closeunadj"), "right": {
         "type": "lag", "of": ref("closeunadj"), "sessions": lit(1)}}, "sessions": lit(5)}
     assert [(d.code, d.path) for d in check(nested)] == [("raw_history_input", "when.right.of")]
+    # Anything that still yields the raw price is rejected, however it is wrapped.
+    above_5 = {"type": "gt", "left": ref("closeunadj"), "right": lit(5)}
+    for of in ({"type": "if", "when": above_5, "then": ref("closeunadj"), "otherwise": lit(0)},
+               {"type": "abs", "arg": ref("closeunadj")}):
+        assert [(d.code, d.path) for d in check({**WINDOW, "of": of})] == [("raw_history_input", "of")]
+    # Raw mixed with an adjusted field is a basis mismatch, inside or outside history.
+    assert codes(check({**WINDOW, "of": {"type": "div", "left": ref("closeunadj"), "right": ref("close")}})) == [
+        "basis_mismatch"]
+    assert codes(check({**COUNT, "when": {"type": "gt", "left": ref("closeunadj"), "right": ref("close")}})) == [
+        "basis_mismatch"]
 
 
 def test_raw_prices_compared_within_a_session_can_be_history_inputs():
@@ -141,8 +151,10 @@ def test_raw_prices_compared_within_a_session_can_be_history_inputs():
     assert check({"type": "count", "when": at_least_5, "sessions": lit(20)}) == []
     assert check({"type": "since", "when": {"type": "lt", "left": ref("closeunadj"), "right": lit(1)},
                   "sessions": lit(30)}) == []
-    ratio = {"type": "div", "left": ref("closeunadj"), "right": ref("closeunadj")}
-    assert check({"type": "window", "fn": "mean", "of": ratio, "sessions": lit(10)}) == []
+    # A $1 fall as a share of the traded price: raw over raw has no basis.
+    dollar_share = {"type": "div", "left": {"type": "sub", "left": ref("closeunadj"), "right": lit(1)},
+                    "right": ref("closeunadj")}
+    assert check({"type": "window", "fn": "mean", "of": dollar_share, "sessions": lit(10)}) == []
     assert check({**VALUE_AT, "when": at_least_5}) == []
 
 
