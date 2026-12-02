@@ -22,6 +22,7 @@ from sigmarail.price_renames import (
     REFUSED,
     BEFORE_FIRST_PRICE,
     OLD_SYMBOL_LISTING,
+    SPLITS_DISAGREE,
     Bar,
     Listing,
     PriceRenamer,
@@ -145,7 +146,8 @@ def test_bnrg_rows_are_rescaled_four_times_at_the_latest_overlap():
     old = _bars(days_old, 46200.0, closeunadj=4.40, closeadj=40000.0, volume=800.0)
     new = _bars(_days("2021-09-30", "2022-05-24"), 184800.0, closeunadj=4.40, closeadj=160000.0, volume=200.0)
     security = Listing("BRNX", "555", date(2021, 1, 4), None)
-    result = plan_rename(BNRG, "sep", old, new, security, [])
+    reverse = [(date(2022, 5, 25), 0.25)]  # the 1-for-4 reverse split ACTIONS records with the rename
+    result = plan_rename(BNRG, "sep", old, new, security, [], check_splits=reverse)
     assert result.status == APPLIED
     assert result.px_factor == pytest.approx(4.0) and result.tr_factor == pytest.approx(4.0)
     first = result.moved[0]
@@ -523,17 +525,58 @@ def test_tickers_take_the_whole_chain_in_date_order():
     assert [(r.rename.old, r.rename.new) for r in results] == [("A", "B"), ("B", "C")]
 
 
-def test_a_rescale_the_split_ratios_explain_is_not_flagged():
+def test_a_rescale_the_split_ratios_do_not_explain_is_refused():
     security = Listing("BRNX", "555", date(2021, 1, 4), None)
     stored = datetime(2022, 5, 25, 23, 59, 59)
     old = _bars(_days("2021-01-04", "2022-05-24"), 46200.0, closeunadj=4.40, stored=stored)
     new = _bars(_days("2022-05-02", "2022-05-24"), 184800.0, closeunadj=4.40)
     reverse = [(date(2022, 6, 1), 0.25)]  # a 1-for-4 reverse split after the rows were stored
     explained = plan_rename(BNRG, "sep", old, new, security, [], check_splits=reverse)
+    assert explained.status == APPLIED
     assert explained.px_from_splits == pytest.approx(4.0) and not explained.splits_disagree
     unexplained = plan_rename(BNRG, "sep", old, new, security, [], check_splits=[])
-    assert unexplained.splits_disagree
-    assert "split ratios do not explain: 1" in report([unexplained], applied=False)
+    assert unexplained.status == REFUSED and unexplained.check == SPLITS_DISAGREE
+    assert "price factor 4 at the overlap 2022-05-24 but the ACTIONS splits predict 1" in unexplained.detail
+    assert not unexplained.moved
+    # The other way round (AXNX -> AXNX1): unscaled by the overlap, but splits predict x25.
+    flat = _bars(_days("2022-05-02", "2022-05-24"), 46200.0, closeunadj=4.40)
+    unscaled = plan_rename(BNRG, "sep", old, flat, security, [], check_splits=[(date(2022, 6, 1), 0.04)])
+    assert unscaled.status == REFUSED and unscaled.check == SPLITS_DISAGREE
+
+
+def test_rows_rescaled_by_overlap_then_carried_on_without_overlap_take_each_split_once():
+    # A -> B in 2019 by overlap, then B -> C in 2023 with no overlap. B split
+    # 3:1 on 2019-01-02: after A's rows were stored (2018) but before B's were
+    # (2019-09), so B's overlap rows already include it and the overlap factor
+    # (1/3) applies it to A's rows. B -> C must not divide by it again.
+    a_stored, b_stored = datetime(2018, 6, 1), datetime(2019, 9, 1)
+    bars = {
+        ("sep", "A"): _bars(_days("2018-01-02", "2018-01-05"), 60.0, closeunadj=60.0, stored=a_stored),
+        ("sep", "B"): _bars(_days("2018-01-04", "2018-01-05"), 20.0, closeunadj=60.0, stored=b_stored)
+        + _bars(_days("2019-07-01", "2019-07-05"), 20.0, stored=b_stored),
+    }
+    listings = [("sep", Listing("C", "42", date(2010, 1, 4), None))]
+    renames = [Rename(date(2019, 6, 3), "A", "B"), Rename(date(2023, 1, 3), "B", "C")]
+    splits = [("B", date(2019, 1, 2), 3.0)]
+    first, second = PriceRenamer(_FakeClient(bars, listings, renames, splits)).run()
+    assert first.status == APPLIED and first.px_factor == pytest.approx(1 / 3)
+    assert first.moved[0].lastupdated == b_stored, "a rescaled row takes the overlap row's stamp"
+    assert second.status == APPLIED and second.px_factor == pytest.approx(1.0)
+    by_date = {b.date: b for b in second.moved}
+    assert by_date[date(2018, 1, 2)].close == pytest.approx(20.0), "60 / 3: the split once"
+
+
+def test_rows_kept_because_the_loader_wrote_newer_ones_are_a_report_warning():
+    bars = {("sep", "MERC"): _bars(_days("2021-09-01", "2021-10-01"), 10.0),
+            ("sep", "MERCQ"): _bars(_days("2021-09-30", "2021-10-01"), 10.0)}
+    client = _FakeClient(bars, [("sep", MERCQ_SECURITY)], [MERC])
+    client.newer_dates = [date(2021, 9, 2)]
+    results = PriceRenamer(client, apply=True).run()
+    assert results[0].kept_newer == [date(2021, 9, 2)]
+    assert results[0].summary()["kept_newer"] == ["2021-09-02"]
+    text = report(results, applied=True)
+    assert "WARNING: 1 old-symbol row(s) in 1 rename(s) were kept" in text
+    assert "sep MERC -> MERCQ (2026-11-20): 2021-09-02" in text
 
 
 def test_a_row_the_loader_wrote_meanwhile_is_not_deleted():

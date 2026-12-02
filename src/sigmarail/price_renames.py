@@ -97,6 +97,9 @@ BEFORE_FIRST_PRICE = "before_first_price"
 FACTOR_CHECK_TOLERANCE = 0.01
 CLOSEUNADJ_MISMATCH = "closeunadj_mismatch"
 NO_SCALE_FACTOR = "no_scale_factor"
+# An overlap rescale that the ACTIONS split ratios do not explain: a stale or
+# wrong overlap row would write a step into the new symbol's history.
+SPLITS_DISAGREE = "splits_disagree"
 
 
 def schema_path() -> Path:
@@ -152,7 +155,14 @@ class Bar:
     closeunadj: float
     lastupdated: Any = None
 
-    def scaled(self, px: float, tr: float) -> "Bar":
+    def scaled(self, px: float, tr: float, lastupdated: Any = None) -> "Bar":
+        """The bar rescaled; ``lastupdated`` replaces its stamp when given.
+
+        ``split_factor`` reads the stamp as the splits a row already includes.
+        A row rescaled to the new symbol's overlap row includes what that row
+        includes, so it takes the later of the two stamps; otherwise a later
+        rename without overlap would divide by those splits again.
+        """
         return Bar(
             date=self.date,
             open=self.open * px,
@@ -162,7 +172,7 @@ class Bar:
             volume=self.volume / px,
             closeadj=self.closeadj * tr,
             closeunadj=self.closeunadj,
-            lastupdated=self.lastupdated,
+            lastupdated=self.lastupdated if lastupdated is None else lastupdated,
         )
 
 
@@ -185,13 +195,21 @@ class RenameResult:
     px_factor_earliest: Optional[float] = None
     # Price factor the ACTIONS splits of either symbol predict for the moved rows.
     px_from_splits: Optional[float] = None
+    # Stamp for the moved rows (see Bar.scaled); None keeps each row's own.
+    moved_stamp: Any = None
+    # Old-symbol dates --apply left stored because the loader wrote a newer
+    # row there after the backup (see PriceRenamer._delete).
+    kept_newer: List[date] = field(default_factory=list)
+
+    def splits_disagree_for(self, rows_to_move: int) -> bool:
+        """An overlap rescale that the split ratios do not explain."""
+        if not rows_to_move or self.factor_source != "overlap" or self.px_from_splits is None:
+            return False
+        return abs(self.px_factor / self.px_from_splits - 1) > FACTOR_CHECK_TOLERANCE
 
     @property
     def splits_disagree(self) -> bool:
-        """An overlap rescale that the split ratios do not explain."""
-        if not self.moved or self.factor_source != "overlap" or self.px_from_splits is None:
-            return False
-        return abs(self.px_factor / self.px_from_splits - 1) > FACTOR_CHECK_TOLERANCE
+        return self.splits_disagree_for(len(self.moved))
 
     def factor_disagrees_for(self, rows_to_move: int) -> bool:
         if not rows_to_move or self.px_factor_earliest is None:
@@ -232,6 +250,7 @@ class RenameResult:
             "factor_disagrees": self.factor_disagrees,
             "px_from_splits": self.px_from_splits,
             "splits_disagree": self.splits_disagree,
+            "kept_newer": [d.isoformat() for d in self.kept_newer],
         }
 
 
@@ -362,6 +381,17 @@ def plan_rename(
             # The factor the splits predict at the same overlap row: the splits
             # dated after it that its stored copy does not include yet.
             result.px_from_splits = split_factor(old_bar, check_splits)
+            if result.splits_disagree_for(len(to_move)):
+                return refuse(
+                    SPLITS_DISAGREE,
+                    f"price factor {result.px_factor:.6g} at the overlap {old_bar.date} but the ACTIONS "
+                    f"splits predict {result.px_from_splits:.6g}",
+                )
+            if _stored_on(new_bar.lastupdated) and (
+                not _stored_on(old_bar.lastupdated)
+                or _stored_on(new_bar.lastupdated) > _stored_on(old_bar.lastupdated)
+            ):
+                result.moved_stamp = new_bar.lastupdated
         else:
             factors = {split_factor(b, splits) for b in to_move}
             if None in factors:
@@ -374,7 +404,7 @@ def plan_rename(
             factor = factors.pop()
             result.px_factor = result.tr_factor = factor
             result.factor_source = "splits"
-        result.moved = [b.scaled(result.px_factor, result.tr_factor) for b in to_move]
+        result.moved = [b.scaled(result.px_factor, result.tr_factor, result.moved_stamp) for b in to_move]
         result._moved_originals = [(b, "moved") for b in to_move]
     result.status = APPLIED
     return result
@@ -700,7 +730,7 @@ class PriceRenamer:
         if left:
             result.detail = f"{len(left)} backed-up row(s) still stored under {rename.old}"
             if self.apply:
-                self._delete(table, rename, left)
+                result.kept_newer = self._delete(table, rename, left)
                 result.detail += "; removed"
             self._bars[(table, rename.old)] = [b for b in self._bars_for(table, rename.old) if b.date not in set(left)]
         return result
@@ -791,7 +821,7 @@ class PriceRenamer:
                 "actions_row",
             ],
         )
-        self._delete(table, rename, removed_dates)
+        result.kept_newer = self._delete(table, rename, removed_dates)
         logger.info(
             "Applied %s %s -> %s (%s): moved %d, superseded %d, kept %d, px %.6g, tr %.6g",
             table, rename.old, rename.new, rename.date,
@@ -825,13 +855,18 @@ def report(results: Sequence[RenameResult], *, applied: bool, limit: int = 25) -
             f"    {r.table} {r.rename.old} -> {r.rename.new} ({r.rename.date}): latest {r.px_factor:.6g}, "
             f"earliest {r.px_factor_earliest:.6g}"
         )
-    unexplained = [r for r in done if r.splits_disagree]
-    lines.append(f"  rescales the ACTIONS split ratios do not explain: {len(unexplained)}")
-    for r in unexplained[:limit]:
+    kept = [r for r in results if r.kept_newer]
+    if kept:
         lines.append(
-            f"    {r.table} {r.rename.old} -> {r.rename.new} ({r.rename.date}): overlap {r.px_factor:.6g}, "
-            f"splits {r.px_from_splits:.6g}"
+            f"WARNING: {sum(len(r.kept_newer) for r in kept)} old-symbol row(s) in {len(kept)} rename(s) were "
+            "kept because the loader wrote a newer row after the backup. Pause the daily load and run again."
         )
+        for r in kept[:limit]:
+            lines.append(
+                f"  {r.table} {r.rename.old} -> {r.rename.new} ({r.rename.date}): "
+                + ", ".join(d.isoformat() for d in r.kept_newer[:10])
+                + (f" and {len(r.kept_newer) - 10} more" if len(r.kept_newer) > 10 else "")
+            )
     if checks:
         lines.append("Refused by check: " + ", ".join(f"{k}={v}" for k, v in sorted(checks.items())))
         refused = [r for r in results if r.status == REFUSED]
