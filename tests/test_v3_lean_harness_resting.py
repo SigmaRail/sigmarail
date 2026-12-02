@@ -1,0 +1,155 @@
+"""The LEAN harness's resting orders (ADR 0028), with ``AlgorithmImports`` stubbed.
+
+Placement by order kind, expiry before the next decision, the fill judgments the fill model
+makes on a daily bar, and the protective stop kept at the position's stop and quantity. The
+LEAN side (orders, fill model callbacks) runs in lean-smoke.
+"""
+
+from __future__ import annotations
+
+import importlib
+import sys
+import types
+from datetime import date
+
+import pytest
+
+from sigmarail_lab.v3.decision import OrderIntent
+from sigmarail_lab.v3.fills import DailyBar
+
+
+@pytest.fixture
+def harness(monkeypatch):
+    stub = types.ModuleType("AlgorithmImports")
+
+    class _Base:
+        def __init__(self, *args, **kwargs):
+            pass
+
+    class _Fields:
+        Quantity = None
+        StopPrice = None
+
+    stub.QCAlgorithm = _Base
+    stub.FeeModel = _Base
+    stub.UpdateOrderFields = _Fields
+    stub.OrderStatus = types.SimpleNamespace(New=0, Submitted=1, UpdateSubmitted=2, CancelPending=3,
+                                             PartiallyFilled=4, Filled=5, Canceled=6, Invalid=7)
+    stub.__all__ = ["QCAlgorithm", "FeeModel", "OrderStatus", "UpdateOrderFields"]
+    monkeypatch.setitem(sys.modules, "AlgorithmImports", stub)
+    monkeypatch.delitem(sys.modules, "sigmarail_lab.v3.lean_algorithm", raising=False)
+    yield importlib.import_module("sigmarail_lab.v3.lean_algorithm")
+    sys.modules.pop("sigmarail_lab.v3.lean_algorithm", None)
+
+
+class _Transactions:
+    def __init__(self):
+        self.canceled, self.updates = [], []
+
+    def CancelOrder(self, order_id, tag):
+        self.canceled.append((order_id, tag))
+
+    def GetOrderTicket(self, order_id):
+        return types.SimpleNamespace(Update=lambda fields: self.updates.append((order_id, fields.Quantity, fields.StopPrice)))
+
+
+def _algorithm(harness):
+    algorithm = harness.SigmaRailV3Algorithm()
+    algorithm._orders, algorithm._protective = {}, {}
+    algorithm._symbols = {"AAA": "sym-AAA"}
+    algorithm.Transactions = _Transactions()
+    algorithm.Portfolio = {"sym-AAA": types.SimpleNamespace(Quantity=100)}
+    placed = []
+    for name in ("MarketOnOpenOrder", "LimitOrder", "StopMarketOrder", "StopLimitOrder"):
+        setattr(algorithm, name, lambda *args, _n=name: placed.append((_n, args)) or types.SimpleNamespace(OrderId=len(placed)))
+    algorithm.placed = placed
+    return algorithm
+
+
+def _record(order_id, order_type, quantity, status="pending", session="2025-06-03", **prices):
+    return {"order_id": order_id, "symbol": "AAA", "quantity": quantity, "order_type": order_type, "tag": "",
+            "setup": None, "submitted_for": session, "status": status, "fill_price": None, "fill_quantity": 0,
+            "fees": 0.0, "events": [], **prices}
+
+
+def test_each_intent_kind_is_placed_as_its_lean_order(harness):
+    algorithm = _algorithm(harness)
+    for intent in (OrderIntent("AAA", 10, "moo"), OrderIntent("AAA", 10, "limit_day", limit=98.0),
+                   OrderIntent("AAA", 10, "stop_day", stop=102.0),
+                   OrderIntent("AAA", 10, "stop_limit_day", stop=102.0, limit=103.0)):
+        algorithm._place("sym-AAA", intent)
+    assert [(name, args[2:4]) for name, args in algorithm.placed] == [
+        ("MarketOnOpenOrder", (False, "")), ("LimitOrder", (98.0, False)), ("StopMarketOrder", (102.0, False)),
+        ("StopLimitOrder", (102.0, 103.0))]
+
+
+def test_a_day_order_from_an_earlier_session_expires_before_the_next_decision(harness):
+    algorithm = _algorithm(harness)
+    algorithm._orders = {1: _record(1, "stop_day", 10, stop=102.0), 2: _record(2, "moo", 10),
+                         3: _record(3, "limit_day", 10, session="2025-06-04", limit=98.0),
+                         4: _record(4, "limit_day", 10, status="partially_filled", limit=98.0)}
+    algorithm._expire_day_orders(date(2025, 6, 4))
+    assert [order_id for order_id, _ in algorithm.Transactions.canceled] == [1, 4]
+    assert algorithm._orders[1]["expired"] and algorithm._orders[1]["status"] == "canceled"
+    assert "expired" not in algorithm._orders[3] and algorithm._orders[2]["status"] == "pending"
+
+
+def test_protective_stops_are_not_the_targets_orders(harness):
+    algorithm = _algorithm(harness)
+    algorithm._orders = {1: _record(1, "stop_day", 10), 2: _record(2, harness.PROTECTIVE_STOP, -10)}
+    assert [o.order_id for o in algorithm._order_states()] == [1]
+
+
+BAR = DailyBar(100, 106, 94, 99)
+
+
+def _order(quantity, stop=None, limit=None):
+    return types.SimpleNamespace(Quantity=quantity, StopPrice=stop, LimitPrice=limit)
+
+
+def test_the_fill_model_judges_each_kind_by_rule_4(harness):
+    algorithm = _algorithm(harness)
+    judge = lambda record, order: algorithm._judge(record, order, "2025-06-04", BAR)  # noqa: E731
+    assert judge(_record(1, "stop_day", 10), _order(10, stop=102.0)).price == 102.0
+    assert judge(_record(1, "stop_limit_day", 10), _order(10, stop=102.0, limit=103.0)).price == 102.0
+    assert algorithm._judge(_record(1, "stop_limit_day", 10), _order(10, stop=102.0, limit=103.0), "2025-06-04",
+                            DailyBar(104, 106, 103.5, 105)) is None  # gapped above the limit
+    assert judge(_record(1, "limit_day", 10), _order(10, limit=95.0)).price == 95.0
+    assert judge(_record(1, "limit_day", -10), _order(-10, limit=105.0)).price == 105.0
+
+
+def test_a_protective_stop_and_a_sell_limit_on_one_bar_assume_the_stop(harness):
+    algorithm = _algorithm(harness)
+    algorithm._orders = {1: _record(1, "limit_day", -100, limit=105.0),
+                         2: _record(2, harness.PROTECTIVE_STOP, -100, stop=95.0, entry_session="2025-06-02")}
+    algorithm._protective = {"AAA": 2}
+    stop = algorithm._judge(algorithm._orders[2], _order(-100, stop=95.0), "2025-06-04", BAR)
+    limit = algorithm._judge(algorithm._orders[1], _order(-100, limit=105.0), "2025-06-04", BAR)
+    assert (stop.price, stop.assumed, limit) == (95.0, True, None)
+
+
+def test_the_entry_bar_decides_a_protective_stop_first(harness):
+    algorithm = _algorithm(harness)
+    entry_fill = {"price": 96.0, "assumed": True, "reason": "unknown"}
+    record = _record(2, harness.PROTECTIVE_STOP, -100, stop=96.0, entry_session="2025-06-03", entry_bar_fill=entry_fill)
+    # LEAN offers the order the next bar: the entry bar's stop-out still decides, once.
+    fill = algorithm._judge(record, _order(-100, stop=96.0), "2025-06-04", DailyBar(99, 101, 98, 100))
+    assert (fill.price, fill.assumed) == (96.0, True) and record["entry_bar_done"]
+    # Without one, the entry bar fills nothing and later bars are ordinary sell stops.
+    quiet = _record(3, harness.PROTECTIVE_STOP, -100, stop=96.0, entry_session="2025-06-03", entry_bar_fill=None)
+    assert algorithm._judge(quiet, _order(-100, stop=96.0), "2025-06-03", BAR) is None
+    assert algorithm._judge(quiet, _order(-100, stop=96.0), "2025-06-04", BAR).price == 96.0
+
+
+def test_the_protective_stop_follows_the_position_and_closes_with_it(harness):
+    algorithm = _algorithm(harness)
+    algorithm._orders = {7: _record(7, harness.PROTECTIVE_STOP, -100, stop=92.0)}
+    algorithm._protective = {"AAA": 7}
+    position = types.SimpleNamespace(stop=95.0)
+    algorithm._runtime = types.SimpleNamespace(book=types.SimpleNamespace(positions={"AAA": position}))
+    # Risk raised the stop and this decision trims 40 shares.
+    algorithm._sync_protective_stops([OrderIntent("AAA", -40, "moo")])
+    assert algorithm.Transactions.updates == [(7, -60, 95.0)]
+    # A full exit cancels it.
+    algorithm._sync_protective_stops([OrderIntent("AAA", -100, "moo")])
+    assert algorithm.Transactions.canceled[-1][0] == 7 and "AAA" not in algorithm._protective

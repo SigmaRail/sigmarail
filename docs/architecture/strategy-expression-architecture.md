@@ -316,7 +316,7 @@ Each slot is one fixed SigmaRail class per LEAN slot. It declares its decision u
 | Alpha | each member and each holding | `row`, `pos`, `param` | `insight(direction, period, confidence, weight, setup)`, terminal: the first matching rule names the setup ([0040](../adr/0040-named-setups.md)) | no new insight |
 | Portfolio | each symbol with an insight or holding, plus the book | `cand`, `pos`, `acct`, `order`, `row` | `target_weight`, `target_quantity`, `scale_book` | **no change** to the position or working orders |
 | Risk | each open position | `pos`, `acct`, `order`, `row` | `exit_fraction`, `set_stop`, `cooldown` | no change |
-| Execution | each target that differs from holdings | `order`, `row`, `acct` | `order(type, session, limit, tif)` | **not runnable**: every target must match a rule |
+| Execution | each target that differs from holdings | `order`, `row`, `acct` | `order(type, session, limit, stop, attach_stop, tif)`: market at the open or close, limit at the open, close or for the day, buy stop and stop-limit for the day ([0028](../adr/0028-resting-session-orders.md)) | **not runnable**: every target must match a rule |
 
 The slot code only builds the context, runs its `RuleSet`, reduces effects by a documented policy (for example, Risk exits override Portfolio targets) and converts the result to LEAN `Insight`, `PortfolioTarget` and order objects.
 

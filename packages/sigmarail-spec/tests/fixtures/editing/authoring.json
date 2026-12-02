@@ -188,7 +188,9 @@
           "kind": "enum",
           "values": [
             "market",
-            "limit"
+            "limit",
+            "stop",
+            "stop_limit"
           ]
         },
         {
@@ -197,7 +199,8 @@
           "kind": "enum",
           "values": [
             "open",
-            "close"
+            "close",
+            "day"
           ]
         },
         {
@@ -213,10 +216,20 @@
             "day"
           ],
           "default": "day"
+        },
+        {
+          "name": "stop",
+          "required": false,
+          "kind": "expr"
+        },
+        {
+          "name": "attach_stop",
+          "required": false,
+          "kind": "expr"
         }
       ],
       "terminal": false,
-      "doc": "Order instructions for a target. ``limit`` is required for, and only for, limit orders."
+      "doc": "Order instructions for a target (ADR 0028 rule 1).\n\n    Each order type rests for the sessions and needs exactly the prices of ``ORDER_TABLE``:\n    ``market`` at the open or close; ``limit`` at the open, close or for the whole ``day``;\n    ``stop`` and ``stop_limit`` for the ``day``. Prices are raw (ADR 0015). ``stop`` and\n    ``stop_limit`` are buy orders: a sell stop is Risk's ``set_stop``. ``attach_stop`` is a\n    protective sell stop that rests once the entry fills."
     },
     {
       "type": "pause_entries",

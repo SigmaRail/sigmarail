@@ -357,3 +357,19 @@ def test_v3_report_groups_trades_by_entry_setup():
     ]
     client = _Client({"v3_sessions": json.dumps(sessions)})
     assert get_backtest_report(client, RUN_ID)["trades_by_setup"]["by_setup"] == result["by_setup"]
+
+
+def test_v3_report_counts_assumed_fills_and_their_pnl():
+    # ADR 0028 rule 4: an entry at 100, then a protective stop at 96 the bar couldn't decide.
+    def order(order_id, quantity, price, time, **extra):
+        message = "SigmaRail assumed fill: unknown" if extra.get("assumed_fill") else "SigmaRail fill: ok"
+        return {"order_id": order_id, "symbol": "AAA", "quantity": quantity, "status": "filled", "submitted_for": time[:10],
+                "events": [{"time": time, "status": "filled", "fill_price": price, "fill_quantity": quantity,
+                            "fee": 0.0, "message": message}], **extra}
+
+    orders = [order(1, 100, 100.0, "2025-06-03T16:00:00"),
+              order(2, -100, 96.0, "2025-06-03T16:00:01", order_type="protective_stop", assumed_fill=True)]
+    sessions = {**V3_SESSIONS, "orders": orders}
+    report = get_backtest_report(_Client({"v3_sessions": json.dumps(sessions)}), RUN_ID)
+
+    assert report["data_quality"]["assumed_fills"] == {"assumed_fills": 1, "assumed_fill_pnl": -400.0, "symbols": ["AAA"]}
