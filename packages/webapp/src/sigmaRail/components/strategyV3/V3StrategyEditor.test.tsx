@@ -13,6 +13,10 @@ const read = <T,>(path: string): T => JSON.parse(readFileSync(path, "utf-8")) as
 // Generated from `sigmarail_spec.authoring_v3` by `tools/editing_fixtures.py`.
 const authoring = read<V3Authoring>(join(SPEC, "tests/fixtures/editing/authoring.json"));
 const descriptions = read<Record<string, Record<string, string>>>(join(SPEC, "tests/fixtures/editing/describe-rules.json"));
+// Spec `describe_expressions`, keyed by the editor's path (issue #152).
+const exprDescriptions = read<Record<string, Record<string, string>>>(
+  join(SPEC, "tests/fixtures/editing/describe-expressions.json"),
+);
 const exampleNames = readdirSync(EXAMPLES)
   .filter((f) => f.endsWith(".json"))
   .map((f) => f.replace(/\.json$/, ""));
@@ -129,6 +133,79 @@ describe("V3StrategyEditor (design section 6.5)", () => {
     const { onChange } = renderEditor(blank, { activeTab: "universe" });
     fireEvent.click(screen.getByRole("button", { name: "Start query" }));
     expect(lastChange(onChange).universe.query?.from).toBe("screener");
+  });
+});
+
+describe("collapsed expressions (issue #152)", () => {
+  const at = (container: HTMLElement, path: string) => container.querySelector(`[data-path="${path}"]`);
+
+  it("shows each expression as its Spec description and opens the form on tap", () => {
+    const name = "etf-momentum-rotation";
+    const { container } = renderEditor(example(name), {
+      activeTab: "universe",
+      expressionDescriptions: exprDescriptions[name],
+    });
+    const where = at(container, "universe.query.where:open") as HTMLButtonElement;
+    expect(where.textContent).toBe('security_type equals "etf" and adv20_dollar is at least 50,000,000');
+    expect(where.getAttribute("aria-expanded")).toBe("false");
+    // Collapsed: none of the form controls are rendered.
+    expect(at(container, "universe.query.where")).toBeNull();
+    expect(at(container, "universe.query.limit:open")?.textContent).toBe("20");
+
+    fireEvent.click(where);
+    expect((at(container, "universe.query.where") as HTMLSelectElement).value).toBe("all");
+    fireEvent.click(at(container, "universe.query.where:close") as HTMLButtonElement);
+    expect(at(container, "universe.query.where")).toBeNull();
+  });
+
+  it("shows a stand-in until the description arrives", () => {
+    const { container } = renderEditor(example("spy-buy-and-hold"), { activeTab: "universe" });
+    expect(at(container, "universe.query.where:open")?.textContent).toBe("eq …");
+    expect(at(container, "universe.query.fields.ticker:open")).toBeNull(); // ticker is always returned
+  });
+
+  it("keeps an edited expression open, even one that was empty", () => {
+    const doc = example("spy-buy-and-hold");
+    const blank = { ...doc, universe: { ...doc.universe, query: { ...doc.universe.query!, where: null } } };
+    const { container, onChange, rerender } = renderEditor(blank, { activeTab: "universe" });
+    fireEvent.change(at(container, "universe.query.where") as HTMLSelectElement, { target: { value: "all" } });
+    const edited = lastChange(onChange);
+    rerender(
+      <V3StrategyEditor doc={edited} onChange={onChange} authoring={authoring} diagnostics={[]}
+        activeTab="universe" onTabChange={() => undefined} />,
+    );
+    expect((at(container, "universe.query.where") as HTMLSelectElement).value).toBe("all");
+  });
+
+  it("remembers what is open across tabs", () => {
+    const name = "liquid-rs-leaders";
+    const props = { expressionDescriptions: exprDescriptions[name], onTabChange: () => undefined };
+    const { container, rerender, onChange } = renderEditor(example(name), { ...props, activeTab: "alpha" });
+    fireEvent.click(at(container, "alpha.rules[id=a1].when:open") as HTMLButtonElement);
+    const again = (tab: string) =>
+      rerender(<V3StrategyEditor doc={example(name)} onChange={onChange} authoring={authoring} diagnostics={[]}
+        activeTab={tab} {...props} />);
+    again("universe");
+    again("alpha");
+    expect(at(container, "alpha.rules[id=a1].when")).not.toBeNull();
+    expect(at(container, "alpha.rules[id=a1].when:open")).toBeNull();
+  });
+
+  it("folds the whole Universe query to one line", () => {
+    const name = "liquid-rs-leaders";
+    const { container } = renderEditor(example(name), {
+      activeTab: "universe",
+      expressionDescriptions: exprDescriptions[name],
+    });
+    const toggle = at(container, "universe.query:toggle") as HTMLButtonElement;
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(toggle);
+    expect(at(container, "universe.query.where:open")).toBeNull();
+    expect(screen.getByTestId("query-summary").textContent).toBe(
+      "where liquid and rs_rating is at least parameter min_rs; order by rs_rating desc, ticker asc; limit 100",
+    );
+    // The Universe rules below the query stay on screen.
+    expect(screen.getByRole("article", { name: "Rule u1" })).toBeTruthy();
   });
 });
 

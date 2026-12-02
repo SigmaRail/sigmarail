@@ -22,7 +22,7 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0004](0004-one-expression-grammar.md) | Use one expression and query grammar | Accepted | expression, query or rule node types |
 | [0005](0005-rules-return-effects.md) | Rule actions return effects | Accepted | rules, actions, rule execution |
 | [0006](0006-slot-no-match.md) | Define what no matching rule means per slot | Accepted | slot adapters, Portfolio, Risk, Execution |
-| [0007](0007-explicit-run-settings.md) | Require explicit run settings | Accepted | backtest, optimization, live submission |
+| [0007](0007-explicit-run-settings.md) | Require explicit run settings | Accepted; refined by 0046 | backtest, optimization, live submission |
 | [0008](0008-metric-registry-home.md) | Keep the metric registry with the module registry | Accepted | metric or module registries |
 | [0009](0009-strategy-document-v3.md) | Start strategy document version 3 | Accepted | the strategy document schema |
 | [0010](0010-sql-lowering-with-sqlglot.md) | Lower expressions to SQL through sqlglot (refined by 0018) | Accepted | SQL compilation or query execution |
@@ -60,3 +60,5 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0043](0043-as-raw-conversion.md) | `as_raw` converts an adjusted price to the data date's traded price | Accepted | price bases, order prices from history or adjusted fields, pivots |
 | [0044](0044-pyramid-fields.md) | Positions record their entries, so adds can be written as rules | Accepted | `pos` entry fields, `pos.r`, adding to positions, pyramiding |
 | [0045](0045-group-limits.md) | Allocation can cap positions and weight per group, such as a sector | Accepted | allocation `groups`, sector or industry limits, top N per group |
+| [0046](0046-cost-expressions.md) | A run's costs and fill limit are expressions over each fill | Accepted | run cost model, slippage, commissions and fees, participation limits, the fill model |
+| [0047](0047-pit-classification.md) | Classification fields are read as of the data date, and say when they can't be | Accepted | `sector`, `industry`, `exchange`, `category`, `security_type` in the screener, `ticker_classification_daily` |

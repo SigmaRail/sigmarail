@@ -1156,6 +1156,8 @@ class Query(graphene.ObjectType):
         for index, report in enumerate(reports):
             if "error" in report:
                 return {"error": f"run_{'a' if index == 0 else 'b'}: {report['error']}", "code": report.get("code")}
+            if report.get("status") == "failed":
+                return {"error": f"run_{'a' if index == 0 else 'b'}: the run failed and has no metrics", "code": "run_failed"}
         metrics_a = reports[0].get("metrics", {})
         metrics_b = reports[1].get("metrics", {})
         comparable = (

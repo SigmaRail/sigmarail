@@ -23,7 +23,7 @@ class StrategyV3AuthoringView(APIView):
 
 
 class StrategyV3ValidateView(APIView):
-    """Validate a version 3 document without saving it: diagnostics by rule ID and rule descriptions."""
+    """Validate a version 3 document without saving it: diagnostics by rule ID, rule and expression descriptions."""
 
     def post(self, request: Request) -> Response:
         _, error = _workspace_for_request(request)
@@ -34,6 +34,10 @@ class StrategyV3ValidateView(APIView):
             return Response({"detail": "document is required"}, status=status.HTTP_400_BAD_REQUEST)
         document = body["document"]
         diagnostics = strategy_store.document_diagnostics(document)
-        rules = strategy_store.describe_rules(document) if strategy_store.is_v3_document(document) else {}
-        # Design section 4.3: every problem located by rule ID, and each rule's description.
-        return Response({"valid": not diagnostics, "diagnostics": diagnostics, "rules": rules})
+        v3 = strategy_store.is_v3_document(document)
+        rules = strategy_store.describe_rules(document) if v3 else {}
+        expressions = strategy_store.describe_expressions(document) if v3 else {}
+        # Design section 4.3: every problem located by rule ID, each rule's description, and
+        # each expression's description by editor path (section 3.3), shown when collapsed.
+        return Response({"valid": not diagnostics, "diagnostics": diagnostics, "rules": rules,
+                         "expressions": expressions})
