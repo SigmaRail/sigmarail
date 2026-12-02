@@ -167,6 +167,15 @@ class RenameResult:
     # Price factor measured at the earliest overlap date, as a cross-check of
     # the one measured at the latest (ADR 0024 scales at the latest).
     px_factor_earliest: Optional[float] = None
+    # Price factor the ACTIONS splits of either symbol predict for the moved rows.
+    px_from_splits: Optional[float] = None
+
+    @property
+    def splits_disagree(self) -> bool:
+        """An overlap rescale that the split ratios do not explain."""
+        if not self.moved or self.factor_source != "overlap" or self.px_from_splits is None:
+            return False
+        return abs(self.px_factor / self.px_from_splits - 1) > FACTOR_CHECK_TOLERANCE
 
     @property
     def factor_disagrees(self) -> bool:
@@ -202,6 +211,8 @@ class RenameResult:
             "factor_date": self.factor_date.isoformat() if self.factor_date else None,
             "px_factor_earliest": self.px_factor_earliest,
             "factor_disagrees": self.factor_disagrees,
+            "px_from_splits": self.px_from_splits,
+            "splits_disagree": self.splits_disagree,
         }
 
 
@@ -250,12 +261,14 @@ def plan_rename(
     security: Optional[Listing],
     old_listings: Sequence[Listing],
     splits: Sequence[Tuple[date, Optional[float]]] = (),
+    check_splits: Sequence[Tuple[date, Optional[float]]] = (),
 ) -> RenameResult:
     """Decide what one rename moves, without touching any table.
 
     ``security`` is the TICKERS row of the security the new symbol belongs to;
     ``old_listings`` are the old symbol's own TICKERS rows; ``splits`` are the
     old symbol's split actions (date, ratio), used only when there is no overlap.
+    ``check_splits`` (both symbols' splits) only cross-check an overlap rescale.
     """
     result = RenameResult(rename=rename, table=table, status=NOTHING_TO_MOVE)
     candidates = [b for b in old_bars if b.date <= rename.date]
@@ -314,6 +327,9 @@ def plan_rename(
             first_old, first_new = min(overlap, key=lambda pair: pair[0].date)
             if first_old.close > 0 and first_new.close > 0:
                 result.px_factor_earliest = first_new.close / first_old.close
+            # The factor the splits predict at the same overlap row: the splits
+            # dated after it that its stored copy does not include yet.
+            result.px_from_splits = split_factor(old_bar, check_splits)
         else:
             factors = {split_factor(b, splits) for b in to_move}
             if None in factors:
@@ -348,6 +364,23 @@ class RenameTables:
 
     def price(self, table: str) -> str:
         return {"sep": self.sep, "sfp": self.sfp}[table]
+
+
+def chain_symbols(renames: Sequence[Rename], symbols: Set[str]) -> Set[str]:
+    """The named symbols plus every symbol linked to them by a rename.
+
+    ``--tickers C`` must also run A -> B before B -> C, or A's history would
+    end on B.
+    """
+    out = set(symbols)
+    changed = True
+    while changed:
+        changed = False
+        for rename in renames:
+            if (rename.old in out) != (rename.new in out):
+                out |= {rename.old, rename.new}
+                changed = True
+    return out
 
 
 class ReadOnlyClient:
@@ -565,6 +598,8 @@ class PriceRenamer:
 
         # The renames that can find stored rows: the old symbol has rows, or
         # an earlier rename may have moved rows to it (a chain).
+        if tickers:
+            tickers = chain_symbols(all_renames, tickers)
         self._work = []
         reachable = {table: set(self._stored[table]) for table in PRICE_TABLES}
         for rename in all_renames:
@@ -594,6 +629,7 @@ class PriceRenamer:
                 self._security(table, rename, all_renames),
                 self._listings[table].get(rename.old, []),
                 self._splits_for(rename),
+                sorted(self._splits.get(rename.old, []) + self._splits.get(rename.new, [])),
             )
             if result.status == APPLIED:
                 if self.apply:
@@ -624,26 +660,41 @@ class PriceRenamer:
         removed now. Each was copied to the backup before the log was written.
         """
         result = RenameResult(rename, table, ALREADY_APPLIED)
+        where, params = self._backup_key(table, rename)
         backed_up = sorted({
-            _as_date(r[0]) for r in self._query(
-                f"SELECT DISTINCT date FROM {self.tables.backup} WHERE source_table = {{s:String}} "
-                "AND ticker = {o:String} AND new_ticker = {n:String} AND rename_date = {d:Date}",
-                {"s": table, "o": rename.old, "n": rename.new, "d": rename.date},
-            )
+            _as_date(r[0]) for r in self._query(f"SELECT DISTINCT date FROM {self.tables.backup} WHERE {where}", params)
         })
         left = sorted({b.date for b in self._bars_for(table, rename.old)} & set(backed_up))
         if left:
             result.detail = f"{len(left)} backed-up row(s) still stored under {rename.old}"
             if self.apply:
-                self._delete(table, rename.old, left)
+                self._delete(table, rename, left)
                 result.detail += "; removed"
             self._bars[(table, rename.old)] = [b for b in self._bars_for(table, rename.old) if b.date not in set(left)]
         return result
 
-    def _delete(self, table: str, ticker: str, dates: Sequence[date]) -> None:
+    def _backup_key(self, table: str, rename: Rename) -> Tuple[str, Dict[str, Any]]:
+        return (
+            f"source_table = {{s:String}} AND ticker = {{o:String}} AND new_ticker = {{n:String}} "
+            "AND rename_date = {d:Date}",
+            {"s": table, "o": rename.old, "n": rename.new, "d": rename.date},
+        )
+
+    def _delete(self, table: str, rename: Rename, dates: Sequence[date]) -> None:
+        """Remove the old symbol's backed-up rows, and nothing newer.
+
+        Only row versions no newer than the newest backed-up copy are removed,
+        so a row the loader writes under the old symbol meanwhile survives.
+        The stamp is read from the backup on the server, in its own time zone.
+        """
+        where, params = self._backup_key(table, rename)
+        rows = self._query(f"SELECT max(toUnixTimestamp(lastupdated)) FROM {self.tables.backup} WHERE {where}", params)
+        if not rows or rows[0][0] is None:
+            raise RuntimeError(f"no backup rows for {table} {rename.old} -> {rename.new}; refusing to delete")
         self.client.command(
-            f"DELETE FROM {self.tables.price(table)} WHERE ticker = {{t:String}} AND has({{d:Array(Date)}}, date)",
-            parameters={"t": ticker, "d": list(dates)},
+            f"DELETE FROM {self.tables.price(table)} WHERE ticker = {{t:String}} "
+            "AND has({d:Array(Date)}, date) AND toUnixTimestamp(lastupdated) <= {s:UInt32}",
+            parameters={"t": rename.old, "d": list(dates), "s": int(rows[0][0])},
         )
 
     def _write(self, result: RenameResult) -> None:
@@ -691,7 +742,7 @@ class PriceRenamer:
                 "actions_row",
             ],
         )
-        self._delete(table, rename.old, removed_dates)
+        self._delete(table, rename, removed_dates)
         logger.info(
             "Applied %s %s -> %s (%s): moved %d, superseded %d, kept %d, px %.6g, tr %.6g",
             table, rename.old, rename.new, rename.date,
@@ -725,10 +776,20 @@ def report(results: Sequence[RenameResult], *, applied: bool, limit: int = 25) -
             f"    {r.table} {r.rename.old} -> {r.rename.new} ({r.rename.date}): latest {r.px_factor:.6g}, "
             f"earliest {r.px_factor_earliest:.6g}"
         )
+    unexplained = [r for r in done if r.splits_disagree]
+    lines.append(f"  rescales the ACTIONS split ratios do not explain: {len(unexplained)}")
+    for r in unexplained[:limit]:
+        lines.append(
+            f"    {r.table} {r.rename.old} -> {r.rename.new} ({r.rename.date}): overlap {r.px_factor:.6g}, "
+            f"splits {r.px_from_splits:.6g}"
+        )
     if checks:
         lines.append("Refused by check: " + ", ".join(f"{k}={v}" for k, v in sorted(checks.items())))
-        for r in [r for r in results if r.status == REFUSED][:limit]:
+        refused = [r for r in results if r.status == REFUSED]
+        for r in refused[:limit]:
             lines.append(f"  {r.table} {r.rename.old} -> {r.rename.new} ({r.rename.date}): {r.check}: {r.detail}")
+        if len(refused) > limit:
+            lines.append(f"  ... {len(refused) - limit} more; --report FILE writes every result, or raise --limit")
     if done:
         lines.append("Largest moves:")
         for r in sorted(done, key=lambda r: len(r.moved), reverse=True)[:limit]:
@@ -763,9 +824,6 @@ def main(argv: Optional[List[str]] = None) -> int:
     client = get_client()
     renamer = PriceRenamer(client, apply=args.apply)
     tickers = {t.strip().upper() for v in (args.tickers or []) for t in v.split(",") if t.strip()}
-    if tickers and args.apply:
-        # A subset can apply B -> C before A -> B, leaving A's history on B.
-        parser.error("--tickers is for dry runs; --apply runs every rename so chains apply in order")
     results = renamer.run(tickers=tickers or None)
     print(report(results, applied=args.apply, limit=args.limit), flush=True)
     if args.report:

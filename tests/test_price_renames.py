@@ -29,6 +29,7 @@ from sigmarail.price_renames import (
     Rename,
     RenameTables,
     plan_rename,
+    chain_symbols,
     report,
     split_factor,
 )
@@ -231,6 +232,8 @@ class _FakeClient:
         p = parameters or {}
         if "tickerchangefrom" in sql:
             rows = [(r.date, r.new, r.old, r.name, r.contraname) for r in self.renames]
+        elif "max(toUnixTimestamp(lastupdated))" in sql:
+            rows = [(1591070399,)]
         elif "new_ticker = " in sql:
             rows = [(d,) for d in self.backup_dates]
         elif "SELECT DISTINCT ticker FROM" in sql:
@@ -443,6 +446,8 @@ def test_a_logged_rename_whose_delete_did_not_run_is_finished():
     assert results[0].status == ALREADY_APPLIED and results[0].detail.endswith("removed")
     delete = next(w for w in client.writes if w[0] == "command" and w[1] == "DELETE")
     assert delete[2]["t"] == "MERC" and delete[2]["d"] == _days("2021-09-01", "2021-09-15")
+    # Only versions no newer than the newest backed-up copy are removed.
+    assert delete[2]["s"] == 1591070399
 
 
 def test_rows_before_the_new_securitys_first_price_date_are_their_own_refusal():
@@ -493,8 +498,28 @@ def test_a_two_step_split_chain_applies_each_split_once():
     assert second.moved[0].close == pytest.approx(10.0), "60 / 2 / 3: each split once"
 
 
-def test_tickers_cannot_be_combined_with_apply(monkeypatch):
-    import sigmarail.price_renames as module
-    monkeypatch.setattr("sigmarail.database.get_client", lambda *a, **k: None)
-    with pytest.raises(SystemExit):
-        module.main(["--apply", "--tickers", "C"])
+def test_tickers_take_the_whole_chain_in_date_order():
+    renames = [Rename(date(2019, 3, 1), "A", "B"), Rename(date(2022, 1, 3), "B", "C"),
+               Rename(date(2020, 1, 2), "X", "Y")]
+    assert chain_symbols(renames, {"C"}) == {"A", "B", "C"}
+    bars = {
+        ("sep", "A"): _bars(_days("2018-01-02", "2018-01-31"), 10.0),
+        ("sep", "B"): _bars(_days("2019-03-01", "2019-03-29"), 10.0),
+        ("sep", "X"): _bars(_days("2018-01-02", "2018-01-05"), 10.0),
+    }
+    listings = [("sep", Listing("C", "42", date(2010, 1, 4), None)), ("sep", Listing("Y", "43", date(2010, 1, 4), None))]
+    results = PriceRenamer(_FakeClient(bars, listings, renames)).run(tickers={"C"})
+    assert [(r.rename.old, r.rename.new) for r in results] == [("A", "B"), ("B", "C")]
+
+
+def test_a_rescale_the_split_ratios_explain_is_not_flagged():
+    security = Listing("BRNX", "555", date(2021, 1, 4), None)
+    stored = datetime(2022, 5, 25, 23, 59, 59)
+    old = _bars(_days("2021-01-04", "2022-05-24"), 46200.0, closeunadj=4.40, stored=stored)
+    new = _bars(_days("2022-05-02", "2022-05-24"), 184800.0, closeunadj=4.40)
+    reverse = [(date(2022, 6, 1), 0.25)]  # a 1-for-4 reverse split after the rows were stored
+    explained = plan_rename(BNRG, "sep", old, new, security, [], check_splits=reverse)
+    assert explained.px_from_splits == pytest.approx(4.0) and not explained.splits_disagree
+    unexplained = plan_rename(BNRG, "sep", old, new, security, [], check_splits=[])
+    assert unexplained.splits_disagree
+    assert "split ratios do not explain: 1" in report([unexplained], applied=False)
