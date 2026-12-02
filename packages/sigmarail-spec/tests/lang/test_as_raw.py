@@ -74,3 +74,14 @@ def test_a_query_may_use_it_in_fields_where_and_order_by():
 
 def test_it_describes_itself():
     assert parse_expr(as_raw(ref("close"))).describe().endswith("in the data date's traded share terms")
+
+
+def test_history_of_an_as_raw_price_is_rejected():
+    """ADR 0049: a raw price carried across sessions is rejected, as_raw's result included."""
+    window = {"type": "window", "fn": "max", "of": as_raw(ref("high")), "sessions": lit(20)}
+    lag = {"type": "lag", "of": as_raw(ref("close")), "sessions": lit(5)}
+    for node in (window, lag):
+        assert [(d.code, d.path) for d in check(node)] == [("raw_history_input", "of")], node
+    # A comparison computed within each session carries no basis, so history may count it.
+    count = {"type": "count", "when": {"type": "gt", "left": as_raw(ref("close")), "right": lit(5)}, "sessions": lit(20)}
+    assert check(count) == []

@@ -328,9 +328,14 @@ def _placed_rank(population: exp.Expression, window: Callable[..., exp.Expressio
 #
 # A node that another history node reads is needed on every row, so it uses a sliding
 # frame of the ``n`` rows ending at each row. A node only the data date's row reads uses
-# one aggregate over the ticker's whole partition, restricted to its last ``n`` sessions:
-# ClickHouse recomputes a sliding frame's aggregate for every row, so for long windows the
-# partition form is far cheaper and gives the same value on the data date's row.
+# one aggregate over the ticker's whole partition, restricted to its last ``n`` sessions,
+# which gives the same value on the data date's row.
+#
+# Measured (#182) on ClickHouse 26.5, 8,000 tickers with about 540 sessions read each: a flat
+# 504-session window takes 1.6 s; a nested node with a 500-session sliding frame takes 1.8 s in
+# all, the same as one with a 50-session frame; three levels take 2.0 s; five nested
+# 500-session nodes in one query take 7.1 s and 875 MB. The cost follows the rows read and the
+# number of nodes, not the frame length, so the 504-session lookback cap is the bound.
 
 
 def _series(n: Node, lo: _Lowering) -> HistorySeries:
@@ -413,7 +418,9 @@ def _lag(n: Lag, lo: _Lowering) -> exp.Expression:
     return frame.when(frame.enough(), value)
 
 
-_WINDOW_SQL = {"mean": "avg", "max": "max", "min": "min", "sum": "sum", "std": "stddevPop"}
+# std is stddevPopStable (#182): stddevPop's single-pass formula gives tiny nonzero values, or
+# NaN from a negative variance, for a constant window; the stable form gives 0.
+_WINDOW_SQL = {"mean": "avg", "max": "max", "min": "min", "sum": "sum", "std": "stddevPopStable"}
 
 
 def _window(n: Window, lo: _Lowering) -> exp.Expression:

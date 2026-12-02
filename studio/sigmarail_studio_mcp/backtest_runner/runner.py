@@ -16,7 +16,7 @@ import sys
 import threading
 import time
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -1322,26 +1322,47 @@ def run_job(
 
     # #197: a live backtest takes the Docker slot so no LEAN or end-to-end test run overlaps it.
     # The image is pulled first, so the slot's start grace covers only starting the container.
+    # Pulling and waiting are not run time, so they are left out of elapsed time (#204).
+    paused_from = datetime.utcnow()
     if os.environ.get(DOCKER_SLOT_WAIT_ENV):
         _ensure_lean_image(image)
+    def report_legacy(line: str) -> None:
+        client_w = get_client()
+        try:
+            _insert_job_state(
+                client_w, job_id=job_id, ir_id=ir_id, start_date=start_date, end_date=end_date,
+                status="running", runner_id=runner_id, submitted_at=original_submitted_at,
+                started_at=started_at, lean_output_path=str(output_path), extra_env=json.dumps(merged_env),
+                lean_project=lean_project, last_heartbeat=datetime.utcnow(), last_log_line=line,
+            )
+        finally:
+            client_w.close()
+
     slot_owner = _take_docker_slot(job_id, postgres_control=postgres_control, runner_id=runner_id,
-                                   started_at=started_at, output_path=output_path)
+                                   started_at=started_at, output_path=output_path,
+                                   report_legacy=report_legacy)
     if slot_owner is False:
         lean_config_path.unlink(missing_ok=True)
         return {"job_id": job_id, "status": "cancelled", "lean_project": lean_project,
                 "log_path": str(log_path), "output_path": str(output_path)}
-    from sigmarail_lab.container_watch import ContainerWatch
-
-    watch = ContainerWatch(_lean_container_name(job_id)).start()
+    paused = datetime.utcnow() - paused_from
+    watch = None
+    container_exit = None
     try:
+        # Inside the try, so a failure to start watching still gives the slot back (#204).
+        from sigmarail_lab.container_watch import ContainerWatch
+
+        watch = ContainerWatch(_lean_container_name(job_id)).start()
         returncode = _run_lean_process(
             cmd, lean_root=lean_root, log_path=log_path, job_id=job_id, ir_id=ir_id,
             start_date=start_date, end_date=end_date, started_at=started_at, output_path=output_path,
             postgres_control=postgres_control, runner_id=runner_id, merged_env=merged_env,
             original_submitted_at=original_submitted_at, lean_project=lean_project, get_client=get_client,
+            paused=paused,
         )
     finally:
-        container_exit = watch.result()
+        if watch is not None:
+            container_exit = watch.result()
         lean_config_path.unlink(missing_ok=True)
         if slot_owner:
             from sigmarail_lab.docker_slot import release
@@ -1449,13 +1470,14 @@ def run_job(
         error_msg = _record_failed_run(
             lean_root=lean_root, project=project, output_path=output_path, job_id=job_id,
             start_date=start_date, end_date=end_date, returncode=returncode,
-            error_message=error_msg, engine_log=log_text, container=container_exit.as_record(),
+            error_message=error_msg, engine_log=log_text,
+            container=container_exit.as_record() if container_exit is not None else None,
             clickhouse=(container_ch_host, container_ch_port, container_ch_user,
                         container_ch_password, container_ch_database),
             v3_sessions_json=(output_path / v3_jobs.SESSIONS_ARTIFACT if v3_package is not None else None),
         )
 
-    elapsed_final = int((completed_at - started_at).total_seconds())
+    elapsed_final = int((completed_at - started_at - paused).total_seconds())
     if postgres_control:
         updated = _update_postgres_job(
             job_id, status=final_status, runner_id=runner_id,
@@ -1535,10 +1557,28 @@ def _ensure_lean_image(image: str) -> None:
         logger.warning("Could not check or pull LEAN image %s before the run", image, exc_info=True)
 
 
+def _clickhouse_job_status(job_id: str) -> str | None:
+    """A legacy job's status in ClickHouse ``backtest_jobs``."""
+    from sigmarail_studio_mcp.backtest_runner.ch_client import get_client
+
+    client = get_client()
+    try:
+        rows = client.query("SELECT status FROM backtest_jobs FINAL WHERE job_id = %(jid)s LIMIT 1",
+                            parameters={"jid": job_id}).result_rows
+    finally:
+        client.close()
+    return str(rows[0][0]) if rows else None
+
+
 def _take_docker_slot(
     job_id: str, *, postgres_control: bool, runner_id: str, started_at: datetime, output_path: Path,
+    report_legacy: Any = None,
 ) -> str | None | bool:
     """Take the Docker slot for this job's LEAN container (``sigmarail_lab.docker_slot``).
+
+    While waiting, the job shows stage ``waiting`` and what holds Docker, and its cancellation
+    is checked: in PostgreSQL for pinned runs, in ClickHouse ``backtest_jobs`` for legacy runs,
+    whose ``report_legacy(line)`` writes the line to their job row (#204).
 
     Returns the owner to release, None when this worker doesn't use the slot (the test
     stack's worker, whose test run already holds it), or False when the job was cancelled
@@ -1562,9 +1602,20 @@ def _take_docker_slot(
                 lean_output_path=str(output_path), last_heartbeat=datetime.utcnow(), stage="waiting",
                 last_log_line=f"Waiting for Docker: {reason}",
             )
+        elif report_legacy is not None:
+            try:
+                report_legacy(f"Waiting for Docker: {reason}")
+            except Exception:
+                logger.exception("Could not report the Docker wait of job %s", job_id)
 
     def cancelled() -> bool:
-        return postgres_control and _postgres_job_status(job_id) == "cancelled"
+        if postgres_control:
+            return _postgres_job_status(job_id) == "cancelled"
+        try:
+            return _clickhouse_job_status(job_id) == "cancelled"
+        except Exception:
+            logger.exception("Could not check whether job %s was cancelled", job_id)
+            return False
 
     try:
         acquire(owner, _lean_container_name(job_id), wait_seconds=wait_seconds, on_wait=on_wait,
@@ -1582,8 +1633,13 @@ def _run_lean_process(
     cmd: list[str], *, lean_root: Path, log_path: Path, job_id: str, ir_id: str, start_date: str,
     end_date: str, started_at: datetime, output_path: Path, postgres_control: bool, runner_id: str,
     merged_env: dict[str, str], original_submitted_at: datetime, lean_project: str, get_client: Any,
+    paused: timedelta = timedelta(0),
 ) -> int:
-    """Run LEAN, report progress and stop it on cancellation; return its exit code."""
+    """Run LEAN, report progress and stop it on cancellation; return its exit code.
+
+    ``paused`` is time since ``started_at`` that was not run time (pulling the image, waiting
+    for the Docker slot); it is left out of elapsed and remaining time.
+    """
     with open(log_path, "wb") as log_fh:
         proc = subprocess.Popen(
             cmd, cwd=str(lean_root), stdout=log_fh, stderr=subprocess.STDOUT,
@@ -1599,7 +1655,7 @@ def _run_lean_process(
                     if proc.poll() is not None:
                         break
                     prog, sim_d, last_line = _parse_progress_from_log(log_path, start_date, end_date)
-                    elapsed = int((datetime.utcnow() - started_at).total_seconds())
+                    elapsed = int((datetime.utcnow() - started_at - paused).total_seconds())
                     est_rem = max(0, int((elapsed / prog) - elapsed)) if prog > 0.02 else 0
 
                     cancelled = False

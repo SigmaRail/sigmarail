@@ -31,7 +31,10 @@ fi
 
 SLOT_OWNER="lean-smoke-local-$$"
 "$ROOT/scripts/docker-slot.sh" acquire "$SLOT_OWNER" "${SIGMARAIL_TEST_SLOT_WAIT:-0}"
-trap '"$ROOT/scripts/docker-slot.sh" release "$SLOT_OWNER" || true' EXIT INT TERM
+trap '"$ROOT/scripts/docker-slot.sh" release "$SLOT_OWNER" || true' EXIT
+# A signal exits, and exit runs the EXIT trap above once (#204).
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 PY=$(command -v python3.11)
 export SIGMARAIL_LEAN_SMOKE=1

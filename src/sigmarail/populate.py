@@ -10,7 +10,8 @@ import yaml
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
-from datetime import datetime, timedelta
+from collections import defaultdict
+from datetime import date, datetime, timedelta
 import pandas as pd
 
 if __name__ == '__main__' and __package__ is None:
@@ -40,11 +41,15 @@ from sigmarail.transform_sql import (
     transform_catalog,
     view_name_for,
 )
+from sigmarail import ch_deletes
 from sigmarail.refresh_scope import (
     PRICE_SOURCES,
     RefreshPlan,
     detect_restatements,
+    find_target_stale,
+    is_session_dated,
     latest_target_date,
+    target_stale_dates_query,
     price_derived_targets,
     transform_benchmarks,
     transform_grain,
@@ -52,6 +57,14 @@ from sigmarail.refresh_scope import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _to_date(value) -> date:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    return date.fromisoformat(str(value)[:10])
 
 
 def _metric_sql_sort_key(path: Path) -> Tuple[int, str]:
@@ -112,6 +125,8 @@ class DataPopulator:
     # chunks of this many days (ADR 0031: full history, few tickers).
     SCOPED_TICKER_BATCH = 250
     SCOPED_CHUNK_DAYS = 3650
+    # Stale tickers whose keys are read and deleted together (ADR 0024).
+    STALE_DELETE_BATCH = 50
 
     def __init__(self, modules: Optional[List[str]] = None):
         """Initialize the DataPopulator for the core or selected modules."""
@@ -1238,14 +1253,26 @@ class DataPopulator:
                 "add \"grain\": \"ticker\" or \"date\" to its view COMMENT and re-register views"
             )
         chunk_size_days = self._get_chunk_size_for_transform(spec)
+        merge_table = self._transform_target_table(spec)
+        # ADR 0024: replace, not upsert. Each target finds its own rows whose
+        # (ticker, date) SEP/SFP no longer has, so a run that stopped part way
+        # leaves nothing behind for the next one to miss. The refresh window
+        # widens to cover them, and they are removed after the refresh, so a
+        # stop in between leaves them for the next run to find again. Only
+        # targets declared session-dated are checked (refresh_scope.
+        # SESSION_DATED_TARGETS): a calendar-dated target's rows would look stale.
+        stale = {} if plan_only or not is_session_dated(merge_table) else self._stale_in_target(merge_table)
         if chunk_size_days is None:
-            # Unchunked transforms rebuild their whole target on each run.
+            # Unchunked transforms rewrite every date of their target on each
+            # run (a plain INSERT of the whole view); stale keys are removed
+            # after it, as for chunked ones.
             logger.info(f"Processing transform: {label} (complete timeframe)")
             print(f"🔄 Processing: {label} (complete timeframe)", flush=True)
             if plan_only:
                 return
             if not self._execute_transform_without_params(spec):
                 raise Exception(f"Failed to execute {label}")
+            self._remove_stale_keys(merge_table, stale)
             print(f"✅ Completed: {label}", flush=True)
             return
 
@@ -1259,6 +1286,16 @@ class DataPopulator:
             else:
                 ticker_scope = plan.tickers
                 history_start = plan.history_start.strftime('%Y-%m-%d')
+        if stale:
+            first_stale = min(first for first, _ in stale.values()).strftime('%Y-%m-%d')
+            if grain == 'ticker':
+                # The stale tickers' remaining rows are rewritten from source.
+                ticker_scope = sorted(set(ticker_scope) | set(stale))
+                history_start = min(history_start or first_stale, first_stale)
+            else:
+                # Removing a ticker's rows changes cross-sectional outputs
+                # (ranks, breadth) on those dates for every ticker.
+                date_start = min(date_start, first_stale)
 
         if ticker_scope and history_start < date_start:
             msg = (
@@ -1273,7 +1310,6 @@ class DataPopulator:
         if plan_only:
             return
 
-        merge_table = self._transform_target_table(spec)
         if ticker_scope:
             # Rows from date_start on are rewritten for every ticker below.
             scoped_end = (datetime.strptime(date_start, '%Y-%m-%d') - timedelta(days=1)).strftime('%Y-%m-%d')
@@ -1306,7 +1342,66 @@ class DataPopulator:
                 merge_table=merge_table, force_refresh=True,
             ):
                 raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
+        self._remove_stale_keys(merge_table, stale)
         print(f"✅ Completed: {label}", flush=True)
+
+    def _stale_in_target(self, target: Optional[str]) -> Dict[str, Tuple[date, int]]:
+        """Tickers with rows in ``target`` that SEP/SFP no longer has: ticker -> (first date, rows).
+
+        Targets without ``ticker`` and ``date`` columns have none.
+        """
+        if not target:
+            return {}
+        columns = {
+            str(r[0]) for r in self.client.query(
+                "SELECT name FROM system.columns WHERE database = currentDatabase() AND table = {t:String}",
+                parameters={"t": target},
+            ).result_rows
+        }
+        if not {"ticker", "date"} <= columns:
+            return {}
+        return find_target_stale(self.client, target, settings=self._populate_query_settings())
+
+    def _remove_stale_keys(self, target: Optional[str], stale: Dict[str, Tuple[date, int]]) -> None:
+        """Delete exactly the stale (ticker, date) keys from ``target`` and report them.
+
+        Runs after the target's refresh. Each ticker's stale dates become
+        ranges that never span one of its dates SEP/SFP still has, sent as
+        parameters, and each DELETE is submitted and polled
+        (``ch_deletes.delete_and_wait``). The nightly log gets one
+        ``STALE ROWS REMOVED`` line per target: rows, tickers, and each
+        ticker's first stale date and row count.
+        """
+        if not target or not stale:
+            return
+        query = lambda sql, params: self.client.query(  # noqa: E731
+            sql, parameters=params, settings=self._populate_query_settings()
+        ).result_rows
+        names = sorted(stale)
+        removed = 0
+        for b in range(0, len(names), self.STALE_DELETE_BATCH):
+            batch = names[b:b + self.STALE_DELETE_BATCH]
+            doomed: Dict[str, List[date]] = defaultdict(list)
+            keep: Dict[str, List[date]] = defaultdict(list)
+            for ticker, day, is_stale in query(target_stale_dates_query(target), {"tickers": batch}):
+                (doomed if is_stale else keep)[str(ticker)].append(_to_date(day))
+            items = [(t, ch_deletes.date_ranges(doomed[t], keep[t])) for t in batch if doomed[t]]
+            for statement in ch_deletes.range_statements(items):
+                where, params = ch_deletes.where_ranges(statement)
+                ch_deletes.delete_and_wait(
+                    self.client, query, target, where, params,
+                    rerun_hint="then rerun populate; the stale rows are found again",
+                )
+            removed += sum(len(doomed[t]) for t in batch)
+        preview = ", ".join(
+            f"{t} {stale[t][1]} from {stale[t][0]}" for t in names[:20]
+        ) + (f", … (+{len(names) - 20} more)" if len(names) > 20 else "")
+        line = (
+            f"STALE ROWS REMOVED from {target}: {removed} row(s) of {len(names)} ticker(s) "
+            f"that SEP/SFP no longer has: {preview}"
+        )
+        logger.warning(line)
+        print(f"🧹 {line}", flush=True)
 
     def _verify_screener_price_tech_coverage(self, end_date: str) -> None:
         """Fail if the latest processed price-spine date is missing or partial.

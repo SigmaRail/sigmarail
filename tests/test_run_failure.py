@@ -104,8 +104,23 @@ def test_a_silent_stop_without_oom_says_it_was_not_a_memory_kill():
     record = build_failure_record(returncode=1, error_message="lean exited rc=1", engine_log=SILENT_LOG,
                                   container={"oom_killed": False, "exit_code": 1})
 
-    assert record["cause"].endswith("Its container was not killed for memory (OOMKilled false, exit code 1).")
+    assert record["cause"].endswith("Its container exited (it was not killed for memory, exit code 1).")
     assert "likely" not in record["cause"]
+
+
+def test_an_oom_event_alone_is_reported_as_such():
+    # #204: a child process killed for memory while the container itself was not OOM-killed.
+    record = build_failure_record(returncode=1, error_message="lean exited rc=1", engine_log=SILENT_LOG,
+                                  container={"oom_killed": False, "oom_event": True, "exit_code": 1})
+    assert record["cause"].endswith(
+        "Its container exited (a process in it was killed for memory, but the container was not OOM-killed, "
+        "exit code 1).")
+
+    # The event without the container's state: only what Docker reported.
+    record = build_failure_record(returncode=1, error_message="lean exited rc=1", engine_log=SILENT_LOG,
+                                  container={"oom_killed": None, "oom_event": True, "exit_code": 137})
+    assert record["cause"] == ("Docker reported an out-of-memory kill in LEAN's container, exit code 137 after: "
+                               "AlgorithmManager.Run(): Firing On End Of Algorithm....")
 
 
 def test_a_runtime_error_stays_the_cause_when_the_container_was_not_oom_killed():

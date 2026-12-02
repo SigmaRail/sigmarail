@@ -804,16 +804,17 @@ class _History(Node):
                          "a rank is taken across rows on one session, so history can't be taken of it")
                 ok = False
                 continue
-            raw = sorted({f"{r.ns}.{r.field}" for r in _walk_refs(node)
-                          if (spec := cx.catalog.get(r.ns, r.field)) is not None and spec.basis == "raw"})
-            if raw:
-                cx.error("raw_history_input", _join(path, name),
-                         f"{', '.join(raw)} is a raw price, which a split inside the window would change; "
-                         "use a split_adjusted or total_return field")
-                ok = False
-                continue
             t = node.check(cx, _join(path, name))
             if t is None:
+                ok = False
+            elif t.basis == "raw":
+                # ADR 0049: a raw price carried across sessions is on different share bases after
+                # a split. A comparison or same-basis ratio computed within a session is not.
+                raw = sorted({f"{r.ns}.{r.field}" for r in _walk_refs(node)
+                              if (spec := cx.catalog.get(r.ns, r.field)) is not None and spec.basis == "raw"})
+                cx.error("raw_history_input", _join(path, name),
+                         f"{', '.join(raw) or 'the input'} is a raw price, which a split inside the window would "
+                         "change; compare it within the session, or use a split_adjusted or total_return field")
                 ok = False
             else:
                 typed[name] = t

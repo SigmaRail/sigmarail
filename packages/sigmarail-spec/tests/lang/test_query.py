@@ -111,6 +111,12 @@ def test_limit_must_be_a_number_from_literals_or_parameters():
     assert codes(query(limit=lit("ten"))) == ["type_mismatch"]
     assert codes(query(limit=ref("closeunadj"))) == ["limit_not_constant"]
     assert codes(query(limit=ref("max_names", "param")), {"max_names": 50}) == []
+    # #182: a history node of literals still reads each ticker's sessions, which SQL can't do
+    # before it knows the row limit.
+    assert codes(query(limit={"type": "lag", "of": lit(3), "sessions": lit(2)})) == ["limit_not_constant"]
+    assert codes(query(limit={"type": "add", "left": lit(1), "right": {
+        "type": "window", "fn": "max", "of": ref("max_names", "param"), "sessions": lit(2)}}),
+        {"max_names": 50}) == ["limit_not_constant"]
 
 
 def test_parameters_must_be_supplied_and_typed():

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-from datetime import date
+from datetime import date, timedelta
 from types import SimpleNamespace
 from typing import List
 
@@ -22,6 +22,7 @@ from sigmarail.refresh_scope import (
     price_coverage_query,
     price_derived_targets,
     restatement_query,
+    stale_rows_query,
     ticker_ranges,
     transform_benchmarks,
     transform_grain,
@@ -97,16 +98,21 @@ def test_plan_ranges_and_benchmarks():
 
 
 class _FakeClient:
-    def __init__(self, tickers, rows_by_low, missing_by_low=None):
+    def __init__(self, tickers, rows_by_low, missing_by_low=None, stale_by_low=None):
         self.tickers = tickers
         self.rows_by_low = rows_by_low
         self.missing_by_low = missing_by_low or {}
+        self.stale_by_low = stale_by_low or {}
         self.calls: List[dict] = []
         self.coverage_calls: List[dict] = []
+        self.stale_calls: List[dict] = []
 
     def query(self, sql, parameters=None, settings=None):
         if parameters is None:
             return SimpleNamespace(result_rows=[(t,) for t in self.tickers])
+        if "first_stale" in sql:
+            self.stale_calls.append(parameters)
+            return SimpleNamespace(result_rows=self.stale_by_low.get(parameters["lo"], []))
         if "daily_metrics" in sql:
             self.calls.append(parameters)
             return SimpleNamespace(result_rows=self.rows_by_low.get(parameters["lo"], []))
@@ -186,6 +192,35 @@ def test_an_old_spine_gap_inside_a_dividend_restatement_moves_the_action_date_ba
     assert plan.restated["AAA"].first_diff == date(1998, 1, 2)
 
 
+def test_stored_rows_the_source_no_longer_has_join_the_plan_as_stale():
+    # MERC's history moved to MERCQ (ADR 0024): its stored rows have no SEP
+    # row any more. It is restated from its first stale date and listed for
+    # replacement; MERCQ's filled rows come in as missing spine rows.
+    client = _FakeClient(
+        ["MERC", "MERCQ"], {},
+        {"": [("MERCQ", date(1997, 12, 31), date(2021, 9, 29))]},
+        {"": [("MERC", date(1997, 12, 31), date(2026, 11, 20))]},
+    )
+    plan = detect_restatements(client, buckets=1)
+    assert client.stale_calls == client.calls
+    assert plan.stale_from == {"MERC": date(1997, 12, 31)}
+    assert plan.restated["MERC"].action_date == date(1997, 12, 31)
+    assert plan.restated["MERC"].split_adjusted_changed is False
+    assert plan.tickers == ["MERC", "MERCQ"]
+    assert "1 with stored rows SEP/SFP no longer has" in plan.summary()
+
+
+def test_a_failed_stale_rows_query_fails_the_plan():
+    class _Failing(_FakeClient):
+        def query(self, sql, parameters=None, settings=None):
+            if parameters is not None and "first_stale" in sql:
+                raise RuntimeError("TIMEOUT_EXCEEDED")
+            return super().query(sql, parameters, settings)
+
+    with pytest.raises(RuntimeError, match="TIMEOUT_EXCEEDED"):
+        detect_restatements(_Failing(["AAA"], {}), buckets=1)
+
+
 def test_a_failed_coverage_query_fails_the_plan():
     class _Failing(_FakeClient):
         def query(self, sql, parameters=None, settings=None):
@@ -243,6 +278,7 @@ def _populator(latest="2026-11-27"):
     pop.calls = []
     pop._latest_target_start = lambda target: latest
     pop._get_freshness_start_date_for_source = lambda *a, **k: None
+    pop._stale_in_target = lambda target: {}  # no client: nothing stale (see _target_populator)
 
     def run(spec, start, end, size, merge_table=None, force_refresh=False):
         pop.calls.append((start, end, None if pop._chunk_scope is None else list(pop._chunk_scope), force_refresh))
@@ -328,6 +364,212 @@ def test_plan_only_executes_nothing():
     pop = _populator()
     pop._run_planned_transform(_spec("daily_metrics", "ticker"), PLAN, {"daily_metrics"}, "2026-11-30", plan_only=True)
     assert pop.calls == []
+
+
+class _Target:
+    """A price-derived target over synthetic source keys, answering populate's reads and writes."""
+
+    def __init__(self, source, stored, columns=("ticker", "date", "close"), fail_deletes=0):
+        self.source = set(source)  # (ticker, date) SEP/SFP still has
+        self.rows = set(stored)  # (ticker, date) the target holds
+        self.columns = columns
+        self.deletes: List[dict] = []
+        self.delete_settings: List[dict] = []
+        self.fail_deletes = fail_deletes  # DELETE statements to accept before one fails
+
+    def query(self, sql, parameters=None, settings=None):
+        p = parameters or {}
+        if "system.columns" in sql:
+            rows = [(c,) for c in self.columns]
+        elif "system.mutations" in sql:
+            rows = []
+        elif "SELECT DISTINCT ticker FROM tickers" in sql:
+            rows = [(t,) for t in sorted({t for t, _ in self.source | self.rows})]
+        elif "AS stale_rows" in sql:
+            lo, hi = p["lo"], p["hi"]
+            found = {}
+            for t, d in sorted(self.rows - self.source):
+                if t >= lo and (hi == "" or t < hi):
+                    first, n = found.get(t, (d, 0))
+                    found[t] = (min(first, d), n + 1)
+            rows = [(t, first, n) for t, (first, n) in sorted(found.items())]
+        elif "AS stale" in sql:
+            rows = [(t, d, (t, d) not in self.source) for t, d in sorted(self.rows) if t in p["tickers"]]
+        else:
+            raise AssertionError(sql)
+        return SimpleNamespace(result_rows=rows)
+
+    def command(self, sql, parameters=None, settings=None):
+        assert sql.startswith("DELETE FROM")
+        if self.fail_deletes == 0:
+            raise RuntimeError("Code: 159. TIMEOUT_EXCEEDED")
+        self.fail_deletes -= 1
+        p = dict(parameters or {})
+        self.deletes.append(p)
+        self.delete_settings.append(dict(settings or {}))
+        for key, lo in p.items():
+            if key.startswith("a"):
+                ticker, hi = p["t" + key[1:].split("_")[0]], p["b" + key[1:]]
+                self.rows = {(t, d) for t, d in self.rows if not (t == ticker and lo <= d <= hi)}
+
+    def refresh(self, start, end, scope):
+        """What a refresh writes: the source's keys in [start, end] for the scope."""
+        lo, hi = date.fromisoformat(start), date.fromisoformat(end)
+        self.rows |= {(t, d) for t, d in self.source if lo <= d <= hi and (scope is None or t in scope)}
+
+
+def _days(n, start=date(2026, 11, 2)):
+    out, d = [], start
+    while len(out) < n:
+        if d.weekday() < 5:
+            out.append(d)
+        d += timedelta(days=1)
+    return out
+
+
+DAYS = _days(15)  # 2026-11-02 .. 2026-11-20
+
+
+def _stale_world(**kw):
+    # OLD's history moved away (a rename): SEP has none of it. MIX keeps its
+    # first ten sessions in SEP; its last five are gone. AAA is untouched.
+    source = {("AAA", d) for d in DAYS} | {("MIX", d) for d in DAYS[:10]}
+    stored = source | {("OLD", d) for d in DAYS} | {("MIX", d) for d in DAYS[10:]}
+    return _Target(source, stored, **kw)
+
+
+def _target_populator(target, *, fail_chunks=0, latest="2026-11-20"):
+    pop = _populator(latest=latest)
+    del pop._stale_in_target  # the real per-target check, against the simulated target
+    pop.client = target
+    pop._populate_query_settings = lambda *a, **k: {}
+    failures = {"left": fail_chunks}
+
+    def run(spec, start, end, size, merge_table=None, force_refresh=False):
+        if failures["left"]:
+            failures["left"] -= 1
+            return False
+        scope = None if pop._chunk_scope is None else list(pop._chunk_scope)
+        pop.calls.append((start, end, scope, force_refresh))
+        target.refresh(start, end, scope)
+        return True
+
+    pop._execute_transform_for_chunk_with_recovery = run
+    pop._execute_transform_without_params = lambda spec: target.refresh("1990-01-01", "2100-01-01", None) or True
+    return pop
+
+
+@pytest.fixture
+def fast_deletes(monkeypatch):
+    import sigmarail.ch_deletes as ch
+    monkeypatch.setattr(ch, "DELETE_POLL_SECONDS", 0)
+
+
+def test_a_targets_stale_keys_are_removed_after_its_refresh_and_reported(fast_deletes, capsys):
+    target = _stale_world(fail_deletes=10)
+    pop = _target_populator(target)
+    pop._run_planned_transform(_spec("daily_prices", "ticker"), RefreshPlan(), {"daily_prices"}, "2026-11-20")
+    assert target.rows == target.source, "exactly the keys SEP/SFP no longer has are gone"
+    # The stale tickers were rewritten from source over the stale window first.
+    scoped = [c for c in pop.calls if c[2] is not None]
+    assert scoped and scoped[0][0] == "2026-11-02" and set(scoped[0][2]) == {"MIX", "OLD"}
+    assert target.delete_settings == [{"lightweight_deletes_sync": 0}], "submitted, then polled"
+    # MIX's deleted range stops before its dates SEP still has.
+    assert {(v) for k, v in target.deletes[0].items() if k.startswith("a")} == {DAYS[0], DAYS[10]}
+    out = capsys.readouterr().out
+    assert "STALE ROWS REMOVED from daily_prices: 20 row(s) of 2 ticker(s)" in out
+    assert "MIX 5 from 2026-11-16, OLD 15 from 2026-11-02" in out
+
+
+def test_a_refresh_that_stops_leaves_the_stale_keys_and_the_rerun_removes_them(fast_deletes):
+    target = _stale_world(fail_deletes=10)
+    with pytest.raises(Exception, match="Failed to execute"):
+        _target_populator(target, fail_chunks=1)._run_planned_transform(
+            _spec("screener_price_tech_daily", "ticker"), RefreshPlan(), {"screener_price_tech_daily"}, "2026-11-20")
+    assert ("OLD", DAYS[0]) in target.rows and target.deletes == [], "nothing deleted before the refresh"
+    # The next night's plan no longer lists them (daily_metrics was fixed);
+    # the target finds its own stale keys again.
+    _target_populator(target)._run_planned_transform(
+        _spec("screener_price_tech_daily", "ticker"), RefreshPlan(), {"screener_price_tech_daily"}, "2026-11-20")
+    assert target.rows == target.source
+
+
+def test_a_delete_that_stops_part_way_is_finished_by_the_rerun(fast_deletes, monkeypatch):
+    # One DELETE per ticker (batch of one): the first succeeds, the second fails.
+    monkeypatch.setattr(DataPopulator, "STALE_DELETE_BATCH", 1)
+    target = _stale_world(fail_deletes=1)
+    with pytest.raises(RuntimeError, match="TIMEOUT_EXCEEDED"):
+        _target_populator(target)._run_planned_transform(
+            _spec("daily_prices", "ticker"), RefreshPlan(), {"daily_prices"}, "2026-11-20")
+    assert target.rows != target.source, "MIX was removed, OLD is still there"
+    target.fail_deletes = 10
+    _target_populator(target)._run_planned_transform(
+        _spec("daily_prices", "ticker"), RefreshPlan(), {"daily_prices"}, "2026-11-20")
+    assert target.rows == target.source, "no hole: rows SEP still has were never deleted"
+
+
+@pytest.fixture
+def declared(monkeypatch):
+    """Declare extra targets session-dated for one test."""
+    import sigmarail.refresh_scope as rs
+
+    def declare(*targets):
+        monkeypatch.setattr(rs, "SESSION_DATED_TARGETS", rs.SESSION_DATED_TARGETS | set(targets))
+    return declare
+
+
+def test_date_scoped_targets_refresh_every_ticker_from_the_first_stale_date(fast_deletes, declared):
+    declared("relative_strength_ranks")
+    target = _stale_world(fail_deletes=10)
+    pop = _target_populator(target)
+    pop._run_planned_transform(_spec("relative_strength_ranks", "date"), RefreshPlan(), {"relative_strength_ranks"}, "2026-11-20")
+    assert pop.calls[0][0] == "2026-11-02" and all(c[2] is None for c in pop.calls)
+    assert target.rows == target.source
+
+
+def test_unchunked_targets_remove_stale_keys_after_their_full_rewrite(fast_deletes):
+    target = _stale_world(fail_deletes=10)
+    spec = _spec("broad_market_constituents", "date")
+    spec.config.pop("chunk_size")
+    _target_populator(target)._run_planned_transform(spec, RefreshPlan(), {"broad_market_constituents"}, "2026-11-20")
+    assert target.rows == target.source
+
+
+def test_a_calendar_dated_target_is_never_checked(fast_deletes):
+    # weekly_metrics dates each week by its Monday. A Monday holiday, or a
+    # Monday the ticker did not trade, has no SEP row; the row is not stale.
+    monday_holiday = date(2026, 1, 19)  # Martin Luther King Jr. Day
+    source = {("AAA", d) for d in _days(5, start=date(2026, 1, 20))}
+    target = _Target(source, source | {("AAA", monday_holiday)}, fail_deletes=10)
+    target.query = (lambda original: lambda sql, parameters=None, settings=None: (
+        pytest.fail("a calendar-dated target is never checked") if "stale" in sql else original(sql, parameters, settings)
+    ))(target.query)
+    _target_populator(target, latest="2026-01-23")._run_planned_transform(
+        _spec("weekly_metrics", "ticker"), RefreshPlan(), {"weekly_metrics"}, "2026-01-23")
+    assert ("AAA", monday_holiday) in target.rows and target.deletes == []
+
+
+def test_only_session_dated_targets_are_declared():
+    from sigmarail.refresh_scope import SESSION_DATED_TARGETS, is_session_dated
+    targets = {spec.target for spec in discover_transform_specs()}
+    assert SESSION_DATED_TARGETS <= targets, "every declared target exists"
+    for calendar_dated in ("weekly_metrics", "weekly_metrics_derived", "daily_fundamentals", "daily_price_sequence"):
+        assert not is_session_dated(calendar_dated)
+    assert not is_session_dated(None) and not is_session_dated("")
+
+
+def test_tables_without_ticker_and_date_are_not_checked_or_deleted(fast_deletes, declared):
+    declared("market_breadth_daily")
+    target = _stale_world(columns=("date", "breadth"))
+    _target_populator(target)._run_planned_transform(_spec("market_breadth_daily", "date"), RefreshPlan(), {"market_breadth_daily"}, "2026-11-20")
+    assert target.deletes == [] and ("OLD", DAYS[0]) in target.rows
+
+
+def test_plan_only_neither_checks_nor_deletes():
+    target = _stale_world()
+    target.query = lambda *a, **k: pytest.fail("plan-only reads nothing")
+    _target_populator(target)._run_planned_transform(
+        _spec("daily_prices", "ticker"), RefreshPlan(), {"daily_prices"}, "2026-11-20", plan_only=True)
 
 
 def test_chunk_params_carry_the_ticker_scope():
@@ -452,7 +694,37 @@ def _check_coverage(rows: dict) -> None:
     assert rows["EEE"] == ["2024-01-01", "2025-02-21"]
 
 
+_SYNTHETIC_STALE = """
+-- OLD: a renamed symbol whose rows were moved away (ADR 0024); daily_metrics
+-- and daily_prices still hold sessions 0-49, SEP has none. HHH lost its
+-- TICKERS row but keeps its SEP rows, so it is not stale. MIX: SEP still has
+-- sessions 0-9; sessions 10-19 are stored but gone from SEP.
+INSERT INTO daily_metrics SELECT 'OLD', d, p, p, p, p, 1000, p, now() FROM base WHERE t = 'BBB' AND i < 50;
+INSERT INTO daily_prices SELECT 'OLD', d, now() FROM base WHERE t = 'BBB' AND i < 50;
+INSERT INTO sep SELECT 'HHH', d, p, p, p, p, 1000, p, now() FROM base WHERE t = 'BBB' AND i < 5;
+INSERT INTO daily_metrics SELECT 'HHH', d, p, p, p, p, 1000, p, now() FROM base WHERE t = 'BBB' AND i < 5;
+INSERT INTO sep SELECT 'MIX', d, p, p, p, p, 1000, p, now() FROM base WHERE t = 'BBB' AND i < 10;
+INSERT INTO daily_prices SELECT 'MIX', d, now() FROM base WHERE t = 'BBB' AND i < 20;
+"""
+
+
+def _check_stale(rows: dict) -> None:
+    assert set(rows) == {"OLD", "MIX"}
+    assert rows["OLD"] == ["2024-01-01", "2024-03-08"]
+    assert rows["MIX"] == ["2024-01-15", "2024-01-26"]
+
+
 _needs_local = pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
+
+
+@_needs_local
+def test_stale_rows_query_on_synthetic_prices():
+    _check_stale(_run_local(_SYNTHETIC + _SYNTHETIC_SPINE + _SYNTHETIC_STALE, stale_rows_query()))
+
+
+@pytest.mark.integration
+def test_stale_rows_query_on_the_test_clickhouse(global_client):
+    _check_stale(_run_server(_SYNTHETIC + _SYNTHETIC_SPINE + _SYNTHETIC_STALE, stale_rows_query()))
 
 
 @_needs_local
@@ -477,3 +749,32 @@ def test_restatement_query_on_the_test_clickhouse(global_client):
 @pytest.mark.integration
 def test_price_coverage_query_on_the_test_clickhouse(global_client):
     _check_coverage(_run_server(_SYNTHETIC + _SYNTHETIC_SPINE, price_coverage_query()))
+
+
+def _check_target_stale(rows: dict) -> None:
+    # daily_prices holds OLD's 50 moved-away sessions and MIX's 10 gone ones.
+    assert rows == {"OLD": ["2024-01-01", "50"], "MIX": ["2024-01-15", "10"]}
+
+
+def _run_local_dates(script: str, query: str) -> list:
+    out = subprocess.run(
+        ["clickhouse", "local", "--param_tickers=['MIX']", "--multiquery", "--query", script + query + " FORMAT TSV;"],
+        capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL, check=True,
+    ).stdout
+    return [r.split("\t") for r in out.strip().splitlines()]
+
+
+@_needs_local
+def test_target_stale_queries_on_synthetic_prices():
+    from sigmarail.refresh_scope import target_stale_dates_query, target_stale_query
+    script = _SYNTHETIC + _SYNTHETIC_SPINE + _SYNTHETIC_STALE
+    _check_target_stale(_run_local(script, target_stale_query("daily_prices")))
+    rows = _run_local_dates(script, target_stale_dates_query("daily_prices"))
+    assert len(rows) == 20 and {r[0] for r in rows} == {"MIX"}
+    assert [r[2] for r in rows] == ["0"] * 10 + ["1"] * 10, "SEP keeps sessions 0-9; 10-19 are stale"
+
+
+@pytest.mark.integration
+def test_target_stale_query_on_the_test_clickhouse(global_client):
+    from sigmarail.refresh_scope import target_stale_query
+    _check_target_stale(_run_server(_SYNTHETIC + _SYNTHETIC_SPINE + _SYNTHETIC_STALE, target_stale_query("daily_prices")))
