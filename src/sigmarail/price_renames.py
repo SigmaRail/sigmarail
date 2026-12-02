@@ -11,9 +11,10 @@ an ACTIONS ``tickerchangefrom`` row (``date``, ``ticker`` = new symbol,
   new security's span (its ``firstpricedate`` to the rename date) and only when
   the old symbol has no TICKERS row of its own, under another permaticker,
   covering that date.
-* **Same security, by overlap.** On every date where both symbols have a
-  row, ``closeunadj`` must agree within $0.01 or 0.1%, whichever is larger.
-  One disagreement refuses the whole rename.
+* **Same security, by overlap.** On every candidate date where the new symbol
+  also has a row, ``closeunadj`` must agree within $0.01 or 0.1%, whichever is
+  larger. One disagreement refuses the whole rename. Later rows are not
+  compared: they belong to a later company under a reused symbol.
 * **New basis.** Moved rows are rescaled at the latest overlap date: prices by
   new / old ``close``, ``closeadj`` by new / old ``closeadj``, ``volume`` by
   old / new ``close``. ``closeunadj`` never changes. With no overlap, the
@@ -305,7 +306,11 @@ def plan_rename(
         return refuse(OLD_SYMBOL_LISTING if covered else BEFORE_FIRST_PRICE, detail)
 
     new_by_date = {b.date: b for b in new_bars}
-    overlap = [(b, new_by_date[b.date]) for b in old_bars if b.date in new_by_date]
+    # Rule 3 read as a whole: "Candidate rows" are the old symbol's rows on or
+    # before the rename date, and "Same security, by overlap" compares those.
+    # Later rows belong to a later company under a reused symbol (SATS is
+    # Strive from 2026-10-20) and must not refuse the rename.
+    overlap = [(b, new_by_date[b.date]) for b in candidates if b.date in new_by_date]
     for old_bar, new_bar in overlap:
         if not closeunadj_agrees(old_bar.closeunadj, new_bar.closeunadj):
             return refuse(

@@ -64,7 +64,7 @@ MERCQ_SECURITY = Listing("MERCQ", "199999", date(1997, 12, 31), None)
 def test_merc_history_moves_to_mercq_and_fills_only_missing_dates():
     old = _bars(_days("2021-09-01", "2021-10-29"), 10.0)
     old += _bars(_days("2026-11-23", "2026-11-25"), 3.0)  # after the rename: stays
-    new = _bars(_days("2021-09-30", "2026-11-20"), 10.0)
+    new = _bars(_days("2021-09-30", "2026-11-25"), 10.0)
     result = plan_rename(MERC, "sep", old, new, MERCQ_SECURITY, [])
     assert result.status == APPLIED
     moved = [b.date for b in result.moved]
@@ -198,15 +198,23 @@ def test_a_reused_old_symbols_later_rows_never_move():
     assert {b.date for b, _ in result.removed} == set(_days("2021-09-01", "2026-06-23"))
 
 
-def test_the_overlap_check_covers_every_date_both_symbols_have():
-    # ADR 0024, rule 3: "On every date where both symbols have a row". Where
-    # ECHO and Strive's SATS both trade, their closeunadj disagree, and the
-    # whole rename is refused, rows after the rename date included.
+def test_rows_after_the_rename_date_are_not_compared():
+    # Rule 3's candidates are rows on or before the rename date; the overlap
+    # check compares those. ECHO and Strive's SATS both trade from 2026-10-20
+    # with different prices, and the rename still applies.
     old = _bars(_days("2021-09-01", "2026-06-23"), 30.0) + _bars(_days("2026-10-20", "2026-11-20"), 5.0)
     new = _bars(_days("2021-09-30", "2026-11-20"), 30.0)
     result = plan_rename(SATS, "sep", old, new, ECHO_SECURITY, STRIVE)
+    assert result.status == APPLIED
+    assert {b.date for b, _ in result.removed} == set(_days("2021-09-01", "2026-06-23"))
+
+
+def test_a_candidate_disagreement_still_refuses_the_whole_rename():
+    old = _bars(_days("2021-09-01", "2026-06-23"), 30.0)
+    new = _bars(_days("2021-09-30", "2026-06-23"), 30.0)
+    new[5] = Bar(new[5].date, 30, 30, 30, 30, 1000, 27, 31.0, STORED)
+    result = plan_rename(SATS, "sep", old, new, ECHO_SECURITY, STRIVE)
     assert result.status == REFUSED and result.check == CLOSEUNADJ_MISMATCH
-    assert result.detail.startswith("2026-10-20")
 
 
 # --- the renamer: chains, dry run, once only ----------------------------------------
