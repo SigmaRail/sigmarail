@@ -31,7 +31,7 @@ _NAME = r"^[a-z][a-z0-9_]{0,62}$"
 
 _NS_LABELS = {
     "param": "parameter ", "pos": "position ", "order": "order ", "acct": "account ",
-    "sym": "symbol ", "cand": "candidate ",
+    "sym": "symbol ", "cand": "candidate ", "grp": "group ",
 }
 
 

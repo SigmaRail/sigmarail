@@ -778,3 +778,47 @@ def test_target_stale_queries_on_synthetic_prices():
 def test_target_stale_query_on_the_test_clickhouse(global_client):
     from sigmarail.refresh_scope import target_stale_query
     _check_target_stale(_run_server(_SYNTHETIC + _SYNTHETIC_SPINE + _SYNTHETIC_STALE, target_stale_query("daily_prices")))
+
+
+# --- #238: a manual run (--force-refresh / --start-date) replaces stale keys too ---
+
+
+def test_a_forced_full_refresh_removes_stale_keys_from_session_dated_targets(fast_deletes, capsys):
+    # The 2026-12-02 refresh ran `populate --force-refresh --start-date 1997-01-01`,
+    # which takes the manual path (no refresh plan): MAIR's and HYB's moved
+    # history stayed in daily_prices and daily_metrics under the old symbol.
+    target = _stale_world(fail_deletes=10)
+    pop = _target_populator(target)
+    pop._run_freshness_transform(_spec("daily_prices", "ticker"), "1997-01-01", True, "2026-11-20")
+    assert target.rows == target.source, "the old symbol's keys are gone; SEP/SFP keys stay"
+    assert pop.calls and pop.calls[0][0] == "1997-01-01" and all(c[2] is None for c in pop.calls)
+    assert "STALE ROWS REMOVED from daily_prices: 20 row(s) of 2 ticker(s)" in capsys.readouterr().out
+
+
+def test_a_forced_refresh_of_an_unchunked_session_dated_target_removes_stale_keys(fast_deletes):
+    target = _stale_world(fail_deletes=10)
+    spec = _spec("broad_market_constituents", "date")
+    spec.config.pop("chunk_size")
+    _target_populator(target)._run_freshness_transform(spec, None, True, "2026-11-20")
+    assert target.rows == target.source
+
+
+def test_a_forced_refresh_never_checks_an_undeclared_target(fast_deletes):
+    monday_holiday = date(2026, 1, 19)
+    source = {("AAA", d) for d in _days(5, start=date(2026, 1, 20))}
+    target = _Target(source, source | {("AAA", monday_holiday)}, fail_deletes=10)
+    target.query = (lambda original: lambda sql, parameters=None, settings=None: (
+        pytest.fail("an undeclared target is never checked") if "stale" in sql else original(sql, parameters, settings)
+    ))(target.query)
+    _target_populator(target)._run_freshness_transform(_spec("weekly_metrics", "ticker"), "2026-01-01", True, "2026-01-23")
+    assert ("AAA", monday_holiday) in target.rows and target.deletes == []
+
+
+def test_a_forced_refresh_that_fails_leaves_stale_keys_for_the_rerun(fast_deletes):
+    target = _stale_world(fail_deletes=10)
+    with pytest.raises(Exception, match="Failed to execute"):
+        _target_populator(target, fail_chunks=1)._run_freshness_transform(
+            _spec("daily_metrics", "ticker"), "1997-01-01", True, "2026-11-20")
+    assert target.deletes == [], "nothing removed before the transform finished"
+    _target_populator(target)._run_freshness_transform(_spec("daily_metrics", "ticker"), "1997-01-01", True, "2026-11-20")
+    assert target.rows == target.source
