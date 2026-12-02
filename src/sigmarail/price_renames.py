@@ -193,11 +193,14 @@ class RenameResult:
             return False
         return abs(self.px_factor / self.px_from_splits - 1) > FACTOR_CHECK_TOLERANCE
 
-    @property
-    def factor_disagrees(self) -> bool:
-        if not self.moved or self.px_factor_earliest is None:
+    def factor_disagrees_for(self, rows_to_move: int) -> bool:
+        if not rows_to_move or self.px_factor_earliest is None:
             return False
         return abs(self.px_factor / self.px_factor_earliest - 1) > FACTOR_CHECK_TOLERANCE
+
+    @property
+    def factor_disagrees(self) -> bool:
+        return self.factor_disagrees_for(len(self.moved))
 
     @property
     def removed(self) -> List[Tuple[Bar, str]]:
@@ -347,6 +350,15 @@ def plan_rename(
             first_old, first_new = min(overlap, key=lambda pair: pair[0].date)
             if first_old.close > 0 and first_new.close > 0:
                 result.px_factor_earliest = first_new.close / first_old.close
+            if result.factor_disagrees_for(len(to_move)):
+                # A split inside the overlap window: rows before it need a
+                # different factor than the latest overlap date gives, so no
+                # single factor is established (rule 3: not applied).
+                return refuse(
+                    NO_SCALE_FACTOR,
+                    f"price factor {result.px_factor:.6g} at the latest overlap {old_bar.date} but "
+                    f"{result.px_factor_earliest:.6g} at the earliest {first_old.date}",
+                )
             # The factor the splits predict at the same overlap row: the splits
             # dated after it that its stored copy does not include yet.
             result.px_from_splits = split_factor(old_bar, check_splits)

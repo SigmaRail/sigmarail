@@ -468,15 +468,16 @@ def test_rows_before_the_new_securitys_first_price_date_are_their_own_refusal():
     assert "0 are covered" in result.detail and f"{len(old)} predate MERCQ's first price date 2022-01-03" in result.detail
 
 
-def test_a_rescale_measured_differently_at_the_first_overlap_is_flagged():
+def test_a_factor_that_changes_inside_the_overlap_refuses_the_rename():
     security = Listing("BRNX", "555", date(2021, 1, 4), None)
     old = _bars(_days("2021-01-04", "2022-05-24"), 46200.0, closeunadj=4.40)
     new = _bars(_days("2022-05-02", "2022-05-24"), 184800.0, closeunadj=4.40)
     new[0] = Bar(new[0].date, 92400, 92400, 92400, 92400, 200, 160000, 4.40, STORED)  # one bad close
     result = plan_rename(BNRG, "sep", old, new, security, [])
-    assert result.px_factor == pytest.approx(4.0) and result.px_factor_earliest == pytest.approx(2.0)
-    assert result.factor_disagrees
-    assert "differ by more than 1%: 1" in report([result], applied=False)
+    # A factor that changes inside the overlap is not established (rule 3).
+    assert result.status == REFUSED and result.check == NO_SCALE_FACTOR
+    assert "4 at the latest overlap 2022-05-24 but 2 at the earliest 2022-05-02" in result.detail
+    assert not result.moved
     clean = plan_rename(BNRG, "sep", old, _bars(_days("2022-05-02", "2022-05-24"), 184800.0, closeunadj=4.40), security, [])
     assert not clean.factor_disagrees
 
