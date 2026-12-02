@@ -57,3 +57,4 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0040](0040-named-setups.md) | Alpha insights name their setup; Portfolio and Risk act on it | Accepted | the `insight` action, several Alpha rules matching one symbol, `cand`/`pos` setup fields, per-setup sizing or stops |
 | [0041](0041-holding-ranks.md) | A holding outside the universe is ranked against the universe's population | Accepted | `rank` for held symbols, hold buffers, the capture's held rows |
 | [0042](0042-unpriced-symbols.md) | Rules see whether a symbol has a price; the runtime only refuses orders it can't size | Accepted | missing bars, recycled or halted tickers, repeated data dates, allocation skips |
+| [0043](0043-as-raw-conversion.md) | `as_raw` converts an adjusted price to the data date's traded price | Accepted | price bases, order prices from history or adjusted fields, pivots |
