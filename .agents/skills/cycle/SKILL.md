@@ -20,7 +20,7 @@ The cycle runs: issue, design (when a contract or the authoring experience chang
 
 ## 2. Brief each builder
 
-Start one session per issue, with its working folder set to its own worktree (create the worktree first and pass it as the session's `cwd`, so the session gets its own empty project memory instead of the Lead's notes). Name its role in the title (for example "Quant developer: <issue title>"). Pick the session by the work: a design-record build goes to an Opus builder session, everything else (follow-ups, fixes, tests, docs) to a Sonnet one (see "Models by role"). Never start a session only to change model. Give it only this:
+Start one session per issue, with its working folder set to its own worktree (create the worktree first and pass it as the session's `cwd`, so the session gets its own empty project memory instead of the Lead's notes). Name its role in the title (for example "Quant developer: <issue title>"). Builders run on Opus (see "Models by role"). Never start a session only to change model. Give it only this:
 
 ```text
 Role: read `.claude/agents/<role>.md` first; those are your only standing instructions besides AGENTS.md.
@@ -83,8 +83,7 @@ The role sets the model; a session's model never changes mid-brief, and no sessi
 | Role | Model |
 |---|---|
 | Lead (sweeps and the owner's chat) | Sonnet |
-| Builders: follow-ups, fixes, tests, docs | Sonnet |
-| Builders: design-record builds | Opus |
+| Builders (Quant developer, Data engineer) | Opus |
 | Reviewer, spec-checker, verifier | Sonnet |
 | Architect, Validator | Opus |
 | Operator | Sonnet |
