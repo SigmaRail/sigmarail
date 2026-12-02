@@ -147,3 +147,26 @@ def test_limits_are_parameter_expressions_and_required():
         AllocationConfig.from_json({k: v for k, v in SPY_ALLOCATION.items() if k != "cash_buffer"})
     with pytest.raises(AllocationError, match="did not evaluate"):
         allocate(cfg, desired={}, holdings={}, rows={}, params={("param", "w"): None})
+
+
+def test_entry_setup_comes_from_the_opening_order_and_clears_on_close():
+    """ADR 0040: the opening fill takes the entry order's setup; adds keep it; a full close clears it."""
+    book = StateBook(cash=100_000.0)
+    book.begin_session(date(2025, 1, 2)); book.mark("AAA", 50.0)  # noqa: E702
+    assert book.namespaces("AAA", max_positions=None)[("pos", "entry_setup")] is None
+    book.order_submitted("AAA", 100, entry_setup="breakout")
+    book.fill("AAA", 60, 50.0)  # partial: opens the position
+    book.fill("AAA", 40, 51.0)
+    assert book.namespaces("AAA", max_positions=None)[("pos", "entry_setup")] == "breakout"
+    book.begin_session(date(2025, 1, 3))
+    book.order_submitted("AAA", 50, entry_setup="pullback")  # an add keeps the entry setup
+    book.fill("AAA", 50, 52.0)
+    assert book.positions["AAA"].entry_setup == "breakout"
+    book.order_submitted("AAA", -150)
+    book.fill("AAA", -150, 53.0)
+    assert book.namespaces("AAA", max_positions=None)[("pos", "entry_setup")] is None
+    # A rejected entry leaves no setup behind for a later fill.
+    book.order_submitted("AAA", 10, entry_setup="breakout")
+    book.order_rejected("AAA")
+    book.fill("AAA", 10, 53.0)
+    assert book.positions["AAA"].entry_setup is None

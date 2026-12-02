@@ -449,3 +449,54 @@ def test_spy_p1_no_effect_when_open_or_pending(is_open, is_pending):
     assert trace.effects == ()
     assert trace.result("p1").status == "false"
     assert trace.no_match  # Portfolio: no change (ADR 0006)
+
+
+# --- named setups (ADR 0040) -------------------------------------------------------------
+
+def _insight(**extra) -> dict:
+    return {"type": "insight", "direction": "up", "period_days": lit(5), **extra}
+
+
+def test_insight_names_its_setup_or_takes_the_rule_id():
+    named = ruleset("alpha", rule("breakout_v2", TRUE, _insight(setup="breakout")))
+    assert named.evaluate("AAA", {}).effects == (Insight("AAA", "up", 5.0, setup="breakout"),)
+    unnamed = ruleset("alpha", rule("pullback", TRUE, _insight()))
+    assert unnamed.evaluate("AAA", {}).effects == (Insight("AAA", "up", 5.0, setup="pullback"),)
+    # Outside a rule set there is no rule to name it after.
+    assert parse_action(_insight()).effects(RuleContext({}, "AAA")) == [Insight("AAA", "up", 5.0)]
+
+
+def test_setup_name_follows_the_rule_id_pattern():
+    with pytest.raises(ValidationError):
+        parse_action(_insight(setup="Breakout"))
+    with pytest.raises(ValidationError):
+        parse_action(_insight(setup=""))
+    assert "breakout" in parse_action(_insight(setup="breakout")).describe()
+
+
+def test_first_matching_insight_wins_in_priority_then_authored_order():
+    rs = ruleset(
+        "alpha",
+        rule("pullback", TRUE, _insight()),
+        rule("breakout", TRUE, _insight(setup="breakout", confidence=lit(0.9)), priority=5),
+        rule("late", TRUE, _insight()),
+    )
+    trace = rs.evaluate("AAA", {})
+    assert trace.effects == (Insight("AAA", "up", 5.0, 0.9, setup="breakout"),)
+    assert trace.stopped_by == "breakout"
+    assert trace.result("pullback").status == "skipped"
+    assert "breakout" in trace.result("pullback").skipped_reason
+    # Equal priority: the earlier rule wins, where the last match used to.
+    rs = ruleset("alpha", rule("a", TRUE, _insight()), rule("b", TRUE, _insight()))
+    assert rs.evaluate("AAA", {}).effects == (Insight("AAA", "up", 5.0, setup="a"),)
+
+
+def test_an_insight_that_is_not_produced_does_not_stop_later_rules():
+    rs = ruleset(
+        "alpha",
+        rule("needs_rs", TRUE, _insight(confidence=ref("row", "rs"))),
+        rule("fallback", TRUE, _insight()),
+    )
+    trace = rs.evaluate("AAA", {("row", "rs"): None})
+    assert trace.effects == (Insight("AAA", "up", 5.0, setup="fallback"),)
+    assert trace.stopped_by == "fallback"

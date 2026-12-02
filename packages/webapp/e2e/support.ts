@@ -21,7 +21,9 @@ export async function signIn(page: Page): Promise<void> {
   await page.getByLabel('Email address').fill(E2E_USER.email);
   await page.getByLabel('Password').fill(E2E_USER.password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page).not.toHaveURL(/auth\/login/);
+  // The workstation runner shares Docker with the live stack and other test runs; under load
+  // the sign-in round trip takes longer than the 5-second default.
+  await expect(page).not.toHaveURL(/auth\/login/, { timeout: 30_000 });
 }
 
 /** Call the backend's GraphQL API as the signed-in user, with the access token the app uses. */

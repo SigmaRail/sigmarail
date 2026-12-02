@@ -311,3 +311,34 @@ def test_a_v3_run_without_price_gaps_has_no_price_gap_warning(client):
 
     assert report["data_quality"]["price_gaps"]["unsized_orders"] == 0
     assert "price_gaps" not in {w["code"] for w in report["validity_warnings"]}
+
+
+def test_v3_report_groups_trades_by_entry_setup():
+    """ADR 0040: trades group by the opening order's setup (``pos.entry_setup``)."""
+    from sigmarail.features.backtest_report import v3_trades_by_setup
+
+    def order(order_id, symbol, quantity, session, price, setup, fee=1.0):
+        return {**_order(order_id, symbol, quantity, session, price, fee), "setup": setup}
+
+    sessions = {**V3_SESSIONS, "orders": [
+        order(1, "AAA", 100, "2025-06-03", 50.0, "breakout"),
+        order(2, "AAA", 50, "2025-06-04", 53.0, "breakout"),       # an add
+        order(3, "AAA", -150, "2025-06-05", 55.0, "breakout"),     # close: 8250 - 7650 = +600 gross
+        order(4, "BBB", 3, "2025-06-03", 748.0, "pullback"),       # 38-for-1 split on 06-16
+        order(5, "BBB", -113, "2025-06-17", 19.0, "pullback"),     # close: 2147 - 2244 = -97
+        order(6, "CCC", 10, "2025-06-17", 10.0, None),             # recorded before setups; still open
+    ]}
+    result = v3_trades_by_setup(sessions)
+
+    assert [(t["symbol"], t["setup"], t["gross_pnl"], t["fees"]) for t in result["closed_trades"]] == [
+        ("AAA", "breakout", 600.0, 3.0), ("BBB", "pullback", -97.0, 2.0)]
+    assert result["by_setup"] == [
+        {"setup": "breakout", "closed": 1, "open": 0, "wins": 1, "losses": 0, "gross_pnl": 600.0, "fees": 3.0,
+         "win_rate": 1.0},
+        {"setup": "pullback", "closed": 1, "open": 0, "wins": 0, "losses": 1, "gross_pnl": -97.0, "fees": 2.0,
+         "win_rate": 0.0},
+        {"setup": None, "closed": 0, "open": 1, "wins": 0, "losses": 0, "gross_pnl": 0.0, "fees": 0.0,
+         "win_rate": None},
+    ]
+    client = _Client({"v3_sessions": json.dumps(sessions)})
+    assert get_backtest_report(client, RUN_ID)["trades_by_setup"]["by_setup"] == result["by_setup"]

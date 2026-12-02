@@ -34,7 +34,8 @@ from .lang import (
 )
 from .lang.query import Query, check_query
 from .lang.screener import screener_catalog
-from .rules import Rule, validate_rules
+from .lang.nodes import In, Lit, Ref
+from .rules import InsightAction, Rule, validate_rules
 
 DOCUMENT_KIND = "sigmarail.strategy"
 DOCUMENT_VERSION = 3
@@ -56,6 +57,8 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
     FieldSpec("pos", "initial_stop", "number", "raw", _PY),
     FieldSpec("pos", "stop", "number", "raw", _PY),
     FieldSpec("pos", "r", "number", backends=_PY),
+    # ADR 0040: the setup of the candidate whose entry opened the position.
+    FieldSpec("pos", "entry_setup", "string", backends=_PY),
     FieldSpec("sym", "cooldown_active", "bool", backends=_PY),
     FieldSpec("sym", "days_since_exit", "number", backends=_PY),
     FieldSpec("sym", "exit_count", "number", backends=_PY),
@@ -85,12 +88,16 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
     FieldSpec("acct", "stale_positions", "number", backends=_PY),
     FieldSpec("acct", "stale_weight", "number", backends=_PY),
     # The candidate's latest Alpha insight, for Portfolio rules. Not named in ADR 0012;
-    # these are the Insight effect's fields (ADR 0005).
+    # these are the Insight effect's fields (ADR 0005), with its setup (ADR 0040).
     FieldSpec("cand", "direction", "string", backends=_PY),
     FieldSpec("cand", "period_days", "number", backends=_PY),
     FieldSpec("cand", "confidence", "number", backends=_PY),
     FieldSpec("cand", "weight", "number", backends=_PY),
+    FieldSpec("cand", "setup", "string", backends=_PY),
 )
+
+#: Fields that hold a setup name (ADR 0040).
+SETUP_FIELDS = frozenset({("cand", "setup"), ("pos", "entry_setup")})
 
 #: Market fields (ADR 0033): one row per decision from ``regime_signals_canonical``, the
 #: macro columns of its SPY row, read as of the screener's data date (ADR 0015). Names
@@ -394,6 +401,8 @@ def validate_document(doc: StrategyDocument, *, screener: FieldCatalog | None = 
             out.append(Diagnostic("empty_slot", f"{slot}.rules",
                                   "every slot needs at least one rule; defaults exist only when written"))
 
+    out += setup_diagnostics(slots)
+
     alloc = doc.portfolio.allocation
     limit_catalog = FieldCatalog(params)
     for name in ("max_positions", "max_weight", "max_exposure", "cash_buffer"):
@@ -413,6 +422,52 @@ def validate_document(doc: StrategyDocument, *, screener: FieldCatalog | None = 
             continue
         out += prefixed(f"portfolio.allocation.order_by[{i}].expr",
                         check_expr(node, order_catalog, namespaces={"row", "param"}, backend="python"))
+    return out
+
+
+def document_setups(alpha_rules: list[Rule]) -> set[str]:
+    """Setup names the Alpha rules' insights produce: each ``setup``, else the rule's id (ADR 0040)."""
+    return {action.setup or rule.id for rule in alpha_rules for action in rule.then
+            if isinstance(action, InsightAction)}
+
+
+def setup_diagnostics(slots: dict[str, list[Rule]]) -> list[Diagnostic]:
+    """``unknown_setup`` where a rule compares ``cand.setup`` or ``pos.entry_setup`` with a name
+    that no insight in the document produces (ADR 0040)."""
+    known = document_setups(slots.get("alpha", []))
+    out: list[Diagnostic] = []
+
+    def setup_ref(node: Node) -> str | None:
+        if isinstance(node, Ref) and (node.ns, node.field) in SETUP_FIELDS:
+            return f"{node.ns}.{node.field}"
+        return None
+
+    def report(path: str, ref: str, name: Any) -> None:
+        if isinstance(name, str) and name not in known:
+            produced = ", ".join(sorted(known)) or "none"
+            out.append(Diagnostic("unknown_setup", path,
+                                  f"{ref} is compared with {name!r}, which no insight produces (setups: {produced})"))
+
+    def walk(node: Node, path: str) -> None:
+        if node.type in ("eq", "neq"):
+            for ref_side, lit_side in (("left", "right"), ("right", "left")):
+                ref, lit = setup_ref(getattr(node, ref_side)), getattr(node, lit_side)
+                if ref is not None and isinstance(lit, Lit):
+                    report(f"{path}.{lit_side}", ref, lit.value)
+        elif isinstance(node, In):
+            ref = setup_ref(node.value)
+            if ref is not None:
+                for i, item in enumerate(node.items):
+                    report(f"{path}.items[{i}]", ref, item)
+        for part, child in node.children():
+            walk(child, f"{path}.{part}")
+
+    for slot, rules in slots.items():
+        for i, rule in enumerate(rules):
+            walk(rule.when, f"{slot}.rules[{i}].when")
+            for j, action in enumerate(rule.then):
+                for name, node, _ in action.inputs():
+                    walk(node, f"{slot}.rules[{i}].then[{j}].{name}")
     return out
 
 
@@ -446,9 +501,9 @@ def document_hash(data: dict[str, Any]) -> str:
 
 __all__ = [
     "DOCUMENT_KIND", "DOCUMENT_VERSION", "MARKET_FIELDS", "MARKET_TABLE", "MARKET_TICKER", "REGIME_FIELDS",
-    "STATE_FIELDS", "Allocation", "DocumentError", "NoRisk", "ParamSpec", "PortfolioSlot", "RegimeBlock",
-    "RuleSlot", "Schedule", "StrategyDocument", "UniverseSlot",
-    "check_history_params", "document_hash", "inline_defs", "load_document", "param_values", "parse_document", "reads_market",
-    "row_catalog",
+    "SETUP_FIELDS", "STATE_FIELDS", "Allocation", "DocumentError", "NoRisk", "ParamSpec", "PortfolioSlot",
+    "RegimeBlock", "RuleSlot", "Schedule", "StrategyDocument", "UniverseSlot",
+    "check_history_params", "document_hash", "document_setups", "inline_defs", "load_document", "param_values",
+    "parse_document", "reads_market", "row_catalog", "setup_diagnostics",
     "validate_document",
 ]

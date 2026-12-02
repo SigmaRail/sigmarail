@@ -559,6 +559,93 @@ def v3_price_gaps(v3_sessions: Any) -> dict[str, Any] | None:
     }
 
 
+def v3_trades_by_setup(v3_sessions: Any) -> dict[str, Any] | None:
+    """A version 3 run's trades grouped by the setup that opened them (ADR 0040).
+
+    A trade runs from the fill that opens a position to the fill that closes it. Its setup
+    is the opening order's ``setup``, which is the position's ``pos.entry_setup``. Each
+    group sums its closed trades' gross realized P&L at average cost, before fees, and their
+    fees separately; open trades are only counted.
+    Splits rescale the held quantity, so cash in lieu of fractional shares is not counted.
+    Runs recorded before ADR 0040 have no setups and group under ``null``.
+    """
+    if not isinstance(v3_sessions, dict) or v3_sessions.get("kind") != "sigmarail.v3.sessions":
+        return None
+    events: list[tuple[str, int, int, dict[str, Any]]] = []
+    for order in v3_sessions.get("orders") or []:
+        if not isinstance(order, dict):
+            continue
+        for event in order.get("events") or []:
+            if isinstance(event, dict) and event.get("fill_quantity") and event.get("time"):
+                events.append((str(event["time"]), 1, int(order.get("order_id") or 0), {
+                    "symbol": str(order.get("symbol") or ""), "setup": order.get("setup"),
+                    "quantity": int(event["fill_quantity"]), "price": float(event.get("fill_price") or 0.0),
+                    "fee": float(event.get("fee") or 0.0)}))
+    for action in v3_sessions.get("corporate_actions") or []:
+        if isinstance(action, dict) and action.get("type") == "split" and action.get("quantity_after") is not None:
+            events.append((f"{action.get('session')}T00:00:00", 0, 0, {
+                "symbol": str(action.get("symbol") or ""), "quantity_after": int(action["quantity_after"])}))
+    events.sort(key=lambda e: e[:3])
+
+    open_trades: dict[str, dict[str, Any]] = {}
+    closed: list[dict[str, Any]] = []
+    for time, kind, _, event in events:
+        symbol = event["symbol"]
+        trade = open_trades.get(symbol)
+        if kind == 0:
+            if trade is not None:
+                trade["quantity"] = event["quantity_after"]
+            continue
+        quantity, price = event["quantity"], event["price"]
+        if trade is None:
+            if quantity < 0:
+                continue  # a sell with no recorded opening fill; nothing to attribute
+            trade = open_trades[symbol] = {"symbol": symbol, "setup": event["setup"], "entry_time": time,
+                                           "quantity": 0, "cost": 0.0, "pnl": 0.0, "fees": 0.0}
+        trade["fees"] += event["fee"]
+        if quantity > 0:
+            trade["cost"] += quantity * price
+            trade["quantity"] += quantity
+            continue
+        sold = min(-quantity, trade["quantity"])
+        average = trade["cost"] / trade["quantity"] if trade["quantity"] else 0.0
+        trade["pnl"] += sold * (price - average)
+        trade["cost"] -= sold * average
+        trade["quantity"] -= sold
+        if trade["quantity"] == 0:
+            closed.append({"symbol": symbol, "setup": trade["setup"], "entry_time": trade["entry_time"],
+                           "exit_time": time, "gross_pnl": round(trade["pnl"], 2), "fees": round(trade["fees"], 2)})
+            del open_trades[symbol]
+
+    groups: dict[Any, dict[str, Any]] = {}
+
+    def group(setup: Any) -> dict[str, Any]:
+        return groups.setdefault(setup, {"setup": setup, "closed": 0, "open": 0, "wins": 0, "losses": 0,
+                                         "gross_pnl": 0.0, "fees": 0.0})
+
+    for trade in closed:
+        g = group(trade["setup"])
+        g["closed"] += 1
+        g["wins"] += trade["gross_pnl"] > 0
+        g["losses"] += trade["gross_pnl"] < 0
+        g["gross_pnl"] += trade["gross_pnl"]
+        g["fees"] += trade["fees"]
+    for trade in open_trades.values():
+        group(trade["setup"])["open"] += 1
+    rows = []
+    for g in sorted(groups.values(), key=lambda g: (g["setup"] is None, str(g["setup"]))):
+        g["gross_pnl"] = round(g["gross_pnl"], 2)
+        g["fees"] = round(g["fees"], 2)
+        g["win_rate"] = (g["wins"] / g["closed"]) if g["closed"] else None
+        rows.append(g)
+    return {
+        "definition": "trades grouped by pos.entry_setup (ADR 0040); closed trades' gross realized P&L "
+                      "at average cost, fees separate; open trades counted only",
+        "by_setup": rows,
+        "closed_trades": closed,
+    }
+
+
 def _validity_warnings(
     run: dict[str, Any], artifact_types: list[str], benchmark: dict[str, Any],
     accounting: dict[str, Any], lineage: dict[str, Any], costs: dict[str, Any] | None = None,
@@ -1100,7 +1187,8 @@ def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
         "validity_warnings": validity_warnings,
         "artifact_refs": artifact_refs,
         "accounting_evidence": _accounting_summary(accounting_ledger, order_events),
-        **({"v3_sessions": v3_sessions} if v3_sessions is not None else {}),
+        **({"v3_sessions": v3_sessions, "trades_by_setup": v3_trades_by_setup(v3_sessions)}
+           if v3_sessions is not None else {}),
         **({"data_quality": {"price_gaps": price_gaps}} if price_gaps is not None else {}),
         "provenance": {
             "git_commit": run.get("git_commit"),

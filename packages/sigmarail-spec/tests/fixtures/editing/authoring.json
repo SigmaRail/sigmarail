@@ -169,10 +169,15 @@
           "name": "weight",
           "required": false,
           "kind": "expr"
+        },
+        {
+          "name": "setup",
+          "required": false,
+          "kind": "string"
         }
       ],
-      "terminal": false,
-      "doc": null
+      "terminal": true,
+      "doc": "Set the symbol's insight. Terminal: later Alpha rules do not run for the symbol (ADR 0040).\n\n    ``setup`` names the setup the insight comes from; without it, the setup is the rule's id."
     },
     {
       "type": "order",
@@ -1592,6 +1597,12 @@
       "basis": "none"
     },
     {
+      "ns": "pos",
+      "name": "entry_setup",
+      "type": "string",
+      "basis": "none"
+    },
+    {
       "ns": "sym",
       "name": "cooldown_active",
       "type": "bool",
@@ -1739,6 +1750,12 @@
       "ns": "cand",
       "name": "weight",
       "type": "number",
+      "basis": "none"
+    },
+    {
+      "ns": "cand",
+      "name": "setup",
+      "type": "string",
       "basis": "none"
     }
   ],

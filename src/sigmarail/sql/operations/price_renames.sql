@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS price_rename_log
     `tr_factor` Float64 COMMENT 'closeadj multiplier',
     `factor_source` LowCardinality(String) COMMENT 'overlap, splits, or none (nothing moved)',
     `factor_date` Nullable(Date) COMMENT 'Overlap date the factors were measured on',
+    `actions_row` String COMMENT 'The ACTIONS tickerchangefrom row, as JSON (date, action, ticker, contraticker, name, contraname)',
     `applied_at` DateTime('America/New_York') DEFAULT now()
 )
 ENGINE = MergeTree
