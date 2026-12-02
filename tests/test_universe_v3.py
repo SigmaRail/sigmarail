@@ -450,21 +450,21 @@ def test_history_nodes_agree_with_a_python_reference(global_client):
         for i, day in enumerate(days[start:]):
             if ticker == "V3RC" and 15 <= i < 18:
                 continue  # dates this ticker has no session: its sessions skip them
-            rows.append({"date": day, "close": value(unknown), "highadj": value(unknown),
+            rows.append({"date": day, "closeadj": value(unknown), "highadj": value(unknown),
                          "breakout_signal": None if rng.random() < unknown / 2 else rng.randint(0, 1)})
         series[ticker] = rows
     tickers = list(series)
     global_client.command(f"ALTER TABLE {table} DELETE WHERE ticker IN %(t)s SETTINGS mutations_sync = 2",
                           parameters={"t": tickers})
-    global_client.insert(table, [(t, r["date"], "common_stock", r["close"], r["highadj"], r["breakout_signal"],
+    global_client.insert(table, [(t, r["date"], "common_stock", r["closeadj"], r["highadj"], r["breakout_signal"],
                                   datetime(2031, 6, 27, 18, 0)) for t, rows in series.items() for r in rows],
-                         column_names=["ticker", "date", "security_type", "close", "highadj", "breakout_signal",
+                         column_names=["ticker", "date", "security_type", "closeadj", "highadj", "breakout_signal",
                                        "lastupdated"])
 
     def number(depth):
         roll = rng.random()
         if depth == 0 or roll < 0.3:
-            return ref(rng.choice(["close", "highadj"]))
+            return ref(rng.choice(["closeadj", "highadj"]))
         n = lit(rng.randint(1, 6))
         if roll < 0.5:
             return {"type": "lag", "of": number(depth - 1), "sessions": n}
@@ -478,8 +478,8 @@ def test_history_nodes_agree_with_a_python_reference(global_client):
     def boolean(depth):
         roll = rng.random()
         if depth == 0 or roll < 0.5:
-            return rng.choice([ref("breakout_signal"), {"type": "gt", "left": ref("close"), "right": ref("highadj")},
-                               {"type": "gt", "left": ref("close"), "right": lit(15)}])
+            return rng.choice([ref("breakout_signal"), {"type": "gt", "left": ref("closeadj"), "right": ref("highadj")},
+                               {"type": "gt", "left": ref("closeadj"), "right": lit(15)}])
         if roll < 0.75:
             return {"type": "lag", "of": boolean(depth - 1), "sessions": lit(rng.randint(1, 4))}
         return {"type": "gt", "left": number(depth - 1), "right": number(depth - 1)}
