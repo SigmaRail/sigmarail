@@ -234,7 +234,12 @@ function SigmaRailAppContent() {
   // so back/forward walks the state changes (C: screener <-> chart).
   useEffect(() => {
     const path = location.pathname;
-    const current = `${window.location.pathname}${window.location.search}`;
+    // Compare with the router's location, never window.location. React Router runs a
+    // navigation inside a transition, so a render for other state (screener data arriving)
+    // can still see the old location while window.location already shows the new one;
+    // comparing the two navigated straight back (a click on Strategies right after sign-in
+    // landed on /screens?view=list).
+    const current = `${location.pathname}${location.search}`;
     const replace = firstSyncRef.current;
 
     let target = path;
@@ -255,7 +260,7 @@ function SigmaRailAppContent() {
       );
       target = search ? `${path}?${search}` : path;
     } else {
-      const params = new URLSearchParams(window.location.search);
+      const params = new URLSearchParams(location.search);
       for (const key of ["ticker", "template", "preset", "screen", "filters", "view", "universe", "deprecated"]) {
         params.delete(key);
       }
@@ -280,6 +285,9 @@ function SigmaRailAppContent() {
     screenEdited,
     location.pathname,
     navigate,
+    // Not location.search: a back/forward step changes it before the screener state
+    // follows (the effect above), and re-running here then would push the old search.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   ]);
 
   const closeNameDialog = useCallback((value: string | null) => {
