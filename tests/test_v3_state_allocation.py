@@ -256,9 +256,42 @@ def test_an_increase_is_capped_by_max_weight_and_the_room_left_and_ordered_like_
                  holdings={"A": 0.3, "B": 0.3, "C": 0.2}, rows=_rows(A=10, B=90, C=0), params={})
     # B ranks first and fits (0.3 -> 0.4); A is capped at max_weight 0.4, then by the room: 0.9 - 0.9 = 0.
     assert r.targets == {"B": pytest.approx(0.4), "A": pytest.approx(0.3)}
-    statuses = {d.symbol: (d.status, d.reason) for d in r.decisions}
-    assert statuses["B"][0] == "increased"
-    assert statuses["A"][0] == "capped_room" and "room left 0" in statuses["A"][1]
+    by_symbol = {d.symbol: d for d in r.decisions}
+    assert (by_symbol["B"].status, by_symbol["B"].held, by_symbol["B"].requested) == ("increased", 0.3, 0.4)
+    assert (by_symbol["A"].status, by_symbol["A"].held, by_symbol["A"].requested) == ("capped_room", 0.3, 0.6)
     # A lower target is a plain retarget and frees room.
     lower = allocate(_pyramid_cfg(), desired={"A": Desired(weight=0.1)}, holdings={"A": 0.3}, rows=_rows(A=0), params={})
     assert lower.targets == {"A": 0.1} and lower.decisions[0].status == "retargeted"
+
+
+def test_a_holding_already_above_the_room_keeps_its_weight_and_adds_nothing():
+    # Prices lifted the holdings to 0.95 of equity; room is 0.9. An add finds no room: the
+    # holding stays at its current weight, neither added to nor sold down.
+    r = allocate(_pyramid_cfg(max_positions=LIT(3)), desired={"A": Desired(weight=0.4)},
+                 holdings={"A": 0.35, "B": 0.6}, rows=_rows(A=0, B=0), params={})
+    (a,) = [d for d in r.decisions if d.symbol == "A"]
+    assert (a.status, a.weight, a.held, a.requested) == ("capped_room", 0.35, 0.35, 0.4)
+    assert r.targets == {"A": 0.35}
+
+
+def test_an_increase_reduced_only_by_max_weight_is_an_increase():
+    r = allocate(_pyramid_cfg(), desired={"A": Desired(weight=0.7)}, holdings={"A": 0.2}, rows=_rows(A=0), params={})
+    (a,) = r.decisions
+    assert (a.status, a.weight, a.held, a.requested) == ("increased", 0.4, 0.2, 0.7)
+    assert "capped to max_weight 0.4" in a.reason
+
+
+def test_a_replacement_buy_order_after_a_partial_fill_is_a_second_entry():
+    """One entry per order: a canceled order's partial fill was one entry, its replacement is another."""
+    book = StateBook(cash=100_000.0)
+    book.begin_session(date(2025, 1, 2)); book.mark("AAA", 50.0)  # noqa: E702
+    book.order_submitted("AAA", 100, entry_setup="breakout")
+    book.fill("AAA", 40, 50.0)
+    book.order_canceled("AAA")
+    book.order_submitted("AAA", 60, entry_setup="breakout")  # the replacement
+    book.fill("AAA", 60, 51.0)
+    assert _entries(book) == (2, 50.0, 51.0, 0, "breakout")
+    # An order canceled before any fill is no entry.
+    book.order_submitted("AAA", 10, entry_setup="add")
+    book.order_canceled("AAA")
+    assert _entries(book)[0] == 2

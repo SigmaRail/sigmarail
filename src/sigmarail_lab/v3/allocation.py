@@ -98,6 +98,9 @@ class Decision:
                     "scaled", "skipped"]
     weight: float
     reason: str
+    #: ADR 0044, for an increase to a holding: its weight before and the target the rule asked for.
+    held: float | None = None
+    requested: float | None = None
 
 
 @dataclass
@@ -208,12 +211,12 @@ def allocate(
             result.decisions.append(Decision(
                 symbol, "capped_room", weight,
                 f"increase from {current:.6g} to {min(wanted, max_weight):.6g} reduced to the room left "
-                f"{max(room, 0.0):.6g} under max_exposure and cash_buffer"))
+                f"{max(room, 0.0):.6g} under max_exposure and cash_buffer", held=current, requested=wanted))
         else:
             reason = "a Portfolio rule raised the target; fits all limits"
             if wanted > max_weight + EPS:
                 reason = f"a Portfolio rule raised the target; capped to max_weight {max_weight:.6g}"
-            result.decisions.append(Decision(symbol, "increased", weight, reason))
+            result.decisions.append(Decision(symbol, "increased", weight, reason, held=current, requested=wanted))
         result.targets[symbol] = weight
         used += weight - current
 

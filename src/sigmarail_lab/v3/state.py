@@ -269,7 +269,12 @@ class StateBook:
             order.end_entry()  # the order is done; the next buy is a new entry
 
     def _record_entry(self, pos: Position, order: OrderState, quantity: int, price: float) -> None:
-        """ADR 0044: count the order once as an entry; its fills set the entry's average price."""
+        """ADR 0044: count the order once as an entry; its fills set the entry's average price.
+
+        An entry is one order. A buy order canceled or rejected after a partial fill ends its
+        entry; a replacement order is another order, so its fills are a second entry. An order
+        canceled before any fill counts as no entry.
+        """
         if order.entry_number is None:
             if pos.entry_count is None:
                 # No entries were recorded: start from the defaults the reads show (rule 1).
