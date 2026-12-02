@@ -1,7 +1,8 @@
 """Pin the basis of the stored high/low windows (#222, ADR 0043).
 
 Every window is a max of SEP/SFP ``high`` or a min of ``low`` over the
-ticker's last N rows of ``daily_metrics``: split-adjusted, not dividend
+ticker's last N price rows in ``daily_metrics`` (a ROWS frame: a gap stretches
+it, and a short history gives a partial window, not NULL): split-adjusted, not dividend
 adjusted (that is ``highadj``/``lowadj``). The screener copies them from
 ``daily_metrics`` unchanged. Production's view definitions were read on
 2026-12-02 and match (#222).
@@ -47,7 +48,8 @@ def test_daily_metrics_computes_each_window_from_split_adjusted_high_or_low(colu
     assert re.search(rf"\b{kind} \* adj_factor AS {kind}adj\b", sql)
     comment = _column_comment(sql, column)
     assert "split-adjusted" in comment and "not dividend-adjusted" in comment
-    assert f"last {WINDOWS[window]} trading days" in comment
+    assert f"the last {WINDOWS[window]} price rows of the ticker" in comment
+    assert "trading days" not in comment
 
 
 @pytest.mark.parametrize("column", COLUMNS)
@@ -57,6 +59,10 @@ def test_the_screener_copies_each_window_from_daily_metrics(column):
     comment = _column_comment(sql, column)
     assert "split-adjusted" in comment and "closeadj" not in comment
     assert f"(daily_metrics.{column})" in comment
+    # The frame is ROWS, so a gap stretches it and a short history gives a
+    # partial window: never described as N trading days.
+    assert f"the last {WINDOWS[column.split('_')[1]]} price rows of the ticker" in comment
+    assert "trading days" not in comment
 
 
 @pytest.mark.parametrize("column", COLUMNS)

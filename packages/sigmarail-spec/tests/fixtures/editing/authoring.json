@@ -900,28 +900,28 @@
       "name": "high_30d",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "Highest split-adjusted high over the last 30 trading days (daily_metrics.high_30d)"
+      "description": "Highest split-adjusted high over the last 30 price rows of the ticker (daily_metrics.high_30d)"
     },
     {
       "ns": "row",
       "name": "high_52w",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "Highest split-adjusted high over the last 252 trading days (daily_metrics.high_52w)"
+      "description": "Highest split-adjusted high over the last 252 price rows of the ticker (daily_metrics.high_52w)"
     },
     {
       "ns": "row",
       "name": "high_5d",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "Highest split-adjusted high over the last 5 trading days (daily_metrics.high_5d)"
+      "description": "Highest split-adjusted high over the last 5 price rows of the ticker (daily_metrics.high_5d)"
     },
     {
       "ns": "row",
       "name": "high_90d",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "Highest split-adjusted high over the last 90 trading days (daily_metrics.high_90d)"
+      "description": "Highest split-adjusted high over the last 90 price rows of the ticker (daily_metrics.high_90d)"
     },
     {
       "ns": "row",
@@ -956,28 +956,28 @@
       "name": "low_30d",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "Lowest split-adjusted low over the last 30 trading days (daily_metrics.low_30d)"
+      "description": "Lowest split-adjusted low over the last 30 price rows of the ticker (daily_metrics.low_30d)"
     },
     {
       "ns": "row",
       "name": "low_52w",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "Lowest split-adjusted low over the last 252 trading days (daily_metrics.low_52w)"
+      "description": "Lowest split-adjusted low over the last 252 price rows of the ticker (daily_metrics.low_52w)"
     },
     {
       "ns": "row",
       "name": "low_5d",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "Lowest split-adjusted low over the last 5 trading days (daily_metrics.low_5d)"
+      "description": "Lowest split-adjusted low over the last 5 price rows of the ticker (daily_metrics.low_5d)"
     },
     {
       "ns": "row",
       "name": "low_90d",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "Lowest split-adjusted low over the last 90 trading days (daily_metrics.low_90d)"
+      "description": "Lowest split-adjusted low over the last 90 price rows of the ticker (daily_metrics.low_90d)"
     },
     {
       "ns": "row",

@@ -6945,7 +6945,7 @@
     },
     {
       "column": "high_30d",
-      "description": "Highest split-adjusted high (SEP/SFP high, not dividend-adjusted) over the last 30 trading days",
+      "description": "Highest split-adjusted high (SEP/SFP high, not dividend-adjusted) over the last 30 price rows of the ticker",
       "id": "sigmarail.field.daily_metrics.high_30d.high_30d",
       "lineage_roots": [
         "sep",
@@ -6954,7 +6954,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Highest split-adjusted high (SEP/SFP high, not dividend-adjusted) over the last 30 trading days",
+        "definition": "Highest split-adjusted high (SEP/SFP high, not dividend-adjusted) over the last 30 price rows of the ticker",
         "id": "sigmarail.mart.daily_metrics.high_30d",
         "kind": "concept",
         "title": "high 30d"
@@ -6966,7 +6966,7 @@
     },
     {
       "column": "high_52w",
-      "description": "Highest split-adjusted high (SEP/SFP high, not dividend-adjusted) over the last 252 trading days",
+      "description": "Highest split-adjusted high (SEP/SFP high, not dividend-adjusted) over the last 252 price rows of the ticker",
       "id": "sigmarail.field.daily_metrics.high_52w.high_52w",
       "lineage_roots": [
         "sep",
@@ -6975,7 +6975,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Highest split-adjusted high (SEP/SFP high, not dividend-adjusted) over the last 252 trading days",
+        "definition": "Highest split-adjusted high (SEP/SFP high, not dividend-adjusted) over the last 252 price rows of the ticker",
         "id": "sigmarail.mart.daily_metrics.high_52w",
         "kind": "concept",
         "title": "high 52w"
@@ -6987,7 +6987,7 @@
     },
     {
       "column": "high_5d",
-      "description": "Highest split-adjusted high (SEP/SFP high, not dividend-adjusted) over the last 5 trading days",
+      "description": "Highest split-adjusted high (SEP/SFP high, not dividend-adjusted) over the last 5 price rows of the ticker",
       "id": "sigmarail.field.daily_metrics.high_5d.high_5d",
       "lineage_roots": [
         "sep",
@@ -6996,7 +6996,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Highest split-adjusted high (SEP/SFP high, not dividend-adjusted) over the last 5 trading days",
+        "definition": "Highest split-adjusted high (SEP/SFP high, not dividend-adjusted) over the last 5 price rows of the ticker",
         "id": "sigmarail.mart.daily_metrics.high_5d",
         "kind": "concept",
         "title": "high 5d"
@@ -7008,7 +7008,7 @@
     },
     {
       "column": "high_90d",
-      "description": "Highest split-adjusted high (SEP/SFP high, not dividend-adjusted) over the last 90 trading days",
+      "description": "Highest split-adjusted high (SEP/SFP high, not dividend-adjusted) over the last 90 price rows of the ticker",
       "id": "sigmarail.field.daily_metrics.high_90d.high_90d",
       "lineage_roots": [
         "sep",
@@ -7017,7 +7017,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Highest split-adjusted high (SEP/SFP high, not dividend-adjusted) over the last 90 trading days",
+        "definition": "Highest split-adjusted high (SEP/SFP high, not dividend-adjusted) over the last 90 price rows of the ticker",
         "id": "sigmarail.mart.daily_metrics.high_90d",
         "kind": "concept",
         "title": "high 90d"
@@ -7088,7 +7088,7 @@
     },
     {
       "column": "low_30d",
-      "description": "Lowest split-adjusted low (SEP/SFP low, not dividend-adjusted) over the last 30 trading days",
+      "description": "Lowest split-adjusted low (SEP/SFP low, not dividend-adjusted) over the last 30 price rows of the ticker",
       "id": "sigmarail.field.daily_metrics.low_30d.low_30d",
       "lineage_roots": [
         "sep",
@@ -7097,7 +7097,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Lowest split-adjusted low (SEP/SFP low, not dividend-adjusted) over the last 30 trading days",
+        "definition": "Lowest split-adjusted low (SEP/SFP low, not dividend-adjusted) over the last 30 price rows of the ticker",
         "id": "sigmarail.mart.daily_metrics.low_30d",
         "kind": "concept",
         "title": "low 30d"
@@ -7109,7 +7109,7 @@
     },
     {
       "column": "low_52w",
-      "description": "Lowest split-adjusted low (SEP/SFP low, not dividend-adjusted) over the last 252 trading days",
+      "description": "Lowest split-adjusted low (SEP/SFP low, not dividend-adjusted) over the last 252 price rows of the ticker",
       "id": "sigmarail.field.daily_metrics.low_52w.low_52w",
       "lineage_roots": [
         "sep",
@@ -7118,7 +7118,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Lowest split-adjusted low (SEP/SFP low, not dividend-adjusted) over the last 252 trading days",
+        "definition": "Lowest split-adjusted low (SEP/SFP low, not dividend-adjusted) over the last 252 price rows of the ticker",
         "id": "sigmarail.mart.daily_metrics.low_52w",
         "kind": "concept",
         "title": "low 52w"
@@ -7130,7 +7130,7 @@
     },
     {
       "column": "low_5d",
-      "description": "Lowest split-adjusted low (SEP/SFP low, not dividend-adjusted) over the last 5 trading days",
+      "description": "Lowest split-adjusted low (SEP/SFP low, not dividend-adjusted) over the last 5 price rows of the ticker",
       "id": "sigmarail.field.daily_metrics.low_5d.low_5d",
       "lineage_roots": [
         "sep",
@@ -7139,7 +7139,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Lowest split-adjusted low (SEP/SFP low, not dividend-adjusted) over the last 5 trading days",
+        "definition": "Lowest split-adjusted low (SEP/SFP low, not dividend-adjusted) over the last 5 price rows of the ticker",
         "id": "sigmarail.mart.daily_metrics.low_5d",
         "kind": "concept",
         "title": "low 5d"
@@ -7151,7 +7151,7 @@
     },
     {
       "column": "low_90d",
-      "description": "Lowest split-adjusted low (SEP/SFP low, not dividend-adjusted) over the last 90 trading days",
+      "description": "Lowest split-adjusted low (SEP/SFP low, not dividend-adjusted) over the last 90 price rows of the ticker",
       "id": "sigmarail.field.daily_metrics.low_90d.low_90d",
       "lineage_roots": [
         "sep",
@@ -7160,7 +7160,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Lowest split-adjusted low (SEP/SFP low, not dividend-adjusted) over the last 90 trading days",
+        "definition": "Lowest split-adjusted low (SEP/SFP low, not dividend-adjusted) over the last 90 price rows of the ticker",
         "id": "sigmarail.mart.daily_metrics.low_90d",
         "kind": "concept",
         "title": "low 90d"
