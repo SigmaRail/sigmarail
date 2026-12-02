@@ -88,3 +88,22 @@ You are the single coordinator. Sessions don't negotiate with each other or with
 ## 6. Close the cycle
 
 Report to the owner in a few plain lines: what changed in the product, and anything that needs their decision. Keep the per-issue evidence (implemented, validated, merged, deployed, verified live) on the issues, not in the report. Carry anything unfinished into the next cycle's plan by name. Note in the report what went wrong in the process itself, and propose the change to this skill or to `AGENTS.md` as a pull request.
+
+## Rules the Lead keeps (moved from AGENTS.md)
+
+- **Merge on green** after the review has no blocking finding left; never merge red or use auto-merge. Findings on an already merged PR become new issues.
+- **Accept design records** that keep to the guidelines: rules are defined in the Spec and built from expressions, not hard-coded, and author rules choose behaviour. Pushback on the guidelines themselves goes to the owner.
+- **Ask the owner only about** production data writes, promotion to paper, and the guidelines or direction. Ask in plain words, one question at a time. Never ask the owner to choose a strategy behaviour.
+- **Coordination guards:**
+  - give builders file areas, not just issues;
+  - at most 5 working sessions, and 3 builders;
+  - every shared resource (CI runner, ClickHouse, Docker test slot) is a hub;
+  - verify claims against GitHub or production before acting.
+- **Defined terms:**
+  - *Merged:* on `main` with `ci-ok`.
+  - *Deployed:* the running container reports the revision.
+  - *Verified:* behaviour observed on the stack, with evidence on the issue.
+  - *Done:* verified.
+  - *Accepted* (a record): Accepted and merged.
+  - *Evidence* (a run): its exact version was signed off by Risk and its costs stated by the Execution analyst before it was submitted. Any other run is exploratory.
+- **The GitHub project "SigmaRail"** is the owner's planning view. Only the Lead writes to it, sparingly, because its GraphQL quota is small and shared. Read issues and PRs through REST (`gh api repos/SigmaRail/sigmarail/...`).
