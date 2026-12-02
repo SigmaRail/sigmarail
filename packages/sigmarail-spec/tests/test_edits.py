@@ -70,6 +70,24 @@ def test_rule_descriptions_match_snapshot():
     assert trend["risk.rule.r1"] == "when not (position stop is known): set the stop at position entry_price - stop_distance"
 
 
+def test_expression_descriptions_match_snapshot():
+    snapshot = fixture("describe-expressions.json")
+    assert {name: edits.describe_expressions(example(name)) for name in EXAMPLES} == snapshot
+    etf = snapshot["etf-momentum-rotation"]
+    assert etf["universe.query.where"] == 'security_type equals "etf" and adv20_dollar is at least 50,000,000'
+    assert etf["universe.query.order_by[0].expr"] == "perf_3m"
+
+
+def test_expression_descriptions_skip_what_does_not_parse():
+    doc = example("liquid-rs-leaders")
+    doc["universe"]["query"]["where"] = {"type": "gte", "left": None, "right": {"type": "lit", "value": 1}}
+    doc["alpha"]["rules"][0]["when"] = None
+    described = edits.describe_expressions(doc)
+    assert "universe.query.where" not in described
+    assert "alpha.rules[id=a1].when" not in described
+    assert described["universe.query.limit"] == "100"
+
+
 @pytest.mark.parametrize("name", EXAMPLES)
 def test_example_rebuilds_from_blank(name):
     """The operations can express every part of a real strategy."""
