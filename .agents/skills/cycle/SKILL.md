@@ -78,7 +78,7 @@ Ask in plain words with context, one question at a time, recommendation first. N
 
 ## Models by role
 
-The role sets the model; a session's model never changes mid-brief, and no session is started only to change model.
+The role sets the model and the effort; neither changes mid-brief, and no session is started only to change them. Builders run at high effort; the Lead, reviewers and Operator at medium. Fast mode stays off, because it buys speed, not quality, and speed is not the bottleneck.
 
 | Role | Model |
 |---|---|
