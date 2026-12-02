@@ -11,8 +11,8 @@ from dataclasses import dataclass
 from typing import ClassVar, Literal
 
 Direction = Literal["up", "down", "flat"]
-OrderType = Literal["market", "limit"]
-OrderSession = Literal["open", "close"]
+OrderType = Literal["market", "limit", "stop", "stop_limit"]
+OrderSession = Literal["open", "close", "day"]
 TimeInForce = Literal["day"]
 
 
@@ -111,6 +111,10 @@ class Order(Effect):
     session: OrderSession
     limit: float | None = None
     tif: TimeInForce = "day"
+    #: ADR 0028: the trigger of a buy stop or stop-limit, a raw price.
+    stop: float | None = None
+    #: ADR 0028 rule 3: a protective sell stop (raw) that rests once the entry fills.
+    attach_stop: float | None = None
 
 
 def is_terminal(effect: Effect) -> bool:
