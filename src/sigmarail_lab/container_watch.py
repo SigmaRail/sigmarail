@@ -1,9 +1,12 @@
 """How a LEAN container ended: its exit code and whether it was killed for memory (#197).
 
 The LEAN CLI removes its container when the run ends, so ``docker inspect`` afterwards finds
-nothing. :class:`ContainerWatch` listens to Docker's events for the container while it runs
-and keeps its ``oom`` event and the ``die`` event's exit code. Docker raises ``oom`` when the
-kernel kills a process of the container for memory, the same fact as ``.State.OOMKilled``.
+nothing. :class:`ContainerWatch` listens to Docker's events for the container while it runs.
+It keeps whether Docker raised an ``oom`` event (the kernel killed some process of the
+container for memory) and the ``die`` event's exit code, and at ``die`` it reads the
+container's ``.State.OOMKilled``, which says whether the container itself was killed for
+memory. An ``oom`` event alone is not that: a child process can be killed while the container
+goes on and exits normally (#204).
 """
 
 from __future__ import annotations
@@ -22,13 +25,15 @@ class ContainerExit:
     """What Docker said about a container's end. ``observed`` is False when it said nothing."""
 
     observed: bool
-    oom_killed: bool = False
+    oom_killed: bool | None = None
     exit_code: int | None = None
+    oom_event: bool = False
 
     def as_record(self) -> dict[str, Any] | None:
+        """``oom_killed`` is ``.State.OOMKilled``, or None when it couldn't be read."""
         if not self.observed:
             return None
-        return {"oom_killed": self.oom_killed, "exit_code": self.exit_code}
+        return {"oom_killed": self.oom_killed, "oom_event": self.oom_event, "exit_code": self.exit_code}
 
 
 class ContainerWatch:
@@ -45,7 +50,8 @@ class ContainerWatch:
         self._stream: Any = None
         self._thread: threading.Thread | None = None
         self._died = threading.Event()
-        self._oom = False
+        self._oom_event = False
+        self._oom_killed: bool | None = None
         self._exit_code: int | None = None
         self._seen = False
 
@@ -71,7 +77,7 @@ class ContainerWatch:
             for event in self._stream:
                 action = str(event.get("Action") or event.get("status") or "")
                 if action == "oom":
-                    self._oom = True
+                    self._oom_event = True
                     self._seen = True
                 elif action == "die":
                     code = (event.get("Actor") or {}).get("Attributes", {}).get("exitCode")
@@ -80,6 +86,8 @@ class ContainerWatch:
                     except ValueError:
                         self._exit_code = None
                     self._seen = True
+                    # The container still exists at "die"; the CLI removes it afterwards.
+                    self._inspect()
                     self._died.set()
                     return
         except Exception:
@@ -104,7 +112,8 @@ class ContainerWatch:
                 self._client.close()
             except Exception:
                 pass
-        return ContainerExit(observed=self._seen, oom_killed=self._oom, exit_code=self._exit_code)
+        return ContainerExit(observed=self._seen, oom_killed=self._oom_killed, exit_code=self._exit_code,
+                             oom_event=self._oom_event)
 
     def _inspect(self) -> None:
         """Fallback when no event arrived: the container may still exist."""
@@ -116,9 +125,10 @@ class ContainerWatch:
             return
         if state.get("Status") in {"exited", "dead"}:
             self._seen = True
-            self._oom = bool(state.get("OOMKilled"))
+            self._oom_killed = bool(state.get("OOMKilled"))
             code = state.get("ExitCode")
-            self._exit_code = int(code) if isinstance(code, int) else None
+            if self._exit_code is None and isinstance(code, int):
+                self._exit_code = code
 
 
 __all__ = ["ContainerExit", "ContainerWatch"]
