@@ -131,6 +131,8 @@ def history_key(node: Node) -> str:
 class _Lowering:
     column: ColumnResolver
     params: SqlParams
+    #: True for the rows a ``rank`` ranks among; ``None`` when every row counts (ADR 0041).
+    population: exp.Expression | None = None
     series: HistorySeries | None = None
 
     def __call__(self, node: Node) -> exp.Expression:
@@ -234,31 +236,69 @@ def _if(n: If, lo: _Lowering) -> exp.Expression:
 
 
 def _rank(n: Rank, lo: _Lowering) -> exp.Expression:
-    """Average-rank percentile over the rows that pass WHERE (ADR 0034).
+    """Average-rank percentile over the rows that pass WHERE (ADR 0034, ADR 0041).
 
     ``(rank_min + rank_max) / (2 * n)`` with ascending ranks 1..n, so ties share their average
     rank, the top value is 1 and a single row is 1. Rows whose value is NULL get NULL and
     sit in their own partition, so they never count in another row's ``n``.
+
+    With a ``population`` predicate the statement also returns rows outside the population
+    (held symbols that fail ``where``). Only population rows are counted, and each other row
+    gets the percentile it would have if it alone were added to the population.
     """
     value = lo(n.of)
     descending_is_top = n.direction == "desc"
 
-    def window(func: exp.Expression, *, ordered: bool, frame: bool = False) -> exp.Expression:
+    def window(func: exp.Expression, *, ordered: bool, frame: str | None = None) -> exp.Expression:
         partition = [lo(n.within)] if n.within is not None else []
         partition.append(exp.Is(this=_paren(value.copy()), expression=exp.Null()))
         order = (exp.Order(expressions=[exp.Ordered(this=value.copy(), desc=not descending_is_top)])
                  if ordered else None)
-        spec = (exp.WindowSpec(kind="RANGE", start="UNBOUNDED", start_side="PRECEDING", end="CURRENT ROW")
-                if frame else None)
+        spec = None
+        if frame == "through_current":
+            spec = exp.WindowSpec(kind="RANGE", start="UNBOUNDED", start_side="PRECEDING", end="CURRENT ROW")
+        elif frame == "from_current":
+            spec = exp.WindowSpec(kind="RANGE", start="CURRENT ROW", end="UNBOUNDED", end_side="FOLLOWING")
         return exp.Window(this=func, partition_by=partition, order=order, spec=spec)
 
-    low = window(exp.Anonymous(this="rank"), ordered=True)
-    high = window(exp.Count(this=exp.Star()), ordered=True, frame=True)
-    total = window(exp.Count(this=exp.Star()), ordered=False)
-    pct = exp.Div(this=exp.Paren(this=exp.Add(this=low, expression=high)),
-                  expression=exp.Paren(this=exp.Mul(this=exp.Literal.number(2), expression=total)))
+    if lo.population is None:
+        low = window(exp.Anonymous(this="rank"), ordered=True)
+        high = window(exp.Count(this=exp.Star()), ordered=True, frame="through_current")
+        total = window(exp.Count(this=exp.Star()), ordered=False)
+        pct = exp.Div(this=exp.Paren(this=exp.Add(this=low, expression=high)),
+                      expression=exp.Paren(this=exp.Mul(this=exp.Literal.number(2), expression=total)))
+    else:
+        pct = _placed_rank(lo.population, window)
     return exp.Case(ifs=[exp.If(this=exp.Is(this=_paren(value.copy()), expression=exp.Null()), true=exp.Null())],
                     default=pct)
+
+
+def _placed_rank(population: exp.Expression, window: Callable[..., exp.Expression]) -> exp.Expression:
+    """The rank percentile counted over population rows only (ADR 0041 rule 2).
+
+    In one partition, ordered worst to best, ``total`` population rows have a known value,
+    ``upto`` of them rank at or below this row and ``from_`` at or above it. A population row's
+    ascending ranks are ``total - from_ + 1`` (lowest) to ``upto`` (highest), as in ADR 0034.
+    A row outside the population is one extra row: its ranks are one higher at the top, and
+    ``n`` is ``total + 1``. So with ``extra`` = 1 for such a row and 0 otherwise::
+
+        (total - from_ + 1 + upto + extra) / (2 * (total + extra))
+
+    Population rows never count a row outside it, so their ranks equal the plain lowering's.
+    """
+    def counted(**kw: Any) -> exp.Expression:
+        return window(exp.Anonymous(this="countIf", expressions=[population.copy()]), **kw)
+
+    upto = counted(ordered=True, frame="through_current")
+    from_ = counted(ordered=True, frame="from_current")
+    total = counted(ordered=False)
+    extra = exp.If(this=population.copy(), true=exp.Literal.number(0), false=exp.Literal.number(1))
+    numerator = exp.Sub(
+        this=exp.Add(this=exp.Add(this=exp.Add(this=total.copy(), expression=exp.Literal.number(1)), expression=upto),
+                     expression=extra.copy()),
+        expression=from_)
+    denominator = exp.Mul(this=exp.Literal.number(2), expression=exp.Paren(this=exp.Add(this=total, expression=extra)))
+    return exp.Div(this=exp.Paren(this=numerator), expression=exp.Paren(this=denominator))
 
 
 # --- history over each ticker's own sessions (ADR 0039) -------------------------------
@@ -401,14 +441,17 @@ assert set(LOWERINGS) == set(NODE_TYPES), "every expression node needs a SQL low
 
 
 def lower(
-    node: Node, *, column: ColumnResolver, params: SqlParams | None = None, series: HistorySeries | None = None,
+    node: Node, *, column: ColumnResolver, params: SqlParams | None = None,
+    population: exp.Expression | None = None, series: HistorySeries | None = None,
 ) -> tuple[exp.Expression, SqlParams]:
     """Lower ``node`` to a sqlglot expression and the parameters it uses.
 
+    ``population`` is a non-NULL boolean expression that is true for the rows a ``rank``
+    ranks among. Leave it out when every row of the statement is in the population.
     History nodes need ``series`` (see :mod:`sigmarail.lang.query_sql`).
     """
     params = params or SqlParams()
-    return _Lowering(column, params, series)(node), params
+    return _Lowering(column, params, population=population, series=series)(node), params
 
 
 def to_sql(node: Node, *, column: ColumnResolver, params: SqlParams | None = None) -> tuple[str, dict[str, Any]]:

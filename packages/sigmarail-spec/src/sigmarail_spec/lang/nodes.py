@@ -634,6 +634,10 @@ class Rank(Node):
     group of a row field. Ties share their average rank; a row with an unknown ``of`` has an
     unknown rank and is left out of the others' denominator. Computed in SQL only: rules read
     the result as a row field.
+
+    A held symbol that fails ``where`` (``row.in_universe`` false) is ranked against the same
+    population: it gets the percentile it would have if it were added to those rows, and no
+    member's rank changes (ADR 0041).
     """
 
     type: Literal["rank"] = "rank"
