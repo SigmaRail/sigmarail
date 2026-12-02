@@ -250,6 +250,7 @@ def held_rows_to_sql(
     if table is None:
         raise SqlLoweringError(f"unsupported query source {query.from_!r}")
     bag = SqlParams()
+    history = _History(query, params)
 
     def column(ref: Ref) -> exp.Expression:
         if ref.ns == "row":
@@ -261,23 +262,34 @@ def held_rows_to_sql(
         raise SqlLoweringError(f"{ref.ns}.{ref.field} cannot be resolved in a query")
 
     ticker = exp.column("ticker", table=TABLE_ALIAS)
-    held = exp.Anonymous(this="has", expressions=[bag.add_list(list(tickers)), ticker.copy()])
+    listed = bag.add_list(list(tickers))
+    held = exp.Anonymous(this="has", expressions=[listed, ticker.copy()])
+    source: exp.Expression = exp.Final(this=exp.Table(this=exp.to_identifier(table),
+                                                      alias=exp.TableAlias(this=exp.to_identifier(TABLE_ALIAS))))
+    series: HistorySeries | None = None
+    if history.nodes:
+        # ADR 0039 history fields: read each ticker's sessions as query_to_sql does, and also
+        # the listed tickers, which may fail the parts of ``where`` that prune the read.
+        source, series = _history_source(
+            query, history, source, column, bag,
+            also=exp.Anonymous(this="has", expressions=[listed.copy(), exp.column("ticker", table=TABLE_ALIAS)]),
+        )
     session = exp.EQ(this=exp.column("date", table=TABLE_ALIAS), expression=_placeholder("as_of", "Date"))
     if query.where is None:
         population = None
         where: exp.Expression = session
     else:
         # Unknown is not true (ADR 0003): a row whose filter is unknown is not in the population.
-        population = exp.Coalesce(this=exp.Paren(this=lower(query.where, column=column, params=bag)[0]),
-                                  expressions=[exp.false()])
+        population = exp.Coalesce(
+            this=exp.Paren(this=lower(query.where, column=column, params=bag, series=series)[0]),
+            expressions=[exp.false()])
         where = exp.and_(session, exp.Paren(this=exp.or_(population.copy(), held.copy())))
 
     def lo(node: Any) -> exp.Expression:
-        return lower(node, column=column, params=bag, population=population)[0]
+        return lower(node, column=column, params=bag, population=population, series=series)[0]
 
     projections = [exp.alias_(lo(e), name, quoted=True) for name, e in query.fields.items()]
     projections += [exp.alias_(held, HELD_FLAG, quoted=True), exp.alias_(ticker, HELD_TICKER, quoted=True)]
-    source = exp.Final(this=exp.Table(this=exp.to_identifier(table), alias=exp.TableAlias(this=exp.to_identifier(TABLE_ALIAS))))
     inner = exp.Select(expressions=projections).from_(source).where(where)
     outer = (
         exp.Select(expressions=[exp.column(name, quoted=True) for name in query.fields])
@@ -285,13 +297,21 @@ def held_rows_to_sql(
         .where(exp.column(HELD_FLAG, quoted=True))
         .order_by(exp.Ordered(this=exp.column(HELD_TICKER, quoted=True), desc=False))
     )
-    return outer.sql(dialect="clickhouse"), {**bag.values, "as_of": as_of.isoformat()}
+    values = {**bag.values, "as_of": as_of.isoformat()}
+    if series is not None:
+        values["history_from"] = history_from(as_of, max(history.rows(n) for n in history.nodes.values())).isoformat()
+    return outer.sql(dialect="clickhouse"), values
 
 
 def _history_source(
     query: Query, history: _History, table: exp.Expression, column: Any, bag: SqlParams,
+    *, also: exp.Expression | None = None,
 ) -> tuple[exp.Expression, HistorySeries]:
-    """The ticker sessions with every history node computed, as a subquery aliased ``s``."""
+    """The ticker sessions with every history node computed, as a subquery aliased ``s``.
+
+    ``also`` is true for tickers to read even when they fail the pruning on ``where`` (the
+    held tickers of :func:`held_rows_to_sql`, ADR 0041).
+    """
     names = ["ticker", "date"]
     for root in _roots(query):
         for node in _walk(root):
@@ -318,7 +338,10 @@ def _history_source(
         session = exp.EQ(this=exp.column("date", table=TABLE_ALIAS), expression=_placeholder("as_of", "Date"))
         passing = exp.and_(session, *(exp.Paren(this=lower(c, column=column, params=bag)[0]) for c in free))
         tickers = exp.Select(expressions=[exp.column("ticker", table=TABLE_ALIAS)]).from_(table.copy()).where(passing)
-        window = exp.and_(window, exp.In(this=ticker.copy(), query=exp.Subquery(this=tickers)))
+        read = exp.In(this=ticker.copy(), query=exp.Subquery(this=tickers))
+        if also is not None:
+            read = exp.Paren(this=exp.or_(read, also))
+        window = exp.and_(window, read)
     total = exp.Window(this=exp.Count(this=exp.Star()), partition_by=[ticker.copy()])
     base = _select_from([*(col(n) for n in names), exp.alias_(number, SESSION_COLUMN, quoted=True),
                          exp.alias_(total, TOTAL_COLUMN, quoted=True)], table)

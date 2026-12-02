@@ -439,6 +439,38 @@ def test_history_nodes_read_each_tickers_own_sessions(history_seeded):
 
 
 @pytest.mark.integration
+def test_held_rows_compute_history_fields_for_a_held_non_member(history_seeded):
+    """ADR 0041 with ADR 0039: a held ticker outside the population still gets its history fields.
+
+    The history read is pruned to tickers that pass the history-free parts of ``where``; a
+    held ticker must be read anyway.
+    """
+    from sigmarail.universe_v3 import run_held_rows_query, run_universe_query
+
+    close, high = ref("close"), ref("highadj")
+    fields = {
+        "prev": {"type": "lag", "of": close, "sessions": lit(1)},
+        "hi3": {"type": "window", "fn": "max", "of": high, "sessions": lit(3)},
+        "close_pct": {"type": "rank", "of": close, "direction": "desc"},
+    }
+    # Population: V3HRISE and V3HGAP (close 21). V3HNEW (close 32) fails where.
+    q = _history_query(fields, where={"type": "all", "items": [
+        {"type": "lt", "left": close, "right": lit(25)},
+        {"type": "gt", "left": {"type": "window", "fn": "max", "of": high, "sessions": lit(3)}, "right": lit(0)}]})
+    members = {r["ticker"]: r for r in run_universe_query(q, HISTORY_AS_OF, {}, client=history_seeded)}
+    rows = {r["ticker"]: r for r in run_held_rows_query(q, HISTORY_AS_OF, ["V3HNEW", "V3HRISE"], {},
+                                                        client=history_seeded)}
+
+    assert sorted(members) == ["V3HGAP", "V3HRISE"]
+    # The held non-member's history comes from its own three sessions (highadj 31, 32, 33).
+    assert (rows["V3HNEW"]["prev"], rows["V3HNEW"]["hi3"]) == (31.0, 33.0)
+    # Placed alone among the population's closes (21, 21), its 32 ranks best.
+    assert rows["V3HNEW"]["close_pct"] == 1.0
+    # A held member keeps exactly its members-query values.
+    assert rows["V3HRISE"] == members["V3HRISE"]
+
+
+@pytest.mark.integration
 def test_history_recipes_filter_rows_and_bind_session_parameters(history_seeded):
     """Crossover, N days in a row and setup-then-trigger (ADR 0039 §5), in where and order_by."""
     from sigmarail.universe_v3 import UniverseQueryError, run_universe_query
