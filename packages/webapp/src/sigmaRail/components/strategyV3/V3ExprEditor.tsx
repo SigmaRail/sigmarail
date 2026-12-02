@@ -1,6 +1,7 @@
 import { useMemo, type ReactElement } from "react";
 import { cn } from "../../lib/utils";
 import type { V3Authoring, V3Document, V3Expr } from "./v3Document";
+import { fallbackDescription, useExprView } from "./V3ExprView";
 
 export type ExprExpect = "bool" | "number" | "any";
 
@@ -9,7 +10,7 @@ type NodeMeta = V3Authoring["nodes"][number];
 const CONNECTIVES = new Set(["all", "any", "not"]);
 
 const selectClass =
-  "h-7 rounded border border-line bg-surface px-1.5 text-[11px] text-ink focus:outline-none focus:ring-1 focus:ring-accent";
+  "h-7 max-w-full rounded border border-line bg-surface px-1.5 text-[11px] text-ink focus:outline-none focus:ring-1 focus:ring-accent";
 
 /** What a child field of `node` must return, from the node's own result type. */
 export function childExpect(node: NodeMeta, field: string, parent: ExprExpect): ExprExpect {
@@ -61,8 +62,58 @@ export type V3ExprEditorProps = {
 
 const sub = (path: string | undefined, suffix: string) => (path ? `${path}${suffix}` : undefined);
 
-/** Edits one expression tree node by node, offering only what the Spec allows here. */
-export function V3ExprEditor({ value, onChange, expect, namespaces, authoring, doc, label, depth = 0, path }: V3ExprEditorProps) {
+/**
+ * Edits one expression tree node by node, offering only what the Spec allows here.
+ *
+ * Inside a `V3ExprViewProvider`, a top-level expression with a path shows collapsed as its
+ * Spec description until the author opens it, and stays open once edited (issue #152).
+ */
+export function V3ExprEditor(props: V3ExprEditorProps) {
+  const { value, onChange, label, depth = 0, path } = props;
+  const view = useExprView();
+  if (!view || depth !== 0 || !path) return <ExprForm {...props} />;
+  const name = label ?? "expression";
+  if (value && !view.isOpen(path)) {
+    return (
+      <button
+        type="button"
+        data-path={`${path}:open`}
+        aria-expanded={false}
+        aria-label={`Edit ${name}: ${view.descriptions[path] ?? fallbackDescription(value)}`}
+        title="Edit"
+        className="min-w-0 max-w-full flex-1 rounded border border-transparent px-1.5 py-1 text-left text-[12px] leading-snug text-ink [overflow-wrap:anywhere] hover:border-line hover:bg-surface-raised/60 focus:outline-none focus:ring-1 focus:ring-accent"
+        onClick={() => view.setOpen(path, true)}
+      >
+        {view.descriptions[path] ?? <span className="italic text-ink-muted">{fallbackDescription(value)}</span>}
+      </button>
+    );
+  }
+  return (
+    <span className="flex min-w-0 max-w-full flex-1 flex-col items-start gap-1">
+      <ExprForm
+        {...props}
+        onChange={(next) => {
+          // An edited expression stays open, even one that was empty a moment ago.
+          view.setOpen(path, true);
+          onChange(next);
+        }}
+      />
+      {value ? (
+        <button
+          type="button"
+          data-path={`${path}:close`}
+          aria-label={`Done editing ${name}`}
+          className="text-[10px] text-accent hover:underline"
+          onClick={() => view.setOpen(path, false)}
+        >
+          Done
+        </button>
+      ) : null}
+    </span>
+  );
+}
+
+function ExprForm({ value, onChange, expect, namespaces, authoring, doc, label, depth = 0, path }: V3ExprEditorProps) {
   const nodes = useMemo(() => authoring.nodes.filter((n) => fits(n, expect)), [authoring.nodes, expect]);
   const meta = value ? authoring.nodes.find((n) => n.type === value.type) : undefined;
 
@@ -104,7 +155,7 @@ export function V3ExprEditor({ value, onChange, expect, namespaces, authoring, d
   }
   if (value.type === "lit") {
     return (
-      <span className="inline-flex items-center gap-1">
+      <span className="inline-flex max-w-full flex-wrap items-center gap-1">
         {typeSelect}
         <input
           aria-label="Value"
@@ -122,7 +173,7 @@ export function V3ExprEditor({ value, onChange, expect, namespaces, authoring, d
   return (
     <span
       className={cn(
-        "inline-flex flex-wrap items-center gap-1",
+        "inline-flex min-w-0 max-w-full flex-wrap items-center gap-1",
         block && "w-full flex-col items-start rounded border border-line/70 bg-surface-raised/40 p-1.5",
       )}
       data-depth={depth}
@@ -151,7 +202,7 @@ export function V3ExprEditor({ value, onChange, expect, namespaces, authoring, d
         const childPath = sub(path, `.${field.name}`);
         if (field.kind === "expr") {
           return (
-            <span key={field.name} className="inline-flex items-center gap-1">
+            <span key={field.name} className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1">
               {meta.fields.length > 1 ? <span className="text-[10px] text-ink-muted">{field.name}</span> : null}
               <V3ExprEditor {...childProps} path={childPath} label={field.name} value={current as V3Expr | null} onChange={update} />
             </span>
@@ -162,7 +213,7 @@ export function V3ExprEditor({ value, onChange, expect, namespaces, authoring, d
           return (
             <span key={field.name} className="flex w-full flex-col gap-1 pl-3">
               {items.map((item, i) => (
-                <span key={i} className="inline-flex items-start gap-1">
+                <span key={i} className="inline-flex min-w-0 max-w-full items-start gap-1">
                   <V3ExprEditor
                     {...childProps}
                     path={sub(childPath, `[${i}]`)}
@@ -200,7 +251,7 @@ export function V3ExprEditor({ value, onChange, expect, namespaces, authoring, d
               key={field.name}
               aria-label={`${field.name} (comma separated)`}
               data-path={childPath}
-              className={cn(selectClass, "w-48")}
+              className={cn(selectClass, "w-48 max-w-full")}
               value={items.map(String).join(", ")}
               onChange={(e) =>
                 update(
@@ -277,7 +328,7 @@ function RefEditor({
   const selected = choices.find((c) => c.name === field);
 
   return (
-    <span className="inline-flex items-center gap-1">
+    <span className="inline-flex max-w-full flex-wrap items-center gap-1">
       {typeSelect}
       <select
         aria-label="Namespace"
@@ -311,7 +362,7 @@ function RefEditor({
         ))}
       </select>
       {selected && (selected.description || (selected.basis && selected.basis !== "none")) ? (
-        <span className="max-w-72 text-[10px] leading-tight text-ink-muted" data-testid="field-description">
+        <span className="max-w-full text-[10px] leading-tight text-ink-muted sm:max-w-72" data-testid="field-description">
           {selected.basis && selected.basis !== "none" ? <strong className="font-semibold">{selected.basis.replace(/_/g, "-")} · </strong> : null}
           {selected.description}
         </span>

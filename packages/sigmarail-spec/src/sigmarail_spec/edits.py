@@ -323,6 +323,63 @@ def describe_rules(document: dict[str, Any]) -> dict[str, str]:
     return out
 
 
+def describe_expressions(document: dict[str, Any]) -> dict[str, str]:
+    """``{document path: description}`` for every expression the editor shows that parses.
+
+    Paths are those of Studio's expression editors: ``universe.query.where``,
+    ``universe.query.fields.<name>``, ``universe.query.order_by[<i>].expr``,
+    ``universe.query.limit``, ``defs.<name>``, ``<slot>.rules[id=<id>].when``,
+    ``<slot>.rules[id=<id>].then[<i>].<field>``, ``portfolio.allocation.<field>`` and
+    ``portfolio.allocation.order_by[<i>].expr``. An expression that does not parse, such as
+    one still being written, is omitted.
+    """
+    out: dict[str, str] = {}
+
+    def put(path: str, value: Any) -> None:
+        if not isinstance(value, dict) or not isinstance(value.get("type"), str):
+            return
+        try:
+            out[path] = parse_expr(value).describe()
+        except (ValidationError, ValueError, TypeError):
+            return
+
+    def order_keys(path: str, keys: Any) -> None:
+        for i, key in enumerate(keys if isinstance(keys, list) else []):
+            if isinstance(key, dict):
+                put(f"{path}[{i}].expr", key.get("expr"))
+
+    universe = document.get("universe")
+    query = universe.get("query") if isinstance(universe, dict) else None
+    if isinstance(query, dict):
+        put("universe.query.where", query.get("where"))
+        for name, expr in (query.get("fields") or {}).items():
+            put(f"universe.query.fields.{name}", expr)
+        order_keys("universe.query.order_by", query.get("order_by"))
+        put("universe.query.limit", query.get("limit"))
+    for name, expr in (document.get("defs") or {}).items():
+        put(f"defs.{name}", expr)
+    for slot in SLOTS:
+        for rule in _slot_rules(document, slot):
+            if not isinstance(rule, dict) or not isinstance(rule.get("id"), str):
+                continue
+            base = f"{slot}.rules[id={rule['id']}]"
+            put(f"{base}.when", rule.get("when"))
+            for i, action in enumerate(rule.get("then") if isinstance(rule.get("then"), list) else []):
+                if isinstance(action, dict):
+                    for key, value in action.items():
+                        if key != "type":
+                            put(f"{base}.then[{i}].{key}", value)
+    portfolio = document.get("portfolio")
+    allocation = portfolio.get("allocation") if isinstance(portfolio, dict) else None
+    if isinstance(allocation, dict):
+        for key, value in allocation.items():
+            if key == "order_by":
+                order_keys("portfolio.allocation.order_by", value)
+            else:
+                put(f"portfolio.allocation.{key}", value)
+    return out
+
+
 # ----- 2. items ----------------------------------------------------------------------------
 
 
@@ -667,5 +724,5 @@ __all__ = [
     "OPTIONAL_TOP_LEVEL", "Operation", "RULE_FIELDS", "RemoveRule", "SetAllocation", "SetDef", "SetName", "SetParam",
     "SetQuery", "SetRegime",
     "SetRiskMode", "SetRule", "SetSchedule", "apply", "blank_document", "canonical", "changed_items",
-    "check_outline", "describe_rules", "diagnose", "from_items", "items", "merge_documents", "parse_operation",
+    "check_outline", "describe_expressions", "describe_rules", "diagnose", "from_items", "items", "merge_documents", "parse_operation",
 ]
