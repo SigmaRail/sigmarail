@@ -8,7 +8,7 @@
 
 1. **One node, `as_raw`,** with one field, `of`: a number in the `split_adjusted` or `total_return` basis. Its result is in the `raw` basis: the price `of` expresses, in the traded share terms of the decision's data date.
 2. **The conversion uses the same row's own ratio.** For `split_adjusted`, `of × closeunadj ÷ close`. For `total_return`, `of × closeunadj ÷ closeadj`. All values are read from the ticker's row for the data date. Both ratios come from one warehouse vintage, so a split or dividend adjusted in later does not change the result.
-3. **Where it is allowed:** the Universe query's `fields`, `where` and `order_by`, with an `sql` backend only. Rules read the result as a `row` field. An `of` that is already `raw` or scale-free is a validation error. If any input is unknown, the result is unknown (0003).
+3. **Where it is allowed:** the Universe query's `fields`, `where` and `order_by`, and `defs` the query uses, with an `sql` backend only. Rules read the result as a `row` field. An `of` that is already `raw` or scale-free is a validation error. If any input is unknown, the result is unknown (0003).
 4. **This is the only route between bases.** Arithmetic still refuses to mix bases (0015).
 5. **Example, a buy stop at a pivot (0028):** the query field `pivot_raw = as_raw(value_at(setup, high, 10))`. The Execution rule then places `stop` at `row.pivot_raw`.
 
@@ -22,4 +22,4 @@
 
 - Spec node, SQL lowering in SigmaRail core (0018), generated schemas and the authoring tool.
 - A split that takes effect at the open of session D, after the decision on D−1's data, needs the same rescale for the order price as 0015 applies to stops. The 0028 build handles it.
-- Pivots from stored fields such as `high_5d` (documented as `closeadj`) use `as_raw` too, once their basis tag matches their definition. #114 found that it doesn't today.
+- Stored windows such as `high_5d` are described two ways in `fields.json`, as #114 noted: as the highest split-adjusted high (`daily_metrics`) and as the highest `closeadj` (`screener_price_tech_daily`). Their basis must be settled before a pivot from them is converted. `screener.py` tags them `split_adjusted`.
