@@ -73,7 +73,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/007-schema-daily_prices.sql",
-      "sql_sha256": "d61e888f5409ae83d46fb9ab99237d2dd9e99165a0a0733d0a8df9b1bf35dc10",
+      "sql_sha256": "7ea2dbfc3ec52b758976e877334a67cb7aa0df7147f69c2012d54352fe2843fd",
       "target": "daily_prices",
       "view": "xform_daily_prices"
     },

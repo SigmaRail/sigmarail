@@ -1,0 +1,106 @@
+"""The daily_prices spine keeps every SEP and SFP row (ADR 0024 rule 2), on synthetic rows."""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+VIEW_FILE = Path(__file__).resolve().parents[1] / "src" / "sigmarail" / "sql" / "schema" / "007-schema-daily_prices.sql"
+
+_SYNTHETIC = """
+CREATE TABLE tickers (ticker String, `table` String, lastupdated DateTime) ENGINE=ReplacingMergeTree(lastupdated) ORDER BY (`table`, ticker);
+CREATE TABLE sep (ticker String, date Date, open Nullable(Float64), high Nullable(Float64), low Nullable(Float64),
+  close Nullable(Float64), volume Nullable(Float64), closeadj Nullable(Float64), closeunadj Nullable(Float64),
+  lastupdated DateTime) ENGINE=ReplacingMergeTree(lastupdated) ORDER BY (ticker, date);
+CREATE TABLE sfp AS sep;
+-- AAA: a listed stock. NOLB: SEP rows, no TICKERS row (a delisting the vendor
+-- dropped from TICKERS). FUND: a fund in both tables on the same dates. DUAL:
+-- a stock in both tables on the same dates. ETFX: SFP rows, no TICKERS row.
+-- OLDF: a fund whose old SEP rows predate its SFP rows.
+INSERT INTO tickers VALUES ('AAA','SEP',now()),('FUND','SFP',now()),('DUAL','SEP',now()),('OLDF','SFP',now());
+INSERT INTO sep SELECT t, toDate('2024-03-01') + n, 1, 1, 1, c, 100, c, c, now()
+  FROM (SELECT arrayJoin([('AAA', 10.0), ('NOLB', 20.0), ('FUND', 30.0), ('DUAL', 40.0)]) AS x, x.1 AS t, x.2 AS c) AS v
+  CROSS JOIN (SELECT number AS n FROM numbers(5)) AS d;
+INSERT INTO sfp SELECT t, toDate('2024-03-01') + n, 1, 1, 1, c, 100, c, c, now()
+  FROM (SELECT arrayJoin([('FUND', 31.0), ('DUAL', 41.0), ('ETFX', 50.0)]) AS x, x.1 AS t, x.2 AS c) AS v
+  CROSS JOIN (SELECT number AS n FROM numbers(5)) AS d;
+INSERT INTO sep SELECT 'OLDF', toDate('2024-02-01') + number, 1, 1, 1, 60, 100, 60, 60, now() FROM numbers(3);
+INSERT INTO sfp SELECT 'OLDF', toDate('2024-03-01') + number, 1, 1, 1, 61, 100, 61, 61, now() FROM numbers(3);
+"""
+
+
+def _view_sql() -> str:
+    text = VIEW_FILE.read_text()
+    return text[text.index("CREATE VIEW"):]
+
+
+def _spine(scope: str = "1, scope_tickers=[]") -> dict:
+    query = (
+        _SYNTHETIC + _view_sql() + "\n"
+        "SELECT ticker, source_table, count(), min(close), max(close) FROM xform_daily_prices("
+        "chunk_start_date='2024-01-01', chunk_end_date='2024-12-31', scope_all=" + scope + ") "
+        "GROUP BY ticker, source_table ORDER BY ticker, source_table FORMAT TSV;"
+    )
+    out = subprocess.run(
+        ["clickhouse", "local", "--multiquery", "--query", query],
+        capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL, check=True,
+    ).stdout
+    return {(r.split("\t")[0], r.split("\t")[1]): r.split("\t")[2:] for r in out.strip().splitlines()}
+
+
+_needs_local = pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
+
+
+@_needs_local
+def test_every_sep_and_sfp_row_is_in_the_spine_whatever_tickers_says():
+    rows = _spine()
+    # Listed or not, every ticker's rows are kept.
+    assert rows[("AAA", "SEP")] == ["5", "10", "10"]
+    assert rows[("NOLB", "SEP")] == ["5", "20", "20"], "no TICKERS row, still in the spine"
+    assert rows[("ETFX", "SFP")] == ["5", "50", "50"], "no TICKERS row, still in the spine"
+    # A key in both tables: the funds label selects SFP, otherwise SEP wins.
+    assert rows[("FUND", "SFP")] == ["5", "31", "31"] and ("FUND", "SEP") not in rows
+    assert rows[("DUAL", "SEP")] == ["5", "40", "40"] and ("DUAL", "SFP") not in rows
+    # Only keys in both tables are decided by label: a fund's older SEP-only rows stay.
+    assert rows[("OLDF", "SEP")] == ["3", "60", "60"]
+    assert rows[("OLDF", "SFP")] == ["3", "61", "61"]
+
+
+@_needs_local
+def test_a_scoped_refresh_keeps_the_same_routing():
+    rows = _spine("0, scope_tickers=['FUND','NOLB']")
+    assert set(rows) == {("FUND", "SFP"), ("NOLB", "SEP")}
+
+
+@pytest.mark.integration
+def test_the_spine_view_on_the_test_clickhouse(global_client):
+    import os
+
+    import clickhouse_connect
+    from sigmarail.sql_script import split_sql_statements
+
+    host = os.environ["SIGMARAIL_TEST_CLICKHOUSE_HOST"]
+    port = int(os.environ["SIGMARAIL_TEST_CLICKHOUSE_HTTP_PORT"])
+    database = "t75_daily_prices_spine"
+    admin = clickhouse_connect.get_client(host=host, port=port, username="default", password="")
+    admin.command(f"DROP DATABASE IF EXISTS {database}")
+    admin.command(f"CREATE DATABASE {database}")
+    try:
+        client = clickhouse_connect.get_client(host=host, port=port, username="default", password="", database=database)
+        for statement in split_sql_statements(_SYNTHETIC + _view_sql()):
+            client.command(statement)
+        rows = client.query(
+            "SELECT ticker, source_table, count() FROM xform_daily_prices(chunk_start_date='2024-01-01', "
+            "chunk_end_date='2024-12-31', scope_all=1, scope_tickers=[]) GROUP BY ticker, source_table"
+        ).result_rows
+        client.close()
+    finally:
+        admin.command(f"DROP DATABASE IF EXISTS {database}")
+        admin.close()
+    assert {(t, s): n for t, s, n in rows} == {
+        ("AAA", "SEP"): 5, ("NOLB", "SEP"): 5, ("ETFX", "SFP"): 5, ("FUND", "SFP"): 5,
+        ("DUAL", "SEP"): 5, ("OLDF", "SEP"): 3, ("OLDF", "SFP"): 3,
+    }
