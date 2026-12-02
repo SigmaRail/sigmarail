@@ -16,13 +16,13 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..lang import UNKNOWN, EvalContext, EvaluationError, Expr, Node, Ref
 from . import effects as fx
-from .actions import ActionModel, RuleContext
+from .actions import ID_PATTERN, ActionModel, RuleContext
 from .slots import Slot
 
 OnceScope = Literal["symbol", "position", "strategy"]
 RuleStatus = Literal["matched", "false", "unknown", "skipped"]
 
-_ID = r"^[a-z][a-z0-9_]{0,62}$"
+_ID = ID_PATTERN
 
 
 class Rule(BaseModel):
@@ -216,9 +216,10 @@ class RuleSet(BaseModel):
                 continue
             actions: list[ActionResult] = []
             terminal = False
+            rule_ctx = ctx.for_rule(rule.id)
             for index, action in enumerate(rule.then):
-                produced = tuple(action.effects(ctx))
-                missing = () if produced else action.unknown_inputs(ctx)
+                produced = tuple(action.effects(rule_ctx))
+                missing = () if produced else action.unknown_inputs(rule_ctx)
                 actions.append(ActionResult(index, action.type, produced, missing))
                 terminal = terminal or any(fx.is_terminal(e) for e in produced)
             result = RuleResult(rule.id, "matched", actions=tuple(actions))

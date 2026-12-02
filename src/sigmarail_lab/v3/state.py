@@ -23,6 +23,8 @@ ORDER_STATUSES = ("none", "submitted", "partial", "filled", "rejected", "cancele
 POS_FIELDS = (
     "is_open", "quantity", "entry_price", "entry_date", "days_held", "last_price",
     "highest_price", "lowest_price", "return", "weight", "initial_stop", "stop", "r",
+    # ADR 0040.
+    "entry_setup",
 )
 SYM_FIELDS = ("cooldown_active", "days_since_exit", "exit_count")
 ORDER_FIELDS = ("is_pending", "pending_quantity", "last_status", "days_since_reject")
@@ -48,6 +50,9 @@ class Position:
     lowest_price: float
     initial_stop: float | None = None
     stop: float | None = None
+    #: ADR 0040: the setup of the candidate whose entry opened the position. Adds keep it;
+    #: a full close removes the position and with it the setup.
+    entry_setup: str | None = None
 
 
 @dataclass
@@ -55,6 +60,8 @@ class OrderState:
     pending_quantity: int = 0
     last_status: str = "none"
     last_reject_session: int | None = None
+    #: The setup of a pending entry order, given to the position its fill opens (ADR 0040).
+    entry_setup: str | None = None
 
 
 @dataclass
@@ -169,23 +176,28 @@ class StateBook:
     def _order(self, symbol: str) -> OrderState:
         return self.orders.setdefault(symbol, OrderState())
 
-    def order_submitted(self, symbol: str, quantity: int) -> None:
+    def order_submitted(self, symbol: str, quantity: int, entry_setup: str | None = None) -> None:
+        """Record a submitted order. ``entry_setup`` names the setup of an order that opens a
+        position (ADR 0040); the fill that opens the position takes it."""
         if quantity == 0:
             raise StateError(f"{symbol}: an order needs a non-zero quantity")
         order = self._order(symbol)
         order.pending_quantity = int(quantity)
         order.last_status = "submitted"
+        order.entry_setup = entry_setup if symbol not in self.positions else None
 
     def order_rejected(self, symbol: str) -> None:
         order = self._order(symbol)
         order.pending_quantity = 0
         order.last_status = "rejected"
         order.last_reject_session = self.session
+        order.entry_setup = None
 
     def order_canceled(self, symbol: str) -> None:
         order = self._order(symbol)
         order.pending_quantity = 0
         order.last_status = "canceled"
+        order.entry_setup = None
 
     def fill(self, symbol: str, quantity: int, price: float, fee: float = 0.0) -> None:
         """Apply a fill of ``quantity`` shares (negative sells) at a raw ``price``."""
@@ -205,7 +217,9 @@ class StateBook:
             self.positions[symbol] = Position(
                 quantity=quantity, entry_price=price, entry_date=self.session_date,
                 entry_session=self.session, last_price=price, highest_price=price, lowest_price=price,
+                entry_setup=order.entry_setup,
             )
+            order.entry_setup = None
             return
         new_qty = pos.quantity + quantity
         if new_qty < 0:
@@ -270,6 +284,7 @@ class StateBook:
                 ("pos", "initial_stop"): pos.initial_stop,
                 ("pos", "stop"): pos.stop,
                 ("pos", "r"): ((pos.last_price - pos.entry_price) / risk) if risk else None,
+                ("pos", "entry_setup"): pos.entry_setup,
             })
         sym = self.symbols.get(symbol, SymbolState())
         values[("sym", "cooldown_active")] = (

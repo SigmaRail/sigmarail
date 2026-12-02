@@ -90,6 +90,18 @@ describe("V3StrategyEditor (design section 6.5)", () => {
     expect("priority" in lastChange(onChange).portfolio.rules[0]!).toBe(false);
   });
 
+  it("names an insight's setup, with the rule id as the default (ADR 0040)", () => {
+    const doc = example("liquid-rs-leaders");
+    const { onChange } = renderEditor(doc, { activeTab: "alpha" });
+    const rule = doc.alpha.rules[0]!;
+    const card = screen.getByRole("article", { name: `Rule ${rule.id}` });
+    const setup = within(card).getByLabelText("setup") as HTMLInputElement;
+    expect(setup.value).toBe("");
+    expect(setup.placeholder).toBe(rule.id);
+    fireEvent.change(setup, { target: { value: "breakout" } });
+    expect(lastChange(onChange).alpha.rules[0]!.then[0]!.setup).toBe("breakout");
+  });
+
   it("offers once scopes from the Spec and clears them with none", () => {
     const doc = example("liquid-rs-leaders");
     const first = renderEditor(doc, { activeTab: "alpha" });
