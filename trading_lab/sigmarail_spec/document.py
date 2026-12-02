@@ -433,9 +433,9 @@ def document_hash(data: dict[str, Any]) -> str:
 
 __all__ = [
     "DOCUMENT_KIND", "DOCUMENT_VERSION", "MARKET_FIELDS", "MARKET_TABLE", "MARKET_TICKER", "REGIME_FIELDS",
-    "SETUP_FIELDS", "STATE_FIELDS", "Allocation", "DocumentError", "NoRisk", "ParamSpec", "PortfolioSlot", "RegimeBlock",
-    "RuleSlot", "Schedule", "StrategyDocument", "UniverseSlot",
-    "document_hash", "document_setups", "inline_defs", "load_document", "param_values", "parse_document", "reads_market",
-    "row_catalog", "setup_diagnostics",
+    "SETUP_FIELDS", "STATE_FIELDS", "Allocation", "DocumentError", "NoRisk", "ParamSpec", "PortfolioSlot",
+    "RegimeBlock", "RuleSlot", "Schedule", "StrategyDocument", "UniverseSlot",
+    "document_hash", "document_setups", "inline_defs", "load_document", "param_values", "parse_document",
+    "reads_market", "row_catalog", "setup_diagnostics",
     "validate_document",
 ]

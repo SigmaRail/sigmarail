@@ -388,8 +388,8 @@ class StrategyRuntime:
         """Rules a terminal effect stopped whose condition was also true (ADR 0040).
 
         Only the condition is evaluated, for the record; the rules produce no effects. When
-        this list is not empty, the last-match behaviour before ADR 0040 would have kept a
-        different insight.
+        this list is not empty, the last-match behaviour before ADR 0040 could have kept a
+        different insight, so a re-run can differ here.
         """
         if trace.stopped_by is None:
             return []
