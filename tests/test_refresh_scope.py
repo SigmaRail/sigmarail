@@ -508,7 +508,18 @@ def test_a_delete_that_stops_part_way_is_finished_by_the_rerun(fast_deletes, mon
     assert target.rows == target.source, "no hole: rows SEP still has were never deleted"
 
 
-def test_date_scoped_targets_refresh_every_ticker_from_the_first_stale_date(fast_deletes):
+@pytest.fixture
+def declared(monkeypatch):
+    """Declare extra targets session-dated for one test."""
+    import sigmarail.refresh_scope as rs
+
+    def declare(*targets):
+        monkeypatch.setattr(rs, "SESSION_DATED_TARGETS", rs.SESSION_DATED_TARGETS | set(targets))
+    return declare
+
+
+def test_date_scoped_targets_refresh_every_ticker_from_the_first_stale_date(fast_deletes, declared):
+    declared("relative_strength_ranks")
     target = _stale_world(fail_deletes=10)
     pop = _target_populator(target)
     pop._run_planned_transform(_spec("relative_strength_ranks", "date"), RefreshPlan(), {"relative_strength_ranks"}, "2026-11-20")
@@ -524,7 +535,31 @@ def test_unchunked_targets_remove_stale_keys_after_their_full_rewrite(fast_delet
     assert target.rows == target.source
 
 
-def test_tables_without_ticker_and_date_are_not_checked_or_deleted(fast_deletes):
+def test_a_calendar_dated_target_is_never_checked(fast_deletes):
+    # weekly_metrics dates each week by its Monday. A Monday holiday, or a
+    # Monday the ticker did not trade, has no SEP row; the row is not stale.
+    monday_holiday = date(2026, 1, 19)  # Martin Luther King Jr. Day
+    source = {("AAA", d) for d in _days(5, start=date(2026, 1, 20))}
+    target = _Target(source, source | {("AAA", monday_holiday)}, fail_deletes=10)
+    target.query = (lambda original: lambda sql, parameters=None, settings=None: (
+        pytest.fail("a calendar-dated target is never checked") if "stale" in sql else original(sql, parameters, settings)
+    ))(target.query)
+    _target_populator(target, latest="2026-01-23")._run_planned_transform(
+        _spec("weekly_metrics", "ticker"), RefreshPlan(), {"weekly_metrics"}, "2026-01-23")
+    assert ("AAA", monday_holiday) in target.rows and target.deletes == []
+
+
+def test_only_session_dated_targets_are_declared():
+    from sigmarail.refresh_scope import SESSION_DATED_TARGETS, is_session_dated
+    targets = {spec.target for spec in discover_transform_specs()}
+    assert SESSION_DATED_TARGETS <= targets, "every declared target exists"
+    for calendar_dated in ("weekly_metrics", "weekly_metrics_derived", "daily_fundamentals", "daily_price_sequence"):
+        assert not is_session_dated(calendar_dated)
+    assert not is_session_dated(None) and not is_session_dated("")
+
+
+def test_tables_without_ticker_and_date_are_not_checked_or_deleted(fast_deletes, declared):
+    declared("market_breadth_daily")
     target = _stale_world(columns=("date", "breadth"))
     _target_populator(target)._run_planned_transform(_spec("market_breadth_daily", "date"), RefreshPlan(), {"market_breadth_daily"}, "2026-11-20")
     assert target.deletes == [] and ("OLD", DAYS[0]) in target.rows

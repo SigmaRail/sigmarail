@@ -52,6 +52,25 @@ RATIO_BREAK_MARGIN_MONTHS = 2
 DEFAULT_BUCKETS = 16
 EPOCH = date(1970, 1, 1)
 
+# Targets whose ``date`` is a SEP/SFP session date of the row's ticker: each
+# row comes 1:1 from a SEP/SFP row, or from a daily_metrics row (which does).
+# Only these are checked for stale rows (ADR 0024: a row whose (ticker,
+# date) SEP/SFP no longer has is removed). A target dated by calendar, such
+# as weekly_metrics (the week's Monday) or daily_fundamentals, would lose good
+# rows to that check, so a target that is not listed is never checked.
+SESSION_DATED_TARGETS = frozenset({
+    "daily_prices",  # SEP/SFP rows (007-schema-daily_prices.sql)
+    "daily_metrics",  # SEP/SFP rows (02-schema-daily_metrics.sql)
+    "daily_metrics_derived",  # daily_metrics rows (03-schema-daily_metrics_derived.sql)
+    "screener_price_tech_daily",  # daily_metrics rows (176-schema-screener_price_tech_daily.sql)
+    "broad_market_constituents",  # SEP rows (20-schema-broad_market_constituents.sql)
+})
+
+
+def is_session_dated(target: Optional[str]) -> bool:
+    """Whether ``target`` is declared session-dated, so its stale rows may be removed."""
+    return bool(target) and target in SESSION_DATED_TARGETS
+
 
 @dataclass(frozen=True)
 class RestatedTicker:
@@ -453,6 +472,8 @@ SELECT t.ticker AS ticker, t.date AS date, s.ticker = '' AS stale
 FROM (SELECT DISTINCT ticker, date FROM {target} WHERE has({{tickers:Array(String)}}, ticker)) AS t
 LEFT JOIN (SELECT DISTINCT ticker, date FROM src) AS s ON s.ticker = t.ticker AND s.date = t.date
 ORDER BY t.ticker, t.date
+-- An unmatched row's s.ticker must be '' (the type's default), not NULL.
+SETTINGS join_use_nulls = 0
 """
 
 

@@ -47,6 +47,7 @@ from sigmarail.refresh_scope import (
     RefreshPlan,
     detect_restatements,
     find_target_stale,
+    is_session_dated,
     latest_target_date,
     target_stale_dates_query,
     price_derived_targets,
@@ -1257,8 +1258,10 @@ class DataPopulator:
         # (ticker, date) SEP/SFP no longer has, so a run that stopped part way
         # leaves nothing behind for the next one to miss. The refresh window
         # widens to cover them, and they are removed after the refresh, so a
-        # stop in between leaves them for the next run to find again.
-        stale = {} if plan_only else self._stale_in_target(merge_table)
+        # stop in between leaves them for the next run to find again. Only
+        # targets declared session-dated are checked (refresh_scope.
+        # SESSION_DATED_TARGETS): a calendar-dated target's rows would look stale.
+        stale = {} if plan_only or not is_session_dated(merge_table) else self._stale_in_target(merge_table)
         if chunk_size_days is None:
             # Unchunked transforms rewrite every date of their target on each
             # run (a plain INSERT of the whole view); stale keys are removed
