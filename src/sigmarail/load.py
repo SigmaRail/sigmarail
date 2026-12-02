@@ -672,10 +672,46 @@ def _as_date(value: Any) -> date:
     return date.fromisoformat(str(value)[:10])
 
 
+class RenameStepError(RuntimeError):
+    """The rename step failed. ``inserted`` says whether it had started loading rows."""
+
+    def __init__(self, message: str, *, inserted: bool):
+        super().__init__(message)
+        self.inserted = inserted
+
+
+def stored_first_dates(client: Any, tickers: Sequence[str]) -> Dict[str, date]:
+    """Each symbol's earliest stored SEP or SFP date."""
+    first: Dict[str, date] = {}
+    for table in ("sep", "sfp"):
+        for ticker, day in client.query(
+            f"SELECT ticker, min(date) FROM {table} WHERE ticker IN {{t:Array(String)}} GROUP BY ticker",
+            parameters={"t": list(tickers)},
+        ).result_rows:
+            day = _as_date(day)
+            first[str(ticker)] = min(first.get(str(ticker), day), day)
+    return first
+
+
+def symbols_to_fetch(renames: Sequence[Any], logged: set, first_stored: Dict[str, date]) -> List[str]:
+    """New symbols whose served window has not been fetched yet.
+
+    The served window runs about five years back, so a new symbol with a
+    stored row dated before its rename has had it fetched (by an earlier
+    night's step, or by the backfill); so has any rename in the move log.
+    """
+    return sorted({
+        r.new for r in renames
+        if (r.date, r.old, r.new) not in logged
+        and not (r.new in first_stored and first_stored[r.new] < r.date)
+    })
+
+
 def apply_new_renames(
     loader: "DataLoader",
     *,
     apply: bool = False,
+    splice: bool = True,
     today: Optional[date] = None,
     lookback_days: int = RENAME_LOOKBACK_DAYS,
 ) -> List[Any]:
@@ -684,37 +720,65 @@ def apply_new_renames(
     ADR 0024 rule 3, "Fetch first": before a new rename is checked, the new
     symbol's full served window is downloaded (SEP and SFP, all dates) and
     loaded like any vendor download, so the checks compare the vendor's
-    current rows. Renames already in the move log are not fetched again.
-    Without ``apply`` the renamer only reads and the report says what it
-    would move; with it, rows are backed up, moved, logged and removed, and
-    a logged rename whose old rows a crash left stored is finished. Refused
-    renames are reported, not forced. Raises if a download or load fails, so
-    the daily update stops before populate.
+    current rows. A symbol is fetched once (``symbols_to_fetch``). Without
+    ``apply`` the renamer only reads and the report says what it would move;
+    with it, rows are backed up, moved, logged and removed, and a logged
+    rename whose old rows a crash left stored is finished. Refused renames
+    are reported, not forced. Any failure raises RenameStepError, saying
+    whether rows had started loading.
     """
     from sigmarail.price_renames import PriceRenamer, report
 
-    today = today or date.today()
-    renamer = PriceRenamer(loader.client, apply=apply)
-    renames = recent_renames(renamer.distinct_renames(), today, lookback_days)
-    if not renames:
-        print(rename_step_summary([], applied=apply, window=lookback_days), flush=True)
-        return []
-    logged = logged_renames(loader.client)
-    to_fetch = sorted({r.new for r in renames if (r.date, r.old, r.new) not in logged})
-    if to_fetch:
-        logger.info("Fetching the served window of %d renamed symbol(s): %s", len(to_fetch), ", ".join(to_fetch))
-        for table in ("SEP", "SFP"):
-            path, count, _ = loader.download_data(table, incremental=False, tickers=to_fetch)
-            if not count or path is None:
-                continue
-            splice_older_bars_from_csv(loader.client, table.lower(), path)
-            if not load_single_csv(str(path.relative_to(loader.data_dir)), table.lower()):
-                raise RuntimeError(f"loading {path.name} into {table.lower()} failed")
-    symbols = {r.old for r in renames} | {r.new for r in renames}
-    results = renamer.run(renames=renames, tickers=symbols)
+    inserted = False
+    try:
+        today = today or date.today()
+        renamer = PriceRenamer(loader.client, apply=apply)
+        renames = recent_renames(renamer.distinct_renames(), today, lookback_days)
+        if not renames:
+            print(rename_step_summary([], applied=apply, window=lookback_days), flush=True)
+            return []
+        to_fetch = symbols_to_fetch(
+            renames, logged_renames(loader.client), stored_first_dates(loader.client, sorted({r.new for r in renames}))
+        )
+        if to_fetch:
+            logger.info("Fetching the served window of %d renamed symbol(s): %s", len(to_fetch), ", ".join(to_fetch))
+            fetched = 0
+            for table in ("SEP", "SFP"):
+                path, count, _ = loader.download_data(table, incremental=False, tickers=to_fetch)
+                if not count or path is None:
+                    continue
+                fetched += count
+                if splice:
+                    splice_older_bars_from_csv(loader.client, table.lower(), path)
+                inserted = True
+                if not load_single_csv(str(path.relative_to(loader.data_dir)), table.lower()):
+                    raise RuntimeError(f"loading {path.name} into {table.lower()} failed")
+            if not fetched:
+                logger.warning(
+                    "The vendor served no SEP or SFP rows for renamed symbol(s) %s; their renames are checked "
+                    "against stored rows only", ", ".join(to_fetch),
+                )
+        symbols = {r.old for r in renames} | {r.new for r in renames}
+        if apply:
+            inserted = True  # the renamer writes from here on
+        results = renamer.run(renames=renames, tickers=symbols)
+    except RenameStepError:
+        raise
+    except Exception as e:
+        raise RenameStepError(_redact_sensitive_text(e), inserted=inserted) from e
     print(rename_step_summary(results, applied=apply, window=lookback_days), flush=True)
     print(report(results, applied=apply), flush=True)
     return results
+
+
+def rename_step_failure_exits(error: RenameStepError, applied: bool) -> bool:
+    """Whether a failed rename step stops the daily update before populate.
+
+    A read-only step that had not started loading rows changed nothing, so
+    populate still runs on the day's load. A step that had started loading
+    rows, or that applies renames, stops it; its state is resumable.
+    """
+    return applied or error.inserted
 
 
 def rename_step_summary(results: Sequence[Any], *, applied: bool, window: int = RENAME_LOOKBACK_DAYS) -> str:
@@ -1018,11 +1082,14 @@ def main() -> int:
             verb = "Applying" if args.apply_renames else "Checking (read-only)"
             logger.info("%s recent ACTIONS renames against stored price history...", verb)
             try:
-                apply_new_renames(loader, apply=args.apply_renames)
-            except Exception as e:
-                logger.error("The rename step failed: %s", _redact_sensitive_text(e))
-                return 1
-            logger.info("Rename step completed.")
+                apply_new_renames(loader, apply=args.apply_renames, splice=not args.no_splice)
+                logger.info("Rename step completed.")
+            except RenameStepError as e:
+                print(f"RENAME STEP FAILED: {e}", flush=True)
+                logger.error("RENAME STEP FAILED: %s", e)
+                if rename_step_failure_exits(e, args.apply_renames):
+                    return 1
+                logger.warning("The read-only rename step changed nothing; continuing so populate runs.")
 
         # Backup files if requested
         if args.backup:
