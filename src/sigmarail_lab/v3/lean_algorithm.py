@@ -144,6 +144,15 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._package.strategy, self._package.params, capture, initial_cash=float(spec.cash)
         )
         self._decide = type(self).decide or self._runtime.decide
+        # ADR 0012 and #224: a live deployment keeps the runtime's state in LEAN's object
+        # store, per deployment, and continues from it after a restart. Backtests don't.
+        self._state_key = None
+        if getattr(self, "LiveMode", False) and type(self).decide is None:
+            deployment = self.GetParameter("deployment-id") or self._package.package_hash
+            self._state_key = f"sigmarail/v3-state/{deployment}.json"
+            if self.ObjectStore.ContainsKey(self._state_key):
+                self._runtime.restore(json.loads(self.ObjectStore.Read(self._state_key)))
+                self.Log(f"SigmaRail v3: restored the live state {self._state_key}")
         # Subscribe every symbol the run could hold: the captured members and others.
         tickers = sorted(
             {str(r["ticker"]) for rows in capture.members.values() for r in rows}
@@ -251,6 +260,16 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             return
 
         orders = self._order_states()
+        if getattr(self, "LiveMode", False):
+            # After a restart this process knows none of the orders still open at the broker;
+            # the runtime needs them to tell an open order from one that ended (#224).
+            known = {o.order_id for o in orders}
+            for open_order in self.Transactions.GetOpenOrders():
+                if int(open_order.Id) not in known:
+                    orders.append(OrderState(
+                        order_id=int(open_order.Id), symbol=self._ticker_of(open_order.Symbol),
+                        quantity=int(open_order.Quantity), order_type="moo", status="pending",
+                        submitted_for=_as_date(open_order.Time)))
         last_orders = {}
         for state in orders:
             last_orders[state.symbol] = state
@@ -275,6 +294,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         )
         self._pending_splits = {}
         intents = list(self._decide(context))
+        if getattr(self, "_state_key", None) is not None:
+            # The orders this decision records as pending are in the state: after a restart,
+            # their fills explain the broker's positions (ADR 0012).
+            self.ObjectStore.Save(self._state_key, json.dumps(self._runtime.snapshot(), sort_keys=True))
         record.update(
             {
                 "skipped": False,
