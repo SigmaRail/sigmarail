@@ -56,4 +56,4 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0039](0039-history-functions.md) | History functions are Universe query nodes over each ticker's sessions | Accepted | `lag`, rolling windows, crossovers, streaks, setup-then-trigger conditions, history in queries |
 | [0040](0040-named-setups.md) | Alpha insights name their setup; Portfolio and Risk act on it | Accepted | the `insight` action, several Alpha rules matching one symbol, `cand`/`pos` setup fields, per-setup sizing or stops |
 | [0041](0041-holding-ranks.md) | A holding outside the universe is ranked against the universe's population | Accepted | `rank` for held symbols, hold buffers, the capture's held rows |
-| [0042](0042-unpriced-symbols.md) | A symbol with no bar on the data date takes no new target; a holding keeps its position | Proposed | missing bars, recycled or halted tickers, repeated data dates, allocation skips |
+| [0042](0042-unpriced-symbols.md) | Rules see whether a symbol has a price; the runtime only refuses orders it can't size | Proposed | missing bars, recycled or halted tickers, repeated data dates, allocation skips |
