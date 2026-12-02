@@ -152,12 +152,38 @@ def test_rows_missing_from_daily_prices_join_the_plan():
     assert plan.restated["AAA"].first_diff == date(1998, 1, 2)
     assert plan.restated["AAA"].last_diff == date(2026, 11, 27)
     assert plan.restated["AAA"].split_adjusted_changed is True
-    # BBB misses spine rows only: refreshed over its history, no benchmark effect.
-    assert plan.restated["BBB"].action_date == date(2003, 5, 30)
+    # Its missing spine rows start in 1998, so date-scoped marts refill from there.
+    assert plan.restated["AAA"].action_date == date(1998, 1, 2)
+    # BBB misses spine rows only: refreshed from its first missing session,
+    # with no benchmark effect.
+    assert plan.restated["BBB"].action_date == date(2003, 5, 1)
     assert plan.restated["BBB"].split_adjusted_changed is False
     assert plan.missing_price_rows == {"AAA", "BBB"}
     assert "2 with rows missing from daily_prices" in plan.summary()
     assert plan.history_start == date(1998, 1, 2)
+
+
+def test_a_multi_day_spine_gap_refills_date_marts_from_its_first_day():
+    # The spine lacks AAA's 2026-11-20 .. 2026-11-27; nothing else changed.
+    client = _FakeClient(["AAA"], {}, {"": [("AAA", date(2026, 11, 20), date(2026, 11, 27))]})
+    plan = detect_restatements(client, buckets=1)
+    assert plan.action_date == date(2026, 11, 20)
+    pop = _populator(latest="2026-11-28")
+    assert pop._planned_date_start(_spec("group_strength_daily", "date"), plan, {"group_strength_daily"}) == "2026-11-20"
+    pop._run_planned_transform(_spec("group_strength_daily", "date"), plan, {"group_strength_daily"}, "2026-11-30")
+    assert pop.calls[0][0] == "2026-11-20" and all(c[2] is None for c in pop.calls)
+
+
+def test_an_old_spine_gap_inside_a_dividend_restatement_moves_the_action_date_back():
+    # A dividend restates AAA up to 2026-11-20, and the spine also lacks a
+    # 2003 session: the earlier date wins.
+    found = RestatedTicker("AAA", date(1998, 1, 2), date(2026, 11, 20), split_adjusted_changed=False)
+    plan = RefreshPlan()
+    plan.add(found)
+    plan.add(RestatedTicker("AAA", date(2003, 5, 1), date(2003, 5, 1), split_adjusted_changed=False,
+                            first_missing=date(2003, 5, 1)))
+    assert plan.restated["AAA"].action_date == date(2003, 5, 1)
+    assert plan.restated["AAA"].first_diff == date(1998, 1, 2)
 
 
 def test_a_failed_coverage_query_fails_the_plan():
@@ -348,14 +374,47 @@ INSERT INTO sep SELECT 'BBB', d + 7, p, p*1.01, p*0.99, p, 1000, round(p, 3), no
 """
 
 
-@pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
-def test_restatement_query_on_synthetic_prices():
-    sql = _SYNTHETIC + restatement_query() + " FORMAT TSV;"
+def _run_local(script: str, query: str) -> dict:
+    """Run a synthetic script and one query in ``clickhouse local``."""
     out = subprocess.run(
-        ["clickhouse", "local", "--param_lo=", "--param_hi=", "--multiquery", "--query", sql],
+        ["clickhouse", "local", "--param_lo=", "--param_hi=", "--multiquery", "--query",
+         script + query + " FORMAT TSV;"],
         capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL, check=True,
     ).stdout
-    rows = {r.split("\t")[0]: r.split("\t")[1:] for r in out.strip().splitlines()}
+    return {r.split("\t")[0]: r.split("\t")[1:] for r in out.strip().splitlines()}
+
+
+def _as_tsv(value) -> str:
+    if isinstance(value, bool):
+        return "1" if value else "0"
+    return value.isoformat() if hasattr(value, "isoformat") else str(value)
+
+
+def _run_server(script: str, query: str) -> dict:
+    """Run a synthetic script and one query in a throwaway database on the test ClickHouse."""
+    import os
+    import clickhouse_connect
+    from sigmarail.sql_script import split_sql_statements
+
+    host = os.environ["SIGMARAIL_TEST_CLICKHOUSE_HOST"]
+    port = int(os.environ["SIGMARAIL_TEST_CLICKHOUSE_HTTP_PORT"])
+    database = "t107_refresh_scope"
+    admin = clickhouse_connect.get_client(host=host, port=port, username="default", password="")
+    admin.command(f"DROP DATABASE IF EXISTS {database}")
+    admin.command(f"CREATE DATABASE {database}")
+    try:
+        client = clickhouse_connect.get_client(host=host, port=port, username="default", password="", database=database)
+        for statement in split_sql_statements(script):
+            client.command(statement)
+        rows = client.query(query, parameters={"lo": "", "hi": ""}).result_rows
+        client.close()
+        return {r[0]: [_as_tsv(v) for v in r[1:]] for r in rows}
+    finally:
+        admin.command(f"DROP DATABASE IF EXISTS {database}")
+        admin.close()
+
+
+def _check_restatements(rows: dict) -> None:
     assert set(rows) == {"AAA", "CCC", "DDD", "EEE", "GGG"}
     # GGG: rows moved in by a rename count as restated, split-adjusted history.
     assert rows["GGG"][0] == "2024-01-01" and rows["GGG"][3] == "1"
@@ -383,15 +442,36 @@ INSERT INTO sep SELECT 'ZZZ', d, p, p, p, p, 1000, p, now() FROM base WHERE t = 
 """
 
 
-@pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
-def test_price_coverage_query_on_synthetic_prices():
-    sql = _SYNTHETIC + _SYNTHETIC_SPINE + price_coverage_query() + " FORMAT TSV;"
-    out = subprocess.run(
-        ["clickhouse", "local", "--param_lo=", "--param_hi=", "--multiquery", "--query", sql],
-        capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL, check=True,
-    ).stdout
-    rows = {r.split("\t")[0]: r.split("\t")[1:] for r in out.strip().splitlines()}
+def _check_coverage(rows: dict) -> None:
     assert set(rows) == {"CCC", "DDD", "EEE", "GGG"}
+    # CCC: a ten-session hole far older than any lookback.
     assert rows["CCC"] == ["2024-01-15", "2024-01-26"]
     assert rows["DDD"] == ["2025-02-21", "2025-02-21"]
     assert rows["EEE"] == ["2024-01-01", "2025-02-21"]
+
+
+_needs_local = pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
+
+
+@_needs_local
+def test_restatement_query_on_synthetic_prices():
+    _check_restatements(_run_local(_SYNTHETIC, restatement_query()))
+
+
+@_needs_local
+def test_price_coverage_query_on_synthetic_prices():
+    _check_coverage(_run_local(_SYNTHETIC + _SYNTHETIC_SPINE, price_coverage_query()))
+
+
+# CI's unit job has no clickhouse binary; the integration job runs the same
+# synthetic checks on its managed ClickHouse.
+
+
+@pytest.mark.integration
+def test_restatement_query_on_the_test_clickhouse(global_client):
+    _check_restatements(_run_server(_SYNTHETIC, restatement_query()))
+
+
+@pytest.mark.integration
+def test_price_coverage_query_on_the_test_clickhouse(global_client):
+    _check_coverage(_run_server(_SYNTHETIC + _SYNTHETIC_SPINE, price_coverage_query()))

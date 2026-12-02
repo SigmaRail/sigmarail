@@ -10,22 +10,48 @@ stored column of the same name in ``WHERE`` or ``ORDER BY``.
 from __future__ import annotations
 
 import math
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from sigmarail_spec.lang import (
+    HISTORY_TYPES,
+    MAX_HISTORY_SESSIONS,
     SCREENER_TABLE,
+    All,
     EvaluationError,
+    Lag,
+    Node,
     Query,
     Ref,
     evaluate,
+    history_lookback,
+    literal_sessions,
 )
 from sqlglot import exp
 
-from .sql import SqlLoweringError, SqlParams, lower
+from .sql import HistorySeries, SqlLoweringError, SqlParams, history_key, lower
 
 TABLE_ALIAS = "s"
 SOURCE_TABLES = {"screener": SCREENER_TABLE}
+
+SESSION_COLUMN = "_session"
+"""Per-ticker session number in a history query; ``_`` can't start a field name, so no clash."""
+
+TOTAL_COLUMN = "_sessions"
+"""Sessions read for the ticker, which is the data date's ``_session``."""
+
+HISTORY_COLUMN = "_history_{}"
+"""Column of the n-th history node computed in a history query."""
+
+
+def history_from(as_of: date, sessions: int) -> date:
+    """First calendar date read so a ticker has ``sessions`` sessions through ``as_of``.
+
+    US markets have about 252 sessions in 365 days (ratio 1.45). Reading 1.5 calendar days
+    per session plus 30 days leaves room for holidays and short halts. A ticker missing more
+    sessions than that has too few rows, so its history is unknown, never shorter (ADR 0003).
+    """
+    return as_of - timedelta(days=(sessions * 3 + 1) // 2 + 30)
 
 
 def _placeholder(name: str, kind: str) -> exp.Placeholder:
@@ -51,6 +77,93 @@ def resolve_limit(query: Query, params: dict[str, Any]) -> int | None:
     return int(value)
 
 
+def _roots(query: Query) -> list[Node]:
+    return [*query.fields.values(), *([query.where] if query.where is not None else []),
+            *(k.expr for k in query.order_by)]
+
+
+def _walk(node: Node):
+    yield node
+    for _, child in node.children():
+        yield from _walk(child)
+
+
+class _History:
+    """The history nodes of a query, in dependency order, with their resolved session counts."""
+
+    def __init__(self, query: Query, params: dict[str, Any]) -> None:
+        self.params = params
+        self.nodes: dict[str, Node] = {}
+        self.depth: dict[str, int] = {}
+        self.nested: set[str] = set()
+        for root in _roots(query):
+            self._collect(root)
+        for root in _roots(query):
+            total = history_lookback(root, self._param_sessions)
+            if total > MAX_HISTORY_SESSIONS:
+                raise SqlLoweringError(f"nested history looks back {total} sessions; "
+                                       f"the most is {MAX_HISTORY_SESSIONS}")
+
+    def _collect(self, node: Node, inside: bool = False) -> int:
+        history = isinstance(node, HISTORY_TYPES)
+        below = max((self._collect(child, inside or history) for name, child in node.children()
+                     if not (history and name == "sessions")), default=0)
+        if not history:
+            return below
+        key = history_key(node)
+        self.nodes.setdefault(key, node)
+        self.depth[key] = below + 1
+        if inside:
+            self.nested.add(key)
+        return below + 1
+
+    @property
+    def latest(self) -> set[str]:
+        """Nodes read only on the data date's row, not by another history node."""
+        return set(self.nodes) - self.nested
+
+    def _param_sessions(self, ref: Ref) -> int:
+        if ref.ns != "param" or ref.field not in self.params:
+            raise SqlLoweringError(f"sessions parameter {ref.field!r} was not supplied")
+        value = self.params[ref.field]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) \
+                or not float(value).is_integer() or not 1 <= value <= MAX_HISTORY_SESSIONS:
+            raise SqlLoweringError(f"param.{ref.field} sets history sessions and must be a whole number "
+                                   f"from 1 to {MAX_HISTORY_SESSIONS}, got {value!r}")
+        return int(value)
+
+    def sessions(self, node: Node) -> int:
+        n = literal_sessions(node.sessions)  # type: ignore[attr-defined]
+        if n is not None:
+            return n
+        if isinstance(node.sessions, Ref):  # type: ignore[attr-defined]
+            return self._param_sessions(node.sessions)  # type: ignore[attr-defined]
+        raise SqlLoweringError(f"{node.type} sessions must be a literal or a parameter")
+
+    def rows(self, node: Node) -> int:
+        """Sessions through the data date that ``node`` needs a ticker to have."""
+        below = max((self.rows(child) for name, child in node.children()
+                     if not (isinstance(node, HISTORY_TYPES) and name == "sessions")), default=1)
+        if not isinstance(node, HISTORY_TYPES):
+            return below
+        return below + self.sessions(node) - (0 if isinstance(node, Lag) else 1)
+
+    def layers(self) -> list[list[tuple[str, Node]]]:
+        """History nodes grouped by nesting depth; each layer reads only earlier ones."""
+        out: list[list[tuple[str, Node]]] = [[] for _ in range(max(self.depth.values(), default=0))]
+        for key, node in self.nodes.items():
+            out[self.depth[key] - 1].append((key, node))
+        return out
+
+
+def _select_from(projections: list[exp.Expression], source: exp.Expression) -> exp.Select:
+    return exp.Select(expressions=projections).from_(source)
+
+
+def _subquery(select: exp.Select) -> exp.Expression:
+    return exp.Subquery(this=select, alias=exp.TableAlias(this=exp.to_identifier(TABLE_ALIAS)))
+
+
 def query_to_sql(query: Query, *, as_of: date, params: dict[str, Any] | None = None) -> tuple[str, dict[str, Any]]:
     """Return ClickHouse SQL and its parameter values for ``query`` on session ``as_of``.
 
@@ -58,12 +171,20 @@ def query_to_sql(query: Query, *, as_of: date, params: dict[str, Any] | None = N
     references are bound from ``params``; ``def`` references are not resolvable here.
     Rows are ordered by the declared keys and then by ``ticker`` ascending, which is
     unique per session, so the order is deterministic.
+
+    A query with history nodes (ADR 0039) reads each ticker's sessions from
+    :func:`history_from` through ``as_of``, numbers them, and computes its history nodes
+    in nested subqueries, innermost first, one per nesting depth, since a window function
+    can't contain another. Only tickers that pass the parts of ``where`` without history on
+    ``as_of`` are read. The outer ``SELECT`` keeps the ``as_of`` rows and is otherwise the
+    query without history. A query without history nodes reads the ``as_of`` rows only.
     """
     params = dict(params or {})
     table = SOURCE_TABLES.get(query.from_)
     if table is None:
         raise SqlLoweringError(f"unsupported query source {query.from_!r}")
     bag = SqlParams()
+    history = _History(query, params)
 
     def column(ref: Ref) -> exp.Expression:
         if ref.ns == "row":
@@ -74,8 +195,14 @@ def query_to_sql(query: Query, *, as_of: date, params: dict[str, Any] | None = N
             return bag.add(params[ref.field])
         raise SqlLoweringError(f"{ref.ns}.{ref.field} cannot be resolved in a query")
 
+    source: exp.Expression = exp.Final(this=exp.Table(this=exp.to_identifier(table),
+                                                      alias=exp.TableAlias(this=exp.to_identifier(TABLE_ALIAS))))
+    series: HistorySeries | None = None
+    if history.nodes:
+        source, series = _history_source(query, history, source, column, bag)
+
     def lo(node: Any) -> exp.Expression:
-        return lower(node, column=column, params=bag)[0]
+        return lower(node, column=column, params=bag, series=series)[0]
 
     projections = [exp.alias_(lo(e), name, quoted=True) for name, e in query.fields.items()]
     session = exp.EQ(this=exp.column("date", table=TABLE_ALIAS), expression=_placeholder("as_of", "Date"))
@@ -86,9 +213,10 @@ def query_to_sql(query: Query, *, as_of: date, params: dict[str, Any] | None = N
     if not (query.order_by and _is_ticker(query.order_by[-1].expr)):
         keys.append(exp.Ordered(this=exp.column("ticker", table=TABLE_ALIAS), desc=False, nulls_first=False))
 
-    source = exp.Final(this=exp.Table(this=exp.to_identifier(table), alias=exp.TableAlias(this=exp.to_identifier(TABLE_ALIAS))))
     tree = exp.Select(expressions=projections).from_(source).where(where).order_by(*keys)
     values = {**bag.values, "as_of": as_of.isoformat()}
+    if series is not None:
+        values["history_from"] = history_from(as_of, max(history.rows(n) for n in history.nodes.values())).isoformat()
     limit = resolve_limit(query, params)
     if limit is not None:
         tree = tree.limit(_placeholder("row_limit", "UInt64"))
@@ -160,4 +288,56 @@ def held_rows_to_sql(
     return outer.sql(dialect="clickhouse"), {**bag.values, "as_of": as_of.isoformat()}
 
 
-__all__ = ["SOURCE_TABLES", "TABLE_ALIAS", "held_rows_to_sql", "query_to_sql", "resolve_limit"]
+def _history_source(
+    query: Query, history: _History, table: exp.Expression, column: Any, bag: SqlParams,
+) -> tuple[exp.Expression, HistorySeries]:
+    """The ticker sessions with every history node computed, as a subquery aliased ``s``."""
+    names = ["ticker", "date"]
+    for root in _roots(query):
+        for node in _walk(root):
+            if isinstance(node, Ref) and node.ns == "row" and node.field not in names:
+                names.append(node.field)
+
+    def col(name: str) -> exp.Expression:
+        return exp.column(name, table=TABLE_ALIAS, quoted=True)
+
+    ticker, day = col("ticker"), col("date")
+    number = exp.Window(
+        this=exp.Anonymous(this="row_number"), partition_by=[ticker.copy()],
+        order=exp.Order(expressions=[exp.Ordered(this=day.copy(), desc=False)]),
+    )
+    window = exp.and_(
+        exp.GTE(this=day.copy(), expression=_placeholder("history_from", "Date")),
+        exp.LTE(this=day.copy(), expression=_placeholder("as_of", "Date")),
+    )
+    # A ticker's history reads only its own rows, so reading only the tickers that pass
+    # the history-free parts of ``where`` on the session changes no value it returns.
+    conjuncts = list(query.where.items) if isinstance(query.where, All) else [query.where] if query.where else []
+    free = [c for c in conjuncts if not any(isinstance(n, HISTORY_TYPES) for n in _walk(c))]
+    if free:
+        session = exp.EQ(this=exp.column("date", table=TABLE_ALIAS), expression=_placeholder("as_of", "Date"))
+        passing = exp.and_(session, *(exp.Paren(this=lower(c, column=column, params=bag)[0]) for c in free))
+        tickers = exp.Select(expressions=[exp.column("ticker", table=TABLE_ALIAS)]).from_(table.copy()).where(passing)
+        window = exp.and_(window, exp.In(this=ticker.copy(), query=exp.Subquery(this=tickers)))
+    total = exp.Window(this=exp.Count(this=exp.Star()), partition_by=[ticker.copy()])
+    base = _select_from([*(col(n) for n in names), exp.alias_(number, SESSION_COLUMN, quoted=True),
+                         exp.alias_(total, TOTAL_COLUMN, quoted=True)], table)
+    names += [SESSION_COLUMN, TOTAL_COLUMN]
+    source = _subquery(base.where(window))
+
+    series = HistorySeries(ticker=ticker, date=day, session=col(SESSION_COLUMN), total=col(TOTAL_COLUMN),
+                           sessions=history.sessions, latest=history.latest)
+    for layer in history.layers():
+        projections: list[exp.Expression] = [col(n) for n in names]
+        added: dict[str, exp.Expression] = {}
+        for key, node in layer:
+            name = HISTORY_COLUMN.format(len(series.computed) + len(added))
+            projections.append(exp.alias_(lower(node, column=column, params=bag, series=series)[0], name, quoted=True))
+            added[key] = col(name)
+            names.append(name)
+        series.computed.update(added)
+        source = _subquery(_select_from(projections, source))
+    return source, series
+
+
+__all__ = ["SOURCE_TABLES", "TABLE_ALIAS", "held_rows_to_sql", "history_from", "query_to_sql", "resolve_limit"]

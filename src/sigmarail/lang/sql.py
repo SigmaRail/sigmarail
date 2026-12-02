@@ -8,11 +8,13 @@ real ClickHouse server.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from sigmarail_spec.lang import (
+    HISTORY_TYPES,
     NODE_TYPES,
     SQL_NAMESPACES,
     Abs,
@@ -20,6 +22,7 @@ from sigmarail_spec.lang import (
     All,
     Any_,
     Coalesce,
+    Count,
     Div,
     Eq,
     Gt,
@@ -27,18 +30,22 @@ from sigmarail_spec.lang import (
     If,
     In,
     IsKnown,
+    Lag,
     Lit,
     Lt,
     Lte,
     Max,
     Min,
-    Rank,
     Mul,
     Neq,
     Node,
     Not,
+    Rank,
     Ref,
+    Since,
     Sub,
+    ValueAt,
+    Window,
 )
 from sqlglot import exp
 
@@ -60,6 +67,12 @@ class SqlParams:
     def add(self, value: bool | float | str) -> exp.Placeholder:
         kind, value = _typed(value)
         return self._placeholder(kind, value)
+
+    def add_count(self, value: int) -> exp.Placeholder:
+        """A ``UInt64`` parameter, for a session count in a window frame or offset."""
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise SqlLoweringError(f"a session count must be a whole number, got {value!r}")
+        return self._placeholder("UInt64", value)
 
     def add_list(self, values: list[bool | float | str]) -> exp.Placeholder:
         """One ``Array(T)`` parameter for a list of values of one type.
@@ -88,13 +101,45 @@ def _typed(value: bool | float | str) -> tuple[str, bool | float | str]:
 
 
 @dataclass
+class HistorySeries:
+    """How history nodes (ADR 0039) read each ticker's own sessions in the query compiler.
+
+    The rows being lowered are one ticker's screener sessions in date order, through the
+    data date. ``ticker`` and ``date`` partition and order them; ``session`` numbers them
+    1, 2, ... from the first session read, and ``total`` is the ticker's number of sessions
+    read, which is the data date's ``session``. ``sessions`` resolves a node's ``sessions``
+    to a whole number. ``computed`` maps :func:`history_key` of a nested history node to the
+    column an earlier step computed it into. ``latest`` holds the keys of nodes that only the
+    data date's row reads.
+    """
+
+    ticker: exp.Expression
+    date: exp.Expression
+    session: exp.Expression
+    total: exp.Expression
+    sessions: Callable[[Node], int]
+    computed: dict[str, exp.Expression] = field(default_factory=dict)
+    latest: set[str] = field(default_factory=set)
+
+
+def history_key(node: Node) -> str:
+    """Structural identity of a node, so one history expression is computed once."""
+    return json.dumps(node.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+
+
+@dataclass
 class _Lowering:
     column: ColumnResolver
     params: SqlParams
     #: True for the rows a ``rank`` ranks among; ``None`` when every row counts (ADR 0041).
     population: exp.Expression | None = None
+    series: HistorySeries | None = None
 
     def __call__(self, node: Node) -> exp.Expression:
+        if self.series is not None and isinstance(node, HISTORY_TYPES):
+            done = self.series.computed.get(history_key(node))
+            if done is not None:
+                return done.copy()
         fn = LOWERINGS.get(type(node))
         if fn is None:
             raise SqlLoweringError(f"no SQL lowering registered for {node.type!r}")
@@ -256,6 +301,130 @@ def _placed_rank(population: exp.Expression, window: Callable[..., exp.Expressio
     return exp.Div(this=exp.Paren(this=numerator), expression=exp.Paren(this=denominator))
 
 
+# --- history over each ticker's own sessions (ADR 0039) -------------------------------
+#
+# Each node is one CASE over window functions of the ticker's rows. The value is NULL
+# unless the ticker has the sessions the node needs and every input inside the window is
+# known (``count(x)`` skips NULL), which is ADR 0039's strict rule for unknown values (ADR
+# 0003). Session counts are ``UInt64`` parameters, including frame bounds.
+#
+# A node that another history node reads is needed on every row, so it uses a sliding
+# frame of the ``n`` rows ending at each row. A node only the data date's row reads uses
+# one aggregate over the ticker's whole partition, restricted to its last ``n`` sessions:
+# ClickHouse recomputes a sliding frame's aggregate for every row, so for long windows the
+# partition form is far cheaper and gives the same value on the data date's row.
+
+
+def _series(n: Node, lo: _Lowering) -> HistorySeries:
+    if lo.series is None:
+        raise SqlLoweringError(f"{n.type} reads each ticker's sessions and needs the query compiler")
+    return lo.series
+
+
+def _fn(name: str, *args: exp.Expression) -> exp.Expression:
+    return exp.Anonymous(this=name, expressions=[a.copy() for a in args])
+
+
+class _Frame:
+    """The ``n`` sessions ending at a row, with the parameters that bound them."""
+
+    def __init__(self, node: Node, lo: _Lowering, *, extra: int = 0) -> None:
+        self.series = _series(node, lo)
+        self.latest = history_key(node) in self.series.latest
+        self.n = self.series.sessions(node) + extra
+        self.params = lo.params
+        self.rows = lo.params.add_count(self.n)
+        self._preceding: exp.Expression | None = None
+
+    @property
+    def preceding(self) -> exp.Expression:
+        """``n - 1``, added as a parameter only when the SQL uses it."""
+        if self._preceding is None:
+            self._preceding = self.params.add_count(self.n - 1)
+        return self._preceding
+
+    @property
+    def now(self) -> exp.Expression:
+        """The session number of the row the value is for."""
+        return (self.series.total if self.latest else self.series.session).copy()
+
+    def _inside(self) -> exp.Expression:
+        # session > total - n, written without unsigned subtraction.
+        return exp.GT(this=exp.Add(this=self.series.session.copy(), expression=self.rows.copy()),
+                      expression=self.series.total.copy())
+
+    def agg(self, name: str, *args: exp.Expression, only: exp.Expression | None = None) -> exp.Expression:
+        """Aggregate ``name`` over the frame, of rows where ``only`` holds when given."""
+        if self.latest:
+            cond = self._inside() if only is None else exp.and_(self._inside(), _paren(only.copy()))
+            return exp.Window(this=_fn(f"{name}If", *args, cond), partition_by=[self.series.ticker.copy()])
+        func = _fn(name, *args) if only is None else _fn(f"{name}If", *args, only)
+        return exp.Window(
+            this=func,
+            partition_by=[self.series.ticker.copy()],
+            order=exp.Order(expressions=[exp.Ordered(this=self.series.date.copy(), desc=False)]),
+            spec=exp.WindowSpec(kind="ROWS", start=self.preceding.copy(), start_side="PRECEDING", end="CURRENT ROW"),
+        )
+
+    def enough(self) -> exp.Expression:
+        return exp.GTE(this=self.now, expression=self.rows.copy())
+
+    def all_known(self, *values: exp.Expression) -> exp.Expression:
+        """The ticker has ``n`` sessions and every value is known on each of them."""
+        known = [exp.EQ(this=self.agg("count", v), expression=self.rows.copy()) for v in values]
+        return exp.and_(self.enough(), *known)
+
+    def ever(self, when: exp.Expression) -> exp.Expression:
+        return exp.GT(this=self.agg("count", only=when), expression=exp.Literal.number(0))
+
+    def when(self, condition: exp.Expression, result: exp.Expression) -> exp.Expression:
+        return exp.Case(ifs=[exp.If(this=condition, true=result)], default=exp.Null())
+
+
+def _lag(n: Lag, lo: _Lowering) -> exp.Expression:
+    # The frame holds the row and the ``sessions`` rows before it.
+    frame = _Frame(n, lo, extra=1)
+    of = lo(n.of)
+    if frame.latest:
+        # The one row ``sessions`` before the data date; any() of a NULL alone is NULL.
+        at = exp.EQ(this=exp.Add(this=frame.series.session.copy(), expression=frame.preceding.copy()),
+                    expression=frame.series.total.copy())
+        value = exp.Window(this=_fn("anyIf", of, at), partition_by=[frame.series.ticker.copy()])
+    else:
+        value = frame.agg("lagInFrame", of, frame.preceding)
+    return frame.when(frame.enough(), value)
+
+
+_WINDOW_SQL = {"mean": "avg", "max": "max", "min": "min", "sum": "sum", "std": "stddevPop"}
+
+
+def _window(n: Window, lo: _Lowering) -> exp.Expression:
+    frame = _Frame(n, lo)
+    of = lo(n.of)
+    return frame.when(frame.all_known(of), frame.agg(_WINDOW_SQL[n.fn], of))
+
+
+def _count(n: Count, lo: _Lowering) -> exp.Expression:
+    frame = _Frame(n, lo)
+    when = lo(n.when)
+    return frame.when(frame.all_known(when), frame.agg("count", only=when))
+
+
+def _since(n: Since, lo: _Lowering) -> exp.Expression:
+    frame = _Frame(n, lo)
+    when = lo(n.when)
+    latest = frame.agg("max", frame.series.session, only=when)
+    return frame.when(exp.and_(frame.all_known(when), frame.ever(when)),
+                      exp.Paren(this=exp.Sub(this=frame.now, expression=latest)))
+
+
+def _value_at(n: ValueAt, lo: _Lowering) -> exp.Expression:
+    frame = _Frame(n, lo)
+    when, of = lo(n.when), lo(n.of)
+    latest = frame.agg("argMax", of, frame.series.session, only=when)
+    return frame.when(exp.and_(frame.all_known(when, of), frame.ever(when)), latest)
+
+
 LOWERINGS: dict[type[Node], Callable[[Any, _Lowering], exp.Expression]] = {
     Lit: _lit, Ref: _ref,
     Gt: _cmp(exp.GT), Gte: _cmp(exp.GTE), Lt: _cmp(exp.LT), Lte: _cmp(exp.LTE),
@@ -264,6 +433,7 @@ LOWERINGS: dict[type[Node], Callable[[Any, _Lowering], exp.Expression]] = {
     Add: _arith(exp.Add), Sub: _arith(exp.Sub), Mul: _arith(exp.Mul), Div: _div,
     Min: _extreme("least"), Max: _extreme("greatest"), Abs: _abs,
     IsKnown: _is_known, Coalesce: _coalesce, If: _if, Rank: _rank,
+    Lag: _lag, Window: _window, Count: _count, Since: _since, ValueAt: _value_at,
 }
 """Node type → lowering. A host adding a node with an ``sql`` backend registers it here."""
 
@@ -271,15 +441,17 @@ assert set(LOWERINGS) == set(NODE_TYPES), "every expression node needs a SQL low
 
 
 def lower(
-    node: Node, *, column: ColumnResolver, params: SqlParams | None = None, population: exp.Expression | None = None,
+    node: Node, *, column: ColumnResolver, params: SqlParams | None = None,
+    population: exp.Expression | None = None, series: HistorySeries | None = None,
 ) -> tuple[exp.Expression, SqlParams]:
     """Lower ``node`` to a sqlglot expression and the parameters it uses.
 
     ``population`` is a non-NULL boolean expression that is true for the rows a ``rank``
     ranks among. Leave it out when every row of the statement is in the population.
+    History nodes need ``series`` (see :mod:`sigmarail.lang.query_sql`).
     """
     params = params or SqlParams()
-    return _Lowering(column, params, population)(node), params
+    return _Lowering(column, params, population=population, series=series)(node), params
 
 
 def to_sql(node: Node, *, column: ColumnResolver, params: SqlParams | None = None) -> tuple[str, dict[str, Any]]:
@@ -288,4 +460,6 @@ def to_sql(node: Node, *, column: ColumnResolver, params: SqlParams | None = Non
     return tree.sql(dialect="clickhouse"), bag.values
 
 
-__all__ = ["LOWERINGS", "ColumnResolver", "SqlLoweringError", "SqlParams", "lower", "to_sql"]
+__all__ = [
+    "LOWERINGS", "ColumnResolver", "HistorySeries", "SqlLoweringError", "SqlParams", "history_key", "lower", "to_sql",
+]

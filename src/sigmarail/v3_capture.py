@@ -32,11 +32,16 @@ carries (``sigmarail_lab.v3.runtime.Capture``)::
 
 Output is deterministic: dates ascending, members in query order (the compiled query
 always ends its ordering with ``ticker``), others keyed by ticker in ascending order.
+
+A capture runs one Universe query per decision date and then the others queries, which
+takes minutes for a run of a few years. ``progress``, when given, is called as
+``progress(phase, done, total)`` with phase ``"members"`` and then ``"others"``: before the
+first date of each phase (``done`` 0) and after each date.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from datetime import date, timedelta
 from typing import Any
 
@@ -56,6 +61,9 @@ from sigmarail.universe_v3 import execute_universe_query, run_held_rows_query
 CAPTURE_KIND = "sigmarail.universe_capture"
 #: Version 2: ``others`` rank against the Universe population (ADR 0041).
 CAPTURE_VERSION = 2
+
+#: ``progress(phase, done, total)``: phase is ``"members"`` or ``"others"``.
+Progress = Callable[[str, int, int], None]
 
 
 def _iso(value: date | str) -> date:
@@ -80,13 +88,16 @@ def decision_dates(sessions: Iterable[str], *, start: date | str, end: date | st
 
 def build_capture(
     document: Mapping[str, Any], params: Mapping[str, Any] | None, *, start: date | str, end: date | str, client: Any,
+    progress: Progress | None = None,
 ) -> dict[str, Any]:
     """Run the document's Universe query for every decision date of ``[start, end]``.
 
     ``params`` are overrides of the document's declared parameters (``{}`` for the
     declared values). ``client`` is a clickhouse-connect client for the screener's
-    database. Read-only.
+    database. ``progress`` is told how many decision dates each phase has done (see the
+    module docstring). Read-only.
     """
+    report = progress or (lambda phase, done, total: None)
     doc = load_document(dict(document))
     values = param_values(doc, dict(params or {}))
     query_json = dump_query(doc.universe.query)
@@ -98,14 +109,17 @@ def build_capture(
 
     members: dict[str, list[dict[str, Any]]] = {}
     query_sql_hash: str | None = None
-    for as_of in dates:
+    report("members", 0, len(dates))
+    for done, as_of in enumerate(dates, start=1):
         result = execute_universe_query(query_json, as_of, values, client=client)
         members[as_of] = result["rows"]
         query_sql_hash = query_sql_hash or result["sql_hash"]
+        report("members", done, len(dates))
 
     universe = sorted({str(row["ticker"]) for rows in members.values() for row in rows})
     others: dict[str, dict[str, dict[str, Any]]] = {}
-    for as_of in dates:
+    report("others", 0, len(dates))
+    for done, as_of in enumerate(dates, start=1):
         present = {str(row["ticker"]) for row in members[as_of]}
         missing = [t for t in universe if t not in present]
         if not missing:
@@ -115,6 +129,7 @@ def build_capture(
                  for row in run_held_rows_query(query_json, as_of, missing, values, client=client)}
         if found:
             others[as_of] = {t: found[t] for t in sorted(found)}
+        report("others", done, len(dates))
 
     # Only strategies that read the market carry market rows (ADR 0033).
     market = market_rows(dates, client=client) if reads_market(dict(document)) else None
