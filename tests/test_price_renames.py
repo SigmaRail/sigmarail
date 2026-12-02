@@ -544,3 +544,9 @@ def test_a_row_the_loader_wrote_meanwhile_is_not_deleted():
     delete = next(w for w in client.writes if w[0] == "command" and w[1] == "DELETE")
     assert date(2021, 9, 2) not in delete[2]["d"]
     assert date(2021, 9, 1) in delete[2]["d"]
+
+
+def test_a_read_that_timed_out_is_retried():
+    from sigmarail.price_renames import is_retryable_read_error
+    assert is_retryable_read_error(RuntimeError("HTTPConnectionPool: Read timed out. (read timeout=300)"))
+    assert not is_retryable_read_error(RuntimeError("Code: 62. Syntax error"))

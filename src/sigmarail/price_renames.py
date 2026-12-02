@@ -65,6 +65,11 @@ def is_memory_limit_error(error: Exception) -> bool:
     text = str(error)
     return "MEMORY_LIMIT_EXCEEDED" in text or "Code: 241" in text
 
+
+def is_retryable_read_error(error: Exception) -> bool:
+    """A read the busy server refused or did not answer in time."""
+    return is_memory_limit_error(error) or "Read timed out" in str(error)
+
 APPLIED = "applied"
 REFUSED = "refused"
 NOTHING_TO_MOVE = "nothing_to_move"
@@ -527,10 +532,10 @@ class PriceRenamer:
         try:
             self._fetch_once(table, tickers)
         except Exception as error:
-            if not is_memory_limit_error(error) or attempt >= MEMORY_RETRIES:
+            if not is_retryable_read_error(error) or attempt >= MEMORY_RETRIES:
                 raise
             logger.warning(
-                "Memory limit reading %d symbol(s) from %s; retrying in halves after %.0fs",
+                "Server busy reading %d symbol(s) from %s; retrying in halves after %.0fs",
                 len(tickers), table, MEMORY_RETRY_SECONDS * (attempt + 1),
             )
             self._sleep(MEMORY_RETRY_SECONDS * (attempt + 1))
