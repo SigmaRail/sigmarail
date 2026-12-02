@@ -31,8 +31,11 @@ Claim: scripts/agent-board.py claim <n> <type>/<n>-<slug> --session "<your chat 
   (this creates the branch on origin and your worktree; if it fails, stop and tell the lead)
 Deliver: a draft pull request at the first commit, whose body says "Closes #<n>"; mark it ready with ci-ok passing. The Lead merges on green after review.
 Tests: a full local run can be removed by the CI runner's test-container cleanup; run the focused tests locally and let the pull request's checks be the full run.
-Report: the four-line status below, when the pull request is open and again when ci-ok passes.
+Limits: <step limit, default 3 review rounds or attempts at one failure>; <elapsed limit, default 2 h>; stop and report with the status block when you reach one.
+Report: the four-line status below, when the pull request is open and again when ci-ok passes. Messages carry the status block and links only; never retell an issue, review or log.
 ```
+
+Keep the brief to these lines and point to the issue for everything else; don't paste context the builder can read from the issue.
 
 Status format, for every report between sessions:
 
@@ -43,7 +46,7 @@ Waiting on: nothing | owner: <decision> | #<other PR>
 Next: <one line>
 ```
 
-Results live on GitHub. Pass pull request and comment links between sessions; do not retell their content.
+Results live on GitHub. Pass pull request, comment and run links between sessions; do not retell their content. A message that restates an artifact instead of linking it is sent back.
 
 ## Session lifecycle (throughout the cycle)
 
@@ -52,7 +55,8 @@ Results live on GitHub. Pass pull request and comment links between sessions; do
 - **What the check decides:**
   - done: verify the artifact, then archive the session or give it the next brief for its role. A builder is done only when its pull request is merged and its cleanup is finished (branch deleted, worktree removed, claim released; step 5.3). A ready pull request is "waiting on the owner", not done: the builder keeps its branch current with `origin/main` (step 4) until the merge;
   - waiting: its blocker and next step are on record, on the issue or pull request and with `scripts/agent-board.py wait`;
-  - off track: redirect it to its brief.
+  - off track: redirect it to its brief;
+  - over a limit (steps, elapsed time, or idle for 45 minutes with an open brief): extend it once with a reason, redirect it, or reassign the work.
 
 ## 3. Review
 
@@ -72,7 +76,7 @@ Ask in plain words with context, one question at a time, recommendation first. N
 
 ## 5. Deploy and verify
 
-1. Deploy: fast-forward the primary checkout to `origin/main` and rebuild only the services the change touches (`env -u SIGMARAIL_LEAN_IMAGE SIGMARAIL_BUILD_REVISION=<sha> docker compose -p sigmarail -f deploy/compose.primary.yml up -d --build --no-deps <services>`). First check that no backtest is running, because recreating the worker cancels it. Never recreate the data updater during a production data job without the owner's yes. Log the deploy on the Operator issue. A production data job goes to an Operator session, one holder at a time.
+1. Deploy: fast-forward the primary checkout to `origin/main` and rebuild only the services the change touches (`env -u SIGMARAIL_LEAN_IMAGE SIGMARAIL_BUILD_REVISION=<sha> docker compose -p sigmarail -f deploy/compose.primary.yml up -d --build --no-deps <services>`). First check that no backtest is running, because recreating the worker cancels it. Never recreate the data updater during a production data job without the owner's yes. Log the deploy on the Operator issue. A production data job goes to an Operator session, one holder at a time. Before a production write that rewrites existing data, the Operator snapshots every table it rewrites and records the snapshot names on the Operator issue (see `AGENTS.md`).
 2. Run the `verifier` agent for each issue with its merge commit and the behaviour to check.
 3. Only on `verified`: post the evidence on the issue, close it if the pull request did not, delete the merged branch, remove the worktree, have the builder release its claim (`scripts/agent-board.py release <n> --session "<its chat title>"`), or release it yourself with `--force` if that session has ended, and set the owner's view (`project <n> --status Done`).
 

@@ -132,6 +132,22 @@ Opus at most: pass the model when you start a session. No role approves its own 
   - **Log production actions.** Every deploy, run cancellation, job pause or restart, and
     production write gets a one-line comment on the Operator issue (or the pull request), with
     who, what and when.
+  - **Three limits per session.** Every brief sets:
+    - a step limit (review rounds, or attempts at the same failure; default 3);
+    - an elapsed-time limit (default 2 hours of work);
+    - an idle limit (no activity for 45 minutes while the brief is open).
+
+    A session that reaches a limit stops and reports with the status block, instead of looping.
+    The Lead's sweep checks all three and decides whether to extend, redirect or reassign.
+  - **Messages carry links, not retellings.** Messages between sessions contain only the
+    four-line status block and links to the artifacts (issue, pull request, comment, run ID).
+    Never restate an artifact's content in a message. Briefs point to the issue for detail
+    instead of copying it. Unrestricted context-passing is the main source of wasted tokens and
+    of drift in meaning between agents.
+  - **Snapshot before a high-impact data change.** Before a production write that rewrites
+    existing data (a backfill that moves or deletes rows, a full refresh of derived tables, a
+    migration), take a restorable copy of every table it rewrites, and record the copy's names on
+    the Operator issue. A run that fails verification is restored from the copy.
 - **Defined terms.**
   - *Merged:* on `main` with `ci-ok` passing.
   - *Deployed:* the running container reports that revision.
