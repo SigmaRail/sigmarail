@@ -244,6 +244,16 @@ def test_a_strategy_that_reads_the_market_captures_its_market_rows():
     assert Capture.from_json(capture).market_row(date(2032, 3, 2)) is None
 
 
+def test_capture_reports_progress_per_decision_date_and_phase():
+    """Issue #135: the worker shows which phase the capture is in and how many dates are done."""
+    from sigmarail.v3_capture import build_capture
+
+    calls = []
+    build_capture(liquidity_document(), {}, start="2032-03-02", end="2032-03-04", client=_FakeScreener(FAKE_ROWS),
+                  progress=lambda phase, done, total: calls.append((phase, done, total)))
+    assert calls == [("members", 0, 3), ("members", 1, 3), ("members", 2, 3), ("members", 3, 3),
+                     ("others", 0, 3), ("others", 1, 3), ("others", 2, 3), ("others", 3, 3)]
+
 def test_capture_of_a_universe_wider_than_one_in_list_stays_under_the_form_field_limit():
     """Issue #141: ClickHouse refuses more than ``http_max_fields`` (1000) query parameters."""
     from sigmarail.v3_capture import MAX_IN_ITEMS, build_capture
