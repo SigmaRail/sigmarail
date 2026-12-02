@@ -20,15 +20,20 @@ class _Networks:
     def create(self, name, driver=None, labels=None, check_duplicate=None):
         if name in self.docker.networks_by_name:
             raise APIError("409 Conflict: network with name already exists")
-        self.docker.networks_by_name[name] = labels
+        self.docker.serial += 1
+        self.docker.networks_by_name[name] = (f"id{self.docker.serial}", labels)
         return SimpleNamespace(name=name)
 
-    def get(self, name):
-        if name not in self.docker.networks_by_name:
-            raise NotFound("no such network")
+    def get(self, key):
         docker = self.docker
-        return SimpleNamespace(attrs={"Labels": docker.networks_by_name[name]},
-                               remove=lambda: docker.networks_by_name.pop(name))
+        for name, (nid, labels) in docker.networks_by_name.items():
+            if key in (name, nid):
+                def remove(name=name, nid=nid):
+                    if docker.networks_by_name.get(name, (None,))[0] != nid:
+                        raise NotFound("gone")
+                    docker.networks_by_name.pop(name)
+                return SimpleNamespace(attrs={"Id": nid, "Labels": labels}, remove=remove)
+        raise NotFound("no such network")
 
 
 class _Containers:
@@ -39,24 +44,37 @@ class _Containers:
         assert filters == {"label": "org.sigmarail.purpose=test"}
         return [SimpleNamespace(name=n) for n in self.docker.tests]
 
+    def get(self, name):
+        if name not in self.docker.running:
+            raise NotFound("no such container")
+        return SimpleNamespace(attrs={"State": {"Running": True}}, status="running")
+
 
 class _Docker:
     def __init__(self):
-        self.networks_by_name: dict[str, dict] = {}
+        self.networks_by_name: dict[str, tuple[str, dict]] = {}
         self.tests: list[str] = []
+        self.running: set[str] = set()
+        self.serial = 0
         self.networks = _Networks(self)
         self.containers = _Containers(self)
 
     def close(self):
         pass
 
+    def hold(self, **labels):
+        self.serial += 1
+        self.networks_by_name[docker_slot.SLOT_NETWORK] = (
+            f"id{self.serial}", {f"org.sigmarail.slot.{k}": str(v) for k, v in labels.items()})
+
 
 def test_a_free_slot_is_taken_and_only_its_owner_releases_it():
     docker = _Docker()
-    docker_slot.acquire("backtest-a", wait_seconds=0, client=docker, now=lambda: 1000)
+    docker_slot.acquire("backtest-a", "sigmarail-lean-a", wait_seconds=0, client=docker, now=lambda: 1000)
 
     holder = docker_slot.current_holder(docker)
-    assert holder == docker_slot.Holder("live", "backtest-a", 1000 + docker_slot.LIVE_HOLD_SECONDS)
+    assert (holder.holder, holder.owner, holder.since, holder.container) == ("live", "backtest-a", 1000,
+                                                                             "sigmarail-lean-a")
     assert docker_slot.release("backtest-b", client=docker) is False
     assert docker_slot.release("backtest-a", client=docker) is True
     assert docker_slot.current_holder(docker) is None
@@ -64,8 +82,7 @@ def test_a_free_slot_is_taken_and_only_its_owner_releases_it():
 
 def test_a_backtest_waits_for_a_test_run_then_takes_the_slot():
     docker = _Docker()
-    docker.networks_by_name[docker_slot.SLOT_NETWORK] = {
-        docker_slot.LABEL_HOLDER: "test", docker_slot.LABEL_OWNER: "ci-1-lean-smoke", docker_slot.LABEL_EXPIRES: "5000"}
+    docker.hold(holder="test", owner="ci-1-lean-smoke", since=900, expires=5000)
     clock = {"t": 1000.0}
     waits: list[str] = []
 
@@ -74,8 +91,8 @@ def test_a_backtest_waits_for_a_test_run_then_takes_the_slot():
         if clock["t"] >= 1030:  # the test run ends
             docker.networks_by_name.clear()
 
-    docker_slot.acquire("backtest-a", wait_seconds=600, client=docker, sleep=sleep, now=lambda: clock["t"],
-                        on_wait=lambda reason, waited: waits.append(reason))
+    docker_slot.acquire("backtest-a", "sigmarail-lean-a", wait_seconds=600, client=docker, sleep=sleep,
+                        now=lambda: clock["t"], on_wait=lambda reason, waited: waits.append(reason))
 
     assert waits and waits[0] == "slot held by test ci-1-lean-smoke"
     assert docker_slot.current_holder(docker).owner == "backtest-a"
@@ -90,20 +107,48 @@ def test_running_test_containers_keep_the_backtest_waiting():
         clock["t"] += seconds
 
     with pytest.raises(docker_slot.SlotBusy, match="test containers running: sigmarail-test-clickhouse"):
-        docker_slot.acquire("backtest-a", wait_seconds=60, client=docker, sleep=sleep, now=lambda: clock["t"])
+        docker_slot.acquire("backtest-a", "sigmarail-lean-a", wait_seconds=60, client=docker, sleep=sleep,
+                            now=lambda: clock["t"])
     assert docker_slot.current_holder(docker) is None
 
 
-def test_an_expired_slot_is_removed_and_a_cancelled_job_stops_waiting():
+def test_a_live_slot_is_held_while_its_container_runs_however_long():
     docker = _Docker()
-    docker.networks_by_name[docker_slot.SLOT_NETWORK] = {
-        docker_slot.LABEL_HOLDER: "test", docker_slot.LABEL_OWNER: "ci-9", docker_slot.LABEL_EXPIRES: "999"}
-    docker_slot.acquire("backtest-a", wait_seconds=0, client=docker, now=lambda: 1000)
+    docker.hold(holder="live", owner="backtest-a", since=0, container="sigmarail-lean-a")
+    docker.running.add("sigmarail-lean-a")
+    holder = docker_slot.current_holder(docker)
+    # Ten hours in: the backtest still runs, so the slot is not stale (review finding 2).
+    assert docker_slot.is_stale(docker, holder, now=36_000) is False
+
+    # Its container is gone (the worker was killed): stale after the start grace (finding 1).
+    docker.running.clear()
+    assert docker_slot.is_stale(docker, holder, now=docker_slot.LIVE_START_GRACE_SECONDS - 1) is False
+    assert docker_slot.is_stale(docker, holder, now=docker_slot.LIVE_START_GRACE_SECONDS + 1) is True
+    docker_slot.acquire("backtest-b", "sigmarail-lean-b", wait_seconds=0, client=docker, now=lambda: 36_000)
+    assert docker_slot.current_holder(docker).owner == "backtest-b"
+
+
+def test_an_unlabelled_or_expired_slot_is_stale_and_a_cancelled_job_stops_waiting():
+    docker = _Docker()
+    docker.hold()  # no labels (review finding 3)
+    assert docker_slot.is_stale(docker, docker_slot.current_holder(docker), now=0) is True
+    docker.hold(holder="test", owner="ci-9", since=0, expires=999)
+    docker_slot.acquire("backtest-a", "sigmarail-lean-a", wait_seconds=0, client=docker, now=lambda: 1000)
     assert docker_slot.current_holder(docker).owner == "backtest-a"
 
+    docker.running.add("sigmarail-lean-a")
     with pytest.raises(docker_slot.SlotWaitCancelled):
-        docker_slot.acquire("backtest-b", wait_seconds=600, client=docker, now=lambda: 1000,
-                            should_stop=lambda: True, sleep=lambda s: None)
+        docker_slot.acquire("backtest-b", "sigmarail-lean-b", wait_seconds=600, client=docker,
+                            now=lambda: 1000, should_stop=lambda: True, sleep=lambda s: None)
+
+
+def test_a_stale_slot_is_removed_by_the_id_that_was_inspected():
+    docker = _Docker()
+    docker.hold(holder="test", owner="ci-9", since=0, expires=1)
+    stale = docker_slot.current_holder(docker)
+    docker.hold(holder="test", owner="ci-10", since=0, expires=10**10)  # someone took it in between
+    assert docker_slot._remove(docker, stale) is False  # review finding 4
+    assert docker_slot.current_holder(docker).owner == "ci-10"
 
 
 class _Stream:
@@ -159,9 +204,10 @@ def test_the_script_and_the_worker_share_one_slot():
         assert docker_slot.current_holder(client).owner == owner
         assert docker_slot.current_holder(client).holder == "test"
         # The lock alone (acquire also waits for other sessions' test containers).
-        assert docker_slot.try_acquire(client, "backtest-check") is False
+        assert docker_slot.try_acquire(client, "backtest-check", "sigmarail-lean-check") is False
         subprocess.run(["sh", str(SCRIPT), "release", owner], check=True)
-        assert docker_slot.try_acquire(client, "backtest-check") is True
+        assert docker_slot.try_acquire(client, "backtest-check", "sigmarail-lean-check") is True
+        # Within the start grace a live slot counts as held even before its container runs.
         busy = subprocess.run(["sh", str(SCRIPT), "acquire", owner], capture_output=True, text=True)
         assert busy.returncode == 3 and "live backtest-check" in busy.stderr
     finally:
@@ -176,7 +222,8 @@ def test_the_worker_takes_the_slot_only_when_configured(monkeypatch, tmp_path):
     from sigmarail_studio_mcp.backtest_runner import runner
 
     calls = []
-    monkeypatch.setattr(docker_slot, "acquire", lambda owner, **kw: calls.append((owner, kw["wait_seconds"])))
+    monkeypatch.setattr(docker_slot, "acquire",
+                        lambda owner, container, **kw: calls.append((owner, container, kw["wait_seconds"])))
     args = dict(postgres_control=False, runner_id="r", started_at=datetime(2026, 12, 2), output_path=tmp_path)
 
     monkeypatch.delenv(runner.DOCKER_SLOT_WAIT_ENV, raising=False)
@@ -185,10 +232,39 @@ def test_the_worker_takes_the_slot_only_when_configured(monkeypatch, tmp_path):
 
     monkeypatch.setenv(runner.DOCKER_SLOT_WAIT_ENV, "7200")
     assert runner._take_docker_slot("job1", **args) == "backtest-job1"
-    assert calls == [("backtest-job1", 7200)]
+    assert calls == [("backtest-job1", "sigmarail-lean-job1", 7200)]
 
-    def cancelled(owner, **kw):
+    def cancelled(owner, container, **kw):
         raise docker_slot.SlotWaitCancelled("slot held by test ci-1")
 
     monkeypatch.setattr(docker_slot, "acquire", cancelled)
     assert runner._take_docker_slot("job1", **args) is False
+
+
+@pytest.mark.skipif(not _docker_available(), reason="needs Docker")
+@pytest.mark.parametrize("labels", [
+    # A live slot whose LEAN container is gone and older than the start grace (findings 1, 2).
+    {"holder": "live", "owner": "backtest-dead", "since": "1", "container": "sigmarail-lean-no-such-job"},
+    # No labels at all (finding 3).
+    {},
+])
+def test_the_script_removes_a_slot_whose_holder_is_gone(labels):
+    import docker
+
+    client = docker.from_env()
+    if docker_slot.current_holder(client) is not None:
+        pytest.skip("the Docker slot is in use")
+    owner = "pytest-stale-check"
+    args = [f"--label=org.sigmarail.slot.{k}={v}" for k, v in labels.items()]
+    try:
+        subprocess.run(["docker", "network", "create", *args, docker_slot.SLOT_NETWORK], check=True, capture_output=True)
+        taken = subprocess.run(["sh", str(SCRIPT), "acquire", owner], capture_output=True, text=True)
+        assert taken.returncode == 0, taken.stderr
+        assert "Removing the stale Docker slot" in taken.stderr
+        assert docker_slot.current_holder(client).owner == owner
+    finally:
+        subprocess.run(["sh", str(SCRIPT), "release", owner], capture_output=True)
+        holder = docker_slot.current_holder(client)
+        if holder is not None and holder.owner in {"", "backtest-dead"}:
+            subprocess.run(["docker", "network", "rm", docker_slot.SLOT_NETWORK], capture_output=True)
+        client.close()

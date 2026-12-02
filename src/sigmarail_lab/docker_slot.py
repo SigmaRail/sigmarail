@@ -6,12 +6,20 @@ a LEAN or end-to-end test run must not overlap.
 
 The slot is a Docker network named :data:`SLOT_NETWORK`. Creating a network whose name exists
 fails, so ``docker network create`` is an atomic test-and-set that the host's scripts and the
-backtest worker's container both see. Its labels say who holds it and until when:
+backtest worker's container both see. Its labels say who holds it:
 
 - ``org.sigmarail.slot.holder``: ``live`` (a backtest) or ``test`` (a test run);
 - ``org.sigmarail.slot.owner``: which job or run, without spaces, so only the owner releases it;
-- ``org.sigmarail.slot.expires``: Unix seconds after which a waiter may remove it, so a
-  crashed holder can't block the slot for ever.
+- ``org.sigmarail.slot.since``: Unix seconds when it was taken;
+- live only, ``org.sigmarail.slot.container``: the backtest's LEAN container;
+- test only, ``org.sigmarail.slot.expires``: Unix seconds after which a waiter may remove it.
+
+Whether a holder is gone is judged by fact where there is one. A live slot is held while its
+LEAN container runs, however long the backtest takes; once that container is gone it is
+stale, after a grace period that covers the LEAN CLI starting the container. A test run has no
+such container, so its slot is held until its deadline. A slot network without these labels is
+stale. A waiter removes a stale slot by the network ID it inspected, so it never removes a
+slot someone took in between.
 
 ``scripts/docker-slot.sh`` implements the same protocol for the test scripts and CI.
 
@@ -32,10 +40,12 @@ logger = logging.getLogger(__name__)
 SLOT_NETWORK = "sigmarail-lean-slot"
 LABEL_HOLDER = "org.sigmarail.slot.holder"
 LABEL_OWNER = "org.sigmarail.slot.owner"
+LABEL_SINCE = "org.sigmarail.slot.since"
+LABEL_CONTAINER = "org.sigmarail.slot.container"
 LABEL_EXPIRES = "org.sigmarail.slot.expires"
 TEST_LABEL = "org.sigmarail.purpose=test"
-#: Longest a live backtest may hold the slot before a waiter treats it as abandoned.
-LIVE_HOLD_SECONDS = 6 * 3600
+#: How long a live slot may exist before its LEAN container is running (the CLI starting it).
+LIVE_START_GRACE_SECONDS = 600
 POLL_SECONDS = 15
 
 
@@ -49,12 +59,24 @@ class SlotWaitCancelled(RuntimeError):
 
 @dataclass(frozen=True)
 class Holder:
+    """The labels of the slot network, and its ID."""
+
+    network_id: str
     holder: str
     owner: str
-    expires: int
+    since: int = 0
+    container: str = ""
+    expires: int = 0
 
     def describe(self) -> str:
-        return f"{self.holder} {self.owner}"
+        return f"{self.holder or 'unlabelled'} {self.owner or '?'}"
+
+
+def _int(value: Any) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 def _client(client: Any | None) -> Any:
@@ -74,11 +96,35 @@ def current_holder(client: Any) -> Holder | None:
     except NotFound:
         return None
     labels = network.attrs.get("Labels") or {}
+    return Holder(
+        network_id=str(network.attrs.get("Id") or getattr(network, "id", "") or ""),
+        holder=labels.get(LABEL_HOLDER) or "",
+        owner=labels.get(LABEL_OWNER) or "",
+        since=_int(labels.get(LABEL_SINCE)),
+        container=labels.get(LABEL_CONTAINER) or "",
+        expires=_int(labels.get(LABEL_EXPIRES)),
+    )
+
+
+def container_running(client: Any, name: str) -> bool:
+    from docker.errors import NotFound
+
     try:
-        expires = int(labels.get(LABEL_EXPIRES) or 0)
-    except ValueError:
-        expires = 0
-    return Holder(labels.get(LABEL_HOLDER) or "unknown", labels.get(LABEL_OWNER) or "unknown", expires)
+        container = client.containers.get(name)
+    except NotFound:
+        return False
+    return (container.attrs.get("State") or {}).get("Running") is True or container.status == "running"
+
+
+def is_stale(client: Any, holder: Holder, now: float) -> bool:
+    """True when the slot's holder is gone (see the module docstring)."""
+    if holder.holder == "live":
+        if holder.container and container_running(client, holder.container):
+            return False
+        return now - holder.since > LIVE_START_GRACE_SECONDS
+    if holder.holder == "test":
+        return holder.expires < now
+    return True  # no or unknown labels
 
 
 def running_test_containers(client: Any) -> list[str]:
@@ -86,12 +132,12 @@ def running_test_containers(client: Any) -> list[str]:
     return sorted(c.name for c in client.containers.list(filters={"label": TEST_LABEL}))
 
 
-def try_acquire(client: Any, owner: str, *, holder: str = "live", hold_seconds: int = LIVE_HOLD_SECONDS,
-                now: Callable[[], float] = time.time) -> bool:
-    """Take the slot if it is free; True when this call took it."""
+def try_acquire(client: Any, owner: str, container: str, *, now: Callable[[], float] = time.time) -> bool:
+    """Take the slot for a live backtest whose LEAN container is ``container``, if it is free."""
     from docker.errors import APIError
 
-    labels = {LABEL_HOLDER: holder, LABEL_OWNER: owner, LABEL_EXPIRES: str(int(now()) + int(hold_seconds))}
+    labels = {LABEL_HOLDER: "live", LABEL_OWNER: owner, LABEL_SINCE: str(int(now())),
+              LABEL_CONTAINER: container}
     try:
         client.networks.create(SLOT_NETWORK, driver="bridge", labels=labels, check_duplicate=True)
     except APIError as exc:
@@ -101,18 +147,12 @@ def try_acquire(client: Any, owner: str, *, holder: str = "live", hold_seconds: 
     return True
 
 
-def _remove_if(client: Any, predicate: Callable[[Holder], bool]) -> bool:
+def _remove(client: Any, holder: Holder) -> bool:
+    """Remove the slot network ``holder`` was read from, by its ID."""
     from docker.errors import APIError, NotFound
 
     try:
-        network = client.networks.get(SLOT_NETWORK)
-    except NotFound:
-        return False
-    found = current_holder(client)
-    if found is None or not predicate(found):
-        return False
-    try:
-        network.remove()
+        client.networks.get(holder.network_id).remove()
     except (NotFound, APIError):
         return False
     return True
@@ -123,7 +163,8 @@ def release(owner: str, client: Any | None = None) -> bool:
     own = client is None
     client = _client(client)
     try:
-        return _remove_if(client, lambda h: h.owner == owner)
+        holder = current_holder(client)
+        return holder is not None and holder.owner == owner and _remove(client, holder)
     finally:
         if own:
             client.close()
@@ -131,20 +172,20 @@ def release(owner: str, client: Any | None = None) -> bool:
 
 def acquire(
     owner: str,
+    container: str,
     *,
     wait_seconds: int,
     client: Any | None = None,
     on_wait: Callable[[str, int], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
-    hold_seconds: int = LIVE_HOLD_SECONDS,
     sleep: Callable[[float], None] = time.sleep,
     now: Callable[[], float] = time.time,
 ) -> None:
     """Wait until no test container runs and the slot is free, then take it for a live backtest.
 
-    ``on_wait(reason, waited_seconds)`` is told what holds Docker on every poll. Raises
-    :class:`SlotBusy` after ``wait_seconds``, or :class:`SlotWaitCancelled` when ``should_stop``
-    returns True.
+    ``container`` is the name the backtest's LEAN container will have. ``on_wait(reason,
+    waited_seconds)`` is told what holds Docker on every poll. Raises :class:`SlotBusy` after
+    ``wait_seconds``, or :class:`SlotWaitCancelled` when ``should_stop`` returns True.
     """
     own = client is None
     client = _client(client)
@@ -152,12 +193,12 @@ def acquire(
     try:
         while True:
             tests = running_test_containers(client)
-            if not tests and try_acquire(client, owner, hold_seconds=hold_seconds, now=now):
+            if not tests and try_acquire(client, owner, container, now=now):
                 return
             holder = current_holder(client)
-            if holder is not None and holder.expires and holder.expires < now():
-                logger.warning("Removing the expired Docker slot held by %s", holder.describe())
-                _remove_if(client, lambda h: h == holder)
+            if holder is not None and is_stale(client, holder, now()):
+                logger.warning("Removing the stale Docker slot held by %s", holder.describe())
+                _remove(client, holder)
                 continue
             waited = int(now() - started)
             parts = []
@@ -179,13 +220,15 @@ def acquire(
 
 
 __all__ = [
-    "LIVE_HOLD_SECONDS",
+    "LIVE_START_GRACE_SECONDS",
     "SLOT_NETWORK",
     "Holder",
     "SlotBusy",
     "SlotWaitCancelled",
     "acquire",
+    "container_running",
     "current_holder",
+    "is_stale",
     "release",
     "running_test_containers",
     "try_acquire",

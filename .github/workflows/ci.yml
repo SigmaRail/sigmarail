@@ -200,7 +200,7 @@ jobs:
       && (needs.unit.result == 'success' || needs.unit.result == 'skipped')
       && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, macOS, ARM64, lean]
-    timeout-minutes: 75  # up to 30 min waiting for the Docker slot (#197)
+    timeout-minutes: 105  # up to 60 min waiting for the Docker slot (#197)
     permissions:
       contents: read
     env:
@@ -278,7 +278,7 @@ jobs:
 
       - name: Take the Docker slot shared with live backtests
         # #197: never run beside a live LEAN backtest (scripts/docker-slot.sh).
-        run: scripts/docker-slot.sh acquire "ci-$GITHUB_RUN_ID-lean-smoke" 1800
+        run: scripts/docker-slot.sh acquire "ci-$GITHUB_RUN_ID-lean-smoke" 3600
 
       - name: Run LEAN smoke, SPY buy-and-hold reference and corporate actions on synthetic ClickHouse
         env:
@@ -372,7 +372,7 @@ jobs:
       && (needs.unit.result == 'success' || needs.unit.result == 'skipped')
       && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, macOS, ARM64, lean]
-    timeout-minutes: 75  # up to 30 min waiting for the Docker slot (#197)
+    timeout-minutes: 105  # up to 60 min waiting for the Docker slot (#197)
     permissions:
       contents: read
     env:
@@ -438,7 +438,7 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           # The workstation's Docker is shared with local runs and the live stack's
           # backtests: wait for the test slot instead of failing (scripts/e2e-local.sh).
-          SIGMARAIL_TEST_SLOT_WAIT: "1800"
+          SIGMARAIL_TEST_SLOT_WAIT: "3600"
         # The workstation keeps one database snapshot across runs (see db_snapshot.py).
         run: SIGMARAIL_TEST_DB_CACHE="$HOME/.cache/sigmarail/test-db" scripts/e2e-local.sh --lean
       - name: Upload traces and stack logs

@@ -1545,7 +1545,8 @@ def _take_docker_slot(
         return postgres_control and _postgres_job_status(job_id) == "cancelled"
 
     try:
-        acquire(owner, wait_seconds=wait_seconds, on_wait=on_wait, should_stop=cancelled)
+        acquire(owner, _lean_container_name(job_id), wait_seconds=wait_seconds, on_wait=on_wait,
+                should_stop=cancelled)
     except SlotWaitCancelled:
         return False
     if postgres_control:
