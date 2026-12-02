@@ -222,6 +222,30 @@ def test_a_candidate_disagreement_still_refuses_the_whole_rename():
 # --- the renamer: chains, dry run, once only ----------------------------------------
 
 
+BACKUP_STAMP = 1591070399  # the newest backed-up lastupdated the fake reports
+
+
+def _covered(params, days):
+    """(ticker, date) pairs from ``days`` that a ranges statement's parameters cover."""
+    import bisect
+    days = sorted(set(days))
+    out = set()
+    for key, value in params.items():
+        if key.startswith("a") and "_" in key:
+            ticker = params["t" + key[1:].split("_")[0]]
+            lo, hi = value, params["b" + key[1:]]
+            out |= {(ticker, d) for d in days[bisect.bisect_left(days, lo):bisect.bisect_right(days, hi)]}
+    return sorted(out)
+
+
+def _deleted(client, ticker, days):
+    """Dates of ``ticker`` among ``days`` that the recorded DELETE statements remove."""
+    return sorted(
+        d for w in client.writes if w[0] == "command" and w[1] == "DELETE"
+        for t, d in _covered(w[2], days) if t == ticker
+    )
+
+
 class _FakeClient:
     """In-memory sep/sfp/tickers/actions answering the renamer's reads."""
 
@@ -243,10 +267,15 @@ class _FakeClient:
         p = parameters or {}
         if "tickerchangefrom" in sql:
             rows = [(r.date, r.new, r.old, r.name, r.contraname) for r in self.renames]
+        elif "GROUP BY ticker, date" in sql:
+            # Stored dates inside the queued ranges, with their newest stamp.
+            table = "sfp" if "FROM sfp" in sql else "sep"
+            stored = {(t, b.date) for (tb, t), bars in self.bars.items() if tb == table for b in bars}
+            days = sorted({d for _, d in stored})
+            rows = [(t, d, BACKUP_STAMP + (1 if d in self.newer_dates else 0))
+                    for t, d in _covered(p, days) if (t, d) in stored]
         elif "max(toUnixTimestamp(lastupdated))" in sql:
-            rows = [(1591070399,)]
-        elif "toUnixTimestamp(lastupdated) >" in sql:
-            rows = [(d,) for d in self.newer_dates if d in p["d"]]
+            rows = [(BACKUP_STAMP,)]
         elif "new_ticker = " in sql:
             rows = [(d,) for d in self.backup_dates]
         elif "SELECT DISTINCT ticker FROM" in sql:
@@ -449,8 +478,7 @@ def test_a_rerun_after_the_backup_was_written_does_not_back_up_again():
     backup = [w for w in client.writes if w[0] == "insert" and w[1] == "price_history_backup"]
     assert [row[2] for w in backup for row in w[4]] == MAIR_DAYS[-5:]
     assert sum(w[2] for w in client.writes if w[1] == "sep") == len(MAIR_DAYS)
-    delete = next(w for w in client.writes if w[0] == "command" and w[1] == "DELETE")
-    assert delete[2]["d"] == MAIR_DAYS
+    assert _deleted(client, "MAIR", MAIR_DAYS) == MAIR_DAYS
 
 
 @pytest.mark.integration
@@ -496,6 +524,105 @@ def test_apply_over_more_than_100_months_resumes_without_duplicate_backups(globa
         assert scalar(f"SELECT uniqExact(date) FROM {tables.backup}") == len(MAIR_DAYS)
         assert scalar(f"SELECT count() FROM {tables.log}") == 1
     finally:
+        for name in ("sep", "sfp", "tickers", "actions", "backup", "log"):
+            client.command(f"DROP TABLE IF EXISTS {getattr(tables, name)}")
+
+
+# Production ClickHouse's limits (read from system.settings on 2026-12-02; all
+# server defaults). Each failed the production apply once.
+PRODUCTION_LIMITS = {
+    "max_partitions_per_insert_block": "100",
+    "throw_on_max_partitions_per_insert_block": "1",
+    "http_max_field_value_size": "131072",
+    "http_max_fields": "1000",
+}
+HYB = Rename(date(2025, 11, 26), "HYB", "HYB1")
+
+
+@pytest.mark.integration
+def test_apply_at_production_limits_and_real_sizes_resumes_a_logged_rename(global_client):
+    """The largest real sizes under production's limits.
+
+    sfp HYB -> HYB1 is logged, backed up and filled but its old rows are not
+    deleted, as the 2026-12-02 apply left it, at the largest real size (7,268
+    dates). sep MAIR -> MAIR1 is a fresh rename over 129 months.
+    """
+    from sigmarail.price_renames import ensure_tables, month_chunks
+    client = global_client
+    settings = dict(client.query(
+        "SELECT name, value FROM system.settings WHERE name IN {n:Array(String)}",
+        parameters={"n": list(PRODUCTION_LIMITS)},
+    ).result_rows)
+    assert settings == PRODUCTION_LIMITS, "the test ClickHouse must have production's limits"
+    # clickhouse-connect 1.14 (production's) sends bind parameters over 4 KiB
+    # as multipart form fields, where http_max_field_value_size and
+    # http_max_fields apply; older clients put them in the URL. Force the form
+    # path so the limits apply whatever the installed client.
+    form_before = client.form_encode_query_params
+    client.form_encode_query_params = True
+
+    tables = RenameTables(
+        sep="t196_sep", sfp="t196_sfp", tickers="t196_tickers", actions="t196_actions",
+        backup="t196_backup", log="t196_log",
+    )
+    for name in ("sep", "sfp", "tickers", "actions"):
+        client.command(f"DROP TABLE IF EXISTS {getattr(tables, name)}")
+        client.command(f"CREATE TABLE {getattr(tables, name)} AS {name}")
+    for name in (tables.backup, tables.log):
+        client.command(f"DROP TABLE IF EXISTS {name}")
+    try:
+        cols = ["ticker", "date", "open", "high", "low", "close", "volume", "closeadj", "closeunadj", "lastupdated"]
+
+        def rows_for(ticker, bars):
+            return [[ticker, b.date, b.open, b.high, b.low, b.close, b.volume, b.closeadj, b.closeunadj,
+                     b.lastupdated] for b in bars]
+
+        def put(table, rows):
+            for chunk in month_chunks(rows, lambda row: row[1]):
+                client.insert(table, chunk, column_names=cols)
+
+        hyb_days = _days("1997-12-31", "2026-12-31")[:7268]
+        assert hyb_days[-1] < HYB.date
+        later = _days("2026-11-02", "2026-11-20")  # a later fund under the reused symbol
+        hyb_rows = rows_for("HYB", _bars(hyb_days, 8.0))
+        put(tables.sfp, hyb_rows + rows_for("HYB", _bars(later, 3.0, stored=datetime(2026, 11, 21))))
+        put(tables.sfp, rows_for("HYB1", _bars(hyb_days, 8.0)))  # filled by the first attempt
+        put(tables.sep, rows_for("MAIR", _bars(MAIR_DAYS, 10.0)))
+        client.insert(tables.tickers, [
+            ["SFP", "4242", "HYB1", "1997-12-31", ""],
+            ["SFP", "4343", "HYB", "2026-11-02", ""],
+            ["SEP", "31337", "MAIR1", "1997-12-31", ""],
+        ], column_names=["table", "permaticker", "ticker", "firstpricedate", "lastpricedate"])
+        client.insert(tables.actions, [
+            [HYB.date, "tickerchangefrom", "HYB1", "HYB"],
+            [MAIR.date, "tickerchangefrom", "MAIR1", "MAIR"],
+        ], column_names=["date", "action", "ticker", "contraticker"])
+        ensure_tables(client, tables)
+        backup = [["sfp", *row, "HYB1", HYB.date, "moved"] for row in hyb_rows]
+        for chunk in month_chunks(backup, lambda row: row[2]):
+            client.insert(tables.backup, chunk,
+                          column_names=["source_table", *cols, "new_ticker", "rename_date", "reason"])
+        client.insert(tables.log, [["sfp", HYB.date, "HYB", "HYB1", hyb_days[0], hyb_days[-1], len(hyb_days)]],
+                      column_names=["source_table", "rename_date", "old_ticker", "new_ticker",
+                                    "first_date", "last_date", "rows_moved"])
+
+        results = PriceRenamer(client, apply=True, tables=tables).run()
+        by_old = {r.rename.old: r for r in results}
+        assert by_old["HYB"].status == ALREADY_APPLIED and "7268 backed-up row(s)" in by_old["HYB"].detail
+        assert by_old["MAIR"].status == APPLIED and len(by_old["MAIR"].moved) == len(MAIR_DAYS)
+
+        def dates(table, ticker):
+            return [r[0] for r in client.query(
+                f"SELECT date FROM {table} FINAL WHERE ticker = {{t:String}} ORDER BY date",
+                parameters={"t": ticker}).result_rows]
+
+        assert dates(tables.sfp, "HYB") == later, "only the later fund's rows stay"
+        assert len(dates(tables.sfp, "HYB1")) == len(hyb_days)
+        assert dates(tables.sep, "MAIR") == [] and len(dates(tables.sep, "MAIR1")) == len(MAIR_DAYS)
+        assert client.query(f"SELECT count() FROM {tables.log}").result_rows[0][0] == 2
+        assert client.query(f"SELECT count() FROM {tables.backup}").result_rows[0][0] == len(hyb_days) + len(MAIR_DAYS)
+    finally:
+        client.form_encode_query_params = form_before
         for name in ("sep", "sfp", "tickers", "actions", "backup", "log"):
             client.command(f"DROP TABLE IF EXISTS {getattr(tables, name)}")
 
@@ -557,8 +684,9 @@ def test_a_logged_rename_whose_delete_did_not_run_is_finished():
     results = PriceRenamer(client, apply=True).run()
     assert results[0].status == ALREADY_APPLIED and results[0].detail.endswith("removed")
     delete = next(w for w in client.writes if w[0] == "command" and w[1] == "DELETE")
-    assert delete[2]["t"] == "MERC" and delete[2]["d"] == _days("2021-09-01", "2021-09-15")
-    assert "s" not in delete[2], "the DELETE filters on dates only"
+    # One range, ending before MERC's rows that were not backed up.
+    assert delete[2] == {"t0": "MERC", "a0_0": date(2021, 9, 1), "b0_0": date(2021, 9, 15)}
+    assert "lastupdated" not in delete[1], "the DELETE filters on symbol and dates only"
 
 
 def test_rows_before_the_new_securitys_first_price_date_are_their_own_refusal():
@@ -684,9 +812,64 @@ def test_a_row_the_loader_wrote_meanwhile_is_not_deleted():
     client = _FakeClient(bars, [("sep", MERCQ_SECURITY)], [MERC])
     client.newer_dates = [date(2021, 9, 2)]  # written under MERC after the backup
     PriceRenamer(client, apply=True).run()
-    delete = next(w for w in client.writes if w[0] == "command" and w[1] == "DELETE")
-    assert date(2021, 9, 2) not in delete[2]["d"]
-    assert date(2021, 9, 1) in delete[2]["d"]
+    deleted = _deleted(client, "MERC", _days("2021-09-01", "2021-10-01"))
+    assert date(2021, 9, 2) not in deleted
+    assert date(2021, 9, 1) in deleted and date(2021, 10, 1) in deleted
+
+
+def test_date_ranges_never_span_a_date_that_must_stay():
+    from sigmarail.price_renames import date_ranges
+    days = _days("2021-09-01", "2021-09-30")
+    keep = {date(2021, 9, 15)}
+    ranges = date_ranges([d for d in days if d not in keep], keep)
+    assert ranges == [(date(2021, 9, 1), date(2021, 9, 14)), (date(2021, 9, 16), date(2021, 9, 30))]
+    assert date_ranges(days) == [(date(2021, 9, 1), date(2021, 9, 30))]
+    assert date_ranges([]) == []
+
+
+def test_range_statements_stay_under_the_servers_form_field_limits():
+    from sigmarail.price_renames import RANGES_PER_STATEMENT, range_statements, _where_ranges
+    # A symbol with every other day kept: one range per day, 7,268 of them.
+    many = [(date(1997, 12, 31) + timedelta(days=2 * i),) * 2 for i in range(7268)]
+    statements = range_statements([("HYB", many), ("MAIR", many[:10])])
+    assert sum(len(r) for s in statements for _, r in s) == 7268 + 10
+    for statement in statements:
+        where, params = _where_ranges(statement)
+        assert sum(len(r) for _, r in statement) <= RANGES_PER_STATEMENT
+        assert len(params) < 1000, "http_max_fields"
+        assert len(where) < 131072, "http_max_field_value_size"
+
+
+def test_the_old_rows_of_many_renames_are_removed_by_one_delete():
+    # Thirty logged-but-not-deleted renames, as a resumed run finds them.
+    renames = [Rename(date(2026, 11, 20), f"OLD{i}", f"NEW{i}") for i in range(30)]
+    bars = {("sep", r.old): _bars(_days("2000-01-03", "2026-11-19"), 10.0) for r in renames}
+    listings = [("sep", Listing(r.new, str(i), date(1997, 12, 31), None)) for i, r in enumerate(renames)]
+    applied = [("sep", r.date, r.old, r.new) for r in renames]
+    client = _FakeClient(bars, listings, renames, applied=applied)
+    client.backup_dates = _days("2000-01-03", "2026-11-19")
+    results = PriceRenamer(client, apply=True).run()
+    assert {r.status for r in results} == {ALREADY_APPLIED}
+    deletes = [w for w in client.writes if w[0] == "command" and w[1] == "DELETE"]
+    assert len(deletes) == 1
+    assert all(_deleted(client, r.old, client.backup_dates) == client.backup_dates for r in renames)
+
+
+def test_a_queued_delete_runs_before_a_rename_fills_that_symbol():
+    # A -> B is applied and its delete queued; then X -> A (A reused) fills
+    # dates under A. A's old rows must be removed before X's rows land there.
+    renames = [Rename(date(2006, 1, 3), "A", "B"), Rename(date(2007, 1, 2), "X", "A")]
+    bars = {("sep", "A"): _bars(_days("2005-01-03", "2005-01-31"), 10.0),
+            ("sep", "X"): _bars(_days("2006-07-03", "2006-07-31"), 20.0)}
+    listings = [("sep", Listing("B", "1", date(1997, 12, 31), None)),
+                ("sep", Listing("A", "2", date(2006, 6, 1), None))]  # the later company under A
+    client = _FakeClient(bars, listings, renames)
+    results = PriceRenamer(client, apply=True).run()
+    assert [(r.rename.old, r.status) for r in results] == [("A", APPLIED), ("X", APPLIED)]
+    deletes = [i for i, w in enumerate(client.writes) if w[0] == "command" and w[1] == "DELETE"]
+    fills_of_a = [i for i, w in enumerate(client.writes) if w[0] == "insert" and w[1] == "sep" and w[4][0][0] == "A"]
+    assert deletes and fills_of_a
+    assert deletes[0] < fills_of_a[0], "A's queued delete runs before X's rows are written under A"
 
 
 def test_a_read_that_timed_out_is_retried():
