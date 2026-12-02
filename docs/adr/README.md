@@ -54,3 +54,4 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0037](0037-validator-gate.md) | The Validator's decision on a strategy version gates promotion to paper | Accepted | Validator decisions, deployment admission, promotion to paper or live, owner overrides |
 | [0038](0038-v3-validate-in-mcp.md) | SigmaRail MCP validates a version 3 document without saving; the schema 2 tools are removed | Accepted | MCP validate or lint tools, schema 2 MCP tools, diagnostics outside Save |
 | [0039](0039-history-functions.md) | History functions are Universe query nodes over each ticker's sessions | Accepted | `lag`, rolling windows, crossovers, streaks, setup-then-trigger conditions, history in queries |
+| [0040](0040-named-setups.md) | Alpha insights name their setup; Portfolio and Risk act on it | Accepted | the `insight` action, several Alpha rules matching one symbol, `cand`/`pos` setup fields, per-setup sizing or stops |
