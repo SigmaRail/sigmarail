@@ -184,3 +184,41 @@ def test_run_job_v3_runs_lean_with_the_package_and_records_the_sessions_artifact
     assert launched["lean_config"]["clickhouse-backtest-start"] == "2024-12-02"
     assert launched["lean_config"]["clickhouse-backtest-end"] == "2024-12-05"
     assert not (tmp_path / ".lean-config-job-v3.json").exists()
+
+
+def test_a_failed_lean_run_is_recorded_and_its_job_error_names_the_cause(tmp_path, monkeypatch):
+    """#148: the worker records a failed run's evidence instead of leaving its report not_found."""
+    output = tmp_path / "results"
+    output.mkdir()
+    (output / "1-log.txt").write_text("2025-09-09 16:00:00 Runtime Error: AAA: no raw close for the decision date\n")
+    (output / "1-order-events.json").write_text("[]")
+    calls = []
+    monkeypatch.setattr(runner.subprocess, "run",
+                        lambda cmd, **kw: calls.append((cmd, kw["env"])) or types.SimpleNamespace(returncode=0, stderr=""))
+
+    message = runner._record_failed_run(
+        lean_root=tmp_path, project={"id": "sigmarail-run"}, output_path=output, job_id="job-1",
+        start_date="2025-01-02", end_date="2025-12-31", returncode=1, error_message="lean exited rc=1",
+        engine_log="", clickhouse=("ch", "8123", "u", "p", "db"), v3_sessions_json=output / "absent.json",
+    )
+
+    assert message == "lean exited rc=1: AAA: no raw close for the decision date"
+    (cmd, env), = calls
+    assert cmd[1].endswith("sigmarail-run/scripts/insert_strategy_run.py")
+    assert cmd[cmd.index("--failure-json") + 1] == str(output / "sigmarail-run-failure.json")
+    assert cmd[cmd.index("--order-events-json") + 1] == str(output / "1-order-events.json")
+    assert "--v3-sessions-json" not in cmd
+    assert (env["CLICKHOUSE_HOST"], env["CLICKHOUSE_DATABASE"]) == ("ch", "db")
+
+
+def test_recording_a_failed_run_never_changes_the_job_outcome(tmp_path, monkeypatch):
+    def broken(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("sigmarail_lab.run_failure.write_failure_record", broken)
+
+    assert runner._record_failed_run(
+        lean_root=tmp_path, project={"id": "p"}, output_path=tmp_path, job_id="job-1",
+        start_date="2025-01-02", end_date="2025-12-31", returncode=1, error_message="lean exited rc=1",
+        engine_log="", clickhouse=("ch", "8123", "u", "p", "db"), v3_sessions_json=None,
+    ) == "lean exited rc=1"
