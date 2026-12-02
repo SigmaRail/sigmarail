@@ -19,6 +19,11 @@ REVIEWED_WITHOUT_FINAL = {
     ("04-schema-weekly-metrics.sql", "daily_price_sequence"): "MIN(toMonday(date)) is unaffected by duplicates",
     ("05-schema-weekly-metrics-derived.sql", "weekly_metrics_derived"): "argMax by (date, lastupdated) selects the latest version",
     ("202-schema-screener_forward_returns_daily.sql", "screener_price_tech_daily"): "SELECT DISTINCT ticker",
+    ("176-schema-screener_price_tech_daily.sql", "ticker_classification_daily"):
+        "each ticker's latest snapshot before the chunk is argMax by (date, lastupdated)",
+    ("205-schema-ticker_classification_daily.sql", "daily_metrics"): "max(date) is unaffected by duplicates",
+    ("205-schema-ticker_classification_daily.sql", "ticker_classification_daily"):
+        "DISTINCT date and the set of seeded tickers are unaffected by duplicates",
     ("81-schema-market_regime_signals_daily.sql", "daily_metrics"): "date spines use GROUP BY date",
     ("81-schema-market_regime_signals_daily.sql", "daily_price_sequence"): "date spine uses GROUP BY date",
     ("92-schema-recalculation-events-view.sql", "sep"): "min(date) GROUP BY ticker",

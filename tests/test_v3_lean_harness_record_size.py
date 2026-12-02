@@ -123,3 +123,12 @@ def test_a_run_without_heavy_orders_is_decided(harness, tmp_path, monkeypatch):
 
     assert len(algorithm._decisions) == 20
     assert not (tmp_path / harness.SESSIONS_ARTIFACT).exists()
+
+
+def test_the_record_carries_the_captures_classification_totals(harness):
+    """ADR 0047 rule 4: the report states the share of Universe rows read without a
+    point-in-time classification; the harness sums the capture's per-date counts."""
+    counts = {"2025-01-02": {"rows": 30, "not_pit": 30}, "2025-01-03": {"rows": 20, "not_pit": 5}}
+    assert harness._classification_totals({"classification": counts}) == {"rows": 50, "not_pit": 35}
+    # A capture made before the counts carries none.
+    assert harness._classification_totals({"members": {}}) is None

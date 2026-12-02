@@ -38,6 +38,8 @@ class _SpyScreener:
 
     def query(self, sql, parameters=None):
         self.calls.append((sql, parameters))
+        if "classification_pit" in sql:
+            return _Result(["d", "n"], [])  # ADR 0047 counts: every row point-in-time
         if "GROUP BY date" in sql:
             return _Result(["date"], [(date.fromisoformat(d),) for d in reversed(SESSIONS) if d <= parameters["through"]])
         if " IN " in sql:

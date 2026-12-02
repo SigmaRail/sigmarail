@@ -23,12 +23,18 @@ For a strategy that reads the market (ADR 0033), the market row of each decision
 read once for the whole run: the ``mkt`` fields of ``regime_signals_canonical``'s SPY row.
 A date with no row has none, which the runtime treats as missing market data.
 
+ADR 0047: for each decision date the capture also counts the members whose screener row
+read its classification from a snapshot that isn't point-in-time (``classification_pit``
+false), so the run report can state the share. The counts don't change what the run
+decides.
+
 The result is the ``sigmarail.universe_capture`` version 2 document the run package
 carries (``sigmarail_lab.v3.runtime.Capture``)::
 
     {"kind": "sigmarail.universe_capture", "version": 2, "fields": [...],
      "members": {as_of: [row, ...]}, "others": {as_of: {ticker: row}},
-     "market": {as_of: {field: value}}, "query_sql_hash": "sha256:..."}
+     "market": {as_of: {field: value}},
+     "classification": {as_of: {"rows": n, "not_pit": k}}, "query_sql_hash": "sha256:..."}
 
 Output is deterministic: dates ascending, members in query order (the compiled query
 always ends its ordering with ``ticker``), others keyed by ticker in ascending order.
@@ -133,6 +139,7 @@ def build_capture(
 
     # Only strategies that read the market carry market rows (ADR 0033).
     market = market_rows(dates, client=client) if reads_market(dict(document)) else None
+    classification = classification_counts(members, client=client)
 
     if query_sql_hash is None:
         # No decision date: still state which statement the capture is for.
@@ -146,6 +153,7 @@ def build_capture(
         "members": members,
         "others": others,
         **({} if market is None else {"market": market}),
+        "classification": classification,
         "query_sql_hash": query_sql_hash,
     }
 
@@ -167,4 +175,32 @@ def market_rows(dates: list[str], *, client: Any) -> dict[str, dict[str, Any]]:
     return out
 
 
-__all__ = ["CAPTURE_KIND", "CAPTURE_VERSION", "build_capture", "decision_dates", "market_rows"]
+#: Decision dates counted per classification query: their member keys are one Array parameter.
+#: ``date|ticker`` keys per classification statement. The keys are one HTTP form field, which
+#: ClickHouse limits to 128 KiB (``http_max_field_value_size``); 2,000 keys of ~18 bytes stay
+#: well under it however wide the Universe or long the run.
+CLASSIFICATION_BATCH_KEYS = 2_000
+
+
+def classification_counts(members: Mapping[str, list[dict[str, Any]]], *, client: Any) -> dict[str, dict[str, int]]:
+    """``{as_of: {"rows": n, "not_pit": k}}``: each date's members, and those whose screener
+    row has ``classification_pit`` false (ADR 0047 rule 4). Statements hold at most
+    ``CLASSIFICATION_BATCH_KEYS`` members; a date wider than that spans several, and its counts add."""
+    out = {d: {"rows": len(rows), "not_pit": 0} for d, rows in members.items()}
+    pairs = sorted({(d, str(row["ticker"])) for d, rows in members.items() for row in rows})
+    for start in range(0, len(pairs), CLASSIFICATION_BATCH_KEYS):
+        batch = pairs[start:start + CLASSIFICATION_BATCH_KEYS]
+        result = client.query(
+            "SELECT toString(date) AS d, countIf(NOT classification_pit) FROM screener_price_tech_daily FINAL "
+            "WHERE date IN {dates:Array(Date)} AND ticker IN {tickers:Array(String)} "
+            "AND has({keys:Array(String)}, concat(toString(date), '|', ticker)) GROUP BY date",
+            parameters={"dates": [_iso(d) for d in sorted({d for d, _ in batch})],
+                        "tickers": sorted({t for _, t in batch}), "keys": [f"{d}|{t}" for d, t in batch]},
+        )
+        for d, not_pit in result.result_rows:
+            out[d]["not_pit"] += int(not_pit)
+    return out
+
+
+__all__ = ["CAPTURE_KIND", "CAPTURE_VERSION", "build_capture", "classification_counts", "decision_dates",
+           "market_rows"]

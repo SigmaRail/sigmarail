@@ -22695,7 +22695,7 @@
     },
     {
       "column": "category",
-      "description": "Security category (from tickers)",
+      "description": "Security category (Sharadar tickers.category) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
       "id": "sigmarail.field.screener_price_tech_daily.category.category",
       "lineage_roots": [
         "daily",
@@ -22714,6 +22714,22 @@
       "sql": "screener_price_tech_daily.category",
       "table": "screener_price_tech_daily",
       "type": "LowCardinality(String)"
+    },
+    {
+      "column": "classification_pit",
+      "description": "True when the classification snapshot this row read was observed within one session of its date: observed_on on or after the snapshot date and no later than the next weekday (ADR 0047 rule 4). False for a seed, a backfill, a rewritten row or no snapshot. Never unknown.",
+      "id": "sigmarail.field.screener_price_tech_daily.classification_pit.classification_pit",
+      "lineage_roots": [
+        "daily",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "classification_pit",
+      "sql": "screener_price_tech_daily.classification_pit",
+      "table": "screener_price_tech_daily",
+      "type": "Bool"
     },
     {
       "column": "close",
@@ -22915,7 +22931,7 @@
     },
     {
       "column": "exchange",
-      "description": "Primary exchange (from tickers)",
+      "description": "Primary exchange (Sharadar tickers.exchange) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
       "id": "sigmarail.field.screener_price_tech_daily.exchange.exchange",
       "lineage_roots": [
         "daily",
@@ -22934,6 +22950,22 @@
       "sql": "screener_price_tech_daily.exchange",
       "table": "screener_price_tech_daily",
       "type": "LowCardinality(String)"
+    },
+    {
+      "column": "famaindustry",
+      "description": "Fama-French industry (Sharadar tickers.famaindustry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
+      "id": "sigmarail.field.screener_price_tech_daily.famaindustry.famaindustry",
+      "lineage_roots": [
+        "daily",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "famaindustry",
+      "sql": "screener_price_tech_daily.famaindustry",
+      "table": "screener_price_tech_daily",
+      "type": "String"
     },
     {
       "column": "high",
@@ -23069,7 +23101,7 @@
     },
     {
       "column": "industry",
-      "description": "Industry (from tickers)",
+      "description": "Industry (Sharadar tickers.industry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
       "id": "sigmarail.field.screener_price_tech_daily.industry.industry",
       "lineage_roots": [
         "daily",
@@ -23988,7 +24020,7 @@
     },
     {
       "column": "sector",
-      "description": "Sector (from tickers)",
+      "description": "Sector (Sharadar tickers.sector) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
       "id": "sigmarail.field.screener_price_tech_daily.sector.sector",
       "lineage_roots": [
         "daily",
@@ -24010,7 +24042,7 @@
     },
     {
       "column": "security_type",
-      "description": "Instrument type mapped from tickers.category (ADR 0016 mapping v1): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown",
+      "description": "Instrument type mapped from the point-in-time category (ADR 0016 mapping v1, ADR 0047): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown",
       "id": "sigmarail.field.screener_price_tech_daily.security_type.security_type",
       "lineage_roots": [
         "daily",
@@ -24029,6 +24061,38 @@
       "sql": "screener_price_tech_daily.security_type",
       "table": "screener_price_tech_daily",
       "type": "LowCardinality(String)"
+    },
+    {
+      "column": "sicindustry",
+      "description": "SIC industry (Sharadar tickers.sicindustry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none; the key joining industry_group_strength",
+      "id": "sigmarail.field.screener_price_tech_daily.sicindustry.sicindustry",
+      "lineage_roots": [
+        "daily",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sicindustry",
+      "sql": "screener_price_tech_daily.sicindustry",
+      "table": "screener_price_tech_daily",
+      "type": "String"
+    },
+    {
+      "column": "sicsector",
+      "description": "SIC sector (Sharadar tickers.sicsector) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
+      "id": "sigmarail.field.screener_price_tech_daily.sicsector.sicsector",
+      "lineage_roots": [
+        "daily",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sicsector",
+      "sql": "screener_price_tech_daily.sicsector",
+      "table": "screener_price_tech_daily",
+      "type": "String"
     },
     {
       "column": "sma10d",
@@ -32686,8 +32750,29 @@
       "type": "Float32"
     },
     {
+      "column": "category",
+      "description": "Security category (from tickers.category), the input of security_type (ADR 0016). Empty on rows written before ADR 0047 unless backfilled.",
+      "id": "sigmarail.field.ticker_classification_daily.category.category",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Security category (from tickers.category), the input of security_type (ADR 0016). Empty on rows written before ADR 0047 unless backfilled.",
+        "id": "sigmarail.mart.ticker_classification_daily.category",
+        "kind": "concept",
+        "title": "category"
+      },
+      "name": "category",
+      "sql": "ticker_classification_daily.category",
+      "table": "ticker_classification_daily",
+      "type": "LowCardinality(String)"
+    },
+    {
       "column": "date",
-      "description": "Snapshot date. The 1970-01-01 seed row carries the earliest known classification (current-state backfill); daily snapshots from deployment onward are true point-in-time.",
+      "description": "Snapshot date: the data date whose labels the row records. The 1970-01-01 seed row carries the classification known when the ticker was first seeded; rows before the ADR 0047 deployment were written later than their date. observed_on says which rows are genuine.",
       "id": "sigmarail.field.ticker_classification_daily.date.date",
       "lineage_roots": [
         "sep",
@@ -32696,7 +32781,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Snapshot date. The 1970-01-01 seed row carries the earliest known classification (current-state backfill); daily snapshots from deployment onward are true point-in-time.",
+        "definition": "Snapshot date: the data date whose labels the row records. The 1970-01-01 seed row carries the classification known when the ticker was first seeded; rows before the ADR 0047 deployment were written later than their date. observed_on says which rows are genuine.",
         "id": "sigmarail.mart.ticker_classification_daily.date",
         "kind": "concept",
         "title": "date"
@@ -32705,6 +32790,27 @@
       "sql": "ticker_classification_daily.date",
       "table": "ticker_classification_daily",
       "type": "Date"
+    },
+    {
+      "column": "exchange",
+      "description": "Primary exchange (from tickers.exchange). Empty on rows written before ADR 0047 unless backfilled.",
+      "id": "sigmarail.field.ticker_classification_daily.exchange.exchange",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Primary exchange (from tickers.exchange). Empty on rows written before ADR 0047 unless backfilled.",
+        "id": "sigmarail.mart.ticker_classification_daily.exchange",
+        "kind": "concept",
+        "title": "exchange"
+      },
+      "name": "exchange",
+      "sql": "ticker_classification_daily.exchange",
+      "table": "ticker_classification_daily",
+      "type": "LowCardinality(String)"
     },
     {
       "column": "famaindustry",
@@ -32764,6 +32870,27 @@
       "sql": "ticker_classification_daily.lastupdated",
       "table": "ticker_classification_daily",
       "type": "DateTime('America/New_York')"
+    },
+    {
+      "column": "observed_on",
+      "description": "New York date on which the tickers row was read (ADR 0047). 1970-01-01 on rows written before ADR 0047: their read date is not known.",
+      "id": "sigmarail.field.ticker_classification_daily.observed_on.observed_on",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "New York date on which the tickers row was read (ADR 0047). 1970-01-01 on rows written before ADR 0047, whose read date is not known.",
+        "id": "sigmarail.mart.ticker_classification_daily.observed_on",
+        "kind": "concept",
+        "title": "observed_on"
+      },
+      "name": "observed_on",
+      "sql": "ticker_classification_daily.observed_on",
+      "table": "ticker_classification_daily",
+      "type": "Date"
     },
     {
       "column": "sector",
