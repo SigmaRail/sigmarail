@@ -122,12 +122,28 @@ Alpha combines factors into the insight's `confidence`, for example
 `target_weight = min(param.max_weight, param.risk_pct ÷ (param.atr_mult × row.atr_14_pct) × cand.confidence × max(param.min_scale, regime.score))`.
 A rank-based exit is a Portfolio rule such as `row.rs_pct < param.hold_rank → exit`.
 
-## 7. Not expressible yet
+## 7. History over a ticker's sessions (ADR 0039)
+
+Five Universe query nodes read the ticker's own screener sessions, counted back from the data date: `lag`, `window` (`mean`, `max`, `min`, `sum`, `std`), `count`, `since` and `value_at`. `sessions` is a whole-number literal or a parameter with `min` and `max` from 1 to 504. A ticker with too few sessions, or an unknown input inside the window, gives an unknown result. Rules read the results as row fields.
+
+```json
+"high_20": {"type": "window", "fn": "max", "of": {"type": "ref", "ns": "row", "field": "highadj"},
+            "sessions": {"type": "lit", "value": 20}}
+```
+
+Recipes, written in the query's `where` or as fields:
+
+- crossover: `close > sma50d` and `lag(close, 1) ≤ lag(sma50d, 1)`;
+- N sessions in a row: `count(close > lag(close, 1), param.n) = param.n`;
+- a setup, then a trigger within 10 sessions: `is_known(since(setup, 10))` and `highadj > value_at(setup, highadj, 10)`.
+
+History inputs can't be `raw` prices (`closeunadj`), because a split inside the window would change them.
+
+## 8. Not expressible yet
 
 These are gaps for M2 and later, not things the examples work around:
 
 - **Market regime gates:** a rule can't read another symbol, such as "SPY above its 200-day average" (#47).
-- **History functions:** no `lag`, rolling windows or crossovers inside expressions. Only precomputed screener fields are available.
 - **Limit and close orders:** the runtime accepts only market-on-open orders (`runtime.py`).
 - **Allocation by candidate fields:** allocation order keys can't read `cand.confidence` or `cand.weight`.
 - **Short positions:** version 1 is long only (ADR 0011).

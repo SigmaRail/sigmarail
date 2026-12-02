@@ -112,6 +112,11 @@ def check_query(query: Query, catalog: FieldCatalog) -> list[Diagnostic]:
     Every expression is checked for the ``sql`` backend with the ``row``, ``param`` and
     ``def`` namespaces. ``where`` must be true/false and ``limit`` a number computed from
     literals and parameters only, because SQL needs the row limit before reading rows.
+
+    ``rank`` (ADR 0034) is allowed in ``fields`` and ``order_by`` but not ``where``, since
+    it depends on which rows pass ``where``. History nodes (``lag``, ``window``, ``count``,
+    ``since``, ``value_at``; ADR 0039) are allowed in ``fields``, ``where`` and ``order_by``:
+    they read only the ticker's own sessions, which ``where`` does not change.
     """
     out: list[Diagnostic] = []
     for name, expr in query.fields.items():

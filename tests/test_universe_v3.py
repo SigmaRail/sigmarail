@@ -295,3 +295,250 @@ def test_rank_is_a_percentile_within_groups_over_rows_that_pass_where(seeded):
     q["limit"] = lit(2)
     top = run_universe_query(q, AS_OF, {}, client=seeded)
     assert [(r["ticker"], r["adv_pct"]) for r in top] == [("SPY", 1.0), ("V3BIG", 1.0)]
+
+
+# --- history nodes (ADR 0039) ---------------------------------------------------------------
+
+def _weekdays(end: date, count: int) -> list[date]:
+    from datetime import timedelta
+
+    out, day = [], end
+    while len(out) < count:
+        if day.weekday() < 5:
+            out.append(day)
+        day -= timedelta(days=1)
+    return out[::-1]
+
+
+HISTORY_AS_OF = date(2031, 3, 14)  # a Friday, after the dates other tests seed
+HISTORY_DAYS = _weekdays(HISTORY_AS_OF, 12)
+
+
+def _history_rows() -> dict[str, list[dict]]:
+    """Synthetic sessions per ticker, oldest first; every series ends on HISTORY_AS_OF."""
+    rising = [{"close": 10.0 + i, "highadj": 11.0 + i, "breakout_signal": 1 if i in (4, 8) else 0}
+              for i in range(12)]
+    gap = [dict(r) for r in rising]
+    gap[9]["close"] = None  # two sessions back: inside 3-session windows, outside 2-session ones
+    new = [{"close": 30.0 + i, "highadj": 31.0 + i, "breakout_signal": 0} for i in range(3)]
+    return {"V3HRISE": rising, "V3HNEW": new, "V3HGAP": gap}
+
+
+@pytest.fixture
+def history_seeded(global_client):
+    table = "screener_price_tech_daily"
+    tickers = list(_history_rows())
+
+    def clear():
+        global_client.command(f"ALTER TABLE {table} DELETE WHERE ticker IN %(t)s SETTINGS mutations_sync = 2",
+                              parameters={"t": tickers})
+
+    clear()
+    data = []
+    for ticker, series in _history_rows().items():
+        for day, row in zip(HISTORY_DAYS[-len(series):], series):
+            data.append((ticker, day, "common_stock", row["close"], row["highadj"], row["breakout_signal"],
+                         datetime(2031, 3, 14, 18, 0)))
+    global_client.insert(table, data, column_names=["ticker", "date", "security_type", "close", "highadj",
+                                                    "breakout_signal", "lastupdated"])
+    yield global_client
+    clear()
+
+
+def _history_query(fields: dict, where: dict | None = None) -> dict:
+    q = {"type": "query", "version": 3, "from": "screener",
+         "fields": {"ticker": ref("ticker"), **fields},
+         "where": {"type": "in", "value": ref("ticker"), "items": list(_history_rows())}}
+    if where is not None:
+        q["where"] = {"type": "all", "items": [q["where"], where]}
+    return q
+
+
+@pytest.mark.integration
+def test_history_nodes_read_each_tickers_own_sessions(history_seeded):
+    """ADR 0039: the five nodes, unknown when sessions are short or an input in the window is unknown."""
+    from sigmarail.universe_v3 import run_universe_query
+
+    close, high, breakout = ref("close"), ref("highadj"), ref("breakout_signal")
+    rising = {"type": "gt", "left": close, "right": {"type": "lag", "of": close, "sessions": lit(1)}}
+    fields = {
+        "prev": {"type": "lag", "of": close, "sessions": lit(1)},
+        "first": {"type": "lag", "of": close, "sessions": lit(11)},
+        "too_far": {"type": "lag", "of": close, "sessions": lit(12)},
+        "hi5": {"type": "window", "fn": "max", "of": high, "sessions": lit(5)},
+        "lo5": {"type": "window", "fn": "min", "of": high, "sessions": lit(5)},
+        "avg3": {"type": "window", "fn": "mean", "of": close, "sessions": lit(3)},
+        "sum2": {"type": "window", "fn": "sum", "of": close, "sessions": lit(2)},
+        "std3": {"type": "window", "fn": "std", "of": close, "sessions": lit(3)},
+        "streak": {"type": "count", "when": rising, "sessions": lit(2)},
+        "since": {"type": "since", "when": breakout, "sessions": lit(5)},
+        "since_none": {"type": "since", "when": breakout, "sessions": lit(3)},
+        "pivot": {"type": "value_at", "when": breakout, "of": high, "sessions": lit(5)},
+        "max504": {"type": "window", "fn": "max", "of": high, "sessions": lit(504)},
+    }
+    rows = {r["ticker"]: r for r in run_universe_query(_history_query(fields), HISTORY_AS_OF, {}, client=history_seeded)}
+
+    assert rows["V3HRISE"] == {
+        "ticker": "V3HRISE", "prev": 20.0, "first": 10.0, "too_far": None, "hi5": 22.0, "lo5": 18.0,
+        "avg3": 20.0, "sum2": 41.0, "std3": pytest.approx((2 / 3) ** 0.5), "streak": 2, "since": 3,
+        "since_none": None, "pivot": 19.0, "max504": None,
+    }
+    # Three sessions only: windows longer than that are unknown, never shorter windows.
+    new = rows["V3HNEW"]
+    assert (new["prev"], new["first"], new["hi5"], new["avg3"], new["streak"], new["since"]) == (
+        31.0, None, None, 31.0, 2, None)
+    # close is unknown two sessions back: windows that include it are unknown, and so is a
+    # streak whose last lag reaches it. Other inputs are unaffected.
+    gap = rows["V3HGAP"]
+    assert (gap["sum2"], gap["avg3"], gap["std3"], gap["streak"], gap["hi5"], gap["pivot"]) == (
+        41.0, None, None, None, 22.0, 19.0)
+
+
+@pytest.mark.integration
+def test_history_recipes_filter_rows_and_bind_session_parameters(history_seeded):
+    """Crossover, N days in a row and setup-then-trigger (ADR 0039 §5), in where and order_by."""
+    from sigmarail.universe_v3 import UniverseQueryError, run_universe_query
+
+    close, high = ref("close"), ref("highadj")
+    n = ref("n", "param")
+    in_a_row = {"type": "eq", "left": {"type": "count", "when": {
+        "type": "gt", "left": close, "right": {"type": "lag", "of": close, "sessions": lit(1)}}, "sessions": n},
+        "right": n}
+    q = _history_query({"hi": {"type": "window", "fn": "max", "of": high, "sessions": n}}, where=in_a_row)
+    q["order_by"] = [{"expr": {"type": "lag", "of": close, "sessions": lit(1)}, "direction": "desc"}]
+
+    # The gap's second lag is unknown, so it drops out; the new listing sorts first by its higher close.
+    assert [r["ticker"] for r in run_universe_query(q, HISTORY_AS_OF, {"n": 2}, client=history_seeded)] == [
+        "V3HNEW", "V3HRISE"]
+    # Three rising sessions in a row need a fourth session for the first lag.
+    assert run_universe_query(q, HISTORY_AS_OF, {"n": 3}, client=history_seeded) == [
+        {"ticker": "V3HRISE", "hi": 22.0}]
+    with pytest.raises(UniverseQueryError, match="whole number from 1 to 504"):
+        run_universe_query(q, HISTORY_AS_OF, {"n": 505}, client=history_seeded)
+    bad = _history_query({"hi": {"type": "window", "fn": "max", "of": high, "sessions": lit(505)}})
+    with pytest.raises(UniverseQueryError) as info:
+        run_universe_query(bad, HISTORY_AS_OF, {}, client=history_seeded)
+    assert info.value.diagnostics[0]["code"] == "sessions_out_of_range"
+
+    breakout = ref("breakout_signal")
+    trigger = {"type": "all", "items": [
+        {"type": "is_known", "arg": {"type": "since", "when": breakout, "sessions": lit(10)}},
+        {"type": "gt", "left": high, "right": {"type": "value_at", "when": breakout, "of": high, "sessions": lit(10)}},
+    ]}
+    rows = run_universe_query(_history_query({}, where=trigger), HISTORY_AS_OF, {}, client=history_seeded)
+    assert [r["ticker"] for r in rows] == ["V3HGAP", "V3HRISE"]
+
+
+@pytest.mark.integration
+def test_history_nodes_agree_with_a_python_reference(global_client):
+    """Random nested history expressions over series with gaps and unknowns (ADR 0003, 0039)."""
+    import math
+    import random
+    import statistics
+
+    from sigmarail.universe_v3 import run_universe_query
+
+    table, rng = "screener_price_tech_daily", random.Random(39)
+    days = _weekdays(date(2031, 6, 27), 40)
+
+    def value(unknown):
+        return None if rng.random() < unknown else round(rng.uniform(10, 20), 2)
+
+    series: dict[str, list[dict]] = {}
+    for ticker, start, unknown in (("V3RA", 0, 0.0), ("V3RB", 0, 0.1), ("V3RC", 4, 0.1), ("V3RD", 30, 0.05)):
+        rows = []
+        for i, day in enumerate(days[start:]):
+            if ticker == "V3RC" and 15 <= i < 18:
+                continue  # dates this ticker has no session: its sessions skip them
+            rows.append({"date": day, "close": value(unknown), "highadj": value(unknown),
+                         "breakout_signal": None if rng.random() < unknown / 2 else rng.randint(0, 1)})
+        series[ticker] = rows
+    tickers = list(series)
+    global_client.command(f"ALTER TABLE {table} DELETE WHERE ticker IN %(t)s SETTINGS mutations_sync = 2",
+                          parameters={"t": tickers})
+    global_client.insert(table, [(t, r["date"], "common_stock", r["close"], r["highadj"], r["breakout_signal"],
+                                  datetime(2031, 6, 27, 18, 0)) for t, rows in series.items() for r in rows],
+                         column_names=["ticker", "date", "security_type", "close", "highadj", "breakout_signal",
+                                       "lastupdated"])
+
+    def number(depth):
+        roll = rng.random()
+        if depth == 0 or roll < 0.3:
+            return ref(rng.choice(["close", "highadj"]))
+        n = lit(rng.randint(1, 6))
+        if roll < 0.5:
+            return {"type": "lag", "of": number(depth - 1), "sessions": n}
+        if roll < 0.75:
+            return {"type": "window", "fn": rng.choice(["mean", "max", "min", "sum", "std"]),
+                    "of": number(depth - 1), "sessions": n}
+        if roll < 0.85:
+            return {"type": "value_at", "when": boolean(depth - 1), "of": number(depth - 1), "sessions": n}
+        return {"type": rng.choice(["count", "since"]), "when": boolean(depth - 1), "sessions": n}
+
+    def boolean(depth):
+        roll = rng.random()
+        if depth == 0 or roll < 0.5:
+            return rng.choice([ref("breakout_signal"), {"type": "gt", "left": ref("close"), "right": ref("highadj")},
+                               {"type": "gt", "left": ref("close"), "right": lit(15)}])
+        if roll < 0.75:
+            return {"type": "lag", "of": boolean(depth - 1), "sessions": lit(rng.randint(1, 4))}
+        return {"type": "gt", "left": number(depth - 1), "right": number(depth - 1)}
+
+    def reference(node, rows, i):
+        kind = node["type"]
+        if kind == "ref":
+            value = rows[i][node["field"]]
+            return bool(value) if node["field"] == "breakout_signal" and value is not None else value
+        if kind == "lit":
+            return node["value"]
+        if kind == "gt":
+            a, b = reference(node["left"], rows, i), reference(node["right"], rows, i)
+            return None if a is None or b is None else a > b
+        n = node["sessions"]["value"]
+        if kind == "lag":
+            return None if i < n else reference(node["of"], rows, i - n)
+        if i + 1 < n:
+            return None
+        span = range(i - n + 1, i + 1)
+        if kind == "window":
+            values = [reference(node["of"], rows, j) for j in span]
+            if None in values:
+                return None
+            return {"mean": statistics.fmean, "max": max, "min": min, "sum": math.fsum,
+                    "std": statistics.pstdev}[node["fn"]](values)
+        whens = [reference(node["when"], rows, j) for j in span]
+        ofs = [reference(node["of"], rows, j) for j in span] if kind == "value_at" else []
+        if None in whens or None in ofs:
+            return None
+        if kind == "count":
+            return sum(whens)
+        hits = [k for k, w in enumerate(whens) if w]
+        if not hits:
+            return None
+        return n - 1 - hits[-1] if kind == "since" else ofs[hits[-1]]
+
+    try:
+        checked = known = 0
+        for _ in range(12):
+            exprs = {f"e{k}": number(2) if rng.random() < 0.7 else boolean(2) for k in range(5)}
+            as_of = rng.choice(days[20:])
+            q = {"type": "query", "version": 3, "from": "screener", "fields": {"ticker": ref("ticker"), **exprs},
+                 "where": {"type": "in", "value": ref("ticker"), "items": tickers}}
+            got = {r["ticker"]: r for r in run_universe_query(q, as_of, {}, client=global_client)}
+            for ticker, rows in series.items():
+                upto = [i for i, r in enumerate(rows) if r["date"] <= as_of]
+                if not upto or rows[upto[-1]]["date"] != as_of:
+                    assert ticker not in got
+                    continue
+                for name, expr in exprs.items():
+                    want, have = reference(expr, rows, upto[-1]), got[ticker][name]
+                    checked += 1
+                    known += want is not None
+                    if want is None or have is None or isinstance(want, bool):
+                        assert want == have, (ticker, as_of, expr)
+                    else:
+                        assert have == pytest.approx(want, rel=1e-9, abs=1e-9), (ticker, as_of, expr)
+        assert checked > 100 and known > 30
+    finally:
+        global_client.command(f"ALTER TABLE {table} DELETE WHERE ticker IN %(t)s SETTINGS mutations_sync = 2",
+                              parameters={"t": tickers})
