@@ -295,6 +295,60 @@ def _uses_postgres_job_control(extra_env: dict[str, str] | None) -> bool:
     return bool(str((extra_env or {}).get("SIGMARAIL_STRATEGY_BASE64") or "").strip())
 
 
+#: Seconds between progress updates while a version 3 job captures its Universe rows.
+CAPTURE_PROGRESS_SECONDS = 10
+
+
+class CaptureStopped(Exception):
+    """The job left ``running`` during its capture, usually because the user cancelled it."""
+
+    def __init__(self, job_id: str, status: str | None):
+        self.status = status or "cancelled"
+        super().__init__(f"job {job_id} is {status or 'gone'}; capture stopped")
+
+
+def _v3_capture_progress(job_id: str, extra_env: dict[str, str] | None, started_at: datetime | None = None):
+    """Report a version 3 capture's progress on the job record (issue #135), or None.
+
+    The capture runs before LEAN starts and takes minutes, so the heartbeat and the
+    ``capture`` stage show that the worker is busy, and ``started_at`` is the capture's
+    start. Updates are at most every CAPTURE_PROGRESS_SECONDS, plus the start and end of
+    each phase.
+
+    Each update is also the cancellation check (issue #183): the job record accepts it only
+    while the job is pending or running. When it is refused and the job is cancelled,
+    finished or gone, the reporter raises CaptureStopped, and the capture stops. A refusal
+    while the job is still running, or a failure to read its status, is a database hiccup
+    and the capture goes on.
+    """
+    if not _uses_postgres_job_control(extra_env):
+        return None
+    last = [float("-inf")]
+
+    def report(phase: str, done: int, total: int) -> None:
+        now = time.monotonic()
+        if 0 < done < total and now - last[0] < CAPTURE_PROGRESS_SECONDS:
+            return
+        last[0] = now
+        accepted = _update_postgres_job(
+            job_id, status="running", runner_id=_runner_id(), stage="capture",
+            capture_phase=phase, capture_dates_done=done, capture_dates_total=total,
+            started_at=started_at, last_heartbeat=datetime.utcnow(),
+            last_log_line=f"Capturing Universe rows ({phase}): {done} of {total} decision dates",
+        )
+        if accepted:
+            return
+        try:
+            status = _postgres_job_status(job_id)
+        except Exception:
+            logger.exception("Could not read the status of job %s during its capture", job_id)
+            return
+        if status not in {"pending", "running"}:
+            raise CaptureStopped(job_id, status)
+
+    return report
+
+
 def _update_postgres_job(job_id: str, *, status: str, **telemetry: Any) -> bool:
     """Update AppTension's authoritative job record for pinned strategy runs."""
     try:
@@ -311,6 +365,7 @@ def _update_postgres_job(job_id: str, *, status: str, **telemetry: Any) -> bool:
                 "progress_pct", "current_sim_date", "elapsed_seconds",
                 "estimated_remaining_seconds", "last_heartbeat", "last_log_line",
                 "started_at", "completed_at", "lean_output_path", "runner_id",
+                "stage", "capture_phase", "capture_dates_done", "capture_dates_total",
             )
             if key in telemetry and telemetry[key] is not None
         }
@@ -1069,17 +1124,24 @@ def run_job(
 
     lean_root = lean_workspace_root()
     v3_package: dict[str, Any] | None = None
+    capture_started_at: datetime | None = None
     if v3_jobs.is_v3_job(extra_env):
         if detach:
             raise ValueError("Version 3 jobs run only in the blocking backtest worker.")
         # ADR 0014: capture the Universe rows before LEAN starts; the package pins them.
         strategy_document, stated_run_spec = v3_jobs.v3_job_inputs(extra_env or {})
+        capture_started_at = datetime.utcnow()
         capture_client = get_client()
         try:
             v3_package = v3_jobs.build_v3_run_package(
                 strategy_document, stated_run_spec, client=capture_client,
                 source=_clickhouse_source_name(),
+                progress=_v3_capture_progress(job_id, extra_env, started_at=capture_started_at),
             )
+        except CaptureStopped as stopped:
+            # Cancelled (or finished elsewhere) while capturing: not a failure, and LEAN never starts.
+            logger.info("job %s: %s", job_id, stopped)
+            return {"job_id": job_id, "status": stopped.status, "lean_project": lean_project}
         finally:
             capture_client.close()
         staged = v3_jobs.stage_v3_project(lean_root, job_id=job_id, ir_id=ir_id, package=v3_package)
@@ -1176,7 +1238,8 @@ def run_job(
         )
 
     log_path = output_path / "lean-backtest.log"
-    started_at = datetime.utcnow()
+    # A version 3 run started when its capture did (issue #183), so elapsed time includes it.
+    started_at = capture_started_at or datetime.utcnow()
 
     postgres_control = _uses_postgres_job_control(merged_env)
     client = get_client()
@@ -1186,7 +1249,7 @@ def run_job(
         if postgres_control:
             if not _update_postgres_job(
                 job_id, status="running", runner_id=runner_id, started_at=started_at,
-                lean_output_path=str(output_path), last_heartbeat=started_at,
+                lean_output_path=str(output_path), last_heartbeat=started_at, stage="backtest",
             ):
                 raise RuntimeError(f"PostgreSQL backtest record was not found for job {job_id}")
         else:
@@ -1312,6 +1375,7 @@ def run_job(
                                 progress_pct=prog, current_sim_date=sim_d,
                                 elapsed_seconds=elapsed, estimated_remaining_seconds=est_rem,
                                 last_heartbeat=datetime.utcnow(), last_log_line=last_line,
+                                stage="backtest",
                             )
                         else:
                             _insert_job_state(

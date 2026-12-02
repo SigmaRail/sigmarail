@@ -615,6 +615,103 @@
           "kind": "literal"
         }
       ]
+    },
+    {
+      "type": "lag",
+      "returns": "any",
+      "fields": [
+        {
+          "name": "of",
+          "required": true,
+          "kind": "expr"
+        },
+        {
+          "name": "sessions",
+          "required": true,
+          "kind": "expr"
+        }
+      ]
+    },
+    {
+      "type": "window",
+      "returns": "number",
+      "fields": [
+        {
+          "name": "fn",
+          "required": true,
+          "kind": "enum",
+          "values": [
+            "mean",
+            "max",
+            "min",
+            "sum",
+            "std"
+          ]
+        },
+        {
+          "name": "of",
+          "required": true,
+          "kind": "expr"
+        },
+        {
+          "name": "sessions",
+          "required": true,
+          "kind": "expr"
+        }
+      ]
+    },
+    {
+      "type": "count",
+      "returns": "number",
+      "fields": [
+        {
+          "name": "when",
+          "required": true,
+          "kind": "expr"
+        },
+        {
+          "name": "sessions",
+          "required": true,
+          "kind": "expr"
+        }
+      ]
+    },
+    {
+      "type": "since",
+      "returns": "number",
+      "fields": [
+        {
+          "name": "when",
+          "required": true,
+          "kind": "expr"
+        },
+        {
+          "name": "sessions",
+          "required": true,
+          "kind": "expr"
+        }
+      ]
+    },
+    {
+      "type": "value_at",
+      "returns": "any",
+      "fields": [
+        {
+          "name": "when",
+          "required": true,
+          "kind": "expr"
+        },
+        {
+          "name": "of",
+          "required": true,
+          "kind": "expr"
+        },
+        {
+          "name": "sessions",
+          "required": true,
+          "kind": "expr"
+        }
+      ]
     }
   ],
   "fields": [
