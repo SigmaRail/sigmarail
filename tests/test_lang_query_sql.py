@@ -94,3 +94,91 @@ def test_missing_parameter_and_def_reference_cannot_compile():
         compile_(where={"type": "gt", "left": ref("closeunadj"), "right": ref("x", "param")})
     with pytest.raises(SqlLoweringError, match="cannot be used in SQL"):
         compile_(where=ref("trend_ok", "def"))
+
+
+# --- history nodes (ADR 0039) ---------------------------------------------------------------
+
+HIGH_20 = {"type": "window", "fn": "max", "of": ref("highadj"), "sessions": lit(20)}
+
+
+def test_a_query_without_history_reads_only_the_session():
+    text, params = compile_(where={"type": "gt", "left": ref("closeunadj"), "right": lit(10)})
+    assert "history_from" not in params and "OVER" not in text
+
+
+def test_history_reads_the_tickers_sessions_and_keeps_the_as_of_rows():
+    text, params = compile_(fields={"ticker": ref("ticker"), "high": HIGH_20},
+                            where={"type": "gt", "left": ref("close"), "right": lit(1)})
+    sqlglot.parse_one(text, read="clickhouse")
+    # Session counts and frame bounds are parameters, like every other value.
+    assert "20" not in text and "19" not in text
+    assert sorted(v for k, v in params.items() if k.startswith("p") and isinstance(v, int)) == [20]
+    assert ('FROM screener_price_tech_daily AS s FINAL WHERE ("s"."date" >= {history_from: DATE} '
+            'AND "s"."date" <= {as_of: DATE})') in text
+    # Only tickers that pass the history-free filter on the session are read.
+    assert ('"s"."ticker" IN (SELECT s.ticker FROM screener_price_tech_daily AS s FINAL '
+            "WHERE s.date = {as_of: DATE} AND (s.close > {p0: Float64}))") in text
+    assert 'row_number() OVER (PARTITION BY "s"."ticker" ORDER BY "s"."date" ASC) AS "_session"' in text
+    assert 'COUNT(*) OVER (PARTITION BY "s"."ticker") AS "_sessions"' in text
+    # Only the data date reads this node: one aggregate over the ticker's last 20 sessions.
+    assert ('maxIf(s.highadj, "s"."_session" + {p1: UInt64} > "s"."_sessions") '
+            'OVER (PARTITION BY "s"."ticker")') in text
+    assert "ROWS BETWEEN" not in text
+    assert text.endswith('WHERE s.date = {as_of: DATE} AND (s.close > {p2: Float64}) ORDER BY s.ticker ASC')
+    # 20 sessions at 1.5 calendar days each, plus 30 days.
+    assert params["history_from"] == "2024-11-01"
+
+
+def test_only_history_free_parts_of_where_narrow_the_tickers_read():
+    where = {"type": "all", "items": [
+        {"type": "gt", "left": HIGH_20, "right": lit(0)},
+        {"type": "gte", "left": ref("adv20_dollar"), "right": lit(2e7)},
+    ]}
+    text, _ = compile_(fields={"ticker": ref("ticker")}, where=where)
+    pushed = text[text.index(" IN (SELECT"):text.index(") AS s")]
+    assert "adv20_dollar" in pushed and "highadj" not in pushed
+
+
+def test_one_history_expression_is_computed_once_and_nesting_adds_a_step():
+    nested = {"type": "count", "when": {"type": "gt", "left": ref("close"),
+                                         "right": {"type": "lag", "of": ref("close"), "sessions": lit(1)}},
+              "sessions": lit(3)}
+    text, params = compile_(fields={"ticker": ref("ticker"), "a": HIGH_20, "b": nested},
+                            where={"type": "gt", "left": HIGH_20, "right": lit(0)},
+                            order_by=[{"expr": nested, "direction": "desc"}])
+    assert text.count("maxIf(s.highadj") == 1 and text.count("lagInFrame") == 1
+    # The lag is read by the count on each of its sessions, so it slides over every row.
+    assert "lagInFrame(s.close, {p" in text and "ROWS BETWEEN {p" in text
+    assert text.count("FROM (SELECT") == 3  # sessions, depth 1, depth 2
+    assert '"s"."_history_0" > {p' in text and 'ORDER BY "s"."_history_2" DESC' in text
+    assert " IN (SELECT" not in text  # the only filter needs history, so every ticker is read
+    # The count needs 3 sessions of a 1-session lag: 4 rows, fewer than the 20-session high.
+    assert params["history_from"] == "2024-11-01"
+
+
+def test_sessions_can_be_a_parameter_with_whole_values_from_1_to_504():
+    q = {"fields": {"ticker": ref("ticker"), "hi": {**HIGH_20, "sessions": ref("n", "param")}}}
+    _, params = compile_({"n": 504.0}, **q)
+    assert 504 in params.values() and params["history_from"] == "2022-11-06"
+    for bad in (0, 505, 2.5, True):
+        with pytest.raises(SqlLoweringError, match="whole number from 1 to 504"):
+            compile_({"n": bad}, **q)
+    with pytest.raises(SqlLoweringError, match="was not supplied"):
+        compile_({}, **q)
+
+
+def test_nested_lookback_over_504_does_not_compile():
+    inner = {"type": "lag", "of": ref("close"), "sessions": ref("n", "param")}
+    q = {"fields": {"ticker": ref("ticker"), "x": {"type": "window", "fn": "mean", "of": inner, "sessions": lit(5)}}}
+    compile_({"n": 499}, **q)
+    with pytest.raises(SqlLoweringError, match="looks back 505 sessions"):
+        compile_({"n": 500}, **q)
+
+
+def test_history_lowering_needs_the_query_compiler():
+    from sigmarail_spec.lang import parse_expr
+
+    from sigmarail.lang import lower
+
+    with pytest.raises(SqlLoweringError, match="needs the query compiler"):
+        lower(parse_expr(HIGH_20), column=lambda r: sqlglot.exp.column(r.field))

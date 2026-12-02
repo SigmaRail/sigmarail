@@ -19,7 +19,19 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .lang import CheckContext, Diagnostic, FieldCatalog, FieldSpec, Node, check_expr, parse_expr
+from .lang import (
+    HISTORY_TYPES,
+    MAX_HISTORY_SESSIONS,
+    CheckContext,
+    Diagnostic,
+    FieldCatalog,
+    FieldSpec,
+    Node,
+    Ref,
+    check_expr,
+    history_lookback,
+    parse_expr,
+)
 from .lang.query import Query, check_query
 from .lang.screener import screener_catalog
 from .lang.nodes import In, Lit, Ref
@@ -303,6 +315,53 @@ def row_catalog(doc: StrategyDocument, screener: FieldCatalog | None = None) -> 
     return specs
 
 
+def _query_roots(query: Query) -> list[Node]:
+    return [*query.fields.values(), *([query.where] if query.where is not None else []),
+            *(k.expr for k in query.order_by)]
+
+
+def _query_nodes(query: Query):
+    stack = _query_roots(query)
+    while stack:
+        node = stack.pop()
+        yield node
+        stack.extend(child for _, child in node.children())
+
+
+def check_history_params(query: Query, params: dict[str, ParamSpec]) -> list[Diagnostic]:
+    """A parameter used as ``sessions`` keeps the lookback bounded (ADR 0039).
+
+    It must be a number with a whole-number value and declared ``min`` and ``max`` from 1 to
+    504, and each nesting path, at the parameters' ``max``, looks back at most 504 sessions.
+    """
+    out: list[Diagnostic] = []
+    used = sorted({n.sessions.field for n in _query_nodes(query)
+                   if isinstance(n, HISTORY_TYPES) and isinstance(n.sessions, Ref) and n.sessions.ns == "param"})
+    bounded = True
+    for name in used:
+        spec = params.get(name)
+        if spec is None or spec.type != "number":
+            continue  # check_query reports an unknown or non-number parameter
+        whole = isinstance(spec.value, (int, float)) and float(spec.value).is_integer()
+        if not (whole and spec.min is not None and spec.max is not None
+                and spec.min >= 1 and spec.max <= MAX_HISTORY_SESSIONS):
+            out.append(Diagnostic("history_param_unbounded", f"params.{name}",
+                                  f"param.{name} sets history sessions, so it needs a whole-number value and "
+                                  f"min and max from 1 to {MAX_HISTORY_SESSIONS}"))
+            bounded = False
+    if bounded and used:
+        def at_max(ref: Ref) -> int:
+            spec = params.get(ref.field)
+            return int(spec.max) if spec is not None and spec.max is not None else 1
+
+        longest = max(history_lookback(r, at_max) for r in _query_roots(query))
+        if longest > MAX_HISTORY_SESSIONS:
+            out.append(Diagnostic("history_too_long", "universe.query",
+                                  f"at their max, the parameters make history look back {longest} sessions; "
+                                  f"the most is {MAX_HISTORY_SESSIONS}"))
+    return out
+
+
 def validate_document(doc: StrategyDocument, *, screener: FieldCatalog | None = None) -> list[Diagnostic]:
     """Every problem with a parsed document; an empty list means it can run."""
     screener = screener or screener_catalog()
@@ -314,6 +373,7 @@ def validate_document(doc: StrategyDocument, *, screener: FieldCatalog | None = 
 
     query = doc.universe.query
     out += prefixed("universe.query", check_query(query, FieldCatalog(list(screener) + params)))
+    out += check_history_params(query, doc.params)
     ticker = query.fields.get("ticker")
     if ticker is None or not (getattr(ticker, "type", None) == "ref" and ticker.ns == "row" and ticker.field == "ticker"):
         out.append(Diagnostic("missing_ticker", "universe.query.fields",
@@ -435,7 +495,7 @@ __all__ = [
     "DOCUMENT_KIND", "DOCUMENT_VERSION", "MARKET_FIELDS", "MARKET_TABLE", "MARKET_TICKER", "REGIME_FIELDS",
     "SETUP_FIELDS", "STATE_FIELDS", "Allocation", "DocumentError", "NoRisk", "ParamSpec", "PortfolioSlot",
     "RegimeBlock", "RuleSlot", "Schedule", "StrategyDocument", "UniverseSlot",
-    "document_hash", "document_setups", "inline_defs", "load_document", "param_values", "parse_document",
-    "reads_market", "row_catalog", "setup_diagnostics",
+    "check_history_params", "document_hash", "document_setups", "inline_defs", "load_document", "param_values",
+    "parse_document", "reads_market", "row_catalog", "setup_diagnostics",
     "validate_document",
 ]

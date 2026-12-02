@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Annotated, Any, ClassVar, Literal
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal
 
 from pydantic import (
     BaseModel,
@@ -81,7 +81,7 @@ def _fmt_number(value: float) -> str:
 
 def _wrap(node: Node) -> str:
     text = node.describe()
-    return f"({text})" if isinstance(node, (All, Any_, Add, Sub, Mul, Div, If)) else text
+    return f"({text})" if isinstance(node, (All, Any_, Add, Sub, Mul, Div, If, _History)) else text
 
 
 def _same_basis(cx: CheckContext, path: str, a: Typed, b: Typed, what: str) -> Basis | None:
@@ -676,12 +676,254 @@ class Rank(Node):
         return text + (f" within {self.within.describe()}" if self.within is not None else "")
 
 
-def _contains(node: Node, cls: type[Node]) -> bool:
+def _contains(node: Node, cls: type[Node] | tuple[type[Node], ...]) -> bool:
     return isinstance(node, cls) or any(_contains(child, cls) for _, child in node.children())
 
 
+# --- history over each ticker's own sessions (ADR 0039) -------------------------------
+
+MAX_HISTORY_SESSIONS = 504
+"""Largest ``sessions`` of one history node, and of the sum along any nesting path (ADR 0039)."""
+
+
+def literal_sessions(node: Node) -> int | None:
+    """The whole number 1..504 a ``lit`` gives as ``sessions``, else ``None``."""
+    if not isinstance(node, Lit) or isinstance(node.value, (bool, str)):
+        return None
+    value = float(node.value)
+    if not value.is_integer() or not 1 <= value <= MAX_HISTORY_SESSIONS:
+        return None
+    return int(value)
+
+
+class _History(Node):
+    """A value over the ticker's own screener sessions ending at the data date (ADR 0039).
+
+    ``sessions`` is a whole-number literal or a ``param`` reference, from 1 to 504. The
+    result is unknown when the ticker has fewer sessions than the node needs, or when any
+    input inside the window is unknown (ADR 0003). Computed in SQL only: rules read the
+    result as a row field.
+    """
+
+    if TYPE_CHECKING:
+        sessions: Node  # declared last in each subclass, so editors show it after the inputs
+    #: Input fields, in the order they are declared and checked.
+    inputs: ClassVar[tuple[str, ...]]
+
+    def children(self):
+        return tuple((name, getattr(self, name)) for name in self.inputs) + (("sessions", self.sessions),)
+
+    def _check_sessions(self, cx: CheckContext, path: str) -> bool:
+        where = _join(path, "sessions")
+        node = self.sessions
+        if isinstance(node, Ref) and node.ns == "param":
+            typed = node.check(cx, where)
+            if typed is None:
+                return False
+            if typed.type != "number":
+                cx.error("type_mismatch", where, f"sessions must be a number parameter, got {typed.type}")
+                return False
+            return True
+        if isinstance(node, Lit):
+            if literal_sessions(node) is None:
+                cx.error("sessions_out_of_range", where,
+                         f"sessions must be a whole number from 1 to {MAX_HISTORY_SESSIONS}")
+                return False
+            return True
+        cx.error("sessions_not_constant", where, "sessions must be a number literal or a parameter")
+        return False
+
+    def _check_inputs(self, cx: CheckContext, path: str) -> dict[str, Typed] | None:
+        """Shared checks; returns each input's type, or ``None`` after reporting a problem."""
+        if cx.backend != "sql":
+            cx.error("history_sql_only", path,
+                     f"{self.type} is computed in the Universe query; read its result as a row field")
+            return None
+        ok = self._check_sessions(cx, path)
+        typed: dict[str, Typed] = {}
+        for name in self.inputs:
+            node = getattr(self, name)
+            if _contains(node, Rank):
+                cx.error("history_of_rank", _join(path, name),
+                         "a rank is taken across rows on one session, so history can't be taken of it")
+                ok = False
+                continue
+            raw = sorted({f"{r.ns}.{r.field}" for r in _walk_refs(node)
+                          if (spec := cx.catalog.get(r.ns, r.field)) is not None and spec.basis == "raw"})
+            if raw:
+                cx.error("raw_history_input", _join(path, name),
+                         f"{', '.join(raw)} is a raw price, which a split inside the window would change; "
+                         "use a split_adjusted or total_return field")
+                ok = False
+                continue
+            t = node.check(cx, _join(path, name))
+            if t is None:
+                ok = False
+            else:
+                typed[name] = t
+        if not ok:
+            return None
+        if "when" in typed and typed["when"].type != "bool":
+            cx.error("type_mismatch", _join(path, "when"),
+                     f"{self.type} needs a true/false condition, got {typed['when'].type}")
+            return None
+        nested = max((history_lookback(getattr(self, n), _one) for n in self.inputs), default=0)
+        total = history_lookback(self, _one)
+        if nested <= MAX_HISTORY_SESSIONS < total:
+            cx.error("history_too_long", path,
+                     f"nested history looks back {total} sessions; the most is {MAX_HISTORY_SESSIONS}")
+            return None
+        return typed
+
+    def _sessions_text(self) -> str:
+        n = literal_sessions(self.sessions)
+        return str(n) if n is not None else self.sessions.describe()
+
+    def evaluate(self, ctx):
+        raise EvaluationError(f"{self.type} is computed in SQL; read its result as a row field")
+
+
+def _walk_refs(node: Node):
+    if isinstance(node, Ref):
+        yield node
+    for _, child in node.children():
+        yield from _walk_refs(child)
+
+
+def _one(ref: Ref) -> int:
+    """Static checks count a parameter as its smallest allowed value; compilation uses the real one."""
+    return 1
+
+
+def history_lookback(node: Node, resolve_param: Any) -> int:
+    """Sessions looked back along ``node``'s deepest nesting path of history nodes (ADR 0039).
+
+    A history node adds its ``sessions`` to the most its inputs look back; any other node
+    looks back as far as its deepest child, and a leaf 0. ``resolve_param`` maps a ``param``
+    reference used as ``sessions`` to a whole number.
+    """
+    deepest = max((history_lookback(child, resolve_param) for name, child in node.children()
+                   if not (isinstance(node, _History) and name == "sessions")), default=0)
+    if not isinstance(node, _History):
+        return deepest
+    n = literal_sessions(node.sessions)
+    if n is None:
+        n = resolve_param(node.sessions) if isinstance(node.sessions, Ref) else 1
+    return deepest + int(n)
+
+
+class Lag(_History):
+    """``of`` as of ``sessions`` sessions before the data date (ADR 0039). Keeps the basis of ``of``."""
+
+    type: Literal["lag"] = "lag"
+    of: Expr
+    sessions: Expr
+    inputs: ClassVar[tuple[str, ...]] = ("of",)
+
+    def check(self, cx, path=""):
+        typed = self._check_inputs(cx, path)
+        return None if typed is None else typed["of"]
+
+    def describe(self):
+        return f"{_wrap(self.of)} {self._sessions_text()} sessions ago"
+
+
+WINDOW_FUNCTIONS = ("mean", "max", "min", "sum", "std")
+"""Window functions; ``std`` is the population standard deviation."""
+
+_WINDOW_WORDS = {"mean": "average", "max": "highest", "min": "lowest", "sum": "total",
+                 "std": "standard deviation"}
+
+
+class Window(_History):
+    """``fn`` of ``of`` over the ``sessions`` sessions ending at the data date (ADR 0039).
+
+    ``std`` is the population standard deviation. Every function keeps the basis of ``of``,
+    since its result is in the units of ``of``.
+    """
+
+    type: Literal["window"] = "window"
+    fn: Literal["mean", "max", "min", "sum", "std"]
+    of: Expr
+    sessions: Expr
+    inputs: ClassVar[tuple[str, ...]] = ("of",)
+
+    def check(self, cx, path=""):
+        typed = self._check_inputs(cx, path)
+        if typed is None:
+            return None
+        if typed["of"].type != "number":
+            cx.error("type_mismatch", _join(path, "of"), f"window needs a number, got {typed['of'].type}")
+            return None
+        return Typed("number", typed["of"].basis)
+
+    def describe(self):
+        return f"the {_WINDOW_WORDS[self.fn]} of {_wrap(self.of)} over the last {self._sessions_text()} sessions"
+
+
+class Count(_History):
+    """How many of the ``sessions`` sessions ending at the data date ``when`` was true (ADR 0039)."""
+
+    type: Literal["count"] = "count"
+    when: Expr
+    sessions: Expr
+    inputs: ClassVar[tuple[str, ...]] = ("when",)
+
+    def check(self, cx, path=""):
+        return None if self._check_inputs(cx, path) is None else Typed("number")
+
+    def describe(self):
+        return f"the number of the last {self._sessions_text()} sessions where {self.when.describe()}"
+
+
+class Since(_History):
+    """Sessions since ``when`` was last true, 0 for the data date (ADR 0039).
+
+    Unknown when ``when`` was not true on any of the ``sessions`` sessions ending at the
+    data date.
+    """
+
+    type: Literal["since"] = "since"
+    when: Expr
+    sessions: Expr
+    inputs: ClassVar[tuple[str, ...]] = ("when",)
+
+    def check(self, cx, path=""):
+        return None if self._check_inputs(cx, path) is None else Typed("number")
+
+    def describe(self):
+        return f"sessions since {self.when.describe()} was last true, within {self._sessions_text()}"
+
+
+class ValueAt(_History):
+    """``of`` on the latest session within ``sessions`` where ``when`` was true (ADR 0039).
+
+    The sessions are those ending at the data date. Unknown when ``when`` was not true on
+    any of them. Keeps the basis of ``of``.
+    """
+
+    type: Literal["value_at"] = "value_at"
+    when: Expr
+    of: Expr
+    sessions: Expr
+    inputs: ClassVar[tuple[str, ...]] = ("when", "of")
+
+    def check(self, cx, path=""):
+        typed = self._check_inputs(cx, path)
+        return None if typed is None else typed["of"]
+
+    def describe(self):
+        return (f"{_wrap(self.of)} on the latest of the last {self._sessions_text()} sessions "
+                f"where {self.when.describe()}")
+
+
+HISTORY_TYPES: tuple[type[Node], ...] = (Lag, Window, Count, Since, ValueAt)
+"""Nodes computed over each ticker's own sessions (ADR 0039)."""
+
+
 Expr = Annotated[
-    Lit | Ref | Gt | Gte | Lt | Lte | Eq | Neq | In | All | Any_ | Not | Add | Sub | Mul | Div | Min | Max | Abs | IsKnown | Coalesce | If | Rank,
+    Lit | Ref | Gt | Gte | Lt | Lte | Eq | Neq | In | All | Any_ | Not | Add | Sub | Mul | Div | Min | Max | Abs
+    | IsKnown | Coalesce | If | Rank | Lag | Window | Count | Since | ValueAt,
     Field(discriminator="type"),
 ]
 """Any expression node."""
@@ -689,18 +931,23 @@ Expr = Annotated[
 NODE_TYPES: tuple[type[Node], ...] = (
     Lit, Ref, Gt, Gte, Lt, Lte, Eq, Neq, In, All, Any_, Not,
     Add, Sub, Mul, Div, Min, Max, Abs, IsKnown, Coalesce, If, Rank,
+    Lag, Window, Count, Since, ValueAt,
 )
 
 for _cls in NODE_TYPES:
     _cls.model_rebuild()
 
 __all__ = [
+    "HISTORY_TYPES",
+    "MAX_HISTORY_SESSIONS",
     "NODE_TYPES",
+    "WINDOW_FUNCTIONS",
     "Abs",
     "Add",
     "All",
     "Any_",
     "Coalesce",
+    "Count",
     "Div",
     "Eq",
     "EvalContext",
@@ -711,6 +958,7 @@ __all__ = [
     "If",
     "In",
     "IsKnown",
+    "Lag",
     "Lit",
     "Lt",
     "Lte",
@@ -722,5 +970,10 @@ __all__ = [
     "Not",
     "Rank",
     "Ref",
+    "Since",
     "Sub",
+    "ValueAt",
+    "Window",
+    "history_lookback",
+    "literal_sessions",
 ]

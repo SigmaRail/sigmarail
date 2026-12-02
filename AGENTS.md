@@ -61,62 +61,31 @@ The root `spec/` contains SigmaRail implementation manifests. The package's
 
 ## Development cycle
 
-Several agent sessions work on this repository at once. `scripts/agent-board.py` shows what each
-holds, and every Claude session is shown it when it starts.
+Several agent sessions work here at once, each in one role ([ADR 0035](docs/adr/0035-team-operating-model.md),
+[ADR 0048](docs/adr/0048-merge-on-green-and-lead-acceptance.md)). The Lead coordinates and runs the
+`cycle` and `research-cycle` skills; those skills hold the Lead's procedure. Every other session
+follows these rules:
 
-Each session takes one role ([ADR 0035](docs/adr/0035-team-operating-model.md)); the owner is the
-portfolio manager. The ADR's table lists every role, what it owns and its model. In short: the
-Lead (Opus) sequences, briefs and keeps the owner's decision list, and writes no code or design.
-The platform desk is the Architect and Product designer (Fable) and the Data engineer, Quant
-developer and Operator (Opus). The research desk is the Researcher (Fable), Risk and portfolio,
-and Execution analyst (Opus). The Validator (Opus) checks research results; reviewers, the spec
-checker and the verifier (Sonnet) check code. Code builders (Data engineer, Quant developer) run on
-Opus at most: pass the model when you start a session. No role approves its own work.
-
-- **A handoff is a written artifact** the receiver can send back: an issue, a design record, a
-  pull request, a saved strategy version, a run ID or a validation report. A chat message is not
-  a handoff; sessions pass each other links to those artifacts, not summaries.
-
-- **A pushed branch is the claim.** Before working on an issue, run
-  `scripts/agent-board.py claim <issue> <type>/<issue>-<slug> --session "<chat title>" --area <area>`.
-  It creates the branch on `origin` and its worktree, and fails if the issue is already taken,
-  including by a session on another machine or in the cloud; then message the session that holds
-  it rather than starting the same work. Only the holder continues its own claim elsewhere, with
-  `--resume`. Any session, here or in the cloud, can see the claims with
-  `git ls-remote --heads origin`.
-- **Session names stay local.** Who holds a claim and what it waits for
-  (`scripts/agent-board.py wait <issue> "owner: ..."`) is kept in the repository's local Git
-  config, shared by the worktrees on this machine and never pushed. Do not put session names or
-  IDs in issues, pull requests, commits or branch names: the repository is public.
-- **One writer per set of files.** Sessions working at the same time take different areas. The
-  paths listed in `SOURCES` in `packages/sigmarail-spec/tools/build.py` count as one shared file.
-- **A pull request closes its issue** (`Closes #<n>`, or `Part of #<n>`). Open it as a draft at the
-  first commit. Results go on the pull request or the issue.
-- **Done means verified live.** An issue is done when the change is merged, deployed and its
-  behaviour confirmed on the running stack, not when the pull request opens or merges.
-- **The owner alone merges**, and alone accepts design records, approves production writes and
-  promotes a strategy to paper trading. Never use auto-merge. A pull request is ready for the
-  owner when the `ci-ok` check passes; fixes for `main` or CI go first. After the merge, delete
-  the branch and remove the worktree; release a claim you abandon
-  (`scripts/agent-board.py release <issue> --session "<chat title>"`). Only the Lead releases
-  another session's claim, with `--force`, once that session has ended.
-- **The GitHub project "SigmaRail" is the owner's planning view, not the lock.** Only the lead
-  session writes to it (`scripts/agent-board.py project ...`), once per step of a cycle: its API
-  quota is small and shared by every session. Read issues and pull requests through the REST API
-  (`gh api repos/SigmaRail/sigmarail/...`) when `gh pr` or `gh issue` reports a rate limit.
-- **Session lifecycle.** Every role session has one written brief (an issue or a pull request)
-  with a finish line, and is named for its role. The Lead checks each role session it briefed when
-  the app reports that the session ended a turn, and in a recurring 30-minute sweep (a session
-  cron) while work is open, to catch sessions that stall without ending a turn. Done means the
-  Lead verifies the artifact, then archives the session or gives it the next brief for its role; a
-  builder is done only after its merge and cleanup. Waiting means its blocker and next step are on
-  record. Off track means it is redirected to its brief. The `cycle` skill has the procedure.
-- **Two cycles.** The Lead runs a platform cycle with the `cycle` skill: issue, design (when a
-  contract or the authoring experience changes), build, review, merge, deploy, live verification.
-  A research cycle, with the `research-cycle` skill, runs: hypothesis written before any backtest,
-  strategy, Risk sign-off, cost assumptions, backtest, validation, the owner's decision. Reviews
-  use the `review-panel` skill; the `reviewer`, `spec-checker` and `verifier` agents in
-  `.claude/agents/` do the checks.
+- **Follow the Lead.** Carry out your brief and the Lead's later instructions as written. Message
+  only the Lead, never other sessions, using the status block in the brief and links to artifacts
+  (issue, pull request, comment, run ID), never retold content. If the brief looks wrong, report
+  once with evidence, then follow the answer. Ask only about real blockers.
+- **Claim before you start.** Run `scripts/agent-board.py claim <issue> <type>/<issue>-<slug>
+  --session "<chat title>" --area <area>`. It creates the branch and worktree and fails if the
+  issue is taken. Stay in your brief's file area. Session names stay out of issues, pull requests
+  and commits, because the repository is public.
+- **Deliver a pull request** that says `Closes #<n>` or `Part of #<n>`. Reviewer agents review
+  it; fix their findings in it. The Lead merges on green `ci-ok` and deploys.
+- **Limits.** Stop and report when you reach your brief's step limit (default 3 review rounds or
+  attempts at one failure) or elapsed limit (default 2 h).
+- **Read before you commit.** Read every pending message before a push marked ready, a run, or
+  any production action.
+- **Don't end another session's work** (redeploy, cancel, reset) without the Lead.
+- **No claims about others without a source.** Link where the owner, the Lead or a session said it.
+- **Production writes need the owner's yes**, given through the Lead. Before a write that
+  rewrites existing data, snapshot the tables it rewrites and record the names on the Operator
+  issue. Log every production action there in one line.
+- **Done means verified live**: merged, deployed, and the behaviour observed on the running stack.
 
 ## Test containers
 

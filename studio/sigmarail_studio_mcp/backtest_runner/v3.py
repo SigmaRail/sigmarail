@@ -79,9 +79,12 @@ def data_snapshot(source: str, capture_hash: str) -> str:
 
 def build_v3_run_package(
     strategy: Mapping[str, Any], stated_run_spec: Mapping[str, Any], *, client: Any, source: str,
-    params: Mapping[str, Any] | None = None,
+    params: Mapping[str, Any] | None = None, progress: Any = None,
 ) -> dict[str, Any]:
-    """Capture the Universe rows and assemble the run package (validates the run spec)."""
+    """Capture the Universe rows and assemble the run package (validates the run spec).
+
+    ``progress`` is passed to ``sigmarail.v3_capture.build_capture``.
+    """
     from sigmarail_spec.document import load_document, param_values
 
     from sigmarail.v3_capture import build_capture
@@ -89,7 +92,7 @@ def build_v3_run_package(
 
     values = param_values(load_document(dict(strategy)), dict(params or {}))
     capture = build_capture(strategy, values, start=stated_run_spec["start"], end=stated_run_spec["end"],
-                            client=client)
+                            client=client, progress=progress)
     run_spec = {**dict(stated_run_spec), "data_snapshot": data_snapshot(source, content_hash(capture))}
     return build_run_package(strategy, values, run_spec, capture)
 

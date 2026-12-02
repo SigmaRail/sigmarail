@@ -5,11 +5,16 @@ import json
 from pathlib import Path
 
 import pytest
-
-from sigmarail_spec.document import DocumentError, load_document, param_values, parse_document, validate_document
+from sigmarail_spec.document import (
+    DocumentError,
+    load_document,
+    param_values,
+    parse_document,
+    validate_document,
+)
 
 SPY = json.loads((Path(__file__).resolve().parents[1] / "examples" / "v3" / "spy-buy-and-hold.json").read_text())
-REF = lambda ns, f: {"type": "ref", "ns": ns, "field": f}  # noqa: E731
+REF = lambda ns, f: {"type": "ref", "ns": ns, "field": f}
 
 
 def codes(data):
@@ -125,3 +130,40 @@ def test_comparing_with_a_setup_no_insight_produces_is_a_diagnostic():
     assert "pullback" in diags[1].message and "a2, breakout" in diags[1].message
     # The rule id stops being a setup name once the insight names its own.
     assert "'a1'" in diags[0].message
+
+
+def _with_history(doc, sessions, defs=None):
+    """A Universe field and a rule over a 20-session high (ADR 0039)."""
+    doc["defs"] = defs or {}
+    doc["universe"]["query"]["fields"]["hi"] = {
+        "type": "window", "fn": "max", "of": REF("row", "highadj"), "sessions": sessions}
+    doc["universe"]["rules"][0]["when"] = {"type": "gt", "left": REF("row", "hi"), "right": {"type": "lit", "value": 0}}
+    return doc
+
+
+def test_rules_read_history_results_as_row_fields_and_defs_may_hold_history():
+    doc = _with_history(copy.deepcopy(SPY), {"type": "lit", "value": 20})
+    assert codes(doc) == []
+    doc["defs"] = {"hi20": copy.deepcopy(doc["universe"]["query"]["fields"]["hi"])}
+    doc["universe"]["query"]["fields"]["hi"] = REF("def", "hi20")
+    assert codes(doc) == []
+    # A rule can't compute history itself: it reads the query's field.
+    doc["alpha"]["rules"][0]["when"] = {"type": "gt", "left": REF("def", "hi20"), "right": {"type": "lit", "value": 0}}
+    assert "history_sql_only" in codes(doc)
+
+
+def test_a_sessions_parameter_needs_whole_number_bounds_within_504():
+    doc = _with_history(copy.deepcopy(SPY), REF("param", "n"))
+    doc["params"]["n"] = {"type": "number", "value": 20, "min": 5, "max": 60}
+    assert codes(doc) == []
+    for bad in ({"type": "number", "value": 20},
+                {"type": "number", "value": 20, "min": 0, "max": 60},
+                {"type": "number", "value": 20, "min": 5, "max": 505},
+                {"type": "number", "value": 20.5, "min": 5, "max": 60}):
+        doc["params"]["n"] = bad
+        assert codes(doc) == ["history_param_unbounded"], bad
+    # At the parameter's max, nesting must still stay within 504 sessions.
+    doc["params"]["n"] = {"type": "number", "value": 20, "min": 1, "max": 504}
+    doc["universe"]["query"]["fields"]["hi"]["of"] = {
+        "type": "lag", "of": REF("row", "highadj"), "sessions": {"type": "lit", "value": 1}}
+    assert codes(doc) == ["history_too_long"]
