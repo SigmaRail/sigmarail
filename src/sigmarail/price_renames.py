@@ -59,6 +59,27 @@ FETCH_BATCH = 400
 # half the symbols, this many times.
 MEMORY_RETRIES = 6
 MEMORY_RETRY_SECONDS = 15.0
+# sep and sfp are partitioned by month, and the server refuses an insert that
+# touches more partitions than max_partitions_per_insert_block (100 by
+# default): TOO_MANY_PARTS. Rows are written in chunks of at most this many
+# months.
+MONTHS_PER_INSERT = 100
+
+
+def month_chunks(rows: Sequence[Any], day_of) -> List[List[Any]]:
+    """``rows`` in date order, split so each chunk spans at most MONTHS_PER_INSERT months."""
+    chunks: List[List[Any]] = []
+    months: Set[Tuple[int, int]] = set()
+    for row in sorted(rows, key=day_of):
+        day = day_of(row)
+        month = (day.year, day.month)
+        if month not in months and len(months) == MONTHS_PER_INSERT:
+            months = set()
+        if not months:
+            chunks.append([])
+        months.add(month)
+        chunks[-1].append(row)
+    return chunks
 
 
 def is_memory_limit_error(error: Exception) -> bool:
@@ -780,28 +801,38 @@ class PriceRenamer:
         """Back up, fill, log, remove: in that order, so a crash loses nothing.
 
         A crash before the log leaves the rename unlogged; the next run applies
-        it again, finding the filled dates superseded. A crash after the log
-        leaves old rows stored; the next run removes them (``_finish``).
+        it again, finding the filled dates superseded, and backs up only the
+        dates the backup lacks for this rename. A crash after the log leaves
+        old rows stored; the next run removes them (``_finish``). Each insert
+        spans at most MONTHS_PER_INSERT monthly partitions.
         """
         table, rename = result.table, result.rename
         price_table = self.tables.price(table)
         bar_cols = list(BAR_COLUMNS) + ["lastupdated"]
+        where, params = self._backup_key(table, rename)
+        backed_up = {
+            _as_date(r[0]) for r in self._query(f"SELECT DISTINCT date FROM {self.tables.backup} WHERE {where}", params)
+        }
+        if backed_up:
+            logger.info(
+                "%s %s -> %s: %d date(s) already backed up by an earlier attempt",
+                table, rename.old, rename.new, len(backed_up),
+            )
         backup_rows = [
             [table, rename.old, b.date, *(getattr(b, c) for c in BAR_COLUMNS), b.lastupdated,
              rename.new, rename.date, reason]
             for b, reason in result.removed
+            if b.date not in backed_up
         ]
-        self.client.insert(
-            self.tables.backup,
-            backup_rows,
-            column_names=["source_table", "ticker", "date", *bar_cols, "new_ticker", "rename_date", "reason"],
-        )
-        if result.moved:
+        for chunk in month_chunks(backup_rows, lambda row: row[2]):
             self.client.insert(
-                price_table,
-                [[rename.new, b.date, *(getattr(b, c) for c in BAR_COLUMNS), b.lastupdated] for b in result.moved],
-                column_names=["ticker", "date", *bar_cols],
+                self.tables.backup,
+                chunk,
+                column_names=["source_table", "ticker", "date", *bar_cols, "new_ticker", "rename_date", "reason"],
             )
+        moved_rows = [[rename.new, b.date, *(getattr(b, c) for c in BAR_COLUMNS), b.lastupdated] for b in result.moved]
+        for chunk in month_chunks(moved_rows, lambda row: row[1]):
+            self.client.insert(price_table, chunk, column_names=["ticker", "date", *bar_cols])
         removed_dates = sorted({b.date for b, _ in result.removed})
         summary = result.summary()
         self.client.insert(

@@ -404,6 +404,102 @@ def test_apply_backs_up_moves_removes_and_logs_once(global_client):
             client.command(f"DROP TABLE IF EXISTS {getattr(tables, name)}")
 
 
+MAIR = Rename(date(2010, 10, 1), "MAIR", "MAIR1")
+MAIR1_SECURITY = Listing("MAIR1", "31337", date(1997, 12, 31), None)
+MAIR_DAYS = _days("2000-01-03", "2010-09-30")  # 129 months, as in production
+
+
+def _months(rows, day_index):
+    return {(row[day_index].year, row[day_index].month) for row in rows}
+
+
+def test_month_chunks_span_at_most_100_months_in_date_order():
+    from sigmarail.price_renames import MONTHS_PER_INSERT, month_chunks
+    chunks = month_chunks(list(reversed(MAIR_DAYS)), lambda d: d)
+    assert [len({(d.year, d.month) for d in c}) for c in chunks] == [MONTHS_PER_INSERT, 29]
+    assert [d for c in chunks for d in c] == MAIR_DAYS
+    assert month_chunks([], lambda d: d) == []
+
+
+def test_a_rename_spanning_more_than_100_months_is_written_in_chunks():
+    bars = {("sep", "MAIR"): _bars(MAIR_DAYS, 10.0)}
+    client = _FakeClient(bars, [("sep", MAIR1_SECURITY)], [MAIR])
+    results = PriceRenamer(client, apply=True).run()
+    assert results[0].status == APPLIED and len(results[0].moved) == len(MAIR_DAYS)
+    writes = [w for w in client.writes if not (w[0] == "command" and w[1] == "CREATE")]
+    assert [(w[0], w[1]) for w in writes] == [
+        ("insert", "price_history_backup"), ("insert", "price_history_backup"),
+        ("insert", "sep"), ("insert", "sep"),
+        ("insert", "price_rename_log"), ("command", "DELETE"),
+    ]
+    for kind, table, _, columns, rows in (w for w in writes if w[0] == "insert" and w[1] != "price_rename_log"):
+        assert len(_months(rows, columns.index("date"))) <= 100
+    assert sum(w[2] for w in writes if w[1] == "sep") == len(MAIR_DAYS)
+    assert sum(w[2] for w in writes if w[1] == "price_history_backup") == len(MAIR_DAYS)
+
+
+def test_a_rerun_after_the_backup_was_written_does_not_back_up_again():
+    # Production 2026-12-02: MAIR's backup rows were written, then the fill
+    # failed. Nothing was logged, so the rerun applies the rename again.
+    bars = {("sep", "MAIR"): _bars(MAIR_DAYS, 10.0)}
+    client = _FakeClient(bars, [("sep", MAIR1_SECURITY)], [MAIR])
+    client.backup_dates = list(MAIR_DAYS[:-5])  # all but the last five dates
+    results = PriceRenamer(client, apply=True).run()
+    assert results[0].status == APPLIED
+    backup = [w for w in client.writes if w[0] == "insert" and w[1] == "price_history_backup"]
+    assert [row[2] for w in backup for row in w[4]] == MAIR_DAYS[-5:]
+    assert sum(w[2] for w in client.writes if w[1] == "sep") == len(MAIR_DAYS)
+    delete = next(w for w in client.writes if w[0] == "command" and w[1] == "DELETE")
+    assert delete[2]["d"] == MAIR_DAYS
+
+
+@pytest.mark.integration
+def test_apply_over_more_than_100_months_resumes_without_duplicate_backups(global_client):
+    from sigmarail.price_renames import ensure_tables, month_chunks
+    client = global_client
+    tables = RenameTables(
+        sep="t191_sep", sfp="t191_sfp", tickers="t191_tickers", actions="t191_actions",
+        backup="t191_backup", log="t191_log",
+    )
+    for name in ("sep", "sfp", "tickers", "actions"):
+        client.command(f"DROP TABLE IF EXISTS {getattr(tables, name)}")
+        client.command(f"CREATE TABLE {getattr(tables, name)} AS {name}")
+    for name in (tables.backup, tables.log):
+        client.command(f"DROP TABLE IF EXISTS {name}")
+    try:
+        cols = ["ticker", "date", "open", "high", "low", "close", "volume", "closeadj", "closeunadj", "lastupdated"]
+        rows = [["MAIR", b.date, b.open, b.high, b.low, b.close, b.volume, b.closeadj, b.closeunadj, b.lastupdated]
+                for b in _bars(MAIR_DAYS, 10.0)]
+        for chunk in month_chunks(rows, lambda row: row[1]):
+            client.insert(tables.sep, chunk, column_names=cols)
+        client.insert(tables.tickers, [["SEP", "31337", "MAIR1", "1997-12-31", ""]],
+                      column_names=["table", "permaticker", "ticker", "firstpricedate", "lastpricedate"])
+        client.insert(tables.actions, [[MAIR.date, "tickerchangefrom", "MAIR1", "MAIR"]],
+                      column_names=["date", "action", "ticker", "contraticker"])
+        # The failed first attempt: backup rows written for the first 2,000
+        # dates, nothing moved, nothing logged.
+        ensure_tables(client, tables)
+        written = [["sep", *row, "MAIR1", MAIR.date, "moved"] for row in rows[:2000]]
+        backup_cols = ["source_table", *cols, "new_ticker", "rename_date", "reason"]
+        for chunk in month_chunks(written, lambda row: row[2]):
+            client.insert(tables.backup, chunk, column_names=backup_cols)
+
+        results = PriceRenamer(client, apply=True, tables=tables).run()
+        assert [(r.rename.old, r.status, len(r.moved)) for r in results] == [("MAIR", APPLIED, len(MAIR_DAYS))]
+
+        def scalar(sql):
+            return client.query(sql).result_rows[0][0]
+
+        assert scalar(f"SELECT count() FROM {tables.sep} FINAL WHERE ticker = 'MAIR1'") == len(MAIR_DAYS)
+        assert scalar(f"SELECT count() FROM {tables.sep} FINAL WHERE ticker = 'MAIR'") == 0
+        assert scalar(f"SELECT count() FROM {tables.backup}") == len(MAIR_DAYS), "no duplicate backup rows"
+        assert scalar(f"SELECT uniqExact(date) FROM {tables.backup}") == len(MAIR_DAYS)
+        assert scalar(f"SELECT count() FROM {tables.log}") == 1
+    finally:
+        for name in ("sep", "sfp", "tickers", "actions", "backup", "log"):
+            client.command(f"DROP TABLE IF EXISTS {getattr(tables, name)}")
+
+
 def test_a_read_refused_for_memory_is_retried_in_halves():
     bars = {("sep", "MERC"): _bars(_days("2021-09-01", "2021-10-01"), 10.0),
             ("sep", "MERCQ"): _bars(_days("2021-09-30", "2021-10-01"), 10.0)}

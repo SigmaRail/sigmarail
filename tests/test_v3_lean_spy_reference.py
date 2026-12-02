@@ -159,7 +159,8 @@ def _assert_case_1(artifact: dict, engine_text: str, package_hash: str) -> None:
     assert (benchmark["symbol"], benchmark["price_basis"]) == ("SPY", "raw")
     assert [c["session"] for c in benchmark["closes"]] == [D0, D1, D2, D3]
     closes = {c["session"]: c["close"] for c in benchmark["closes"]}
-    assert all(closes[day] == session_record(artifact, day)["positions"]["SPY"]["close"] for day in closes)
+    # Sessions list held positions only (#188); SPY is held from D1.
+    assert all(closes[day] == session_record(artifact, day)["positions"]["SPY"]["close"] for day in (D1, D2, D3))
 
     # Decisions: D0 has no completed prior session; D1 buys; D2 and D3 hold.
     decisions = {d["session"]: d for d in artifact["decisions"]}
@@ -195,11 +196,15 @@ def _assert_case_1(artifact: dict, engine_text: str, package_hash: str) -> None:
     }
     for day, (cash, quantity, equity) in expected.items():
         session = session_record(artifact, day)
-        spy = session["positions"]["SPY"]
         assert session["cash"] == pytest.approx(cash, abs=0.005), (day, session)
-        assert spy["quantity"] == quantity, (day, session)
         assert session["equity"] == pytest.approx(equity, abs=0.005), (day, session)
         assert session["total_fees"] == 0.0
+        if quantity == 0:
+            # Sessions list held positions only (#188).
+            assert "SPY" not in session["positions"], (day, session)
+            continue
+        spy = session["positions"]["SPY"]
+        assert spy["quantity"] == quantity, (day, session)
         # Cash + position value reconciles to equity within $0.01, without balancing entries.
         assert spy["close_session"] == day
         assert abs(session["cash"] + spy["quantity"] * spy["close"] - session["equity"]) <= 0.01, (day, session)
