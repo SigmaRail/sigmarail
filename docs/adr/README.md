@@ -61,3 +61,4 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0044](0044-pyramid-fields.md) | Positions record their entries, so adds can be written as rules | Accepted | `pos` entry fields, `pos.r`, adding to positions, pyramiding |
 | [0045](0045-group-limits.md) | Allocation can cap positions and weight per group, such as a sector | Accepted | allocation `groups`, sector or industry limits, top N per group |
 | [0046](0046-cost-expressions.md) | A run's costs and fill limit are expressions over each fill | Accepted | run cost model, slippage, commissions and fees, participation limits, the fill model |
+| [0047](0047-pit-classification.md) | Classification fields are read as of the data date, and say when they can't be | Accepted | `sector`, `industry`, `exchange`, `category`, `security_type` in the screener, `ticker_classification_daily` |
