@@ -124,11 +124,26 @@ def test_nested_lookback_is_capped_at_504_sessions():
 
 
 def test_raw_prices_cannot_be_history_inputs():
-    raw = {"type": "window", "fn": "max", "of": ref("closeunadj"), "sessions": lit(5)}
-    assert codes(check(raw)) == ["raw_history_input"]
-    inside_condition = {"type": "count", "when": {"type": "gt", "left": ref("closeunadj"), "right": lit(10)},
-                        "sessions": lit(5)}
-    assert codes(check(inside_condition)) == ["raw_history_input"]
+    # ADR 0049: a raw price carried across sessions is rejected.
+    for of in (ref("closeunadj"), {"type": "sub", "left": ref("closeunadj"), "right": lit(1)}):
+        assert codes(check({"type": "window", "fn": "max", "of": of, "sessions": lit(5)})) == ["raw_history_input"]
+    assert codes(check({"type": "lag", "of": ref("closeunadj"), "sessions": lit(5)})) == ["raw_history_input"]
+    assert codes(check({**VALUE_AT, "of": ref("closeunadj")})) == ["raw_history_input"]
+    # A nested history node checks its own inputs: the lag is rejected.
+    nested = {"type": "count", "when": {"type": "gt", "left": ref("closeunadj"), "right": {
+        "type": "lag", "of": ref("closeunadj"), "sessions": lit(1)}}, "sessions": lit(5)}
+    assert [(d.code, d.path) for d in check(nested)] == [("raw_history_input", "when.right.of")]
+
+
+def test_raw_prices_compared_within_a_session_can_be_history_inputs():
+    # ADR 0049: a comparison or a same-basis ratio has no basis, so a split can't mix it.
+    at_least_5 = {"type": "gte", "left": ref("closeunadj"), "right": lit(5)}
+    assert check({"type": "count", "when": at_least_5, "sessions": lit(20)}) == []
+    assert check({"type": "since", "when": {"type": "lt", "left": ref("closeunadj"), "right": lit(1)},
+                  "sessions": lit(30)}) == []
+    ratio = {"type": "div", "left": ref("closeunadj"), "right": ref("closeunadj")}
+    assert check({"type": "window", "fn": "mean", "of": ratio, "sessions": lit(10)}) == []
+    assert check({**VALUE_AT, "when": at_least_5}) == []
 
 
 def test_inputs_must_have_the_right_types():

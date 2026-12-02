@@ -63,3 +63,4 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0046](0046-cost-expressions.md) | A run's costs and fill limit are expressions over each fill | Accepted | run cost model, slippage, commissions and fees, participation limits, the fill model |
 | [0047](0047-pit-classification.md) | Classification fields are read as of the data date, and say when they can't be | Accepted | `sector`, `industry`, `exchange`, `category`, `security_type` in the screener, `ticker_classification_daily` |
 | [0048](0048-merge-on-green-and-lead-acceptance.md) | Merge on green; the Lead accepts records within the guidelines | Accepted | who merges, who accepts design records, what needs the owner |
+| [0049](0049-raw-history-inputs.md) | A history input may read raw prices when its result carries no price basis | Proposed | `raw` fields inside `lag`, `window`, `count`, `since` or `value_at`; price-level history |
