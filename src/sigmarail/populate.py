@@ -1161,7 +1161,13 @@ class DataPopulator:
         end_date: str,
         plan_only: bool = False,
     ) -> None:
-        """Run a transform from its source freshness, or the manual range."""
+        """Run a transform from its source freshness, or the manual range.
+
+        A manual run (``--start-date`` or ``--force-refresh``) builds no
+        refresh plan, but a session-dated target still replaces rather than
+        upserts (ADR 0024): its keys that SEP/SFP no longer has are found
+        before it runs and removed after it, as in a planned run (#238).
+        """
         label = self._transform_label(spec)
         file_start = self._resolve_transform_start_date(spec, explicit_start, force_refresh)
         logger.info(f"Processing transform: {label} ({file_start} to {end_date})")
@@ -1169,17 +1175,19 @@ class DataPopulator:
         if plan_only:
             return
 
+        merge_table = self._transform_target_table(spec)
+        stale = self._stale_in_target(merge_table) if is_session_dated(merge_table) else {}
         chunk_size_days = self._get_chunk_size_for_transform(spec)
         if chunk_size_days is None:
             logger.info(f"  Processing {label} for complete timeframe")
             if not self._execute_transform_without_params(spec):
                 raise Exception(f"Failed to execute {label}")
+            self._remove_stale_keys(merge_table, stale)
             print(f"✅ Completed: {label}", flush=True)
             return
 
         chunks = self._determine_processing_chunks(file_start, end_date, chunk_size_days)
         logger.info(f"  Processing {label} in {len(chunks)} chunks of {chunk_size_days} days")
-        merge_table = self._transform_target_table(spec)
         for chunk_start, chunk_end in chunks:
             if (
                 not force_refresh
@@ -1201,6 +1209,7 @@ class DataPopulator:
                 force_refresh=force_refresh,
             ):
                 raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
+        self._remove_stale_keys(merge_table, stale)
         print(f"✅ Completed: {label}", flush=True)
 
     def _planned_date_start(

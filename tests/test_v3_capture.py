@@ -349,3 +349,21 @@ def test_capture_ranks_held_rows_against_the_population_on_clickhouse(seeded):
     assert others == pytest.approx({(d, f"V3C{t}"): v for d, ranks in EXPECTED_OTHER_RANKS.items() for t, v in ranks.items()})
     # Every other field is still the ticker's own row.
     assert capture["others"]["2032-03-02"]["V3CB"]["adv20_dollar"] == 10e6
+
+
+def test_classification_counts_stay_under_the_form_field_limit_however_wide_and_long():
+    """#233 review: the keys parameter is one form field (128 KiB). A wide, long run splits
+    into statements of at most CLASSIFICATION_BATCH_KEYS keys, and a date's counts add up."""
+    from sigmarail.v3_capture import CLASSIFICATION_BATCH_KEYS, classification_counts
+
+    dates = [f"2032-{m:02d}-{d:02d}" for m in range(1, 13) for d in (1, 15)]  # 24 dates
+    members = {d: [{"ticker": f"T{i:04d}"} for i in range(1500)] for d in dates}  # 36,000 rows
+    rows = {d: {f"T{i:04d}": {"pit": i % 3 != 0} for i in range(1500)} for d in dates}
+    client = _FakeScreener(rows)
+    counts = classification_counts(members, client=client)
+
+    calls = [params for sql, params in client.calls if "classification_pit" in sql]
+    assert len(calls) == -(-36_000 // CLASSIFICATION_BATCH_KEYS)
+    assert all(len(p["keys"]) <= CLASSIFICATION_BATCH_KEYS for p in calls)
+    assert max(len(",".join(f"'{k}'" for k in p["keys"]).encode()) for p in calls) < 128 * 1024
+    assert all(c == {"rows": 1500, "not_pit": 500} for c in counts.values())

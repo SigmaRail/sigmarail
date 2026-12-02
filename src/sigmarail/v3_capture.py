@@ -176,26 +176,29 @@ def market_rows(dates: list[str], *, client: Any) -> dict[str, dict[str, Any]]:
 
 
 #: Decision dates counted per classification query: their member keys are one Array parameter.
-CLASSIFICATION_BATCH_DATES = 100
+#: ``date|ticker`` keys per classification statement. The keys are one HTTP form field, which
+#: ClickHouse limits to 128 KiB (``http_max_field_value_size``); 2,000 keys of ~18 bytes stay
+#: well under it however wide the Universe or long the run.
+CLASSIFICATION_BATCH_KEYS = 2_000
 
 
 def classification_counts(members: Mapping[str, list[dict[str, Any]]], *, client: Any) -> dict[str, dict[str, int]]:
     """``{as_of: {"rows": n, "not_pit": k}}``: each date's members, and those whose screener
-    row has ``classification_pit`` false (ADR 0047 rule 4)."""
+    row has ``classification_pit`` false (ADR 0047 rule 4). Statements hold at most
+    ``CLASSIFICATION_BATCH_KEYS`` members; a date wider than that spans several, and its counts add."""
     out = {d: {"rows": len(rows), "not_pit": 0} for d, rows in members.items()}
-    dates = [d for d, rows in members.items() if rows]
-    for start in range(0, len(dates), CLASSIFICATION_BATCH_DATES):
-        batch = dates[start:start + CLASSIFICATION_BATCH_DATES]
-        keys = sorted({f"{d}|{row['ticker']}" for d in batch for row in members[d]})
-        tickers = sorted({str(row["ticker"]) for d in batch for row in members[d]})
+    pairs = sorted({(d, str(row["ticker"])) for d, rows in members.items() for row in rows})
+    for start in range(0, len(pairs), CLASSIFICATION_BATCH_KEYS):
+        batch = pairs[start:start + CLASSIFICATION_BATCH_KEYS]
         result = client.query(
             "SELECT toString(date) AS d, countIf(NOT classification_pit) FROM screener_price_tech_daily FINAL "
             "WHERE date IN {dates:Array(Date)} AND ticker IN {tickers:Array(String)} "
             "AND has({keys:Array(String)}, concat(toString(date), '|', ticker)) GROUP BY date",
-            parameters={"dates": [_iso(d) for d in batch], "tickers": tickers, "keys": keys},
+            parameters={"dates": [_iso(d) for d in sorted({d for d, _ in batch})],
+                        "tickers": sorted({t for _, t in batch}), "keys": [f"{d}|{t}" for d, t in batch]},
         )
         for d, not_pit in result.result_rows:
-            out[d]["not_pit"] = int(not_pit)
+            out[d]["not_pit"] += int(not_pit)
     return out
 
 
