@@ -262,7 +262,10 @@ class StrategyRuntime:
                           rows={s: v for s, v in row_values.items()}, params=param_ns)
         targets = dict(result.targets)
         record["allocation"] = {"limits": result.limits,
-                                "decisions": [d.__dict__ for d in result.decisions], "targets": targets}
+                                # held and requested are set for increases only (ADR 0044).
+                                "decisions": [{k: v for k, v in d.__dict__.items()
+                                               if v is not None or k not in ("held", "requested")}
+                                              for d in result.decisions], "targets": targets}
         no_price = {"holdings": self.book.stale_holdings(),
                     "candidates": sorted(s for s in live if s not in self.book.positions
                                          and not self.book.price_known(s))}
