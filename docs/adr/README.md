@@ -30,7 +30,7 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0012](0012-strategy-state.md) | Position, order and account state | Accepted | state services, rule namespaces, live recovery |
 | [0013](0013-portfolio-allocation.md) | Choose among candidates with a declared allocation step | Accepted | Portfolio slot, sizing, position limits |
 | [0014](0014-run-input-capture.md) | Capture run inputs for reproducibility | Accepted | run packages, backtest data loading, optimization |
-| [0015](0015-timing-price-basis-stops.md) | Decision timing, price basis and stops | Accepted | schedules, price fields, stops, Execution |
+| [0015](0015-timing-price-basis-stops.md) | Decision timing, price basis and stops | Accepted; refined by 0042 | schedules, price fields, stops, Execution |
 | [0016](0016-security-type-universe.md) | Classify instruments by security type and make equity universes explicit | Accepted | universe queries, screen presets, sector summaries, instrument metadata |
 | [0017](0017-rs-rating-pool.md) | Rank relative strength within an instrument pool | Accepted | `rs_rating` and metrics built on it |
 | [0018](0018-sql-lowering-location.md) | SQL lowering lives in SigmaRail core, keyed by node type | Accepted | SQL lowering, adding expression nodes |
@@ -56,3 +56,4 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0039](0039-history-functions.md) | History functions are Universe query nodes over each ticker's sessions | Accepted | `lag`, rolling windows, crossovers, streaks, setup-then-trigger conditions, history in queries |
 | [0040](0040-named-setups.md) | Alpha insights name their setup; Portfolio and Risk act on it | Accepted | the `insight` action, several Alpha rules matching one symbol, `cand`/`pos` setup fields, per-setup sizing or stops |
 | [0041](0041-holding-ranks.md) | A holding outside the universe is ranked against the universe's population | Accepted | `rank` for held symbols, hold buffers, the capture's held rows |
+| [0042](0042-unpriced-symbols.md) | Rules see whether a symbol has a price; the runtime only refuses orders it can't size | Accepted | missing bars, recycled or halted tickers, repeated data dates, allocation skips |
