@@ -1,6 +1,6 @@
 # 0045. Allocation can cap positions and weight per group, such as a sector
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-01, #158), by the Lead under the owner's standing rule
 - **Date:** 2026-12-01
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.6. Refines [0013](0013-portfolio-allocation.md), including its "every field is required" for this one field. Builds on 0003, 0028 (resting entries count), 0041 (held rows carry query fields) and the proposed 0044 (increases to holdings), which must be accepted first. Build sequence on #142, step 2d.
 
