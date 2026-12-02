@@ -1621,6 +1621,18 @@
       "basis": "none"
     },
     {
+      "ns": "sym",
+      "name": "price_known",
+      "type": "bool",
+      "basis": "none"
+    },
+    {
+      "ns": "sym",
+      "name": "sessions_since_price",
+      "type": "number",
+      "basis": "none"
+    },
+    {
       "ns": "order",
       "name": "is_pending",
       "type": "bool",
@@ -1702,6 +1714,18 @@
       "ns": "acct",
       "name": "paused",
       "type": "bool",
+      "basis": "none"
+    },
+    {
+      "ns": "acct",
+      "name": "stale_positions",
+      "type": "number",
+      "basis": "none"
+    },
+    {
+      "ns": "acct",
+      "name": "stale_weight",
+      "type": "number",
       "basis": "none"
     },
     {

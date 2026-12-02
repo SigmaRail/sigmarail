@@ -26,12 +26,16 @@ POS_FIELDS = (
     # ADR 0040.
     "entry_setup",
 )
-SYM_FIELDS = ("cooldown_active", "days_since_exit", "exit_count")
+SYM_FIELDS = ("cooldown_active", "days_since_exit", "exit_count",
+              # ADR 0042.
+              "price_known", "sessions_since_price")
 ORDER_FIELDS = ("is_pending", "pending_quantity", "last_status", "days_since_reject")
 ACCT_FIELDS = (
     "equity", "cash", "cash_pct", "buying_power", "invested_weight", "positions_count", "slots_free",
     # ADR 0033.
     "peak_equity", "drawdown", "paused",
+    # ADR 0042.
+    "stale_positions", "stale_weight",
 )
 
 
@@ -87,6 +91,10 @@ class StateBook:
     orders: dict[str, OrderState] = field(default_factory=dict)
     symbols: dict[str, SymbolState] = field(default_factory=dict)
     last_prices: dict[str, float] = field(default_factory=dict)
+    #: ADR 0042: the session of each symbol's last close, and the symbols with a close for
+    #: the current data date.
+    last_price_session: dict[str, int] = field(default_factory=dict)
+    priced: set[str] = field(default_factory=set)
     #: ADR 0033: the decision's calendar date, the equity peak and the last paused day.
     decision_date: date | None = None
     peak_equity: float | None = None
@@ -99,6 +107,7 @@ class StateBook:
             raise StateError(f"session {session_date} is not after {self.session_date}")
         self.session += 1
         self.session_date = session_date
+        self.priced = set()
 
     def begin_decision(self, decision_date: date) -> None:
         """Update the equity peak for the decision on ``decision_date`` (ADR 0033).
@@ -136,6 +145,8 @@ class StateBook:
         if not (close > 0 and math.isfinite(close)):
             raise StateError(f"{symbol}: close must be a positive number, got {close!r}")
         self.last_prices[symbol] = close
+        self.last_price_session[symbol] = self.session
+        self.priced.add(symbol)
         pos = self.positions.get(symbol)
         if pos is not None:
             pos.last_price = close
@@ -252,6 +263,14 @@ class StateBook:
 
     # ----- reads ----------------------------------------------------------------------
 
+    def price_known(self, symbol: str) -> bool:
+        """ADR 0042: the symbol has a close for the current data date."""
+        return symbol in self.priced
+
+    def stale_holdings(self) -> list[str]:
+        """Held symbols without a close for the current data date (ADR 0042)."""
+        return sorted(s for s in self.positions if s not in self.priced)
+
     def position_value(self) -> float:
         return sum(p.quantity * p.last_price for p in self.positions.values())
 
@@ -294,6 +313,11 @@ class StateBook:
             None if sym.last_exit_session is None else self.session - sym.last_exit_session
         )
         values[("sym", "exit_count")] = sym.exit_count
+        last_priced = self.last_price_session.get(symbol)
+        values[("sym", "price_known")] = symbol in self.priced
+        values[("sym", "sessions_since_price")] = (
+            0 if symbol in self.priced else None if last_priced is None else self.session - last_priced
+        )
         order = self.orders.get(symbol, OrderState())
         values[("order", "is_pending")] = order.pending_quantity != 0
         values[("order", "pending_quantity")] = order.pending_quantity
@@ -314,5 +338,11 @@ class StateBook:
             ("acct", "peak_equity"): self.peak_equity,
             ("acct", "drawdown"): self.drawdown(),
             ("acct", "paused"): self.paused,
+            # ADR 0042: holdings without a close are valued at their last known close.
+            ("acct", "stale_positions"): len(self.stale_holdings()),
+            ("acct", "stale_weight"): (
+                sum(self.positions[s].quantity * self.positions[s].last_price for s in self.stale_holdings()) / equity
+                if equity > 0 else None
+            ),
         })
         return values

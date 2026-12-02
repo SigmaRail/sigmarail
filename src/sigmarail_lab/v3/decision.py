@@ -52,6 +52,8 @@ class OrderState:
     order_type: str
     status: OrderStatus
     submitted_for: date
+    #: LEAN's message for a rejection or cancellation, when it gave one.
+    message: str = ""
 
     @property
     def is_pending(self) -> bool:

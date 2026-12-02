@@ -62,6 +62,10 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
     FieldSpec("sym", "cooldown_active", "bool", backends=_PY),
     FieldSpec("sym", "days_since_exit", "number", backends=_PY),
     FieldSpec("sym", "exit_count", "number", backends=_PY),
+    # ADR 0042: whether the symbol has a close for the decision's data date, and sessions
+    # since its last close (0 when known, unknown if it never had one in the run).
+    FieldSpec("sym", "price_known", "bool", backends=_PY),
+    FieldSpec("sym", "sessions_since_price", "number", backends=_PY),
     FieldSpec("order", "is_pending", "bool", backends=_PY),
     FieldSpec("order", "pending_quantity", "number", backends=_PY),
     FieldSpec("order", "last_status", "string", backends=_PY),
@@ -79,6 +83,10 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
     FieldSpec("acct", "peak_equity", "number", "raw", _PY),
     FieldSpec("acct", "drawdown", "number", backends=_PY),
     FieldSpec("acct", "paused", "bool", backends=_PY),
+    # ADR 0042: holdings without a close for the data date, by count and by weight at their
+    # last known close.
+    FieldSpec("acct", "stale_positions", "number", backends=_PY),
+    FieldSpec("acct", "stale_weight", "number", backends=_PY),
     # The candidate's latest Alpha insight, for Portfolio rules. Not named in ADR 0012;
     # these are the Insight effect's fields (ADR 0005), with its setup (ADR 0040).
     FieldSpec("cand", "direction", "string", backends=_PY),

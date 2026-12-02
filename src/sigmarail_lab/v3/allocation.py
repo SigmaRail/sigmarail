@@ -84,6 +84,8 @@ class Desired:
 
     weight: float | None = None  # None with exit=True
     exit: bool = False
+    #: A share target with no price to weigh it (ADR 0042): it takes a slot and adds no weight.
+    unweighed: bool = False
 
 
 @dataclass(frozen=True)
@@ -189,7 +191,8 @@ def allocate(
     # 2. New candidates in order.
     candidates = [
         s for s, want in desired.items()
-        if s not in holdings and not want.exit and want.weight is not None and want.weight > EPS
+        if s not in holdings and not want.exit
+        and (want.unweighed or (want.weight is not None and want.weight > EPS))
     ]
     candidates.sort(key=lambda s: _sort_key(config, s, rows.get(s, {})))
 
@@ -221,10 +224,16 @@ def allocate(
             factor = room / total if total > 0 else 0.0
             added = [(s, w * factor) for s, w in added]
             for s, w in added:
+                if desired[s].unweighed:
+                    continue
                 result.decisions.append(Decision(s, "scaled", w, f"scaled by {factor:.6g} to fit room {room:.6g}"))
 
     for symbol, weight in added:
         result.targets[symbol] = weight
+        if desired[symbol].unweighed:
+            result.decisions.append(Decision(symbol, "added", weight,
+                                             "a share target with no price to weigh it: takes a slot, adds no weight"))
+            continue
         if not any(d.symbol == symbol and d.status in ("capped_max_weight", "scaled") for d in result.decisions):
             result.decisions.append(Decision(symbol, "added", weight, "fits all limits"))
     return result

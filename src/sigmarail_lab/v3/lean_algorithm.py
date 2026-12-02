@@ -154,6 +154,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
         self._last_bars = {}
         self._orders = {}
+        self._invalid_orders = 0  # orders LEAN refused before giving them an id
         self._decisions = []
         self._sessions = []
         self._corporate_actions = []
@@ -197,8 +198,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 order_type=r["order_type"],
                 status=r["status"],
                 submitted_for=date.fromisoformat(r["submitted_for"]),
+                message=next((e["message"] for e in reversed(r["events"]) if e["message"]), ""),
             )
-            for r in sorted(self._orders.values(), key=lambda r: r["order_id"])
+            # Submission order: an order LEAN refused at submission has a negative id.
+            for r in self._orders.values()
         ]
 
     def _decide_session(self):
@@ -212,17 +215,17 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         anchor = self._anchor
         previous = _as_date(self.Securities[anchor].Exchange.Hours.GetPreviousTradingDay(self.Time))
         record = {"session": session.isoformat(), "data_through": previous.isoformat()}
-        held = [t for t, sym in self._symbols.items() if self.Portfolio[sym].Quantity != 0]
-        stale = sorted(
-            t for t in held
-            if t not in self._last_bars or self._last_bars[t].session != previous
-        )
-        if not self._last_bars or all(b.session != previous for b in self._last_bars.values()):
-            stale = stale or ["all symbols"]
-        if stale:
-            # ADR 0015: never decide on stale data; skip the session.
-            record.update({"skipped": True, "reason": f"no completed {previous.isoformat()} bar for {', '.join(stale)}"})
+        closes = self._benchmark["closes"]
+        loaded = any(b.session == previous for b in self._last_bars.values()) or (
+            bool(closes) and closes[-1]["session"] == previous.isoformat())
+        if not loaded:
+            # ADR 0015 and 0042: with no bars at all for the data date the data is not loaded;
+            # skip the session and alert. A single symbol without a bar is the rules' to handle
+            # (sym.price_known, acct.stale_positions); the session is decided.
+            reason = f"no completed {previous.isoformat()} bar for any symbol: data not loaded"
+            record.update({"skipped": True, "reason": reason})
             self._decisions.append(record)
+            self.Debug(f"SigmaRail v3 alert: session {session.isoformat()} skipped, {reason}")
             return
 
         orders = self._order_states()
@@ -267,10 +270,18 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             symbol = self._symbols[intent.symbol]
             ticket = self.MarketOnOpenOrder(symbol, intent.quantity, False, intent.tag)
             order_id = int(ticket.OrderId)
-            self._orders.setdefault(order_id, self._new_order_record(order_id, intent, session))
-            # A submission-time rejection may already have arrived as an order event.
-            if _status_name(ticket.Status) == "rejected":
-                self._orders[order_id]["status"] = "rejected"
+            if order_id <= 0:
+                # LEAN refused the order before giving it an id (its pre-order checks, for
+                # example a security that has never had a price: SecurityPriceZero). No order
+                # event follows; record the refusal under an id of its own (ADR 0042 §3).
+                self._invalid_orders += 1
+                order_id = -self._invalid_orders
+                self._orders[order_id] = self._rejected_at_submission(order_id, intent, session, ticket)
+            else:
+                self._orders.setdefault(order_id, self._new_order_record(order_id, intent, session))
+                # A submission-time rejection may already have arrived as an order event.
+                if _status_name(ticket.Status) == "rejected":
+                    self._orders[order_id]["status"] = "rejected"
             record["order_ids"].append(order_id)
         self._decisions.append(record)
 
@@ -290,6 +301,26 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             "fees": 0.0,
             "events": [],
         }
+
+    def _rejected_at_submission(self, order_id, intent, session, ticket):
+        record = self._new_order_record(order_id, intent, session)
+        response = ticket.SubmitRequest.Response
+        code = str(response.ErrorCode)
+        message = str(response.ErrorMessage or "")
+        record["status"] = "rejected"
+        record["events"].append(
+            {
+                "time": _as_datetime(self.Time).isoformat(),
+                "processed_at": _as_datetime(self.Time).isoformat(),
+                "status": "rejected",
+                "fill_price": 0.0,
+                "fill_quantity": 0,
+                "fee": 0.0,
+                "error_code": code,
+                "message": f"{code}: {message}" if message else code,
+            }
+        )
+        return record
 
     # -- LEAN events ----------------------------------------------------------
 
