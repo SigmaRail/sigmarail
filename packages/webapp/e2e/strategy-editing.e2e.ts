@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 import { buildDocument, expectStatus, openTab } from './editor';
 import {
@@ -143,23 +143,37 @@ test('5. a schema 2 strategy opens read-only', async ({ page }) => {
   await expect(page.getByRole('tab', { name: /^Alpha/ })).toHaveCount(0);
 });
 
-test('6. the Universe tab shows what the query returns: members over time, sectors and rows (#193)', async ({ page }, testInfo) => {
+test('6. the Universe tab shows what the query returns: members over time, sectors and rows (#193)', async ({ page, browser }, testInfo) => {
   const irId = uniqueId('e2e-universe-results');
   await saveStrategy(page, irId, 'E2E universe results', example('liquid-rs-leaders'));
-  await openStrategy(page, irId, 'universe');
 
-  const results = page.getByTestId('v3-universe-results');
-  await expect(results.getByRole('img', { name: /stacked sector membership/i })).toBeVisible({ timeout: 60_000 });
-  await expect(results.getByTestId('universe-sector-mix')).toContainText(/Share of \d+ members/);
-  const rows = results.getByTestId('v3-universe-rows');
-  // The query's own fields are the columns.
-  await expect(rows.getByRole('columnheader').first()).toHaveText(/ticker/);
-  await expect(rows.getByRole('columnheader')).toHaveCount(3);
-  await expect(results.getByText(/[1-9][\d,]* matches/)).toBeVisible();
+  async function expectResults(target: Page, name: string): Promise<void> {
+    await openStrategy(target, irId, 'universe');
+    const results = target.getByTestId('v3-universe-results');
+    await expect(results.getByRole('img', { name: /stacked sector membership/i })).toBeVisible({ timeout: 60_000 });
+    await expect(results.getByTestId('universe-sector-mix')).toContainText(/Share of \d+ members/);
+    const rows = results.getByTestId('v3-universe-rows');
+    // The query's own fields are the columns.
+    await expect(rows.getByRole('columnheader').first()).toHaveText(/ticker/);
+    await expect(rows.getByRole('columnheader')).toHaveCount(3);
+    await expect(results.getByText(/[1-9][\d,]* matches/)).toBeVisible();
+    // Studio scrolls inside its own pane: a tall viewport keeps the whole section in view.
+    const width = target.viewportSize()?.width ?? 1280;
+    await target.setViewportSize({ width, height: 3000 });
+    await results.screenshot({ path: testInfo.outputPath(`universe-results-${name}.png`) });
+  }
 
-  await results.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: testInfo.outputPath('universe-results-desktop.png'), fullPage: true });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(results.getByRole('img', { name: /stacked sector membership/i })).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath('universe-results-phone.png'), fullPage: true });
+  await expectResults(page, 'desktop');
+  const phone = await browser.newPage({
+    baseURL: testInfo.project.use.baseURL,
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  try {
+    await signIn(phone);
+    await expectResults(phone, 'phone');
+  } finally {
+    await phone.close();
+  }
 });
