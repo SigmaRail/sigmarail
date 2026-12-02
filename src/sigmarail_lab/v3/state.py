@@ -83,6 +83,12 @@ class OrderState:
     entry_number: int | None = None
     entry_quantity: int = 0
     entry_cost: float = 0.0
+    #: ADR 0028 rule 3: the protective sell stop (raw) a buy carries; it becomes the
+    #: position's stop when the buy fills.
+    attach_stop: float | None = None
+    #: Shares this order has filled, so an order that expires after a partial fill is
+    #: recorded ``partial`` (ADR 0028 rule 6).
+    filled: int = 0
 
     def end_entry(self) -> None:
         self.entry_setup, self.entry_number, self.entry_quantity, self.entry_cost = None, None, 0, 0.0
@@ -201,6 +207,8 @@ class StateBook:
         order = self.orders.get(symbol)
         if order is not None and order.pending_quantity:
             order.pending_quantity = int(round(order.pending_quantity * ratio))
+            if order.attach_stop is not None:
+                order.attach_stop /= ratio
         if order is not None and order.entry_quantity:
             order.entry_quantity = int(round(order.entry_quantity * ratio))  # the cost is unchanged
 
@@ -209,16 +217,22 @@ class StateBook:
     def _order(self, symbol: str) -> OrderState:
         return self.orders.setdefault(symbol, OrderState())
 
-    def order_submitted(self, symbol: str, quantity: int, entry_setup: str | None = None) -> None:
+    def order_submitted(self, symbol: str, quantity: int, entry_setup: str | None = None,
+                        attach_stop: float | None = None) -> None:
         """Record a submitted order. ``entry_setup`` names the setup of a buy order: the fill
-        that opens a position takes it (ADR 0040), and an add records it (ADR 0044)."""
+        that opens a position takes it (ADR 0040), and an add records it (ADR 0044).
+        ``attach_stop`` is a buy's protective stop (ADR 0028 rule 3)."""
         if quantity == 0:
             raise StateError(f"{symbol}: an order needs a non-zero quantity")
+        if attach_stop is not None and quantity < 0:
+            raise StateError(f"{symbol}: attach_stop protects an entry; a sell has none")
         order = self._order(symbol)
         order.end_entry()
         order.pending_quantity = int(quantity)
         order.last_status = "submitted"
         order.entry_setup = entry_setup if quantity > 0 else None
+        order.attach_stop = attach_stop
+        order.filled = 0
 
     def order_rejected(self, symbol: str) -> None:
         order = self._order(symbol)
@@ -228,10 +242,13 @@ class StateBook:
         order.end_entry()
 
     def order_canceled(self, symbol: str) -> None:
+        """A canceled order, or a day order that expired (ADR 0028 rule 1). One that filled in
+        part keeps its fills and is recorded ``partial`` (rule 6)."""
         order = self._order(symbol)
         order.pending_quantity = 0
-        order.last_status = "canceled"
+        order.last_status = "partial" if order.filled else "canceled"
         order.end_entry()
+        order.attach_stop = None
 
     def fill(self, symbol: str, quantity: int, price: float, fee: float = 0.0) -> None:
         """Apply a fill of ``quantity`` shares (negative sells) at a raw ``price``."""
@@ -243,6 +260,7 @@ class StateBook:
             raise StateError(f"{symbol}: fill {quantity} exceeds pending {order.pending_quantity}")
         order.pending_quantity = remaining if order.pending_quantity else 0
         order.last_status = "partial" if order.pending_quantity else "filled"
+        order.filled += quantity
         self.cash -= quantity * price + fee
         pos = self.positions.get(symbol)
         if pos is None:
@@ -265,8 +283,13 @@ class StateBook:
             pos.quantity = new_qty
             if new_qty == 0:
                 self._close(symbol)
+        if quantity > 0 and order.attach_stop is not None and symbol in self.positions:
+            # ADR 0028 rule 3: the attached stop becomes the position's stop, and its
+            # initial_stop when it has none (ADR 0044 rule 3).
+            self.set_stop(symbol, order.attach_stop)
         if not order.pending_quantity:
             order.end_entry()  # the order is done; the next buy is a new entry
+            order.attach_stop = None
 
     def _record_entry(self, pos: Position, order: OrderState, quantity: int, price: float) -> None:
         """ADR 0044: count the order once as an entry; its fills set the entry's average price.
