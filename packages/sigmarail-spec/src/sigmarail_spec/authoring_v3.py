@@ -31,7 +31,7 @@ from .rules import ACTION_TYPES, SLOT_RULES, SLOTS, Rule
 AUTHORING_VERSION = 1
 
 _BOOL_NODES = frozenset({"gt", "gte", "lt", "lte", "eq", "neq", "in", "all", "any", "not", "is_known"})
-_NUMBER_NODES = frozenset({"add", "sub", "mul", "div", "min", "max", "abs", "coalesce", "window", "count", "since", "as_raw"})
+_NUMBER_NODES = frozenset({"add", "sub", "mul", "div", "min", "max", "abs", "pow", "coalesce", "window", "count", "since", "as_raw"})
 
 
 _EXPR_NODES = frozenset(get_args(get_args(Expr)[0]))

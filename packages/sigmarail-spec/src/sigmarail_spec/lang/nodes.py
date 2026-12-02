@@ -549,6 +549,47 @@ class Abs(Node):
         return f"the absolute value of {_wrap(self.arg)}"
 
 
+class Pow(Node):
+    """``base`` raised to ``exponent`` (ADR 0046 rule 3), for impact models such as the square root
+    of ``fill.ordered_quantity × fill.price ÷ row.adv20_dollar``. The result carries no price
+    basis: a power of a price is no price. A negative base with a non-integer exponent, or zero
+    to a negative power, is ``UNKNOWN``."""
+
+    type: Literal["pow"] = "pow"
+    base: Expr
+    exponent: Expr
+
+    def children(self):
+        return (("base", self.base), ("exponent", self.exponent))
+
+    def check(self, cx, path=""):
+        ok = True
+        for name in ("base", "exponent"):
+            t = getattr(self, name).check(cx, _join(path, name))
+            if t is None:
+                ok = False
+            elif t.type != "number":
+                cx.error("type_mismatch", _join(path, name), f"pow needs a number, got {t.type}")
+                ok = False
+        return Typed("number", "none") if ok else None
+
+    def evaluate(self, ctx):
+        base, exponent = self.base.evaluate(ctx), self.exponent.evaluate(ctx)
+        if base is UNKNOWN or exponent is UNKNOWN:
+            return UNKNOWN
+        base, exponent = float(base), float(exponent)
+        if (base < 0 and not exponent.is_integer()) or (base == 0 and exponent < 0):
+            return UNKNOWN
+        try:
+            value = base ** exponent
+        except OverflowError:
+            return UNKNOWN
+        return value if math.isfinite(value) else UNKNOWN
+
+    def describe(self):
+        return f"{_wrap(self.base)} to the power {_wrap(self.exponent)}"
+
+
 # --- handling unknown values ----------------------------------------------------------
 
 
@@ -980,14 +1021,14 @@ HISTORY_TYPES: tuple[type[Node], ...] = (Lag, Window, Count, Since, ValueAt)
 
 Expr = Annotated[
     Lit | Ref | Gt | Gte | Lt | Lte | Eq | Neq | In | All | Any_ | Not | Add | Sub | Mul | Div | Min | Max | Abs
-    | IsKnown | Coalesce | If | Rank | AsRaw | Lag | Window | Count | Since | ValueAt,
+    | Pow | IsKnown | Coalesce | If | Rank | AsRaw | Lag | Window | Count | Since | ValueAt,
     Field(discriminator="type"),
 ]
 """Any expression node."""
 
 NODE_TYPES: tuple[type[Node], ...] = (
     Lit, Ref, Gt, Gte, Lt, Lte, Eq, Neq, In, All, Any_, Not,
-    Add, Sub, Mul, Div, Min, Max, Abs, IsKnown, Coalesce, If, Rank, AsRaw,
+    Add, Sub, Mul, Div, Min, Max, Abs, Pow, IsKnown, Coalesce, If, Rank, AsRaw,
     Lag, Window, Count, Since, ValueAt,
 )
 
@@ -1001,6 +1042,7 @@ __all__ = [
     "NODE_TYPES",
     "WINDOW_FUNCTIONS",
     "Abs",
+    "Pow",
     "Add",
     "AsRaw",
     "All",

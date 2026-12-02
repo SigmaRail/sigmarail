@@ -40,13 +40,15 @@ def lit(value) -> dict:
 def number(rng: random.Random, depth: int) -> dict:
     if depth <= 0 or rng.random() < 0.3:
         return ref(rng.choice(NUMBER_FIELDS)) if rng.random() < 0.7 else lit(rng.choice(NUMBER_LITERALS))
-    kind = rng.choice(["add", "sub", "mul", "div", "min", "max", "abs", "coalesce", "if"])
+    kind = rng.choice(["add", "sub", "mul", "div", "min", "max", "abs", "pow", "coalesce", "if"])
     if kind in ("add", "sub", "mul", "div"):
         return {"type": kind, "left": number(rng, depth - 1), "right": number(rng, depth - 1)}
     if kind in ("min", "max", "coalesce"):
         return {"type": kind, "args": [number(rng, depth - 1) for _ in range(rng.randint(2, 3))]}
     if kind == "abs":
         return {"type": "abs", "arg": number(rng, depth - 1)}
+    if kind == "pow":  # ADR 0046: negative bases with fractional exponents are UNKNOWN on both sides
+        return {"type": "pow", "base": number(rng, depth - 1), "exponent": lit(rng.choice([0.5, 2, -1, 1.5, 0]))}
     return {"type": "if", "when": boolean(rng, depth - 1), "then": number(rng, depth - 1),
             "otherwise": number(rng, depth - 1)}
 
