@@ -10,7 +10,7 @@ from __future__ import annotations
 import importlib
 import sys
 import types
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 
@@ -153,3 +153,32 @@ def test_the_protective_stop_follows_the_position_and_closes_with_it(harness):
     # A full exit cancels it.
     algorithm._sync_protective_stops([OrderIntent("AAA", -100, "moo")])
     assert algorithm.Transactions.canceled[-1][0] == 7 and "AAA" not in algorithm._protective
+
+
+def test_an_order_lean_reported_before_the_decision_recorded_it_keeps_the_intent(harness):
+    """LEAN sends the submission event while the order call runs (#235's first LEAN run)."""
+    algorithm = _algorithm(harness)
+    algorithm._count_record_bytes = lambda *items: None
+    early = {"order_id": 1, "symbol": "AAA", "quantity": 476, "order_type": "moo", "status": "pending",
+             "fill_price": None, "fill_quantity": 0, "fees": 0.0, "events": [{"status": "pending"}]}
+
+    algorithm._orders[1] = dict(early)  # recorded by OnOrderEvent during the order call
+    intent = OrderIntent("AAA", 476, "stop_day", stop=105.0, attach_stop=99.75)
+    algorithm._record_intent(1, intent, date(2025, 6, 3))
+    ticket = types.SimpleNamespace(OrderId=1)
+    record = algorithm._orders[ticket.OrderId]
+    assert (record["order_type"], record["stop"], record["attach_stop"]) == ("stop_day", 105.0, 99.75)
+    assert record["events"] == [{"status": "pending"}]
+
+
+def test_a_resting_order_is_judged_only_on_a_bar_of_its_session(harness):
+    algorithm = _algorithm(harness)
+    algorithm._orders = {1: _record(1, "stop_day", 10, session="2025-06-04", stop=102.0)}
+    algorithm.UtcTime = "now"
+    harness.OrderEvent = lambda order, time, fee: types.SimpleNamespace(Status=None, FillQuantity=0)
+    harness.OrderFee = types.SimpleNamespace(Zero=0)
+    order = types.SimpleNamespace(Id=1, Status=1, Quantity=10, StopPrice=102.0)
+    bar = types.SimpleNamespace(EndTime=datetime(2025, 6, 3, 16), Open=100, High=106, Low=99, Close=104)
+    asset = types.SimpleNamespace(GetLastData=lambda: bar)
+    # The previous session's bar reached 102, but the order rests only for 06-04.
+    assert algorithm._resting_fill(asset, order).FillQuantity == 0
