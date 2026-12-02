@@ -116,8 +116,26 @@ fi
 $COMPOSE build
 $COMPOSE up --wait --wait-timeout 120 clickhouse
 CH=$($COMPOSE ps -q clickhouse)
-HTTP_PORT=$($COMPOSE port clickhouse 8123 | sed 's/.*://')
-NATIVE_PORT=$($COMPOSE port clickhouse 9000 | sed 's/.*://')
+# Docker can report a published port as 0 or nothing for a moment after the container starts,
+# and the seed then waited on 127.0.0.1:0 until it timed out (#226). Retry briefly, then stop.
+published_port() {
+  _tries=0
+  while :; do
+    _port=$($COMPOSE port clickhouse "$1" 2>/dev/null | sed -n '1s/.*://p')
+    case "$_port" in
+      ''|0|*[!0-9]*) ;;
+      *) echo "$_port"; return 0 ;;
+    esac
+    _tries=$((_tries + 1))
+    if [ "$_tries" -ge 15 ]; then
+      echo "ClickHouse container port $1 has no published host port after 30s (docker compose port gave '${_port}'); not seeding." >&2
+      return 1
+    fi
+    sleep 2
+  done
+}
+HTTP_PORT=$(published_port 8123)
+NATIVE_PORT=$(published_port 9000)
 py sigmarail.testing.e2e_seed load "$SIGMARAIL_TEST_FIXTURE_DIR" \
   --container "$CH" --http-port "$HTTP_PORT" --native-port "$NATIVE_PORT"
 $COMPOSE up --wait --wait-timeout 300
