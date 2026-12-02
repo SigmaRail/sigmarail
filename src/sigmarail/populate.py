@@ -113,6 +113,10 @@ class DataPopulator:
         'events', 'sf2', 'sf3', 'sf3a', 'sf3b', 'sp500',
     }
 
+    # Snapshots that are written once and never rewritten (ADR 0047 rule 3): their
+    # history can't be rebuilt from any source, so --rebuild never drops them.
+    SNAPSHOT_TABLES = {'ticker_classification_daily'}
+
     # Before the earliest SEP/SFP session (1997-12-31); a full-history
     # refresh starts here.
     FULL_HISTORY_START = '1997-01-01'
@@ -312,8 +316,9 @@ class DataPopulator:
                 sql_file.read_text(),
             ):
                 tables.add(match.group(1))
-        # Never list base data tables even if a transform mentions them.
-        return sorted((tables - self.BASE_DATA_TABLES) & self.allowed_transform_targets)
+        # Never list base data tables even if a transform mentions them, nor
+        # snapshots, which no rebuild can restore (ADR 0047).
+        return sorted((tables - self.BASE_DATA_TABLES - self.SNAPSHOT_TABLES) & self.allowed_transform_targets)
 
     def _spec_matches_request(self, spec: TransformSpec, requested: str) -> bool:
         """Match --metrics by slug ('relative-strength') or target ('relative_strength')."""
@@ -1498,6 +1503,10 @@ class DataPopulator:
             if base_tables_to_rebuild:
                 logger.error(f"Cannot rebuild base data tables: {base_tables_to_rebuild}")
                 return False
+            snapshots = set(tables_to_rebuild) & self.SNAPSHOT_TABLES
+            if snapshots:
+                logger.error(f"Cannot rebuild snapshot tables, which are written once (ADR 0047): {snapshots}")
+                return False
 
             logger.info(f"Rebuilding tables: {tables_to_rebuild}")
 
@@ -1614,6 +1623,10 @@ def main():
                 base_tables_to_drop = set(tables_to_drop) & populator.BASE_DATA_TABLES
                 if base_tables_to_drop:
                     logger.error(f"Cannot rebuild base data tables: {base_tables_to_drop}")
+                    return 1
+                snapshots = set(tables_to_drop) & populator.SNAPSHOT_TABLES
+                if snapshots:
+                    logger.error(f"Cannot rebuild snapshot tables, which are written once (ADR 0047): {snapshots}")
                     return 1
 
                 # Drop the tables

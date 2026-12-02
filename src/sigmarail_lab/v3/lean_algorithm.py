@@ -45,6 +45,16 @@ ARTIFACT_KIND = "sigmarail.v3.sessions"
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
+
+def _classification_totals(capture) -> dict | None:
+    """The capture's Universe rows and those read without a point-in-time classification
+    (ADR 0047), summed over its decision dates; ``None`` for a capture without counts."""
+    counts = capture.get("classification") if isinstance(capture, dict) else None
+    if not isinstance(counts, dict):
+        return None
+    return {"rows": sum(int(c.get("rows", 0)) for c in counts.values()),
+            "not_pit": sum(int(c.get("not_pit", 0)) for c in counts.values())}
+
 class SigmaRailV3StatedFeeModel(FeeModel):
     """Fee model built from the run package's stated costs (ADR 0007)."""
 
@@ -140,6 +150,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self.SetSecurityInitializer(_security_initializer_for(spec.costs))
 
         capture = Capture.from_json(self._package.capture)
+        self._classification = _classification_totals(self._package.capture)
+        self._count_record_bytes(self._classification)
         self._runtime = StrategyRuntime(
             self._package.strategy, self._package.params, capture, initial_cash=float(spec.cash)
         )
@@ -567,6 +579,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             "benchmark": self._benchmark,
             "orders": [r for _, r in sorted(self._orders.items())],
         }
+        classification = getattr(self, "_classification", None)
+        if classification is not None:
+            # ADR 0047: how many Universe rows the run read without a point-in-time label.
+            artifact["universe_classification"] = classification
         if failure is not None:
             # A partial artifact: the run stopped at this decision.
             artifact["failure"] = failure

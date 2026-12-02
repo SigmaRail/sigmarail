@@ -24465,8 +24465,29 @@
       "type": "Float32"
     },
     {
+      "column": "category",
+      "description": "Security category (from tickers.category), the input of security_type (ADR 0016). Empty on rows written before ADR 0047 unless backfilled.",
+      "id": "sigmarail.field.ticker_classification_daily.category.category",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Security category (from tickers.category), the input of security_type (ADR 0016). Empty on rows written before ADR 0047 unless backfilled.",
+        "id": "sigmarail.mart.ticker_classification_daily.category",
+        "kind": "concept",
+        "title": "category"
+      },
+      "name": "category",
+      "sql": "ticker_classification_daily.category",
+      "table": "ticker_classification_daily",
+      "type": "LowCardinality(String)"
+    },
+    {
       "column": "date",
-      "description": "Snapshot date. The 1970-01-01 seed row carries the earliest known classification (current-state backfill); daily snapshots from deployment onward are true point-in-time.",
+      "description": "Snapshot date: the data date whose labels the row records. The 1970-01-01 seed row carries the classification known when the ticker was first seeded; rows before the ADR 0047 deployment were written later than their date. observed_on says which rows are genuine.",
       "id": "sigmarail.field.ticker_classification_daily.date.date",
       "lineage_roots": [
         "sep",
@@ -24475,7 +24496,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Snapshot date. The 1970-01-01 seed row carries the earliest known classification (current-state backfill); daily snapshots from deployment onward are true point-in-time.",
+        "definition": "Snapshot date: the data date whose labels the row records. The 1970-01-01 seed row carries the classification known when the ticker was first seeded; rows before the ADR 0047 deployment were written later than their date. observed_on says which rows are genuine.",
         "id": "sigmarail.mart.ticker_classification_daily.date",
         "kind": "concept",
         "title": "date"
@@ -24484,6 +24505,27 @@
       "sql": "ticker_classification_daily.date",
       "table": "ticker_classification_daily",
       "type": "Date"
+    },
+    {
+      "column": "exchange",
+      "description": "Primary exchange (from tickers.exchange). Empty on rows written before ADR 0047 unless backfilled.",
+      "id": "sigmarail.field.ticker_classification_daily.exchange.exchange",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Primary exchange (from tickers.exchange). Empty on rows written before ADR 0047 unless backfilled.",
+        "id": "sigmarail.mart.ticker_classification_daily.exchange",
+        "kind": "concept",
+        "title": "exchange"
+      },
+      "name": "exchange",
+      "sql": "ticker_classification_daily.exchange",
+      "table": "ticker_classification_daily",
+      "type": "LowCardinality(String)"
     },
     {
       "column": "famaindustry",
@@ -24543,6 +24585,27 @@
       "sql": "ticker_classification_daily.lastupdated",
       "table": "ticker_classification_daily",
       "type": "DateTime('America/New_York')"
+    },
+    {
+      "column": "observed_on",
+      "description": "New York date on which the tickers row was read (ADR 0047). 1970-01-01 on rows written before ADR 0047: their read date is not known.",
+      "id": "sigmarail.field.ticker_classification_daily.observed_on.observed_on",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "New York date on which the tickers row was read (ADR 0047). 1970-01-01 on rows written before ADR 0047, whose read date is not known.",
+        "id": "sigmarail.mart.ticker_classification_daily.observed_on",
+        "kind": "concept",
+        "title": "observed_on"
+      },
+      "name": "observed_on",
+      "sql": "ticker_classification_daily.observed_on",
+      "table": "ticker_classification_daily",
+      "type": "Date"
     },
     {
       "column": "sector",

@@ -816,7 +816,14 @@
       "name": "category",
       "type": "string",
       "basis": "none",
-      "description": "Security category (from tickers)"
+      "description": "Security category (Sharadar tickers.category) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none"
+    },
+    {
+      "ns": "row",
+      "name": "classification_pit",
+      "type": "bool",
+      "basis": "none",
+      "description": "True when the classification snapshot this row read was observed within one session of its date: observed_on on or after the snapshot date and no later than the next weekday (ADR 0047 rule 4). False for a seed, a backfill, a rewritten row or no snapshot. Never unknown."
     },
     {
       "ns": "row",
@@ -886,7 +893,14 @@
       "name": "exchange",
       "type": "string",
       "basis": "none",
-      "description": "Primary exchange (from tickers)"
+      "description": "Primary exchange (Sharadar tickers.exchange) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none"
+    },
+    {
+      "ns": "row",
+      "name": "famaindustry",
+      "type": "string",
+      "basis": "none",
+      "description": "Fama-French industry (Sharadar tickers.famaindustry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none"
     },
     {
       "ns": "row",
@@ -935,7 +949,7 @@
       "name": "industry",
       "type": "string",
       "basis": "none",
-      "description": "Industry (from tickers)"
+      "description": "Industry (Sharadar tickers.industry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none"
     },
     {
       "ns": "row",
@@ -1222,14 +1236,28 @@
       "name": "sector",
       "type": "string",
       "basis": "none",
-      "description": "Sector (from tickers)"
+      "description": "Sector (Sharadar tickers.sector) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none"
     },
     {
       "ns": "row",
       "name": "security_type",
       "type": "string",
       "basis": "none",
-      "description": "Instrument type mapped from tickers.category (ADR 0016 mapping v1): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown"
+      "description": "Instrument type mapped from the point-in-time category (ADR 0016 mapping v1, ADR 0047): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown"
+    },
+    {
+      "ns": "row",
+      "name": "sicindustry",
+      "type": "string",
+      "basis": "none",
+      "description": "SIC industry (Sharadar tickers.sicindustry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none; the key joining industry_group_strength"
+    },
+    {
+      "ns": "row",
+      "name": "sicsector",
+      "type": "string",
+      "basis": "none",
+      "description": "SIC sector (Sharadar tickers.sicsector) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none"
     },
     {
       "ns": "row",

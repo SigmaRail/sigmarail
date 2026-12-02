@@ -209,11 +209,14 @@
         "famaindustry",
         "sicsector",
         "sicindustry",
+        "exchange",
+        "category",
+        "observed_on",
         "lastupdated"
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/205-schema-ticker_classification_daily.sql",
-      "sql_sha256": "72dafbbbcba4eb56f5152e261b78459e2b003eda52a2b6f873e1f75920c8428a",
+      "sql_sha256": "e542263d8b01b1be8104eed9980513474ee5d2b052cab116d0115a9be924161f",
       "target": "ticker_classification_daily",
       "view": "xform_ticker_classification_daily"
     },
@@ -1822,6 +1825,7 @@
         "industry_group_strength",
         "minervini_trend_template",
         "relative_strength",
+        "ticker_classification_daily",
         "tickers"
       ],
       "lineage_roots": [
@@ -1946,11 +1950,15 @@
         "security_type",
         "closeunadj",
         "marketcap",
-        "adv20_dollar"
+        "adv20_dollar",
+        "famaindustry",
+        "sicsector",
+        "sicindustry",
+        "classification_pit"
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/176-schema-screener_price_tech_daily.sql",
-      "sql_sha256": "44b6daceedf466f35ac5ee43056e15a95716e12cacd48ff89c91c647ffb519df",
+      "sql_sha256": "bab922d07f13108b0052118b0265d3f5fb4fa70b65a63f3fdd0cd1a3b17e59a7",
       "target": "screener_price_tech_daily",
       "view": "xform_screener_price_tech_daily"
     },

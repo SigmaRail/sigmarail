@@ -6617,7 +6617,8 @@
       "direct_inputs": [
         "relative_strength_ranks",
         "daily_metrics",
-        "ticker_classification_daily"
+        "ticker_classification_daily",
+        "daily_prices"
       ],
       "sharadar_roots": [
         "sep",
@@ -15547,6 +15548,7 @@
         "daily_prices",
         "daily",
         "tickers",
+        "ticker_classification_daily",
         "relative_strength",
         "industry_group_strength",
         "minervini_trend_template"
@@ -15613,7 +15615,7 @@
         {
           "name": "sector",
           "type": "String",
-          "comment": "Sector (from tickers)",
+          "comment": "Sector (Sharadar tickers.sector) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
           "id": "sigmarail.field.screener_price_tech_daily.sector.sector",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -15627,7 +15629,7 @@
         {
           "name": "industry",
           "type": "String",
-          "comment": "Industry (from tickers)",
+          "comment": "Industry (Sharadar tickers.industry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
           "id": "sigmarail.field.screener_price_tech_daily.industry.industry",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -15641,7 +15643,7 @@
         {
           "name": "exchange",
           "type": "LowCardinality(String)",
-          "comment": "Primary exchange (from tickers)",
+          "comment": "Primary exchange (Sharadar tickers.exchange) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
           "id": "sigmarail.field.screener_price_tech_daily.exchange.exchange",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -15669,7 +15671,7 @@
         {
           "name": "category",
           "type": "LowCardinality(String)",
-          "comment": "Security category (from tickers)",
+          "comment": "Security category (Sharadar tickers.category) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
           "id": "sigmarail.field.screener_price_tech_daily.category.category",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -17111,7 +17113,7 @@
         {
           "name": "security_type",
           "type": "LowCardinality(String)",
-          "comment": "Instrument type mapped from tickers.category (ADR 0016 mapping v1): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown",
+          "comment": "Instrument type mapped from the point-in-time category (ADR 0016 mapping v1, ADR 0047): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown",
           "id": "sigmarail.field.screener_price_tech_daily.security_type.security_type",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -17155,6 +17157,62 @@
           "type": "Nullable(Float64)",
           "comment": "Average daily dollar volume over the last 20 sessions: avg(daily_metrics.close * daily_metrics.volume); split-adjusted price x split-adjusted volume equals traded dollars",
           "id": "sigmarail.field.screener_price_tech_daily.adv20_dollar.adv20_dollar",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "daily",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "famaindustry",
+          "type": "String",
+          "comment": "Fama-French industry (Sharadar tickers.famaindustry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
+          "id": "sigmarail.field.screener_price_tech_daily.famaindustry.famaindustry",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "daily",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "sicsector",
+          "type": "String",
+          "comment": "SIC sector (Sharadar tickers.sicsector) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
+          "id": "sigmarail.field.screener_price_tech_daily.sicsector.sicsector",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "daily",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "sicindustry",
+          "type": "String",
+          "comment": "SIC industry (Sharadar tickers.sicindustry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none; the key joining industry_group_strength",
+          "id": "sigmarail.field.screener_price_tech_daily.sicindustry.sicindustry",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "daily",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "classification_pit",
+          "type": "Bool",
+          "comment": "True when the classification snapshot this row read was observed within one session of its date: observed_on on or after the snapshot date and no later than the next weekday (ADR 0047 rule 4). False for a seed, a backfill, a rewritten row or no snapshot. Never unknown.",
+          "id": "sigmarail.field.screener_price_tech_daily.classification_pit.classification_pit",
           "classification": "sharadar_derived",
           "lineage_roots": [
             "daily",
@@ -23293,7 +23351,7 @@
         {
           "name": "date",
           "type": "Date",
-          "comment": "Snapshot date. The 1970-01-01 seed row carries the earliest known classification (current-state backfill); daily snapshots from deployment onward are true point-in-time.",
+          "comment": "Snapshot date: the data date whose labels the row records. The 1970-01-01 seed row carries the classification known when the ticker was first seeded; rows before the ADR 0047 deployment were written later than their date. observed_on says which rows are genuine.",
           "id": "sigmarail.field.ticker_classification_daily.date.date",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -23360,6 +23418,45 @@
           "type": "String",
           "comment": "SIC industry (from tickers.sicindustry).",
           "id": "sigmarail.field.ticker_classification_daily.sicindustry.sicindustry",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "exchange",
+          "type": "LowCardinality(String)",
+          "comment": "Primary exchange (from tickers.exchange). Empty on rows written before ADR 0047 unless backfilled.",
+          "id": "sigmarail.field.ticker_classification_daily.exchange.exchange",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "category",
+          "type": "LowCardinality(String)",
+          "comment": "Security category (from tickers.category), the input of security_type (ADR 0016). Empty on rows written before ADR 0047 unless backfilled.",
+          "id": "sigmarail.field.ticker_classification_daily.category.category",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "observed_on",
+          "type": "Date",
+          "comment": "New York date on which the tickers row was read (ADR 0047). 1970-01-01 on rows written before ADR 0047: their read date is not known.",
+          "id": "sigmarail.field.ticker_classification_daily.observed_on.observed_on",
           "classification": "sharadar_derived",
           "lineage_roots": [
             "sep",

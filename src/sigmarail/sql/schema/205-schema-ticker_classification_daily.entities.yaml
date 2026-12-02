@@ -12,8 +12,9 @@ entities:
 - id: sigmarail.mart.ticker_classification_daily.date
   kind: concept
   title: date
-  definition: Snapshot date. The 1970-01-01 seed row carries the earliest known classification (current-state
-    backfill); daily snapshots from deployment onward are true point-in-time.
+  definition: 'Snapshot date: the data date whose labels the row records. The 1970-01-01 seed row carries the
+    classification known when the ticker was first seeded; rows before the ADR 0047 deployment were written later
+    than their date. observed_on says which rows are genuine.'
   binds:
     column: date
     table: ticker_classification_daily
@@ -56,6 +57,30 @@ entities:
   definition: SIC industry (from tickers.sicindustry).
   binds:
     column: sicindustry
+    table: ticker_classification_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.ticker_classification_daily.exchange
+  kind: concept
+  title: exchange
+  definition: 'Primary exchange (from tickers.exchange). Empty on rows written before ADR 0047 unless backfilled.'
+  binds:
+    column: exchange
+    table: ticker_classification_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.ticker_classification_daily.category
+  kind: concept
+  title: category
+  definition: 'Security category (from tickers.category), the input of security_type (ADR 0016). Empty on rows written before ADR 0047 unless backfilled.'
+  binds:
+    column: category
+    table: ticker_classification_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.ticker_classification_daily.observed_on
+  kind: concept
+  title: observed_on
+  definition: 'New York date on which the tickers row was read (ADR 0047). 1970-01-01 on rows written before ADR 0047, whose read date is not known.'
+  binds:
+    column: observed_on
     table: ticker_classification_daily
   computability: sigmarail_native
 - id: sigmarail.mart.ticker_classification_daily.lastupdated
