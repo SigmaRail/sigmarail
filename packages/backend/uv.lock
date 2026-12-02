@@ -1892,8 +1892,8 @@ name = "importlib-metadata"
 version = "10.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "lazy-importer" },
-    { name = "zipp" },
+    { name = "lazy-importer", marker = "python_full_version < '3.12'" },
+    { name = "zipp", marker = "python_full_version < '3.12'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/a6/91/0ef39e4ef4407de276289a3759977ac3a8cc546f59c55d725750eae3f41b/importlib_metadata-10.2.0.tar.gz", hash = "sha256:9413a2029fd9ca5669d27f1386071bbfe3c7ebca0545692ec975088241fe1d79", size = 72457, upload-time = "2026-11-09T19:09:10.915Z" }
 wheels = [
@@ -4232,6 +4232,7 @@ dependencies = [
     { name = "celery" },
     { name = "channels", extra = ["daphne"] },
     { name = "channels-redis" },
+    { name = "clickhouse-connect" },
     { name = "dj-database-url" },
     { name = "dj-stripe" },
     { name = "django" },
@@ -4259,22 +4260,30 @@ dependencies = [
     { name = "gunicorn" },
     { name = "hashids" },
     { name = "httpx" },
+    { name = "keyring" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "openai" },
     { name = "openpyxl" },
+    { name = "pandas" },
     { name = "pillow" },
+    { name = "platformdirs" },
     { name = "psycopg2-binary" },
+    { name = "pyarrow" },
     { name = "pydantic" },
     { name = "pyotp" },
+    { name = "python-dateutil" },
+    { name = "pytz" },
     { name = "pyyaml" },
     { name = "requests" },
     { name = "sentry-sdk" },
-    { name = "sigmarail" },
     { name = "sigmarail-spec" },
     { name = "signxml" },
     { name = "six" },
     { name = "social-auth-app-django" },
     { name = "social-auth-core" },
     { name = "sqlglot" },
+    { name = "tqdm" },
     { name = "uvicorn", extra = ["standard"] },
     { name = "watchdog", extra = ["watchmedo"] },
     { name = "whitenoise" },
@@ -4309,6 +4318,7 @@ requires-dist = [
     { name = "celery", specifier = "~=5.4" },
     { name = "channels", extras = ["daphne"], specifier = "~=4.1" },
     { name = "channels-redis", specifier = "~=4.2" },
+    { name = "clickhouse-connect", specifier = ">=0.6.0" },
     { name = "dj-database-url", specifier = ">=2.1.0" },
     { name = "dj-stripe", specifier = "==2.8.1" },
     { name = "django", specifier = "~=5.2" },
@@ -4336,22 +4346,29 @@ requires-dist = [
     { name = "gunicorn", specifier = "==22.0.0" },
     { name = "hashids", specifier = "~=1.3" },
     { name = "httpx", specifier = ">=0.27.0" },
+    { name = "keyring", specifier = ">=25.0" },
+    { name = "numpy", specifier = ">=1.21.0" },
     { name = "openai", specifier = ">=1.0.0" },
     { name = "openpyxl", specifier = "~=3.1" },
+    { name = "pandas", specifier = ">=1.5.0" },
     { name = "pillow", specifier = "~=9.4" },
+    { name = "platformdirs", specifier = ">=4.0.0" },
     { name = "psycopg2-binary", specifier = "~=2.9.9" },
+    { name = "pyarrow", specifier = ">=14.0.1" },
     { name = "pydantic", specifier = ">=1.10.7" },
     { name = "pyotp", specifier = ">=2.8.0" },
+    { name = "python-dateutil", specifier = ">=2.8.2" },
+    { name = "pytz", specifier = ">=2022.1" },
     { name = "pyyaml", specifier = ">=6.0.0" },
     { name = "requests", specifier = "~=2.28" },
     { name = "sentry-sdk", specifier = "~=2.0" },
-    { name = "sigmarail", url = "https://github.com/SigmaRail/sigmarail/archive/b0871dc9d1c8655bdb0030693ad9d872cb2b6c06.tar.gz" },
     { name = "sigmarail-spec", directory = "../sigmarail-spec" },
     { name = "signxml", specifier = ">=4.3.1" },
     { name = "six", specifier = "~=1.16" },
     { name = "social-auth-app-django", specifier = "~=5.0.0" },
     { name = "social-auth-core", specifier = "~=4.3.0" },
     { name = "sqlglot", specifier = "==30.23.0" },
+    { name = "tqdm", specifier = ">=4.65.0" },
     { name = "uvicorn", extras = ["standard"], specifier = "==0.27.1" },
     { name = "watchdog", extras = ["watchmedo"], specifier = ">=2.3.1" },
     { name = "whitenoise", specifier = "~=6.3" },
@@ -4382,8 +4399,8 @@ name = "secretstorage"
 version = "3.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "cryptography" },
-    { name = "jeepney" },
+    { name = "cryptography", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
+    { name = "jeepney", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/1c/03/e834bcd866f2f8a49a85eaff47340affa3bfa391ee9912a952a1faa68c7b/secretstorage-3.5.0.tar.gz", hash = "sha256:f04b8e4689cbce351744d5537bf6b1329c6fc68f91fa666f60a380edddcd11be", size = 19884, upload-time = "2025-11-23T19:02:53.191Z" }
 wheels = [
@@ -4440,50 +4457,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/76/95/faf61eb8363f26aa7
 wheels = [
     { url = "https://files.pythonhosted.org/packages/94/b8/f1f62a5e3c0ad2ff1d189590bfa4c46b4f3b6e49cef6f26c6ee4e575394d/setuptools-80.10.2-py3-none-any.whl", hash = "sha256:95b30ddfb717250edb492926c92b5221f7ef3fbcc2b07579bcd4a27da21d0173", size = 1064234, upload-time = "2026-01-25T22:38:15.216Z" },
 ]
-
-[[package]]
-name = "sigmarail"
-version = "0.1.0"
-source = { url = "https://github.com/SigmaRail/sigmarail/archive/b0871dc9d1c8655bdb0030693ad9d872cb2b6c06.tar.gz" }
-dependencies = [
-    { name = "clickhouse-connect" },
-    { name = "keyring" },
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "pandas" },
-    { name = "platformdirs" },
-    { name = "pyarrow" },
-    { name = "pydantic" },
-    { name = "python-dateutil" },
-    { name = "pytz" },
-    { name = "pyyaml" },
-    { name = "requests" },
-    { name = "sigmarail-spec" },
-    { name = "tqdm" },
-]
-sdist = { hash = "sha256:2d3dbc11f43e180988ffe5b8262e0aabe7f5929d1e85b3a94324ba4c3ece8f9b" }
-
-[package.metadata]
-requires-dist = [
-    { name = "clickhouse-connect", specifier = ">=0.6.0" },
-    { name = "keyring", specifier = ">=25.0" },
-    { name = "numpy", specifier = ">=1.21.0" },
-    { name = "pandas", specifier = ">=1.5.0" },
-    { name = "platformdirs", specifier = ">=4.0.0" },
-    { name = "pyarrow", specifier = ">=14.0.1" },
-    { name = "pydantic", specifier = ">=2.0.0" },
-    { name = "pytest", marker = "extra == 'dev'", specifier = ">=7.0" },
-    { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=4.0" },
-    { name = "pytest-django", marker = "extra == 'dev'", specifier = ">=4.5" },
-    { name = "pytest-docker", marker = "extra == 'dev'", specifier = ">=1.0" },
-    { name = "python-dateutil", specifier = ">=2.8.2" },
-    { name = "pytz", specifier = ">=2022.1" },
-    { name = "pyyaml", specifier = ">=6.0.1" },
-    { name = "requests", specifier = ">=2.28.0" },
-    { name = "sigmarail-spec", specifier = ">=0.2.0" },
-    { name = "tqdm", specifier = ">=4.65.0" },
-]
-provides-extras = ["dev"]
 
 [[package]]
 name = "sigmarail-spec"
