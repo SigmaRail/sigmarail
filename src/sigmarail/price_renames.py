@@ -95,6 +95,9 @@ RENAMES_PER_DELETE = 50
 # its duration is not bound by the HTTP client's timeout.
 DELETE_POLL_SECONDS = 5.0
 DELETE_WAIT_SECONDS = 3 * 3600
+# A mutation's latest_fail_reason is also set while it retries a transient
+# error; it counts as a failure only once it has persisted this long.
+MUTATION_FAIL_SECONDS = 180.0
 
 
 def date_ranges(dates: Iterable[date], keep: Iterable[date] = ()) -> List[Tuple[date, date]]:
@@ -762,6 +765,8 @@ class PriceRenamer:
     def run(self, renames: Optional[Sequence[Rename]] = None, *, tickers: Optional[Set[str]] = None) -> List[RenameResult]:
         if self.apply:
             ensure_tables(self.client, self.tables)
+            # An earlier run's DELETE may still be removing rows.
+            self.wait_for_deletes()
         self._load_reference()
         all_renames = sorted(
             renames if renames is not None else self.distinct_renames(),
@@ -801,6 +806,8 @@ class PriceRenamer:
                     logger.exception("Removing the old rows of the logged renames failed too")
             raise
         self._flush_deletes()
+        if self.apply:
+            self.wait_for_deletes()  # the report never calls a running removal done
         return results
 
     def _run_work(self, all_renames: Sequence[Rename], last_use: Dict[Tuple[str, str], int]) -> List[RenameResult]:
@@ -976,33 +983,83 @@ class PriceRenamer:
 
         A DELETE over many renames can run longer than the client's
         send_receive_timeout (300 s in production). It is therefore submitted
-        asynchronously (``lightweight_deletes_sync=0``), and the renamer polls
-        ``system.mutations`` with short reads until the table has no
-        unfinished mutation, for up to DELETE_WAIT_SECONDS.
+        asynchronously (``lightweight_deletes_sync=0``). The renamer then
+        waits for the DELETE mutations that were unfinished before it
+        submitted, plus the one it created (``_wait_for_deletes``).
         """
+        before = self._unfinished_deletes(price_table)
         self.client.command(
             f"DELETE FROM {price_table} WHERE {where}",
             parameters=params,
             settings={"lightweight_deletes_sync": 0},
         )
-        deadline = time.monotonic() + DELETE_WAIT_SECONDS
-        while True:
-            rows = self._query(
-                "SELECT count(), anyIf(latest_fail_reason, latest_fail_reason != '') FROM system.mutations "
-                "WHERE database = currentDatabase() AND table = {t:String} AND NOT is_done",
+        after = self._unfinished_deletes(price_table)
+        self._wait_for_deletes(price_table, set(before) | set(after))
+
+    def _unfinished_deletes(self, price_table: str) -> Dict[str, str]:
+        """Unfinished lightweight-DELETE mutations on a table: mutation_id -> latest fail reason.
+
+        A lightweight DELETE is stored as the mutation ``UPDATE _row_exists = 0
+        WHERE ...``; other ALTERs on the table are not waited for.
+        """
+        return {
+            str(mutation_id): str(reason or "")
+            for mutation_id, reason in self._query(
+                "SELECT mutation_id, latest_fail_reason FROM system.mutations "
+                "WHERE database = currentDatabase() AND table = {t:String} AND NOT is_done "
+                "AND position(command, '_row_exists') > 0",
                 {"t": price_table},
             )
-            unfinished, reason = (rows[0] if rows else (0, ""))
+        }
+
+    def _wait_for_deletes(self, price_table: str, ids: Set[str]) -> None:
+        """Poll until the DELETE mutations ``ids`` are done (or gone).
+
+        ``latest_fail_reason`` is also set while a mutation retries a transient
+        error, so a reason counts as a failure only once it has persisted for
+        MUTATION_FAIL_SECONDS. A mutation that fails that long, or a wait over
+        DELETE_WAIT_SECONDS, raises; the message names the mutation to stop.
+        """
+        if not ids:
+            return
+        deadline = time.monotonic() + DELETE_WAIT_SECONDS
+        failing_since: Dict[str, float] = {}
+        while True:
+            unfinished = {k: v for k, v in self._unfinished_deletes(price_table).items() if k in ids}
             if not unfinished:
                 return
-            if reason:
-                raise RuntimeError(f"DELETE on {price_table} failed: {reason}")
-            if time.monotonic() > deadline:
+            now = time.monotonic()
+            for mutation_id, reason in unfinished.items():
+                if not reason:
+                    failing_since.pop(mutation_id, None)
+                    continue
+                if now - failing_since.setdefault(mutation_id, now) >= MUTATION_FAIL_SECONDS:
+                    raise RuntimeError(
+                        f"DELETE mutation {mutation_id} on {price_table} has failed for "
+                        f"{MUTATION_FAIL_SECONDS:.0f} s: {reason}. It will not finish by itself: stop it with "
+                        f"KILL MUTATION WHERE database = currentDatabase() AND table = '{price_table}' "
+                        f"AND mutation_id = '{mutation_id}', then rerun; the logged renames are finished "
+                        "by the rerun."
+                    )
+            if now > deadline:
                 raise TimeoutError(
-                    f"DELETE on {price_table} still running after {DELETE_WAIT_SECONDS} s; "
-                    "a rerun finishes the logged renames"
+                    f"DELETE mutation(s) {', '.join(sorted(unfinished))} on {price_table} still running after "
+                    f"{DELETE_WAIT_SECONDS} s. Rerun once they finish; if one is stuck, stop it with "
+                    f"KILL MUTATION WHERE database = currentDatabase() AND table = '{price_table}' "
+                    "AND mutation_id = '<id>'."
                 )
             time.sleep(DELETE_POLL_SECONDS)
+
+    def wait_for_deletes(self) -> None:
+        """Wait for every unfinished DELETE mutation on the price tables.
+
+        Run at the start of --apply, so a resume does not read rows an
+        earlier run's DELETE is still removing, and before the final report,
+        so the report never calls a removal done while it runs.
+        """
+        for table in PRICE_TABLES:
+            price_table = self.tables.price(table)
+            self._wait_for_deletes(price_table, set(self._unfinished_deletes(price_table)))
 
     def _write(self, result: RenameResult) -> None:
         """Back up, fill, log, remove: in that order, so a crash loses nothing.
@@ -1155,8 +1212,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         "--apply",
         action="store_true",
         help=(
-            "Write: back up, move, log and remove. Default is a dry run. Holds the daily update's lock "
-            "(scripts/daily-update.sh) while it runs, and exits 2 if the daily update holds it."
+            "Write: back up, move, log and remove. Default is a dry run. --apply takes the daily update's "
+            "lock itself (scripts/daily-update.sh; SIGMARAIL_UPDATE_LOCK_FILE, or "
+            "$SIGMARAIL_LOG_DIR/.sigmarail-daily-update.lock) for the whole run and exits 2 if it is held, "
+            "so do not wrap it in flock on that file. It refuses to run when neither variable is set and "
+            "the lock file does not exist."
         ),
     )
     parser.add_argument("--tickers", nargs="+", help="Only renames involving these symbols")
@@ -1167,10 +1227,19 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     lock = None
     if args.apply:
-        lock = hold_daily_update_lock()
+        path = daily_update_lock_path()
+        if path is None:
+            print(
+                "--apply needs the daily update's lock file: set SIGMARAIL_UPDATE_LOCK_FILE or "
+                "SIGMARAIL_LOG_DIR as the data updater does.",
+                flush=True,
+            )
+            return 2
+        lock = hold_daily_update_lock(path)
         if lock is None:
             print(
-                f"The daily update holds {daily_update_lock_path()}; run --apply when it has finished.",
+                f"{path} is held (the daily update is running, or the command is wrapped in flock on it); "
+                "run --apply on its own when the lock is free.",
                 flush=True,
             )
             return 2
@@ -1190,28 +1259,39 @@ def main(argv: Optional[List[str]] = None) -> int:
             lock.close()
 
 
-def daily_update_lock_path() -> Path:
-    """The lock file ``scripts/daily-update.sh`` holds while it loads and populates."""
+def daily_update_lock_path() -> Optional[Path]:
+    """The lock file ``scripts/daily-update.sh`` holds while it loads and populates.
+
+    As the script resolves it: SIGMARAIL_UPDATE_LOCK_FILE, else
+    $SIGMARAIL_LOG_DIR/.sigmarail-daily-update.lock. Without either
+    variable, the repository's logs/ lock counts only if it already exists
+    (a script run from this checkout made it); otherwise None, so --apply
+    never takes a lock the daily update does not use.
+    """
     import os
 
     configured = os.environ.get("SIGMARAIL_UPDATE_LOCK_FILE", "").strip()
     if configured:
         return Path(configured)
     log_dir = os.environ.get("SIGMARAIL_LOG_DIR", "").strip()
-    base = Path(log_dir) if log_dir else Path(__file__).resolve().parents[2] / "logs"
-    return base / ".sigmarail-daily-update.lock"
+    if log_dir:
+        return Path(log_dir) / ".sigmarail-daily-update.lock"
+    fallback = Path(__file__).resolve().parents[2] / "logs" / ".sigmarail-daily-update.lock"
+    return fallback if fallback.exists() else None
 
 
-def hold_daily_update_lock():
+def hold_daily_update_lock(path: Path):
     """Take the daily update's lock without waiting; the open file, or None if it is held.
 
     Holding it for the whole --apply keeps the loader from writing between the
     renamer's reads and its DELETE, and keeps the next daily update from
     starting until the apply ends (the script exits when the lock is taken).
+    The lock belongs to this open file, so a caller that already holds the
+    same file through another open (``flock FILE sigmarail-price-renames``)
+    makes it fail: do not wrap --apply in flock on this file.
     """
     import fcntl
 
-    path = daily_update_lock_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     handle = path.open("a")
     try:

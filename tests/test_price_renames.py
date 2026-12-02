@@ -256,8 +256,12 @@ class _FakeClient:
         self.backup_dates: List[date] = []
         self.newer_dates: List[date] = []
         self.writes: List[tuple] = []
-        # Answers to the renamer's system.mutations polls, in order; then "done".
-        self.mutation_polls: List[tuple] = []
+        # Unfinished DELETE mutations: {"id", "table", "polls" (reads it stays
+        # unfinished), "reasons" (latest_fail_reason per read)}. A DELETE adds
+        # one that stays unfinished for new_mutation_polls reads.
+        self.mutations: List[dict] = []
+        self.new_mutation_polls = 0
+        self.new_mutation_reasons: List[str] = []
         self.backup_stamps: dict = {}  # per-date backed-up stamps; BACKUP_STAMP otherwise
         self.command_settings: List[dict] = []
 
@@ -267,11 +271,18 @@ class _FakeClient:
     def command(self, sql, parameters=None, settings=None):
         self.writes.append(("command", "CREATE" if "CREATE TABLE" in sql else sql.split()[0], parameters))
         self.command_settings.append(dict(settings or {}))
+        if sql.startswith("DELETE FROM"):
+            self.mutations.append({"id": f"mutation_{len(self.writes)}.txt", "table": sql.split()[2],
+                                   "polls": self.new_mutation_polls, "reasons": list(self.new_mutation_reasons)})
 
     def query(self, sql, parameters=None, settings=None):
         p = parameters or {}
         if "system.mutations" in sql:
-            rows = [self.mutation_polls.pop(0) if self.mutation_polls else (0, "")]
+            rows = []
+            for m in self.mutations:
+                if m["table"] == p["t"] and m["polls"] > 0:
+                    m["polls"] -= 1
+                    rows.append((m["id"], m["reasons"].pop(0) if m["reasons"] else ""))
         elif "tickerchangefrom" in sql:
             rows = [(r.date, r.new, r.old, r.name, r.contraname) for r in self.renames]
         elif "GROUP BY ticker, date" in sql:
@@ -930,27 +941,63 @@ def _merc_client():
     return _FakeClient(bars, [("sep", MERCQ_SECURITY)], [MERC])
 
 
-def test_a_delete_runs_asynchronously_and_is_polled_until_done(monkeypatch):
+def test_a_delete_runs_asynchronously_and_its_own_mutation_is_polled_until_done(monkeypatch):
     import sigmarail.price_renames as pr
     monkeypatch.setattr(pr, "DELETE_POLL_SECONDS", 0)
     client = _merc_client()
-    client.mutation_polls = [(1, ""), (1, ""), (0, "")]
+    client.new_mutation_polls = 4  # unfinished for four reads after the submit
     results = PriceRenamer(client, apply=True).run()
     commands = [w for w in client.writes if w[0] == "command"]
     delete_settings = [s for w, s in zip(commands, client.command_settings) if w[1] == "DELETE"]
     assert delete_settings == [{"lightweight_deletes_sync": 0}]
-    assert client.mutation_polls == [], "polled until no mutation was left"
+    assert all(m["polls"] == 0 for m in client.mutations), "polled until the DELETE's mutation finished"
     assert results[0].rows_deleted == len(_days("2021-09-01", "2021-10-01"))
 
 
-def test_a_failed_delete_mutation_stops_the_run_and_its_rows_are_not_reported_deleted(monkeypatch):
+def test_a_transient_fail_reason_does_not_abort_a_healthy_delete(monkeypatch):
     import sigmarail.price_renames as pr
     monkeypatch.setattr(pr, "DELETE_POLL_SECONDS", 0)
     client = _merc_client()
-    client.mutation_polls = [(1, "Code: 241. MEMORY_LIMIT_EXCEEDED")]
+    client.new_mutation_polls = 4
+    client.new_mutation_reasons = ["", "Code: 241. MEMORY_LIMIT_EXCEEDED", "", ""]  # one retry, then fine
+    results = PriceRenamer(client, apply=True).run()
+    assert results[0].rows_deleted == len(_days("2021-09-01", "2021-10-01"))
+
+
+def test_a_persistent_fail_reason_stops_the_run_and_names_kill_mutation(monkeypatch):
+    import sigmarail.price_renames as pr
+    monkeypatch.setattr(pr, "DELETE_POLL_SECONDS", 0)
+    monkeypatch.setattr(pr, "MUTATION_FAIL_SECONDS", 0)
+    client = _merc_client()
+    client.new_mutation_polls = 10
+    client.new_mutation_reasons = ["Code: 241. MEMORY_LIMIT_EXCEEDED"] * 10
     renamer = PriceRenamer(client, apply=True)
-    with pytest.raises(RuntimeError, match="DELETE on sep failed: Code: 241"):
+    with pytest.raises(RuntimeError, match=r"has failed for 0 s: Code: 241.*KILL MUTATION WHERE"):
         renamer.run()
+    assert renamer._pending == [], "the queued delete was taken; the rerun's _finish removes the rows"
+
+
+def test_an_old_unfinished_delete_is_waited_for_at_the_start_and_unrelated_alters_are_not(monkeypatch):
+    import sigmarail.price_renames as pr
+    monkeypatch.setattr(pr, "DELETE_POLL_SECONDS", 0)
+    client = _merc_client()
+    # An earlier run's DELETE is still running when --apply starts.
+    client.mutations = [{"id": "mutation_7.txt", "table": "sep", "polls": 3, "reasons": []}]
+    seen = []
+    original = PriceRenamer._unfinished_deletes
+
+    def spy(self, table):
+        out = original(self, table)
+        seen.append(dict(out))
+        return out
+
+    monkeypatch.setattr(PriceRenamer, "_unfinished_deletes", spy)
+    PriceRenamer(client, apply=True).run()
+    assert seen[0] == {"mutation_7.txt": ""}, "the first read, before any work, finds the old DELETE"
+    assert client.mutations[0]["polls"] == 0, "and the run waited for it to finish"
+    # Only lightweight DELETEs (UPDATE _row_exists = 0) are read.
+    import inspect
+    assert "position(command, '_row_exists') > 0" in inspect.getsource(original)
 
 
 def test_the_report_counts_rows_the_deletes_removed_and_rows_they_kept():
@@ -979,15 +1026,15 @@ def test_apply_holds_the_daily_update_lock(tmp_path, monkeypatch):
     monkeypatch.setenv("SIGMARAIL_UPDATE_LOCK_FILE", str(lock_file))
     assert pr.daily_update_lock_path() == lock_file
     held = lock_file.open("a")
-    fcntl.flock(held.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)  # the daily update is running
+    fcntl.flock(held.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)  # the daily update (or a flock wrapper)
     try:
-        assert pr.hold_daily_update_lock() is None
+        assert pr.hold_daily_update_lock(lock_file) is None
         monkeypatch.setattr("sigmarail.config.process_shared_args", lambda args: None)
         monkeypatch.setattr("sigmarail.database.get_client", lambda: pytest.fail("must not connect"))
         assert pr.main(["--apply"]) == 2
     finally:
         held.close()
-    mine = pr.hold_daily_update_lock()
+    mine = pr.hold_daily_update_lock(lock_file)
     assert mine is not None
     mine.close()
 
@@ -997,6 +1044,22 @@ def test_the_lock_path_follows_the_daily_update_script(monkeypatch, tmp_path):
     monkeypatch.delenv("SIGMARAIL_UPDATE_LOCK_FILE", raising=False)
     monkeypatch.setenv("SIGMARAIL_LOG_DIR", str(tmp_path))
     assert pr.daily_update_lock_path() == tmp_path / ".sigmarail-daily-update.lock"
+
+
+def test_apply_refuses_without_the_production_lock_path(monkeypatch, tmp_path):
+    import sigmarail.price_renames as pr
+    monkeypatch.delenv("SIGMARAIL_UPDATE_LOCK_FILE", raising=False)
+    monkeypatch.delenv("SIGMARAIL_LOG_DIR", raising=False)
+    # No variable, and the checkout's logs/ lock does not exist: no lock to take.
+    monkeypatch.setattr(pr, "__file__", str(tmp_path / "src" / "sigmarail" / "price_renames.py"))
+    assert pr.daily_update_lock_path() is None
+    monkeypatch.setattr("sigmarail.config.process_shared_args", lambda args: None)
+    monkeypatch.setattr("sigmarail.database.get_client", lambda: pytest.fail("must not connect"))
+    assert pr.main(["--apply"]) == 2
+    # The checkout's lock counts once a daily update run from it has made it.
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs" / ".sigmarail-daily-update.lock").touch()
+    assert pr.daily_update_lock_path() == tmp_path / "logs" / ".sigmarail-daily-update.lock"
 
 
 def test_a_row_newer_than_its_own_dates_backup_is_kept_even_if_older_than_the_newest_backup():
