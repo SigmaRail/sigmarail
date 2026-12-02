@@ -27,6 +27,7 @@ from sigmarail_lab.v3.decision import (
     OrderState,
     Position,
 )
+from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_JSON_BYTES, SESSION_RECORD_PROJECTION_AFTER
 from sigmarail_lab.v3.runtime import Capture, StrategyRuntime
 from sigmarail_lab.v3.run_package import (
     LEAN_PARAMETER_PATH,
@@ -159,6 +160,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._sessions = []
         self._corporate_actions = []
         self._decided_sessions = set()
+        # The session record's size so far and the sessions the run will record (#206).
+        self._record_bytes = 0
+        self._total_sessions = len(capture.members)
         # The benchmark's raw closes and corporate actions, captured with the run (ADR 0014)
         # so its total return is computed from the run's own evidence.
         self._benchmark = {"symbol": spec.benchmark, "price_basis": "raw", "closes": [], "corporate_actions": []}
@@ -284,6 +288,32 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                     self._orders[order_id]["status"] = "rejected"
             record["order_ids"].append(order_id)
         self._decisions.append(record)
+        runtime = getattr(self, "_runtime", None)
+        self._count_record_bytes(record, runtime.records[-1] if runtime is not None and runtime.records else None)
+        self._check_record_size()
+
+    def _count_record_bytes(self, *items):
+        self._record_bytes = getattr(self, "_record_bytes", 0) + sum(
+            len(json.dumps(item, separators=(",", ":"), default=str)) for item in items if item is not None)
+
+    def _check_record_size(self):
+        """Stop the run early when its session record would be larger than SigmaRail stores (#206).
+
+        The record grows with universe width times sessions. Once enough sessions are recorded,
+        the size so far is projected over the run's sessions; the run stops with the limit stated,
+        rather than failing after LEAN finishes.
+        """
+        total = getattr(self, "_total_sessions", None)
+        recorded = len(self._decisions)
+        if not total or recorded < SESSION_RECORD_PROJECTION_AFTER:
+            return
+        projected = int(self._record_bytes / recorded * max(total, recorded))
+        if projected > SESSION_RECORD_MAX_JSON_BYTES:
+            raise RuntimeError(
+                f"the session record is projected at {projected / 1e6:.0f} MB over {total} sessions "
+                f"({self._record_bytes / 1e6:.1f} MB after {recorded}), above the supported "
+                f"{SESSION_RECORD_MAX_JSON_BYTES / 1e6:.0f} MB; narrow the universe or shorten the period"
+            )
 
     def _new_order_record(self, order_id, intent, session):
         return {
@@ -479,6 +509,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 ],
             }
         )
+        self._count_record_bytes(self._sessions[-1])
 
     def OnEndOfAlgorithm(self):
         self._write_sessions_artifact()
