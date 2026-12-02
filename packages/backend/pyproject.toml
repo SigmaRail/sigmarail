@@ -136,7 +136,18 @@ dependencies = [
     "httpx>=0.27.0",
     # Required by the pinned SigmaRail universe SQL compiler.
     "sqlglot==30.23.0",
-    "sigmarail @ https://github.com/SigmaRail/sigmarail/archive/b0871dc9d1c8655bdb0030693ad9d872cb2b6c06.tar.gz",
+    # SigmaRail's own code (sigmarail, sigmarail_lab) comes from this checkout on PYTHONPATH,
+    # never from an installed copy (#212). These are its runtime dependencies, as the root
+    # pyproject.toml declares them.
+    "clickhouse-connect>=0.6.0",
+    "keyring>=25.0",
+    "numpy>=1.21.0",
+    "pandas>=1.5.0",
+    "platformdirs>=4.0.0",
+    "pyarrow>=14.0.1",
+    "python-dateutil>=2.8.2",
+    "pytz>=2022.1",
+    "tqdm>=4.65.0",
     "sigmarail-spec>=0.2.0",
 ]
 requires-python = ">=3.11.1,<4.0"
