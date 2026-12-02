@@ -680,6 +680,58 @@ class Rank(Node):
         return text + (f" within {self.within.describe()}" if self.within is not None else "")
 
 
+# --- converting between price bases (ADR 0043) ----------------------------------------
+
+AS_RAW_RATIO: dict[str, tuple[str, str]] = {
+    "split_adjusted": ("closeunadj", "close"),
+    "total_return": ("closeunadj", "closeadj"),
+}
+"""For each basis ``as_raw`` converts from, the row fields of its ratio: traded ÷ adjusted close."""
+
+
+class AsRaw(Node):
+    """``of``, an adjusted price, in the traded share terms of the data date (ADR 0043).
+
+    A ``split_adjusted`` value is multiplied by ``closeunadj ÷ close`` and a ``total_return``
+    value by ``closeunadj ÷ closeadj``, both read from the row the value is computed for, so
+    one warehouse vintage gives both sides. The result has the ``raw`` basis. An ``of`` that is
+    already ``raw`` or has no basis is an error; an unknown input or a zero close gives unknown.
+    Computed in SQL only: rules read the result as a row field.
+    """
+
+    type: Literal["as_raw"] = "as_raw"
+    of: Expr
+
+    def children(self):
+        return (("of", self.of),)
+
+    def check(self, cx, path=""):
+        if cx.backend != "sql":
+            cx.error("as_raw_sql_only", path,
+                     "as_raw is computed in the Universe query; read its result as a row field")
+            return None
+        typed = self.of.check(cx, _join(path, "of"))
+        if typed is None:
+            return None
+        if typed.type != "number" or typed.basis not in AS_RAW_RATIO:
+            got = typed.type if typed.type != "number" else f"a {typed.basis!r} value"
+            cx.error("as_raw_basis", _join(path, "of"),
+                     f"as_raw converts a split_adjusted or total_return price, got {got}")
+            return None
+        for name, basis in zip(AS_RAW_RATIO[typed.basis], ("raw", typed.basis)):
+            spec = cx.catalog.get("row", name)
+            if spec is None or spec.basis != basis:
+                cx.error("unknown_field", path, f"as_raw needs row.{name} ({basis}) to convert a {typed.basis} price")
+                return None
+        return Typed("number", "raw")
+
+    def evaluate(self, ctx):
+        raise EvaluationError("as_raw is computed in SQL; read its result as a row field")
+
+    def describe(self):
+        return f"{_wrap(self.of)} in the data date's traded share terms"
+
+
 def _contains(node: Node, cls: type[Node] | tuple[type[Node], ...]) -> bool:
     return isinstance(node, cls) or any(_contains(child, cls) for _, child in node.children())
 
@@ -928,14 +980,14 @@ HISTORY_TYPES: tuple[type[Node], ...] = (Lag, Window, Count, Since, ValueAt)
 
 Expr = Annotated[
     Lit | Ref | Gt | Gte | Lt | Lte | Eq | Neq | In | All | Any_ | Not | Add | Sub | Mul | Div | Min | Max | Abs
-    | IsKnown | Coalesce | If | Rank | Lag | Window | Count | Since | ValueAt,
+    | IsKnown | Coalesce | If | Rank | AsRaw | Lag | Window | Count | Since | ValueAt,
     Field(discriminator="type"),
 ]
 """Any expression node."""
 
 NODE_TYPES: tuple[type[Node], ...] = (
     Lit, Ref, Gt, Gte, Lt, Lte, Eq, Neq, In, All, Any_, Not,
-    Add, Sub, Mul, Div, Min, Max, Abs, IsKnown, Coalesce, If, Rank,
+    Add, Sub, Mul, Div, Min, Max, Abs, IsKnown, Coalesce, If, Rank, AsRaw,
     Lag, Window, Count, Since, ValueAt,
 )
 
@@ -943,12 +995,14 @@ for _cls in NODE_TYPES:
     _cls.model_rebuild()
 
 __all__ = [
+    "AS_RAW_RATIO",
     "HISTORY_TYPES",
     "MAX_HISTORY_SESSIONS",
     "NODE_TYPES",
     "WINDOW_FUNCTIONS",
     "Abs",
     "Add",
+    "AsRaw",
     "All",
     "Any_",
     "Coalesce",
