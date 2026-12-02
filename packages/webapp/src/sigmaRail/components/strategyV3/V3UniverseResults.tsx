@@ -77,7 +77,9 @@ export function V3UniverseResults({ doc }: { doc: V3Document }) {
   const [sortField, setSortField] = useState("");
   const [sortDir, setSortDir] = useState<OrderDirection>("desc");
   const [visible, setVisible] = useState(PAGE);
-  const [ticker, setTicker] = useState<string | null>(null);
+  // #240: the row selected below is charted above; the first row until one is picked.
+  const [selectedTicker, setSelectedTicker] = useState<string | null>(null);
+  const [reviewTicker, setReviewTicker] = useState<string | null>(null);
   const asOf = pinnedDate ?? latest;
 
   useEffect(() => setVisible(PAGE), [asOf, queryKey, sortField, sortDir]);
@@ -103,6 +105,9 @@ export function V3UniverseResults({ doc }: { doc: V3Document }) {
     [members],
   );
 
+  const firstTicker = rows.length ? String(rows[0]!.ticker ?? "").trim().toUpperCase() || null : null;
+  const chartTicker = selectedTicker ?? firstTicker;
+
   if (!hasQuery) return null;
 
   const rsMedian = members?.sectors?.universe.rs_rating?.median;
@@ -126,6 +131,8 @@ export function V3UniverseResults({ doc }: { doc: V3Document }) {
             height={120}
             showSectorComposition
             onPickDate={(date) => setPinnedDate(date)}
+            priceTicker={chartTicker}
+            onOpenTicker={setReviewTicker}
           />
         ) : (
           <p className="font-mono text-[10px] text-ink-faint">
@@ -183,8 +190,8 @@ export function V3UniverseResults({ doc }: { doc: V3Document }) {
             sortField={sortField}
             sortDir={sortDir}
             sortableCols={new Set(members?.fields ?? [])}
-            selectedTicker={ticker}
-            onSelectTicker={setTicker}
+            selectedTicker={chartTicker}
+            onSelectTicker={(picked) => setSelectedTicker(picked.trim().toUpperCase())}
             onSort={(column) => {
               if (column === sortField) setSortDir((dir) => (dir === "asc" ? "desc" : "asc"));
               else {
@@ -196,7 +203,7 @@ export function V3UniverseResults({ doc }: { doc: V3Document }) {
             loading={membersQuery.isLoading}
             density="compact"
             scrollMode="page"
-            hint={ticker ? undefined : "Select a ticker to view its chart. Rows are in the query's order until you sort."}
+            hint="Select a ticker to chart it above. Rows are in the query's order until you sort."
           />
         </div>
         {visible < rows.length ? (
@@ -212,8 +219,9 @@ export function V3UniverseResults({ doc }: { doc: V3Document }) {
         ) : null}
       </div>
 
-      {ticker ? (
-        <MembershipTickerInspect ticker={ticker} asOfDate={members?.as_of ?? asOf} onClose={() => setTicker(null)} />
+      {reviewTicker ? (
+        <MembershipTickerInspect ticker={reviewTicker} asOfDate={members?.as_of ?? asOf}
+          onClose={() => setReviewTicker(null)} />
       ) : null}
     </section>
   );
