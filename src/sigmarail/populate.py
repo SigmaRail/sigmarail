@@ -1207,6 +1207,7 @@ class DataPopulator:
 
         merge_table = self._transform_target_table(spec)
         stale = self._stale_in_target(merge_table) if is_session_dated(merge_table) else {}
+        stale = self._within_scope(merge_table, stale)
         chunk_size_days = self._get_chunk_size_for_transform(spec)
         if chunk_size_days is None:
             logger.info(f"  Processing {label} for complete timeframe")
@@ -1409,6 +1410,27 @@ class DataPopulator:
                 raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
         self._remove_stale_keys(merge_table, stale)
         print(f"✅ Completed: {label}", flush=True)
+
+    def _within_scope(self, target: Optional[str], stale: Dict[str, Tuple[date, int]]) -> Dict[str, Tuple[date, int]]:
+        """In a ``--tickers`` run, only the named tickers' stale keys are removed.
+
+        A stale ticker outside the list keeps its rows; it is logged so the
+        next full run (or a repair that names it) removes them.
+        """
+        scope = getattr(self, "_manual_scope", None)
+        if not scope or not stale:
+            return stale
+        named = set(scope)
+        skipped = sorted(t for t in stale if t not in named)
+        if skipped:
+            line = (
+                f"STALE ROWS KEPT in {target}: {len(skipped)} ticker(s) outside --tickers, "
+                f"{sum(stale[t][1] for t in skipped)} row(s): " + ", ".join(skipped[:20])
+                + (f", … (+{len(skipped) - 20} more)" if len(skipped) > 20 else "")
+            )
+            logger.warning(line)
+            print(f"⚠️ {line}", flush=True)
+        return {t: v for t, v in stale.items() if t in named}
 
     def _stale_in_target(self, target: Optional[str]) -> Dict[str, Tuple[date, int]]:
         """Tickers with rows in ``target`` that SEP/SFP no longer has: ticker -> (first date, rows).
@@ -1613,6 +1635,18 @@ def main():
     # Handle shared args
     process_shared_args(args)
 
+    # --tickers is read before anything is dropped or written, so a bad
+    # @FILE fails first. It is a repair of a few tickers: --rebuild would
+    # drop whole tables and refill only those tickers (#246 review).
+    if args.tickers and args.rebuild:
+        print("❌ --tickers repairs a few tickers and cannot be combined with --rebuild", flush=True)
+        return 2
+    try:
+        scoped_tickers = _read_tickers(args.tickers)
+    except (OSError, ValueError) as exc:
+        print(f"❌ --tickers: {exc}", flush=True)
+        return 2
+
     try:
         def _normalize_metric_name(name: str) -> str:
             return name.replace('-', '_') if name else name
@@ -1720,7 +1754,7 @@ def main():
                 metrics_to_process=metrics_to_run,
                 force_refresh=(args.force_refresh or args.rebuild),
                 plan_only=bool(args.plan),
-                tickers=_read_tickers(args.tickers),
+                tickers=scoped_tickers,
             )
 
             if not metrics_processed_range:

@@ -863,3 +863,57 @@ def test_tickers_are_read_from_arguments_or_a_file(tmp_path):
     listing.write_text("mair\nHYB, BKH\n\n")
     assert _read_tickers(["DHCC,alts", f"@{listing}"]) == ["ALTS", "BKH", "DHCC", "HYB", "MAIR"]
     assert _read_tickers(None) is None
+
+
+def test_a_scoped_run_removes_only_the_named_tickers_stale_keys(fast_deletes, capsys):
+    # OLD and MIX are both stale; only MIX is named. OLD's rows must survive.
+    target = _stale_world(fail_deletes=10)
+    pop = _scoped_populator(target, ["MIX"])
+    assert pop.populate_metrics(start_date="1997-01-01", end_date="2026-11-20", metrics_to_process=["daily_prices"],
+                                force_refresh=True, tickers=["MIX"])
+    assert {("OLD", d) for d in DAYS} <= target.rows, "a stale ticker outside --tickers keeps its rows"
+    assert not {("MIX", d) for d in DAYS[10:]} & target.rows, "the named ticker's stale keys are removed"
+    out = capsys.readouterr().out
+    assert "STALE ROWS KEPT in daily_prices: 1 ticker(s) outside --tickers, 15 row(s): OLD" in out
+    assert "STALE ROWS REMOVED from daily_prices: 5 row(s) of 1 ticker(s)" in out
+
+
+def test_a_scope_over_one_batch_runs_in_batches_and_a_failed_chunk_removes_nothing(fast_deletes):
+    from sigmarail.populate import DataPopulator as DP
+    names = [f"T{i:03d}" for i in range(DP.SCOPED_TICKER_BATCH + 50)] + ["MIX", "OLD"]
+    target = _stale_world(fail_deletes=10)
+    pop = _scoped_populator(target, names)
+    assert pop.populate_metrics(start_date="1997-01-01", end_date="2026-11-20", metrics_to_process=["daily_prices"],
+                                force_refresh=True, tickers=names)
+    batches = {tuple(c[2]) for c in pop.calls}
+    assert sorted(len(b) for b in batches) == [52, DP.SCOPED_TICKER_BATCH]
+    target = _stale_world(fail_deletes=10)
+    failing = _target_populator(target, fail_chunks=1)
+    failing._get_transform_specs = lambda metrics: [_spec(m, "ticker") for m in metrics]
+    with pytest.raises(Exception, match="Failed to execute"):
+        failing.populate_metrics(start_date="1997-01-01", end_date="2026-11-20", metrics_to_process=["daily_prices"],
+                                 force_refresh=True, tickers=["MIX", "OLD"])
+    assert target.deletes == [], "nothing deleted when a chunk fails"
+
+
+def test_main_rejects_tickers_with_rebuild_and_a_bad_file_before_dropping_anything(monkeypatch, tmp_path, capsys):
+    import sys
+    import sigmarail.populate as populate
+    created = []
+
+    class _Stub:
+        def __init__(self, *a, **k):
+            created.append(self)
+
+        def __getattr__(self, name):
+            raise AssertionError(f"nothing may run: {name}")
+
+    monkeypatch.setattr(populate, "DataPopulator", _Stub)
+    monkeypatch.setattr(populate, "process_shared_args", lambda args: None)
+    monkeypatch.setattr(sys, "argv", ["sigmarail-populate", "--rebuild", "--metrics", "daily_prices", "--tickers", "AAA"])
+    assert populate.main() == 2
+    assert "cannot be combined with --rebuild" in capsys.readouterr().out
+    monkeypatch.setattr(sys, "argv", ["sigmarail-populate", "--force-refresh", "--metrics", "daily_prices",
+                                      "--tickers", f"@{tmp_path / 'missing.txt'}"])
+    assert populate.main() == 2
+    assert "--tickers:" in capsys.readouterr().out
