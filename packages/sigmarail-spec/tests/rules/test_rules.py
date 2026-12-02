@@ -552,3 +552,31 @@ def test_stop_and_attach_stop_are_raw_prices():
     assert _codes([rule("e", TRUE, raw)], "execution") == []
     assert _codes([rule("e", TRUE, adjusted)], "execution") == [
         ("basis_mismatch", "rules[0].then[0].stop"), ("basis_mismatch", "rules[0].then[0].attach_stop")]
+
+
+# ----- ADR 0050: buy-only orders need order.side = "buy" ------------------------------------------
+
+
+def test_a_buy_only_order_needs_a_buy_side_condition():
+    import copy
+    import json
+    from pathlib import Path
+
+    from sigmarail_spec.document import load_document, parse_document, validate_document
+
+    spy = json.loads((Path(__file__).parents[2] / "examples/v3/spy-buy-and-hold.json").read_text())
+    spy["universe"]["query"]["fields"]["closeunadj"] = ref("row", "closeunadj")
+    buy = {"type": "eq", "left": ref("order", "side"), "right": lit("buy")}
+    stop = _order("stop", "day", stop=ref("row", "closeunadj"))
+
+    def codes(when):
+        doc = copy.deepcopy(spy)
+        doc["execution"]["rules"] = [{"id": "e1", "label": "Stop", "when": when, "then": [stop]}]
+        return [(d.code, d.rule_id) for d in validate_document(parse_document(doc))]
+
+    assert codes(TRUE) == [("buy_only_order", "e1")]
+    assert codes({"type": "any", "items": [buy, TRUE]}) == [("buy_only_order", "e1")]
+    assert codes(buy) == []
+    assert codes({"type": "all", "items": [TRUE, {"type": "eq", "left": lit("buy"), "right": ref("order", "side")}]}) == []
+    # order.side is a string fact of the order namespace.
+    assert codes({"type": "all", "items": [buy, {"type": "neq", "left": ref("order", "side"), "right": lit("x")}]}) == []

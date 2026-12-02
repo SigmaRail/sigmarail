@@ -307,6 +307,7 @@ class StrategyRuntime:
 
         # 5. Execution.
         intents: list[OrderIntent] = []
+        side_changed: list[dict[str, Any]] = []
         record["execution"] = []
         equity = self.book.equity()
         for symbol in sorted(targets):
@@ -337,8 +338,10 @@ class StrategyRuntime:
                 setup = position.entry_setup
             else:
                 setup = live[symbol].setup if symbol in live else None
+            side = "buy" if delta > 0 else "sell"
             values = {**row_values.get(symbol, self._row_ns(None, in_universe=False)),
-                      **self._state_ns(symbol, max_positions), **common}
+                      **self._state_ns(symbol, max_positions), **common,
+                      ("order", "side"): side}  # ADR 0050: the side of this target's order
             trace = self._run("execution", symbol, values)
             orders = [e for e in trace.effects if isinstance(e, fx.Order)]
             record["execution"].append(_trace_json(trace, quantity=delta))
@@ -351,18 +354,23 @@ class StrategyRuntime:
             if not orders:
                 raise NotRunnable(f"{context.session}: no Execution rule matched the {symbol} target of {want} shares")
             order = _rescaled(orders[0], context.splits.get(symbol))
-            kind = _intent_type(symbol, order, delta)
+            rule_id = trace.matched[0] if trace.matched else "execution"
+            kind = _intent_type(symbol, order, delta, rule_id, context.session)
             price = order.stop if order.stop is not None else order.limit
             if price is not None and symbol not in quantity_targets and targets[symbol] != 0:
                 # ADR 0028 rule 2: the quantity is fixed now, sized at the stop or limit price.
                 if not price > 0:
                     raise NotRunnable(f"{symbol}: the {order.order_type} order's price {price} is not positive")
-                want = whole_shares(targets[symbol], equity, price)
-                delta = want - held_qty
-                record["execution"][-1]["quantity"] = delta
-                if delta == 0:
+                sized = whole_shares(targets[symbol], equity, price) - held_qty
+                if sized == 0 or (sized > 0) != (delta > 0):
+                    # ADR 0050 rule 3: the order can't be placed as decided; none is placed.
+                    side_changed.append({"symbol": symbol, "rule": rule_id, "side": side, "price": price,
+                                         "target_weight": targets[symbol], "shares": sized})
+                    record["execution"][-1]["side_changed"] = True
                     continue
-                kind = _intent_type(symbol, order, delta)
+                delta = sized
+                want = held_qty + sized
+                record["execution"][-1]["quantity"] = delta
             intents.append(OrderIntent(symbol=symbol, quantity=int(delta), order_type=kind,
                                        tag=f"v3:{trace.matched[0] if trace.matched else 'execution'}",
                                        reason={"target_weight": targets[symbol], "target_quantity": want,
@@ -374,6 +382,8 @@ class StrategyRuntime:
                                       attach_stop=order.attach_stop)
         if unsized:
             record["unsized"] = unsized
+        if side_changed:
+            record["side_changed"] = side_changed
         record["orders"] = [i.to_dict() for i in intents]
         record["state"] = {"cash": self.book.cash, "equity": self.book.equity(),
                            "positions": {s: p.quantity for s, p in self.book.positions.items()},
@@ -558,7 +568,8 @@ class StrategyRuntime:
         return results
 
 
-def _intent_type(symbol: str, order: fx.Order, delta: int) -> str:
+def _intent_type(symbol: str, order: fx.Order, delta: int, rule_id: str = "execution",
+                 session: date | None = None) -> str:
     """The order kind the harness places for an Execution ``order`` effect (ADR 0028)."""
     kinds = {("market", "open"): "moo", ("limit", "day"): "limit_day", ("stop", "day"): "stop_day",
              ("stop_limit", "day"): "stop_limit_day"}
@@ -567,7 +578,9 @@ def _intent_type(symbol: str, order: fx.Order, delta: int) -> str:
         raise NotRunnable(f"{symbol}: {order.order_type} orders at the {order.session} are not supported yet; "
                           "ADR 0028 rule 4 states fills for market orders at the open and for day orders")
     if kind in ("stop_day", "stop_limit_day") and delta < 0:
-        raise NotRunnable(f"{symbol}: a {order.order_type} order buys; a sell stop is Risk's set_stop (ADR 0028)")
+        # ADR 0050 rule 4: an error, never a fallback to another order type.
+        raise NotRunnable(f"{session}: rule {rule_id} placed a {order.order_type} order for a sell of {symbol}; "
+                          "it only buys, so its condition needs order.side = \"buy\" (ADR 0028, 0050)")
     if order.attach_stop is not None and delta < 0:
         raise NotRunnable(f"{symbol}: attach_stop protects an entry; a sell has none (ADR 0028 rule 3)")
     if kind == "stop_limit_day" and order.limit < order.stop:

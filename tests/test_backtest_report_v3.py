@@ -373,3 +373,13 @@ def test_v3_report_counts_assumed_fills_and_their_pnl():
     report = get_backtest_report(_Client({"v3_sessions": json.dumps(sessions)}), RUN_ID)
 
     assert report["data_quality"]["assumed_fills"] == {"assumed_fills": 1, "assumed_fill_pnl": -400.0, "symbols": ["AAA"]}
+
+
+def test_v3_report_counts_orders_whose_side_changed_apart_from_unsized():
+    records = [{"session": "2025-06-03", "side_changed": [{"symbol": "AAA", "rule": "e_buy", "side": "buy", "shares": 0}]}]
+    sessions = {**V3_SESSIONS, "slot_records": records}
+    report = get_backtest_report(_Client({"v3_sessions": json.dumps(sessions)}), RUN_ID)
+
+    assert report["orders_not_placed"]["orders"] == 1
+    assert report["orders_not_placed"]["side_changed"][0]["session"] == "2025-06-03"
+    assert report["data_quality"]["price_gaps"]["unsized_orders"] == 0

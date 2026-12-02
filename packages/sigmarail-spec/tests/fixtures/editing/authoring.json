@@ -1700,6 +1700,12 @@
       "basis": "none"
     },
     {
+      "ns": "order",
+      "name": "side",
+      "type": "string",
+      "basis": "none"
+    },
+    {
       "ns": "acct",
       "name": "equity",
       "type": "number",

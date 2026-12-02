@@ -33,11 +33,20 @@ def times(node, k):
     return {"type": "mul", "left": node, "right": lit(k)}
 
 
+def side_is(side):
+    return {"type": "eq", "left": ref("order", "side"), "right": lit(side)}
+
+
 def doc_with(order: dict) -> dict:
+    """Buys use ``order``; sells go at the open (ADR 0050's pivot recipe)."""
     doc = json.loads(json.dumps(SPY_DOC))
     doc["universe"]["query"]["fields"]["closeunadj"] = ref("row", "closeunadj")
     doc["params"]["target"]["value"] = 0.5
-    doc["execution"]["rules"][0]["then"] = [order]
+    doc["execution"]["rules"] = [
+        {"id": "e_buy", "label": "Buy", "when": side_is("buy"), "then": [order]},
+        {"id": "e_sell", "label": "Sell at the open", "when": side_is("sell"),
+         "then": [{"type": "order", "order_type": "market", "session": "open"}]},
+    ]
     return doc
 
 
@@ -118,17 +127,41 @@ def test_an_unknown_order_price_is_unsized_not_a_crash():
 
 
 def test_a_stop_order_on_a_sell_and_a_bad_stop_limit_are_not_runnable():
-    doc = doc_with(STOP_ENTRY)
-    doc["portfolio"]["rules"] = [{"id": "p1", "label": "Exit", "when": ref("pos", "is_open"), "then": [{"type": "exit"}]}]
-    rt = runtime(doc)
-    rt.book.order_submitted("SPY", 10)
-    with pytest.raises(NotRunnable, match="a sell stop is Risk's set_stop"):
-        rt.decide(context(1, cash=99_000.0, qty=10, avg=100.0,
-                          last=OrderState(1, "SPY", 10, "moo", "filled", D[0])))
+    from sigmarail_lab.v3.runtime import _intent_type
+    from sigmarail_spec.rules.effects import Order
+
+    # Validation stops a buy-only rule that could see a sell; reaching one anyway is an error.
+    with pytest.raises(NotRunnable, match="rule e_buy placed a stop order for a sell of SPY"):
+        _intent_type("SPY", Order("SPY", "stop", "day", stop=102.0), -10, "e_buy", D[1])
     bad = doc_with({"type": "order", "order_type": "stop_limit", "session": "day",
                     "stop": times(ref("row", "closeunadj"), 1.02), "limit": ref("row", "closeunadj")})
     with pytest.raises(NotRunnable, match="below its stop"):
         runtime(bad).decide(context(1))
+
+
+def test_an_exit_after_a_stop_entry_goes_through_the_sell_rule():
+    doc = doc_with(STOP_ENTRY)
+    doc["portfolio"]["rules"].insert(0, {"id": "p0", "label": "Exit", "when": ref("pos", "is_open"),
+                                         "then": [{"type": "exit"}]})
+    rt = runtime(doc)
+    rt.book.order_submitted("SPY", 490)
+    (intent,) = rt.decide(context(1, cash=50_020.0, qty=490, avg=102.0,
+                                  last=OrderState(1, "SPY", 490, "stop_day", "filled", D[0])))
+    assert (intent.order_type, intent.quantity) == ("moo", -490)
+
+
+def test_an_order_whose_side_changes_at_its_price_is_not_placed():
+    # Held 490 shares: at the 100 close the 0.5 target is 500 (buy 10); at the 102 stop it is
+    # 490, no order (ADR 0050 rule 3).
+    doc = doc_with(STOP_ENTRY)
+    doc["portfolio"]["rules"][0]["when"] = {"type": "not", "item": ref("order", "is_pending")}
+    rt = runtime(doc)
+    rt.book.order_submitted("SPY", 490)
+    intents = rt.decide(context(1, cash=51_000.0, qty=490, avg=100.0,
+                                last=OrderState(1, "SPY", 490, "stop_day", "filled", D[0])))
+    assert intents == []
+    (changed,) = rt.records[-1]["side_changed"]
+    assert (changed["rule"], changed["side"], changed["shares"]) == ("e_buy", "buy", 0)
 
 
 def test_a_day_limit_buy_is_sized_at_its_limit():

@@ -77,6 +77,9 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
     FieldSpec("order", "pending_quantity", "number", backends=_PY),
     FieldSpec("order", "last_status", "string", backends=_PY),
     FieldSpec("order", "days_since_reject", "number", backends=_PY),
+    # ADR 0050: buy or sell, the side of the order an Execution rule decides; unknown before
+    # targets exist (Portfolio, Risk).
+    FieldSpec("order", "side", "string", backends=_PY),
     # Account money is in dollars at traded prices, the same basis as position prices (ADR 0015).
     FieldSpec("acct", "equity", "number", "raw", _PY),
     FieldSpec("acct", "cash", "number", "raw", _PY),
@@ -409,6 +412,7 @@ def validate_document(doc: StrategyDocument, *, screener: FieldCatalog | None = 
                                   "every slot needs at least one rule; defaults exist only when written"))
 
     out += setup_diagnostics(slots)
+    out += side_diagnostics(slots.get("execution", []))
 
     alloc = doc.portfolio.allocation
     limit_catalog = FieldCatalog(params)
@@ -429,6 +433,40 @@ def validate_document(doc: StrategyDocument, *, screener: FieldCatalog | None = 
             continue
         out += prefixed(f"portfolio.allocation.order_by[{i}].expr",
                         check_expr(node, order_catalog, namespaces={"row", "param"}, backend="python"))
+    return out
+
+
+#: Order types that only buy (ADR 0028 rule 1).
+BUY_ONLY_ORDER_TYPES = frozenset({"stop", "stop_limit"})
+
+
+def _requires_buy(when: Node) -> bool:
+    """True when ``when`` is ``order.side = "buy"`` or has it as a term of its top-level ``all``."""
+    def is_buy(node: Node) -> bool:
+        if node.type != "eq":
+            return False
+        for a, b in ((node.left, node.right), (node.right, node.left)):
+            if isinstance(a, Ref) and (a.ns, a.field) == ("order", "side") and isinstance(b, Lit) and b.value == "buy":
+                return True
+        return False
+
+    if is_buy(when):
+        return True
+    return when.type == "all" and any(is_buy(item) for item in when.items)
+
+
+def side_diagnostics(execution_rules: list[Rule]) -> list[Diagnostic]:
+    """``buy_only_order`` where an Execution rule places a ``stop`` or ``stop_limit`` order without
+    requiring ``order.side = "buy"`` (ADR 0050 rule 4): a sell reaching it would fail the run."""
+    out: list[Diagnostic] = []
+    for i, rule in enumerate(execution_rules):
+        buy_only = sorted({a.order_type for a in rule.then if getattr(a, "type", None) == "order"
+                           and a.order_type in BUY_ONLY_ORDER_TYPES})
+        if buy_only and not _requires_buy(rule.when):
+            out.append(Diagnostic(
+                "buy_only_order", f"execution.rules[{i}].when",
+                f"rule {rule.id} places a {buy_only[0]} order, which only buys; require order.side = \"buy\" in its "
+                "condition and add a rule for sells", rule.id))
     return out
 
 
@@ -510,7 +548,7 @@ __all__ = [
     "DOCUMENT_KIND", "DOCUMENT_VERSION", "MARKET_FIELDS", "MARKET_TABLE", "MARKET_TICKER", "REGIME_FIELDS",
     "SETUP_FIELDS", "STATE_FIELDS", "Allocation", "DocumentError", "NoRisk", "ParamSpec", "PortfolioSlot",
     "RegimeBlock", "RuleSlot", "Schedule", "StrategyDocument", "UniverseSlot",
-    "check_history_params", "document_hash", "document_setups", "inline_defs", "load_document", "param_values",
+    "check_history_params", "document_hash", "side_diagnostics", "document_setups", "inline_defs", "load_document", "param_values",
     "parse_document", "reads_market", "row_catalog", "setup_diagnostics",
     "validate_document",
 ]

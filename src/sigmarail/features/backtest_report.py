@@ -571,6 +571,17 @@ def v3_price_gaps(v3_sessions: Any) -> dict[str, Any] | None:
     }
 
 
+def v3_side_changed(v3_sessions: Any) -> dict[str, Any] | None:
+    """ADR 0050 rule 3: orders not placed because sizing at their stop or limit price gave zero
+    shares or the other side. Counted apart from 0042's unsized orders: no data is missing."""
+    records = v3_sessions.get("slot_records") if isinstance(v3_sessions, dict) else None
+    if not isinstance(records, list):
+        return None
+    found = [{"session": r.get("session"), **item} for r in records if isinstance(r, dict)
+             for item in r.get("side_changed") or [] if isinstance(item, dict)]
+    return {"orders": len(found), "side_changed": found[:50]}
+
+
 def v3_assumed_fills(v3_sessions: Any) -> dict[str, Any] | None:
     """ADR 0028 rule 4: how many fills the daily bar couldn't decide, and the P&L they account
     for: each assumed sell's shares times its price less the position's average cost then.
@@ -1290,6 +1301,7 @@ def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
     costs = _run_costs(accounting_ledger)
     price_gaps = v3_price_gaps(v3_sessions)
     assumed = v3_assumed_fills(v3_sessions)
+    side_changed = v3_side_changed(v3_sessions)
     validity_warnings = _validity_warnings(
         run, artifact_types, benchmark,
         reconcile_accounting(evidence), lineage, costs, price_gaps,
@@ -1339,6 +1351,8 @@ def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
             # ADR 0028 rule 4: fills the daily bar couldn't decide, assumed pessimistically.
             **({"assumed_fills": assumed} if assumed is not None else {}),
         }} if price_gaps is not None or assumed is not None else {}),
+        # ADR 0050 rule 3: orders the decision didn't place because their side changed.
+        **({"orders_not_placed": side_changed} if side_changed and side_changed["orders"] else {}),
         "provenance": {
             "git_commit": run.get("git_commit"),
             "git_branch": run.get("git_branch"),

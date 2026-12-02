@@ -410,6 +410,7 @@ class StateBook:
         values[("order", "is_pending")] = order.pending_quantity != 0
         values[("order", "pending_quantity")] = order.pending_quantity
         values[("order", "last_status")] = order.last_status
+        values[("order", "side")] = None  # ADR 0050: known only in Execution, for its target
         values[("order", "days_since_reject")] = (
             None if order.last_reject_session is None else self.session - order.last_reject_session
         )
