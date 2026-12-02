@@ -121,6 +121,24 @@ Opus at most: pass the model when you start a session. No role approves its own 
   Lead verifies the artifact, then archives the session or gives it the next brief for its role; a
   builder is done only after its merge and cleanup. Waiting means its blocker and next step are on
   record. Off track means it is redirected to its brief. The `cycle` skill has the procedure.
+- **Sessions follow the Lead; they don't negotiate.** Following the coordinator formation found
+  best in Anthropic's study "Worse Together" (2026):
+  - Role sessions take direction only from the Lead and carry out their brief as written. They
+    don't settle scope, priorities or decisions with each other or with the Lead.
+  - Sessions message only the Lead, never each other, using the status block and links. When
+    work in another session's area is needed, they tell the Lead, who decides and briefs.
+  - A session that thinks its brief is wrong reports it once, with evidence, then follows the
+    Lead's answer. Only pushback on the project's guidelines goes on to the owner, and the Lead
+    takes it there.
+  - Questions to the Lead are for real blockers. Otherwise the session makes the reasonable call
+    within its brief and notes it on the PR.
+- **Read before you commit.** Before a merge, deploy, production write, push marked ready, or
+  saved strategy run, read every pending message and notification first. In the study, the
+  agents that committed before reading lost requests sent to them.
+- **Don't end another session's work.** Before a redeploy, run cancellation, branch reset or
+  anything else that would stop another session's work, check for it and tell the Lead, or wait.
+- **No claims about others without a source.** A statement about what the owner, the Lead or
+  another session decided or did must link to where it happened. Unsourced, it is not acted on.
 - **Coordination guards.**
   - **One owner per file area.** The Lead assigns each builder an area (for example the v3
     runtime, the language and lowering, capture, Studio, the data path), not just an issue. A

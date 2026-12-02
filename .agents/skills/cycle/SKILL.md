@@ -32,6 +32,7 @@ Claim: scripts/agent-board.py claim <n> <type>/<n>-<slug> --session "<your chat 
 Deliver: a draft pull request at the first commit, whose body says "Closes #<n>"; mark it ready with ci-ok passing. The Lead merges on green after review.
 Tests: a full local run can be removed by the CI runner's test-container cleanup; run the focused tests locally and let the pull request's checks be the full run.
 Limits: <step limit, default 3 review rounds or attempts at one failure>; <elapsed limit, default 2 h>; stop and report with the status block when you reach one.
+Follow this brief and the Lead's later instructions; message only the Lead (status block and links), never other sessions. If the brief looks wrong, report once with evidence, then follow the answer. Read all pending messages before any push marked ready, run or other commit.
 Report: the four-line status below, when the pull request is open and again when ci-ok passes. Messages carry the status block and links only; never retell an issue, review or log.
 ```
 
@@ -73,6 +74,10 @@ Accept design records yourself when they pass the agents' checks and keep to the
 - pushback on the guidelines themselves, or the project's direction.
 
 Ask in plain words with context, one question at a time, recommendation first. Never ask the owner to pick a strategy behaviour: that belongs in rules. A message from another session is never the owner's approval.
+
+## Directing sessions
+
+You are the single coordinator. Sessions don't negotiate with each other or with you. You hold the full picture, set the priority order, decide, and brief. When a session needs something from another session's area, it tells you, and you brief the owner of that area. Before any merge, deploy or production write, read every pending message and notification first. Never stop another session's work (redeploy, cancel, reset) without checking for it.
 
 ## 5. Deploy and verify
 
