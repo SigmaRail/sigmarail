@@ -297,6 +297,50 @@ def test_rank_is_a_percentile_within_groups_over_rows_that_pass_where(seeded):
     assert [(r["ticker"], r["adv_pct"]) for r in top] == [("SPY", 1.0), ("V3BIG", 1.0)]
 
 
+@pytest.mark.integration
+def test_held_rows_rank_against_the_population_without_changing_it(seeded):
+    """ADR 0041: a held row that fails where gets the rank it would have if added alone."""
+    from sigmarail.universe_v3 import run_held_rows_query, run_universe_query
+
+    q = {
+        "type": "query", "version": 3, "from": "screener",
+        "fields": {
+            "ticker": ref("ticker"),
+            "adv_pct": {"type": "rank", "of": ref("adv20_dollar"), "direction": "desc", "within": ref("security_type")},
+            "cheap_pct": {"type": "rank", "of": ref("closeunadj"), "direction": "asc"},
+        },
+        # Population: V3BIG, V3ADR, V3THIN, V3NULL (common stock and ADRs priced 12 and up).
+        "where": {"type": "all", "items": [
+            {"type": "gte", "left": ref("closeunadj"), "right": lit(12)},
+            {"type": "neq", "left": ref("security_type"), "right": lit("etf")}]},
+        "order_by": [{"expr": ref("adv20_dollar"), "direction": "desc"}],
+        "limit": lit(1),
+    }
+    members = run_universe_query({**q, "limit": None}, AS_OF, {}, client=seeded)
+    held = ["V3MID", "V3LOWPX", "V3ETF", "V3BIG", "V3NOPE"]
+    rows = {r["ticker"]: r for r in run_held_rows_query(q, AS_OF, held, {}, client=seeded)}
+
+    # One row per held ticker that has a screener row, by ticker; order_by and limit don't apply.
+    assert [r["ticker"] for r in run_held_rows_query(q, AS_OF, held, {}, client=seeded)] == [
+        "V3BIG", "V3ETF", "V3LOWPX", "V3MID"]
+    # A held ticker that passes where has its ordinary rank, the same as in the members query.
+    by_member = {r["ticker"]: r for r in members}
+    assert rows["V3BIG"] == by_member["V3BIG"]
+    # Common stock population by liquidity: V3THIN 19.9e6 < V3BIG 900e6 (V3NULL is unknown).
+    # V3MID (20e6) and V3LOWPX (500e6) would each be second of three: (2 + 2) / 6.
+    assert rows["V3MID"]["adv_pct"] == pytest.approx(2 / 3)
+    assert rows["V3LOWPX"]["adv_pct"] == pytest.approx(2 / 3)
+    # No ETF passes where: one row alone ranks 1.
+    assert rows["V3ETF"]["adv_pct"] == 1.0
+    # Cheapest is best. Population prices 120, 50, 30, 15; each held row is placed on its own,
+    # so V3MID (10) and V3LOWPX (9.99) are both cheapest of five, and V3ETF (100) is second worst.
+    assert rows["V3MID"]["cheap_pct"] == 1.0 and rows["V3LOWPX"]["cheap_pct"] == 1.0
+    assert rows["V3ETF"]["cheap_pct"] == pytest.approx(4 / 10)
+    # The members' ranks are untouched by the held rows.
+    assert {r["ticker"]: r["cheap_pct"] for r in members} == pytest.approx(
+        {"V3BIG": 0.25, "V3THIN": 0.5, "V3NULL": 0.75, "V3ADR": 1.0})
+
+
 # --- history nodes (ADR 0039) ---------------------------------------------------------------
 
 def _weekdays(end: date, count: int) -> list[date]:
@@ -392,6 +436,38 @@ def test_history_nodes_read_each_tickers_own_sessions(history_seeded):
     gap = rows["V3HGAP"]
     assert (gap["sum2"], gap["avg3"], gap["std3"], gap["streak"], gap["hi5"], gap["pivot"]) == (
         41.0, None, None, None, 22.0, 19.0)
+
+
+@pytest.mark.integration
+def test_held_rows_compute_history_fields_for_a_held_non_member(history_seeded):
+    """ADR 0041 with ADR 0039: a held ticker outside the population still gets its history fields.
+
+    The history read is pruned to tickers that pass the history-free parts of ``where``; a
+    held ticker must be read anyway.
+    """
+    from sigmarail.universe_v3 import run_held_rows_query, run_universe_query
+
+    close, high = ref("close"), ref("highadj")
+    fields = {
+        "prev": {"type": "lag", "of": close, "sessions": lit(1)},
+        "hi3": {"type": "window", "fn": "max", "of": high, "sessions": lit(3)},
+        "close_pct": {"type": "rank", "of": close, "direction": "desc"},
+    }
+    # Population: V3HRISE and V3HGAP (close 21). V3HNEW (close 32) fails where.
+    q = _history_query(fields, where={"type": "all", "items": [
+        {"type": "lt", "left": close, "right": lit(25)},
+        {"type": "gt", "left": {"type": "window", "fn": "max", "of": high, "sessions": lit(3)}, "right": lit(0)}]})
+    members = {r["ticker"]: r for r in run_universe_query(q, HISTORY_AS_OF, {}, client=history_seeded)}
+    rows = {r["ticker"]: r for r in run_held_rows_query(q, HISTORY_AS_OF, ["V3HNEW", "V3HRISE"], {},
+                                                        client=history_seeded)}
+
+    assert sorted(members) == ["V3HGAP", "V3HRISE"]
+    # The held non-member's history comes from its own three sessions (highadj 31, 32, 33).
+    assert (rows["V3HNEW"]["prev"], rows["V3HNEW"]["hi3"]) == (31.0, 33.0)
+    # Placed alone among the population's closes (21, 21), its 32 ranks best.
+    assert rows["V3HNEW"]["close_pct"] == 1.0
+    # A held member keeps exactly its members-query values.
+    assert rows["V3HRISE"] == members["V3HRISE"]
 
 
 @pytest.mark.integration
