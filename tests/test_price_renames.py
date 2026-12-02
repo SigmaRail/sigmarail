@@ -301,9 +301,9 @@ class _FakeClient:
             rows = [(d, self.backup_stamps.get(d, BACKUP_STAMP)) for d in sorted(set(self.backup_dates) | set(inserted))]
         elif "new_ticker = " in sql:
             rows = [(d,) for d in self.backup_dates]
-        elif "SELECT DISTINCT ticker FROM" in sql:
-            table = "sfp" if sql.rstrip().endswith("sfp") else "sep"
-            rows = [(t,) for (tb, t) in self.bars if tb == table]
+        elif "SELECT ticker, min(date) FROM" in sql:
+            table = "sfp" if "FROM sfp" in sql else "sep"
+            rows = [(t, min(b.date for b in bars)) for (tb, t), bars in self.bars.items() if tb == table and bars]
         elif "permaticker" in sql:
             table = "sfp" if "SFP" in p["labels"] else "sep"
             rows = [(l.ticker, l.permaticker, str(l.first or ""), str(l.last or "")) for tb, l in self.listings if tb == table]
@@ -1071,3 +1071,80 @@ def test_a_row_newer_than_its_own_dates_backup_is_kept_even_if_older_than_the_ne
     results = PriceRenamer(client, apply=True).run()
     assert results[0].kept_newer == [date(2021, 9, 2)]
     assert date(2021, 9, 2) not in _deleted(client, "MERC", _days("2021-09-01", "2021-10-01"))
+
+
+# --- ADR 0024 rule 4: a reused symbol's earlier company moves to its numbered key ---
+
+
+SOTHEBYS = _days("2019-09-02", "2019-10-02")  # under BID until delisted; Sharadar serves it as BID1
+SPAC = _days("2026-03-02", "2026-03-31")  # the 2026 SPAC that reuses BID
+BID_LISTINGS = [("sep", Listing("BID", "2", date(2026, 3, 2), None)),
+                ("sep", Listing("BID1", "1", date(1997, 12, 31), date(2019, 10, 2)))]
+
+
+def test_numbered_key_moves_come_from_tickers_spans():
+    from sigmarail.price_renames import NUMBERED_KEY, numbered_key_moves
+    listings = {
+        "sep": {"BID": [Listing("BID", "2", date(2026, 3, 2), None)],
+                "BID1": [Listing("BID1", "1", date(1997, 12, 31), date(2019, 10, 2))],
+                "LIME": [Listing("LIME", "5", date(2025, 1, 2), None)],
+                "LIME1": [Listing("LIME1", "4", date(2010, 1, 4), date(2025, 3, 3))],  # overlaps the holder
+                "XYZ": [Listing("XYZ", "6", date(2024, 1, 2), None)]},
+        "sfp": {"BID1": [Listing("BID1", "1", date(1997, 12, 31), date(2019, 10, 2))],
+                "BID": [Listing("BID", "2", date(2026, 3, 2), None)]},
+    }
+    first = {"sep": {"BID": date(1997, 12, 31), "LIME": date(2010, 1, 4), "XYZ": date(2020, 1, 2),
+                     "BID1": date(1997, 12, 31), "AAA": date(2000, 1, 3)},
+             "sfp": {"BID": date(2001, 1, 2)}}
+    moves, uncovered = numbered_key_moves(listings, first)
+    assert [(m.date, m.old, m.new, m.kind, m.tables) for m in moves] == [
+        (date(2019, 10, 2), "BID", "BID1", NUMBERED_KEY, ("sep", "sfp"))]
+    # LIME1's span reaches past LIME's current holder: not an earlier company.
+    # XYZ has rows before its holder and no numbered key: reported, not moved.
+    assert uncovered == [("sep", "LIME", date(2010, 1, 4), date(2025, 1, 2)),
+                         ("sep", "XYZ", date(2020, 1, 2), date(2024, 1, 2))]
+
+
+def test_a_reused_symbols_earlier_company_moves_to_its_numbered_key():
+    # BID holds Sotheby's 2019 rows and the SPAC's 2026 rows; Sharadar serves
+    # Sotheby's under BID1 for all but its last week. No ACTIONS row exists.
+    bars = {("sep", "BID"): _bars(SOTHEBYS, 50.0) + _bars(SPAC, 10.0),
+            ("sep", "BID1"): _bars(SOTHEBYS[:-5], 50.0)}
+    client = _FakeClient(bars, BID_LISTINGS, [])
+    results = PriceRenamer(client, apply=True).run()
+    (result,) = results
+    assert (result.rename.old, result.rename.new, result.status) == ("BID", "BID1", APPLIED)
+    assert [b.date for b in result.moved] == SOTHEBYS[-5:], "fill, never overwrite"
+    assert sorted(b.date for b, _ in result.removed) == SOTHEBYS, "every Sotheby's row is backed up and removed"
+    assert all(b.date not in SPAC for b, _ in result.removed), "the SPAC's rows stay under BID"
+    log = next(w for w in client.writes if w[1] == "price_rename_log")
+    row = dict(zip(log[3], log[4][0]))
+    assert json.loads(row["actions_row"]) == {
+        "action": "numbered_key", "rule": "ADR 0024 rule 4", "date": "2019-10-02",
+        "ticker": "BID1", "contraticker": "BID"}
+    assert "numbered-key moves (ADR 0024 rule 4): applied=1" in report(results, applied=True)
+
+
+def test_a_numbered_key_that_disagrees_on_closeunadj_is_refused():
+    bars = {("sep", "BID"): _bars(SOTHEBYS, 50.0) + _bars(SPAC, 10.0),
+            ("sep", "BID1"): _bars(SOTHEBYS, 50.0, closeunadj=48.0)}
+    results = PriceRenamer(_FakeClient(bars, BID_LISTINGS, [])).run()
+    assert [(r.status, r.check) for r in results] == [(REFUSED, CLOSEUNADJ_MISMATCH)]
+
+
+def test_rows_with_no_numbered_key_stay_and_are_reported(capsys):
+    bars = {("sep", "XYZ"): _bars(_days("2020-01-02", "2020-01-31"), 20.0) + _bars(SPAC, 10.0)}
+    renamer = PriceRenamer(_FakeClient(bars, [("sep", Listing("XYZ", "6", date(2024, 1, 2), None))], []))
+    results = renamer.run()
+    assert results == []
+    assert renamer.uncovered == [("sep", "XYZ", date(2020, 1, 2), date(2024, 1, 2))]
+    text = report(results, applied=False, uncovered=renamer.uncovered)
+    assert "with no numbered key to move to (rule 4: they stay): 1 symbol(s)" in text
+    assert "sep XYZ: stored from 2020-01-02, current holder from 2024-01-02" in text
+
+
+def test_an_explicit_rename_list_applies_no_numbered_keys():
+    # The daily load passes its recent ACTIONS renames; rule 4 runs in full runs only.
+    bars = {("sep", "BID"): _bars(SOTHEBYS, 50.0) + _bars(SPAC, 10.0),
+            ("sep", "BID1"): _bars(SOTHEBYS[:-5], 50.0)}
+    assert PriceRenamer(_FakeClient(bars, BID_LISTINGS, [])).run(renames=[]) == []
