@@ -1,6 +1,6 @@
 # 0043. `as_raw` converts an adjusted price to the data date's traded price
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-01, #156), by the Lead under the owner's standing rule
 - **Date:** 2026-12-01
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.2. Builds on 0015 (price basis), 0020 (`closeunadj`), 0028 (raw order prices) and 0039 (history nodes take no `raw` input). Build sequence on #142, step 2a.
 
