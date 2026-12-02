@@ -133,7 +133,7 @@ def test_capture_has_members_in_query_order_and_others_for_every_member_ticker()
     client = _FakeScreener(FAKE_ROWS)
     capture = build_capture(liquidity_document(), {}, start="2032-03-02", end="2032-03-04", client=client)
 
-    assert capture["kind"] == "sigmarail.universe_capture" and capture["version"] == 1
+    assert capture["kind"] == "sigmarail.universe_capture" and capture["version"] == 2
     assert capture["fields"] == ["ticker", "closeunadj", "adv20_dollar"]
     assert capture["members"] == EXPECTED_MEMBERS
     assert capture["others"] == EXPECTED_OTHERS
@@ -142,9 +142,13 @@ def test_capture_has_members_in_query_order_and_others_for_every_member_ticker()
     assert "market" not in capture and not any("regime_signals_canonical" in sql for sql, _ in client.calls)
     # The session listing never looks at the end session itself.
     assert client.calls[0][1] == {"through": "2032-03-03"}
-    # The others query keeps the fields, filters on the tickers and has no limit.
-    others_sql = [sql for sql, _ in client.calls if "has(" in sql and "regime_signals_canonical" not in sql]
-    assert others_sql and all("LIMIT" not in sql and ">=" not in sql for sql in others_sql)
+    # The others query keeps the fields, reads the population (rows passing where) with the
+    # held tickers, keeps only the tickers and has no limit (ADR 0041).
+    others = [(sql, params) for sql, params in client.calls if "has(" in sql and "regime_signals_canonical" not in sql]
+    assert len(others) == 3  # one statement per decision date with a missing ticker
+    assert all("LIMIT" not in sql and "s.adv20_dollar >= " in sql and '"_sigmarail_held"' in sql for sql, _ in others)
+    assert [next(v for v in params.values() if isinstance(v, list)) for _, params in others] == [
+        ["C", "D"], ["B", "D"], ["B", "C"]]
     # The runtime accepts it.
     parsed = Capture.from_json(capture)
     assert parsed.other(date(2032, 3, 2), "B")["closeunadj"] == 21.0
@@ -256,10 +260,10 @@ def test_capture_reports_progress_per_decision_date_and_phase():
 
 def test_capture_of_a_universe_wider_than_one_in_list_stays_under_the_form_field_limit():
     """Issue #141: ClickHouse refuses more than ``http_max_fields`` (1000) query parameters."""
-    from sigmarail.v3_capture import MAX_IN_ITEMS, build_capture
+    from sigmarail.v3_capture import build_capture
 
     # 1500 tickers are members on 2032-03-01 and none of them on 2032-03-02, so the second
-    # date's others need two ``in`` lists of up to 1000 tickers each.
+    # date's others are 1500 tickers: still one statement with one list parameter.
     tickers = [f"T{i:04d}" for i in range(1500)]
     rows = {
         "2032-03-01": {t: _row(10.0, 100e6) for t in tickers},
@@ -275,8 +279,57 @@ def test_capture_of_a_universe_wider_than_one_in_list_stays_under_the_form_field
     assert [r["ticker"] for r in capture["members"]["2032-03-02"]] == ["Z"]
     assert sorted(capture["others"]["2032-03-02"]) == tickers
     others_calls = [(sql, params) for sql, params in client.calls if "has(" in sql]
-    assert len(others_calls) == -(-1500 // MAX_IN_ITEMS) + 1  # two lists for 03-02, one for 03-01 (Z)
+    assert len(others_calls) == 2  # 03-02 (the 1500) and 03-01 (Z)
     # Every statement sends a handful of parameters, never one per ticker.
     assert max(len(params) for _, params in client.calls) < 10
-    assert all(any(isinstance(v, list) and len(v) <= MAX_IN_ITEMS for v in params.values())
-               for _, params in others_calls)
+    assert sorted(len(v) for _, params in others_calls for v in params.values() if isinstance(v, list)) == [1, 1500]
+
+
+# --- holding ranks (ADR 0041) ---------------------------------------------------------------
+
+def ranked_document() -> dict:
+    """The liquidity document with a liquidity rank among the rows that pass ``where``."""
+    doc = liquidity_document()
+    doc["universe"]["query"]["fields"]["adv_pct"] = {"type": "rank", "of": ref("adv20_dollar"), "direction": "desc"}
+    return doc
+
+
+#: Ranks among the rows with adv20_dollar >= 20e6 on each date (FAKE_ROWS).
+EXPECTED_MEMBER_RANKS = {
+    "2032-03-01": {"A": 1.0, "B": 2 / 3},
+    "2032-03-02": {"A": 1.0, "C": 0.5},
+    "2032-03-03": {"A": 1.0, "D": 0.5},
+}
+EXPECTED_OTHER_RANKS = {
+    # C passed where and fell outside the limit: its ordinary rank of three.
+    "2032-03-01": {"C": 1 / 3},
+    # B fails where: lowest if added to {A, C} (or {A, D}), so 1/3, not 1 as the only held row.
+    "2032-03-02": {"B": 1 / 3},
+    "2032-03-03": {"B": 1 / 3},
+}
+
+
+def test_a_capture_with_ranks_is_version_2_and_the_runtime_reads_both_versions():
+    from sigmarail.v3_capture import CAPTURE_VERSION, build_capture
+    from sigmarail_lab.v3.runtime import Capture
+
+    capture = build_capture(liquidity_document(), {}, start="2032-03-02", end="2032-03-04", client=_FakeScreener(FAKE_ROWS))
+    assert CAPTURE_VERSION == 2 and capture["version"] == 2
+    old = {**capture, "version": 1}
+    assert Capture.from_json(old).other(date(2032, 3, 2), "B") == Capture.from_json(capture).other(date(2032, 3, 2), "B")
+    with pytest.raises(ValueError, match="version"):
+        Capture.from_json({**capture, "version": 3})
+
+
+@pytest.mark.integration
+def test_capture_ranks_held_rows_against_the_population_on_clickhouse(seeded):
+    from sigmarail.v3_capture import build_capture
+
+    capture = build_capture(ranked_document(), {}, start="2032-03-02", end="2032-03-04", client=seeded)
+
+    members = {(d, r["ticker"]): r["adv_pct"] for d, rows in capture["members"].items() for r in rows}
+    others = {(d, t): r["adv_pct"] for d, rows in capture["others"].items() for t, r in rows.items()}
+    assert members == pytest.approx({(d, f"V3C{t}"): v for d, ranks in EXPECTED_MEMBER_RANKS.items() for t, v in ranks.items()})
+    assert others == pytest.approx({(d, f"V3C{t}"): v for d, ranks in EXPECTED_OTHER_RANKS.items() for t, v in ranks.items()})
+    # Every other field is still the ticker's own row.
+    assert capture["others"]["2032-03-02"]["V3CB"]["adv20_dollar"] == 10e6

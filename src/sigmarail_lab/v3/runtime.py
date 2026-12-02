@@ -76,8 +76,9 @@ class Capture:
 
     @classmethod
     def from_json(cls, data: Mapping[str, Any]) -> Capture:
-        if data.get("kind") != "sigmarail.universe_capture" or data.get("version") != 1:
-            raise ValueError("capture must be {kind: sigmarail.universe_capture, version: 1}")
+        # Version 2 differs only in how ``others`` ranks were computed (ADR 0041).
+        if data.get("kind") != "sigmarail.universe_capture" or data.get("version") not in (1, 2):
+            raise ValueError("capture must be {kind: sigmarail.universe_capture, version: 1 or 2}")
         fields = tuple(data["fields"])
         members = {d: tuple(rows) for d, rows in data["members"].items()}
         others = {d: dict(rows) for d, rows in data.get("others", {}).items()}
