@@ -27,4 +27,21 @@ if [ ! -f "$lean_root/lean.json" ]; then
   exit 2
 fi
 
+# #210: fail at startup, not at the first backtest, if Python would load a sigmarail_lab
+# other than this image's (/workspace/src), for example an old copy in the venv.
+python - <<'PY'
+import os
+import sys
+
+import sigmarail_lab
+
+where = os.path.dirname(os.path.abspath(sigmarail_lab.__file__))
+if where != "/workspace/src/sigmarail_lab":
+    sys.exit(f"sigmarail_lab resolves to {where}, not /workspace/src/sigmarail_lab; "
+             f"PYTHONPATH is {os.environ.get('PYTHONPATH', '')!r}")
+import sigmarail_lab.container_watch  # noqa: E402,F401
+import sigmarail_lab.docker_slot  # noqa: E402,F401
+import sigmarail_lab.run_failure  # noqa: E402,F401
+PY
+
 exec python -m sigmarail_studio_mcp.backtest_runner.worker "$@"

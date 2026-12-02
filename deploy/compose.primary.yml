@@ -43,6 +43,10 @@ services:
     env_file:
       - ${SIGMARAIL_WORKSPACE_ROOT:-../..}/.sigmarail/backend.env
     environment:
+      # #210: the shared env file sets PYTHONPATH without /workspace/src, which loaded an old
+      # sigmarail_lab installed in the venv. environment: wins over env_file, so pin the
+      # image's own order here: this checkout's code ahead of site-packages.
+      PYTHONPATH: /workspace:/workspace/src:/pkgs/.venv/lib/python3.11/site-packages
       DB_CONNECTION: '{"dbname":"backend","username":"backend","password":"backend","host":"db","port":5432}'
       REDIS_CONNECTION: redis://redis:6379
       MCP_SERVER_URL: http://mcp-server:4000
@@ -103,6 +107,10 @@ services:
     env_file:
       - ${SIGMARAIL_WORKSPACE_ROOT:-../..}/.sigmarail/backend.env
     environment:
+      # #210: the shared env file sets PYTHONPATH without /workspace/src, which loaded an old
+      # sigmarail_lab installed in the venv. environment: wins over env_file, so pin the
+      # image's own order here: this checkout's code ahead of site-packages.
+      PYTHONPATH: /workspace:/workspace/src:/pkgs/.venv/lib/python3.11/site-packages
       # Same local stack database and settings as the backend service.
       DB_CONNECTION: '{"dbname":"backend","username":"backend","password":"backend","host":"db","port":5432}'
       REDIS_CONNECTION: redis://redis:6379
