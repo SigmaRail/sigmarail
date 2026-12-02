@@ -27,7 +27,7 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0009](0009-strategy-document-v3.md) | Start strategy document version 3 | Accepted | the strategy document schema |
 | [0010](0010-sql-lowering-with-sqlglot.md) | Lower expressions to SQL through sqlglot (refined by 0018) | Accepted | SQL compilation or query execution |
 | [0011](0011-version-1-scope.md) | Version 1 scope | Accepted | anything that adds an asset class, cadence or position type |
-| [0012](0012-strategy-state.md) | Position, order and account state | Accepted | state services, rule namespaces, live recovery |
+| [0012](0012-strategy-state.md) | Position, order and account state | Accepted (refined by 0050) | state services, rule namespaces, live recovery |
 | [0013](0013-portfolio-allocation.md) | Choose among candidates with a declared allocation step | Accepted; refined by 0044 and 0045 | Portfolio slot, sizing, position limits |
 | [0014](0014-run-input-capture.md) | Capture run inputs for reproducibility | Accepted | run packages, backtest data loading, optimization |
 | [0015](0015-timing-price-basis-stops.md) | Decision timing, price basis and stops | Accepted; refined by 0042 | schedules, price fields, stops, Execution |
@@ -43,7 +43,7 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0025](0025-v3-only.md) | Version 3 is the only strategy implementation; schema 2 is abandoned | Accepted | anything that reads, edits or runs schema 2 strategies, `PipelineDocument`, legacy editors or MCP pipeline tools |
 | [0026](0026-shared-strategy-editing.md) | People and agents edit one strategy document; runs keep their own copy | Accepted | strategy saving and versioning, MCP strategy editing tools, Studio editor sync |
 | [0027](0027-save-incomplete-run-valid.md) | Saving accepts an incomplete strategy; running requires a valid one | Accepted | strategy save validation, run admission, diagnostics |
-| [0028](0028-resting-session-orders.md) | Resting session orders: buy stops at a pivot and limit targets | Accepted | Execution order types, sessions, fill models, entry stops |
+| [0028](0028-resting-session-orders.md) | Resting session orders: buy stops at a pivot and limit targets | Accepted (refined by 0050) | Execution order types, sessions, fill models, entry stops |
 | [0029](0029-application-boundaries.md) | One application service, one MCP, one library per layer | Accepted | where SigmaRail code goes, backend, MCP, UI, worker, anything under `studio/` |
 | [0031](0031-ticker-scoped-refresh.md) | Refresh derived tables by ticker for restatements and by date for new sessions | Accepted; refined by 0032 | `sigmarail-populate`, transform freshness checks, refresh scope, per-ticker or cross-sectional transforms |
 | [0032](0032-refresh-from-action-date.md) | Date-scoped transforms refresh from a restated ticker's action date | Accepted | `sigmarail-populate` refresh scope, transform `grain`, price floors in breadth or group transforms |
@@ -64,4 +64,4 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0047](0047-pit-classification.md) | Classification fields are read as of the data date, and say when they can't be | Accepted | `sector`, `industry`, `exchange`, `category`, `security_type` in the screener, `ticker_classification_daily` |
 | [0048](0048-merge-on-green-and-lead-acceptance.md) | Merge on green; the Lead accepts records within the guidelines | Accepted | who merges, who accepts design records, what needs the owner |
 | [0049](0049-raw-history-inputs.md) | A history input may read raw prices when its result carries no price basis | Accepted | `raw` fields inside `lag`, `window`, `count`, `since` or `value_at`; price-level history |
-| [0050](0050-order-side.md) | Execution rules read the order's side | Proposed | Execution rules, `order` fields, buy-only order types, sizing of stop or limit orders |
+| [0050](0050-order-side.md) | Execution rules read the order's side | Accepted | Execution rules, `order` fields, buy-only order types, sizing of stop or limit orders |

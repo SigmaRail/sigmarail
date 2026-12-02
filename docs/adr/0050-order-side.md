@@ -1,6 +1,6 @@
 # 0050. Execution rules read the order's side
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-02, #234)
 - **Date:** 2026-12-02
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.6 (Execution). Adds a field to 0012's `order` namespace and refines 0028's side column and rule 2. Needed by #169.
 
