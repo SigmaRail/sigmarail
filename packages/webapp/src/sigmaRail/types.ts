@@ -417,6 +417,9 @@ export type UniverseRangeSummary = {
     avg_members_per_day: number;
     min_members_per_day: number;
     max_members_per_day: number;
+    /** Sessions charted; fewer than `trading_days` when a long window is sampled (v3, #193). */
+    points?: number;
+    sampled?: boolean;
   };
   weekly_samples?: Array<{ date: string; sample_tickers: string[] }>;
   sector_counts?: Array<{ date: string; sector: string; count: number }>;

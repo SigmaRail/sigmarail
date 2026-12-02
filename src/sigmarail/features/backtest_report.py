@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .accounting import reconcile_accounting
+from ..artifact_codec import ArtifactCodecError, loads as load_artifact
 from .artifact_redaction import safe_artifact_output, sanitize_artifact
 
 import json
@@ -401,10 +402,10 @@ def _fixed_string(value: Any) -> str | None:
 
 def _parse_summary_stats(summary_json: str) -> dict[str, Any]:
     try:
-        summary = sanitize_artifact(json.loads(summary_json))
+        summary = sanitize_artifact(load_artifact(summary_json))
         if not isinstance(summary, dict):
             return {}
-    except (json.JSONDecodeError, TypeError):
+    except (json.JSONDecodeError, TypeError, ArtifactCodecError):
         return {}
     stats = summary.get("statistics") or {}
     if not isinstance(stats, dict):
@@ -884,10 +885,106 @@ def _read_accounting_artifacts(client: Any, run_id: str, artifact_types: list[st
         if not rows.result_rows:
             continue
         try:
-            payloads[artifact_type] = json.loads(rows.result_rows[0][0])
-        except (ValueError, TypeError, RecursionError):
+            payloads[artifact_type] = load_artifact(rows.result_rows[0][0])
+        except (ValueError, TypeError, RecursionError, ArtifactCodecError):
             payloads[artifact_type] = None
     return payloads.get("accounting_ledger"), payloads.get("order_events")
+
+
+#: A report inlines a run's session record up to this many bytes of JSON; past it, the report
+#: gives an index and the record is read in slices (#187).
+REPORT_INLINE_SESSION_BYTES = 2_000_000
+#: Largest number of decision sessions one session-record read returns.
+SESSION_RECORD_PAGE = 40
+#: Largest number of LEAN order events one read returns.
+ORDER_EVENTS_LIMIT = 10_000
+
+
+def _v3_sessions_for_report(v3_sessions: dict[str, Any]) -> dict[str, Any]:
+    """The session record itself when small, or an index of it with how to read it."""
+    size = len(json.dumps(v3_sessions, separators=(",", ":"), default=str))
+    if size <= REPORT_INLINE_SESSION_BYTES:
+        return v3_sessions
+    days = _record_sessions(v3_sessions)
+    return {
+        "kind": v3_sessions.get("kind"),
+        "inline": False,
+        "json_bytes": size,
+        "decision_sessions": len(days),
+        "first_session": days[0] if days else None,
+        "last_session": days[-1] if days else None,
+        "orders": len(v3_sessions.get("orders") or []),
+        "run_spec": v3_sessions.get("run_spec"),
+        **({"failure": v3_sessions["failure"]} if v3_sessions.get("failure") else {}),
+        "read_with": f"GetSigmaRailBacktestSessionRecord, up to {SESSION_RECORD_PAGE} sessions per read",
+    }
+
+
+def _record_sessions(v3_sessions: dict[str, Any]) -> list[str]:
+    """Every session the record names, in order (decisions and recorded sessions)."""
+    days = {str(item.get("session")) for key in ("decisions", "sessions", "slot_records")
+            for item in v3_sessions.get(key) or [] if isinstance(item, dict) and item.get("session")}
+    return sorted(days)
+
+
+@safe_artifact_output
+def get_backtest_session_record(
+    client: Any, run_id: str, from_session: str | None = None, to_session: str | None = None,
+    limit: int | None = None,
+) -> dict[str, Any]:
+    """A slice of a version 3 run's session record (#187): decisions, slot records, sessions,
+    orders submitted, corporate actions and benchmark closes for ``[from_session, to_session]``,
+    at most :data:`SESSION_RECORD_PAGE` sessions. ``next_from`` continues the read."""
+    run_id = (run_id or "").strip()
+    if not run_id:
+        return {"error": "run_id is required", "code": "invalid_argument"}
+    v3_sessions = _read_v3_sessions(client, run_id, ["v3_sessions"])
+    if v3_sessions is None:
+        return {"error": f"no version 3 session record for run {run_id}", "code": "not_found"}
+    days = _record_sessions(v3_sessions)
+    page = max(1, min(int(limit or SESSION_RECORD_PAGE), SESSION_RECORD_PAGE))
+    chosen = [d for d in days if (not from_session or d >= from_session) and (not to_session or d <= to_session)]
+    remaining = chosen[page:]
+    chosen = chosen[:page]
+    wanted = set(chosen)
+
+    def within(items: Any, key: str = "session") -> list[Any]:
+        return [i for i in items or [] if isinstance(i, dict) and str(i.get(key)) in wanted]
+
+    benchmark = v3_sessions.get("benchmark") if isinstance(v3_sessions.get("benchmark"), dict) else None
+    return {
+        "run_id": run_id,
+        "decision_sessions_total": len(days),
+        "first_session": days[0] if days else None,
+        "last_session": days[-1] if days else None,
+        "from": chosen[0] if chosen else None,
+        "to": chosen[-1] if chosen else None,
+        "next_from": remaining[0] if remaining else None,
+        "run_spec": v3_sessions.get("run_spec"),
+        "decisions": within(v3_sessions.get("decisions")),
+        "slot_records": within(v3_sessions.get("slot_records")),
+        "sessions": within(v3_sessions.get("sessions")),
+        "orders": within(v3_sessions.get("orders"), "submitted_for"),
+        "corporate_actions": within(v3_sessions.get("corporate_actions")),
+        **({"benchmark": {**{k: v for k, v in benchmark.items() if k not in ("closes", "corporate_actions")},
+                          "closes": within(benchmark.get("closes")),
+                          "corporate_actions": within(benchmark.get("corporate_actions"))}} if benchmark else {}),
+        **({"failure": v3_sessions["failure"]} if v3_sessions.get("failure") else {}),
+    }
+
+
+@safe_artifact_output
+def get_backtest_order_events(client: Any, run_id: str, limit: int | None = None) -> dict[str, Any]:
+    """The LEAN order events of a run (#187): every submission, fill and cancellation, with
+    fill price, quantity, fee and time, for cost and liquidity checks."""
+    run_id = (run_id or "").strip()
+    if not run_id:
+        return {"error": "run_id is required", "code": "invalid_argument"}
+    _, events = _read_accounting_artifacts(client, run_id, ["order_events"])
+    if not isinstance(events, list):
+        return {"error": f"no order events for run {run_id}", "code": "not_found"}
+    cap = max(1, min(int(limit or ORDER_EVENTS_LIMIT), ORDER_EVENTS_LIMIT))
+    return {"run_id": run_id, "count": len(events), "truncated": len(events) > cap, "order_events": events[:cap]}
 
 
 def _read_v3_sessions(client: Any, run_id: str, artifact_types: list[str]) -> Any:
@@ -902,8 +999,8 @@ def _read_v3_sessions(client: Any, run_id: str, artifact_types: list[str]) -> An
     if not rows.result_rows:
         return None
     try:
-        return sanitize_artifact(json.loads(rows.result_rows[0][0]))
-    except (ValueError, TypeError, RecursionError):
+        return sanitize_artifact(load_artifact(rows.result_rows[0][0]))
+    except (ValueError, TypeError, RecursionError, ArtifactCodecError):
         return None
 
 
@@ -933,8 +1030,8 @@ def _strategy_lineage(client: Any, run_id: str, ir_content_hash: Any) -> dict[st
             "exact_reproduction_available": False,
         }
     try:
-        record = json.loads(lineage_payload)
-    except (ValueError, TypeError, RecursionError):
+        record = load_artifact(lineage_payload)
+    except (ValueError, TypeError, RecursionError, ArtifactCodecError):
         return {
             "snapshot_status": "unavailable",
             "missing_evidence": ["strategy_lineage_artifact_invalid_json"],
@@ -1019,8 +1116,8 @@ def _failed_run_report(client: Any, run_id: str) -> dict[str, Any] | None:
     payloads: dict[str, Any] = {}
     for artifact_type, payload in rows.result_rows:
         try:
-            payloads[str(artifact_type)] = json.loads(payload)
-        except (ValueError, TypeError, RecursionError):
+            payloads[str(artifact_type)] = load_artifact(payload)
+        except (ValueError, TypeError, RecursionError, ArtifactCodecError):
             payloads[str(artifact_type)] = None
     failure = payloads.get("algorithm_log")
     if not isinstance(failure, dict) or failure.get("kind") != "sigmarail.run_failure":
@@ -1038,7 +1135,7 @@ def _failed_run_report(client: Any, run_id: str) -> dict[str, Any] | None:
         "accounting_evidence": _accounting_summary(_v3_accounting_ledger(v3_sessions), order_events),
     }
     if v3_sessions is not None:
-        report["v3_sessions"] = sanitize_artifact(v3_sessions)
+        report["v3_sessions"] = _v3_sessions_for_report(sanitize_artifact(v3_sessions))
     return report
 
 
@@ -1097,8 +1194,8 @@ def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
         )
         if evidence_rows.result_rows:
             try:
-                evidence = sanitize_artifact(json.loads(evidence_rows.result_rows[0][0], parse_float=str))
-            except (ValueError, TypeError, RecursionError):
+                evidence = sanitize_artifact(load_artifact(evidence_rows.result_rows[0][0], parse_float=str))
+            except (ValueError, TypeError, RecursionError, ArtifactCodecError):
                 pass
     derived = closed_trade_metrics(evidence)
     accounting_ledger, order_events = _read_accounting_artifacts(client, run_id, artifact_types)
@@ -1187,7 +1284,7 @@ def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
         "validity_warnings": validity_warnings,
         "artifact_refs": artifact_refs,
         "accounting_evidence": _accounting_summary(accounting_ledger, order_events),
-        **({"v3_sessions": v3_sessions, "trades_by_setup": v3_trades_by_setup(v3_sessions)}
+        **({"v3_sessions": _v3_sessions_for_report(v3_sessions), "trades_by_setup": v3_trades_by_setup(v3_sessions)}
            if v3_sessions is not None else {}),
         **({"data_quality": {"price_gaps": price_gaps}} if price_gaps is not None else {}),
         "provenance": {

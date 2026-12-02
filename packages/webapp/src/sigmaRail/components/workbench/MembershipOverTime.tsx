@@ -13,7 +13,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { fetchAsOfRange, fetchUniverseRangeSummary, fetchUniverseSectorRangeSummary } from "../../api/screens";
 import { RANGE_PRESETS, clampWindow, membershipHistoryStart, presetWindow } from "../../lib/rangePresets";
-import type { UniverseQueryV1 } from "../../types";
+import type { UniverseQueryV1, UniverseRangeSummary } from "../../types";
 import { ProbeRangeChart } from "../ProbeRangeChart";
 import { SectorMembershipAreaChart } from "./SectorMembershipAreaChart";
 import { Button } from "@sb/webapp-core/components/ui/button";
@@ -21,7 +21,13 @@ import { Input } from "@sb/webapp-core/components/ui/input";
 
 interface MembershipOverTimeProps {
   /** The screen being charted — only its `where` matters (the summary leans the spec itself). */
-  spec: UniverseQueryV1;
+  spec?: UniverseQueryV1;
+  /**
+   * Loads the window's summary instead of the schema 2 screen endpoints — the version 3
+   * Universe tab passes its query's history here (issue #193). `rangeKey` identifies it.
+   */
+  fetchRange?: (window: { start_date: string; end_date: string }) => Promise<UniverseRangeSummary>;
+  rangeKey?: unknown;
   /** Anchor: the latest date in the screen. */
   asOf: string;
   /** Window start to begin with (falls back to `asOf` − 1y). */
@@ -36,6 +42,8 @@ interface MembershipOverTimeProps {
 
 export function MembershipOverTime({
   spec,
+  fetchRange,
+  rangeKey,
   asOf,
   startDate,
   onHoverDate,
@@ -70,12 +78,16 @@ export function MembershipOverTime({
 
   const liveSpecKey = JSON.stringify(spec?.where ?? null);
   const rangeQuery = useQuery({
-    queryKey: ["universe-membership-range", spec?.where, rangeFrom, rangeTo, showSectorComposition],
+    queryKey: fetchRange
+      ? ["universe-membership-range-custom", rangeKey, rangeFrom, rangeTo]
+      : ["universe-membership-range", spec?.where, rangeFrom, rangeTo, showSectorComposition],
     queryFn: () =>
-      showSectorComposition
-        ? fetchUniverseSectorRangeSummary({ spec, start_date: rangeFrom, end_date: rangeTo })
-        : fetchUniverseRangeSummary({ spec, start_date: rangeFrom, end_date: rangeTo }),
-    enabled: Boolean(spec && rangeFrom && rangeTo),
+      fetchRange
+        ? fetchRange({ start_date: rangeFrom, end_date: rangeTo })
+        : showSectorComposition
+          ? fetchUniverseSectorRangeSummary({ spec: spec!, start_date: rangeFrom, end_date: rangeTo })
+          : fetchUniverseRangeSummary({ spec: spec!, start_date: rangeFrom, end_date: rangeTo }),
+    enabled: Boolean((fetchRange || spec) && rangeFrom && rangeTo),
     staleTime: 0,
     placeholderData: (prev) => prev,
   });
@@ -137,7 +149,8 @@ export function MembershipOverTime({
       {rangeQuery.data && (
         <>
           <p className="font-mono text-[10px] text-ink-muted">
-            points={String(rangeQuery.data.summary?.trading_days ?? dates.length)} · avg members=
+            points={String(rangeQuery.data.summary?.points ?? rangeQuery.data.summary?.trading_days ?? dates.length)}
+            {rangeQuery.data.summary?.sampled ? ` of ${rangeQuery.data.summary.trading_days} sessions` : ""} · avg members=
             {String(rangeQuery.data.summary?.avg_members_per_day ?? "—")} ·{" "}
             {rangeFrom} → {rangeTo}
           </p>

@@ -10,6 +10,7 @@ import type { BacktestSpecSummary, StrategyLastSaved } from "../../types";
 import { SpecLibraryModal } from "../workbench/SpecLibraryModal";
 import { StoredStrategyReadOnly } from "../workbench/StoredStrategyReadOnly";
 import { V3ConflictPanel } from "./V3ConflictPanel";
+import { V3UniverseResults } from "./V3UniverseResults";
 import { V3StrategyEditor } from "./V3StrategyEditor";
 import {
   blankV3Document,
@@ -393,6 +394,7 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
             ruleDescriptions={ruleDescriptions}
             expressionDescriptions={expressionDescriptions}
             highlighted={changed}
+            universeResults={<V3UniverseResults doc={doc} />}
           />
         ) : null}
         {doc && authoringQuery.isError ? (

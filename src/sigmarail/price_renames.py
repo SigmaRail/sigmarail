@@ -82,6 +82,84 @@ def month_chunks(rows: Sequence[Any], day_of) -> List[List[Any]]:
     return chunks
 
 
+# Deletes. The server reads query parameters as HTTP form fields: each value
+# is at most http_max_field_value_size (128 KiB by default) and a request has
+# at most http_max_fields (1,000) fields. A rename's dates are therefore sent
+# as date ranges, never as one array, and each statement carries at most
+# RANGES_PER_STATEMENT ranges (two parameters each). A lightweight DELETE
+# costs about the same for one symbol as for many, so the old rows of up to
+# RENAMES_PER_DELETE logged renames are removed by one statement per table.
+RANGES_PER_STATEMENT = 150
+RENAMES_PER_DELETE = 50
+
+
+def date_ranges(dates: Iterable[date], keep: Iterable[date] = ()) -> List[Tuple[date, date]]:
+    """The fewest [first, last] ranges that cover ``dates`` and no date in ``keep``.
+
+    ``keep`` are stored dates that must survive; a range never spans one, so a
+    range may include weekends and holidays, where nothing is stored.
+    """
+    doomed, kept = set(dates), set(keep)
+    ranges: List[Tuple[date, date]] = []
+    start = last = None
+    for day in sorted(doomed | kept):
+        if day in kept:
+            if start is not None:
+                ranges.append((start, last))
+            start = last = None
+        elif start is None:
+            start = last = day
+        else:
+            last = day
+    if start is not None:
+        ranges.append((start, last))
+    return ranges
+
+
+@dataclass
+class PendingDelete:
+    """A logged rename's old rows, waiting for the next batched DELETE."""
+
+    table: str
+    ticker: str
+    dates: Set[date]
+    keep: Set[date]  # the old symbol's other stored dates, which must survive
+    stamp: int  # newest backed-up lastupdated, as a Unix time on the server
+    result: "RenameResult"
+
+
+def _where_ranges(items: Sequence[Tuple[str, Sequence[Tuple[date, date]]]]) -> Tuple[str, Dict[str, Any]]:
+    """``(ticker = t AND (date BETWEEN a AND b OR ...)) OR ...`` with its parameters."""
+    clauses, params = [], {}
+    for i, (ticker, ranges) in enumerate(items):
+        params[f"t{i}"] = ticker
+        spans = []
+        for j, (lo, hi) in enumerate(ranges):
+            params[f"a{i}_{j}"], params[f"b{i}_{j}"] = lo, hi
+            spans.append(f"date BETWEEN {{a{i}_{j}:Date}} AND {{b{i}_{j}:Date}}")
+        clauses.append(f"(ticker = {{t{i}:String}} AND ({' OR '.join(spans)}))")
+    return " OR ".join(clauses), params
+
+
+def range_statements(
+    items: Sequence[Tuple[str, Sequence[Tuple[date, date]]]],
+) -> List[List[Tuple[str, List[Tuple[date, date]]]]]:
+    """Group (ticker, ranges) into statements of at most RANGES_PER_STATEMENT ranges."""
+    statements: List[List[Tuple[str, List[Tuple[date, date]]]]] = [[]]
+    used = 0
+    for ticker, ranges in items:
+        ranges = list(ranges)
+        while ranges:
+            if used == RANGES_PER_STATEMENT:
+                statements.append([])
+                used = 0
+            take = ranges[: RANGES_PER_STATEMENT - used]
+            ranges = ranges[len(take):]
+            statements[-1].append((ticker, take))
+            used += len(take)
+    return [s for s in statements if s]
+
+
 def is_memory_limit_error(error: Exception) -> bool:
     text = str(error)
     return "MEMORY_LIMIT_EXCEEDED" in text or "Code: 241" in text
@@ -525,6 +603,7 @@ class PriceRenamer:
         self._work: List[Tuple[int, str, Rename]] = []
         self._position = 0
         self._renames_from: Dict[str, List[Rename]] = defaultdict(list)
+        self._pending: List[PendingDelete] = []
 
     # reads
 
@@ -696,6 +775,22 @@ class PriceRenamer:
         for index, table, rename in self._work:
             last_use[(table, rename.old)] = last_use[(table, rename.new)] = index
 
+        try:
+            results = self._run_work(all_renames, last_use)
+        except Exception:
+            # The renames already logged are safe to finish; try once, then
+            # report the original failure. What stays queued (or everything,
+            # after an interrupt) is removed by _finish on the next run.
+            if self._pending:
+                try:
+                    self._flush_deletes()
+                except Exception:
+                    logger.exception("Removing the old rows of the logged renames failed too")
+            raise
+        self._flush_deletes()
+        return results
+
+    def _run_work(self, all_renames: Sequence[Rename], last_use: Dict[Tuple[str, str], int]) -> List[RenameResult]:
         results: List[RenameResult] = []
         for index, table, rename in self._work:
             self._position = index
@@ -747,13 +842,15 @@ class PriceRenamer:
         backed_up = sorted({
             _as_date(r[0]) for r in self._query(f"SELECT DISTINCT date FROM {self.tables.backup} WHERE {where}", params)
         })
-        left = sorted({b.date for b in self._bars_for(table, rename.old)} & set(backed_up))
+        stored = {b.date for b in self._bars_for(table, rename.old)}
+        left = sorted(stored & set(backed_up))
         if left:
             result.detail = f"{len(left)} backed-up row(s) still stored under {rename.old}"
             if self.apply:
-                result.kept_newer = self._delete(table, rename, left)
+                self._queue_delete(table, rename, left, stored - set(left), result)
                 result.detail += "; removed"
-            self._bars[(table, rename.old)] = [b for b in self._bars_for(table, rename.old) if b.date not in set(left)]
+            gone = set(left)
+            self._bars[(table, rename.old)] = [b for b in self._bars_for(table, rename.old) if b.date not in gone]
         return result
 
     def _backup_key(self, table: str, rename: Rename) -> Tuple[str, Dict[str, Any]]:
@@ -763,50 +860,100 @@ class PriceRenamer:
             {"s": table, "o": rename.old, "n": rename.new, "d": rename.date},
         )
 
-    def _delete(self, table: str, rename: Rename, dates: Sequence[date]) -> List[date]:
-        """Remove the old symbol's backed-up rows, and nothing newer.
+    def _queue_delete(
+        self, table: str, rename: Rename, dates: Sequence[date], keep: Set[date], result: RenameResult,
+    ) -> None:
+        """Queue the removal of a logged rename's backed-up old rows.
 
-        A date where the old symbol now has a row newer than the newest
-        backed-up copy (the loader wrote it meanwhile) is left alone and
-        returned. The stamp is read from the backup on the server, in its own
-        time zone. The DELETE itself filters on dates only: a condition on
-        ``lastupdated``, the table's version column, turns a lightweight delete
-        into a slow mutation.
+        ``keep`` are the old symbol's other stored dates. The rows are removed
+        by the next batched DELETE (``_flush_deletes``); a crash before it
+        leaves the rename logged with its rows stored, which ``_finish``
+        removes on the next run.
         """
+        self._flush_before_touching(table, rename.old)
         where, params = self._backup_key(table, rename)
         rows = self._query(f"SELECT max(toUnixTimestamp(lastupdated)) FROM {self.tables.backup} WHERE {where}", params)
         if not rows or rows[0][0] is None:
             raise RuntimeError(f"no backup rows for {table} {rename.old} -> {rename.new}; refusing to delete")
-        newer = {
-            _as_date(r[0]) for r in self._query(
-                f"SELECT DISTINCT date FROM {self.tables.price(table)} WHERE ticker = {{t:String}} "
-                "AND has({d:Array(Date)}, date) AND toUnixTimestamp(lastupdated) > {s:UInt32}",
-                {"t": rename.old, "d": list(dates), "s": int(rows[0][0])},
+        self._pending.append(PendingDelete(table, rename.old, set(dates), set(keep), int(rows[0][0]), result))
+        if len(self._pending) >= RENAMES_PER_DELETE:
+            self._flush_deletes()
+
+    def _flush_before_touching(self, table: str, *tickers: str) -> None:
+        """Run the queued DELETE first if it covers a symbol about to be written.
+
+        A rename that fills dates under a symbol whose old rows are still
+        queued for removal could otherwise have its new rows removed.
+        """
+        if any(p.table == table and p.ticker in tickers for p in self._pending):
+            self._flush_deletes()
+
+    def _flush_deletes(self) -> None:
+        """Remove every queued rename's old rows, and nothing newer or unknown.
+
+        For each table, one read finds every stored date inside the queued
+        ranges with its newest stamp. A date with a row newer than the
+        rename's newest backed-up copy (the loader wrote it meanwhile) is kept
+        and reported (``kept_newer``); so is any stored date the rename did
+        not back up. Then one lightweight DELETE per RANGES_PER_STATEMENT
+        ranges removes the rest. The DELETE filters on symbol and dates only:
+        a condition on ``lastupdated``, the table's version column, turns a
+        lightweight delete into a slow mutation.
+        """
+        pending, self._pending = self._pending, []
+        for table in PRICE_TABLES:
+            items = [p for p in pending if p.table == table]
+            if not items:
+                continue
+            price_table = self.tables.price(table)
+            found: Dict[str, Dict[date, int]] = defaultdict(dict)
+            for statement in range_statements([(p.ticker, date_ranges(p.dates, p.keep)) for p in items]):
+                where, params = _where_ranges(statement)
+                for ticker, day, stamp in self._query(
+                    f"SELECT ticker, date, max(toUnixTimestamp(lastupdated)) FROM {price_table} "
+                    f"WHERE {where} GROUP BY ticker, date",
+                    params,
+                ):
+                    found[str(ticker)][_as_date(day)] = int(stamp)
+            targets = []
+            for p in items:
+                stored = found.get(p.ticker, {})
+                newer = sorted(d for d in p.dates if stored.get(d, 0) > p.stamp)
+                unknown = sorted(d for d in stored if d not in p.dates)
+                if newer:
+                    logger.warning(
+                        "%s %s: %d date(s) have rows newer than the backup and are kept: %s",
+                        table, p.ticker, len(newer), ", ".join(str(d) for d in newer[:10]),
+                    )
+                if unknown:
+                    logger.warning(
+                        "%s %s: %d stored date(s) inside the ranges were not backed up and are kept: %s",
+                        table, p.ticker, len(unknown), ", ".join(str(d) for d in unknown[:10]),
+                    )
+                p.result.kept_newer = newer
+                doomed = [d for d in p.dates if d in stored and stored[d] <= p.stamp]
+                if doomed:
+                    targets.append((p.ticker, date_ranges(doomed, p.keep | set(newer) | set(unknown))))
+            for statement in range_statements(targets):
+                where, params = _where_ranges(statement)
+                self.client.command(f"DELETE FROM {price_table} WHERE {where}", parameters=params)
+            logger.info(
+                "Removed the old rows of %d rename(s) from %s in %d statement(s)",
+                len(targets), table, len(range_statements(targets)) if targets else 0,
             )
-        }
-        if newer:
-            logger.warning(
-                "%s %s: %d date(s) have rows newer than the backup and are kept: %s",
-                table, rename.old, len(newer), ", ".join(str(d) for d in sorted(newer)[:10]),
-            )
-        doomed = [d for d in dates if d not in newer]
-        if doomed:
-            self.client.command(
-                f"DELETE FROM {self.tables.price(table)} WHERE ticker = {{t:String}} AND has({{d:Array(Date)}}, date)",
-                parameters={"t": rename.old, "d": doomed},
-            )
-        return sorted(newer)
 
     def _write(self, result: RenameResult) -> None:
         """Back up, fill, log, remove: in that order, so a crash loses nothing.
 
         A crash before the log leaves the rename unlogged; the next run applies
         it again, finding the filled dates superseded, and backs up only the
-        dates the backup lacks for this rename. A crash after the log leaves
-        old rows stored; the next run removes them (``_finish``). Each insert
-        spans at most MONTHS_PER_INSERT monthly partitions.
+        dates the backup lacks for this rename. The removal is queued and runs
+        in a batched DELETE (``_flush_deletes``); a crash after the log leaves
+        old rows stored, and the next run removes them (``_finish``). Each
+        insert spans at most MONTHS_PER_INSERT monthly partitions.
         """
         table, rename = result.table, result.rename
+        self._flush_before_touching(table, rename.old, rename.new)
         price_table = self.tables.price(table)
         bar_cols = list(BAR_COLUMNS) + ["lastupdated"]
         where, params = self._backup_key(table, rename)
@@ -852,7 +999,8 @@ class PriceRenamer:
                 "actions_row",
             ],
         )
-        result.kept_newer = self._delete(table, rename, removed_dates)
+        stored = {b.date for b in self._bars_for(table, rename.old)}
+        self._queue_delete(table, rename, removed_dates, stored - set(removed_dates), result)
         logger.info(
             "Applied %s %s -> %s (%s): moved %d, superseded %d, kept %d, px %.6g, tr %.6g",
             table, rename.old, rename.new, rename.date,
