@@ -285,3 +285,29 @@ def test_a_failed_report_time_read_leaves_the_benchmark_unavailable():
     benchmark = report["metric_metadata"]["benchmark"]
     assert (benchmark["status"], benchmark["reason"]) == ("unavailable", "benchmark_read_failed")
     assert report["costs"]["stated"] is True  # the rest of the report is still built
+
+
+def test_v3_report_counts_unsized_orders_and_sessions_without_a_price():
+    # ADR 0042: the runtime records orders it could not size and symbols without a price.
+    records = [
+        {"session": "2025-06-03", "no_price": {"holdings": [], "candidates": ["SATS"]},
+         "unsized": [{"symbol": "SATS", "target_weight": 0.1, "reason": "no price"}]},
+        {"session": "2025-06-16", "no_price": {"holdings": ["AAA"], "candidates": ["SATS"]}},
+        {"session": "2025-06-17"},
+    ]
+    client = _Client({"v3_sessions": json.dumps({**V3_SESSIONS, "slot_records": records})})
+
+    report = get_backtest_report(client, RUN_ID)
+
+    gaps = report["data_quality"]["price_gaps"]
+    assert (gaps["unsized_orders"], gaps["holding_sessions_without_price"], gaps["candidate_sessions_without_price"]) == (1, 1, 2)
+    assert gaps["symbols_without_price"] == ["AAA", "SATS"]
+    assert gaps["unsized"][0]["session"] == "2025-06-03"
+    assert "price_gaps" in {w["code"] for w in report["validity_warnings"]}
+
+
+def test_a_v3_run_without_price_gaps_has_no_price_gap_warning(client):
+    report = get_backtest_report(client, RUN_ID)
+
+    assert report["data_quality"]["price_gaps"]["unsized_orders"] == 0
+    assert "price_gaps" not in {w["code"] for w in report["validity_warnings"]}

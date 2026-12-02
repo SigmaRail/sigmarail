@@ -197,17 +197,17 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         anchor = self._anchor
         previous = _as_date(self.Securities[anchor].Exchange.Hours.GetPreviousTradingDay(self.Time))
         record = {"session": session.isoformat(), "data_through": previous.isoformat()}
-        held = [t for t, sym in self._symbols.items() if self.Portfolio[sym].Quantity != 0]
-        stale = sorted(
-            t for t in held
-            if t not in self._last_bars or self._last_bars[t].session != previous
-        )
-        if not self._last_bars or all(b.session != previous for b in self._last_bars.values()):
-            stale = stale or ["all symbols"]
-        if stale:
-            # ADR 0015: never decide on stale data; skip the session.
-            record.update({"skipped": True, "reason": f"no completed {previous.isoformat()} bar for {', '.join(stale)}"})
+        closes = self._benchmark["closes"]
+        loaded = any(b.session == previous for b in self._last_bars.values()) or (
+            bool(closes) and closes[-1]["session"] == previous.isoformat())
+        if not loaded:
+            # ADR 0015 and 0042: with no bars at all for the data date the data is not loaded;
+            # skip the session and alert. A single symbol without a bar is the rules' to handle
+            # (sym.price_known, acct.stale_positions); the session is decided.
+            reason = f"no completed {previous.isoformat()} bar for any symbol: data not loaded"
+            record.update({"skipped": True, "reason": reason})
             self._decisions.append(record)
+            self.Debug(f"SigmaRail v3 alert: session {session.isoformat()} skipped, {reason}")
             return
 
         orders = self._order_states()

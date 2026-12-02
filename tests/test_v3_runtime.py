@@ -160,49 +160,99 @@ def test_a_second_decision_on_the_same_data_date_is_skipped():
     assert rt.book.positions["SPY"].quantity == 190
 
 
-def test_a_candidate_without_a_raw_close_takes_no_target():
-    # SATS is a captured member, but LEAN has no bar for it on the data date (in run 2143c3bd
-    # its recycled ticker started in 2026). It ranks first by ticker; before #138 it took the
-    # only slot and the run failed with "SATS: no raw close for the decision date".
+def test_an_unpriced_candidate_keeps_its_place_but_its_weight_is_unsized():
+    # ADR 0042: SATS is a captured member with no bar on the data date (run 2143c3bd's recycled
+    # ticker). The entry rule does not ask for a price, so SATS takes the one slot (allocation
+    # runs before orders), and its weight cannot become shares: it is traced as unsized.
     rt = StrategyRuntime(SPY_DOC, {}, capture_for(DAYS, tickers=("SATS", "SPY")), initial_cash=100_000.0)
 
     intents = rt.decide(Broker(100_000.0).context(DAYS[1], DAYS[0], {"target": 0.95}))
 
-    assert [(i.symbol, i.quantity) for i in intents] == [("SPY", 190)]
+    assert intents == []
     record = rt.records[0]
-    assert record["allocation"]["unpriced"] == ["SATS"]
-    assert record["allocation"]["targets"] == {"SPY": 0.95}
-    sats = next(t for t in record["portfolio"] if t["symbol"] == "SATS")
-    assert (sats["skipped"], sats["rules"]) == ("no raw close for the decision date", [])
-    assert {"symbol": "SATS", "status": "skipped", "weight": 0.0,
-            "reason": "no raw close for the decision date"} in record["allocation"]["decisions"]
+    assert record["allocation"]["targets"] == {"SATS": 0.95}
+    assert record["unsized"] == [{"symbol": "SATS", "target_weight": 0.95,
+                                  "reason": "no price for the data date to convert a weight to shares"}]
+    assert record["no_price"] == {"holdings": [], "candidates": ["SATS"]}
 
 
-def test_an_unpriced_candidate_spends_no_once_rule():
-    # A once-per-strategy entry rule must go to the priced candidate, not the unpriced one.
-    doc = json.loads(json.dumps(SPY_DOC))
+def _entry_needs_price(doc):
+    doc = json.loads(json.dumps(doc))
+    rule = doc["portfolio"]["rules"][0]
+    rule["when"] = {"type": "all", "items": [rule["when"], {"type": "ref", "ns": "sym", "field": "price_known"}]}
+    return doc
+
+
+def test_an_entry_rule_that_asks_for_a_price_leaves_the_slot_to_priced_candidates():
+    # The recipe: add sym.price_known to the entry rule. SATS then matches no Portfolio rule,
+    # the ADR 0006 default gives it no target, and SPY gets the slot.
+    doc = _entry_needs_price(SPY_DOC)
     doc["portfolio"]["rules"][0]["once"] = "strategy"
     rt = StrategyRuntime(doc, {}, capture_for(DAYS, tickers=("SATS", "SPY")), initial_cash=100_000.0)
 
     intents = rt.decide(Broker(100_000.0).context(DAYS[1], DAYS[0], {"target": 0.95}))
 
     assert [(i.symbol, i.quantity) for i in intents] == [("SPY", 190)]
-    # The single strategy-wide firing went to SPY; SATS's rules never ran.
     traces = {t["symbol"]: t for t in rt.records[0]["portfolio"]}
+    assert [r["status"] for r in traces["SATS"]["rules"]] == ["false"]  # no once spent
     assert [r["status"] for r in traces["SPY"]["rules"]] == ["matched"]
-    assert traces["SATS"]["rules"] == []
-    assert "SATS" in rt.insights  # still a candidate at the next decision
+    assert "unsized" not in rt.records[0]
 
 
-def test_a_held_position_without_a_bar_is_recorded():
-    rt = StrategyRuntime(SPY_DOC, {}, capture_for(DAYS), initial_cash=100_000.0)
+def test_a_share_target_for_a_symbol_never_priced_is_unsized():
+    doc = json.loads(json.dumps(SPY_DOC))
+    doc["portfolio"]["rules"][0]["then"] = [{"type": "target_quantity", "quantity": {"type": "lit", "value": 10}}]
+    rt = StrategyRuntime(doc, {}, capture_for(DAYS, tickers=("SATS",)), initial_cash=100_000.0)
+
+    assert rt.decide(Broker(100_000.0).context(DAYS[1], DAYS[0], {"target": 0.95})) == []
+    assert rt.records[0]["unsized"] == [{"symbol": "SATS", "target_quantity": 10,
+                                         "reason": "no price in this run to weigh a share target"}]
+
+
+def _held_then_stale(doc):
+    """Buy 190 SPY at D1's open, then decide D2 with no SPY bar for D1."""
+    rt = StrategyRuntime(doc, {}, capture_for(DAYS), initial_cash=100_000.0)
     broker = Broker(100_000.0)
     broker.submit(rt.decide(broker.context(DAYS[1], DAYS[0], {"target": 0.95})), DAYS[1])
     broker.open_session(DAYS[1])
     ctx = broker.context(DAYS[2], DAYS[1], {"target": 0.95})
-    rt.decide(type(ctx)(**{**ctx.__dict__, "bars": {}}))
+    return rt, rt.decide(type(ctx)(**{**ctx.__dict__, "bars": {}}))
 
-    assert rt.records[-1]["unpriced_holdings"] == ["SPY"]
+
+def test_a_stale_holding_is_unchanged_by_default_and_rules_see_the_facts():
+    rt, intents = _held_then_stale(SPY_DOC)
+
+    assert intents == []  # Portfolio and Risk match nothing: the holding is unchanged (ADR 0006)
+    assert rt.records[-1]["no_price"] == {"holdings": ["SPY"], "candidates": []}
+    values = rt.book.namespaces("SPY", max_positions=1)
+    assert (values[("sym", "price_known")], values[("sym", "sessions_since_price")]) == (False, 1)
+    assert values[("acct", "stale_positions")] == 1
+    assert values[("acct", "stale_weight")] == pytest.approx(values[("pos", "weight")])
+
+
+def test_a_risk_rule_can_exit_a_stale_holding_without_a_price():
+    # The recipe: exit a holding stale for N sessions. The exit is sized in shares.
+    doc = json.loads(json.dumps(SPY_DOC))
+    doc["risk"] = {"rules": [{
+        "id": "r1", "label": "Exit when stale",
+        "when": {"type": "gte", "left": {"type": "ref", "ns": "sym", "field": "sessions_since_price"},
+                 "right": {"type": "lit", "value": 1}},
+        "then": [{"type": "exit_fraction", "fraction": {"type": "lit", "value": 1}}],
+    }]}
+    rt, intents = _held_then_stale(doc)
+
+    assert [(i.symbol, i.quantity) for i in intents] == [("SPY", -190)]
+    assert "unsized" not in rt.records[-1]
+
+
+def test_price_fields_of_a_priced_and_a_never_priced_symbol():
+    rt = StrategyRuntime(SPY_DOC, {}, capture_for(DAYS, tickers=("SATS", "SPY")), initial_cash=100_000.0)
+    rt.decide(Broker(100_000.0).context(DAYS[1], DAYS[0], {"target": 0.95}))
+
+    spy, sats = rt.book.namespaces("SPY", max_positions=1), rt.book.namespaces("SATS", max_positions=1)
+    assert (spy[("sym", "price_known")], spy[("sym", "sessions_since_price")]) == (True, 0)
+    assert (sats[("sym", "price_known")], sats[("sym", "sessions_since_price")]) == (False, None)
+    assert (spy[("acct", "stale_positions")], spy[("acct", "stale_weight")]) == (0, 0.0)
 
 def _ref(ns, field):
     return {"type": "ref", "ns": ns, "field": field}

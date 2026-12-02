@@ -531,9 +531,38 @@ def _v3_accounting_ledger(v3_sessions: Any) -> dict[str, Any] | None:
     }
 
 
+def v3_price_gaps(v3_sessions: Any) -> dict[str, Any] | None:
+    """ADR 0042 data-quality findings of a version 3 run: orders it could not size, and
+    symbol-sessions without a price. Gaps the pre-run coverage check (ADR 0003) missed."""
+    if not isinstance(v3_sessions, dict) or not isinstance(v3_sessions.get("slot_records"), list):
+        return None
+    unsized: list[dict[str, Any]] = []
+    holdings = candidates = 0
+    symbols: set[str] = set()
+    for record in v3_sessions["slot_records"]:
+        if not isinstance(record, dict):
+            continue
+        for item in record.get("unsized") or []:
+            if isinstance(item, dict):
+                unsized.append({"session": record.get("session"), **item})
+        no_price = record.get("no_price") if isinstance(record.get("no_price"), dict) else {}
+        holdings += len(no_price.get("holdings") or [])
+        candidates += len(no_price.get("candidates") or [])
+        symbols.update(no_price.get("holdings") or [])
+        symbols.update(no_price.get("candidates") or [])
+    return {
+        "unsized_orders": len(unsized),
+        "unsized": unsized[:50],
+        "holding_sessions_without_price": holdings,
+        "candidate_sessions_without_price": candidates,
+        "symbols_without_price": sorted(symbols),
+    }
+
+
 def _validity_warnings(
     run: dict[str, Any], artifact_types: list[str], benchmark: dict[str, Any],
     accounting: dict[str, Any], lineage: dict[str, Any], costs: dict[str, Any] | None = None,
+    price_gaps: dict[str, Any] | None = None,
 ) -> list[dict[str, str]]:
     """Return fixed, actionable warnings for unresolved validity dimensions."""
     warnings: list[dict[str, str]] = []
@@ -557,6 +586,11 @@ def _validity_warnings(
     if costs is not None and costs.get("stated") is not True:
         add("costs_unstated", "The run did not state fees and slippage; results are not cost-adjusted.",
             "Re-run with explicit costAssumptions (commission_per_share, commission_minimum, slippage_bps).")
+    if price_gaps and (price_gaps.get("unsized_orders") or price_gaps.get("symbols_without_price")):
+        add("price_gaps",
+            f"{price_gaps['unsized_orders']} order(s) could not be sized and "
+            f"{len(price_gaps['symbols_without_price'])} symbol(s) had sessions without a price.",
+            "Review data_quality.price_gaps: a capture row without a LEAN bar is a coverage gap (ADR 0042).")
     if lineage.get("exact_reproduction_available") is not True:
         add("historical_snapshot_incomplete", "Historical strategy or data-version evidence is incomplete.",
             "Review provenance.strategy_lineage.missing_evidence and preserve a verified run-bound snapshot with frozen data versions.")
@@ -984,9 +1018,10 @@ def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
         "information_ratio": run.get("information_ratio") if benchmark["status"] == "available" else None,
     }
     costs = _run_costs(accounting_ledger)
+    price_gaps = v3_price_gaps(v3_sessions)
     validity_warnings = _validity_warnings(
         run, artifact_types, benchmark,
-        reconcile_accounting(evidence), lineage, costs,
+        reconcile_accounting(evidence), lineage, costs, price_gaps,
     )
 
     return {
@@ -1026,6 +1061,7 @@ def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
         "artifact_refs": artifact_refs,
         "accounting_evidence": _accounting_summary(accounting_ledger, order_events),
         **({"v3_sessions": v3_sessions} if v3_sessions is not None else {}),
+        **({"data_quality": {"price_gaps": price_gaps}} if price_gaps is not None else {}),
         "provenance": {
             "git_commit": run.get("git_commit"),
             "git_branch": run.get("git_branch"),

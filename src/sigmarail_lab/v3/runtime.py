@@ -21,6 +21,11 @@ Every slot also reads the decision date's market row (``mkt``) and, when the doc
 declares one, the confirmed ``regime`` state (ADR 0033). While entries are paused
 (``acct.paused``), targets that open or add to a position are dropped; exits still run.
 
+Symbols without a close for the data date (ADR 0042): rules see ``sym.price_known``,
+``sym.sessions_since_price``, ``acct.stale_positions`` and ``acct.stale_weight`` and decide,
+with ADR 0006 defaults. The runtime only refuses what it cannot size: a nonzero weight target
+without a price is traced as ``unsized``; exits and share targets are placed.
+
 No match means the ADR 0006 default for that slot. Every rule result, effect, allocation
 decision and order is recorded in ``self.records`` (one record per session).
 
@@ -209,22 +214,14 @@ class StrategyRuntime:
         record["portfolio"] = []
         desired: dict[str, Desired] = {}
         quantity_targets: dict[str, int] = {}
-        unpriced: list[str] = []
+        # ADR 0042: rules see sym.price_known and decide; the runtime only refuses what it
+        # cannot size, and records it.
+        unsized: list[dict[str, Any]] = []
         for symbol in sorted(set(live) | set(held)):
             if symbol not in row_values:
                 row_values[symbol] = self._row_ns(self.capture.other(context.data_through, symbol), in_universe=False)
             values = {**row_values[symbol], **self._state_ns(symbol, max_positions),
                       **self._cand_ns(live.get(symbol)), **common}
-            if symbol not in self.book.positions and symbol not in context.bars:
-                # A candidate with no raw close for the decision date cannot be sized or
-                # traded (ADR 0015: stale data is never used). Its Portfolio rules do not run,
-                # so no ``once`` rule is spent on it; it takes no target and leaves its place
-                # in the allocation to priced candidates. Its insight stays live, so it is
-                # considered again at the next decision.
-                unpriced.append(symbol)
-                record["portfolio"].append({"symbol": symbol, "rules": [], "stopped_by": None,
-                                            "skipped": "no raw close for the decision date"})
-                continue
             trace = self._run("portfolio", symbol, values)
             for e in trace.effects:
                 if isinstance(e, fx.Exit):
@@ -232,7 +229,14 @@ class StrategyRuntime:
                 elif isinstance(e, fx.TargetWeight):
                     desired[symbol] = Desired(weight=float(e.weight))
                 elif isinstance(e, fx.TargetQuantity):
-                    price = self._price(symbol)
+                    # Sized in shares (ADR 0042); its allocation weight uses the last known close.
+                    price = self.book.last_prices.get(symbol)
+                    if price is None:
+                        # Never priced in this run: there is no close to weigh it, and LEAN
+                        # cannot fill a security that has never had a price.
+                        unsized.append({"symbol": symbol, "target_quantity": int(e.quantity),
+                                        "reason": "no price in this run to weigh a share target"})
+                        continue
                     quantity_targets[symbol] = int(e.quantity)
                     equity = self.book.equity()
                     desired[symbol] = Desired(weight=(e.quantity * price / equity) if equity > 0 else 0.0)
@@ -243,16 +247,13 @@ class StrategyRuntime:
         result = allocate(self.allocation, desired=desired, holdings=holdings,
                           rows={s: v for s, v in row_values.items()}, params=param_ns)
         targets = dict(result.targets)
-        record["allocation"] = {"unpriced": unpriced, "limits": result.limits,
-                                "decisions": [d.__dict__ for d in result.decisions] + [
-                                    {"symbol": s, "status": "skipped", "weight": 0.0,
-                                     "reason": "no raw close for the decision date"} for s in unpriced],
-                                "targets": targets}
-        # Held positions keep their last close for sizing when the data date has no bar. The
-        # LEAN harness skips such a session before deciding; a direct caller sees it recorded.
-        stale_holdings = sorted(s for s in held if s not in context.bars)
-        if stale_holdings:
-            record["unpriced_holdings"] = stale_holdings
+        record["allocation"] = {"limits": result.limits,
+                                "decisions": [d.__dict__ for d in result.decisions], "targets": targets}
+        no_price = {"holdings": self.book.stale_holdings(),
+                    "candidates": sorted(s for s in live if s not in self.book.positions
+                                         and not self.book.price_known(s))}
+        if no_price["holdings"] or no_price["candidates"]:
+            record["no_price"] = no_price
 
         # 4. Risk.
         if "risk" in self.slots:
@@ -287,11 +288,21 @@ class StrategyRuntime:
             if self.book.namespaces(symbol, max_positions=None)[("order", "is_pending")]:
                 record["execution"].append({"symbol": symbol, "skipped": "an order is already pending"})
                 continue
-            price = self._price(symbol)
-            want = quantity_targets.get(symbol)
-            if want is None:
-                want = whole_shares(targets[symbol], equity, price)
             held_qty = self.book.positions[symbol].quantity if symbol in self.book.positions else 0
+            want = quantity_targets.get(symbol)
+            if want is None and targets[symbol] == 0:
+                want = 0  # a full exit is sized in shares and needs no price
+            elif want is None and not self.book.price_known(symbol):
+                if held_qty and targets[symbol] == holdings.get(symbol):
+                    continue  # an unchanged holding (ADR 0006)
+                # ADR 0042: a weight cannot become shares without a close for the data date.
+                unsized.append({"symbol": symbol, "target_weight": targets[symbol],
+                                "reason": "no price for the data date to convert a weight to shares"})
+                record["execution"].append({"symbol": symbol, "unsized": True,
+                                            "target_weight": targets[symbol]})
+                continue
+            elif want is None:
+                want = whole_shares(targets[symbol], equity, self._price(symbol))
             delta = want - held_qty
             if delta == 0:
                 continue
@@ -309,6 +320,8 @@ class StrategyRuntime:
                                        tag=f"v3:{trace.matched[0] if trace.matched else 'execution'}",
                                        reason={"target_weight": targets[symbol], "target_quantity": want}))
             self.book.order_submitted(symbol, int(delta))
+        if unsized:
+            record["unsized"] = unsized
         record["orders"] = [i.to_dict() for i in intents]
         record["state"] = {"cash": self.book.cash, "equity": self.book.equity(),
                            "positions": {s: p.quantity for s, p in self.book.positions.items()},
