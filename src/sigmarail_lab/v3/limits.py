@@ -1,12 +1,24 @@
-"""Size limits of a version 3 run's records (#206). Pure Python: the LEAN harness reads them."""
+"""Size limits of a version 3 run's records (#206, #208). Pure Python: the LEAN harness reads them."""
+
+#: Peak memory a report takes per byte of the session record it reads, at most. Building a
+#: report decodes the whole record. Measured with tracemalloc at about 9.5 for records of
+#: 6 to 23 MB (Baseline's 43.5 MB record took about 410 MB more in production).
+#: ``tests/test_session_record_scale.py`` measures it and fails above this bound; re-measure
+#: with that test after changing how a report reads the record.
+REPORT_MEMORY_PER_RECORD_BYTE = 12
+
+#: Memory a single report may take: about a quarter of the local Docker VM's 8 GB, which
+#: also runs the live stack and LEAN.
+REPORT_MEMORY_BUDGET_BYTES = 2_400_000_000
 
 #: Largest session record (``sigmarail-v3-sessions.json``) SigmaRail stores and reports, in
-#: bytes of JSON. Stored, it is compressed to about a tenth (Baseline's 2-year record: 43.5 MB
-#: to 3.9 MB). Building a report reads the whole record, which takes about ten times its size
-#: in memory (Baseline: about 410 MB more), so this limit needs about 2 GB of the local Docker
-#: VM's 8 GB.
-SESSION_RECORD_MAX_JSON_BYTES = 200_000_000
+#: bytes of JSON: the report memory budget over the memory a report takes per record byte.
+#: Stored, the record is compressed to about a tenth (Baseline's 2-year record: 43.5 MB to
+#: 3.9 MB).
+SESSION_RECORD_MAX_JSON_BYTES = REPORT_MEMORY_BUDGET_BYTES // REPORT_MEMORY_PER_RECORD_BYTE
 
 #: The LEAN harness projects the record's final size once this many sessions are recorded,
-#: and stops the run early if the projection is above the limit.
+#: and again after every later session. Each projection uses the faster of the average rate
+#: so far and the rate over the last this-many sessions, so a record that grows faster later
+#: in the run (holdings building up, turnover rising) is caught as it does.
 SESSION_RECORD_PROJECTION_AFTER = 20
