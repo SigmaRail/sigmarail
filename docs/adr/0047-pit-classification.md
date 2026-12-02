@@ -1,6 +1,6 @@
 # 0047. Classification fields are read as of the data date, and say when they can't be
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-01, #173), by the Lead under the owner's standing rule
 - **Date:** 2026-12-01
 - **Context doc:** [data-sources.md](../architecture/data-sources.md). The point-in-time record that 0016 calls for. Builds on 0003, 0014, 0021 (source names) and 0031/0032 (refresh). Issue #153.
 
