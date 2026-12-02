@@ -357,3 +357,16 @@ def test_v3_report_groups_trades_by_entry_setup():
     ]
     client = _Client({"v3_sessions": json.dumps(sessions)})
     assert get_backtest_report(client, RUN_ID)["trades_by_setup"]["by_setup"] == result["by_setup"]
+
+
+def test_v3_report_states_the_share_of_universe_rows_without_a_point_in_time_classification():
+    # ADR 0047 rule 4: the capture counts them and the session record carries the totals.
+    sessions = {**V3_SESSIONS, "universe_classification": {"rows": 40, "not_pit": 10}}
+    report = get_backtest_report(_Client({"v3_sessions": json.dumps(sessions)}), RUN_ID)
+
+    assert report["data_quality"]["classification"] == {
+        "universe_rows": 40, "rows_not_point_in_time": 10, "share_not_point_in_time": 0.25}
+
+
+def test_a_v3_run_captured_before_the_counts_has_no_classification_section(client):
+    assert "classification" not in get_backtest_report(client, RUN_ID)["data_quality"]

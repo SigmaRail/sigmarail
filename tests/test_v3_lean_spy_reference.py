@@ -65,11 +65,13 @@ def _seed_reference_screener(ch: dict) -> None:
     clickhouse(
         ch,
         f"""CREATE TABLE {DATABASE}.screener_price_tech_daily (
-            ticker String, date Date, lastupdated DateTime
+            ticker String, date Date, lastupdated DateTime,
+            classification_pit Bool DEFAULT false
         ) ENGINE = ReplacingMergeTree(lastupdated) ORDER BY (ticker, date)""",
     )
     rows = ", ".join(f"('SPY', '{day}', '2024-12-06 00:00:00')" for day in BARS)
-    clickhouse(ch, f"INSERT INTO {DATABASE}.screener_price_tech_daily VALUES {rows}")
+    # The capture counts members without a point-in-time classification (ADR 0047).
+    clickhouse(ch, f"INSERT INTO {DATABASE}.screener_price_tech_daily (ticker, date, lastupdated) VALUES {rows}")
 
 
 def test_spy_buy_and_hold_case_1_in_lean(pytestconfig, sigmarail_clickhouse_service, tmp_path):
