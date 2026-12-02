@@ -90,8 +90,9 @@ def build_failure_record(
 ) -> dict[str, Any]:
     """The ``algorithm_log`` artifact for a failed run.
 
-    ``container`` is ``{"oom_killed": bool, "exit_code": int | None}`` from Docker, or None
-    when the worker did not see how the container ended.
+    ``container`` is ``{"oom_killed": bool | None, "oom_event": bool, "exit_code": int | None}``
+    from Docker (``sigmarail_lab.container_watch``), or None when the worker did not see how the
+    container ended.
     """
     errors = runtime_errors(engine_log)
     last = algorithm_runtime_error(algorithm_log)
@@ -102,14 +103,21 @@ def build_failure_record(
     step = last_engine_step(engine_log)
     exit_code = (container or {}).get("exit_code")
     exited = f", exit code {exit_code}" if exit_code is not None else ""
-    if container and container.get("oom_killed"):
+    after = f" after: {step}" if step else ""
+    oom_killed = (container or {}).get("oom_killed")
+    oom_event = bool((container or {}).get("oom_event"))
+    if container and oom_killed:
         # #197: Docker's OOMKilled flag, so a memory kill is a fact, not a guess.
-        cause = f"LEAN's container was killed for memory (OOMKilled{exited})" + (f" after: {step}" if step else "") + "."
+        cause = f"LEAN's container was killed for memory (OOMKilled{exited}){after}."
+    elif container and oom_event and oom_killed is None:
+        # #204: the oom event without the container's state: say only what Docker reported.
+        cause = f"Docker reported an out-of-memory kill in LEAN's container{exited}{after}."
     elif errors:
         cause = errors[0]["message"]
     elif step and container is not None:
-        cause = (f"LEAN stopped without a runtime error after: {step}. "
-                 f"Its container was not killed for memory (OOMKilled false{exited}).")
+        memory = ("a process in it was killed for memory, but the container was not OOM-killed"
+                  if oom_event else "it was not killed for memory")
+        cause = f"LEAN stopped without a runtime error after: {step}. Its container exited ({memory}{exited})."
     elif step:
         # #188: LEAN can stop with no runtime error, for example when its container is killed
         # for memory; the engine's last step is the only evidence of where.

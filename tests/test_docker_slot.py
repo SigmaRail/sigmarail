@@ -165,16 +165,35 @@ class _Stream:
         self.closed = True
 
 
-def _watch(events):
+def _watch(events, state=None):
+    def get(name):
+        if state is None:
+            raise NotFound("gone")
+        return SimpleNamespace(attrs={"State": state})
+
     client = SimpleNamespace(events=lambda **kwargs: _Stream(events), close=lambda: None,
-                             containers=SimpleNamespace(get=lambda name: (_ for _ in ()).throw(NotFound("gone"))))
+                             containers=SimpleNamespace(get=get))
     return ContainerWatch("sigmarail-lean-job", client=client).start()
 
 
-def test_the_watch_records_an_oom_kill_and_the_exit_code():
-    result = _watch([{"Action": "oom"}, {"Action": "die", "Actor": {"Attributes": {"exitCode": "137"}}}]).result()
-    assert result == ContainerExit(observed=True, oom_killed=True, exit_code=137)
-    assert result.as_record() == {"oom_killed": True, "exit_code": 137}
+DIED_137 = {"Action": "die", "Actor": {"Attributes": {"exitCode": "137"}}}
+
+
+def test_the_watch_reads_oom_killed_from_the_container_when_it_dies():
+    result = _watch([{"Action": "oom"}, DIED_137],
+                    state={"Status": "exited", "OOMKilled": True, "ExitCode": 137}).result()
+    assert result == ContainerExit(observed=True, oom_killed=True, exit_code=137, oom_event=True)
+    assert result.as_record() == {"oom_killed": True, "oom_event": True, "exit_code": 137}
+
+
+def test_an_oom_event_alone_is_not_an_oom_kill():
+    # #204: a child process was killed, the container was not OOM-killed and exited normally.
+    died_0 = {"Action": "die", "Actor": {"Attributes": {"exitCode": "0"}}}
+    result = _watch([{"Action": "oom"}, died_0], state={"Status": "exited", "OOMKilled": False}).result()
+    assert (result.oom_event, result.oom_killed, result.exit_code) == (True, False, 0)
+    # The container already gone: the state is unknown, not "killed".
+    gone = _watch([{"Action": "oom"}, DIED_137]).result()
+    assert (gone.oom_event, gone.oom_killed, gone.exit_code) == (True, None, 137)
 
 
 def test_the_watch_says_nothing_when_docker_said_nothing():
@@ -324,3 +343,28 @@ def test_the_worker_pulls_a_missing_image_before_the_slot(monkeypatch):
     monkeypatch.setattr(docker, "from_env", lambda: fake)
     runner._ensure_lean_image("ghcr.io/sigmarail/lean/lean-clickhouse@sha256:abc")
     assert pulled == ["ghcr.io/sigmarail/lean/lean-clickhouse@sha256:abc"]
+
+
+def test_a_legacy_job_reports_its_wait_and_can_be_cancelled(monkeypatch, tmp_path):
+    # #204: on the ClickHouse job path the wait is written to the job row and cancellation is checked.
+    from datetime import datetime
+
+    from sigmarail_studio_mcp.backtest_runner import runner
+
+    seen = {}
+
+    def acquire(owner, container, *, wait_seconds, on_wait, should_stop):
+        on_wait("slot held by test ci-1-lean-smoke", 15)
+        seen["cancelled"] = should_stop()
+        raise docker_slot.SlotWaitCancelled("slot held by test ci-1-lean-smoke")
+
+    lines = []
+    monkeypatch.setattr(docker_slot, "acquire", acquire)
+    monkeypatch.setattr(runner, "_clickhouse_job_status", lambda job_id: "cancelled")
+    monkeypatch.setenv(runner.DOCKER_SLOT_WAIT_ENV, "60")
+
+    result = runner._take_docker_slot("job1", postgres_control=False, runner_id="r",
+                                      started_at=datetime(2026, 12, 2), output_path=tmp_path,
+                                      report_legacy=lines.append)
+    assert result is False and seen["cancelled"] is True
+    assert lines == ["Waiting for Docker: slot held by test ci-1-lean-smoke"]
