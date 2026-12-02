@@ -29,9 +29,16 @@ from sigmarail.sharadar_client import (
     TICKERS_QUERY_TABLE,
     download_table_with_pagination,
 )
-from sigmarail.splice_price_history import splice_downloaded_price_csvs
+from sigmarail.splice_price_history import splice_downloaded_price_csvs, splice_older_bars_from_csv
 
 logger = logging.getLogger(__name__)
+
+# ADR 0024, "Consequences": each daily load fetches the window of any newly
+# renamed symbol and applies the day's renames. Renames dated within this many
+# days are checked on each load, so a missed or failed night is caught up and a
+# refused rename is reported again until it ages out.
+RENAME_LOOKBACK_DAYS = 30
+RENAME_TABLES = {"actions", "sep", "sfp"}
 
 
 def _redact_sensitive_text(value: object) -> str:
@@ -639,6 +646,90 @@ class DataLoader:
             return False
 
 
+def recent_renames(renames: Sequence[Any], today: date, lookback_days: int = RENAME_LOOKBACK_DAYS) -> List[Any]:
+    """The renames dated within ``lookback_days`` of ``today``."""
+    cutoff = today - timedelta(days=lookback_days)
+    return [r for r in renames if cutoff <= r.date <= today]
+
+
+def logged_renames(client: Any, log_table: str = "price_rename_log") -> set:
+    """(rename_date, old, new) of every rename in the move log; empty before the first apply."""
+    if not client.query(f"EXISTS TABLE {log_table}").result_rows[0][0]:
+        return set()
+    return {
+        (_as_date(d), str(old), str(new))
+        for d, old, new in client.query(
+            f"SELECT DISTINCT rename_date, old_ticker, new_ticker FROM {log_table}"
+        ).result_rows
+    }
+
+
+def _as_date(value: Any) -> date:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    return date.fromisoformat(str(value)[:10])
+
+
+def apply_new_renames(
+    loader: "DataLoader",
+    *,
+    apply: bool = False,
+    today: Optional[date] = None,
+    lookback_days: int = RENAME_LOOKBACK_DAYS,
+) -> List[Any]:
+    """Fetch each newly renamed symbol's served window, then check or apply the recent renames.
+
+    ADR 0024 rule 3, "Fetch first": before a new rename is checked, the new
+    symbol's full served window is downloaded (SEP and SFP, all dates) and
+    loaded like any vendor download, so the checks compare the vendor's
+    current rows. Renames already in the move log are not fetched again.
+    Without ``apply`` the renamer only reads and the report says what it
+    would move; with it, rows are backed up, moved, logged and removed, and
+    a logged rename whose old rows a crash left stored is finished. Refused
+    renames are reported, not forced. Raises if a download or load fails, so
+    the daily update stops before populate.
+    """
+    from sigmarail.price_renames import PriceRenamer, report
+
+    today = today or date.today()
+    renamer = PriceRenamer(loader.client, apply=apply)
+    renames = recent_renames(renamer.distinct_renames(), today, lookback_days)
+    if not renames:
+        logger.info("No ACTIONS renames in the last %d days", lookback_days)
+        return []
+    logged = logged_renames(loader.client)
+    to_fetch = sorted({r.new for r in renames if (r.date, r.old, r.new) not in logged})
+    if to_fetch:
+        logger.info("Fetching the served window of %d renamed symbol(s): %s", len(to_fetch), ", ".join(to_fetch))
+        for table in ("SEP", "SFP"):
+            path, count, _ = loader.download_data(table, incremental=False, tickers=to_fetch)
+            if not count or path is None:
+                continue
+            splice_older_bars_from_csv(loader.client, table.lower(), path)
+            if not load_single_csv(str(path.relative_to(loader.data_dir)), table.lower()):
+                raise RuntimeError(f"loading {path.name} into {table.lower()} failed")
+    symbols = {r.old for r in renames} | {r.new for r in renames}
+    results = renamer.run(renames=renames, tickers=symbols)
+    print(report(results, applied=apply), flush=True)
+    return results
+
+
+def should_check_renames(args: argparse.Namespace, successful_downloads: bool) -> bool:
+    """Only a full, successful daily download checks renames.
+
+    A scoped (``--tickers``) or bulk (``--years``) load, a load without
+    ACTIONS, SEP or SFP, or one whose downloads failed leaves renames for the
+    next full load.
+    """
+    if args.no_renames or not args.download or not successful_downloads:
+        return False
+    if args.tickers or args.years:
+        return False
+    return not args.tables or bool(RENAME_TABLES & {t.lower() for t in args.tables})
+
+
 # Actions that imply historical price restatement / metrics recalculation.
 RECALC_PRICE_ACTIONS = (
     'split',
@@ -738,6 +829,23 @@ def main() -> int:
         help=(
             'Optional ticker filter passed to Sharadar ticker= (paginated download only). '
             'Comma-separated or repeated, e.g. --tickers IESC or --tickers IESC,SFBS'
+        ),
+    )
+    parser.add_argument(
+        '--no-renames',
+        action='store_true',
+        help=(
+            'Skip the ACTIONS rename step after the load (ADR 0024). By default a full --download load '
+            f'fetches the symbols renamed in the last {RENAME_LOOKBACK_DAYS} days and reports what '
+            'their renames would move.'
+        ),
+    )
+    parser.add_argument(
+        '--apply-renames',
+        action='store_true',
+        help=(
+            'Apply those renames to stored SEP/SFP history: back up, move, log and remove rows. '
+            'Without it the rename step only reads and reports.'
         ),
     )
     parser.add_argument('--start-date', help='Start date for data download/population (YYYY-MM-DD)')
@@ -877,6 +985,19 @@ def main() -> int:
             logger.error("Failed to load CSV files")
             return 1
         logger.info("CSV file loading completed.")
+
+        # ADR 0024: fetch newly renamed symbols and check (or, with
+        # --apply-renames, apply) the recent renames, before backup so the
+        # fetched files are archived with the rest.
+        if should_check_renames(args, successful_downloads):
+            verb = "Applying" if args.apply_renames else "Checking (read-only)"
+            logger.info("%s recent ACTIONS renames against stored price history...", verb)
+            try:
+                apply_new_renames(loader, apply=args.apply_renames)
+            except Exception as e:
+                logger.error("The rename step failed: %s", _redact_sensitive_text(e))
+                return 1
+            logger.info("Rename step completed.")
 
         # Backup files if requested
         if args.backup:
