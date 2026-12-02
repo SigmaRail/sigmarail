@@ -82,8 +82,8 @@ class _FakeScreener:
             return _Result(["date"], [(date.fromisoformat(d),) for d in sorted(self.rows, reverse=True) if d <= through])
         day = self.rows.get(parameters["as_of"], {})
         names = ["ticker", "closeunadj", "adv20_dollar"]
-        if " IN " in sql:
-            wanted = {v for k, v in parameters.items() if k not in {"as_of", "row_limit"} and isinstance(v, str)}
+        if "has(" in sql:
+            wanted = {t for v in parameters.values() if isinstance(v, list) for t in v}
             picked = sorted(t for t in day if t in wanted)
         else:
             floor = next(v for k, v in parameters.items() if k not in {"as_of", "row_limit"})
@@ -143,7 +143,7 @@ def test_capture_has_members_in_query_order_and_others_for_every_member_ticker()
     # The session listing never looks at the end session itself.
     assert client.calls[0][1] == {"through": "2032-03-03"}
     # The others query keeps the fields, filters on the tickers and has no limit.
-    others_sql = [sql for sql, _ in client.calls if " IN " in sql and "regime_signals_canonical" not in sql]
+    others_sql = [sql for sql, _ in client.calls if "has(" in sql and "regime_signals_canonical" not in sql]
     assert others_sql and all("LIMIT" not in sql and ">=" not in sql for sql in others_sql)
     # The runtime accepts it.
     parsed = Capture.from_json(capture)
@@ -253,3 +253,30 @@ def test_capture_reports_progress_per_decision_date_and_phase():
                   progress=lambda phase, done, total: calls.append((phase, done, total)))
     assert calls == [("members", 0, 3), ("members", 1, 3), ("members", 2, 3), ("members", 3, 3),
                      ("others", 0, 3), ("others", 1, 3), ("others", 2, 3), ("others", 3, 3)]
+
+def test_capture_of_a_universe_wider_than_one_in_list_stays_under_the_form_field_limit():
+    """Issue #141: ClickHouse refuses more than ``http_max_fields`` (1000) query parameters."""
+    from sigmarail.v3_capture import MAX_IN_ITEMS, build_capture
+
+    # 1500 tickers are members on 2032-03-01 and none of them on 2032-03-02, so the second
+    # date's others need two ``in`` lists of up to 1000 tickers each.
+    tickers = [f"T{i:04d}" for i in range(1500)]
+    rows = {
+        "2032-03-01": {t: _row(10.0, 100e6) for t in tickers},
+        "2032-03-02": {**{t: _row(11.0, 1e6) for t in tickers}, "Z": _row(5.0, 100e6)},
+        "2032-03-03": {"Z": _row(5.0, 100e6)},
+    }
+    document = liquidity_document()
+    document["universe"]["query"]["limit"] = lit(1500)
+    client = _FakeScreener(rows)
+    capture = build_capture(document, {}, start="2032-03-02", end="2032-03-03", client=client)
+
+    assert [r["ticker"] for r in capture["members"]["2032-03-01"]] == tickers
+    assert [r["ticker"] for r in capture["members"]["2032-03-02"]] == ["Z"]
+    assert sorted(capture["others"]["2032-03-02"]) == tickers
+    others_calls = [(sql, params) for sql, params in client.calls if "has(" in sql]
+    assert len(others_calls) == -(-1500 // MAX_IN_ITEMS) + 1  # two lists for 03-02, one for 03-01 (Z)
+    # Every statement sends a handful of parameters, never one per ticker.
+    assert max(len(params) for _, params in client.calls) < 10
+    assert all(any(isinstance(v, list) and len(v) <= MAX_IN_ITEMS for v in params.values())
+               for _, params in others_calls)

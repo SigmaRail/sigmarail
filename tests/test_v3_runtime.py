@@ -139,3 +139,153 @@ def test_split_rescales_the_book_instead_of_booking_a_trade():
     assert (pos.quantity, pos.entry_price, pos.stop, pos.initial_stop) == (380, 251.0, 240.0, 240.0)
     assert pos.last_price == pytest.approx(504.00 / 2)
     assert pos.entry_session == 2 and pos.highest_price == pytest.approx(505.00 / 2)  # no phantom re-entry
+
+
+def _ref(ns, field):
+    return {"type": "ref", "ns": ns, "field": field}
+
+
+def _lit(value):
+    return {"type": "lit", "value": value}
+
+
+STOP_EXIT = {
+    "id": "r0", "label": "Stopped out", "priority": 40,
+    "when": {"type": "all", "items": [{"type": "is_known", "arg": _ref("pos", "stop")},
+                                      {"type": "lt", "left": _ref("pos", "last_price"), "right": _ref("pos", "stop")}]},
+    "then": [{"type": "exit_fraction", "fraction": _lit(1)}],
+}
+
+
+def _initial_stop(offset):
+    return {
+        "id": "r1", "label": "Initial stop", "priority": 30,
+        "when": {"type": "not", "item": {"type": "is_known", "arg": _ref("pos", "stop")}},
+        "then": [{"type": "set_stop", "price": {"type": "add", "left": _ref("pos", "entry_price"), "right": _lit(offset)}}],
+    }
+
+
+def _with_risk(*rules):
+    doc = json.loads(json.dumps(SPY_DOC))
+    doc["risk"] = {"rules": list(rules)}
+    return doc
+
+
+def _buy_then_decide(doc):
+    """D1 buys 190 SPY filled at D1's open (502); returns the runtime and D2's decision."""
+    rt = StrategyRuntime(doc, {}, capture_for(DAYS), initial_cash=100_000.0)
+    broker = Broker(100_000.0)
+    broker.submit(rt.decide(broker.context(DAYS[1], DAYS[0], {"target": 0.95})), DAYS[1])
+    broker.open_session(DAYS[1])
+    return rt, broker, rt.decide(broker.context(DAYS[2], DAYS[1], {"target": 0.95}))
+
+
+def test_a_stop_set_after_the_fill_is_checked_against_the_fill_session_close():
+    # The first decision after the fill sets the stop at entry + 5 = 507. The fill session
+    # (D1) closed at 505, below it, so the position exits at D2's open (ADR 0015).
+    rt, _, intents = _buy_then_decide(_with_risk(STOP_EXIT, _initial_stop(5.0)))
+
+    assert [(i.symbol, i.quantity) for i in intents] == [("SPY", -190)]
+    risk = rt.records[1]["risk"][0]
+    # r1 set the stop in the first pass; r0 matched on it in the second.
+    assert [(r["id"], r["status"], r["pass"]) for r in risk["rules"]] == [("r0", "matched", 2), ("r1", "matched", 1)]
+    assert (risk["passes"], risk["stopped_by"]) == (2, "r0")
+    pos = rt.book.positions["SPY"]
+    assert (pos.stop, pos.initial_stop) == (507.0, 507.0)
+
+
+def test_a_stop_set_after_the_fill_and_not_breached_holds():
+    rt, broker, intents = _buy_then_decide(_with_risk(STOP_EXIT, _initial_stop(-5.0)))
+
+    assert intents == []
+    assert rt.book.positions["SPY"].stop == 497.0
+    # Once the stop is set and unchanged, Risk runs once per decision.
+    assert rt.decide(broker.context(DAYS[3], DAYS[2], {"target": 0.95})) == []
+    assert "passes" not in rt.records[2]["risk"][0]
+
+
+def test_effects_of_the_stop_setting_pass_apply_once():
+    # The once rule that sets the stop also pauses entries, cools the symbol down and sells half.
+    # It is false once the stop is known, but its effects still apply, once.
+    setup = {**_initial_stop(-5.0), "once": "position", "then": _initial_stop(-5.0)["then"] + [
+        {"type": "pause_entries", "days": _lit(3)},
+        {"type": "cooldown", "sessions": _lit(4)},
+        {"type": "exit_fraction", "fraction": _lit(0.5)},
+    ]}
+    rt, broker, intents = _buy_then_decide(_with_risk(STOP_EXIT, setup))
+
+    assert [(i.symbol, i.quantity) for i in intents] == [("SPY", -95)]  # half, not three quarters
+    assert rt.book.positions["SPY"].stop == 497.0
+    assert rt.book.paused
+    assert rt.book.symbols["SPY"].cooldown_until_session == rt.book.session + 4
+    assert rt.once["risk"].has_fired("position", "r1", "SPY")
+    # The once rule does not fire again at a later decision, even with the stop known.
+    broker.submit(intents, DAYS[2])
+    broker.open_session(DAYS[2])
+    rt.decide(broker.context(DAYS[3], DAYS[2], {"target": 0.95}))
+    statuses = {r["id"]: r["status"] for r in rt.records[2]["risk"][0]["rules"]}
+    assert statuses["r1"] == "skipped"
+
+
+def _ratchet(once=None):
+    rule = {
+        "id": "r2", "label": "Raise the stop by 1", "priority": 10,
+        "when": {"type": "is_known", "arg": _ref("pos", "stop")},
+        "then": [{"type": "set_stop", "price": {"type": "add", "left": _ref("pos", "stop"), "right": _lit(1)}}],
+    }
+    return {**rule, "once": once} if once else rule
+
+
+def test_a_stop_relative_to_the_stop_moves_once_per_decision():
+    rt, broker, _ = _buy_then_decide(_with_risk(_initial_stop(-50.0), _ratchet()))
+
+    # r1 sets 452, then r2 raises it once on the second pass: 453, not a runaway.
+    assert rt.book.positions["SPY"].stop == 453.0
+    rt.decide(broker.context(DAYS[3], DAYS[2], {"target": 0.95}))
+    assert rt.book.positions["SPY"].stop == 454.0
+
+
+def test_a_once_stop_ratchet_fires_once_across_passes_and_decisions():
+    rt, broker, _ = _buy_then_decide(_with_risk(_initial_stop(-50.0), _ratchet(once="position")))
+
+    assert rt.book.positions["SPY"].stop == 453.0
+    rt.decide(broker.context(DAYS[3], DAYS[2], {"target": 0.95}))
+    assert rt.book.positions["SPY"].stop == 453.0
+
+
+def test_exit_fractions_in_two_passes_never_sell_more_than_held():
+    # Pass 1: r1 sets the stop at 507 and sells half. Pass 2: r0 sees the stop breached by the
+    # fill session's close (505) and sells the rest. 190 shares in all, not more.
+    half = {**_initial_stop(5.0), "then": _initial_stop(5.0)["then"] + [
+        {"type": "exit_fraction", "fraction": _lit(0.5)}]}
+    rt, _, intents = _buy_then_decide(_with_risk(STOP_EXIT, half))
+
+    assert [(i.symbol, i.quantity) for i in intents] == [("SPY", -190)]
+    assert [(r["id"], r["pass"]) for r in rt.records[1]["risk"][0]["rules"] if r["status"] == "matched"] == [
+        ("r0", 2), ("r1", 1)]
+
+
+def test_two_partial_exits_in_two_passes_compound():
+    # Each pass sells half of what is left: floor(190 / 2) = 95, then floor(95 / 2) = 47.
+    half = {**_initial_stop(-5.0), "then": _initial_stop(-5.0)["then"] + [
+        {"type": "exit_fraction", "fraction": _lit(0.5)}]}
+    second_half = {"id": "r3", "label": "Half again once a stop is set", "priority": 5,
+                   "when": {"type": "is_known", "arg": _ref("pos", "stop")},
+                   "then": [{"type": "exit_fraction", "fraction": _lit(0.5)}]}
+    _, _, intents = _buy_then_decide(_with_risk(half, second_half))
+
+    assert [(i.symbol, i.quantity) for i in intents] == [("SPY", -(95 + 47))]
+
+
+def test_a_later_pass_reads_cooldown_and_pause_set_by_an_earlier_pass():
+    setup = {**_initial_stop(-5.0), "then": _initial_stop(-5.0)["then"] + [
+        {"type": "cooldown", "sessions": _lit(4)}, {"type": "pause_entries", "days": _lit(3)}]}
+    reader = {"id": "r4", "label": "Reads state set this decision", "priority": 5,
+              "when": {"type": "all", "items": [{"type": "is_known", "arg": _ref("pos", "stop")},
+                                                _ref("sym", "cooldown_active"), _ref("acct", "paused")]},
+              "then": [{"type": "exit_fraction", "fraction": _lit(1)}]}
+    rt, _, intents = _buy_then_decide(_with_risk(setup, reader))
+
+    assert [(i.symbol, i.quantity) for i in intents] == [("SPY", -190)]
+    assert [(r["id"], r["pass"]) for r in rt.records[1]["risk"][0]["rules"] if r["status"] == "matched"] == [
+        ("r1", 1), ("r4", 2)]

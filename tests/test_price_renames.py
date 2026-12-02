@@ -1,0 +1,379 @@
+"""Renames applied to stored SEP/SFP history (ADR 0024, rule 3), on synthetic rows.
+
+The planner tests need no database. The last test runs the whole apply path
+(backup, fill, remove, log, run once) against the managed test ClickHouse.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+from types import SimpleNamespace
+from typing import List
+
+import pytest
+
+from sigmarail.price_renames import (
+    ALREADY_APPLIED,
+    APPLIED,
+    CLOSEUNADJ_MISMATCH,
+    NO_SCALE_FACTOR,
+    NO_TICKERS_ROW,
+    NOTHING_TO_MOVE,
+    REFUSED,
+    TICKERS_SPAN,
+    Bar,
+    Listing,
+    PriceRenamer,
+    ReadOnlyClient,
+    Rename,
+    RenameTables,
+    plan_rename,
+    report,
+    split_factor,
+)
+
+STORED = datetime(2020, 6, 1, 23, 59, 59)
+
+
+def _days(start: str, end: str) -> List[date]:
+    d, stop, out = date.fromisoformat(start), date.fromisoformat(end), []
+    while d <= stop:
+        if d.weekday() < 5:
+            out.append(d)
+        d += timedelta(days=1)
+    return out
+
+
+def _bars(days, close, *, closeunadj=None, closeadj=None, volume=1000.0, stored=STORED):
+    return [
+        Bar(d, close, close * 1.01, close * 0.99, close, volume,
+            closeadj if closeadj is not None else close * 0.9,
+            closeunadj if closeunadj is not None else close, stored)
+        for d in days
+    ]
+
+
+# --- MERC -> MERCQ: the rename moves the company's older history ----------------
+
+MERC = Rename(date(2026, 11, 20), "MERC", "MERCQ")
+MERCQ_SECURITY = Listing("MERCQ", "199999", date(1997, 12, 31), None)
+
+
+def test_merc_history_moves_to_mercq_and_fills_only_missing_dates():
+    old = _bars(_days("2021-09-01", "2021-10-29"), 10.0)
+    old += _bars(_days("2026-11-23", "2026-11-25"), 3.0)  # after the rename: stays
+    new = _bars(_days("2021-09-30", "2026-11-25"), 10.0)
+    result = plan_rename(MERC, "sep", old, new, MERCQ_SECURITY, [])
+    assert result.status == APPLIED
+    moved = [b.date for b in result.moved]
+    assert moved == _days("2021-09-01", "2021-09-29")
+    assert [b.date for b in result.superseded] == _days("2021-09-30", "2021-10-29")
+    # Same price basis: nothing is rescaled.
+    assert result.px_factor == pytest.approx(1.0) and result.tr_factor == pytest.approx(1.0)
+    assert result.factor_source == "overlap" and result.factor_date == date(2021, 10, 29)
+    # Rows dated after the rename date are never candidates.
+    removed = {b.date for b, _ in result.removed}
+    assert max(removed) < MERC.date
+    # Moved rows keep their stored lastupdated, so a later vendor row wins.
+    assert all(b.lastupdated == STORED for b in result.moved)
+
+
+def test_rows_before_the_new_securitys_first_price_date_stay():
+    security = Listing("MERCQ", "199999", date(2021, 9, 15), None)
+    old = _bars(_days("2021-09-01", "2021-10-01"), 10.0)
+    new = _bars(_days("2021-09-30", "2021-10-01"), 10.0)
+    result = plan_rename(MERC, "sep", old, new, security, [])
+    assert [b.date for b in result.moved] == _days("2021-09-15", "2021-09-29")
+    assert result.rows_kept == len(_days("2021-09-01", "2021-09-14"))
+
+
+# --- PMGMU -> PMGMU1: two securities, refused ------------------------------------
+
+PMGMU = Rename(date(2023, 7, 24), "PMGMU", "PMGMU1")
+
+
+def test_pmgmu_is_refused_because_its_own_tickers_row_covers_its_rows():
+    old = _bars(_days("2021-03-01", "2023-07-21"), 10.0, closeunadj=10.09)
+    new = _bars(_days("2021-03-01", "2023-07-21"), 10.0, closeunadj=9.98)
+    security = Listing("PMGMU1", "634753", date(2021, 3, 1), None)
+    own = [Listing("PMGMU", "633986", date(2021, 3, 1), date(2023, 7, 21))]
+    result = plan_rename(PMGMU, "sep", old, new, security, own)
+    assert result.status == REFUSED and result.check == TICKERS_SPAN
+    assert not result.moved and not result.removed
+
+
+def test_one_closeunadj_disagreement_refuses_the_whole_rename():
+    old = _bars(_days("2021-03-01", "2021-04-30"), 10.0, closeunadj=10.09)
+    new = _bars(_days("2021-04-01", "2021-04-30"), 10.0, closeunadj=10.09)
+    new[-1] = Bar(new[-1].date, 10, 10, 10, 10, 1000, 9, 9.98, STORED)
+    security = Listing("PMGMU1", "634753", date(2021, 3, 1), None)
+    result = plan_rename(PMGMU, "sep", old, new, security, [])
+    assert result.status == REFUSED and result.check == CLOSEUNADJ_MISMATCH
+    assert "10.09" in result.detail and "9.98" in result.detail
+
+
+def test_closeunadj_tolerance_is_a_cent_or_a_tenth_of_a_percent():
+    security = Listing("NEW", "1", date(2020, 1, 1), None)
+    rename = Rename(date(2021, 1, 29), "OLD", "NEW")
+    days = _days("2021-01-25", "2021-01-29")
+    for old_px, new_px, ok in ((4.40, 4.41, True), (4.40, 4.415, False), (500.0, 500.5, True), (500.0, 500.6, False)):
+        result = plan_rename(rename, "sep", _bars(days, old_px), _bars(days, new_px), security, [])
+        assert (result.status == APPLIED) is ok, (old_px, new_px)
+
+
+def test_a_new_symbol_without_tickers_row_is_refused():
+    old = _bars(_days("2021-09-01", "2021-09-03"), 10.0)
+    result = plan_rename(MERC, "sep", old, [], None, [])
+    assert result.status == REFUSED and result.check == NO_TICKERS_ROW
+
+
+def test_an_old_symbol_with_no_stored_rows_has_nothing_to_move():
+    result = plan_rename(MERC, "sep", [], _bars(_days("2021-09-30", "2021-10-01"), 1.0), MERCQ_SECURITY, [])
+    assert result.status == NOTHING_TO_MOVE
+
+
+# --- BNRG -> BRNX: moved rows are rescaled to the new basis -----------------------
+
+BNRG = Rename(date(2022, 5, 25), "BNRG", "BRNX")
+
+
+def test_bnrg_rows_are_rescaled_four_times_at_the_latest_overlap():
+    days_old = _days("2021-01-04", "2022-05-24")
+    old = _bars(days_old, 46200.0, closeunadj=4.40, closeadj=40000.0, volume=800.0)
+    new = _bars(_days("2021-09-30", "2022-05-24"), 184800.0, closeunadj=4.40, closeadj=160000.0, volume=200.0)
+    security = Listing("BRNX", "555", date(2021, 1, 4), None)
+    result = plan_rename(BNRG, "sep", old, new, security, [])
+    assert result.status == APPLIED
+    assert result.px_factor == pytest.approx(4.0) and result.tr_factor == pytest.approx(4.0)
+    first = result.moved[0]
+    assert first.date == date(2021, 1, 4)
+    assert first.close == pytest.approx(184800.0)
+    assert first.open == pytest.approx(46200.0 * 4)
+    assert first.volume == pytest.approx(200.0)
+    assert first.closeadj == pytest.approx(160000.0)
+    assert first.closeunadj == pytest.approx(4.40), "closeunadj is never changed"
+
+
+def test_without_overlap_the_factor_comes_from_splits_after_the_rows_were_stored():
+    old = _bars(_days("2019-01-02", "2019-01-31"), 40.0, stored=datetime(2019, 6, 1))
+    splits = [(date(2018, 6, 1), 2.0), (date(2020, 3, 2), 4.0)]  # only the 2020 split is missing
+    security = Listing("NEW", "1", date(2010, 1, 4), None)
+    result = plan_rename(Rename(date(2019, 2, 1), "OLD", "NEW"), "sep", old, [], security, [], splits)
+    assert result.status == APPLIED and result.factor_source == "splits"
+    assert result.px_factor == pytest.approx(0.25)
+    assert result.moved[0].close == pytest.approx(10.0)
+    assert result.moved[0].volume == pytest.approx(4000.0)
+
+
+def test_without_overlap_or_a_usable_split_ratio_nothing_moves():
+    old = _bars(_days("2019-01-02", "2019-01-04"), 40.0, stored=datetime(2019, 6, 1))
+    security = Listing("NEW", "1", date(2010, 1, 4), None)
+    result = plan_rename(Rename(date(2019, 2, 1), "OLD", "NEW"), "sep", old, [], security, [], [(date(2020, 1, 2), None)])
+    assert result.status == REFUSED and result.check == NO_SCALE_FACTOR
+
+
+def test_split_factor_ignores_splits_a_row_already_includes():
+    bar = _bars([date(2019, 1, 2)], 10.0, stored=datetime(2021, 1, 1))[0]
+    assert split_factor(bar, [(date(2018, 1, 2), 2.0), (date(2020, 1, 2), 3.0)]) == 1.0
+    assert split_factor(bar, [(date(2022, 1, 3), 0.1)]) == pytest.approx(10.0)  # 1-for-10 reverse split
+
+
+# --- reused symbols: rows after the rename belong to a later company --------------
+
+
+def test_a_reused_old_symbols_later_rows_neither_move_nor_block():
+    # EchoStar became ECHO on 2026-06-24; Strive took SATS from 2026-10-20.
+    rename = Rename(date(2026, 6, 24), "SATS", "ECHO")
+    old = _bars(_days("2021-09-01", "2026-06-23"), 30.0) + _bars(_days("2026-10-20", "2026-11-20"), 5.0)
+    new = _bars(_days("2021-09-30", "2026-11-20"), 30.0)
+    security = Listing("ECHO", "777", date(2008, 1, 2), None)
+    own = [Listing("SATS", "888", date(2026, 10, 20), None)]
+    result = plan_rename(rename, "sep", old, new, security, own)
+    assert result.status == APPLIED
+    assert {b.date for b, _ in result.removed} == set(_days("2021-09-01", "2026-06-23"))
+
+
+# --- the renamer: chains, dry run, once only ----------------------------------------
+
+
+class _FakeClient:
+    """In-memory sep/sfp/tickers/actions answering the renamer's reads."""
+
+    def __init__(self, bars, listings, renames, splits=(), applied=()):
+        self.bars, self.listings, self.renames = bars, listings, renames
+        self.splits, self.applied = list(splits), list(applied)
+        self.fetches: List[List[str]] = []
+
+    def query(self, sql, parameters=None, settings=None):
+        p = parameters or {}
+        if "tickerchangefrom" in sql:
+            rows = [(r.date, r.new, r.old) for r in self.renames]
+        elif "SELECT DISTINCT ticker FROM" in sql:
+            table = "sfp" if sql.rstrip().endswith("sfp") else "sep"
+            rows = [(t,) for (tb, t) in self.bars if tb == table]
+        elif "permaticker" in sql:
+            table = "sfp" if "SFP" in p["labels"] else "sep"
+            rows = [(l.ticker, l.permaticker, str(l.first or ""), str(l.last or "")) for tb, l in self.listings if tb == table]
+        elif "action = 'split'" in sql:
+            rows = self.splits
+        elif "system.tables" in sql:
+            rows = [(1 if self.applied else 0,)]
+        elif "old_ticker" in sql:
+            rows = self.applied
+        else:
+            table = "sfp" if "FROM sfp" in sql else "sep"
+            self.fetches.append(list(p["t"]))
+            rows = [(t, b.date, b.open, b.high, b.low, b.close, b.volume, b.closeadj, b.closeunadj, b.lastupdated)
+                    for t in sorted(p["t"]) for b in self.bars.get((table, t), [])]
+        return SimpleNamespace(result_rows=rows)
+
+
+def test_chains_end_at_the_current_symbol():
+    # A -> B in 2019, B -> C in 2022. TICKERS lists the security as C only.
+    bars = {
+        ("sep", "A"): _bars(_days("2018-01-02", "2018-01-31"), 10.0),
+        ("sep", "B"): _bars(_days("2019-03-01", "2019-03-29"), 10.0),
+        ("sep", "C"): _bars(_days("2021-09-30", "2021-10-29"), 10.0),
+    }
+    listings = [("sep", Listing("C", "42", date(2010, 1, 4), None))]
+    renames = [Rename(date(2019, 3, 1), "A", "B"), Rename(date(2022, 1, 3), "B", "C")]
+    splits = []
+    renamer = PriceRenamer(_FakeClient(bars, listings, renames, splits))
+    results = renamer.run()
+    assert [(r.rename.old, r.status) for r in results] == [("A", APPLIED), ("B", APPLIED)]
+    # Every symbol the run needs is read in one batched query.
+    assert [sorted(f) for f in renamer.client._client.fetches] == [["A", "B", "C"]]
+    # The second step carries A's rows on to C, with B's own.
+    assert len(results[1].moved) == len(_days("2018-01-02", "2018-01-31")) + len(_days("2019-03-01", "2019-03-29"))
+
+
+def test_dry_run_never_writes():
+    client = ReadOnlyClient(SimpleNamespace(query=lambda *a, **k: None))
+    with pytest.raises(RuntimeError, match="dry run"):
+        client.command("DELETE FROM sep WHERE 1")
+    with pytest.raises(RuntimeError, match="dry run"):
+        client.insert("sep", [])
+    bars = {("sep", "MERC"): _bars(_days("2021-09-01", "2021-10-01"), 10.0),
+            ("sep", "MERCQ"): _bars(_days("2021-09-30", "2021-10-01"), 10.0)}
+    renamer = PriceRenamer(_FakeClient(bars, [("sep", MERCQ_SECURITY)], [MERC]))
+    assert isinstance(renamer.client, ReadOnlyClient)
+    results = renamer.run()
+    assert results[0].status == APPLIED
+    assert "Dry run (nothing written)" in report(results, applied=False)
+
+
+def test_a_logged_rename_is_not_applied_again():
+    bars = {("sep", "MERC"): _bars(_days("2021-09-01", "2021-10-01"), 10.0)}
+    applied = [("sep", MERC.date, "MERC", "MERCQ")]
+    renamer = PriceRenamer(_FakeClient(bars, [("sep", MERCQ_SECURITY)], [MERC], applied=applied))
+    assert [r.status for r in renamer.run()] == [ALREADY_APPLIED]
+
+
+# --- the whole apply path against the test ClickHouse ---------------------------------
+
+
+@pytest.mark.integration
+def test_apply_backs_up_moves_removes_and_logs_once(global_client):
+    client = global_client
+    tables = RenameTables(
+        sep="t75_sep", sfp="t75_sfp", tickers="t75_tickers", actions="t75_actions",
+        backup="t75_backup", log="t75_log",
+    )
+    for name, source in (("sep", "sep"), ("sfp", "sfp"), ("tickers", "tickers"), ("actions", "actions")):
+        target = getattr(tables, name)
+        client.command(f"DROP TABLE IF EXISTS {target}")
+        client.command(f"CREATE TABLE {target} AS {source}")
+    for name in (tables.backup, tables.log):
+        client.command(f"DROP TABLE IF EXISTS {name}")
+    try:
+        cols = ["ticker", "date", "open", "high", "low", "close", "volume", "closeadj", "closeunadj", "lastupdated"]
+
+        def put(ticker, bars):
+            client.insert(tables.sep, [[ticker, b.date, b.open, b.high, b.low, b.close, b.volume, b.closeadj,
+                                        b.closeunadj, b.lastupdated] for b in bars], column_names=cols)
+
+        put("MERC", _bars(_days("2021-09-01", "2021-10-29"), 10.0))
+        put("MERCQ", _bars(_days("2021-09-30", "2021-10-29"), 10.0, closeadj=8.0))
+        put("PMGMU", _bars(_days("2021-03-01", "2021-03-31"), 10.0, closeunadj=10.09))
+        put("PMGMU1", _bars(_days("2021-03-01", "2021-03-31"), 10.0, closeunadj=9.98))
+        put("BNRG", _bars(_days("2022-04-01", "2022-05-24"), 46200.0, closeunadj=4.40))
+        put("BRNX", _bars(_days("2022-05-02", "2022-05-24"), 184800.0, closeunadj=4.40))
+        tick_cols = ["table", "permaticker", "ticker", "firstpricedate", "lastpricedate"]
+        client.insert(tables.tickers, [
+            ["SEP", "199999", "MERCQ", "1997-12-31", ""],
+            ["SEP", "634753", "PMGMU1", "2021-03-01", ""],
+            ["SEP", "633986", "PMGMU", "2021-03-01", "2023-07-21"],
+            ["SEP", "555", "BRNX", "2021-01-04", ""],
+        ], column_names=tick_cols)
+        client.insert(tables.actions, [
+            [MERC.date, "tickerchangefrom", "MERCQ", "MERC"],
+            [MERC.date, "tickerchangefrom", "MERCQ", "MERC"],  # ACTIONS repeats renames
+            [PMGMU.date, "tickerchangefrom", "PMGMU1", "PMGMU"],
+            [BNRG.date, "tickerchangefrom", "BRNX", "BNRG"],
+        ], column_names=["date", "action", "ticker", "contraticker"])
+
+        mercq_before = client.query(
+            f"SELECT date, closeadj FROM {tables.sep} FINAL WHERE ticker = 'MERCQ' ORDER BY date").result_rows
+
+        dry = PriceRenamer(client, tables=tables).run()
+        assert {(r.rename.old, r.status) for r in dry} == {("MERC", APPLIED), ("PMGMU", REFUSED), ("BNRG", APPLIED)}
+        assert client.query(f"SELECT count() FROM {tables.sep} WHERE ticker = 'MERC'").result_rows[0][0] > 0
+
+        results = PriceRenamer(client, apply=True, tables=tables).run()
+        by_old = {r.rename.old: r for r in results}
+        assert by_old["PMGMU"].check == TICKERS_SPAN
+
+        def count(ticker):
+            return client.query(f"SELECT count() FROM {tables.sep} FINAL WHERE ticker = '{ticker}'").result_rows[0][0]
+
+        assert count("MERC") == 0 and count("BNRG") == 0
+        assert count("MERCQ") == len(_days("2021-09-01", "2021-10-29"))
+        assert count("PMGMU") == len(_days("2021-03-01", "2021-03-31")), "refused renames leave rows"
+        # Fill, never overwrite: MERCQ's own rows are unchanged.
+        mercq_after = client.query(
+            f"SELECT date, closeadj FROM {tables.sep} FINAL WHERE ticker = 'MERCQ' AND date >= '2021-09-30' "
+            "ORDER BY date").result_rows
+        assert mercq_after == mercq_before
+        # BNRG's rows moved on BRNX's basis.
+        first = client.query(
+            f"SELECT close, volume, closeunadj FROM {tables.sep} FINAL WHERE ticker = 'BRNX' ORDER BY date LIMIT 1"
+        ).result_rows[0]
+        assert first[0] == pytest.approx(184800.0) and first[1] == pytest.approx(250.0) and first[2] == pytest.approx(4.40)
+        # Every removed row is in the backup, unchanged; one log row per rename.
+        backup = dict(client.query(
+            f"SELECT ticker, count() FROM {tables.backup} GROUP BY ticker").result_rows)
+        assert backup == {"MERC": len(_days("2021-09-01", "2021-10-29")), "BNRG": len(_days("2022-04-01", "2022-05-24"))}
+        assert client.query(f"SELECT max(close) FROM {tables.backup} WHERE ticker = 'BNRG'").result_rows[0][0] == 46200.0
+        log = client.query(
+            f"SELECT old_ticker, rows_moved, rows_superseded, round(px_factor, 6) FROM {tables.log} ORDER BY old_ticker"
+        ).result_rows
+        assert log == [
+            ("BNRG", len(_days("2022-04-01", "2022-04-29")), len(_days("2022-05-02", "2022-05-24")), 4.0),
+            ("MERC", len(_days("2021-09-01", "2021-09-29")), len(_days("2021-09-30", "2021-10-29")), 1.0),
+        ]
+        # A second run applies nothing.
+        again = PriceRenamer(client, apply=True, tables=tables).run()
+        assert {r.status for r in again if r.rename.old != "PMGMU"} <= {ALREADY_APPLIED, NOTHING_TO_MOVE}
+        assert client.query(f"SELECT count() FROM {tables.log}").result_rows[0][0] == 2
+    finally:
+        for name in ("sep", "sfp", "tickers", "actions", "backup", "log"):
+            client.command(f"DROP TABLE IF EXISTS {getattr(tables, name)}")
+
+
+def test_a_read_refused_for_memory_is_retried_in_halves():
+    bars = {("sep", "MERC"): _bars(_days("2021-09-01", "2021-10-01"), 10.0),
+            ("sep", "MERCQ"): _bars(_days("2021-09-30", "2021-10-01"), 10.0)}
+    client = _FakeClient(bars, [("sep", MERCQ_SECURITY)], [MERC])
+    real_query, failures = client.query, []
+
+    def flaky(sql, parameters=None, settings=None):
+        if parameters and "t" in parameters and len(parameters["t"]) > 1 and not failures:
+            failures.append(1)
+            raise RuntimeError("Code: 241. DB::Exception: User memory limit exceeded (MEMORY_LIMIT_EXCEEDED)")
+        return real_query(sql, parameters, settings)
+
+    client.query = flaky
+    renamer = PriceRenamer(client)
+    renamer._sleep = lambda seconds: None
+    results = renamer.run()
+    assert failures and results[0].status == APPLIED
+    assert sorted(len(f) for f in client.fetches) == [1, 1]

@@ -16,12 +16,16 @@ Field names follow the source ([ADR 0021](../adr/0021-source-field-names.md)): a
 
 Sharadar rewrites a ticker's whole history after a split (`close` and the rest) or a cash dividend (`closeadj` only), and restamps `lastupdated` on many rows it does not change. The nightly `sigmarail-populate` therefore plans its refresh from values, not timestamps ([ADR 0031](../adr/0031-ticker-scoped-refresh.md), [ADR 0032](../adr/0032-refresh-from-action-date.md)):
 
-- A ticker is restated when its SEP/SFP prices differ from `daily_metrics`. Its action date is the last differing row, or an older month where the source-to-stored `closeadj` ratio shifts.
+- A ticker is restated when its SEP/SFP prices differ from `daily_metrics`, or SEP/SFP has a row that `daily_metrics` or `daily_prices` lacks on a date the table already covers. Its action date is the last differing or missing row, or an older month where the source-to-stored `closeadj` ratio shifts. Both comparisons cover full history, one ticker range at a time.
 - Transforms with `"grain": "ticker"` (they store adjusted price levels or read forward windows) rewrite restated tickers over their full history.
 - Every price-derived transform rewrites all tickers from the earliest action date, and from its own latest stored date for new sessions.
 - `sigmarail-populate --metrics all --plan` logs the plan and each transform's range without writing anything.
 
 `daily_prices` is SigmaRail's raw price spine built from SEP and SFP. LEAN reads raw bars from it and applies Sharadar splits and dividends itself, through factor files built from ACTIONS (#67).
+
+### Renames in stored history
+
+The subscription serves about five years, so stored rows older than that are the only copy. `sigmarail-price-renames` applies each distinct ACTIONS `tickerchangefrom` rename to stored SEP/SFP rows ([ADR 0024](../adr/0024-price-history-renames.md), rule 3). It moves the old symbol's rows to dates the new symbol lacks, rescales them to the new symbol's basis, and removes old rows the new symbol already covers. It refuses renames between different securities. Without `--apply` it only reads and reports. With `--apply` it copies every removed row to `price_history_backup` first and writes one `price_rename_log` row per rename, so no rename is applied twice. Those two audit tables are defined in `src/sigmarail/sql/operations/price_renames.sql`.
 
 ## TICKERS: one row per security per source table
 

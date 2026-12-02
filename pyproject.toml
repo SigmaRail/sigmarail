@@ -44,6 +44,7 @@ sigmarail-alpaca-schema = "sigmarail.alpaca_schema:main"
 sigmarail-load-intraday = "sigmarail.intraday_bars:main"
 sigmarail-intraday-schema = "sigmarail.intraday_schema:main"
 sigmarail-credentials = "sigmarail.credentials:main"
+sigmarail-price-renames = "sigmarail.price_renames:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
@@ -61,6 +62,7 @@ sigmarail = [
   "sql/extensions/modules.json",
   "sql/extensions/*/*.sql",
   "sql/extensions/*/*.json",
+  "sql/operations/*.sql",
   "spec/*.json",
 ]
 

@@ -58,15 +58,33 @@ class SqlParams:
     values: dict[str, Any] = field(default_factory=dict)
 
     def add(self, value: bool | float | str) -> exp.Placeholder:
+        kind, value = _typed(value)
+        return self._placeholder(kind, value)
+
+    def add_list(self, values: list[bool | float | str]) -> exp.Placeholder:
+        """One ``Array(T)`` parameter for a list of values of one type.
+
+        ClickHouse reads each query parameter as one HTTP form field and refuses more than
+        ``http_max_fields`` (1000 by default), so a long list must not be one parameter per item.
+        """
+        typed = [_typed(v) for v in values]
+        kinds = {kind for kind, _ in typed}
+        if len(kinds) != 1:
+            raise SqlLoweringError("list items must all have one type")
+        return self._placeholder(f"Array({kinds.pop()})", [v for _, v in typed])
+
+    def _placeholder(self, kind: str, value: Any) -> exp.Placeholder:
         name = f"{self.prefix}{len(self.values)}"
-        if isinstance(value, bool):
-            kind = "Bool"
-        elif isinstance(value, (int, float)):
-            kind, value = "Float64", float(value)
-        else:
-            kind = "String"
         self.values[name] = value
         return exp.Placeholder(this=exp.var(name), kind=exp.DataType.build(kind, dialect="clickhouse"))
+
+
+def _typed(value: bool | float | str) -> tuple[str, bool | float | str]:
+    if isinstance(value, bool):
+        return "Bool", value
+    if isinstance(value, (int, float)):
+        return "Float64", float(value)
+    return "String", value
 
 
 @dataclass
@@ -109,12 +127,9 @@ def _cmp(cls: type[exp.Binary]) -> Callable[[Any, _Lowering], exp.Expression]:
 
 def _in(n: In, lo: _Lowering) -> exp.Expression:
     value = lo(n.value)
-    probe = value.copy()
-    if all(isinstance(i, (int, float)) and not isinstance(i, bool) for i in n.items):
-        # ClickHouse IN matches numbers by hash, so -0.0 is not IN (0), and it rewrites
-        # chains of equalities into IN. Adding +0.0 normalizes -0.0 to 0.0 (IEEE).
-        probe = exp.Paren(this=exp.Add(this=_paren(probe), expression=lo.params.add(0)))
-    test = exp.In(this=_paren(probe), expressions=[lo.params.add(i) for i in n.items])
+    # has() compares with equals, so -0.0 matches 0 (IN matches numbers by hash and would
+    # not). The items are one Array parameter, however many there are (SqlParams.add_list).
+    test = exp.Anonymous(this="has", expressions=[lo.params.add_list(list(n.items)), _paren(value.copy())])
     return _null_if_any_null([value], test)
 
 

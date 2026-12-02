@@ -19,6 +19,7 @@ from sigmarail.refresh_scope import (
     RefreshPlan,
     RestatedTicker,
     detect_restatements,
+    price_coverage_query,
     price_derived_targets,
     restatement_query,
     ticker_ranges,
@@ -96,16 +97,22 @@ def test_plan_ranges_and_benchmarks():
 
 
 class _FakeClient:
-    def __init__(self, tickers, rows_by_low):
+    def __init__(self, tickers, rows_by_low, missing_by_low=None):
         self.tickers = tickers
         self.rows_by_low = rows_by_low
+        self.missing_by_low = missing_by_low or {}
         self.calls: List[dict] = []
+        self.coverage_calls: List[dict] = []
 
     def query(self, sql, parameters=None, settings=None):
         if parameters is None:
             return SimpleNamespace(result_rows=[(t,) for t in self.tickers])
-        self.calls.append(parameters)
-        return SimpleNamespace(result_rows=self.rows_by_low.get(parameters["lo"], []))
+        if "daily_metrics" in sql:
+            self.calls.append(parameters)
+            return SimpleNamespace(result_rows=self.rows_by_low.get(parameters["lo"], []))
+        assert "daily_prices" in sql
+        self.coverage_calls.append(parameters)
+        return SimpleNamespace(result_rows=self.missing_by_low.get(parameters["lo"], []))
 
 
 def test_ticker_ranges_cover_every_ticker_contiguously():
@@ -126,6 +133,47 @@ def test_detect_restatements_reads_every_range():
     assert plan.restated["AAA"].split_adjusted_changed is False
     assert plan.restated["DDD"].action_date == date(2024, 7, 29)
     assert plan.restated["DDD"].split_adjusted_changed is True
+
+
+def test_rows_missing_from_daily_prices_join_the_plan():
+    client = _FakeClient(
+        ["AAA", "BBB", "DDD"],
+        {"": [("AAA", date(2020, 1, 2), date(2026, 11, 20), date(1970, 1, 1), 1)]},
+        {
+            "": [("AAA", date(1998, 1, 2), date(2026, 11, 27))],
+            "BBB": [("BBB", date(2003, 5, 1), date(2003, 5, 30))],
+        },
+    )
+    plan = detect_restatements(client, buckets=3)
+    # The coverage query runs over the same ranges, with no date bound.
+    assert client.coverage_calls == client.calls
+    assert "toDate(" not in price_coverage_query()
+    # AAA is in both results: the wider range wins and the split flag is kept.
+    assert plan.restated["AAA"].first_diff == date(1998, 1, 2)
+    assert plan.restated["AAA"].last_diff == date(2026, 11, 27)
+    assert plan.restated["AAA"].split_adjusted_changed is True
+    # BBB misses spine rows only: refreshed over its history, no benchmark effect.
+    assert plan.restated["BBB"].action_date == date(2003, 5, 30)
+    assert plan.restated["BBB"].split_adjusted_changed is False
+    assert plan.missing_price_rows == {"AAA", "BBB"}
+    assert "2 with rows missing from daily_prices" in plan.summary()
+    assert plan.history_start == date(1998, 1, 2)
+
+
+def test_a_failed_coverage_query_fails_the_plan():
+    class _Failing(_FakeClient):
+        def query(self, sql, parameters=None, settings=None):
+            if parameters is not None and "daily_prices" in sql:
+                raise RuntimeError("MEMORY_LIMIT_EXCEEDED")
+            return super().query(sql, parameters, settings)
+
+    with pytest.raises(RuntimeError, match="MEMORY_LIMIT_EXCEEDED"):
+        detect_restatements(_Failing(["AAA"], {}), buckets=1)
+
+
+def test_populate_has_no_capped_price_coverage_check():
+    assert not hasattr(DataPopulator, "PRICE_COVERAGE_LOOKBACK_DAYS")
+    assert not hasattr(DataPopulator, "_get_daily_prices_coverage_gap_start")
 
 
 # --- transform contract ------------------------------------------------------
@@ -164,7 +212,6 @@ def test_membership_floors_compare_traded_prices():
 def _populator(latest="2026-11-27"):
     pop = DataPopulator.__new__(DataPopulator)
     pop.client = None
-    pop._price_coverage_gap_start = None
     pop._chunk_scope = None
     pop.chunk_size_mappings = {"1w": 7, "1m": 30, "3m": 90, "12m": 365}
     pop.calls = []
@@ -321,3 +368,30 @@ def test_restatement_query_on_synthetic_prices():
     assert rows["DDD"] == ["2024-07-29", "2024-07-29", "1970-01-01", "1"]
     # EEE: rounding noise in a sub-$1 price raises no false ratio break.
     assert rows["EEE"][2] == "1970-01-01"
+
+
+_SYNTHETIC_SPINE = """
+CREATE TABLE daily_prices (ticker String, date Date, lastupdated DateTime) ENGINE=ReplacingMergeTree(lastupdated) ORDER BY (ticker, date);
+-- AAA: complete. CCC: sessions 10-19 were never written (far older than any
+-- lookback). DDD: the latest covered session is missing (a partly written
+-- insert). EEE: no rows at all. FFF (a fund): complete. BBB: complete, and its
+-- newer SEP session is a new session, not a gap. ZZZ has prices but no TICKERS
+-- row, so the spine does not expect it.
+INSERT INTO daily_prices SELECT t, d, now() FROM base
+WHERE t IN ('AAA', 'BBB', 'FFF') OR (t = 'CCC' AND NOT (i BETWEEN 10 AND 19)) OR (t = 'DDD' AND i < 299);
+INSERT INTO sep SELECT 'ZZZ', d, p, p, p, p, 1000, p, now() FROM base WHERE t = 'BBB';
+"""
+
+
+@pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
+def test_price_coverage_query_on_synthetic_prices():
+    sql = _SYNTHETIC + _SYNTHETIC_SPINE + price_coverage_query() + " FORMAT TSV;"
+    out = subprocess.run(
+        ["clickhouse", "local", "--param_lo=", "--param_hi=", "--multiquery", "--query", sql],
+        capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL, check=True,
+    ).stdout
+    rows = {r.split("\t")[0]: r.split("\t")[1:] for r in out.strip().splitlines()}
+    assert set(rows) == {"CCC", "DDD", "EEE", "GGG"}
+    assert rows["CCC"] == ["2024-01-15", "2024-01-26"]
+    assert rows["DDD"] == ["2025-02-21", "2025-02-21"]
+    assert rows["EEE"] == ["2024-01-01", "2025-02-21"]
