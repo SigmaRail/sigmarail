@@ -119,6 +119,10 @@ services:
       # the host-published API port is intentionally loopback-only.
       SIGMARAIL_API_URL: http://backend:80
       SIGMARAIL_BACKTEST_DOCKER_NETWORK: sigmarail_default
+      # #197: a backtest waits up to 2 hours for the Docker slot, so no LEAN or end-to-end
+      # test run shares Docker's memory with it (scripts/docker-slot.sh). The e2e stack's
+      # worker leaves this unset: its test run already holds the slot.
+      SIGMARAIL_DOCKER_SLOT_WAIT: "7200"
       # The shared backend.env may carry an older local build identity. Pin
       # the worker to the same checkout revision as the API and UI.
       SIGMARAIL_BUILD_REVISION: ${SIGMARAIL_BUILD_REVISION:-unknown}

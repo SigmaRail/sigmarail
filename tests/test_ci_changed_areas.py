@@ -40,6 +40,8 @@ def on(*names: str) -> dict[str, bool]:
     # The LEAN e2e scenario and its stack, without lean-smoke.
     (["packages/webapp/e2e/strategy-run.e2e.ts"], on("webapp", "e2e", "e2e_lean")),
     (["deploy/compose.e2e.yml"], on("e2e", "e2e_lean")),
+    # The Docker slot the workstation's LEAN jobs and live backtests share (#197).
+    (["scripts/docker-slot.sh"], on("python", "lean", "e2e", "e2e_lean")),
     (["packages/backend/apps/sigmarail_bridge/backtest_runs.py"], on("python", "e2e", "e2e_lean")),
     # Workflow, shared test configuration and this classifier: everything.
     ([".github/workflows/ci.yml"], {k: True for k in NONE}),

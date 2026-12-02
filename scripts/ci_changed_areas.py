@@ -61,6 +61,7 @@ LEAN = (
     "tests/test_v3_lean_*.py",
     "tests/support/lean_v3.py",
     "scripts/lean-smoke-local.sh",
+    "scripts/docker-slot.sh",
     *SPEC_RUNTIME,
 )
 
@@ -75,7 +76,7 @@ AREAS: dict[str, tuple[str, ...]] = {
     # The stack the end-to-end tests build (deploy/compose.e2e.yml).
     "e2e": ("packages/webapp/*", "packages/webapp-libs/*", "packages/internal/*",
             "packages/backend/*", "packages/sigmarail-spec/*", "src/*", "studio/*",
-            "deploy/compose.e2e.yml", "scripts/e2e-local.sh", "pnpm-lock.yaml",
+            "deploy/compose.e2e.yml", "scripts/e2e-local.sh", "scripts/docker-slot.sh", "pnpm-lock.yaml",
             "package.json", "packages/backtest-worker/*", "trading_lab/*"),
     # Scenario 6: a backtest queued from Studio runs in LEAN (strategy-run.e2e.ts).
     "e2e_lean": (*LEAN,
