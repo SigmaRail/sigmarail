@@ -59,6 +59,19 @@ from sigmarail.refresh_scope import (
 logger = logging.getLogger(__name__)
 
 
+def _read_tickers(values: Optional[List[str]]) -> Optional[List[str]]:
+    """Tickers from ``--tickers``: names separated by spaces or commas, or ``@FILE``."""
+    if not values:
+        return None
+    names: List[str] = []
+    for value in values:
+        text = Path(value[1:]).read_text() if value.startswith("@") else value
+        names += [t.strip().upper() for t in re.split(r"[\s,]+", text) if t.strip()]
+    if not names:
+        raise ValueError("--tickers named no ticker")
+    return sorted(set(names))
+
+
 def _to_date(value) -> date:
     if isinstance(value, datetime):
         return value.date()
@@ -1085,8 +1098,14 @@ class DataPopulator:
         metrics_to_process: List[str] = None,
         force_refresh: bool = False,
         plan_only: bool = False,
+        tickers: Optional[List[str]] = None,
     ) -> bool:
         """Populate metrics tables.
+
+        ``tickers`` limits a manual run (``--start-date`` or
+        ``--force-refresh``) to those tickers: each transform must be
+        per-ticker and take a ticker scope. It writes only their rows, so a
+        repair of a few tickers needs little disk (#238).
 
         With ``--start-date`` or ``--force-refresh`` every requested transform
         runs that range for every ticker. Otherwise price-derived transforms
@@ -1106,6 +1125,22 @@ class DataPopulator:
             explicit_start = start_date
             manual = bool(explicit_start or force_refresh)
             self._chunk_scope = None
+            self._manual_scope = sorted(set(tickers)) if tickers else None
+            if self._manual_scope:
+                if not manual:
+                    raise ValueError("--tickers needs --force-refresh or --start-date (a manual run)")
+                unscoped = [
+                    self._transform_label(spec) for spec in sql_files
+                    if transform_grain(spec.config) != 'ticker'
+                    or 'scope_tickers' not in getattr(spec, 'param_names', ())
+                    or self._get_chunk_size_for_transform(spec) is None
+                ]
+                if unscoped:
+                    raise ValueError(
+                        "--tickers runs only chunked per-ticker transforms that take a ticker scope; "
+                        f"not: {', '.join(unscoped)}"
+                    )
+                print(f"🎯 Tickers: {len(self._manual_scope)} (scoped manual run)", flush=True)
 
             if force_refresh and not explicit_start:
                 logger.info("Force refresh enabled with no explicit start date; defaulting to %s", self.FULL_HISTORY_START)
@@ -1177,11 +1212,33 @@ class DataPopulator:
 
         merge_table = self._transform_target_table(spec)
         stale = self._stale_in_target(merge_table) if is_session_dated(merge_table) else {}
+        stale = self._within_scope(merge_table, stale)
         chunk_size_days = self._get_chunk_size_for_transform(spec)
         if chunk_size_days is None:
             logger.info(f"  Processing {label} for complete timeframe")
             if not self._execute_transform_without_params(spec):
                 raise Exception(f"Failed to execute {label}")
+            self._remove_stale_keys(merge_table, stale)
+            print(f"✅ Completed: {label}", flush=True)
+            return
+
+        scope = getattr(self, "_manual_scope", None)
+        if scope:
+            # A ticker-scoped repair: few tickers, so long date chunks.
+            scoped_days = max(chunk_size_days, self.SCOPED_CHUNK_DAYS)
+            for b in range(0, len(scope), self.SCOPED_TICKER_BATCH):
+                self._chunk_scope = scope[b:b + self.SCOPED_TICKER_BATCH]
+                try:
+                    for chunk_start, chunk_end in self._determine_processing_chunks(file_start, end_date, scoped_days):
+                        logger.info("    Processing %s ticker(s), chunk %s to %s",
+                                    len(self._chunk_scope), chunk_start, chunk_end)
+                        if not self._execute_transform_for_chunk_with_recovery(
+                            spec, chunk_start, chunk_end, scoped_days,
+                            merge_table=merge_table, force_refresh=True,
+                        ):
+                            raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
+                finally:
+                    self._chunk_scope = None
             self._remove_stale_keys(merge_table, stale)
             print(f"✅ Completed: {label}", flush=True)
             return
@@ -1358,6 +1415,27 @@ class DataPopulator:
                 raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
         self._remove_stale_keys(merge_table, stale)
         print(f"✅ Completed: {label}", flush=True)
+
+    def _within_scope(self, target: Optional[str], stale: Dict[str, Tuple[date, int]]) -> Dict[str, Tuple[date, int]]:
+        """In a ``--tickers`` run, only the named tickers' stale keys are removed.
+
+        A stale ticker outside the list keeps its rows; it is logged so the
+        next full run (or a repair that names it) removes them.
+        """
+        scope = getattr(self, "_manual_scope", None)
+        if not scope or not stale:
+            return stale
+        named = set(scope)
+        skipped = sorted(t for t in stale if t not in named)
+        if skipped:
+            line = (
+                f"STALE ROWS KEPT in {target}: {len(skipped)} ticker(s) outside --tickers, "
+                f"{sum(stale[t][1] for t in skipped)} row(s): " + ", ".join(skipped[:20])
+                + (f", … (+{len(skipped) - 20} more)" if len(skipped) > 20 else "")
+            )
+            logger.warning(line)
+            print(f"⚠️ {line}", flush=True)
+        return {t: v for t, v in stale.items() if t in named}
 
     def _stale_in_target(self, target: Optional[str]) -> Dict[str, Tuple[date, int]]:
         """Tickers with rows in ``target`` that SEP/SFP no longer has: ticker -> (first date, rows).
@@ -1551,10 +1629,32 @@ def main():
         action='store_true',
         help='Log the refresh plan and the range each transform would run, then exit without writing.',
     )
+    parser.add_argument(
+        '--tickers',
+        nargs='+',
+        metavar='TICKER',
+        help=(
+            'With --force-refresh or --start-date: run only these tickers (space- or comma-separated, '
+            'or @FILE with one or more tickers per line). Only chunked per-ticker transforms that take a '
+            'ticker scope can run this way.'
+        ),
+    )
     args = parser.parse_args()
 
     # Handle shared args
     process_shared_args(args)
+
+    # --tickers is read before anything is dropped or written, so a bad
+    # @FILE fails first. It is a repair of a few tickers: --rebuild would
+    # drop whole tables and refill only those tickers (#246 review).
+    if args.tickers and args.rebuild:
+        print("❌ --tickers repairs a few tickers and cannot be combined with --rebuild", flush=True)
+        return 2
+    try:
+        scoped_tickers = _read_tickers(args.tickers)
+    except (OSError, ValueError) as exc:
+        print(f"❌ --tickers: {exc}", flush=True)
+        return 2
 
     try:
         def _normalize_metric_name(name: str) -> str:
@@ -1667,6 +1767,7 @@ def main():
                 metrics_to_process=metrics_to_run,
                 force_refresh=(args.force_refresh or args.rebuild),
                 plan_only=bool(args.plan),
+                tickers=scoped_tickers,
             )
 
             if not metrics_processed_range:
