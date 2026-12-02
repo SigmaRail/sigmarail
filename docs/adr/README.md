@@ -60,3 +60,4 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0043](0043-as-raw-conversion.md) | `as_raw` converts an adjusted price to the data date's traded price | Accepted | price bases, order prices from history or adjusted fields, pivots |
 | [0044](0044-pyramid-fields.md) | Positions record their entries, so adds can be written as rules | Accepted | `pos` entry fields, `pos.r`, adding to positions, pyramiding |
 | [0045](0045-group-limits.md) | Allocation can cap positions and weight per group, such as a sector | Accepted | allocation `groups`, sector or industry limits, top N per group |
+| [0046](0046-cost-expressions.md) | A run's costs and fill limit are expressions over each fill | Proposed | run cost model, slippage, commissions and fees, participation limits, the fill model |
