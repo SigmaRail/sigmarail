@@ -164,10 +164,25 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self.Schedule.On(
             self.DateRules.EveryDay(anchor),
             self.TimeRules.BeforeMarketOpen(anchor, DECISION_MINUTES_BEFORE_OPEN),
-            self._decide_session,
+            self._decide_session_or_record_failure,
         )
 
     # -- decision -------------------------------------------------------------
+
+    def _decide_session_or_record_failure(self):
+        """Decide the session; if the decision raises, write the sessions so far, then raise.
+
+        LEAN stops the run on the error without calling ``OnEndOfAlgorithm``, so this keeps
+        the partial sessions, orders and slot records for the failed run's report (#148).
+        """
+        try:
+            self._decide_session()
+        except Exception as exc:
+            self._write_sessions_artifact(failure={
+                "session": _as_date(self.Time).isoformat(),
+                "error": f"{type(exc).__name__}: {exc}",
+            })
+            raise
 
     def _ticker_of(self, symbol) -> str:
         return str(symbol.Value)
@@ -422,6 +437,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         )
 
     def OnEndOfAlgorithm(self):
+        self._write_sessions_artifact()
+
+    def _write_sessions_artifact(self, failure=None):
         artifact = {
             "kind": ARTIFACT_KIND,
             "version": 0,
@@ -435,6 +453,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             "benchmark": self._benchmark,
             "orders": [r for _, r in sorted(self._orders.items())],
         }
+        if failure is not None:
+            # A partial artifact: the run stopped at this decision.
+            artifact["failure"] = failure
         results = Path("/Results")
         output = results if results.is_dir() else _PROJECT_ROOT
         (output / SESSIONS_ARTIFACT).write_text(json.dumps(artifact, indent=2, sort_keys=True), encoding="utf-8")

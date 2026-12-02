@@ -101,6 +101,38 @@ def build_parameters_blob(
     return json.dumps(base, separators=(",", ":"))
 
 
+def record_failed_run(
+    connection: tuple[str, str, str, str, str],
+    *,
+    run_id: str,
+    strategy_id: str,
+    failure_json: str,
+    order_events_json: str = "",
+    v3_sessions_json: str = "",
+) -> list[str]:
+    """Record what a failed run left, without a ``strategy_runs`` row (#148).
+
+    The failure record (``sigmarail_lab.run_failure``) is the run's ``algorithm_log``
+    artifact; the order events and any partial version 3 sessions LEAN wrote are stored as
+    usual. A failed run has no metrics, so it never appears among completed runs.
+    """
+    run_timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    items = [("algorithm_log", read_text(failure_json))]
+    if order_events_json:
+        items.append(("order_events", read_text(order_events_json)))
+    if v3_sessions_json and Path(v3_sessions_json).is_file():
+        items.append(("v3_sessions", read_text(v3_sessions_json)))
+    inserted = []
+    for artifact_type, content in items:
+        if not content:
+            continue
+        art = ArtifactRecord(run_id=run_id, strategy_id=strategy_id, run_timestamp=run_timestamp,
+                             artifact_type=artifact_type, artifact_json=content)
+        post_jsoneachrow(*connection, "strategy_run_artifacts", art.to_clickhouse_row())
+        inserted.append(artifact_type)
+    return inserted
+
+
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--run-id", required=True)
@@ -109,7 +141,9 @@ def main() -> int:
         default="base",
         help="strategy_runs.run_type (Enum8): base | optimization | variant | stress_test",
     )
-    p.add_argument("--summary-json", required=True)
+    p.add_argument("--summary-json", default="", help="Required unless --failure-json is given")
+    p.add_argument("--failure-json", default="",
+                   help="Record a failed run from this sigmarail_lab.run_failure record (no strategy_runs row)")
     p.add_argument("--repo-name", required=True)
     p.add_argument("--repo-url", default="")
     p.add_argument("--commit-sha", default="")
@@ -152,6 +186,16 @@ def main() -> int:
     user = _require_env("CLICKHOUSE_USER")
     password = _require_env("CLICKHOUSE_PASSWORD")
 
+    if args.failure_json:
+        inserted = record_failed_run(
+            (host, port, database, user, password), run_id=args.run_id, strategy_id=args.repo_name,
+            failure_json=args.failure_json, order_events_json=args.order_events_json,
+            v3_sessions_json=args.v3_sessions_json,
+        )
+        print(f"Recorded failed run_id={args.run_id}: {', '.join(inserted)}")
+        return 0
+    if not args.summary_json:
+        p.error("--summary-json is required unless --failure-json is given")
     summary = json.loads(read_text(args.summary_json))
     backtest_content = read_text(args.backtest_json)
     try:
