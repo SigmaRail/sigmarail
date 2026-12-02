@@ -59,6 +59,13 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
     FieldSpec("pos", "r", "number", backends=_PY),
     # ADR 0040: the setup of the candidate whose entry opened the position.
     FieldSpec("pos", "entry_setup", "string", backends=_PY),
+    # ADR 0044: the position's entries, each one order that increased it. Prices are raw and
+    # rescale with splits; a position without recorded entries reads as one entry.
+    FieldSpec("pos", "entry_count", "number", backends=_PY),
+    FieldSpec("pos", "first_entry_price", "number", "raw", _PY),
+    FieldSpec("pos", "last_entry_price", "number", "raw", _PY),
+    FieldSpec("pos", "sessions_since_entry", "number", backends=_PY),
+    FieldSpec("pos", "last_entry_setup", "string", backends=_PY),
     FieldSpec("sym", "cooldown_active", "bool", backends=_PY),
     FieldSpec("sym", "days_since_exit", "number", backends=_PY),
     FieldSpec("sym", "exit_count", "number", backends=_PY),
@@ -97,7 +104,7 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
 )
 
 #: Fields that hold a setup name (ADR 0040).
-SETUP_FIELDS = frozenset({("cand", "setup"), ("pos", "entry_setup")})
+SETUP_FIELDS = frozenset({("cand", "setup"), ("pos", "entry_setup"), ("pos", "last_entry_setup")})
 
 #: Market fields (ADR 0033): one row per decision from ``regime_signals_canonical``, the
 #: macro columns of its SPY row, read as of the screener's data date (ADR 0015). Names

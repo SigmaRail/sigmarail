@@ -262,7 +262,10 @@ class StrategyRuntime:
                           rows={s: v for s, v in row_values.items()}, params=param_ns)
         targets = dict(result.targets)
         record["allocation"] = {"limits": result.limits,
-                                "decisions": [d.__dict__ for d in result.decisions], "targets": targets}
+                                # held and requested are set for increases only (ADR 0044).
+                                "decisions": [{k: v for k, v in d.__dict__.items()
+                                               if v is not None or k not in ("held", "requested")}
+                                              for d in result.decisions], "targets": targets}
         no_price = {"holdings": self.book.stale_holdings(),
                     "candidates": sorted(s for s in live if s not in self.book.positions
                                          and not self.book.price_known(s))}
@@ -348,7 +351,9 @@ class StrategyRuntime:
                                        tag=f"v3:{trace.matched[0] if trace.matched else 'execution'}",
                                        reason={"target_weight": targets[symbol], "target_quantity": want,
                                                "setup": setup}))
-            self.book.order_submitted(symbol, int(delta), entry_setup=setup if position is None else None)
+            # ADR 0044: a buy records the setup of the insight behind it, an add's included.
+            buy_setup = (live[symbol].setup if symbol in live else None) if position is not None else setup
+            self.book.order_submitted(symbol, int(delta), entry_setup=buy_setup if delta > 0 else None)
         if unsized:
             record["unsized"] = unsized
         record["orders"] = [i.to_dict() for i in intents]

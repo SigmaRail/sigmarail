@@ -4,6 +4,9 @@ Portfolio rules return desired targets per symbol. This fixed framework step tur
 into final target weights under the document's limits:
 
 1. holdings come first and keep their weight unless a rule set a new target or exited them;
+   an increase to a holding (an add, ADR 0044) comes with them, after the other holdings,
+   ordered like candidates, and is capped by ``max_weight`` and the room left under
+   ``max_exposure`` and ``cash_buffer``;
 2. new candidates are ordered by the ``order_by`` expressions, then ``ticker`` ascending;
 3. they are added while ``max_positions``, ``max_weight`` and ``max_exposure`` allow,
    leaving ``cash_buffer``;
@@ -91,9 +94,13 @@ class Desired:
 @dataclass(frozen=True)
 class Decision:
     symbol: str
-    status: Literal["kept", "retargeted", "exited", "added", "capped_max_weight", "scaled", "skipped"]
+    status: Literal["kept", "retargeted", "increased", "capped_room", "exited", "added", "capped_max_weight",
+                    "scaled", "skipped"]
     weight: float
     reason: str
+    #: ADR 0044, for an increase to a holding: its weight before and the target the rule asked for.
+    held: float | None = None
+    requested: float | None = None
 
 
 @dataclass
@@ -169,9 +176,10 @@ def allocate(
         "max_exposure": max_exposure, "cash_buffer": cash_buffer, "room": room_total,
     })
 
-    # 1. Holdings first.
+    # 1. Holdings first. Each keeps at least its current weight until its increase is sized.
     used = 0.0
     positions = 0
+    increases: list[str] = []
     for symbol in sorted(holdings):
         want = desired.get(symbol)
         if want is not None and want.exit:
@@ -179,7 +187,10 @@ def allocate(
             result.decisions.append(Decision(symbol, "exited", 0.0, "a Portfolio rule exited the holding"))
             continue
         positions += 1
-        if want is not None and want.weight is not None:
+        if want is not None and want.weight is not None and min(want.weight, max_weight) > holdings[symbol] + EPS:
+            increases.append(symbol)
+            weight = holdings[symbol]
+        elif want is not None and want.weight is not None:
             weight = min(want.weight, max_weight)
             result.targets[symbol] = weight
             result.decisions.append(Decision(symbol, "retargeted", weight, "a Portfolio rule set a new target"))
@@ -187,6 +198,27 @@ def allocate(
             weight = holdings[symbol]
             result.decisions.append(Decision(symbol, "kept", weight, "held; no rule changed it"))
         used += weight
+
+    # ADR 0044: increases to holdings, before new candidates, in candidate order. Each is
+    # capped by max_weight and by the room left; an increase doesn't count against max_positions.
+    increases.sort(key=lambda s: _sort_key(config, s, rows.get(s, {})))
+    for symbol in increases:
+        current, wanted = holdings[symbol], desired[symbol].weight
+        weight = min(wanted, max_weight)
+        room = room_total - used
+        if weight - current > room + EPS:
+            weight = current + max(room, 0.0)
+            result.decisions.append(Decision(
+                symbol, "capped_room", weight,
+                f"increase from {current:.6g} to {min(wanted, max_weight):.6g} reduced to the room left "
+                f"{max(room, 0.0):.6g} under max_exposure and cash_buffer", held=current, requested=wanted))
+        else:
+            reason = "a Portfolio rule raised the target; fits all limits"
+            if wanted > max_weight + EPS:
+                reason = f"a Portfolio rule raised the target; capped to max_weight {max_weight:.6g}"
+            result.decisions.append(Decision(symbol, "increased", weight, reason, held=current, requested=wanted))
+        result.targets[symbol] = weight
+        used += weight - current
 
     # 2. New candidates in order.
     candidates = [
