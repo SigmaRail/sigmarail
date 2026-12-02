@@ -214,6 +214,8 @@ services:
       SIGMARAIL_SCHEDULE_TIME: ${SIGMARAIL_DATA_UPDATER_SCHEDULE_TIME:-20:00}
       SIGMARAIL_SCHEDULE_TIMEZONE: ${SIGMARAIL_DATA_UPDATER_TIMEZONE:-America/New_York}
       SIGMARAIL_UPDATE_SCRIPT: /app/scripts/daily-update.sh
+      # The checkout revision this image was built from, as for the other services (#202).
+      SIGMARAIL_BUILD_REVISION: ${SIGMARAIL_BUILD_REVISION:-unknown}
     secrets:
       - clickhouse_password
       - sharadar_api_key
@@ -225,6 +227,10 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
+    labels:
+      org.sigmarail.source.branch: main
+      org.sigmarail.source.revision: ${SIGMARAIL_BUILD_REVISION:-unknown}
+      org.sigmarail.source.tree: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}
   mcp-server:
     image: sigmarail/apollo-mcp:main
     build:
