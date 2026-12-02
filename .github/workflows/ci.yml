@@ -29,6 +29,7 @@ jobs:
       webapp: ${{ steps.areas.outputs.webapp }}
       lean: ${{ steps.areas.outputs.lean }}
       e2e: ${{ steps.areas.outputs.e2e }}
+      e2e_lean: ${{ steps.areas.outputs.e2e_lean }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,40 +42,13 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ "$EVENT" != "pull_request" ]; then
-            printf 'python=true\nwebapp=true\nlean=true\ne2e=true\n' >> "$GITHUB_OUTPUT"
+            printf 'python=true\nwebapp=true\nlean=true\ne2e=true\ne2e_lean=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git diff --name-only "$BASE_SHA"...HEAD > changed.txt
           echo "Changed files:"; cat changed.txt
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import fnmatch
-          paths = [p for p in open("changed.txt").read().split("\n") if p]
-          # Workflow and shared test infrastructure changes test everything.
-          everything = (".github/*", "conftest.py", "pyproject.toml", "docker-compose.test.yml")
-          areas = {
-              "python": ("src/*", "studio/*", "tests/*", "packages/sigmarail-spec/*",
-                         "trading_lab/*", "packages/backend/*", "packages/workers/*",
-                         "packages/mcp-gateway/*", "spec/*", "tools/*", "scripts/*"),
-              "webapp": ("packages/webapp/*", "packages/internal/*", "package.json",
-                         "pnpm-lock.yaml", "pnpm-workspace.yaml", "nx.json", "tsconfig*.json",
-                         "packages/sigmarail-spec/src/sigmarail_spec/data/*"),
-              "lean": ("src/sigmarail_lab/*", "trading_lab/*", "packages/sigmarail-spec/*",
-                       "src/sigmarail/sql/*", "src/sigmarail/universe.py", "src/sigmarail/query.py",
-                       "src/sigmarail/testing/*", "studio/api/lean_universe.py",
-                       "studio/sigmarail_studio_mcp/backtest_runner/*", "deploy/lean/*",
-                       "tests/test_lean_smoke.py", "tests/test_v3_lean_*.py",
-                       "tests/support/lean_v3.py"),
-              # The stack the end-to-end tests build (deploy/compose.e2e.yml).
-              "e2e": ("packages/webapp/*", "packages/webapp-libs/*", "packages/internal/*",
-                      "packages/backend/*", "packages/sigmarail-spec/*", "src/*", "studio/*",
-                      "deploy/compose.e2e.yml", "scripts/e2e-local.sh", "pnpm-lock.yaml",
-                      "package.json", "packages/backtest-worker/*", "trading_lab/*"),
-          }
-          hit = lambda pats: any(fnmatch.fnmatch(p, pat) for p in paths for pat in pats)
-          all_areas = hit(everything)
-          for name, pats in areas.items():
-              print(f"{name}={'true' if all_areas or hit(pats) else 'false'}")
-          PY
+          # Areas and their paths: scripts/ci_changed_areas.py (issue #177).
+          python3 scripts/ci_changed_areas.py changed.txt >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
   # Stage 1: fast checks on GitHub-hosted runners.
@@ -382,7 +356,7 @@ jobs:
     needs: [changes, unit]
     if: >-
       always()
-      && (needs.changes.outputs.e2e == 'true' || needs.changes.outputs.lean == 'true')
+      && needs.changes.outputs.e2e_lean == 'true'
       && (needs.unit.result == 'success' || needs.unit.result == 'skipped')
       && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, macOS, ARM64, lean]
