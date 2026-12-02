@@ -1,6 +1,6 @@
 # 0042. Rules see whether a symbol has a price; the runtime only refuses orders it can't size
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-01, #154), by the Lead under the owner's standing rule
 - **Date:** 2026-12-01
 - **Context doc:** none. Adds state fields (0012) and refines 0015's timing for symbols without a bar. Builds on 0003, 0006, 0013, 0014 and 0033. Needed by PR #139 (issue #138).
 
