@@ -128,7 +128,9 @@ class PendingDelete:
     ticker: str
     dates: Set[date]
     keep: Set[date]  # the old symbol's other stored dates, which must survive
-    stamp: int  # newest backed-up lastupdated, as a Unix time on the server
+    # Each backed-up date's lastupdated, as a Unix time on the server. A stored
+    # row newer than its own date's backed-up copy is kept.
+    stamps: Dict[date, int]
     result: "RenameResult"
 
 
@@ -883,10 +885,16 @@ class PriceRenamer:
         """
         self._flush_before_touching(table, rename.old)
         where, params = self._backup_key(table, rename)
-        rows = self._query(f"SELECT max(toUnixTimestamp(lastupdated)) FROM {self.tables.backup} WHERE {where}", params)
-        if not rows or rows[0][0] is None:
+        stamps = {
+            _as_date(day): int(stamp) for day, stamp in self._query(
+                f"SELECT date, max(toUnixTimestamp(lastupdated)) FROM {self.tables.backup} "
+                f"WHERE {where} GROUP BY date",
+                params,
+            )
+        }
+        if not stamps:
             raise RuntimeError(f"no backup rows for {table} {rename.old} -> {rename.new}; refusing to delete")
-        self._pending.append(PendingDelete(table, rename.old, set(dates), set(keep), int(rows[0][0]), result))
+        self._pending.append(PendingDelete(table, rename.old, set(dates), set(keep), stamps, result))
         if len(self._pending) >= RENAMES_PER_DELETE:
             self._flush_deletes()
 
@@ -903,10 +911,10 @@ class PriceRenamer:
         """Remove every queued rename's old rows, and nothing newer or unknown.
 
         For each table, one read finds every stored date inside the queued
-        ranges with its newest stamp. A date with a row newer than the
-        rename's newest backed-up copy (the loader wrote it meanwhile) is kept
-        and reported (``kept_newer``); so is any stored date the rename did
-        not back up. Then one lightweight DELETE per RANGES_PER_STATEMENT
+        ranges with its newest stamp. A date with a row newer than that
+        date's backed-up copy (the loader wrote it meanwhile) is kept and
+        reported (``kept_newer``); so is any stored date the rename did not
+        back up (``kept_unknown``). Then one lightweight DELETE per RANGES_PER_STATEMENT
         ranges removes the rest. The DELETE filters on symbol and dates only:
         a condition on ``lastupdated``, the table's version column, turns a
         lightweight delete into a slow mutation.
@@ -930,8 +938,9 @@ class PriceRenamer:
             done = []
             for p in items:
                 stored = found.get(p.ticker, {})
-                newer = sorted(d for d in p.dates if stored.get(d, 0) > p.stamp)
-                unknown = sorted(d for d in stored if d not in p.dates)
+                newer = sorted(d for d in p.dates if d in p.stamps and stored.get(d, 0) > p.stamps[d])
+                # Stored dates the rename did not back up, inside its ranges or among its own dates.
+                unknown = sorted(d for d in stored if d not in p.dates or d not in p.stamps)
                 if newer:
                     logger.warning(
                         "%s %s: %d date(s) have rows newer than the backup and are kept: %s",
@@ -942,7 +951,7 @@ class PriceRenamer:
                         "%s %s: %d stored date(s) inside the ranges were not backed up and are kept: %s",
                         table, p.ticker, len(unknown), ", ".join(str(d) for d in unknown[:10]),
                     )
-                doomed = [d for d in p.dates if d in stored and stored[d] <= p.stamp]
+                doomed = [d for d in p.dates if d in stored and d in p.stamps and stored[d] <= p.stamps[d]]
                 done.append((p, doomed, newer, unknown))
                 if doomed:
                     targets.append((p.ticker, date_ranges(doomed, p.keep | set(newer) | set(unknown))))

@@ -281,7 +281,12 @@ class _FakeClient:
             rows = [(t, d, BACKUP_STAMP + (1 if d in self.newer_dates else 0))
                     for t, d in _covered(p, days) if (t, d) in stored]
         elif "max(toUnixTimestamp(lastupdated))" in sql:
-            rows = [(BACKUP_STAMP,)]
+            # Each backed-up date's stamp: dates set up as backed up, plus
+            # dates the renamer has inserted into the backup.
+            inserted = [row[w[3].index("date")] for w in self.writes
+                        if w[0] == "insert" and w[1].endswith("backup") for row in w[4]
+                        if row[w[3].index("ticker")] == p.get("o")]
+            rows = [(d, BACKUP_STAMP) for d in sorted(set(self.backup_dates) | set(inserted))]
         elif "new_ticker = " in sql:
             rows = [(d,) for d in self.backup_dates]
         elif "SELECT DISTINCT ticker FROM" in sql:
