@@ -18,7 +18,8 @@ This module does not change the legacy ``sigmarail_lab.lean.algorithm`` runtime.
 from AlgorithmImports import *
 # endregion
 import json
-from datetime import date, datetime
+from collections import deque
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from sigmarail_lab.v3.decision import (
@@ -66,6 +67,16 @@ def _security_initializer_for(run_costs):
         security.SetSlippageModel(ConstantSlippageModel(slippage))
 
     return _initialize
+
+
+def _trading_sessions(hours, start: date, end: date) -> int:
+    """The exchange's trading sessions from ``start`` to ``end``, inclusive: the run's decisions."""
+    count, day = 0, start
+    while day <= end:
+        if hours.IsDateOpen(datetime(day.year, day.month, day.day)):
+            count += 1
+        day += timedelta(days=1)
+    return count
 
 
 def _as_date(value) -> date:
@@ -160,9 +171,14 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._sessions = []
         self._corporate_actions = []
         self._decided_sessions = set()
-        # The session record's size so far and the sessions the run will record (#206).
+        # The session record's size so far and the sessions the run will record (#206, #208):
+        # the exchange's sessions in the run's dates, which the schedule below decides.
         self._record_bytes = 0
-        self._total_sessions = len(capture.members)
+        self._written_at = deque(maxlen=SESSION_RECORD_PROJECTION_AFTER + 1)
+        self._total_sessions = _trading_sessions(self.Securities[anchor].Exchange.Hours, spec.start, spec.end)
+        if len(capture.members) != self._total_sessions:
+            self.Log(f"SigmaRail v3: the capture has {len(capture.members)} data dates for "
+                     f"{self._total_sessions} sessions; the record size is projected over the sessions")
         # The benchmark's raw closes and corporate actions, captured with the run (ADR 0014)
         # so its total return is computed from the run's own evidence.
         self._benchmark = {"symbol": spec.benchmark, "price_basis": "raw", "closes": [], "corporate_actions": []}
@@ -230,6 +246,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             record.update({"skipped": True, "reason": reason})
             self._decisions.append(record)
             self.Debug(f"SigmaRail v3 alert: session {session.isoformat()} skipped, {reason}")
+            self._count_record_bytes(record)
+            self._check_record_size()
             return
 
         orders = self._order_states()
@@ -281,8 +299,11 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 self._invalid_orders += 1
                 order_id = -self._invalid_orders
                 self._orders[order_id] = self._rejected_at_submission(order_id, intent, session, ticket)
+                self._count_record_bytes(self._orders[order_id])
             else:
-                self._orders.setdefault(order_id, self._new_order_record(order_id, intent, session))
+                if order_id not in self._orders:
+                    self._orders[order_id] = self._new_order_record(order_id, intent, session)
+                    self._count_record_bytes(self._orders[order_id])
                 # A submission-time rejection may already have arrived as an order event.
                 if _status_name(ticket.Status) == "rejected":
                     self._orders[order_id]["status"] = "rejected"
@@ -299,21 +320,26 @@ class SigmaRailV3Algorithm(QCAlgorithm):
     def _check_record_size(self):
         """Stop the run early when its session record would be larger than SigmaRail stores (#206).
 
-        The record grows with universe width times sessions. Once enough sessions are recorded,
-        the size so far (decisions, slot records, sessions, orders with their events, corporate
-        actions and benchmark) is projected over the run's sessions; the run stops with the limit
-        stated, rather than failing after LEAN finishes.
+        The record grows with universe width times sessions, and it can grow faster later in the
+        run as holdings build up or turnover rises (#208). Every part it writes (decisions, slot
+        records, sessions, orders and their events, corporate actions, benchmark) is counted as
+        it is recorded. Once enough sessions are recorded, and after every later one, the
+        remaining sessions are projected at the faster of the average rate so far and the
+        recent rate; the run stops with the limit stated rather than failing after LEAN finishes.
         """
+        written = getattr(self, "_record_bytes", 0)
+        window = getattr(self, "_written_at", None)
+        if window is None:
+            window = self._written_at = deque(maxlen=SESSION_RECORD_PROJECTION_AFTER + 1)
+        window.append(written)
         total = getattr(self, "_total_sessions", None)
         recorded = len(self._decisions)
         if not total or recorded < SESSION_RECORD_PROJECTION_AFTER:
             return
-        # Orders gain events as LEAN processes them, so these parts are measured afresh.
-        written = getattr(self, "_record_bytes", 0) + sum(
-            len(json.dumps(part, separators=(",", ":"), default=str))
-            for part in (getattr(self, "_orders", {}), getattr(self, "_corporate_actions", []),
-                         getattr(self, "_benchmark", {})))
-        projected = int(written / recorded * max(total, recorded))
+        rate = written / recorded
+        if len(window) > 1:
+            rate = max(rate, (window[-1] - window[0]) / (len(window) - 1))
+        projected = int(written + rate * max(total - recorded, 0))
         if projected > SESSION_RECORD_MAX_JSON_BYTES:
             raise RuntimeError(
                 f"the session record is projected at {projected / 1e6:.0f} MB over {total} sessions "
@@ -379,6 +405,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 "events": [],
             }
             self._orders[order_id] = record
+            self._count_record_bytes(record)
         status = _status_name(order_event.Status)
         fee = float(order_event.OrderFee.Value.Amount)
         fill_quantity = int(order_event.FillQuantity)
@@ -405,6 +432,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 "message": str(order_event.Message or ""),
             }
         )
+        self._count_record_bytes(record["events"][-1])
 
     def OnData(self, data):
         self._record_corporate_actions(data)
@@ -438,15 +466,18 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                     {"session": session, "type": "split", "split_factor": float(split.SplitFactor),
                      "reference_price": float(split.ReferencePrice)}
                 )
+                self._count_record_bytes(self._benchmark["corporate_actions"][-1])
         if data.Dividends.ContainsKey(anchor):
             dividend = data.Dividends[anchor]
             self._benchmark["corporate_actions"].append(
                 {"session": session, "type": "dividend", "distribution": float(dividend.Distribution),
                  "reference_price": float(dividend.ReferencePrice)}
             )
+            self._count_record_bytes(self._benchmark["corporate_actions"][-1])
         if data.Bars.ContainsKey(anchor):
             bar = data.Bars[anchor]
             self._benchmark["closes"].append({"session": _as_date(bar.Time).isoformat(), "close": float(bar.Close)})
+            self._count_record_bytes(self._benchmark["closes"][-1])
 
     def _record_corporate_actions(self, data):
         """Record splits and dividends LEAN applied before this slice reached OnData."""
@@ -469,6 +500,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                             "cash_after": float(self.Portfolio.Cash),
                         }
                     )
+                    self._count_record_bytes(self._corporate_actions[-1])
             if data.Dividends.ContainsKey(symbol):
                 dividend = data.Dividends[symbol]
                 self._corporate_actions.append(
@@ -482,6 +514,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                         "cash_after": float(self.Portfolio.Cash),
                     }
                 )
+                self._count_record_bytes(self._corporate_actions[-1])
 
     def _record_session(self):
         session = _as_date(self.Time).isoformat()
