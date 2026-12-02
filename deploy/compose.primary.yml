@@ -141,6 +141,8 @@ services:
       # so the Docker Desktop daemon can resolve the source path.
       TMPDIR: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}/.sigmarail/lean/docker-tmp
       RUNNER_ID: sigmarail-compose-backtest-worker
+      # #195: the worker's log on the host-mounted LEAN workspace, kept across restarts and recreates.
+      SIGMARAIL_BACKTEST_WORKER_LOG: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}/.sigmarail/lean/logs/backtest-worker.log
       AWS_EC2_METADATA_DISABLED: "true"
     volumes:
       # Docker access belongs only to the worker that launches isolated LEAN

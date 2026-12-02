@@ -170,3 +170,128 @@ def test_entry_setup_comes_from_the_opening_order_and_clears_on_close():
     book.order_rejected("AAA")
     book.fill("AAA", 10, 53.0)
     assert book.positions["AAA"].entry_setup is None
+
+
+# --- ADR 0044: entries and increases ----------------------------------------------------------
+
+def _entries(book, symbol="AAA"):
+    ns = book.namespaces(symbol, max_positions=None)
+    return tuple(ns[("pos", f)] for f in ("entry_count", "first_entry_price", "last_entry_price",
+                                          "sessions_since_entry", "last_entry_setup"))
+
+
+def test_an_entry_is_one_order_at_its_average_fill_price():
+    book = StateBook(cash=100_000.0)
+    book.begin_session(date(2025, 1, 2)); book.mark("AAA", 50.0)  # noqa: E702
+    assert _entries(book) == (None, None, None, None, None)
+    book.order_submitted("AAA", 100, entry_setup="breakout")
+    book.fill("AAA", 60, 50.0)  # partial fills of one order: one entry at their average
+    book.fill("AAA", 40, 51.0)
+    assert _entries(book) == (1, pytest.approx(50.4), pytest.approx(50.4), 0, "breakout")
+    book.begin_session(date(2025, 1, 3)); book.mark("AAA", 52.0)  # noqa: E702
+    assert _entries(book)[3] == 1
+    book.order_submitted("AAA", 50, entry_setup="add")
+    book.fill("AAA", 20, 52.0)
+    book.fill("AAA", 30, 53.0)
+    # The add is the latest entry; the first entry and pos.entry_setup stay; entry_price is the average cost.
+    assert _entries(book) == (2, pytest.approx(50.4), pytest.approx(52.6), 0, "add")
+    assert book.positions["AAA"].entry_setup == "breakout"
+    assert book.positions["AAA"].entry_price == pytest.approx((50.4 * 100 + 52.6 * 50) / 150)
+
+
+def test_trims_keep_the_entries_a_split_rescales_them_and_a_full_close_clears_them():
+    book = StateBook(cash=100_000.0)
+    book.begin_session(date(2025, 1, 2)); book.mark("AAA", 50.0)  # noqa: E702
+    book.order_submitted("AAA", 100, entry_setup="breakout"); book.fill("AAA", 100, 50.0)  # noqa: E702
+    book.order_submitted("AAA", 50, entry_setup="add"); book.fill("AAA", 50, 60.0)  # noqa: E702
+    book.order_submitted("AAA", -30); book.fill("AAA", -30, 61.0)  # noqa: E702
+    assert _entries(book) == (2, 50.0, 60.0, 0, "add")
+    book.split("AAA", 2.0)
+    assert _entries(book)[:3] == (2, 25.0, 30.0)
+    book.order_submitted("AAA", -240); book.fill("AAA", -240, 31.0)  # noqa: E702
+    assert _entries(book) == (None, None, None, None, None)
+    book.order_submitted("AAA", 10, entry_setup="pullback"); book.fill("AAA", 10, 32.0)  # noqa: E702
+    assert _entries(book) == (1, 32.0, 32.0, 0, "pullback")
+
+
+def test_a_position_without_recorded_entries_reads_as_one_entry_and_an_add_counts_from_it():
+    from sigmarail_lab.v3.state import Position
+
+    book = StateBook(cash=10_000.0)
+    book.begin_session(date(2025, 1, 2))
+    # Adopted from the broker: no entries recorded.
+    book.positions["AAA"] = Position(quantity=10, entry_price=40.0, entry_date=date(2025, 1, 2), entry_session=1,
+                                     last_price=40.0, highest_price=40.0, lowest_price=40.0, entry_setup="legacy")
+    book.begin_session(date(2025, 1, 3)); book.begin_session(date(2025, 1, 6))  # noqa: E702
+    assert _entries(book) == (1, 40.0, 40.0, 2, "legacy")
+    book.order_submitted("AAA", 10)  # an add with no insight behind it: unknown setup
+    book.fill("AAA", 10, 44.0)
+    assert _entries(book) == (2, 40.0, 44.0, 0, None)
+
+
+def _pyramid_cfg(**limits):
+    return AllocationConfig.from_json({**SPY_ALLOCATION, "max_positions": LIT(2), "max_weight": LIT(0.4),
+                                       "max_exposure": LIT(0.9), "cash_buffer": LIT(0.05),
+                                       "order_by": [{"expr": {"type": "ref", "ns": "row", "field": "rs_rating"},
+                                                     "direction": "desc"}], **limits})
+
+
+def test_an_increase_comes_with_holdings_before_new_candidates_inside_the_limits():
+    # Room is min(0.9, 1 - 0.05) = 0.9. Holdings use 0.6; OLD's increase to 0.4 takes 0.1 first,
+    # though NEW ranks higher, and NEW's 0.3 no longer fits the 0.2 left.
+    desired = {"OLD": Desired(weight=0.4), "NEW": Desired(weight=0.3)}
+    r = allocate(_pyramid_cfg(max_positions=LIT(3)), desired=desired, holdings={"OLD": 0.3, "KEEP": 0.3},
+                 rows=_rows(OLD=50, NEW=99, KEEP=0), params={})
+    assert r.targets == {"OLD": pytest.approx(0.4)}
+    assert [(d.symbol, d.status) for d in r.decisions] == [("KEEP", "kept"), ("OLD", "increased"), ("NEW", "skipped")]
+    assert "room 0.2" in r.decisions[-1].reason
+    # An increase needs no position slot: with both slots held it still applies.
+    full = allocate(_pyramid_cfg(), desired=desired, holdings={"OLD": 0.3, "KEEP": 0.3},
+                    rows=_rows(OLD=50, NEW=99, KEEP=0), params={})
+    assert full.targets == {"OLD": pytest.approx(0.4)} and "max_positions" in full.decisions[-1].reason
+
+
+def test_an_increase_is_capped_by_max_weight_and_the_room_left_and_ordered_like_candidates():
+    r = allocate(_pyramid_cfg(), desired={"A": Desired(weight=0.6), "B": Desired(weight=0.4)},
+                 holdings={"A": 0.3, "B": 0.3, "C": 0.2}, rows=_rows(A=10, B=90, C=0), params={})
+    # B ranks first and fits (0.3 -> 0.4); A is capped at max_weight 0.4, then by the room: 0.9 - 0.9 = 0.
+    assert r.targets == {"B": pytest.approx(0.4), "A": pytest.approx(0.3)}
+    by_symbol = {d.symbol: d for d in r.decisions}
+    assert (by_symbol["B"].status, by_symbol["B"].held, by_symbol["B"].requested) == ("increased", 0.3, 0.4)
+    assert (by_symbol["A"].status, by_symbol["A"].held, by_symbol["A"].requested) == ("capped_room", 0.3, 0.6)
+    # A lower target is a plain retarget and frees room.
+    lower = allocate(_pyramid_cfg(), desired={"A": Desired(weight=0.1)}, holdings={"A": 0.3}, rows=_rows(A=0), params={})
+    assert lower.targets == {"A": 0.1} and lower.decisions[0].status == "retargeted"
+
+
+def test_a_holding_already_above_the_room_keeps_its_weight_and_adds_nothing():
+    # Prices lifted the holdings to 0.95 of equity; room is 0.9. An add finds no room: the
+    # holding stays at its current weight, neither added to nor sold down.
+    r = allocate(_pyramid_cfg(max_positions=LIT(3)), desired={"A": Desired(weight=0.4)},
+                 holdings={"A": 0.35, "B": 0.6}, rows=_rows(A=0, B=0), params={})
+    (a,) = [d for d in r.decisions if d.symbol == "A"]
+    assert (a.status, a.weight, a.held, a.requested) == ("capped_room", 0.35, 0.35, 0.4)
+    assert r.targets == {"A": 0.35}
+
+
+def test_an_increase_reduced_only_by_max_weight_is_an_increase():
+    r = allocate(_pyramid_cfg(), desired={"A": Desired(weight=0.7)}, holdings={"A": 0.2}, rows=_rows(A=0), params={})
+    (a,) = r.decisions
+    assert (a.status, a.weight, a.held, a.requested) == ("increased", 0.4, 0.2, 0.7)
+    assert "capped to max_weight 0.4" in a.reason
+
+
+def test_a_replacement_buy_order_after_a_partial_fill_is_a_second_entry():
+    """One entry per order: a canceled order's partial fill was one entry, its replacement is another."""
+    book = StateBook(cash=100_000.0)
+    book.begin_session(date(2025, 1, 2)); book.mark("AAA", 50.0)  # noqa: E702
+    book.order_submitted("AAA", 100, entry_setup="breakout")
+    book.fill("AAA", 40, 50.0)
+    book.order_canceled("AAA")
+    book.order_submitted("AAA", 60, entry_setup="breakout")  # the replacement
+    book.fill("AAA", 60, 51.0)
+    assert _entries(book) == (2, 50.0, 51.0, 0, "breakout")
+    # An order canceled before any fill is no entry.
+    book.order_submitted("AAA", 10, entry_setup="add")
+    book.order_canceled("AAA")
+    assert _entries(book)[0] == 2

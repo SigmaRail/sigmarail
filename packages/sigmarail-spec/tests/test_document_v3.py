@@ -183,3 +183,19 @@ def test_rules_read_an_as_raw_result_as_a_row_field_and_defs_may_hold_it():
     # A rule can't convert by itself.
     doc["alpha"]["rules"][0]["when"] = {"type": "gt", "left": REF("row", "closeunadj"), "right": REF("def", "pivot")}
     assert "as_raw_sql_only" in codes(doc)
+
+
+def test_rules_read_the_entry_fields_and_last_entry_setup_names_a_setup():
+    """ADR 0044: the pos entry fields are readable, prices in the raw basis."""
+    doc = _with_setups()
+    step = {"type": "gte", "left": REF("pos", "last_price"), "right": {
+        "type": "mul", "left": REF("pos", "last_entry_price"), "right": {"type": "lit", "value": 1.02}}}
+    doc["alpha"]["rules"][1]["when"] = {"type": "all", "items": [
+        step,
+        {"type": "lt", "left": REF("pos", "entry_count"), "right": {"type": "lit", "value": 3}},
+        {"type": "gte", "left": REF("pos", "sessions_since_entry"), "right": {"type": "lit", "value": 1}},
+        {"type": "gt", "left": REF("pos", "first_entry_price"), "right": {"type": "lit", "value": 0}},
+        {"type": "eq", "left": REF("pos", "last_entry_setup"), "right": {"type": "lit", "value": "breakout"}}]}
+    assert codes(doc) == []
+    doc["alpha"]["rules"][1]["when"]["items"][-1]["right"] = {"type": "lit", "value": "pullback"}
+    assert codes(doc) == ["unknown_setup"]
