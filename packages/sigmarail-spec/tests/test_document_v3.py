@@ -167,3 +167,19 @@ def test_a_sessions_parameter_needs_whole_number_bounds_within_504():
     doc["universe"]["query"]["fields"]["hi"]["of"] = {
         "type": "lag", "of": REF("row", "highadj"), "sessions": {"type": "lit", "value": 1}}
     assert codes(doc) == ["history_too_long"]
+
+
+def test_rules_read_the_entry_fields_and_last_entry_setup_names_a_setup():
+    """ADR 0044: the pos entry fields are readable, prices in the raw basis."""
+    doc = _with_setups()
+    step = {"type": "gte", "left": REF("pos", "last_price"), "right": {
+        "type": "mul", "left": REF("pos", "last_entry_price"), "right": {"type": "lit", "value": 1.02}}}
+    doc["alpha"]["rules"][1]["when"] = {"type": "all", "items": [
+        step,
+        {"type": "lt", "left": REF("pos", "entry_count"), "right": {"type": "lit", "value": 3}},
+        {"type": "gte", "left": REF("pos", "sessions_since_entry"), "right": {"type": "lit", "value": 1}},
+        {"type": "gt", "left": REF("pos", "first_entry_price"), "right": {"type": "lit", "value": 0}},
+        {"type": "eq", "left": REF("pos", "last_entry_setup"), "right": {"type": "lit", "value": "breakout"}}]}
+    assert codes(doc) == []
+    doc["alpha"]["rules"][1]["when"]["items"][-1]["right"] = {"type": "lit", "value": "pullback"}
+    assert codes(doc) == ["unknown_setup"]

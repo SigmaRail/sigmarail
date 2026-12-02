@@ -25,6 +25,8 @@ POS_FIELDS = (
     "highest_price", "lowest_price", "return", "weight", "initial_stop", "stop", "r",
     # ADR 0040.
     "entry_setup",
+    # ADR 0044.
+    "entry_count", "first_entry_price", "last_entry_price", "sessions_since_entry", "last_entry_setup",
 )
 SYM_FIELDS = ("cooldown_active", "days_since_exit", "exit_count",
               # ADR 0042.
@@ -57,6 +59,15 @@ class Position:
     #: ADR 0040: the setup of the candidate whose entry opened the position. Adds keep it;
     #: a full close removes the position and with it the setup.
     entry_setup: str | None = None
+    #: ADR 0044: the position's entries, each one order that increased it, at that order's
+    #: average fill price. ``None`` when no entries were recorded (a position opened before
+    #: these fields or adopted from the broker): reads then fall back to ``entry_price``,
+    #: ``days_held`` and ``entry_setup``.
+    entry_count: int | None = None
+    first_entry_price: float | None = None
+    last_entry_price: float | None = None
+    last_entry_session: int | None = None
+    last_entry_setup: str | None = None
 
 
 @dataclass
@@ -64,8 +75,17 @@ class OrderState:
     pending_quantity: int = 0
     last_status: str = "none"
     last_reject_session: int | None = None
-    #: The setup of a pending entry order, given to the position its fill opens (ADR 0040).
+    #: The setup of a pending buy order (ADR 0040): the position its fill opens takes it, and
+    #: an add records it as the latest entry's setup (ADR 0044).
     entry_setup: str | None = None
+    #: ADR 0044: the entry this order's fills belong to, and their shares and cost so far, so
+    #: partial fills count as one entry at the order's average price.
+    entry_number: int | None = None
+    entry_quantity: int = 0
+    entry_cost: float = 0.0
+
+    def end_entry(self) -> None:
+        self.entry_setup, self.entry_number, self.entry_quantity, self.entry_cost = None, None, 0, 0.0
 
 
 @dataclass
@@ -172,7 +192,7 @@ class StateBook:
             pos.quantity = int(round(new_qty))
             for name in ("entry_price", "last_price", "highest_price", "lowest_price"):
                 setattr(pos, name, getattr(pos, name) / ratio)
-            for name in ("initial_stop", "stop"):
+            for name in ("initial_stop", "stop", "first_entry_price", "last_entry_price"):
                 value = getattr(pos, name)
                 if value is not None:
                     setattr(pos, name, value / ratio)
@@ -181,6 +201,8 @@ class StateBook:
         order = self.orders.get(symbol)
         if order is not None and order.pending_quantity:
             order.pending_quantity = int(round(order.pending_quantity * ratio))
+        if order is not None and order.entry_quantity:
+            order.entry_quantity = int(round(order.entry_quantity * ratio))  # the cost is unchanged
 
     # ----- order events ---------------------------------------------------------------
 
@@ -188,27 +210,28 @@ class StateBook:
         return self.orders.setdefault(symbol, OrderState())
 
     def order_submitted(self, symbol: str, quantity: int, entry_setup: str | None = None) -> None:
-        """Record a submitted order. ``entry_setup`` names the setup of an order that opens a
-        position (ADR 0040); the fill that opens the position takes it."""
+        """Record a submitted order. ``entry_setup`` names the setup of a buy order: the fill
+        that opens a position takes it (ADR 0040), and an add records it (ADR 0044)."""
         if quantity == 0:
             raise StateError(f"{symbol}: an order needs a non-zero quantity")
         order = self._order(symbol)
+        order.end_entry()
         order.pending_quantity = int(quantity)
         order.last_status = "submitted"
-        order.entry_setup = entry_setup if symbol not in self.positions else None
+        order.entry_setup = entry_setup if quantity > 0 else None
 
     def order_rejected(self, symbol: str) -> None:
         order = self._order(symbol)
         order.pending_quantity = 0
         order.last_status = "rejected"
         order.last_reject_session = self.session
-        order.entry_setup = None
+        order.end_entry()
 
     def order_canceled(self, symbol: str) -> None:
         order = self._order(symbol)
         order.pending_quantity = 0
         order.last_status = "canceled"
-        order.entry_setup = None
+        order.end_entry()
 
     def fill(self, symbol: str, quantity: int, price: float, fee: float = 0.0) -> None:
         """Apply a fill of ``quantity`` shares (negative sells) at a raw ``price``."""
@@ -225,21 +248,45 @@ class StateBook:
         if pos is None:
             if quantity < 0:
                 raise StateError(f"{symbol}: sell of {-quantity} with no position (long only)")
-            self.positions[symbol] = Position(
+            pos = self.positions[symbol] = Position(
                 quantity=quantity, entry_price=price, entry_date=self.session_date,
                 entry_session=self.session, last_price=price, highest_price=price, lowest_price=price,
-                entry_setup=order.entry_setup,
+                entry_setup=order.entry_setup, entry_count=0,
             )
-            order.entry_setup = None
-            return
-        new_qty = pos.quantity + quantity
-        if new_qty < 0:
-            raise StateError(f"{symbol}: sell of {-quantity} exceeds held {pos.quantity}")
-        if quantity > 0:
-            pos.entry_price = (pos.entry_price * pos.quantity + price * quantity) / new_qty
-        pos.quantity = new_qty
-        if new_qty == 0:
-            self._close(symbol)
+            order.entry_number = None  # this order's fills open the position: its first entry
+            self._record_entry(pos, order, quantity, price)
+        else:
+            new_qty = pos.quantity + quantity
+            if new_qty < 0:
+                raise StateError(f"{symbol}: sell of {-quantity} exceeds held {pos.quantity}")
+            if quantity > 0:
+                self._record_entry(pos, order, quantity, price)
+                pos.entry_price = (pos.entry_price * pos.quantity + price * quantity) / new_qty
+            pos.quantity = new_qty
+            if new_qty == 0:
+                self._close(symbol)
+        if not order.pending_quantity:
+            order.end_entry()  # the order is done; the next buy is a new entry
+
+    def _record_entry(self, pos: Position, order: OrderState, quantity: int, price: float) -> None:
+        """ADR 0044: count the order once as an entry; its fills set the entry's average price."""
+        if order.entry_number is None:
+            if pos.entry_count is None:
+                # No entries were recorded: start from the defaults the reads show (rule 1).
+                pos.entry_count, pos.first_entry_price, pos.last_entry_price = 1, pos.entry_price, pos.entry_price
+                pos.last_entry_session, pos.last_entry_setup = pos.entry_session, pos.entry_setup
+            pos.entry_count += 1
+            order.entry_number = pos.entry_count
+            order.entry_quantity, order.entry_cost = 0, 0.0
+            pos.last_entry_session = self.session
+            pos.last_entry_setup = order.entry_setup
+        order.entry_quantity += quantity
+        order.entry_cost += quantity * price
+        average = order.entry_cost / order.entry_quantity
+        if order.entry_number == pos.entry_count:
+            pos.last_entry_price = average
+        if order.entry_number == 1:
+            pos.first_entry_price = average
 
     def _close(self, symbol: str) -> None:
         del self.positions[symbol]
@@ -277,6 +324,17 @@ class StateBook:
     def equity(self) -> float:
         return self.cash + self.position_value()
 
+    def _entry_values(self, pos: Position) -> dict[tuple[str, str], Any]:
+        if pos.entry_count is None:
+            return {("pos", "entry_count"): 1, ("pos", "first_entry_price"): pos.entry_price,
+                    ("pos", "last_entry_price"): pos.entry_price,
+                    ("pos", "sessions_since_entry"): self.session - pos.entry_session,
+                    ("pos", "last_entry_setup"): pos.entry_setup}
+        return {("pos", "entry_count"): pos.entry_count, ("pos", "first_entry_price"): pos.first_entry_price,
+                ("pos", "last_entry_price"): pos.last_entry_price,
+                ("pos", "sessions_since_entry"): self.session - pos.last_entry_session,
+                ("pos", "last_entry_setup"): pos.last_entry_setup}
+
     def namespaces(self, symbol: str, *, max_positions: int | None) -> dict[tuple[str, str], Any]:
         """Values for the ``pos``, ``sym``, ``order`` and ``acct`` namespaces of one symbol."""
         equity = self.equity()
@@ -304,6 +362,8 @@ class StateBook:
                 ("pos", "stop"): pos.stop,
                 ("pos", "r"): ((pos.last_price - pos.entry_price) / risk) if risk else None,
                 ("pos", "entry_setup"): pos.entry_setup,
+                # ADR 0044: a position without recorded entries reads as one entry at entry_price.
+                **self._entry_values(pos),
             })
         sym = self.symbols.get(symbol, SymbolState())
         values[("sym", "cooldown_active")] = (

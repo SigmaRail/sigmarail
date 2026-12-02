@@ -348,7 +348,9 @@ class StrategyRuntime:
                                        tag=f"v3:{trace.matched[0] if trace.matched else 'execution'}",
                                        reason={"target_weight": targets[symbol], "target_quantity": want,
                                                "setup": setup}))
-            self.book.order_submitted(symbol, int(delta), entry_setup=setup if position is None else None)
+            # ADR 0044: a buy records the setup of the insight behind it, an add's included.
+            buy_setup = (live[symbol].setup if symbol in live else None) if position is not None else setup
+            self.book.order_submitted(symbol, int(delta), entry_setup=buy_setup if delta > 0 else None)
         if unsized:
             record["unsized"] = unsized
         record["orders"] = [i.to_dict() for i in intents]

@@ -1603,6 +1603,36 @@
       "basis": "none"
     },
     {
+      "ns": "pos",
+      "name": "entry_count",
+      "type": "number",
+      "basis": "none"
+    },
+    {
+      "ns": "pos",
+      "name": "first_entry_price",
+      "type": "number",
+      "basis": "raw"
+    },
+    {
+      "ns": "pos",
+      "name": "last_entry_price",
+      "type": "number",
+      "basis": "raw"
+    },
+    {
+      "ns": "pos",
+      "name": "sessions_since_entry",
+      "type": "number",
+      "basis": "none"
+    },
+    {
+      "ns": "pos",
+      "name": "last_entry_setup",
+      "type": "string",
+      "basis": "none"
+    },
+    {
       "ns": "sym",
       "name": "cooldown_active",
       "type": "bool",
