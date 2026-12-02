@@ -142,3 +142,24 @@ test('5. a schema 2 strategy opens read-only', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
   await expect(page.getByRole('tab', { name: /^Alpha/ })).toHaveCount(0);
 });
+
+test('6. the Universe tab shows what the query returns: members over time, sectors and rows (#193)', async ({ page }, testInfo) => {
+  const irId = uniqueId('e2e-universe-results');
+  await saveStrategy(page, irId, 'E2E universe results', example('liquid-rs-leaders'));
+  await openStrategy(page, irId, 'universe');
+
+  const results = page.getByTestId('v3-universe-results');
+  await expect(results.getByRole('img', { name: /stacked sector membership/i })).toBeVisible({ timeout: 60_000 });
+  await expect(results.getByTestId('universe-sector-mix')).toContainText(/Share of \d+ members/);
+  const rows = results.getByTestId('v3-universe-rows');
+  // The query's own fields are the columns.
+  await expect(rows.getByRole('columnheader').first()).toHaveText(/ticker/);
+  await expect(rows.getByRole('columnheader')).toHaveCount(3);
+  await expect(results.getByText(/[1-9][\d,]* matches/)).toBeVisible();
+
+  await results.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('universe-results-desktop.png'), fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(results.getByRole('img', { name: /stacked sector membership/i })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('universe-results-phone.png'), fullPage: true });
+});
