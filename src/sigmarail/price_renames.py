@@ -91,6 +91,10 @@ def month_chunks(rows: Sequence[Any], day_of) -> List[List[Any]]:
 # RENAMES_PER_DELETE logged renames are removed by one statement per table.
 RANGES_PER_STATEMENT = 150
 RENAMES_PER_DELETE = 50
+# A DELETE runs asynchronously and is polled (PriceRenamer._delete_where), so
+# its duration is not bound by the HTTP client's timeout.
+DELETE_POLL_SECONDS = 5.0
+DELETE_WAIT_SECONDS = 3 * 3600
 
 
 def date_ranges(dates: Iterable[date], keep: Iterable[date] = ()) -> List[Tuple[date, date]]:
@@ -297,8 +301,13 @@ class RenameResult:
     # Stamp for the moved rows (see Bar.scaled); None keeps each row's own.
     moved_stamp: Any = None
     # Old-symbol dates --apply left stored because the loader wrote a newer
-    # row there after the backup (see PriceRenamer._delete).
+    # row there after the backup (see PriceRenamer._flush_deletes).
     kept_newer: List[date] = field(default_factory=list)
+    # Stored old-symbol dates inside the delete ranges that this rename did
+    # not back up, so the DELETE left them.
+    kept_unknown: List[date] = field(default_factory=list)
+    # Old-symbol rows the batched DELETE removed; None until it has run.
+    rows_deleted: Optional[int] = None
 
     def splits_disagree_for(self, rows_to_move: int) -> bool:
         """An overlap rescale that the split ratios do not explain."""
@@ -350,6 +359,8 @@ class RenameResult:
             "px_from_splits": self.px_from_splits,
             "splits_disagree": self.splits_disagree,
             "kept_newer": [d.isoformat() for d in self.kept_newer],
+            "kept_unknown": [d.isoformat() for d in self.kept_unknown],
+            "rows_deleted": self.rows_deleted,
         }
 
 
@@ -847,8 +858,8 @@ class PriceRenamer:
         if left:
             result.detail = f"{len(left)} backed-up row(s) still stored under {rename.old}"
             if self.apply:
+                # _flush_deletes appends what the DELETE actually removed.
                 self._queue_delete(table, rename, left, stored - set(left), result)
-                result.detail += "; removed"
             gone = set(left)
             self._bars[(table, rename.old)] = [b for b in self._bars_for(table, rename.old) if b.date not in gone]
         return result
@@ -916,6 +927,7 @@ class PriceRenamer:
                 ):
                     found[str(ticker)][_as_date(day)] = int(stamp)
             targets = []
+            done = []
             for p in items:
                 stored = found.get(p.ticker, {})
                 newer = sorted(d for d in p.dates if stored.get(d, 0) > p.stamp)
@@ -930,17 +942,58 @@ class PriceRenamer:
                         "%s %s: %d stored date(s) inside the ranges were not backed up and are kept: %s",
                         table, p.ticker, len(unknown), ", ".join(str(d) for d in unknown[:10]),
                     )
-                p.result.kept_newer = newer
                 doomed = [d for d in p.dates if d in stored and stored[d] <= p.stamp]
+                done.append((p, doomed, newer, unknown))
                 if doomed:
                     targets.append((p.ticker, date_ranges(doomed, p.keep | set(newer) | set(unknown))))
-            for statement in range_statements(targets):
+            statements = range_statements(targets)
+            started = time.monotonic()
+            for statement in statements:
                 where, params = _where_ranges(statement)
-                self.client.command(f"DELETE FROM {price_table} WHERE {where}", parameters=params)
+                self._delete_where(price_table, where, params)
+            # Recorded only once every statement for the table has finished.
+            for p, doomed, newer, unknown in done:
+                p.result.kept_newer, p.result.kept_unknown = newer, unknown
+                p.result.rows_deleted = len(doomed)
+                if p.result.status == ALREADY_APPLIED:
+                    p.result.detail += f"; removed {len(doomed)}"
             logger.info(
-                "Removed the old rows of %d rename(s) from %s in %d statement(s)",
-                len(targets), table, len(range_statements(targets)) if targets else 0,
+                "Removed the old rows of %d rename(s) from %s in %d statement(s), %.0f s",
+                len(targets), table, len(statements), time.monotonic() - started,
             )
+
+    def _delete_where(self, price_table: str, where: str, params: Dict[str, Any]) -> None:
+        """One lightweight DELETE, waited for by polling, not over the HTTP request.
+
+        A DELETE over many renames can run longer than the client's
+        send_receive_timeout (300 s in production). It is therefore submitted
+        asynchronously (``lightweight_deletes_sync=0``), and the renamer polls
+        ``system.mutations`` with short reads until the table has no
+        unfinished mutation, for up to DELETE_WAIT_SECONDS.
+        """
+        self.client.command(
+            f"DELETE FROM {price_table} WHERE {where}",
+            parameters=params,
+            settings={"lightweight_deletes_sync": 0},
+        )
+        deadline = time.monotonic() + DELETE_WAIT_SECONDS
+        while True:
+            rows = self._query(
+                "SELECT count(), anyIf(latest_fail_reason, latest_fail_reason != '') FROM system.mutations "
+                "WHERE database = currentDatabase() AND table = {t:String} AND NOT is_done",
+                {"t": price_table},
+            )
+            unfinished, reason = (rows[0] if rows else (0, ""))
+            if not unfinished:
+                return
+            if reason:
+                raise RuntimeError(f"DELETE on {price_table} failed: {reason}")
+            if time.monotonic() > deadline:
+                raise TimeoutError(
+                    f"DELETE on {price_table} still running after {DELETE_WAIT_SECONDS} s; "
+                    "a rerun finishes the logged renames"
+                )
+            time.sleep(DELETE_POLL_SECONDS)
 
     def _write(self, result: RenameResult) -> None:
         """Back up, fill, log, remove: in that order, so a crash loses nothing.
@@ -1034,18 +1087,34 @@ def report(results: Sequence[RenameResult], *, applied: bool, limit: int = 25) -
             f"    {r.table} {r.rename.old} -> {r.rename.new} ({r.rename.date}): latest {r.px_factor:.6g}, "
             f"earliest {r.px_factor_earliest:.6g}"
         )
-    kept = [r for r in results if r.kept_newer]
-    if kept:
+    if applied:
+        # What the batched DELETEs actually removed, as opposed to what was planned.
+        deleting = [r for r in results if r.status in (APPLIED, ALREADY_APPLIED) and (r.removed or r.detail)]
+        ran = [r for r in deleting if r.rows_deleted is not None]
         lines.append(
-            f"WARNING: {sum(len(r.kept_newer) for r in kept)} old-symbol row(s) in {len(kept)} rename(s) were "
-            "kept because the loader wrote a newer row after the backup. Pause the daily load and run again."
+            f"  old rows deleted={sum(r.rows_deleted for r in ran)} in {len(ran)} rename(s)"
+            + (f"; {len(deleting) - len(ran)} rename(s) whose delete did not run "
+               "(the next run removes their rows)" if len(ran) < len(deleting) else "")
+        )
+
+    def warn(attr: str, why: str, then: str) -> None:
+        kept = [r for r in results if getattr(r, attr)]
+        if not kept:
+            return
+        lines.append(
+            f"WARNING: {sum(len(getattr(r, attr)) for r in kept)} old-symbol row(s) in {len(kept)} rename(s) "
+            f"were kept because {why}. {then}"
         )
         for r in kept[:limit]:
+            days = getattr(r, attr)
             lines.append(
                 f"  {r.table} {r.rename.old} -> {r.rename.new} ({r.rename.date}): "
-                + ", ".join(d.isoformat() for d in r.kept_newer[:10])
-                + (f" and {len(r.kept_newer) - 10} more" if len(r.kept_newer) > 10 else "")
+                + ", ".join(d.isoformat() for d in days[:10])
+                + (f" and {len(days) - 10} more" if len(days) > 10 else "")
             )
+
+    warn("kept_newer", "the loader wrote a newer row after the backup", "Pause the daily load and run again.")
+    warn("kept_unknown", "the rename did not back them up", "Check them before any further delete.")
     if checks:
         lines.append("Refused by check: " + ", ".join(f"{k}={v}" for k, v in sorted(checks.items())))
         refused = [r for r in results if r.status == REFUSED]
@@ -1076,7 +1145,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument(
         "--apply",
         action="store_true",
-        help="Write: back up, move, log and remove. Default is a dry run. Pause the daily load while it runs.",
+        help=(
+            "Write: back up, move, log and remove. Default is a dry run. Holds the daily update's lock "
+            "(scripts/daily-update.sh) while it runs, and exits 2 if the daily update holds it."
+        ),
     )
     parser.add_argument("--tickers", nargs="+", help="Only renames involving these symbols")
     parser.add_argument("--report", type=Path, help="Also write every result as JSON lines to this file")
@@ -1084,16 +1156,61 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
     process_shared_args(args)
 
-    client = get_client()
-    renamer = PriceRenamer(client, apply=args.apply)
-    tickers = {t.strip().upper() for v in (args.tickers or []) for t in v.split(",") if t.strip()}
-    results = renamer.run(tickers=tickers or None)
-    print(report(results, applied=args.apply, limit=args.limit), flush=True)
-    if args.report:
-        with args.report.open("w", encoding="utf-8") as fh:
-            for r in results:
-                fh.write(json.dumps(r.summary()) + "\n")
-    return 0
+    lock = None
+    if args.apply:
+        lock = hold_daily_update_lock()
+        if lock is None:
+            print(
+                f"The daily update holds {daily_update_lock_path()}; run --apply when it has finished.",
+                flush=True,
+            )
+            return 2
+    try:
+        client = get_client()
+        renamer = PriceRenamer(client, apply=args.apply)
+        tickers = {t.strip().upper() for v in (args.tickers or []) for t in v.split(",") if t.strip()}
+        results = renamer.run(tickers=tickers or None)
+        print(report(results, applied=args.apply, limit=args.limit), flush=True)
+        if args.report:
+            with args.report.open("w", encoding="utf-8") as fh:
+                for r in results:
+                    fh.write(json.dumps(r.summary()) + "\n")
+        return 0
+    finally:
+        if lock is not None:
+            lock.close()
+
+
+def daily_update_lock_path() -> Path:
+    """The lock file ``scripts/daily-update.sh`` holds while it loads and populates."""
+    import os
+
+    configured = os.environ.get("SIGMARAIL_UPDATE_LOCK_FILE", "").strip()
+    if configured:
+        return Path(configured)
+    log_dir = os.environ.get("SIGMARAIL_LOG_DIR", "").strip()
+    base = Path(log_dir) if log_dir else Path(__file__).resolve().parents[2] / "logs"
+    return base / ".sigmarail-daily-update.lock"
+
+
+def hold_daily_update_lock():
+    """Take the daily update's lock without waiting; the open file, or None if it is held.
+
+    Holding it for the whole --apply keeps the loader from writing between the
+    renamer's reads and its DELETE, and keeps the next daily update from
+    starting until the apply ends (the script exits when the lock is taken).
+    """
+    import fcntl
+
+    path = daily_update_lock_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = path.open("a")
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.close()
+        return None
+    return handle
 
 
 if __name__ == "__main__":

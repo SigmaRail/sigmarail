@@ -256,16 +256,22 @@ class _FakeClient:
         self.backup_dates: List[date] = []
         self.newer_dates: List[date] = []
         self.writes: List[tuple] = []
+        # Answers to the renamer's system.mutations polls, in order; then "done".
+        self.mutation_polls: List[tuple] = []
+        self.command_settings: List[dict] = []
 
     def insert(self, table, rows, column_names=None):
         self.writes.append(("insert", table, len(rows), list(column_names or []), rows))
 
     def command(self, sql, parameters=None, settings=None):
         self.writes.append(("command", "CREATE" if "CREATE TABLE" in sql else sql.split()[0], parameters))
+        self.command_settings.append(dict(settings or {}))
 
     def query(self, sql, parameters=None, settings=None):
         p = parameters or {}
-        if "tickerchangefrom" in sql:
+        if "system.mutations" in sql:
+            rows = [self.mutation_polls.pop(0) if self.mutation_polls else (0, "")]
+        elif "tickerchangefrom" in sql:
             rows = [(r.date, r.new, r.old, r.name, r.contraname) for r in self.renames]
         elif "GROUP BY ticker, date" in sql:
             # Stored dates inside the queued ranges, with their newest stamp.
@@ -605,11 +611,37 @@ def test_apply_at_production_limits_and_real_sizes_resumes_a_logged_rename(globa
         client.insert(tables.log, [["sfp", HYB.date, "HYB", "HYB1", hyb_days[0], hyb_days[-1], len(hyb_days)]],
                       column_names=["source_table", "rename_date", "old_ticker", "new_ticker",
                                     "first_date", "last_date", "rows_moved"])
+        # #200: a logged rename whose kept dates are scattered, so its DELETE
+        # carries hundreds of ranges over several statements. Every 15th date
+        # was never backed up (it must stay), and three backed-up dates have
+        # rows the loader wrote after the backup (they stay too).
+        scat_rows = rows_for("SCAT", _bars(hyb_days, 5.0))
+        not_backed_up = set(hyb_days[::15])
+        newer = [hyb_days[7], hyb_days[22], hyb_days[37]]
+        put(tables.sfp, scat_rows + rows_for("SCAT", _bars(newer, 5.5, stored=datetime(2026, 11, 21))))
+        put(tables.sfp, rows_for("SCAT1", _bars(hyb_days, 5.0)))
+        client.insert(tables.tickers, [["SFP", "4444", "SCAT1", "1997-12-31", ""]],
+                      column_names=["table", "permaticker", "ticker", "firstpricedate", "lastpricedate"])
+        client.insert(tables.actions, [[HYB.date, "tickerchangefrom", "SCAT1", "SCAT"]],
+                      column_names=["date", "action", "ticker", "contraticker"])
+        scat_backup = [["sfp", *row, "SCAT1", HYB.date, "moved"] for row in scat_rows if row[1] not in not_backed_up]
+        for chunk in month_chunks(scat_backup, lambda row: row[2]):
+            client.insert(tables.backup, chunk,
+                          column_names=["source_table", *cols, "new_ticker", "rename_date", "reason"])
+        client.insert(tables.log, [["sfp", HYB.date, "SCAT", "SCAT1", hyb_days[0], hyb_days[-1], len(scat_backup)]],
+                      column_names=["source_table", "rename_date", "old_ticker", "new_ticker",
+                                    "first_date", "last_date", "rows_moved"])
+        from sigmarail.price_renames import RANGES_PER_STATEMENT, date_ranges
+        doomed = [d for d in hyb_days if d not in not_backed_up and d not in newer]
+        assert len(date_ranges(doomed, not_backed_up | set(newer))) > 3 * RANGES_PER_STATEMENT
 
         results = PriceRenamer(client, apply=True, tables=tables).run()
         by_old = {r.rename.old: r for r in results}
         assert by_old["HYB"].status == ALREADY_APPLIED and "7268 backed-up row(s)" in by_old["HYB"].detail
+        assert by_old["HYB"].rows_deleted == len(hyb_days) and by_old["HYB"].detail.endswith(f"removed {len(hyb_days)}")
         assert by_old["MAIR"].status == APPLIED and len(by_old["MAIR"].moved) == len(MAIR_DAYS)
+        assert by_old["SCAT"].rows_deleted == len(doomed)
+        assert by_old["SCAT"].kept_newer == newer
 
         def dates(table, ticker):
             return [r[0] for r in client.query(
@@ -619,8 +651,10 @@ def test_apply_at_production_limits_and_real_sizes_resumes_a_logged_rename(globa
         assert dates(tables.sfp, "HYB") == later, "only the later fund's rows stay"
         assert len(dates(tables.sfp, "HYB1")) == len(hyb_days)
         assert dates(tables.sep, "MAIR") == [] and len(dates(tables.sep, "MAIR1")) == len(MAIR_DAYS)
-        assert client.query(f"SELECT count() FROM {tables.log}").result_rows[0][0] == 2
-        assert client.query(f"SELECT count() FROM {tables.backup}").result_rows[0][0] == len(hyb_days) + len(MAIR_DAYS)
+        assert dates(tables.sfp, "SCAT") == sorted(not_backed_up | set(newer)), "only rows that must stay remain"
+        assert client.query(f"SELECT count() FROM {tables.log}").result_rows[0][0] == 3
+        assert client.query(f"SELECT count() FROM {tables.backup}").result_rows[0][0] == (
+            len(hyb_days) + len(MAIR_DAYS) + len(scat_backup))
     finally:
         client.form_encode_query_params = form_before
         for name in ("sep", "sfp", "tickers", "actions", "backup", "log"):
@@ -682,7 +716,8 @@ def test_a_logged_rename_whose_delete_did_not_run_is_finished():
     assert dry[0].status == ALREADY_APPLIED and "11 backed-up row(s) still stored" in dry[0].detail
     assert client.writes == []
     results = PriceRenamer(client, apply=True).run()
-    assert results[0].status == ALREADY_APPLIED and results[0].detail.endswith("removed")
+    assert results[0].status == ALREADY_APPLIED and results[0].detail.endswith("; removed 11")
+    assert results[0].rows_deleted == 11
     delete = next(w for w in client.writes if w[0] == "command" and w[1] == "DELETE")
     # One range, ending before MERC's rows that were not backed up.
     assert delete[2] == {"t0": "MERC", "a0_0": date(2021, 9, 1), "b0_0": date(2021, 9, 15)}
@@ -878,3 +913,81 @@ def test_a_read_that_timed_out_is_retried():
     assert is_retryable_read_error(RuntimeError("Code: 373. DB::Exception: Session x is locked (SESSION_IS_LOCKED)"))
     assert is_retryable_read_error(TimeoutError("timed out"))
     assert not is_retryable_read_error(RuntimeError("Code: 62. Syntax error"))
+
+
+# --- #200: deletes waited for by polling, reported as they ran, under the lock --------
+
+
+def _merc_client():
+    bars = {("sep", "MERC"): _bars(_days("2021-09-01", "2021-10-01"), 10.0),
+            ("sep", "MERCQ"): _bars(_days("2021-09-30", "2021-10-01"), 10.0)}
+    return _FakeClient(bars, [("sep", MERCQ_SECURITY)], [MERC])
+
+
+def test_a_delete_runs_asynchronously_and_is_polled_until_done(monkeypatch):
+    import sigmarail.price_renames as pr
+    monkeypatch.setattr(pr, "DELETE_POLL_SECONDS", 0)
+    client = _merc_client()
+    client.mutation_polls = [(1, ""), (1, ""), (0, "")]
+    results = PriceRenamer(client, apply=True).run()
+    commands = [w for w in client.writes if w[0] == "command"]
+    delete_settings = [s for w, s in zip(commands, client.command_settings) if w[1] == "DELETE"]
+    assert delete_settings == [{"lightweight_deletes_sync": 0}]
+    assert client.mutation_polls == [], "polled until no mutation was left"
+    assert results[0].rows_deleted == len(_days("2021-09-01", "2021-10-01"))
+
+
+def test_a_failed_delete_mutation_stops_the_run_and_its_rows_are_not_reported_deleted(monkeypatch):
+    import sigmarail.price_renames as pr
+    monkeypatch.setattr(pr, "DELETE_POLL_SECONDS", 0)
+    client = _merc_client()
+    client.mutation_polls = [(1, "Code: 241. MEMORY_LIMIT_EXCEEDED")]
+    renamer = PriceRenamer(client, apply=True)
+    with pytest.raises(RuntimeError, match="DELETE on sep failed: Code: 241"):
+        renamer.run()
+
+
+def test_the_report_counts_rows_the_deletes_removed_and_rows_they_kept():
+    client = _merc_client()
+    client.newer_dates = [date(2021, 9, 2)]
+    results = PriceRenamer(client, apply=True).run()
+    results[0].kept_unknown = [date(2021, 9, 3)]  # as if found inside the ranges, not backed up
+    text = report(results, applied=True)
+    assert f"old rows deleted={len(_days('2021-09-01', '2021-10-01')) - 1} in 1 rename(s)" in text
+    assert "kept because the loader wrote a newer row after the backup" in text
+    assert "kept because the rename did not back them up" in text
+    assert results[0].summary()["rows_deleted"] == len(_days("2021-09-01", "2021-10-01")) - 1
+
+
+def test_a_queued_delete_that_never_ran_is_reported_as_such():
+    result = plan_rename(MERC, "sep", _bars(_days("2021-09-01", "2021-09-30"), 10.0),
+                         _bars(_days("2021-09-29", "2021-09-30"), 10.0), MERCQ_SECURITY, [])
+    assert result.status == APPLIED and result.rows_deleted is None
+    assert "1 rename(s) whose delete did not run" in report([result], applied=True)
+
+
+def test_apply_holds_the_daily_update_lock(tmp_path, monkeypatch):
+    import fcntl
+    import sigmarail.price_renames as pr
+    lock_file = tmp_path / "update.lock"
+    monkeypatch.setenv("SIGMARAIL_UPDATE_LOCK_FILE", str(lock_file))
+    assert pr.daily_update_lock_path() == lock_file
+    held = lock_file.open("a")
+    fcntl.flock(held.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)  # the daily update is running
+    try:
+        assert pr.hold_daily_update_lock() is None
+        monkeypatch.setattr("sigmarail.config.process_shared_args", lambda args: None)
+        monkeypatch.setattr("sigmarail.database.get_client", lambda: pytest.fail("must not connect"))
+        assert pr.main(["--apply"]) == 2
+    finally:
+        held.close()
+    mine = pr.hold_daily_update_lock()
+    assert mine is not None
+    mine.close()
+
+
+def test_the_lock_path_follows_the_daily_update_script(monkeypatch, tmp_path):
+    import sigmarail.price_renames as pr
+    monkeypatch.delenv("SIGMARAIL_UPDATE_LOCK_FILE", raising=False)
+    monkeypatch.setenv("SIGMARAIL_LOG_DIR", str(tmp_path))
+    assert pr.daily_update_lock_path() == tmp_path / ".sigmarail-daily-update.lock"
