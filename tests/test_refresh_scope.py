@@ -822,3 +822,44 @@ def test_a_forced_refresh_that_fails_leaves_stale_keys_for_the_rerun(fast_delete
     assert target.deletes == [], "nothing removed before the transform finished"
     _target_populator(target)._run_freshness_transform(_spec("daily_metrics", "ticker"), "1997-01-01", True, "2026-11-20")
     assert target.rows == target.source
+
+
+# --- #238: a ticker-scoped manual repair ---
+
+
+def _scoped_populator(target, tickers):
+    pop = _target_populator(target)
+    pop._get_transform_specs = lambda metrics: [_spec(m, "ticker") for m in metrics]
+    pop._warn_on_empty_targets = lambda specs: None
+    pop._verify_screener_price_tech_coverage = lambda end: None
+    return pop
+
+
+def test_a_scoped_forced_run_writes_only_the_named_tickers_and_removes_stale_keys(fast_deletes, capsys):
+    # Short ticker NEW lacks rows in the target; OLD and MIX have stale keys.
+    target = _stale_world(fail_deletes=10)
+    target.source |= {("NEW", d) for d in DAYS}
+    pop = _scoped_populator(target, ["NEW", "OLD", "MIX"])
+    assert pop.populate_metrics(start_date="1997-01-01", end_date="2026-11-20", metrics_to_process=["daily_prices"],
+                                force_refresh=True, tickers=["NEW", "OLD", "MIX"])
+    assert all(c[2] == ["MIX", "NEW", "OLD"] for c in pop.calls), "every chunk is scoped to the named tickers"
+    assert target.rows == target.source, "NEW's rows filled, the stale keys removed"
+    assert "Tickers: 3 (scoped manual run)" in capsys.readouterr().out
+
+
+def test_tickers_needs_a_manual_run_and_per_ticker_transforms():
+    pop = _scoped_populator(_stale_world(), ["AAA"])
+    with pytest.raises(ValueError, match="needs --force-refresh or --start-date"):
+        pop.populate_metrics(end_date="2026-11-20", metrics_to_process=["daily_prices"], tickers=["AAA"])
+    pop._get_transform_specs = lambda metrics: [_spec("relative_strength_ranks", "date")]
+    with pytest.raises(ValueError, match="not: xform_relative_strength_ranks"):
+        pop.populate_metrics(start_date="1997-01-01", end_date="2026-11-20",
+                             metrics_to_process=["relative_strength_ranks"], force_refresh=True, tickers=["AAA"])
+
+
+def test_tickers_are_read_from_arguments_or_a_file(tmp_path):
+    from sigmarail.populate import _read_tickers
+    listing = tmp_path / "repair.txt"
+    listing.write_text("mair\nHYB, BKH\n\n")
+    assert _read_tickers(["DHCC,alts", f"@{listing}"]) == ["ALTS", "BKH", "DHCC", "HYB", "MAIR"]
+    assert _read_tickers(None) is None
