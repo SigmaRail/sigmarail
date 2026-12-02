@@ -66,10 +66,11 @@ Several agent sessions work here at once, each in one role ([ADR 0035](docs/adr/
 `cycle` and `research-cycle` skills; those skills hold the Lead's procedure. Every other session
 follows these rules:
 
-- **Follow the Lead.** Carry out your brief and the Lead's later instructions as written. Message
-  only the Lead, never other sessions, using the status block in the brief and links to artifacts
-  (issue, pull request, comment, run ID), never retold content. If the brief looks wrong, report
-  once with evidence, then follow the answer. Ask only about real blockers.
+- **Follow the Lead.** Carry out your brief and the Lead's later instructions as written. Report on
+  GitHub: post the status block from your brief as a comment on your pull request (or the issue),
+  with links to artifacts, never retold content. Message the Lead only for a blocker that needs an
+  answer, and never other sessions. If the brief looks wrong, report once with evidence, then
+  follow the answer. Don't poll CI; the Lead comments on the pull request if `ci-ok` fails.
 - **Claim before you start.** Run `scripts/agent-board.py claim <issue> <type>/<issue>-<slug>
   --session "<chat title>" --area <area>`. It creates the branch and worktree and fails if the
   issue is taken. Stay in your brief's file area. Session names stay out of issues, pull requests

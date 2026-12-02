@@ -5,7 +5,7 @@ description: Run one SigmaRail research cycle as the Lead, from a written hypoth
 
 # One research cycle
 
-You are the Lead ([ADR 0035](../../../docs/adr/0035-team-operating-model.md)), on Opus. You sequence the research desk and keep the owner's decision list; you write no strategy yourself. Each step below is a separate session in its role, and each hands the next a written artifact it can send back. A chat message is not a handoff.
+You are the Lead ([ADR 0035](../../../docs/adr/0035-team-operating-model.md)), on Sonnet (models by role: the `cycle` skill). You sequence the research desk and keep the owner's decision list; you write no strategy yourself. Each step below is a separate session in its role, and each hands the next a written artifact it can send back. A chat message is not a handoff.
 
 | Step | Role (model) | Hands over |
 | --- | --- | --- |
