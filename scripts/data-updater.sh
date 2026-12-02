@@ -14,6 +14,8 @@ ALPACA_PROFILE_FILE="${SIGMARAIL_ALPACA_PROFILE_FILE:-$HOME/Library/Application 
 EMPTY_JSON='{}'
 export SIGMARAIL_MARKETPARQUET_DIR="${SIGMARAIL_MARKETPARQUET_DIR:-$WORKSPACE_ROOT/data/marketparquet}"
 export SIGMARAIL_DATA_UPDATER_ALPACA_CREDENTIALS="${SIGMARAIL_DATA_UPDATER_ALPACA_CREDENTIALS:-$EMPTY_JSON}"
+# The container's revision label and environment (#202): this checkout's commit unless the caller set one.
+export SIGMARAIL_BUILD_REVISION="${SIGMARAIL_BUILD_REVISION:-$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || echo unknown)}"
 
 usage() {
   cat <<EOF
