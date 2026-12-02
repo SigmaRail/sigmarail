@@ -15,7 +15,14 @@ from typing import Any, Literal, get_args, get_origin
 
 from pydantic import BaseModel
 
-from .document import DOCUMENT_KIND, DOCUMENT_VERSION, STATE_FIELDS, Allocation, ParamSpec, Schedule
+from .document import (
+    DOCUMENT_KIND,
+    DOCUMENT_VERSION,
+    STATE_FIELDS,
+    Allocation,
+    ParamSpec,
+    Schedule,
+)
 from .lang import FieldSpec
 from .lang.nodes import NODE_TYPES, Expr, Node
 from .lang.screener import screener_catalog
@@ -24,7 +31,7 @@ from .rules import ACTION_TYPES, SLOT_RULES, SLOTS, Rule
 AUTHORING_VERSION = 1
 
 _BOOL_NODES = frozenset({"gt", "gte", "lt", "lte", "eq", "neq", "in", "all", "any", "not", "is_known"})
-_NUMBER_NODES = frozenset({"add", "sub", "mul", "div", "min", "max", "abs", "coalesce"})
+_NUMBER_NODES = frozenset({"add", "sub", "mul", "div", "min", "max", "abs", "coalesce", "window", "count", "since"})
 
 
 _EXPR_NODES = frozenset(get_args(get_args(Expr)[0]))
@@ -63,10 +70,7 @@ def _describe_field(name: str, info: Any, owner: str = "") -> dict[str, Any]:
     origin = get_origin(annotation)
     if origin is list and name == "order_by":
         out["kind"] = "order_keys"
-    elif origin is list:
-        (item,) = get_args(annotation)
-        out["kind"] = "expr_list" if _is_expr(item) else "literal_list"
-    elif origin is list:
+    elif origin is list or origin is list:
         (item,) = get_args(annotation)
         out["kind"] = "expr_list" if _is_expr(item) else "literal_list"
     elif origin is Literal:
