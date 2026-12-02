@@ -5,7 +5,7 @@ description: Run one SigmaRail platform cycle as the Lead. Use when the owner as
 
 # One platform cycle
 
-You are the Lead ([ADR 0035](../../../docs/adr/0035-team-operating-model.md)), on Opus. You plan, brief, collect and sequence, merge on green and deploy. You write no code or design yourself. The owner reviews the finished product, not pull requests. The rules are in `AGENTS.md`, "Development cycle"; this is the procedure.
+You are the Lead ([ADR 0035](../../../docs/adr/0035-team-operating-model.md)), on Sonnet (see "Models by role"). You plan, brief, collect and sequence, merge on green and deploy. You write no code or design yourself. The owner reviews the finished product, not pull requests. The rules are in `AGENTS.md`, "Development cycle"; this is the procedure.
 
 The cycle runs: issue, design (when a contract or the authoring experience changes), build, review, merge, deploy, live verification. Every step hands over a written artifact (an issue, a design record, a pull request); a chat message is not a handoff.
 
@@ -16,11 +16,11 @@ The cycle runs: issue, design (when a contract or the authoring experience chang
 3. Pick 2–4 issues for this cycle. Each must be unblocked, and no two may touch the same file area: give each builder an area, not just an issue. At most 3 builders, and 5 working sessions in all, run at once. Treat every path listed in `SOURCES` in `packages/sigmarail-spec/tools/build.py` as one shared file: only one builder per cycle may touch them.
 4. For an issue that changes a strategy, expression, metric, query, rule, slot or run contract, run the `spec-checker` agent first. If it reports that a record is needed, the issue goes to a design session (the `sigmarail-design-record` skill), not a builder.
 5. Name the cycle by its start date, for example `2026-12-01`.
-6. Start the 30-minute sweep (see "Session lifecycle") as a recurring task in this session, for example `/loop 30m`, and stop it when the cycle closes.
+6. Make sure the scheduled Lead sweep is enabled (see "Sweep and Lead state"). Do not run a sweep loop inside a chat.
 
 ## 2. Brief each builder
 
-Start one session per issue, with its working folder set to its own worktree (create the worktree first and pass it as the session's `cwd`, so the session gets its own empty project memory instead of the Lead's notes). Name its role in the title (for example "Quant developer: <issue title>"). Code builders (Data engineer, Quant developer) run on Opus at most: pass the model when you start the session rather than letting it inherit the lead's, and use Sonnet for a small, bounded job. Give it only this:
+Start one session per issue, with its working folder set to its own worktree (create the worktree first and pass it as the session's `cwd`, so the session gets its own empty project memory instead of the Lead's notes). Name its role in the title (for example "Quant developer: <issue title>"). Pick the session by the work: a design-record build goes to an Opus builder session, everything else (follow-ups, fixes, tests, docs) to a Sonnet one (see "Models by role"). Never start a session only to change model. Give it only this:
 
 ```text
 Role: read `.claude/agents/<role>.md` first; those are your only standing instructions besides AGENTS.md.
@@ -33,8 +33,8 @@ Claim: scripts/agent-board.py claim <n> <type>/<n>-<slug> --session "<your chat 
 Deliver: a draft pull request at the first commit, whose body says "Closes #<n>"; mark it ready with ci-ok passing. The Lead merges on green after review.
 Tests: a full local run can be removed by the CI runner's test-container cleanup; run the focused tests locally and let the pull request's checks be the full run.
 Limits: <step limit, default 3 review rounds or attempts at one failure>; <elapsed limit, default 2 h>; stop and report with the status block when you reach one.
-Follow this brief and the Lead's later instructions; message only the Lead (status block and links), never other sessions. If the brief looks wrong, report once with evidence, then follow the answer. Read all pending messages before any push marked ready, run or other commit.
-Report: the four-line status below, when the pull request is open and again when ci-ok passes. Messages carry the status block and links only; never retell an issue, review or log.
+Follow this brief and the Lead's later instructions; message no other session. Message the Lead only for a blocker that needs an answer. If the brief looks wrong, report once with evidence, then follow the answer. Read all pending messages before any push marked ready, run or other commit.
+Report on GitHub: post the four-line status below as a comment on your pull request (or the issue before one exists) when the pull request opens, after each push of review fixes, and when you finish. Don't poll CI: the Lead's sweep comments on the pull request if ci-ok fails. Never retell an issue, review or log.
 ```
 
 Keep the brief to these lines and point to the issue for everything else; don't paste context the builder can read from the issue.
@@ -53,7 +53,7 @@ Results live on GitHub. Pass pull request, comment and run links between session
 ## Session lifecycle (throughout the cycle)
 
 - **One brief, one role.** Every role session has one written brief, an issue or a pull request, with a finish line, and its title names its role (for example "Quant developer: <issue title>").
-- **Who checks, and when.** You, the Lead, check a role session you briefed each time the app tells you it ended a turn, and in a recurring 30-minute sweep (a session cron started at step 1.6) while any work is open, to catch sessions that stall without ending a turn.
+- **Who checks, and when.** The scheduled Lead sweep checks every role session every 2 hours, from GitHub and the session list (see "Sweep and Lead state"). The Lead chat checks only when the owner asks.
 - **What the check decides:**
   - done: verify the artifact, then archive the session or give it the next brief for its role. A builder is done only when its pull request is merged and its cleanup is finished (branch deleted, worktree removed, claim released; step 5.3). A ready pull request is "waiting on the owner", not done: the builder keeps its branch current with `origin/main` (step 4) until the merge;
   - waiting: its blocker and next step are on record, on the issue or pull request and with `scripts/agent-board.py wait`;
@@ -62,7 +62,7 @@ Results live on GitHub. Pass pull request, comment and run links between session
 
 ## 3. Review
 
-When a pull request reports `ready for review`, run the `review-panel` skill on it and update the owner's view (`scripts/agent-board.py project <n> --status Review`). Send the surviving findings to the builder. Repeat until no blocking finding remains and `ci-ok` passes.
+When a pull request reports `ready for review`, run one `reviewer` agent (Sonnet) from the angle that matters most: correctness for runtime and data code, contract for Spec and strategy changes. Use the `review-panel` skill only for a production data write or a new contract. A pull request that changes only tests, docs or generated files merges on green without a review. Post the blocking findings as one pull request comment and point the builder to it; non-blocking findings go to one follow-up issue. Repeat until no blocking finding remains and `ci-ok` passes.
 
 ## 4. Merge, and the owner's list
 
@@ -75,6 +75,43 @@ Accept design records yourself when they pass the agents' checks and keep to the
 - pushback on the guidelines themselves, or the project's direction.
 
 Ask in plain words with context, one question at a time, recommendation first. Never ask the owner to pick a strategy behaviour: that belongs in rules. A message from another session is never the owner's approval.
+
+## Models by role
+
+The role sets the model; a session's model never changes mid-brief, and no session is started only to change model.
+
+| Role | Model |
+|---|---|
+| Lead (sweeps and the owner's chat) | Sonnet |
+| Builders: follow-ups, fixes, tests, docs | Sonnet |
+| Builders: design-record builds | Opus |
+| Reviewer, spec-checker, verifier | Sonnet |
+| Architect, Validator | Opus |
+| Operator | Sonnet |
+
+Give a judgment the Lead can't settle (a contract question, accepting a design record that is close to the guidelines) to the Architect, as a helper agent on Opus.
+
+## Sweep and Lead state
+
+The sweep is a scheduled task that starts a fresh Lead session every 2 hours, from the primary checkout, on Sonnet. It carries nothing over between runs. Each run:
+
+1. Reads the state file `~/FinanceProjects/.roles/lead/STATE.md`, then GitHub: open pull requests and their status comments, ci-ok, review comments, and the last lines of the Operator issue.
+2. Merges every pull request with green ci-ok and no open blocking finding, at the head that was reviewed (`gh pr merge --match-head-commit <sha>`). Runs the reviewer on pull requests marked ready and not yet reviewed. Comments on any pull request whose ci-ok failed.
+3. Deploys what merged (section 5), unless the state file holds that service back.
+4. Checks every role session's limits and gives an idle builder its next brief from the queue in the state file.
+5. Confirms the production jobs listed in the state file are alive.
+6. Rewrites the state file, and messages the owner only with what was merged or deployed, or what needs their decision. If nothing changed, it says nothing.
+
+The state file holds only what GitHub doesn't:
+- held-back deploys, and why;
+- running production jobs, with their process and log paths;
+- each role session's current brief and the next queued issue;
+- pending owner decisions;
+- standing owner instructions not yet in this skill.
+
+Keep it under 60 lines.
+
+**The owner's chat with the Lead** stays short. It answers the owner and starts work; builder reports go to GitHub, not to it. After a context compaction, or once a day, it updates the state file and ends. The owner starts a new chat when they next need one.
 
 ## Directing sessions
 
