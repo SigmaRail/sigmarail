@@ -5,6 +5,7 @@ The planner tests need no database. The last test runs the whole apply path
 """
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from typing import List
@@ -19,7 +20,9 @@ from sigmarail.price_renames import (
     NO_TICKERS_ROW,
     NOTHING_TO_MOVE,
     REFUSED,
-    TICKERS_SPAN,
+    BEFORE_FIRST_PRICE,
+    OLD_SYMBOL_LISTING,
+    SPLITS_DISAGREE,
     Bar,
     Listing,
     PriceRenamer,
@@ -27,6 +30,7 @@ from sigmarail.price_renames import (
     Rename,
     RenameTables,
     plan_rename,
+    chain_symbols,
     report,
     split_factor,
 )
@@ -97,7 +101,8 @@ def test_pmgmu_is_refused_because_its_own_tickers_row_covers_its_rows():
     security = Listing("PMGMU1", "634753", date(2021, 3, 1), None)
     own = [Listing("PMGMU", "633986", date(2021, 3, 1), date(2023, 7, 21))]
     result = plan_rename(PMGMU, "sep", old, new, security, own)
-    assert result.status == REFUSED and result.check == TICKERS_SPAN
+    assert result.status == REFUSED and result.check == OLD_SYMBOL_LISTING
+    assert result.detail.startswith(f"of {len(old)} row(s), {len(old)} are covered by PMGMU's own TICKERS row")
     assert not result.moved and not result.removed
 
 
@@ -141,7 +146,8 @@ def test_bnrg_rows_are_rescaled_four_times_at_the_latest_overlap():
     old = _bars(days_old, 46200.0, closeunadj=4.40, closeadj=40000.0, volume=800.0)
     new = _bars(_days("2021-09-30", "2022-05-24"), 184800.0, closeunadj=4.40, closeadj=160000.0, volume=200.0)
     security = Listing("BRNX", "555", date(2021, 1, 4), None)
-    result = plan_rename(BNRG, "sep", old, new, security, [])
+    reverse = [(date(2022, 5, 25), 0.25)]  # the 1-for-4 reverse split ACTIONS records with the rename
+    result = plan_rename(BNRG, "sep", old, new, security, [], check_splits=reverse)
     assert result.status == APPLIED
     assert result.px_factor == pytest.approx(4.0) and result.tr_factor == pytest.approx(4.0)
     first = result.moved[0]
@@ -179,17 +185,38 @@ def test_split_factor_ignores_splits_a_row_already_includes():
 
 # --- reused symbols: rows after the rename belong to a later company --------------
 
+SATS = Rename(date(2026, 6, 24), "SATS", "ECHO")
+ECHO_SECURITY = Listing("ECHO", "777", date(2008, 1, 2), None)
+STRIVE = [Listing("SATS", "888", date(2026, 10, 20), None)]
 
-def test_a_reused_old_symbols_later_rows_neither_move_nor_block():
+
+def test_a_reused_old_symbols_later_rows_never_move():
     # EchoStar became ECHO on 2026-06-24; Strive took SATS from 2026-10-20.
-    rename = Rename(date(2026, 6, 24), "SATS", "ECHO")
+    # ECHO has no rows after the rename here, so no date overlaps Strive's.
     old = _bars(_days("2021-09-01", "2026-06-23"), 30.0) + _bars(_days("2026-10-20", "2026-11-20"), 5.0)
-    new = _bars(_days("2021-09-30", "2026-11-20"), 30.0)
-    security = Listing("ECHO", "777", date(2008, 1, 2), None)
-    own = [Listing("SATS", "888", date(2026, 10, 20), None)]
-    result = plan_rename(rename, "sep", old, new, security, own)
+    new = _bars(_days("2021-09-30", "2026-06-23"), 30.0)
+    result = plan_rename(SATS, "sep", old, new, ECHO_SECURITY, STRIVE)
     assert result.status == APPLIED
     assert {b.date for b, _ in result.removed} == set(_days("2021-09-01", "2026-06-23"))
+
+
+def test_rows_after_the_rename_date_are_not_compared():
+    # Rule 3's candidates are rows on or before the rename date; the overlap
+    # check compares those. ECHO and Strive's SATS both trade from 2026-10-20
+    # with different prices, and the rename still applies.
+    old = _bars(_days("2021-09-01", "2026-06-23"), 30.0) + _bars(_days("2026-10-20", "2026-11-20"), 5.0)
+    new = _bars(_days("2021-09-30", "2026-11-20"), 30.0)
+    result = plan_rename(SATS, "sep", old, new, ECHO_SECURITY, STRIVE)
+    assert result.status == APPLIED
+    assert {b.date for b, _ in result.removed} == set(_days("2021-09-01", "2026-06-23"))
+
+
+def test_a_candidate_disagreement_still_refuses_the_whole_rename():
+    old = _bars(_days("2021-09-01", "2026-06-23"), 30.0)
+    new = _bars(_days("2021-09-30", "2026-06-23"), 30.0)
+    new[5] = Bar(new[5].date, 30, 30, 30, 30, 1000, 27, 31.0, STORED)
+    result = plan_rename(SATS, "sep", old, new, ECHO_SECURITY, STRIVE)
+    assert result.status == REFUSED and result.check == CLOSEUNADJ_MISMATCH
 
 
 # --- the renamer: chains, dry run, once only ----------------------------------------
@@ -202,11 +229,26 @@ class _FakeClient:
         self.bars, self.listings, self.renames = bars, listings, renames
         self.splits, self.applied = list(splits), list(applied)
         self.fetches: List[List[str]] = []
+        self.backup_dates: List[date] = []
+        self.newer_dates: List[date] = []
+        self.writes: List[tuple] = []
+
+    def insert(self, table, rows, column_names=None):
+        self.writes.append(("insert", table, len(rows), list(column_names or []), rows))
+
+    def command(self, sql, parameters=None, settings=None):
+        self.writes.append(("command", "CREATE" if "CREATE TABLE" in sql else sql.split()[0], parameters))
 
     def query(self, sql, parameters=None, settings=None):
         p = parameters or {}
         if "tickerchangefrom" in sql:
-            rows = [(r.date, r.new, r.old) for r in self.renames]
+            rows = [(r.date, r.new, r.old, r.name, r.contraname) for r in self.renames]
+        elif "max(toUnixTimestamp(lastupdated))" in sql:
+            rows = [(1591070399,)]
+        elif "toUnixTimestamp(lastupdated) >" in sql:
+            rows = [(d,) for d in self.newer_dates if d in p["d"]]
+        elif "new_ticker = " in sql:
+            rows = [(d,) for d in self.backup_dates]
         elif "SELECT DISTINCT ticker FROM" in sql:
             table = "sfp" if sql.rstrip().endswith("sfp") else "sep"
             rows = [(t,) for (tb, t) in self.bars if tb == table]
@@ -310,6 +352,9 @@ def test_apply_backs_up_moves_removes_and_logs_once(global_client):
             [PMGMU.date, "tickerchangefrom", "PMGMU1", "PMGMU"],
             [BNRG.date, "tickerchangefrom", "BRNX", "BNRG"],
         ], column_names=["date", "action", "ticker", "contraticker"])
+        # The 1-for-4 reverse split that explains BNRG's x4 rescale.
+        client.insert(tables.actions, [[date(2022, 5, 25), "split", "BRNX", 0.25]],
+                      column_names=["date", "action", "ticker", "value"])
 
         mercq_before = client.query(
             f"SELECT date, closeadj FROM {tables.sep} FINAL WHERE ticker = 'MERCQ' ORDER BY date").result_rows
@@ -320,7 +365,7 @@ def test_apply_backs_up_moves_removes_and_logs_once(global_client):
 
         results = PriceRenamer(client, apply=True, tables=tables).run()
         by_old = {r.rename.old: r for r in results}
-        assert by_old["PMGMU"].check == TICKERS_SPAN
+        assert by_old["PMGMU"].check == OLD_SYMBOL_LISTING
 
         def count(ticker):
             return client.query(f"SELECT count() FROM {tables.sep} FINAL WHERE ticker = '{ticker}'").result_rows[0][0]
@@ -377,3 +422,180 @@ def test_a_read_refused_for_memory_is_retried_in_halves():
     results = renamer.run()
     assert failures and results[0].status == APPLIED
     assert sorted(len(f) for f in client.fetches) == [1, 1]
+
+
+def test_without_overlap_only_the_old_symbols_splits_count():
+    renamer = PriceRenamer(_FakeClient({}, [], []))
+    renamer._splits["OLD"] = [(date(2019, 6, 3), 2.0)]
+    renamer._splits["NEW"] = [(date(2022, 6, 1), 4.0)]
+    assert renamer._splits_for(Rename(date(2020, 1, 2), "OLD", "NEW")) == [(date(2019, 6, 3), 2.0)]
+
+
+def test_apply_writes_backup_fill_log_then_delete_with_the_actions_row():
+    rename = Rename(MERC.date, "MERC", "MERCQ", name="Mercer International", contraname="Mercer")
+    bars = {("sep", "MERC"): _bars(_days("2021-09-01", "2021-10-01"), 10.0),
+            ("sep", "MERCQ"): _bars(_days("2021-09-30", "2021-10-01"), 10.0)}
+    client = _FakeClient(bars, [("sep", MERCQ_SECURITY)], [rename])
+    PriceRenamer(client, apply=True).run()
+    kinds = [(w[0], w[1]) for w in client.writes if not (w[0] == "command" and w[1] == "CREATE")]
+    assert kinds == [("insert", "price_history_backup"), ("insert", "sep"),
+                     ("insert", "price_rename_log"), ("command", "DELETE")]
+    log = next(w for w in client.writes if w[1] == "price_rename_log")
+    row = dict(zip(log[3], log[4][0]))
+    assert json.loads(row["actions_row"]) == {
+        "date": "2026-11-20", "action": "tickerchangefrom", "ticker": "MERCQ", "contraticker": "MERC",
+        "name": "Mercer International", "contraname": "Mercer",
+    }
+
+
+def test_a_logged_rename_whose_delete_did_not_run_is_finished():
+    # The log row was written, then the run stopped before the DELETE: MERC's
+    # backed-up rows are still stored.
+    bars = {("sep", "MERC"): _bars(_days("2021-09-01", "2021-10-01"), 10.0)}
+    applied = [("sep", MERC.date, "MERC", "MERCQ")]
+    client = _FakeClient(bars, [("sep", MERCQ_SECURITY)], [MERC], applied=applied)
+    client.backup_dates = _days("2021-09-01", "2021-09-15")
+    dry = PriceRenamer(client).run()
+    assert dry[0].status == ALREADY_APPLIED and "11 backed-up row(s) still stored" in dry[0].detail
+    assert client.writes == []
+    results = PriceRenamer(client, apply=True).run()
+    assert results[0].status == ALREADY_APPLIED and results[0].detail.endswith("removed")
+    delete = next(w for w in client.writes if w[0] == "command" and w[1] == "DELETE")
+    assert delete[2]["t"] == "MERC" and delete[2]["d"] == _days("2021-09-01", "2021-09-15")
+    assert "s" not in delete[2], "the DELETE filters on dates only"
+
+
+def test_rows_before_the_new_securitys_first_price_date_are_their_own_refusal():
+    security = Listing("MERCQ", "199999", date(2022, 1, 3), None)
+    old = _bars(_days("2021-09-01", "2021-09-30"), 10.0)
+    result = plan_rename(MERC, "sep", old, [], security, [])
+    assert result.status == REFUSED and result.check == BEFORE_FIRST_PRICE
+    assert "0 are covered" in result.detail and f"{len(old)} predate MERCQ's first price date 2022-01-03" in result.detail
+
+
+def test_a_factor_that_changes_inside_the_overlap_refuses_the_rename():
+    security = Listing("BRNX", "555", date(2021, 1, 4), None)
+    old = _bars(_days("2021-01-04", "2022-05-24"), 46200.0, closeunadj=4.40)
+    new = _bars(_days("2022-05-02", "2022-05-24"), 184800.0, closeunadj=4.40)
+    new[0] = Bar(new[0].date, 92400, 92400, 92400, 92400, 200, 160000, 4.40, STORED)  # one bad close
+    result = plan_rename(BNRG, "sep", old, new, security, [])
+    # A factor that changes inside the overlap is not established (rule 3).
+    assert result.status == REFUSED and result.check == NO_SCALE_FACTOR
+    assert "4 at the latest overlap 2022-05-24 but 2 at the earliest 2022-05-02" in result.detail
+    assert not result.moved
+    clean = plan_rename(BNRG, "sep", old, _bars(_days("2022-05-02", "2022-05-24"), 184800.0, closeunadj=4.40), security, [])
+    assert not clean.factor_disagrees
+
+
+def test_the_new_securitys_tickers_row_is_the_one_covering_the_rename_date():
+    # BID was Sotheby's until 2019 and is a SPAC from 2026: the rename into BID
+    # in 2026 belongs to the later company.
+    listings = [("sep", Listing("BID", "1", date(1997, 12, 31), date(2019, 10, 2))),
+                ("sep", Listing("BID", "2", date(2026, 3, 2), None))]
+    renamer = PriceRenamer(_FakeClient({}, listings, []))
+    renamer._load_reference()
+    picked = renamer._security("sep", Rename(date(2026, 3, 2), "XYZ", "BID"), [])
+    assert picked.permaticker == "2"
+
+
+def test_a_two_step_split_chain_applies_each_split_once():
+    # A -> B in 2019 and B -> C in 2023, with no overlap at either step. A's
+    # 2018 rows were stored in 2018; A split 2:1 in 2019 before its rename,
+    # and B split 3:1 in 2021.
+    stored = datetime(2018, 6, 1)
+    bars = {("sep", "A"): _bars(_days("2018-01-02", "2018-01-05"), 60.0, stored=stored)}
+    listings = [("sep", Listing("C", "42", date(2010, 1, 4), None))]
+    renames = [Rename(date(2019, 6, 3), "A", "B"), Rename(date(2023, 1, 3), "B", "C")]
+    splits = [("A", date(2019, 3, 1), 2.0), ("B", date(2021, 5, 3), 3.0)]
+    renamer = PriceRenamer(_FakeClient(bars, listings, renames, splits))
+    first, second = renamer.run()
+    assert first.px_factor == pytest.approx(0.5)
+    assert second.px_factor == pytest.approx(1 / 3)
+    assert second.moved[0].close == pytest.approx(10.0), "60 / 2 / 3: each split once"
+
+
+def test_tickers_take_the_whole_chain_in_date_order():
+    renames = [Rename(date(2019, 3, 1), "A", "B"), Rename(date(2022, 1, 3), "B", "C"),
+               Rename(date(2020, 1, 2), "X", "Y")]
+    assert chain_symbols(renames, {"C"}) == {"A", "B", "C"}
+    bars = {
+        ("sep", "A"): _bars(_days("2018-01-02", "2018-01-31"), 10.0),
+        ("sep", "B"): _bars(_days("2019-03-01", "2019-03-29"), 10.0),
+        ("sep", "X"): _bars(_days("2018-01-02", "2018-01-05"), 10.0),
+    }
+    listings = [("sep", Listing("C", "42", date(2010, 1, 4), None)), ("sep", Listing("Y", "43", date(2010, 1, 4), None))]
+    results = PriceRenamer(_FakeClient(bars, listings, renames)).run(tickers={"C"})
+    assert [(r.rename.old, r.rename.new) for r in results] == [("A", "B"), ("B", "C")]
+
+
+def test_a_rescale_the_split_ratios_do_not_explain_is_refused():
+    security = Listing("BRNX", "555", date(2021, 1, 4), None)
+    stored = datetime(2022, 5, 25, 23, 59, 59)
+    old = _bars(_days("2021-01-04", "2022-05-24"), 46200.0, closeunadj=4.40, stored=stored)
+    new = _bars(_days("2022-05-02", "2022-05-24"), 184800.0, closeunadj=4.40)
+    reverse = [(date(2022, 6, 1), 0.25)]  # a 1-for-4 reverse split after the rows were stored
+    explained = plan_rename(BNRG, "sep", old, new, security, [], check_splits=reverse)
+    assert explained.status == APPLIED
+    assert explained.px_from_splits == pytest.approx(4.0) and not explained.splits_disagree
+    unexplained = plan_rename(BNRG, "sep", old, new, security, [], check_splits=[])
+    assert unexplained.status == REFUSED and unexplained.check == SPLITS_DISAGREE
+    assert "price factor 4 at the overlap 2022-05-24 but the ACTIONS splits predict 1" in unexplained.detail
+    assert not unexplained.moved
+    # The other way round (AXNX -> AXNX1): unscaled by the overlap, but splits predict x25.
+    flat = _bars(_days("2022-05-02", "2022-05-24"), 46200.0, closeunadj=4.40)
+    unscaled = plan_rename(BNRG, "sep", old, flat, security, [], check_splits=[(date(2022, 6, 1), 0.04)])
+    assert unscaled.status == REFUSED and unscaled.check == SPLITS_DISAGREE
+
+
+def test_rows_rescaled_by_overlap_then_carried_on_without_overlap_take_each_split_once():
+    # A -> B in 2019 by overlap, then B -> C in 2023 with no overlap. B split
+    # 3:1 on 2019-01-02: after A's rows were stored (2018) but before B's were
+    # (2019-09), so B's overlap rows already include it and the overlap factor
+    # (1/3) applies it to A's rows. B -> C must not divide by it again.
+    a_stored, b_stored = datetime(2018, 6, 1), datetime(2019, 9, 1)
+    bars = {
+        ("sep", "A"): _bars(_days("2018-01-02", "2018-01-05"), 60.0, closeunadj=60.0, stored=a_stored),
+        ("sep", "B"): _bars(_days("2018-01-04", "2018-01-05"), 20.0, closeunadj=60.0, stored=b_stored)
+        + _bars(_days("2019-07-01", "2019-07-05"), 20.0, stored=b_stored),
+    }
+    listings = [("sep", Listing("C", "42", date(2010, 1, 4), None))]
+    renames = [Rename(date(2019, 6, 3), "A", "B"), Rename(date(2023, 1, 3), "B", "C")]
+    splits = [("B", date(2019, 1, 2), 3.0)]
+    first, second = PriceRenamer(_FakeClient(bars, listings, renames, splits)).run()
+    assert first.status == APPLIED and first.px_factor == pytest.approx(1 / 3)
+    assert first.moved[0].lastupdated == b_stored, "a rescaled row takes the overlap row's stamp"
+    assert second.status == APPLIED and second.px_factor == pytest.approx(1.0)
+    by_date = {b.date: b for b in second.moved}
+    assert by_date[date(2018, 1, 2)].close == pytest.approx(20.0), "60 / 3: the split once"
+
+
+def test_rows_kept_because_the_loader_wrote_newer_ones_are_a_report_warning():
+    bars = {("sep", "MERC"): _bars(_days("2021-09-01", "2021-10-01"), 10.0),
+            ("sep", "MERCQ"): _bars(_days("2021-09-30", "2021-10-01"), 10.0)}
+    client = _FakeClient(bars, [("sep", MERCQ_SECURITY)], [MERC])
+    client.newer_dates = [date(2021, 9, 2)]
+    results = PriceRenamer(client, apply=True).run()
+    assert results[0].kept_newer == [date(2021, 9, 2)]
+    assert results[0].summary()["kept_newer"] == ["2021-09-02"]
+    text = report(results, applied=True)
+    assert "WARNING: 1 old-symbol row(s) in 1 rename(s) were kept" in text
+    assert "sep MERC -> MERCQ (2026-11-20): 2021-09-02" in text
+
+
+def test_a_row_the_loader_wrote_meanwhile_is_not_deleted():
+    bars = {("sep", "MERC"): _bars(_days("2021-09-01", "2021-10-01"), 10.0),
+            ("sep", "MERCQ"): _bars(_days("2021-09-30", "2021-10-01"), 10.0)}
+    client = _FakeClient(bars, [("sep", MERCQ_SECURITY)], [MERC])
+    client.newer_dates = [date(2021, 9, 2)]  # written under MERC after the backup
+    PriceRenamer(client, apply=True).run()
+    delete = next(w for w in client.writes if w[0] == "command" and w[1] == "DELETE")
+    assert date(2021, 9, 2) not in delete[2]["d"]
+    assert date(2021, 9, 1) in delete[2]["d"]
+
+
+def test_a_read_that_timed_out_is_retried():
+    from sigmarail.price_renames import is_retryable_read_error
+    assert is_retryable_read_error(RuntimeError("HTTPConnectionPool: Read timed out. (read timeout=300)"))
+    assert is_retryable_read_error(RuntimeError("Code: 373. DB::Exception: Session x is locked (SESSION_IS_LOCKED)"))
+    assert is_retryable_read_error(TimeoutError("timed out"))
+    assert not is_retryable_read_error(RuntimeError("Code: 62. Syntax error"))
