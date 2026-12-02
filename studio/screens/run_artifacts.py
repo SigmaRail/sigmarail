@@ -17,7 +17,10 @@ def _parse_json(raw: Any) -> Any:
     if isinstance(raw, (bytes, bytearray)):
         raw = raw.decode("utf-8", errors="replace")
     if isinstance(raw, str):
-        return json.loads(raw)
+        # #187: large artifacts are stored compressed (sigmarail.artifact_codec).
+        from sigmarail.artifact_codec import loads
+
+        return loads(raw)
     raise ValueError(f"unsupported artifact payload type: {type(raw)!r}")
 
 
