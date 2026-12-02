@@ -16,17 +16,18 @@
    | `last_entry_setup` | `cand.setup` of the latest entry (0040); `pos.entry_setup` stays the first |
 
    - Trims don't change these fields, and a full close clears them (0012 resets).
-   - A split rescales the two prices with the position's other prices (0015).
+   - A split rescales the two prices by the split factor, like `entry_price` (0015).
    - Live deployments persist and reconcile the fields with the rest of `pos` (0012).
+   - A position with no recorded entries, because it was opened before these fields or adopted from the broker, starts with `entry_count` 1, both prices = `entry_price`, `sessions_since_entry` = `days_held`, and `last_entry_setup` = `entry_setup`. An entry with no insight behind it has an unknown setup.
 2. **`entry_price` stays the average cost.** `return` and `weight` are unchanged.
 3. **R stays as defined in 0012, on average cost.** An author who wants R on the first entry writes it:
    - `(pos.last_price − pos.first_entry_price) ÷ (pos.first_entry_price − pos.initial_stop)`, as a `def`;
    - 0028's `attach_stop` sets `initial_stop` at the first entry.
-4. **An add is a target increase under the author's own limits.**
-   - A Portfolio `target_weight` above a holding's current weight asks for the difference.
-   - Allocation (0013) applies the document's `max_weight`, `max_exposure` and `cash_buffer` to it. It orders it among new candidates by the document's `order_by`, and applies the document's `overflow`.
-   - It doesn't count against `max_positions`.
-   - Today increases skip every limit but `max_weight`. That leaves the author's exposure limit unenforced, which this record fixes.
+4. **An add is a holding's target increase, inside the author's limits.**
+   - 0013 keeps holdings first, and their increases come with them, before new candidates. Several increases are ordered by the document's `order_by`, then `ticker`.
+   - Each increase is capped by `max_weight` and by the room left under `max_exposure` and `cash_buffer`. The trace records any reduction. Today only `max_weight` applies (`allocation.py`), a gap in 0013 that this record closes.
+   - New candidates then share what is left, as before. An increase doesn't count against `max_positions`.
+   - Whether to add at all, or only when it fits whole, is the author's rule. It can read `acct.invested_weight`, `acct.cash_pct` and `acct.slots_free`.
    - There is no tranche object, so 0012's "no tranches" stays true.
 5. **Recipe for pyramiding:**
    - an Alpha rule with setup `add` fires when `pos.is_open`, `pos.entry_count < param.max_entries`, `pos.sessions_since_entry ≥ 1`, and `row.closeunadj ≥ pos.last_entry_price × (1 + param.add_step)`;
@@ -34,10 +35,10 @@
 
 ## Why
 
-Legacy pyramid phases added at a step above the last entry, held for a day first. Version 3 can raise a target, but no field records the last entry. 0012's `r` uses the average cost, so every add moves it. The record gives authors the inputs to choose their R instead of choosing it for them (the owner's rule: facts from the platform, choices in rules). Adds that skip the exposure and cash limits would breach limits the author set. Rejected: tranche objects per entry, which turn one position into several for state, reconciliation and reporting.
+Legacy pyramid phases added at a step above the last entry, held for a day first. Version 3 can raise a target, but no field records the last entry. 0012's `r` uses the average cost, so every add moves it. The record gives authors the inputs to choose their R instead of choosing it for them (the owner's rule: facts from the platform, choices in rules). Adds that skip the exposure and cash limits would breach limits the author set. Keeping 0013's holdings-first order leaves the choice between adding and buying new names to the author's rules. Rejected: tranche objects per entry, which turn one position into several for state, reconciliation and reporting.
 
 ## Consequences
 
 - Spec state fields, runtime `state.py` (fill and split), the order-to-insight link that `last_entry_setup` needs, and `allocation.py` for increases. Generated schemas and the authoring tool also change.
-- When accepted, the index marks 0013 as refined by 0044.
+- When accepted, the index marks 0013 as refined by 0044: the limits apply to increases to holdings.
 - Re-runs of strategies that add can differ where an add exceeded `max_exposure` or `cash_buffer`. Strategies without adds are unchanged.
