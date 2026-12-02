@@ -352,6 +352,9 @@ def test_apply_backs_up_moves_removes_and_logs_once(global_client):
             [PMGMU.date, "tickerchangefrom", "PMGMU1", "PMGMU"],
             [BNRG.date, "tickerchangefrom", "BRNX", "BNRG"],
         ], column_names=["date", "action", "ticker", "contraticker"])
+        # The 1-for-4 reverse split that explains BNRG's x4 rescale.
+        client.insert(tables.actions, [[date(2022, 5, 25), "split", "BRNX", 0.25]],
+                      column_names=["date", "action", "ticker", "value"])
 
         mercq_before = client.query(
             f"SELECT date, closeadj FROM {tables.sep} FINAL WHERE ticker = 'MERCQ' ORDER BY date").result_rows
