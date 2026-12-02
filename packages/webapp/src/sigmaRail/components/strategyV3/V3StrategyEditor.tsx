@@ -5,6 +5,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@sb/webapp-core/compon
 import { cn } from "../../lib/utils";
 import { V3DiagnosticList } from "./V3DiagnosticList";
 import { V3ExprEditor } from "./V3ExprEditor";
+import { useExprView, V3ExprViewProvider, type V3ExprDescriptions } from "./V3ExprView";
 import { V3RuleListEditor } from "./V3RuleListEditor";
 import {
   blankV3Document,
@@ -44,6 +45,8 @@ export type V3StrategyEditorProps = {
   onTabChange: (tab: string) => void;
   /** Rule descriptions from validation, keyed `<slot>.rule.<id>`. */
   ruleDescriptions?: V3RuleDescriptions;
+  /** Expression descriptions from validation, keyed by editor path (Spec `describe_expressions`). */
+  expressionDescriptions?: V3ExprDescriptions;
   /** Item keys another author changed since this editor last saved (design section 6.3). */
   highlighted?: ReadonlySet<string>;
 };
@@ -57,6 +60,7 @@ export function V3StrategyEditor({
   activeTab,
   onTabChange,
   ruleDescriptions = {},
+  expressionDescriptions = NO_DESCRIPTIONS,
   highlighted = new Set<string>(),
 }: V3StrategyEditorProps) {
   const countFor = (tab: string) =>
@@ -79,6 +83,7 @@ export function V3StrategyEditor({
   );
 
   return (
+    <V3ExprViewProvider descriptions={expressionDescriptions}>
     <Tabs value={activeTab} onValueChange={onTabChange} className="space-y-3">
       <TabsList className="grid w-full grid-cols-6 gap-1">
         {TABS.map(([key, label]) => {
@@ -167,8 +172,14 @@ export function V3StrategyEditor({
         </Card>
       </TabsContent>
     </Tabs>
+    </V3ExprViewProvider>
   );
 }
+
+const NO_DESCRIPTIONS: V3ExprDescriptions = {};
+
+/** Path under which the open/closed state of the whole Universe query is kept. */
+const QUERY_SECTION = "universe.query";
 
 function OrderKeysEditor({
   keys,
@@ -245,6 +256,7 @@ function UniverseQueryEditor({
   authoring: V3Authoring;
   diagnostics: V3Diagnostic[];
 }) {
+  const view = useExprView();
   const query = doc.universe.query;
   if (!query) {
     return (
@@ -269,13 +281,36 @@ function UniverseQueryEditor({
     onChange({ ...doc, universe: { ...doc.universe, query: { ...query, ...next } } });
   const namespaces = ["row", "param", "def"];
   const extraFields = Object.entries(query.fields).filter(([name]) => name !== "ticker");
+  const queryDiagnostics = diagnosticsUnder(diagnostics, "universe.query");
+  // The whole query folds away so the rules below it show (issue #152); it starts open, and
+  // its expressions are already one line each.
+  const hidden = view ? view.isOpen(`${QUERY_SECTION}:hidden`) : false;
 
   return (
     <section aria-label="Universe query" className="space-y-3">
       <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">
-        Query <span className="font-normal normal-case">from {query.from}</span>
+        <button
+          type="button"
+          aria-expanded={!hidden}
+          data-path={`${QUERY_SECTION}:toggle`}
+          className="inline-flex items-center gap-1 uppercase tracking-wide hover:text-ink"
+          onClick={() => view?.setOpen(`${QUERY_SECTION}:hidden`, !hidden)}
+        >
+          <span aria-hidden="true">{hidden ? "▸" : "▾"}</span>
+          Query
+        </button>{" "}
+        <span className="font-normal normal-case">from {query.from}</span>
       </h3>
-      <div className="flex items-start gap-2">
+      {hidden ? (
+        <p className="text-[12px] leading-snug text-ink [overflow-wrap:anywhere]" data-testid="query-summary">
+          {querySummary(query, view?.descriptions ?? {})}
+          {queryDiagnostics.length ? (
+            <span className="ml-1 rounded bg-warn-soft px-1 text-[10px] text-warn">{queryDiagnostics.length} problems</span>
+          ) : null}
+        </p>
+      ) : (
+      <>
+      <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
         <span className="mt-1.5 w-14 shrink-0 text-[11px] font-semibold text-ink-muted">where</span>
         <V3ExprEditor
           label="Query filter"
@@ -293,7 +328,7 @@ function UniverseQueryEditor({
         <p className="font-mono text-[11px] text-ink-muted">ticker (always returned)</p>
         {extraFields.map(([name, expr]) => (
           <div key={name} className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono text-[11px]">{name}</span>
+            <span className="font-mono text-[11px] [overflow-wrap:anywhere]">{name}</span>
             <V3ExprEditor
               label={`Field ${name}`}
               path={`universe.query.fields.${name}`}
@@ -333,8 +368,8 @@ function UniverseQueryEditor({
         authoring={authoring}
         doc={doc}
       />
-      <div className="flex items-center gap-2">
-        <span className="w-14 text-[11px] font-semibold text-ink-muted">limit</span>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="w-14 shrink-0 text-[11px] font-semibold text-ink-muted">limit</span>
         <V3ExprEditor
           label="Query limit"
           path="universe.query.limit"
@@ -346,9 +381,24 @@ function UniverseQueryEditor({
           doc={doc}
         />
       </div>
-      <V3DiagnosticList diagnostics={diagnosticsUnder(diagnostics, "universe.query")} />
+      <V3DiagnosticList diagnostics={queryDiagnostics} />
+      </>
+      )}
     </section>
   );
+}
+
+/** One line for a folded query: its filter, order and limit, in the Spec's words. */
+export function querySummary(query: NonNullable<V3Document["universe"]["query"]>, descriptions: V3ExprDescriptions): string {
+  const where = query.where ? descriptions["universe.query.where"] ?? "a filter" : "every row";
+  const order = query.order_by
+    .map((key, i) => key.expr ? `${descriptions[`universe.query.order_by[${i}].expr`] ?? "…"} ${key.direction}` : null)
+    .filter(Boolean)
+    .join(", ");
+  const limit = query.limit ? descriptions["universe.query.limit"] ?? "…" : null;
+  return [`where ${where}`, order ? `order by ${order}` : null, limit ? `limit ${limit}` : null]
+    .filter(Boolean)
+    .join("; ");
 }
 
 function AllocationEditor({
@@ -383,8 +433,8 @@ function AllocationEditor({
       {authoring.allocation.fields
         .filter((f) => f.kind === "expr")
         .map((field) => (
-          <div key={field.name} className="flex items-center gap-2">
-            <span className="w-28 text-[11px] font-semibold text-ink-muted">{field.name}</span>
+          <div key={field.name} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="w-28 shrink-0 text-[11px] font-semibold text-ink-muted">{field.name}</span>
             <V3ExprEditor
               label={field.name}
               path={`portfolio.allocation.${field.name}`}

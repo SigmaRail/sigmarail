@@ -9,6 +9,7 @@ the merge (strategy-editing design, sections 2, 6.4 and 7.1):
 - ``build-<id>.json``: operations that turn a blank document into the example.
 - ``items-<id>.json``: the example's items.
 - ``describe-rules.json``: every example's rule descriptions.
+- ``describe-expressions.json``: every example's expression descriptions, by editor path.
 - ``merge-<case>.json``: base, mine and theirs (each made by operations) and the merge.
 - ``authoring.json``: the version 3 authoring metadata, so Studio's editor tests render with it.
 """
@@ -108,6 +109,7 @@ def fixtures() -> dict[str, Any]:
         files[f"build-{name}.json"] = {"example": name, "operations": build_operations(doc)}
         files[f"items-{name}.json"] = edits.items(doc)
     files["describe-rules.json"] = {name: edits.describe_rules(example(name)) for name in names}
+    files["describe-expressions.json"] = {name: edits.describe_expressions(example(name)) for name in names}
     for case, data in merge_cases().items():
         files[f"merge-{case}.json"] = data
     files["authoring.json"] = v3_authoring()

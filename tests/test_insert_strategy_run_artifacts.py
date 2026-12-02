@@ -45,3 +45,21 @@ def test_optional_artifacts_within_limit_are_read(tmp_path):
     assert MODULE.read_optional_artifact(
         str(snapshot), artifact_type="backtest_day_snapshots", max_bytes=100
     ) == '{"snapshots": []}'
+
+
+def test_a_failed_run_is_recorded_as_artifacts_without_a_run_row(tmp_path, monkeypatch):
+    failure = tmp_path / "sigmarail-run-failure.json"
+    failure.write_text('{"kind": "sigmarail.run_failure", "status": "failed"}', encoding="utf-8")
+    events = tmp_path / "1-order-events.json"
+    events.write_text("[]", encoding="utf-8")
+    posted = []
+    monkeypatch.setattr(MODULE, "post_jsoneachrow", lambda *args: posted.append((args[5], args[6])))
+
+    inserted = MODULE.record_failed_run(
+        ("h", "8123", "db", "u", "p"), run_id="r", strategy_id="s", failure_json=str(failure),
+        order_events_json=str(events), v3_sessions_json=str(tmp_path / "absent.json"),
+    )
+
+    assert inserted == ["algorithm_log", "order_events"]
+    assert [table for table, _ in posted] == ["strategy_run_artifacts", "strategy_run_artifacts"]
+    assert posted[0][1]["artifact_type"] == "algorithm_log" and posted[0][1]["run_id"] == "r"
