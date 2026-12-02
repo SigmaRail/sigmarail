@@ -258,6 +258,7 @@ class _FakeClient:
         self.writes: List[tuple] = []
         # Answers to the renamer's system.mutations polls, in order; then "done".
         self.mutation_polls: List[tuple] = []
+        self.backup_stamps: dict = {}  # per-date backed-up stamps; BACKUP_STAMP otherwise
         self.command_settings: List[dict] = []
 
     def insert(self, table, rows, column_names=None):
@@ -286,7 +287,7 @@ class _FakeClient:
             inserted = [row[w[3].index("date")] for w in self.writes
                         if w[0] == "insert" and w[1].endswith("backup") for row in w[4]
                         if row[w[3].index("ticker")] == p.get("o")]
-            rows = [(d, BACKUP_STAMP) for d in sorted(set(self.backup_dates) | set(inserted))]
+            rows = [(d, self.backup_stamps.get(d, BACKUP_STAMP)) for d in sorted(set(self.backup_dates) | set(inserted))]
         elif "new_ticker = " in sql:
             rows = [(d,) for d in self.backup_dates]
         elif "SELECT DISTINCT ticker FROM" in sql:
@@ -996,3 +997,14 @@ def test_the_lock_path_follows_the_daily_update_script(monkeypatch, tmp_path):
     monkeypatch.delenv("SIGMARAIL_UPDATE_LOCK_FILE", raising=False)
     monkeypatch.setenv("SIGMARAIL_LOG_DIR", str(tmp_path))
     assert pr.daily_update_lock_path() == tmp_path / ".sigmarail-daily-update.lock"
+
+
+def test_a_row_newer_than_its_own_dates_backup_is_kept_even_if_older_than_the_newest_backup():
+    # 2021-09-02's backed-up copy is older than the rename's newest backed-up
+    # row. The stored row there (stamp BACKUP_STAMP) was written after that
+    # date's copy, so it stays; one stamp per rename would have deleted it.
+    client = _merc_client()
+    client.backup_stamps = {date(2021, 9, 2): BACKUP_STAMP - 10}
+    results = PriceRenamer(client, apply=True).run()
+    assert results[0].kept_newer == [date(2021, 9, 2)]
+    assert date(2021, 9, 2) not in _deleted(client, "MERC", _days("2021-09-01", "2021-10-01"))
