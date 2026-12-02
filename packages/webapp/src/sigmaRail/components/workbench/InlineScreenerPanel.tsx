@@ -197,7 +197,10 @@ export function InlineScreenerPanel({
   const addressCarriesTree = useRef(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [criteriaOpen, setCriteriaOpen] = useState(false);
+  // #240: the row picked below is charted above the results (the first row until one is
+  // picked); the stock review opens from the chart.
   const [selectedTicker, setSelectedTicker] = useState<string | null>(null);
+  const [reviewTicker, setReviewTicker] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"list" | "grid">(() =>
     initialViewMode ?? "list",
   );
@@ -412,6 +415,8 @@ export function InlineScreenerPanel({
 
   // Rows as returned directly from the ClickHouse screen spec query
   const rows: RankedRow[] = rankRows(previewQuery.data?.rows as RankedRow[] | undefined);
+  const firstTicker = rows.length ? String(rows[0]!.ticker ?? "").trim().toUpperCase() || null : null;
+  const chartTicker = selectedTicker ?? firstTicker;
   const count = previewQuery.data?.count ?? rows.length;
   const sparklineTickers = [...new Set(rows.map((row) => String(row.ticker ?? "").trim().toUpperCase()).filter(Boolean))];
   const sparklinesQuery = useQuery({
@@ -737,6 +742,9 @@ export function InlineScreenerPanel({
             spec={querySpec}
             asOf={asOf}
             height={120}
+            showSectorComposition
+            priceTicker={chartTicker}
+            onOpenTicker={setReviewTicker}
             onPickDate={(date) => {
               setAsOf(date);
               onAsOfChange?.(date);
@@ -767,7 +775,7 @@ export function InlineScreenerPanel({
                 sortMode="server"
                 sortBy={sortBy}
                 onRowClick={(row) => setSelectedTicker(String(row.ticker ?? "").toUpperCase())}
-                rowHighlight={(row) => String(row.ticker ?? "").toUpperCase() === selectedTicker}
+                rowHighlight={(row) => String(row.ticker ?? "").toUpperCase() === chartTicker}
                 fieldCatalog={fields}
                 onAddColumn={handleOpenAddColumn}
                 onRemoveColumn={handleRemoveColumn}
@@ -798,12 +806,12 @@ export function InlineScreenerPanel({
             </div>
           )
         )}
-        {selectedTicker ? (
+        {reviewTicker ? (
           <MembershipTickerInspect
-            ticker={selectedTicker}
+            ticker={reviewTicker}
             asOfDate={asOf}
-            onClose={() => setSelectedTicker(null)}
-            onOpenFullChart={() => onOpenTicker?.(selectedTicker)}
+            onClose={() => setReviewTicker(null)}
+            onOpenFullChart={() => onOpenTicker?.(reviewTicker)}
           />
         ) : null}
       </div>

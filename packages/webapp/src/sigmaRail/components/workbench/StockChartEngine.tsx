@@ -45,8 +45,37 @@ import { Slider } from "@sb/webapp-core/components/ui/slider";
 import { useTheme } from "@sb/webapp-core/hooks/useTheme";
 import { Themes } from "@sb/webapp-core/providers/themeProvider";
 
+/** One series in an extra pane: a line, or an area filled down to the pane's bottom. */
+export type ChartPaneSeries = {
+  key: string;
+  kind: "line" | "area";
+  color: string;
+  data: Array<{ time: string; value: number }>;
+  /** Shown on the price scale; leave empty for unlabelled layers such as stacked shares. */
+  title?: string;
+  /** Series sharing an id share a scale; "left" and "right" are the pane's own scales. */
+  priceScaleId?: string;
+  /** A fixed scale range, e.g. 0–100 for shares. */
+  range?: { min: number; max: number };
+};
+
+/** A pane below price and volume on the same time scale (issue #240). */
+export type ChartExtraPane = {
+  key: string;
+  /** Share of the chart height to start with; panes stay resizable. */
+  stretch?: number;
+  series: ChartPaneSeries[];
+};
+
 interface StockChartEngineProps {
   ticker?: string;
+  /** Extra panes below price and volume, for example a screen's membership history (#240). */
+  extraPanes?: ChartExtraPane[];
+  /**
+   * When set, the visible dates follow this range instead of the range presets, so a
+   * caller's own range controls drive the time scale (#240). Pan and zoom still work.
+   */
+  visibleRange?: { from: string; to: string } | null;
   candles: ChartCandlePoint[];
   screenAsOfDate: string;
   inspectedDate: string;
@@ -223,8 +252,19 @@ function withLegacyChartSettings(settings: ChartSettingsV2): ChartSettingsV2 {
   };
 }
 
+/** Show exactly ``range``'s dates; out-of-data ends fall back to fitting the content. */
+function applyVisibleRange(chart: IChartApi, range: { from: string; to: string }) {
+  try {
+    chart.timeScale().setVisibleRange({ from: range.from as Time, to: range.to as Time });
+  } catch {
+    chart.timeScale().fitContent();
+  }
+}
+
 export function StockChartEngine({
   ticker,
+  extraPanes,
+  visibleRange,
   candles,
   screenAsOfDate,
   inspectedDate,
@@ -260,6 +300,9 @@ export function StockChartEngine({
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartApiRef = useRef<IChartApi | null>(null);
   const lastLogicalRangeRef = useRef<LogicalRange | null>(null);
+  const extraPaneStretchRef = useRef<Record<string, number>>({});
+  const visibleRangeRef = useRef(visibleRange);
+  visibleRangeRef.current = visibleRange;
   const prevTickerRef = useRef<string | undefined>(ticker);
   const profileUserIdRef = useRef<string | null>(null);
 
@@ -621,6 +664,11 @@ export function StockChartEngine({
 
   const handleResetView = () => {
     lastLogicalRangeRef.current = null;
+    if (chartApiRef.current && visibleRangeRef.current) {
+      applyVisibleRange(chartApiRef.current, visibleRangeRef.current);
+      chartApiRef.current.priceScale("right").applyOptions({ autoScale: true });
+      return;
+    }
     const defaultRange: ChartRangePreset = timeframe === "1D" ? "1Y" : "2Y";
     if (chartApiRef.current) {
       applyRangeToChart(chartApiRef.current, defaultRange, processedCandles);
@@ -773,6 +821,38 @@ export function StockChartEngine({
     const volumePaneIndex = showRsLine ? 2 : 1;
     chart.addPane();
     chart.panes()[volumePaneIndex]?.setStretchFactor(visibleVolumeRatio);
+    const basePaneCount = volumePaneIndex + 1;
+    // #240: caller panes (membership history) after volume, on the shared time scale.
+    // A pane's height survives a rebuild (new ticker, new data) once the user has resized it.
+    const extraStretch = extraPaneStretchRef.current;
+    (extraPanes ?? []).forEach((pane, i) => {
+      const paneIndex = basePaneCount + i;
+      chart.addPane();
+      chart.panes()[paneIndex]?.setStretchFactor(extraStretch[pane.key] ?? pane.stretch ?? 0.25);
+      for (const spec of pane.series) {
+        const range = spec.range;
+        const common = {
+          title: spec.title ?? "",
+          lastValueVisible: Boolean(spec.title),
+          priceLineVisible: false,
+          priceScaleId: spec.priceScaleId ?? "right",
+          ...(range ? { autoscaleInfoProvider: () => ({ priceRange: { minValue: range.min, maxValue: range.max } }) } : {}),
+        };
+        const data = dedupeByTime(spec.data.map((point) => ({ time: point.time as Time, value: point.value })));
+        if (spec.kind === "area") {
+          chart.addSeries(AreaSeries, {
+            ...common,
+            lineColor: spec.color,
+            lineWidth: 1,
+            topColor: spec.color,
+            bottomColor: spec.color,
+            crosshairMarkerVisible: false,
+          }, paneIndex).setData(data);
+        } else {
+          chart.addSeries(LineSeries, { ...common, color: spec.color, lineWidth: 2 }, paneIndex).setData(data);
+        }
+      }
+    });
 
     // 1. Candlestick Series (Primary)
     const candleSeries = chart.addSeries(CandlestickSeries, {
@@ -1307,9 +1387,12 @@ export function StockChartEngine({
 
     // Apply active range
     applyRangeToChart(chart, activeRange, bars);
-    // If the user already had an active zoom/position (or panned/zoomed before this re-render),
-    // preserve that exact visible logical range so the chart NEVER snaps or jumps when data renders.
-    if (lastLogicalRangeRef.current) {
+    // #240: the caller's range controls own the visible dates. Otherwise, if the user already
+    // had an active zoom/position (or panned/zoomed before this re-render), preserve that exact
+    // visible logical range so the chart NEVER snaps or jumps when data renders.
+    if (visibleRangeRef.current) {
+      applyVisibleRange(chart, visibleRangeRef.current);
+    } else if (lastLogicalRangeRef.current) {
       try {
         chart.timeScale().setVisibleLogicalRange(lastLogicalRangeRef.current);
       } catch {
@@ -1333,7 +1416,15 @@ export function StockChartEngine({
     let paneLayoutTimer: number | null = null;
     const paneObserver = new ResizeObserver(() => {
       const panes = chart.panes();
-      const heights = panes.map((pane) => pane.getHeight());
+      const allHeights = panes.map((pane) => pane.getHeight());
+      const allTotal = allHeights.reduce((sum, value) => sum + value, 0);
+      if (allTotal > 0) {
+        (extraPanes ?? []).forEach((pane, i) => {
+          const height = allHeights[basePaneCount + i];
+          if (height > 0) extraPaneStretchRef.current[pane.key] = height / allTotal;
+        });
+      }
+      const heights = allHeights.slice(0, basePaneCount);
       if (heights.length !== (showRsLine ? 3 : 2) || heights.some((value) => value <= 0)) return;
       if (paneLayoutTimer !== null) window.clearTimeout(paneLayoutTimer);
       paneLayoutTimer = window.setTimeout(() => {
@@ -1401,7 +1492,13 @@ export function StockChartEngine({
     earningsEvents,
     quarterlyGrowth,
     settingsLoaded,
+    extraPanes,
   ]);
+
+  // #240: follow the caller's range without rebuilding the chart.
+  useEffect(() => {
+    if (chartApiRef.current && visibleRange) applyVisibleRange(chartApiRef.current, visibleRange);
+  }, [visibleRange?.from, visibleRange?.to]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Handle range preset selection with on-demand historical loading
   const handleRangePreset = async (r: ChartRangePreset) => {
@@ -1514,6 +1611,7 @@ export function StockChartEngine({
                 <span>⏳</span> Loading historical depth…
               </span>
             )}
+            {visibleRange ? null : (
             <Select value={activeRange} onValueChange={(value) => handleRangePreset(value as ChartRangePreset)}>
               <SelectTrigger aria-label="Chart range" className="h-7 w-[5.5rem] px-2 text-xs">
                 <SelectValue />
@@ -1526,6 +1624,7 @@ export function StockChartEngine({
                 ))}
               </SelectContent>
             </Select>
+            )}
             <Button
               type="button"
               onClick={handleResetView}

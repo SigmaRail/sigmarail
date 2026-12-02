@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "fs";
 import { join } from "path";
+import { fetchTickerCandles } from "../../api/backtests";
 import { fetchAsOfRange } from "../../api/screens";
 import { fetchV3UniverseHistory, fetchV3UniverseMembers, type V3UniverseMembers } from "../../api/strategyV3";
 import { V3UniverseResults } from "./V3UniverseResults";
@@ -15,6 +16,20 @@ jest.mock("../../api/screens", () => ({
 jest.mock("../../api/strategyV3", () => ({
   fetchV3UniverseMembers: jest.fn(),
   fetchV3UniverseHistory: jest.fn(),
+}));
+jest.mock("../../api/backtests", () => ({ fetchTickerCandles: jest.fn() }));
+// lightweight-charts needs a canvas; the stub shows what the engine was given (#240).
+const engineProps: Array<Record<string, any>> = [];
+jest.mock("../workbench/StockChartEngine", () => ({
+  StockChartEngine: (props: Record<string, any>) => {
+    engineProps.push(props);
+    return (
+      <div data-testid="price-engine">
+        {props.ticker} · {props.candles.length} candles · panes {props.extraPanes.map((p: any) => p.key).join(",")} ·
+        range {props.visibleRange.from}→{props.visibleRange.to}
+      </div>
+    );
+  },
 }));
 jest.mock("../workbench/StockIntrospectionPanel", () => ({
   StockIntrospectionPanel: ({ ticker }: { ticker: string }) => <div>review {ticker}</div>,
@@ -56,6 +71,14 @@ function renderResults() {
 }
 
 beforeEach(() => {
+  engineProps.length = 0;
+  jest.mocked(fetchTickerCandles).mockImplementation(async (ticker: string) => ({
+    ticker,
+    candles: [
+      { date: "2026-11-26", open: 10, high: 11, low: 9, close: 10.5, volume: 1000 },
+      { date: "2026-11-27", open: 10.5, high: 12, low: 10, close: 11.5, volume: 1200 },
+    ],
+  }) as any);
   jest.mocked(fetchAsOfRange).mockResolvedValue(["2026-11-27", "2026-11-26"]);
   jest.mocked(fetchV3UniverseMembers).mockResolvedValue(MEMBERS);
   jest.mocked(fetchV3UniverseHistory).mockResolvedValue({
@@ -78,7 +101,9 @@ test("shows members over time, the sector summary and the query's rows", async (
   // Members over time: the v3 history of the document's query, with the sector mix.
   await waitFor(() => expect(fetchV3UniverseHistory).toHaveBeenCalled());
   expect(jest.mocked(fetchV3UniverseHistory).mock.calls[0]![0]).toEqual(doc);
-  expect(await screen.findByRole("img", { name: /stacked sector membership/i })).toBeTruthy();
+  // #240: one chart: the first row's price, with members and sector mix in panes below.
+  const engine = await screen.findByTestId("price-engine");
+  expect(engine).toHaveTextContent("AAA · 2 candles · panes members,sector-mix");
   expect(screen.getByText(/points=2 of 251 sessions/)).toBeTruthy();
 
   // Sector summary over all members; no score columns for the v3 screener.
@@ -109,4 +134,26 @@ test("an invalid document shows the server's message", async () => {
   );
   renderResults();
   expect(await screen.findByRole("alert")).toHaveTextContent("where: not true/false");
+});
+
+
+test("selecting a row charts that ticker; the range controls drive the visible dates", async () => {
+  renderResults();
+  const rows = await screen.findByTestId("v3-universe-rows");
+  expect(await screen.findByTestId("price-engine")).toHaveTextContent(/^AAA/);
+
+  fireEvent.click(within(rows).getByRole("button", { name: "BBB" }));
+  await waitFor(() => expect(screen.getByTestId("price-engine")).toHaveTextContent(/^BBB/));
+  expect(fetchTickerCandles).toHaveBeenLastCalledWith("BBB", expect.any(String), expect.any(String));
+  const last = engineProps[engineProps.length - 1]!;
+  expect(last.visibleRange.to).toBe("2026-11-27");
+
+  // The 3M preset moves the visible dates without leaving the selected ticker.
+  fireEvent.click(screen.getByRole("button", { name: "3M" }));
+  await waitFor(() => expect(engineProps[engineProps.length - 1]!.visibleRange.from).toBe("2026-08-27"));
+  expect(screen.getByTestId("price-engine")).toHaveTextContent(/^BBB/);
+
+  // The stock review opens from the chart, for the charted ticker.
+  fireEvent.click(screen.getByRole("button", { name: "Stock review" }));
+  expect(await screen.findByText("review BBB")).toBeTruthy();
 });

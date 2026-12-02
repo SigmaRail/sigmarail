@@ -143,20 +143,32 @@ test('5. a schema 2 strategy opens read-only', async ({ page }) => {
   await expect(page.getByRole('tab', { name: /^Alpha/ })).toHaveCount(0);
 });
 
-test('6. the Universe tab shows what the query returns: members over time, sectors and rows (#193)', async ({ page, browser }, testInfo) => {
+test('6. the Universe tab shows what the query returns: price with members over time, sectors and rows (#193, #240)', async ({ page, browser }, testInfo) => {
   const irId = uniqueId('e2e-universe-results');
   await saveStrategy(page, irId, 'E2E universe results', example('liquid-rs-leaders'));
 
   async function expectResults(target: Page, name: string): Promise<void> {
     await openStrategy(target, irId, 'universe');
     const results = target.getByTestId('v3-universe-results');
-    await expect(results.getByRole('img', { name: /stacked sector membership/i })).toBeVisible({ timeout: 60_000 });
+    // #240: one chart, the selected ticker's price with membership and sector-mix panes below.
+    const chart = results.getByTestId('membership-price-chart');
+    await expect(chart.locator('canvas').first()).toBeVisible({ timeout: 60_000 });
     await expect(results.getByTestId('universe-sector-mix')).toContainText(/Share of \d+ members/);
     const rows = results.getByTestId('v3-universe-rows');
     // The query's own fields are the columns.
     await expect(rows.getByRole('columnheader').first()).toHaveText(/ticker/);
     await expect(rows.getByRole('columnheader')).toHaveCount(3);
     await expect(results.getByText(/[1-9][\d,]* matches/)).toBeVisible();
+    // The first row is charted; selecting another row charts that ticker.
+    const tickers = rows.locator('tbody button');
+    const first = (await tickers.first().innerText()).trim();
+    await expect(chart).toContainText(`${first} price`);
+    if ((await tickers.count()) > 1) {
+      const second = (await tickers.nth(1).innerText()).trim();
+      await tickers.nth(1).click();
+      await expect(chart).toContainText(`${second} price`);
+      await expect(chart.locator('canvas').first()).toBeVisible({ timeout: 60_000 });
+    }
     // Studio scrolls inside its own pane: a tall viewport keeps the whole section in view.
     const width = target.viewportSize()?.width ?? 1280;
     await target.setViewportSize({ width, height: 3000 });

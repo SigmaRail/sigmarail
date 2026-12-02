@@ -454,6 +454,7 @@ export function UniverseSlotCard({
           startDate={tenureStart}
           height={120}
           showSectorComposition
+          priceTicker={chartTicker ?? (allRows[0]?.ticker ? String(allRows[0].ticker).toUpperCase() : null)}
           onHoverDate={setHoverDate}
           onPickDate={(date) => {
             setPinnedDate(date);
