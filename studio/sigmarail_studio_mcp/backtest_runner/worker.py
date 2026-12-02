@@ -93,8 +93,9 @@ def _cancel_job_on_shutdown(
 
 
 ORPHAN_REASON = (
-    "The backtest worker restarted while this job was running (worker {worker_id} started at {started}; "
-    "the job's last update was {last}). Its LEAN run was stopped; submit the backtest again."
+    "Stopped because the backtest worker restarted while this job was running (worker {worker_id} started "
+    "at {started}; the job's last update was {last}). Nothing follows a LEAN run after its worker restarts, "
+    "so the run was stopped. Submit the backtest again."
 )
 
 
@@ -103,8 +104,10 @@ def _fail_orphaned_jobs(worker_id: str, *, stop_container: Any = None, release_s
 
     A worker runs one job at a time under a fixed ``RUNNER_ID``. When it starts, it is running
     nothing, so a job still marked ``running`` under its ID was orphaned by the previous process
-    (a crash, a restart, a recreate). Each is marked failed with the reason; its LEAN container,
-    if it outlived the worker, is stopped and its Docker slot given back. Returns their job IDs.
+    (a crash, a restart, a recreate). Nothing follows its LEAN run any more, so each is marked
+    failed with the reason, its LEAN container is stopped if it outlived the worker, and then its
+    Docker slot is given back. If the stop fails, the slot stays held until the container is
+    gone. Returns their job IDs.
     """
     from django.db import transaction
     from django.utils import timezone as django_timezone
@@ -129,14 +132,23 @@ def _fail_orphaned_jobs(worker_id: str, *, stop_container: Any = None, release_s
             reference.save(update_fields=["status", "error_message", "progress", "updated_at"])
             failed.append(str(reference.job_id))
     for job_id in failed:
-        logger.error("job %s was left running by a previous worker process; marked failed", job_id)
-        for action, call in (("stop its LEAN container", stop_container), ("release its Docker slot", release_slot)):
-            if call is None:
-                continue
+        logger.error("job %s was left running by a previous worker process; stopped and marked failed", job_id)
+        stopped = True
+        if stop_container is not None:
             try:
-                call(job_id)
+                stop_container(job_id)
             except Exception:
-                logger.exception("could not %s for orphaned job %s", action, job_id)
+                stopped = False
+                logger.exception("could not stop the LEAN container of orphaned job %s", job_id)
+        if not stopped:
+            # Its container may still run, so its Docker slot stays held; the slot counts as
+            # stale only once that container is gone (sigmarail_lab.docker_slot).
+            continue
+        if release_slot is not None:
+            try:
+                release_slot(job_id)
+            except Exception:
+                logger.exception("could not release the Docker slot of orphaned job %s", job_id)
     return failed
 
 
