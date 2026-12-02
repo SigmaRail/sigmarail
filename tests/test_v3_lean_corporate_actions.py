@@ -174,6 +174,11 @@ def test_raw_fills_split_and_dividends_in_lean(request, pytestconfig, sigmarail_
     }
     for day, (cash, quantity, average_price, equity) in expected.items():
         session = session_record(artifact, day)
+        if quantity == 0:
+            # Sessions list held positions only (#188).
+            assert TICKER not in session["positions"], (day, session)
+            assert session["cash"] == pytest.approx(cash, abs=0.005) and session["equity"] == pytest.approx(equity, abs=0.005)
+            continue
         position = session["positions"][TICKER]
         assert position["close_session"] == day
         assert position["close"] == pytest.approx(RAW[day][1], abs=1e-9), (day, position)

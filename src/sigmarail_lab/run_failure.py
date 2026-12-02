@@ -56,6 +56,18 @@ def runtime_errors(engine_log: str) -> list[dict[str, str]]:
     return errors
 
 
+_ENGINE_LINE = re.compile(r"(?:TRACE|ERROR):: (?P<text>.*)$")
+
+
+def last_engine_step(engine_log: str) -> str | None:
+    """The engine's last log line, skipping its periodic time-limit samples."""
+    for line in reversed((engine_log or "").splitlines()):
+        match = _ENGINE_LINE.search(line)
+        if match is not None and "Isolator.ExecuteWithTimeLimit" not in line:
+            return match["text"].strip()[:MAX_MESSAGE]
+    return None
+
+
 def algorithm_runtime_error(algorithm_log: str) -> dict[str, str] | None:
     """The runtime error line of the algorithm log (algorithm time), if any."""
     for line in (algorithm_log or "").splitlines():
@@ -80,14 +92,25 @@ def build_failure_record(
         errors = [{"at": last["at"], "context": "", "message": last["message"]}]
     statistics = summary.get("statistics") if isinstance(summary, dict) else None
     tail = (algorithm_log or "").splitlines()[-LOG_TAIL_LINES:]
+    step = last_engine_step(engine_log)
+    if errors:
+        cause = errors[0]["message"]
+    elif step:
+        # #188: LEAN can stop with no runtime error, for example when its container is killed
+        # for memory; the engine's last step is the only evidence of where.
+        cause = (f"LEAN stopped without a runtime error after: {step}. "
+                 "The process was likely killed, for example out of memory.")
+    else:
+        cause = error_message
     return {
         "kind": FAILURE_KIND,
         "version": FAILURE_VERSION,
         "status": "failed",
         "returncode": returncode,
         "error_message": error_message,
-        "cause": errors[0]["message"] if errors else error_message,
+        "cause": cause,
         "runtime_errors": errors,
+        "last_engine_step": step,
         "algorithm_log_tail": tail,
         "partial_statistics": statistics if isinstance(statistics, dict) else None,
     }

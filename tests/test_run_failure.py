@@ -71,6 +71,21 @@ def test_a_failure_with_no_runtime_error_keeps_the_exit_status():
     assert failure_message(record) == "lean exited rc=137"
 
 
+def test_a_silent_stop_names_the_engines_last_step():
+    # Run ffb971ec (#188): LEAN stopped during OnEndOfAlgorithm with no runtime error.
+    engine_log = "\n".join([
+        "2026-12-02T04:42:35.0958783Z TRACE:: Synchronizer.GetEnumerator(): Exited thread.",
+        "2026-12-02T04:42:35.1211944Z TRACE:: AlgorithmManager.Run(): Firing On End Of Algorithm...",
+        "2026-12-02T04:42:47.8260945Z TRACE:: Isolator.ExecuteWithTimeLimit(): Used: 806, Sample: 796, App: 4296",
+    ])
+    record = build_failure_record(returncode=1, error_message="lean exited rc=1", engine_log=engine_log)
+
+    assert record["runtime_errors"] == []
+    assert record["last_engine_step"] == "AlgorithmManager.Run(): Firing On End Of Algorithm..."
+    assert record["cause"].startswith("LEAN stopped without a runtime error after: AlgorithmManager.Run(): Firing")
+    assert "out of memory" in failure_message(record)
+
+
 def test_the_record_is_written_from_a_results_folder_and_recorded_with_its_artifacts(tmp_path):
     (tmp_path / "1-log.txt").write_text(ALGORITHM_LOG)
     (tmp_path / "1-summary.json").write_text(json.dumps(SUMMARY))

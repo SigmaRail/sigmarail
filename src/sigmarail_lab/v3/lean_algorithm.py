@@ -255,7 +255,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 "skipped": False,
                 "cash": context.cash,
                 "equity": context.equity,
-                "positions": {t: p.quantity for t, p in positions.items()},
+                "positions": {t: p.quantity for t, p in positions.items() if p.quantity},
                 "open_orders": [o.order_id for o in context.open_orders],
                 "intents": [i.to_dict() for i in intents],
                 "order_ids": [],
@@ -418,9 +418,13 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
     def _record_session(self):
         session = _as_date(self.Time).isoformat()
+        # Held symbols only (#188): every subscribed symbol for every session grew to hundreds
+        # of megabytes on a wide universe and ran LEAN out of memory at the end of the run.
         positions = {}
         for ticker, symbol in self._symbols.items():
             holding = self.Portfolio[symbol]
+            if holding.Quantity == 0:
+                continue
             last = self._last_bars.get(ticker)
             positions[ticker] = {
                 "quantity": int(holding.Quantity),
@@ -467,5 +471,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             artifact["failure"] = failure
         results = Path("/Results")
         output = results if results.is_dir() else _PROJECT_ROOT
-        (output / SESSIONS_ARTIFACT).write_text(json.dumps(artifact, indent=2, sort_keys=True), encoding="utf-8")
+        # Streamed and compact (#188): building one indented string of a wide run doubled its
+        # memory at the end of the run.
+        with (output / SESSIONS_ARTIFACT).open("w", encoding="utf-8") as handle:
+            json.dump(artifact, handle, separators=(",", ":"), sort_keys=True)
         self.Log(f"SigmaRail v3 sessions written: {len(self._sessions)} sessions, {len(self._orders)} orders")
