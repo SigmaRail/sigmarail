@@ -20,11 +20,14 @@ import hashlib
 import json
 from typing import Any
 
+from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_JSON_BYTES
+
 COMPRESSED_KIND = "sigmarail.compressed_artifact"
 #: Artifacts up to this many bytes of JSON are stored uncompressed.
 INLINE_BYTES = 4_000_000
-#: Largest artifact JSON stored, before compression.
-MAX_JSON_BYTES = 1_000_000_000
+#: Largest artifact JSON stored, before compression: the largest session record SigmaRail
+#: supports (#206). Other artifacts are far smaller.
+MAX_JSON_BYTES = SESSION_RECORD_MAX_JSON_BYTES
 
 _PREFIX = '{"kind":"' + COMPRESSED_KIND + '"'
 
@@ -37,7 +40,7 @@ def encode(text: str, *, inline_bytes: int = INLINE_BYTES) -> str:
     """The stored form of an artifact's JSON text."""
     raw = text.encode("utf-8")
     if len(raw) > MAX_JSON_BYTES:
-        raise ArtifactCodecError(f"artifact JSON is {len(raw)} bytes, above {MAX_JSON_BYTES}")
+        raise ArtifactCodecError(f"artifact JSON is {len(raw)} bytes, above the supported {MAX_JSON_BYTES}")
     if len(raw) <= inline_bytes:
         return text
     envelope = {

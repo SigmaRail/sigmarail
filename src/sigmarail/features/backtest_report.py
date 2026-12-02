@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from .accounting import reconcile_accounting
 from ..artifact_codec import ArtifactCodecError, loads as load_artifact
+from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_JSON_BYTES
 from .artifact_redaction import safe_artifact_output, sanitize_artifact
 
 import json
@@ -904,7 +905,8 @@ def _read_accounting_artifacts(client: Any, run_id: str, artifact_types: list[st
 
 
 #: A report inlines a run's session record up to this many bytes of JSON; past it, the report
-#: gives an index and the record is read in slices (#187).
+#: gives an index, which states the largest supported record (#206), and the record is read
+#: in slices (#187).
 REPORT_INLINE_SESSION_BYTES = 2_000_000
 #: Largest number of decision sessions one session-record read returns.
 SESSION_RECORD_PAGE = 40
@@ -925,6 +927,7 @@ def _v3_sessions_for_report(v3_sessions: dict[str, Any]) -> dict[str, Any]:
         "decision_sessions": len(days),
         "first_session": days[0] if days else None,
         "last_session": days[-1] if days else None,
+        "limit_json_bytes": SESSION_RECORD_MAX_JSON_BYTES,
         "orders": len(v3_sessions.get("orders") or []),
         "run_spec": v3_sessions.get("run_spec"),
         **({"failure": v3_sessions["failure"]} if v3_sessions.get("failure") else {}),

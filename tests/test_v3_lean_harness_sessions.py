@@ -76,3 +76,35 @@ def test_the_artifact_is_streamed_as_compact_json(harness, tmp_path, monkeypatch
     text = (tmp_path / harness.SESSIONS_ARTIFACT).read_text()
     assert "\n" not in text and ": " not in text
     assert json.loads(text)["sessions"] == [{"session": "2025-06-03"}]
+
+
+def _projecting(harness, *, recorded, record_bytes, total):
+    algorithm = harness.SigmaRailV3Algorithm()
+    algorithm._decisions = [{"session": f"s{i}"} for i in range(recorded)]
+    algorithm._record_bytes = record_bytes
+    algorithm._total_sessions = total
+    return algorithm
+
+
+def test_a_record_projected_above_the_supported_size_stops_the_run_early(harness):
+    # #206: 20 sessions at 1 MB each project to 500 MB over 500 sessions, above 200 MB.
+    algorithm = _projecting(harness, recorded=20, record_bytes=20_000_000, total=500)
+
+    with pytest.raises(RuntimeError, match=r"projected at 500 MB over 500 sessions \(20.0 MB after 20\), "
+                                           r"above the supported 200 MB"):
+        algorithm._check_record_size()
+
+
+def test_a_record_within_the_supported_size_continues(harness):
+    # Baseline's shape: about 100 KB a session over 466 sessions, about 47 MB.
+    _projecting(harness, recorded=20, record_bytes=2_000_000, total=466)._check_record_size()
+    # Too few sessions to project from yet.
+    _projecting(harness, recorded=19, record_bytes=19_000_000, total=500)._check_record_size()
+
+
+def test_recorded_items_are_counted_as_compact_json(harness):
+    algorithm = harness.SigmaRailV3Algorithm()
+
+    algorithm._count_record_bytes({"session": "2025-06-03"}, None, [1, 2])
+
+    assert algorithm._record_bytes == len('{"session":"2025-06-03"}') + len("[1,2]")
