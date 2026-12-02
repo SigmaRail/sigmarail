@@ -183,6 +183,10 @@ def test_run_job_v3_runs_lean_with_the_package_and_records_the_sessions_artifact
     assert [(u["capture_phase"], u["capture_dates_done"], u["capture_dates_total"]) for u in capture] == [
         ("members", 0, 4), ("members", 4, 4), ("others", 0, 4), ("others", 4, 4)]
     assert all(u["last_heartbeat"] and "of 4 decision dates" in u["last_log_line"] for u in capture)
+    # Issue #183: the run's clock starts with its capture, and LEAN's updates keep that start.
+    started = capture[0]["started_at"]
+    assert started is not None and all(u["started_at"] == started for u in capture)
+    assert next(u for u in updates if u.get("stage") == "backtest")["started_at"] == started
     cmd = launched["cmd"]
     package = json.loads((tmp_path / ".sigmarail/runs/job-v3/project/run-package.json").read_text())
     assert _params(cmd) == {"sigmarail-run-package": "run-package.json",
@@ -250,3 +254,57 @@ def test_recording_a_failed_run_never_changes_the_job_outcome(tmp_path, monkeypa
         start_date="2025-01-02", end_date="2025-12-31", returncode=1, error_message="lean exited rc=1",
         engine_log="", clickhouse=("ch", "8123", "u", "p", "db"), v3_sessions_json=None,
     ) == "lean exited rc=1"
+
+
+def test_capture_stops_when_the_job_is_cancelled(monkeypatch):
+    """Issue #183: a refused update on a cancelled job stops the capture."""
+    monkeypatch.setattr(runner, "_update_postgres_job", lambda job_id, *, status, **kw: False)
+    monkeypatch.setattr(runner, "_postgres_job_status", lambda job_id: "cancelled")
+    report = runner._v3_capture_progress("job-v3", _env())
+    with pytest.raises(runner.CaptureStopped) as stopped:
+        report("members", 0, 4)
+    assert stopped.value.status == "cancelled"
+
+
+@pytest.mark.parametrize("status", ["done", "failed", None])
+def test_capture_stops_when_the_job_finished_elsewhere_or_is_gone(monkeypatch, status):
+    monkeypatch.setattr(runner, "_update_postgres_job", lambda job_id, *, status, **kw: False)
+    monkeypatch.setattr(runner, "_postgres_job_status", lambda job_id: status)
+    with pytest.raises(runner.CaptureStopped):
+        runner._v3_capture_progress("job-v3", _env())("members", 0, 4)
+
+
+def test_a_database_hiccup_does_not_stop_the_capture(monkeypatch):
+    # The update was refused but the job is still running: carry on.
+    monkeypatch.setattr(runner, "_update_postgres_job", lambda job_id, *, status, **kw: False)
+    monkeypatch.setattr(runner, "_postgres_job_status", lambda job_id: "running")
+    runner._v3_capture_progress("job-v3", _env())("members", 0, 4)
+
+    # The status can't be read either: carry on, the next update checks again.
+    def unreadable(job_id):
+        raise RuntimeError("database unavailable")
+
+    monkeypatch.setattr(runner, "_postgres_job_status", unreadable)
+    runner._v3_capture_progress("job-v3", _env())("members", 0, 4)
+
+
+def test_run_job_v3_cancelled_during_capture_never_starts_lean(tmp_path, monkeypatch):
+    screener = _SpyScreener()
+    monkeypatch.setattr("sigmarail_studio_mcp.backtest_runner.ch_client.get_client", lambda: screener)
+    monkeypatch.setattr(runner, "lean_workspace_root", lambda: tmp_path)
+    statuses = []
+    monkeypatch.setattr(runner, "_update_postgres_job",
+                        lambda job_id, *, status, **kw: statuses.append(status) and False)
+    monkeypatch.setattr(runner, "_postgres_job_status", lambda job_id: "cancelled")
+
+    def no_lean(*args, **kwargs):
+        raise AssertionError("LEAN must not start for a cancelled job")
+
+    monkeypatch.setattr(runner.subprocess, "Popen", no_lean)
+
+    result = runner.run_job("job-v3", "spy", "2024-12-02", "2024-12-05", extra_env=_env(), detach=False)
+
+    assert result["status"] == "cancelled"
+    # Only the capture's progress update was attempted: the job is never marked failed.
+    assert statuses == ["running"]
+    assert screener.closed
