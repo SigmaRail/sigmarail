@@ -229,6 +229,65 @@ def test_sessions_can_be_a_parameter_with_whole_values_from_1_to_504():
         compile_({}, **q)
 
 
+def _nyse_sessions(first: int, last: int) -> list[date]:
+    """NYSE sessions from ``first`` to ``last`` year: weekdays less holidays and unscheduled closures."""
+    from datetime import timedelta
+
+    from dateutil.easter import easter
+
+    def observed(day: date) -> date:
+        return day - timedelta(days=1) if day.weekday() == 5 else day + timedelta(days=1) if day.weekday() == 6 else day
+
+    def nth(year: int, month: int, weekday: int, n: int) -> date:
+        start = date(year, month, 1)
+        return start + timedelta(days=(weekday - start.weekday()) % 7 + 7 * (n - 1))
+
+    def last_monday_of_may(year: int) -> date:
+        end = date(year, 5, 31)
+        return end - timedelta(days=end.weekday())
+
+    closed = {date(2001, 9, 11), date(2001, 9, 12), date(2001, 9, 13), date(2001, 9, 14),
+              date(2004, 6, 11), date(2007, 1, 2), date(2012, 10, 29), date(2012, 10, 30),
+              date(2018, 12, 5), date(2025, 1, 9)}
+    for year in range(first, last + 1):
+        if date(year, 1, 1).weekday() != 5:  # a Saturday New Year's Day is not observed
+            closed.add(observed(date(year, 1, 1)))
+        closed |= {nth(year, 1, 0, 3), nth(year, 2, 0, 3), easter(year) - timedelta(days=2),
+                   last_monday_of_may(year), observed(date(year, 7, 4)), nth(year, 9, 0, 1),
+                   nth(year, 11, 3, 4), observed(date(year, 12, 25))}
+        if year >= 2022:
+            closed.add(observed(date(year, 6, 19)))
+    days, day = [], date(first, 1, 1)
+    while day <= date(last, 12, 31):
+        if day.weekday() < 5 and day not in closed:
+            days.append(day)
+        day += timedelta(days=1)
+    return days
+
+
+def test_history_from_reads_enough_sessions_across_real_holidays_and_closures():
+    """#182: 1.5 calendar days a session plus 30 holds on every data date from 2001 to 2026.
+
+    The calendar includes the 2001 and 2012 closures (four and two sessions) and the national
+    days of mourning, the densest runs of missing weekdays the screener has.
+    """
+    from bisect import bisect_left
+
+    from sigmarail.lang.query_sql import history_from
+
+    sessions = _nyse_sessions(1998, 2026)  # history_from reaches 786 days back
+    tightest = {}
+    for i in range(bisect_left(sessions, date(2001, 1, 2)), len(sessions)):
+        as_of = sessions[i]
+        for n in (1, 5, 21, 63, 252, 504):
+            read = i + 1 - bisect_left(sessions, history_from(as_of, n))
+            assert read >= n, (as_of, n, read)
+            tightest[n] = min(tightest.get(n, read), read)
+    # The tightest data dates still read 17 or more sessions beyond the window: after the 2001
+    # closure for short windows, early January 2003 (536 sessions) for 504.
+    assert all(read - n >= 17 for n, read in tightest.items()), tightest
+
+
 def test_nested_lookback_over_504_does_not_compile():
     inner = {"type": "lag", "of": ref("close"), "sessions": ref("n", "param")}
     q = {"fields": {"ticker": ref("ticker"), "x": {"type": "window", "fn": "mean", "of": inner, "sessions": lit(5)}}}

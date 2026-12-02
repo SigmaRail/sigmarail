@@ -365,7 +365,9 @@ def _history_rows() -> dict[str, list[dict]]:
     gap = [dict(r) for r in rising]
     gap[9]["close"] = None  # two sessions back: inside 3-session windows, outside 2-session ones
     new = [{"close": 30.0 + i, "highadj": 31.0 + i, "breakout_signal": 0} for i in range(3)]
-    return {"V3HRISE": rising, "V3HNEW": new, "V3HGAP": gap}
+    # A constant price that binary floating point can't hold exactly (#182, std).
+    flat = [{"close": 33.3, "highadj": 34.3, "breakout_signal": 0} for _ in range(12)]
+    return {"V3HRISE": rising, "V3HNEW": new, "V3HGAP": gap, "V3HFLAT": flat}
 
 
 @pytest.fixture
@@ -439,6 +441,18 @@ def test_history_nodes_read_each_tickers_own_sessions(history_seeded):
 
 
 @pytest.mark.integration
+def test_the_std_of_a_constant_window_is_zero(history_seeded):
+    """#182: stddevPop's single-pass formula left tiny values or NaN for a constant series."""
+    from sigmarail.universe_v3 import run_universe_query
+
+    close = ref("close")
+    fields = {f"std{n}": {"type": "window", "fn": "std", "of": close, "sessions": lit(n)} for n in (2, 3, 10, 12)}
+    rows = {r["ticker"]: r for r in run_universe_query(_history_query(fields), HISTORY_AS_OF, {}, client=history_seeded)}
+
+    assert rows["V3HFLAT"] == {"ticker": "V3HFLAT", "std2": 0.0, "std3": 0.0, "std10": 0.0, "std12": 0.0}
+
+
+@pytest.mark.integration
 def test_held_rows_compute_history_fields_for_a_held_non_member(history_seeded):
     """ADR 0041 with ADR 0039: a held ticker outside the population still gets its history fields.
 
@@ -503,6 +517,35 @@ def test_history_recipes_filter_rows_and_bind_session_parameters(history_seeded)
     ]}
     rows = run_universe_query(_history_query({}, where=trigger), HISTORY_AS_OF, {}, client=history_seeded)
     assert [r["ticker"] for r in rows] == ["V3HGAP", "V3HRISE"]
+
+
+@pytest.mark.integration
+def test_a_504_session_history_is_known_over_real_session_dates(global_client):
+    """#182: the synthetic baseline's sessions follow the NYSE calendar, holidays included.
+
+    504 sessions back from its last date, a ticker's longest history is known and reads
+    exactly the rows the calendar gives (``history_from`` reads far enough back).
+    """
+    from sigmarail.universe_v3 import run_universe_query
+
+    as_of = date(2024, 12, 31)
+    stored = global_client.query(
+        "SELECT date, closeadj FROM screener_price_tech_daily FINAL WHERE ticker = 'SPY' AND date <= %(d)s "
+        "ORDER BY date DESC LIMIT 504", parameters={"d": as_of}).result_rows
+    assert len(stored) == 504 and stored[0][0] == as_of and all(c is not None for _, c in stored)
+    close = ref("closeadj")
+    q = {"type": "query", "version": 3, "from": "screener",
+         "fields": {"ticker": ref("ticker"),
+                    "first": {"type": "lag", "of": close, "sessions": lit(503)},
+                    "hi": {"type": "window", "fn": "max", "of": close, "sessions": lit(504)},
+                    "beyond": {"type": "lag", "of": close, "sessions": lit(504)}},
+         "where": {"type": "eq", "left": ref("ticker"), "right": lit("SPY")}}
+
+    rows = run_universe_query(q, as_of, {}, client=global_client)
+
+    # A 504-session lag needs 505 sessions: the 505th lies inside the read range, so it is known.
+    assert rows[0]["first"] == stored[-1][1] and rows[0]["hi"] == max(c for _, c in stored)
+    assert rows[0]["beyond"] is not None
 
 
 @pytest.mark.integration
