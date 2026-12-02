@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-from datetime import date
+from datetime import date, timedelta
 from types import SimpleNamespace
 from typing import List
 
@@ -22,6 +22,7 @@ from sigmarail.refresh_scope import (
     price_coverage_query,
     price_derived_targets,
     restatement_query,
+    stale_rows_query,
     ticker_ranges,
     transform_benchmarks,
     transform_grain,
@@ -97,16 +98,21 @@ def test_plan_ranges_and_benchmarks():
 
 
 class _FakeClient:
-    def __init__(self, tickers, rows_by_low, missing_by_low=None):
+    def __init__(self, tickers, rows_by_low, missing_by_low=None, stale_by_low=None):
         self.tickers = tickers
         self.rows_by_low = rows_by_low
         self.missing_by_low = missing_by_low or {}
+        self.stale_by_low = stale_by_low or {}
         self.calls: List[dict] = []
         self.coverage_calls: List[dict] = []
+        self.stale_calls: List[dict] = []
 
     def query(self, sql, parameters=None, settings=None):
         if parameters is None:
             return SimpleNamespace(result_rows=[(t,) for t in self.tickers])
+        if "first_stale" in sql:
+            self.stale_calls.append(parameters)
+            return SimpleNamespace(result_rows=self.stale_by_low.get(parameters["lo"], []))
         if "daily_metrics" in sql:
             self.calls.append(parameters)
             return SimpleNamespace(result_rows=self.rows_by_low.get(parameters["lo"], []))
@@ -184,6 +190,35 @@ def test_an_old_spine_gap_inside_a_dividend_restatement_moves_the_action_date_ba
                             first_missing=date(2003, 5, 1)))
     assert plan.restated["AAA"].action_date == date(2003, 5, 1)
     assert plan.restated["AAA"].first_diff == date(1998, 1, 2)
+
+
+def test_stored_rows_the_source_no_longer_has_join_the_plan_as_stale():
+    # MERC's history moved to MERCQ (ADR 0024): its stored rows have no SEP
+    # row any more. It is restated from its first stale date and listed for
+    # replacement; MERCQ's filled rows come in as missing spine rows.
+    client = _FakeClient(
+        ["MERC", "MERCQ"], {},
+        {"": [("MERCQ", date(1997, 12, 31), date(2021, 9, 29))]},
+        {"": [("MERC", date(1997, 12, 31), date(2026, 11, 20))]},
+    )
+    plan = detect_restatements(client, buckets=1)
+    assert client.stale_calls == client.calls
+    assert plan.stale_from == {"MERC": date(1997, 12, 31)}
+    assert plan.restated["MERC"].action_date == date(1997, 12, 31)
+    assert plan.restated["MERC"].split_adjusted_changed is False
+    assert plan.tickers == ["MERC", "MERCQ"]
+    assert "1 with stored rows SEP/SFP no longer has" in plan.summary()
+
+
+def test_a_failed_stale_rows_query_fails_the_plan():
+    class _Failing(_FakeClient):
+        def query(self, sql, parameters=None, settings=None):
+            if parameters is not None and "first_stale" in sql:
+                raise RuntimeError("TIMEOUT_EXCEEDED")
+            return super().query(sql, parameters, settings)
+
+    with pytest.raises(RuntimeError, match="TIMEOUT_EXCEEDED"):
+        detect_restatements(_Failing(["AAA"], {}), buckets=1)
 
 
 def test_a_failed_coverage_query_fails_the_plan():
@@ -330,6 +365,77 @@ def test_plan_only_executes_nothing():
     assert pop.calls == []
 
 
+class _CommandClient:
+    """Answers the system.columns read and records commands, in order."""
+
+    def __init__(self, columns=("ticker", "date", "close"), events=None):
+        self.columns = columns
+        self.commands: List[tuple] = []
+        self.events = events if events is not None else []
+
+    def query(self, sql, parameters=None, settings=None):
+        assert "system.columns" in sql
+        return SimpleNamespace(result_rows=[(c,) for c in self.columns])
+
+    def command(self, sql, parameters=None, settings=None):
+        self.commands.append((sql, dict(parameters or {}), dict(settings or {})))
+        self.events.append("delete")
+
+
+def _stale_plan(n=1):
+    plan = RefreshPlan({"AAA": _ticker("AAA", "1998-01-02", "2026-11-20")})
+    for i in range(n):
+        name = f"OLD{i:03d}"
+        plan.add(RestatedTicker(name, date(1997, 12, 31), date(2026, 11, 20),
+                                split_adjusted_changed=False, first_missing=date(1997, 12, 31)))
+        plan.stale_from[name] = date(1997, 12, 31) + timedelta(days=i)
+    return plan
+
+
+def test_stale_rows_are_deleted_before_the_target_refreshes():
+    pop = _populator()
+    events: List[str] = []
+    pop.client = _CommandClient(events=events)
+    original = pop._execute_transform_for_chunk_with_recovery
+
+    def run(*args, **kwargs):
+        events.append("insert")
+        return original(*args, **kwargs)
+
+    pop._execute_transform_for_chunk_with_recovery = run
+    pop._run_planned_transform(_spec("daily_prices", "ticker"), _stale_plan(), {"daily_prices"}, "2026-11-30")
+    assert events[0] == "delete" and "insert" in events[1:], "cleared before any chunk is written"
+    (sql, params, settings), = pop.client.commands
+    assert sql == "DELETE FROM daily_prices WHERE (ticker = {t0:String} AND date >= {d0:Date})"
+    assert params == {"t0": "OLD000", "d0": date(1997, 12, 31)}
+    assert settings == {"lightweight_deletes_sync": 2}
+    # The first stale date is the plan's action date (ADR 0032 rule 5), so every
+    # ticker, the stale one included, is rewritten from it: whatever SEP/SFP
+    # still has for the stale ticker comes back, and the rest stays deleted.
+    assert pop.calls[0][0] == "1997-12-31" and all(c[2] is None for c in pop.calls)
+
+
+def test_date_scoped_targets_clear_stale_tickers_too_and_refresh_from_their_first_stale_date():
+    pop = _populator()
+    pop.client = _CommandClient()
+    plan = _stale_plan()
+    pop._run_planned_transform(_spec("relative_strength_ranks", "date"), plan, {"relative_strength_ranks"}, "2026-11-30")
+    assert len(pop.client.commands) == 1
+    assert pop.calls[0][0] == "1997-12-31", "every ticker is refreshed from the first stale date"
+
+
+def test_stale_deletes_are_batched_and_skip_tables_without_ticker_and_date():
+    pop = _populator()
+    pop.client = _CommandClient()
+    pop._clear_stale_rows("daily_prices", _stale_plan(n=120))
+    assert [len(p) // 2 for _, p, _ in pop.client.commands] == [50, 50, 20]
+    pop.client = _CommandClient(columns=("date", "breadth"))
+    pop._clear_stale_rows("market_breadth_daily", _stale_plan())
+    assert pop.client.commands == []
+    pop._clear_stale_rows("daily_prices", RefreshPlan({"AAA": _ticker("AAA", "1998-01-02", "2026-11-20")}))
+    assert pop.client.commands == [], "nothing stale, nothing read or deleted"
+
+
 def test_chunk_params_carry_the_ticker_scope():
     pop = _populator()
     spec = _spec("daily_metrics", "ticker")
@@ -450,7 +556,37 @@ def _check_coverage(rows: dict) -> None:
     assert rows["EEE"] == ["2024-01-01", "2025-02-21"]
 
 
+_SYNTHETIC_STALE = """
+-- OLD: a renamed symbol whose rows were moved away (ADR 0024); daily_metrics
+-- and daily_prices still hold sessions 0-49, SEP has none. HHH lost its
+-- TICKERS row but keeps its SEP rows, so it is not stale. MIX: SEP still has
+-- sessions 0-9; sessions 10-19 are stored but gone from SEP.
+INSERT INTO daily_metrics SELECT 'OLD', d, p, p, p, p, 1000, p, now() FROM base WHERE t = 'BBB' AND i < 50;
+INSERT INTO daily_prices SELECT 'OLD', d, now() FROM base WHERE t = 'BBB' AND i < 50;
+INSERT INTO sep SELECT 'HHH', d, p, p, p, p, 1000, p, now() FROM base WHERE t = 'BBB' AND i < 5;
+INSERT INTO daily_metrics SELECT 'HHH', d, p, p, p, p, 1000, p, now() FROM base WHERE t = 'BBB' AND i < 5;
+INSERT INTO sep SELECT 'MIX', d, p, p, p, p, 1000, p, now() FROM base WHERE t = 'BBB' AND i < 10;
+INSERT INTO daily_prices SELECT 'MIX', d, now() FROM base WHERE t = 'BBB' AND i < 20;
+"""
+
+
+def _check_stale(rows: dict) -> None:
+    assert set(rows) == {"OLD", "MIX"}
+    assert rows["OLD"] == ["2024-01-01", "2024-03-08"]
+    assert rows["MIX"] == ["2024-01-15", "2024-01-26"]
+
+
 _needs_local = pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
+
+
+@_needs_local
+def test_stale_rows_query_on_synthetic_prices():
+    _check_stale(_run_local(_SYNTHETIC + _SYNTHETIC_SPINE + _SYNTHETIC_STALE, stale_rows_query()))
+
+
+@pytest.mark.integration
+def test_stale_rows_query_on_the_test_clickhouse(global_client):
+    _check_stale(_run_server(_SYNTHETIC + _SYNTHETIC_SPINE + _SYNTHETIC_STALE, stale_rows_query()))
 
 
 @_needs_local

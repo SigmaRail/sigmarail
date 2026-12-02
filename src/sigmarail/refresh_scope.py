@@ -8,7 +8,11 @@ Two kinds of change are planned separately:
 * **Restated history.** A ticker is restated when its SEP/SFP prices differ from
   the values stored in ``daily_metrics``, or SEP/SFP has a row that
   ``daily_metrics`` or ``daily_prices`` lacks on a date the table already covers
-  (history moved by a rename, ADR 0024, or a partly written insert). Restated tickers are refreshed over
+  (history moved by a rename, ADR 0024, or a partly written insert), or a
+  stored row whose (ticker, date) SEP/SFP no longer has (the old symbol after
+  a rename). Such stale rows are replaced, not upserted: each price-derived
+  target deletes the ticker's rows from the first stale date before it
+  refreshes. Restated tickers are refreshed over
   their full history in per-ticker transforms. Date-scoped transforms refresh
   every ticker from the earliest *action date*, the date from which a restated
   ticker's scale-invariant inputs (returns, ratios, ranks) changed.
@@ -89,6 +93,10 @@ class RefreshPlan:
     restated: Dict[str, RestatedTicker] = field(default_factory=dict)
     # Restated tickers with SEP/SFP rows that daily_prices lacks.
     missing_price_rows: Set[str] = field(default_factory=set)
+    # Tickers with stored rows whose source row is gone (ADR 0024: a rename
+    # removed them), and the first such date. Their rows in price-derived
+    # targets are replaced from that date, not upserted.
+    stale_from: Dict[str, date] = field(default_factory=dict)
 
     @property
     def tickers(self) -> List[str]:
@@ -144,6 +152,8 @@ class RefreshPlan:
             preview += f", … (+{more} more)"
         if self.missing_price_rows:
             preview += f"; {len(self.missing_price_rows)} with rows missing from daily_prices"
+        if self.stale_from:
+            preview += f"; {len(self.stale_from)} with stored rows SEP/SFP no longer has"
         return (
             f"{len(self.restated)} restated ticker(s); history from {self.history_start}, "
             f"action date {self.action_date}: {preview}"
@@ -375,6 +385,36 @@ ORDER BY s.ticker
 """
 
 
+def stale_rows_query() -> str:
+    """Per-ticker stored rows whose source row is gone, for one range [lo, hi).
+
+    A row in ``daily_metrics`` or ``daily_prices`` is stale when neither SEP
+    nor SFP has that (ticker, date) any more: a rename moved the old
+    symbol's history (ADR 0024) and its old rows were removed. TICKERS
+    labels play no part, so a ticker that only lost its TICKERS row is not
+    stale. Returns (ticker, first_stale, last_stale).
+    """
+    in_range = "ticker >= {lo:String} AND ({hi:String} = '' OR ticker < {hi:String})"
+    return f"""
+WITH
+src AS (
+    SELECT ticker, date FROM sep WHERE {in_range}
+    UNION ALL
+    SELECT ticker, date FROM sfp WHERE {in_range}
+),
+stored AS (
+    SELECT ticker, date FROM daily_metrics WHERE {in_range}
+    UNION ALL
+    SELECT ticker, date FROM daily_prices WHERE {in_range}
+)
+SELECT t.ticker AS ticker, min(t.date) AS first_stale, max(t.date) AS last_stale
+FROM stored AS t
+LEFT ANTI JOIN src AS s ON s.ticker = t.ticker AND s.date = t.date
+GROUP BY t.ticker
+ORDER BY t.ticker
+"""
+
+
 def _price_ticker_ranges(client, buckets: int, settings: Optional[Dict]) -> List[tuple]:
     names = [
         r[0] for r in client.query(
@@ -394,6 +434,7 @@ def detect_restatements(client, *, buckets: int = DEFAULT_BUCKETS, settings: Opt
     """
     sql = restatement_query()
     coverage_sql = price_coverage_query()
+    stale_sql = stale_rows_query()
     plan = RefreshPlan()
     for lo, hi in _price_ticker_ranges(client, buckets, settings):
         parameters = {"lo": lo, "hi": hi}
@@ -421,6 +462,18 @@ def detect_restatements(client, *, buckets: int = DEFAULT_BUCKETS, settings: Opt
                 split_adjusted_changed=False, first_missing=first,
             ))
             plan.missing_price_rows.add(ticker)
+        result = client.query(stale_sql, parameters=parameters, settings=settings or {})
+        for ticker, first_stale, last_stale in result.result_rows:
+            first, last = _as_date(first_stale), _as_date(last_stale)
+            if first is None or last is None:
+                continue
+            # Rows on one side only: every window that reached them changed,
+            # so date-scoped transforms start from the first, like a gap.
+            plan.add(RestatedTicker(
+                ticker=ticker, first_diff=first, last_diff=last,
+                split_adjusted_changed=False, first_missing=first,
+            ))
+            plan.stale_from[ticker] = min(first, plan.stale_from.get(ticker, first))
     return plan
 
 

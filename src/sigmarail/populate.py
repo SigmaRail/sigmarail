@@ -112,6 +112,8 @@ class DataPopulator:
     # chunks of this many days (ADR 0031: full history, few tickers).
     SCOPED_TICKER_BATCH = 250
     SCOPED_CHUNK_DAYS = 3650
+    # Stale tickers per lightweight DELETE when a target replaces their rows.
+    STALE_DELETE_BATCH = 50
 
     def __init__(self, modules: Optional[List[str]] = None):
         """Initialize the DataPopulator for the core or selected modules."""
@@ -1274,6 +1276,10 @@ class DataPopulator:
             return
 
         merge_table = self._transform_target_table(spec)
+        # ADR 0024: replace, not upsert. Rows whose source row is gone (a
+        # rename moved the old symbol's history) are deleted first; the
+        # refresh below rewrites only the dates SEP/SFP still has.
+        self._clear_stale_rows(merge_table, plan)
         if ticker_scope:
             # Rows from date_start on are rewritten for every ticker below.
             scoped_end = (datetime.strptime(date_start, '%Y-%m-%d') - timedelta(days=1)).strftime('%Y-%m-%d')
@@ -1307,6 +1313,42 @@ class DataPopulator:
             ):
                 raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
         print(f"✅ Completed: {label}", flush=True)
+
+    def _clear_stale_rows(self, target: Optional[str], plan: Optional[RefreshPlan]) -> None:
+        """Delete each stale ticker's rows from its first stale date (ADR 0024).
+
+        ``plan.stale_from`` holds tickers with stored rows that SEP/SFP no
+        longer has. Every one is also restated, so the per-ticker refresh
+        covers its whole history and date-scoped refreshes start on or
+        before its first stale date: whatever the source still has is
+        written back, and the rest stays deleted. Targets without ``ticker``
+        and ``date`` columns are left alone. One lightweight DELETE per
+        STALE_DELETE_BATCH tickers, with symbols and dates as parameters.
+        """
+        if not target or plan is None or not plan.stale_from:
+            return
+        columns = {
+            str(r[0]) for r in self.client.query(
+                "SELECT name FROM system.columns WHERE database = currentDatabase() AND table = {t:String}",
+                parameters={"t": target},
+            ).result_rows
+        }
+        if not {"ticker", "date"} <= columns:
+            return
+        items = sorted(plan.stale_from.items())
+        for b in range(0, len(items), self.STALE_DELETE_BATCH):
+            batch = items[b:b + self.STALE_DELETE_BATCH]
+            params: Dict[str, Any] = {}
+            clauses = []
+            for i, (ticker, first) in enumerate(batch):
+                params[f"t{i}"], params[f"d{i}"] = ticker, first
+                clauses.append(f"(ticker = {{t{i}:String}} AND date >= {{d{i}:Date}})")
+            self.client.command(
+                f"DELETE FROM {target} WHERE {' OR '.join(clauses)}",
+                parameters=params,
+                settings={"lightweight_deletes_sync": 2},
+            )
+        logger.info("Cleared the rows of %d stale ticker(s) from %s before refreshing it", len(items), target)
 
     def _verify_screener_price_tech_coverage(self, end_date: str) -> None:
         """Fail if the latest processed price-spine date is missing or partial.
