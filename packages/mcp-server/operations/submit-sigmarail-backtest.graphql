@@ -1,4 +1,4 @@
-# Submit an async historical backtest with explicit costs (commission_per_share, commission_minimum, slippage_bps). Version 3 strategies also require initialCash and benchmark. A repeated key replays the existing job; it never submits a second run.
+# Submit an async historical backtest with explicit costs: {commission_per_share, commission_minimum, slippage_bps}, or for a version 3 strategy {schema_version: 2, max_fill_quantity, slippage_bps, commission, fees} as expressions over fill.* and row.* (ADR 0046). Version 3 strategies also require initialCash and benchmark. A repeated key replays the existing job; it never submits a second run.
 mutation SubmitSigmaRailBacktest(
   $tenantId: ID!
   $irId: String!

@@ -88,7 +88,7 @@ def decision_dates(sessions: Iterable[str], *, start: date | str, end: date | st
 
 def build_capture(
     document: Mapping[str, Any], params: Mapping[str, Any] | None, *, start: date | str, end: date | str, client: Any,
-    progress: Progress | None = None,
+    progress: Progress | None = None, cost_fields: Iterable[str] = (),
 ) -> dict[str, Any]:
     """Run the document's Universe query for every decision date of ``[start, end]``.
 
@@ -133,6 +133,11 @@ def build_capture(
 
     # Only strategies that read the market carry market rows (ADR 0033).
     market = market_rows(dates, client=client) if reads_market(dict(document)) else None
+    # ADR 0046: the screener fields the run's cost expressions read, for every symbol the run
+    # could trade on each decision date (members and held others).
+    costs = sorted(set(cost_fields))
+    tickers_by_date = {d: sorted({str(r["ticker"]) for r in members[d]} | set(others.get(d, {}))) for d in dates}
+    cost_row_values = cost_rows(tickers_by_date, costs, client=client) if costs else None
 
     if query_sql_hash is None:
         # No decision date: still state which statement the capture is for.
@@ -146,6 +151,7 @@ def build_capture(
         "members": members,
         "others": others,
         **({} if market is None else {"market": market}),
+        **({} if cost_row_values is None else {"cost_fields": costs, "cost_rows": cost_row_values}),
         "query_sql_hash": query_sql_hash,
     }
 
@@ -167,4 +173,36 @@ def market_rows(dates: list[str], *, client: Any) -> dict[str, dict[str, Any]]:
     return out
 
 
-__all__ = ["CAPTURE_KIND", "CAPTURE_VERSION", "build_capture", "decision_dates", "market_rows"]
+#: Decision dates read per cost-row query: their tickers are one Array parameter.
+COST_ROWS_BATCH_DATES = 50
+
+
+def cost_rows(tickers_by_date: Mapping[str, list[str]], fields: list[str], *, client: Any) -> dict[str, dict[str, dict]]:
+    """``{as_of: {ticker: {field: value}}}``: the screener fields run costs read (ADR 0046), for each
+    date's tickers. A ticker without a screener row on a date has none (its fields are unknown)."""
+    from sigmarail_spec.lang.screener import screener_catalog
+
+    catalog = screener_catalog()
+    unknown = [f for f in fields if catalog.get("row", f) is None]
+    if unknown:
+        raise ValueError(f"run costs read fields the screener lacks: {', '.join(unknown)}")
+    out: dict[str, dict[str, dict]] = {}
+    dates = [d for d, tickers in tickers_by_date.items() if tickers]
+    columns = ", ".join(f"`{f}`" for f in fields)
+    for start in range(0, len(dates), COST_ROWS_BATCH_DATES):
+        batch = dates[start:start + COST_ROWS_BATCH_DATES]
+        tickers = sorted({t for d in batch for t in tickers_by_date[d]})
+        result = client.query(
+            f"SELECT toString(date) AS d, ticker, {columns} FROM screener_price_tech_daily FINAL "
+            "WHERE date IN {dates:Array(Date)} AND ticker IN {tickers:Array(String)} ORDER BY date, ticker",
+            parameters={"dates": [_iso(d) for d in batch], "tickers": tickers},
+        )
+        for row in result.result_rows:
+            d, ticker = row[0], str(row[1])
+            if ticker in tickers_by_date.get(d, ()):
+                out.setdefault(d, {})[ticker] = {f: (float(v) if isinstance(v, (int, float)) and not isinstance(v, bool)
+                                                     else v) for f, v in zip(fields, row[2:])}
+    return out
+
+
+__all__ = ["CAPTURE_KIND", "CAPTURE_VERSION", "build_capture", "cost_rows", "decision_dates", "market_rows"]

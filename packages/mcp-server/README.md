@@ -91,8 +91,11 @@ return the strategy's diagnostics and whether it is runnable. For backtests, use
 content hash is pinned at queue time, and retries with the same key/request return the same job.
 Every backtest states its costs in `costAssumptions` as
 `{commission_per_share, commission_minimum, slippage_bps}`; there are no defaults, and zero is a
-valid stated value. The runner applies them to LEAN's fee and slippage models, and the run report's
-`costs` section shows the effective model. Poll jobs and inspect tenant-owned reports before reaching
+valid stated value. A version 3 strategy may instead state `{schema_version: 2, max_fill_quantity,
+slippage_bps, commission, fees}`, four expressions evaluated per fill over `fill.*` and the
+captured `row.*` fields ([ADR 0046](../../docs/adr/0046-cost-expressions.md)); a capped fill's rest
+expires with `order.last_status` `partial`. The run report's `costs` section shows the effective
+model and, for expression costs, each term's totals. Poll jobs and inspect tenant-owned reports before reaching
 a conclusion. `outOfSamplePeriod` is recorded as request metadata only; it does not run a second
 period. Regime tools provide
 date-scoped context. After a completed run has been reviewed, `RecordSigmaRailExperimentDecision`

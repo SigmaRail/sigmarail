@@ -1,0 +1,139 @@
+"""Expression run costs in the capture, the LEAN harness and the report (ADR 0046).
+
+``AlgorithmImports`` is stubbed: the harness's cost step runs here on stand-in LEAN objects.
+"""
+
+from __future__ import annotations
+
+import importlib
+import sys
+import types
+
+import pytest
+from sigmarail_spec.run_costs import parse_run_costs
+
+from sigmarail.features.backtest_report import v3_cost_totals
+
+
+def ref(ns, field):
+    return {"type": "ref", "ns": ns, "field": field}
+
+
+def lit(value):
+    return {"type": "lit", "value": value}
+
+
+V2 = {"schema_version": 2,
+      "max_fill_quantity": {"type": "mul", "left": lit(0.01), "right": ref("row", "avg_vol_20d")},
+      "slippage_bps": lit(10),
+      "commission": lit(1),
+      "fees": {"type": "if", "when": {"type": "eq", "left": ref("fill", "side"), "right": lit("sell")},
+               "then": {"type": "mul", "left": lit(0.0000278), "right": ref("fill", "notional")}, "otherwise": lit(0)}}
+
+
+# ----- capture ---------------------------------------------------------------------------------
+
+
+class _Screener:
+    def __init__(self, rows):
+        self.rows, self.calls = rows, []
+
+    def query(self, sql, parameters=None):
+        self.calls.append((sql, parameters))
+        wanted = {d.isoformat() for d in parameters["dates"]}
+        out = [(d, t, *values) for (d, t), values in sorted(self.rows.items())
+               if d in wanted and t in parameters["tickers"]]
+        return types.SimpleNamespace(result_rows=out)
+
+
+def test_the_capture_holds_the_row_fields_costs_read_for_each_dates_symbols():
+    from sigmarail.v3_capture import cost_rows
+
+    screener = _Screener({("2025-06-02", "AAA"): (50_000,), ("2025-06-02", "BBB"): (9,), ("2025-06-03", "AAA"): (60_000,)})
+    rows = cost_rows({"2025-06-02": ["AAA"], "2025-06-03": ["AAA", "CCC"]}, ["avg_vol_20d"], client=screener)
+    # BBB isn't traded on 06-02; CCC has no screener row on 06-03, so its fields are unknown.
+    assert rows == {"2025-06-02": {"AAA": {"avg_vol_20d": 50_000.0}}, "2025-06-03": {"AAA": {"avg_vol_20d": 60_000.0}}}
+    assert len(screener.calls) == 1
+    with pytest.raises(ValueError, match="lacks: nope"):
+        cost_rows({"2025-06-02": ["AAA"]}, ["nope"], client=screener)
+
+
+# ----- harness -------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def harness(monkeypatch):
+    stub = types.ModuleType("AlgorithmImports")
+
+    class _Base:
+        def __init__(self, *args, **kwargs):
+            pass
+
+    stub.QCAlgorithm = _Base
+    stub.FeeModel = _Base
+    stub.OrderStatus = types.SimpleNamespace(New=0, Submitted=1, UpdateSubmitted=2, CancelPending=3,
+                                             PartiallyFilled=4, Filled=5, Canceled=6, Invalid=7)
+    stub.__all__ = ["QCAlgorithm", "FeeModel", "OrderStatus"]
+    monkeypatch.setitem(sys.modules, "AlgorithmImports", stub)
+    monkeypatch.delitem(sys.modules, "sigmarail_lab.v3.lean_algorithm", raising=False)
+    yield importlib.import_module("sigmarail_lab.v3.lean_algorithm")
+    sys.modules.pop("sigmarail_lab.v3.lean_algorithm", None)
+
+
+def _algorithm(harness, costs):
+    algorithm = harness.SigmaRailV3Algorithm()
+    algorithm._package = types.SimpleNamespace(
+        run_spec=types.SimpleNamespace(costs=parse_run_costs(costs)),
+        capture={"cost_fields": ["avg_vol_20d"], "cost_rows": {"2025-06-02": {"AAA": {"avg_vol_20d": 50_000.0}}}})
+    algorithm._last_data_through = "2025-06-02"
+    algorithm._orders = {5: {"order_type": "moo"}}
+    algorithm._ticker_of = lambda symbol: "AAA"
+    return algorithm
+
+
+def _fill(algorithm, quantity, price=100.0):
+    event = types.SimpleNamespace(FillQuantity=quantity, FillPrice=price, Status=5)
+    order = types.SimpleNamespace(Id=5, Quantity=quantity)
+    return algorithm._with_costs(types.SimpleNamespace(Symbol="sym-AAA"), order, event)
+
+
+def test_a_fill_is_capped_slipped_and_charged_as_the_expressions_say(harness):
+    algorithm = _algorithm(harness, V2)
+    buy = _fill(algorithm, 1000)
+    # 1% of 50,000 shares caps it at 500; the rest expires (partial); 10 bps against the buy.
+    assert (buy.FillQuantity, buy.Status, buy.FillPrice) == (500, 4, pytest.approx(100.1))
+    assert algorithm._fee_for(5) == pytest.approx(1.0)
+    sell = _fill(algorithm, -200)
+    assert (sell.FillQuantity, sell.Status, sell.FillPrice) == (-200, 5, pytest.approx(99.9))
+    assert algorithm._fee_for(5) == pytest.approx(1.0 + 0.0000278 * 200 * 100)
+
+
+def test_a_failing_cost_stops_the_run_with_a_partial_artifact_naming_term_and_symbol(harness, monkeypatch):
+    algorithm = _algorithm(harness, {**V2, "fees": lit(-1)})
+    written = []
+    monkeypatch.setattr(algorithm, "_write_sessions_artifact", lambda failure=None: written.append(failure))
+    algorithm.Time = __import__("datetime").datetime(2025, 6, 3, 16, 0)
+    with pytest.raises(Exception, match="fees for AAA"):
+        _fill(algorithm, 100)
+    assert "fees for AAA" in written[0]["error"]
+
+
+def test_version_1_costs_leave_the_fill_to_lean(harness):
+    algorithm = _algorithm(harness, {"commission_per_share": 0.005, "commission_minimum": 1, "slippage_bps": 5})
+    event = _fill(algorithm, 1000)
+    assert (event.FillQuantity, event.FillPrice, event.Status) == (1000, 100.0, 5)
+
+
+# ----- report --------------------------------------------------------------------------------
+
+
+def test_the_report_totals_each_term_and_counts_partial_orders():
+    orders = [
+        {"order_id": 1, "symbol": "AAA", "quantity": 1000, "status": "canceled",
+         "events": [{"fill_quantity": 500, "costs": {"slippage": 50.0, "commission": 1.0, "fees": 0.0}}]},
+        {"order_id": 2, "symbol": "AAA", "quantity": -500, "status": "filled",
+         "events": [{"fill_quantity": -500, "costs": {"slippage": 50.0, "commission": 1.0, "fees": 1.39}}]},
+    ]
+    assert v3_cost_totals({"orders": orders}) == {"fills": 2, "slippage": 100.0, "commission": 2.0,
+                                                  "fees": pytest.approx(1.39), "partial_orders": 1}
+    assert v3_cost_totals({"orders": [{"events": [{"fill_quantity": 1}]}]}) is None
