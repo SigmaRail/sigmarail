@@ -8,7 +8,11 @@ Two kinds of change are planned separately:
 * **Restated history.** A ticker is restated when its SEP/SFP prices differ from
   the values stored in ``daily_metrics``, or SEP/SFP has a row that
   ``daily_metrics`` or ``daily_prices`` lacks on a date the table already covers
-  (history moved by a rename, ADR 0024, or a partly written insert). Restated tickers are refreshed over
+  (history moved by a rename, ADR 0024, or a partly written insert), or a
+  stored row whose (ticker, date) SEP/SFP no longer has (the old symbol after
+  a rename). Such stale rows are replaced, not upserted: each price-derived
+  target deletes the ticker's rows from the first stale date before it
+  refreshes. Restated tickers are refreshed over
   their full history in per-ticker transforms. Date-scoped transforms refresh
   every ticker from the earliest *action date*, the date from which a restated
   ticker's scale-invariant inputs (returns, ratios, ranks) changed.
@@ -47,6 +51,25 @@ RATIO_BREAK_MARGIN_MONTHS = 2
 
 DEFAULT_BUCKETS = 16
 EPOCH = date(1970, 1, 1)
+
+# Targets whose ``date`` is a SEP/SFP session date of the row's ticker: each
+# row comes 1:1 from a SEP/SFP row, or from a daily_metrics row (which does).
+# Only these are checked for stale rows (ADR 0024: a row whose (ticker,
+# date) SEP/SFP no longer has is removed). A target dated by calendar, such
+# as weekly_metrics (the week's Monday) or daily_fundamentals, would lose good
+# rows to that check, so a target that is not listed is never checked.
+SESSION_DATED_TARGETS = frozenset({
+    "daily_prices",  # SEP/SFP rows (007-schema-daily_prices.sql)
+    "daily_metrics",  # SEP/SFP rows (02-schema-daily_metrics.sql)
+    "daily_metrics_derived",  # daily_metrics rows (03-schema-daily_metrics_derived.sql)
+    "screener_price_tech_daily",  # daily_metrics rows (176-schema-screener_price_tech_daily.sql)
+    "broad_market_constituents",  # SEP rows (20-schema-broad_market_constituents.sql)
+})
+
+
+def is_session_dated(target: Optional[str]) -> bool:
+    """Whether ``target`` is declared session-dated, so its stale rows may be removed."""
+    return bool(target) and target in SESSION_DATED_TARGETS
 
 
 @dataclass(frozen=True)
@@ -89,6 +112,10 @@ class RefreshPlan:
     restated: Dict[str, RestatedTicker] = field(default_factory=dict)
     # Restated tickers with SEP/SFP rows that daily_prices lacks.
     missing_price_rows: Set[str] = field(default_factory=set)
+    # Tickers with stored rows whose source row is gone (ADR 0024: a rename
+    # removed them), and the first such date. Their rows in price-derived
+    # targets are replaced from that date, not upserted.
+    stale_from: Dict[str, date] = field(default_factory=dict)
 
     @property
     def tickers(self) -> List[str]:
@@ -144,6 +171,8 @@ class RefreshPlan:
             preview += f", … (+{more} more)"
         if self.missing_price_rows:
             preview += f"; {len(self.missing_price_rows)} with rows missing from daily_prices"
+        if self.stale_from:
+            preview += f"; {len(self.stale_from)} with stored rows SEP/SFP no longer has"
         return (
             f"{len(self.restated)} restated ticker(s); history from {self.history_start}, "
             f"action date {self.action_date}: {preview}"
@@ -371,6 +400,93 @@ ORDER BY s.ticker
 """
 
 
+def stale_rows_query() -> str:
+    """Per-ticker stored rows whose source row is gone, for one range [lo, hi).
+
+    A row in ``daily_metrics`` or ``daily_prices`` is stale when neither SEP
+    nor SFP has that (ticker, date) any more: a rename moved the old
+    symbol's history (ADR 0024) and its old rows were removed. TICKERS
+    labels play no part, so a ticker that only lost its TICKERS row is not
+    stale. Returns (ticker, first_stale, last_stale).
+    """
+    in_range = "ticker >= {lo:String} AND ({hi:String} = '' OR ticker < {hi:String})"
+    return f"""
+WITH
+src AS (
+    SELECT ticker, date FROM sep WHERE {in_range}
+    UNION ALL
+    SELECT ticker, date FROM sfp WHERE {in_range}
+),
+stored AS (
+    SELECT ticker, date FROM daily_metrics WHERE {in_range}
+    UNION ALL
+    SELECT ticker, date FROM daily_prices WHERE {in_range}
+)
+SELECT t.ticker AS ticker, min(t.date) AS first_stale, max(t.date) AS last_stale
+FROM stored AS t
+LEFT ANTI JOIN src AS s ON s.ticker = t.ticker AND s.date = t.date
+GROUP BY t.ticker
+ORDER BY t.ticker
+"""
+
+
+def target_stale_query(target: str) -> str:
+    """Per-ticker rows of one target that SEP/SFP no longer has, for one range [lo, hi).
+
+    The same test as ``stale_rows_query``, run against each price-derived
+    target, so whatever a stopped run left behind in any target is found
+    again. Returns (ticker, first_stale, stale_rows).
+    """
+    in_range = "ticker >= {lo:String} AND ({hi:String} = '' OR ticker < {hi:String})"
+    return f"""
+WITH src AS (
+    SELECT ticker, date FROM sep WHERE {in_range}
+    UNION ALL
+    SELECT ticker, date FROM sfp WHERE {in_range}
+)
+SELECT t.ticker AS ticker, min(t.date) AS first_stale, count() AS stale_rows
+FROM (SELECT DISTINCT ticker, date FROM {target} WHERE {in_range}) AS t
+LEFT ANTI JOIN src AS s ON s.ticker = t.ticker AND s.date = t.date
+GROUP BY t.ticker
+ORDER BY t.ticker
+"""
+
+
+def target_stale_dates_query(target: str) -> str:
+    """Every stored date of the given tickers in one target, flagged stale or not.
+
+    Returns (ticker, date, stale) for ``{tickers:Array(String)}``; a caller
+    passes a few tickers at a time, so the array stays small.
+    """
+    return f"""
+WITH src AS (
+    SELECT ticker, date FROM sep WHERE has({{tickers:Array(String)}}, ticker)
+    UNION ALL
+    SELECT ticker, date FROM sfp WHERE has({{tickers:Array(String)}}, ticker)
+)
+SELECT t.ticker AS ticker, t.date AS date, s.ticker = '' AS stale
+FROM (SELECT DISTINCT ticker, date FROM {target} WHERE has({{tickers:Array(String)}}, ticker)) AS t
+LEFT JOIN (SELECT DISTINCT ticker, date FROM src) AS s ON s.ticker = t.ticker AND s.date = t.date
+ORDER BY t.ticker, t.date
+-- An unmatched row's s.ticker must be '' (the type's default), not NULL.
+SETTINGS join_use_nulls = 0
+"""
+
+
+def find_target_stale(
+    client, target: str, *, buckets: int = DEFAULT_BUCKETS, settings: Optional[Dict] = None,
+) -> Dict[str, tuple]:
+    """Tickers with rows in ``target`` that SEP/SFP no longer has: ticker -> (first_stale, stale_rows)."""
+    sql = target_stale_query(target)
+    found: Dict[str, tuple] = {}
+    for lo, hi in _price_ticker_ranges(client, buckets, settings):
+        for ticker, first, rows in client.query(sql, parameters={"lo": lo, "hi": hi}, settings=settings or {}).result_rows:
+            first = _as_date(first)
+            if first is not None:
+                found[str(ticker)] = (first, int(rows))
+    return found
+
+
 def _price_ticker_ranges(client, buckets: int, settings: Optional[Dict]) -> List[tuple]:
     names = [
         r[0] for r in client.query(
@@ -390,6 +506,7 @@ def detect_restatements(client, *, buckets: int = DEFAULT_BUCKETS, settings: Opt
     """
     sql = restatement_query()
     coverage_sql = price_coverage_query()
+    stale_sql = stale_rows_query()
     plan = RefreshPlan()
     for lo, hi in _price_ticker_ranges(client, buckets, settings):
         parameters = {"lo": lo, "hi": hi}
@@ -417,6 +534,18 @@ def detect_restatements(client, *, buckets: int = DEFAULT_BUCKETS, settings: Opt
                 split_adjusted_changed=False, first_missing=first,
             ))
             plan.missing_price_rows.add(ticker)
+        result = client.query(stale_sql, parameters=parameters, settings=settings or {})
+        for ticker, first_stale, last_stale in result.result_rows:
+            first, last = _as_date(first_stale), _as_date(last_stale)
+            if first is None or last is None:
+                continue
+            # Rows on one side only: every window that reached them changed,
+            # so date-scoped transforms start from the first, like a gap.
+            plan.add(RestatedTicker(
+                ticker=ticker, first_diff=first, last_diff=last,
+                split_adjusted_changed=False, first_missing=first,
+            ))
+            plan.stale_from[ticker] = min(first, plan.stale_from.get(ticker, first))
     return plan
 
 

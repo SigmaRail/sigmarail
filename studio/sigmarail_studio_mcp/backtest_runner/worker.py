@@ -92,6 +92,78 @@ def _cancel_job_on_shutdown(
             # error does not leave its sibling LEAN container orphaned.
 
 
+ORPHAN_REASON = (
+    "Stopped because the backtest worker restarted while this job was running (worker {worker_id} started "
+    "at {started}; the job's last update was {last}). Nothing follows a LEAN run after its worker restarts, "
+    "so the run was stopped. Submit the backtest again."
+)
+
+
+def _fail_orphaned_jobs(worker_id: str, *, stop_container: Any = None, release_slot: Any = None) -> list[str]:
+    """Fail the jobs a previous process of this worker left ``running`` (issue #195).
+
+    A worker runs one job at a time under a fixed ``RUNNER_ID``. When it starts, it is running
+    nothing, so a job still marked ``running`` under its ID was orphaned by the previous process
+    (a crash, a restart, a recreate). Nothing follows its LEAN run any more, so each is marked
+    failed with the reason, its LEAN container is stopped if it outlived the worker, and then its
+    Docker slot is given back. If the stop fails, the slot stays held until the container is
+    gone. Returns their job IDs.
+    """
+    from django.db import transaction
+    from django.utils import timezone as django_timezone
+
+    from apps.sigmarail_bridge.models import WorkspaceBacktestReference
+
+    now = django_timezone.now()
+    failed: list[str] = []
+    with transaction.atomic():
+        orphans = list(
+            WorkspaceBacktestReference.objects.select_for_update(skip_locked=True)
+            .filter(status="running", progress__runner_id=worker_id)
+            .order_by("created_at")
+        )
+        for reference in orphans:
+            progress = reference.progress if isinstance(reference.progress, dict) else {}
+            last = progress.get("last_heartbeat") or (reference.updated_at.isoformat() if reference.updated_at else "unknown")
+            reference.status = "failed"
+            reference.error_message = ORPHAN_REASON.format(worker_id=worker_id, started=now.isoformat(), last=last)
+            progress.update({"completed_at": now.isoformat(), "orphaned": True})
+            reference.progress = progress
+            reference.save(update_fields=["status", "error_message", "progress", "updated_at"])
+            failed.append(str(reference.job_id))
+    for job_id in failed:
+        logger.error("job %s was left running by a previous worker process; stopped and marked failed", job_id)
+        stopped = True
+        if stop_container is not None:
+            try:
+                stop_container(job_id)
+            except Exception:
+                stopped = False
+                logger.exception("could not stop the LEAN container of orphaned job %s", job_id)
+        if not stopped:
+            # Its container may still run, so its Docker slot stays held; the slot counts as
+            # stale only once that container is gone (sigmarail_lab.docker_slot).
+            continue
+        if release_slot is not None:
+            try:
+                release_slot(job_id)
+            except Exception:
+                logger.exception("could not release the Docker slot of orphaned job %s", job_id)
+    return failed
+
+
+def _stop_orphan_container(job_id: str) -> None:
+    from sigmarail_studio_mcp.backtest_runner.runner import _stop_lean_container
+
+    _stop_lean_container(job_id)
+
+
+def _release_orphan_slot(job_id: str) -> None:
+    from sigmarail_lab.docker_slot import release
+
+    release(f"backtest-{job_id}")
+
+
 def _claim_pending_job() -> dict[str, Any] | None:
     """Atomically reserve the oldest queued job and return its pinned inputs."""
     from django.db import transaction
@@ -227,6 +299,11 @@ def run_worker(*, poll_seconds: float = 5.0, once: bool = False) -> int:
         return 2
 
     _touch_heartbeat()
+    worker_id = os.environ.get("RUNNER_ID", socket.gethostname())
+    try:
+        _fail_orphaned_jobs(worker_id, stop_container=_stop_orphan_container, release_slot=_release_orphan_slot)
+    except Exception:
+        logger.exception("could not check for jobs a previous worker process left running")
     processed = False
     while not _STOP:
         _touch_heartbeat()
@@ -265,7 +342,15 @@ def main() -> int:
     parser.add_argument("--poll-seconds", type=float, default=5.0)
     parser.add_argument("--once", action="store_true", help="claim at most one queued job and exit")
     args = parser.parse_args()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    handlers: list[logging.Handler] = [logging.StreamHandler()]
+    log_file = os.environ.get("SIGMARAIL_BACKTEST_WORKER_LOG", "").strip()
+    if log_file:
+        # #195: a log that outlives the container, so the cause of a restart can be read later.
+        from logging.handlers import RotatingFileHandler
+
+        Path(log_file).parent.mkdir(parents=True, exist_ok=True)
+        handlers.append(RotatingFileHandler(log_file, maxBytes=20_000_000, backupCount=5))
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers)
     signal.signal(signal.SIGTERM, _signal_stop)
     signal.signal(signal.SIGINT, _signal_stop)
     return run_worker(poll_seconds=args.poll_seconds, once=args.once)

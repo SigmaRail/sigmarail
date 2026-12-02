@@ -108,3 +108,43 @@ def test_recorded_items_are_counted_as_compact_json(harness):
     algorithm._count_record_bytes({"session": "2025-06-03"}, None, [1, 2])
 
     assert algorithm._record_bytes == len('{"session":"2025-06-03"}') + len("[1,2]")
+
+
+def test_a_record_that_grows_faster_later_is_stopped_at_its_recent_rate(harness):
+    # #208: 300 sessions at 200 KB, then 800 KB a session (holdings and turnover building up):
+    # the full 500-session record would be 220 MB. The average rate would project above 200 MB
+    # only at session 451; the recent rate projects it 17 sessions after the growth starts.
+    algorithm = _projecting(harness, recorded=0, record_bytes=0, total=500)
+    stopped = None
+    for session in range(1, 501):
+        algorithm._decisions.append({"session": f"s{session}"})
+        algorithm._record_bytes += 200_000 if session <= 300 else 800_000
+        try:
+            algorithm._check_record_size()
+        except RuntimeError as exc:
+            stopped = session
+            assert "above the supported 200 MB" in str(exc)
+            break
+
+    assert stopped == 317
+    assert algorithm._record_bytes / stopped * 500 < 200_000_000  # the average alone kept going
+
+
+def test_a_record_growing_at_a_steady_rate_within_the_limit_runs_to_the_end(harness):
+    algorithm = _projecting(harness, recorded=0, record_bytes=0, total=466)
+    for session in range(1, 467):
+        algorithm._decisions.append({"session": f"s{session}"})
+        algorithm._record_bytes += 100_000 + (session % 3) * 10_000  # Baseline's shape, uneven
+        algorithm._check_record_size()
+
+
+def test_the_run_sessions_are_the_exchange_sessions_in_its_dates(harness):
+    # #208: the projection's session count comes from the calendar, not the capture's dates.
+    # January 2025: 23 weekdays; New Year's Day, the 9th (national day of mourning) and Martin
+    # Luther King Jr. Day closed the exchange.
+    closed = {date(2025, 1, 1), date(2025, 1, 9), date(2025, 1, 20)}
+    hours = types.SimpleNamespace(IsDateOpen=lambda d: d.weekday() < 5 and d.date() not in closed)
+
+    assert harness._trading_sessions(hours, date(2025, 1, 1), date(2025, 1, 31)) == 20
+    assert harness._trading_sessions(hours, date(2025, 1, 2), date(2025, 1, 2)) == 1
+    assert harness._trading_sessions(hours, date(2025, 1, 4), date(2025, 1, 5)) == 0

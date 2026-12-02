@@ -138,7 +138,7 @@ Recipes, written in the query's `where` or as fields:
 - N sessions in a row: `count(close > lag(close, 1), param.n) = param.n`;
 - a setup, then a trigger within 10 sessions: `is_known(since(setup, 10))` and `highadj > value_at(setup, highadj, 10)`.
 
-History inputs can't be `raw` prices (`closeunadj`), because a split inside the window would change them.
+A history input can't be a `raw` price (`closeunadj`), because a split inside the window would change it. A comparison within the session can read one: `count(closeunadj >= 5, 20) = 20` is twenty sessions traded at $5 or more ([ADR 0049](../../adr/0049-raw-history-inputs.md)).
 
 ## 8. Not expressible yet
 
