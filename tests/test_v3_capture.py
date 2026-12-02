@@ -77,6 +77,15 @@ class _FakeScreener:
             wanted = {d.isoformat() for d in parameters["dates"]}
             rows = [(d, *[FAKE_MARKET[d].get(n) for n in names]) for d in sorted(FAKE_MARKET) if d in wanted]
             return _Result(["d", *names], rows)
+        if "classification_pit" in sql:
+            # ADR 0047: members whose screener row is not point-in-time, per date.
+            keys = set(parameters["keys"])
+            counts = {}
+            for d in (x.isoformat() for x in parameters["dates"]):
+                for t, row in self.rows.get(d, {}).items():
+                    if f"{d}|{t}" in keys and not row.get("pit", True):
+                        counts[d] = counts.get(d, 0) + 1
+            return _Result(["d", "n"], sorted(counts.items()))
         if "GROUP BY date" in sql:
             through = parameters["through"]
             return _Result(["date"], [(date.fromisoformat(d),) for d in sorted(self.rows, reverse=True) if d <= through])
@@ -105,7 +114,7 @@ def _row(px, adv):
 
 FAKE_ROWS = {
     "2032-03-01": {"A": _row(10.0, 100e6), "B": _row(20.0, 50e6), "C": _row(30.0, 30e6)},
-    "2032-03-02": {"A": _row(11.0, 100e6), "B": _row(21.0, 10e6), "C": _row(31.0, 60e6)},
+    "2032-03-02": {"A": _row(11.0, 100e6), "B": _row(21.0, 10e6), "C": {**_row(31.0, 60e6), "pit": False}},
     "2032-03-03": {"A": _row(12.0, 100e6), "B": _row(22.0, 5e6), "D": _row(40.0, 40e6)},
     "2032-03-04": {"A": _row(13.0, 100e6), "B": _row(23.0, 90e6), "D": _row(41.0, 40e6)},
 }
@@ -144,11 +153,16 @@ def test_capture_has_members_in_query_order_and_others_for_every_member_ticker()
     assert client.calls[0][1] == {"through": "2032-03-03"}
     # The others query keeps the fields, reads the population (rows passing where) with the
     # held tickers, keeps only the tickers and has no limit (ADR 0041).
-    others = [(sql, params) for sql, params in client.calls if "has(" in sql and "regime_signals_canonical" not in sql]
+    others = [(sql, params) for sql, params in client.calls
+              if "has(" in sql and "regime_signals_canonical" not in sql and "classification_pit" not in sql]
     assert len(others) == 3  # one statement per decision date with a missing ticker
     assert all("LIMIT" not in sql and "s.adv20_dollar >= " in sql and '"_sigmarail_held"' in sql for sql, _ in others)
     assert [next(v for v in params.values() if isinstance(v, list)) for _, params in others] == [
         ["C", "D"], ["B", "D"], ["B", "C"]]
+    # ADR 0047: each date's members, and those read without a point-in-time classification.
+    assert capture["classification"] == {"2032-03-01": {"rows": 2, "not_pit": 0},
+                                         "2032-03-02": {"rows": 2, "not_pit": 1},
+                                         "2032-03-03": {"rows": 2, "not_pit": 0}}
     # The runtime accepts it.
     parsed = Capture.from_json(capture)
     assert parsed.other(date(2032, 3, 2), "B")["closeunadj"] == 21.0
@@ -278,8 +292,10 @@ def test_capture_of_a_universe_wider_than_one_in_list_stays_under_the_form_field
     assert [r["ticker"] for r in capture["members"]["2032-03-01"]] == tickers
     assert [r["ticker"] for r in capture["members"]["2032-03-02"]] == ["Z"]
     assert sorted(capture["others"]["2032-03-02"]) == tickers
-    others_calls = [(sql, params) for sql, params in client.calls if "has(" in sql]
+    others_calls = [(sql, params) for sql, params in client.calls if "has(" in sql and "classification_pit" not in sql]
     assert len(others_calls) == 2  # 03-02 (the 1500) and 03-01 (Z)
+    # The classification counts are one statement too, with list parameters (ADR 0047).
+    assert len([sql for sql, _ in client.calls if "classification_pit" in sql]) == 1
     # Every statement sends a handful of parameters, never one per ticker.
     assert max(len(params) for _, params in client.calls) < 10
     assert sorted(len(v) for _, params in others_calls for v in params.values() if isinstance(v, list)) == [1, 1500]
@@ -333,3 +349,21 @@ def test_capture_ranks_held_rows_against_the_population_on_clickhouse(seeded):
     assert others == pytest.approx({(d, f"V3C{t}"): v for d, ranks in EXPECTED_OTHER_RANKS.items() for t, v in ranks.items()})
     # Every other field is still the ticker's own row.
     assert capture["others"]["2032-03-02"]["V3CB"]["adv20_dollar"] == 10e6
+
+
+def test_classification_counts_stay_under_the_form_field_limit_however_wide_and_long():
+    """#233 review: the keys parameter is one form field (128 KiB). A wide, long run splits
+    into statements of at most CLASSIFICATION_BATCH_KEYS keys, and a date's counts add up."""
+    from sigmarail.v3_capture import CLASSIFICATION_BATCH_KEYS, classification_counts
+
+    dates = [f"2032-{m:02d}-{d:02d}" for m in range(1, 13) for d in (1, 15)]  # 24 dates
+    members = {d: [{"ticker": f"T{i:04d}"} for i in range(1500)] for d in dates}  # 36,000 rows
+    rows = {d: {f"T{i:04d}": {"pit": i % 3 != 0} for i in range(1500)} for d in dates}
+    client = _FakeScreener(rows)
+    counts = classification_counts(members, client=client)
+
+    calls = [params for sql, params in client.calls if "classification_pit" in sql]
+    assert len(calls) == -(-36_000 // CLASSIFICATION_BATCH_KEYS)
+    assert all(len(p["keys"]) <= CLASSIFICATION_BATCH_KEYS for p in calls)
+    assert max(len(",".join(f"'{k}'" for k in p["keys"]).encode()) for p in calls) < 128 * 1024
+    assert all(c == {"rows": 1500, "not_pit": 500} for c in counts.values())

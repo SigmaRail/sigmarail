@@ -1,0 +1,87 @@
+"""The screener reads classification as of the data date and says when it can't (ADR 0047).
+
+Synthetic snapshots for a few test tickers, then the screener transform for those tickers
+only: a reclassification shows the old label before its date and the new one from it,
+``security_type`` follows the point-in-time category, and ``classification_pit`` is true
+only for a snapshot observed within one session of its date.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from sigmarail.database import execute_sql_file, get_project_root
+
+SCHEMA = Path(get_project_root()) / "src" / "sigmarail" / "sql" / "schema"
+# A Friday, so the next weekday is three days on.
+D0 = date(2098, 6, 6)
+DAYS = [D0 + timedelta(days=i) for i in (0, 3, 4, 5)]  # Fri, Mon, Tue, Wed
+RECL, LATE, NONE, SEED = "PIT_RECL", "PIT_LATE", "PIT_NONE", "PIT_SEED"
+TICKERS = (RECL, LATE, NONE, SEED)
+SNAPSHOT_COLUMNS = ["ticker", "date", "sector", "industry", "famaindustry", "sicsector", "sicindustry",
+                    "exchange", "category", "observed_on", "lastupdated"]
+
+
+def _snapshot(ticker, day, sector, category, observed_on):
+    return (ticker, day, sector, "Ind " + sector, "Fama " + sector, "SIC " + sector, "SICIND " + sector,
+            "NYSE", category, observed_on, datetime(2098, 1, 1))
+
+
+@pytest.fixture(scope="module")
+def screener(global_client):
+    client = global_client
+    for name in ("205-schema-ticker_classification_daily.sql", "176-schema-screener_price_tech_daily.sql"):
+        assert execute_sql_file(SCHEMA / name, description=name)
+    for table in ("daily_metrics", "ticker_classification_daily", "screener_price_tech_daily"):
+        client.command(f"ALTER TABLE {table} DELETE WHERE ticker IN %(t)s", parameters={"t": TICKERS},
+                       settings={"mutations_sync": 2})
+    client.insert("daily_metrics", [(t, d, 10.0, datetime(2098, 7, 1)) for t in TICKERS for d in DAYS],
+                  column_names=["ticker", "date", "close", "lastupdated"])
+    client.insert("ticker_classification_daily", [
+        # Reclassified on Tuesday DAYS[2]: Energy before, Technology from it. The Friday
+        # snapshot was read on Monday, within one session; Tuesday's on Tuesday.
+        _snapshot(RECL, DAYS[0], "Energy", "Domestic Common Stock", DAYS[1]),
+        _snapshot(RECL, DAYS[2], "Technology", "ETF", DAYS[2]),
+        # Written a week after its date, like the rows a refresh rewrote before ADR 0047.
+        _snapshot(LATE, DAYS[0], "Utilities", "Domestic Common Stock", DAYS[0] + timedelta(days=7)),
+        # Only the seed, whose labels were read long after 1970.
+        _snapshot(SEED, date(1970, 1, 1), "Materials", "Domestic Common Stock", date(2026, 12, 2)),
+    ], column_names=SNAPSHOT_COLUMNS)
+    from sigmarail.transform_sql import run_transform_file
+
+    run_transform_file(client, SCHEMA / "176-schema-screener_price_tech_daily.sql", {
+        "chunk_start_date": DAYS[0].isoformat(), "chunk_end_date": DAYS[-1].isoformat(),
+        "scope_all": 0, "scope_tickers": list(TICKERS)})
+    # A second chunk starting after the reclassification reads the earlier snapshot through
+    # each ticker's latest one before the chunk.
+    run_transform_file(client, SCHEMA / "176-schema-screener_price_tech_daily.sql", {
+        "chunk_start_date": DAYS[1].isoformat(), "chunk_end_date": DAYS[1].isoformat(),
+        "scope_all": 0, "scope_tickers": list(TICKERS)})
+    rows = client.query(
+        "SELECT ticker, date, sector, sicindustry, category, security_type, classification_pit "
+        "FROM screener_price_tech_daily FINAL WHERE ticker IN %(t)s",
+        parameters={"t": TICKERS}).result_rows
+    yield {(r[0], r[1]): r[2:] for r in rows}
+    for table in ("daily_metrics", "ticker_classification_daily", "screener_price_tech_daily"):
+        client.command(f"ALTER TABLE {table} DELETE WHERE ticker IN %(t)s", parameters={"t": TICKERS},
+                       settings={"mutations_sync": 2})
+
+
+def test_a_reclassification_shows_the_old_label_before_its_date_and_the_new_one_from_it(screener):
+    assert [screener[(RECL, d)][0] for d in DAYS] == ["Energy", "Energy", "Technology", "Technology"]
+    assert [screener[(RECL, d)][1] for d in DAYS] == ["SICIND Energy"] * 2 + ["SICIND Technology"] * 2
+    # security_type comes from the point-in-time category (ADR 0016 mapping).
+    assert [screener[(RECL, d)][3] for d in DAYS] == ["common_stock", "common_stock", "etf", "etf"]
+
+
+def test_classification_pit_is_true_only_for_a_snapshot_observed_within_one_session(screener):
+    assert all(screener[(RECL, d)][4] is True for d in DAYS)
+    assert all(screener[(LATE, d)][4] is False for d in DAYS)
+    assert all(screener[(SEED, d)][4] is False and screener[(SEED, d)][0] == "Materials" for d in DAYS)
+
+
+def test_a_ticker_without_a_snapshot_has_unknown_labels(screener):
+    assert all(screener[(NONE, d)] == ("", "", "", "unknown", False) for d in DAYS)

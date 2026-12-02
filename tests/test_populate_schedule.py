@@ -110,3 +110,21 @@ def test_external_module_source_tables_use_the_extension_namespace():
         names = {table["name"] for table in contract}
         assert set(expected) <= names
         assert all(name.startswith(f"ext_{module}_") for name in expected)
+
+
+def test_rebuild_never_drops_the_classification_snapshots():
+    """ADR 0047 rule 3: snapshots are written once, so --rebuild neither lists nor drops them."""
+    pop = DataPopulator.__new__(DataPopulator)
+    pop.modules = []
+    pop.client = MagicMock()
+    pop.allowed_transform_targets = {
+        table["name"] for table in get_schema_contract()
+    } - pop.BASE_DATA_TABLES
+    with patch("sigmarail.populate.transform_catalog", return_value=[]):
+        tables = set(pop._get_all_derived_tables())
+        specs = pop._get_transform_specs(["all"])
+    assert "ticker_classification_daily" not in tables
+    # The transform still runs: it writes the newest date's snapshot.
+    assert any(spec.target == "ticker_classification_daily" for spec in specs)
+    assert pop.rebuild_tables(["ticker_classification_daily"]) is False
+    pop.client.command.assert_not_called()
