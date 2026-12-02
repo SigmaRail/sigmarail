@@ -300,18 +300,24 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         """Stop the run early when its session record would be larger than SigmaRail stores (#206).
 
         The record grows with universe width times sessions. Once enough sessions are recorded,
-        the size so far is projected over the run's sessions; the run stops with the limit stated,
-        rather than failing after LEAN finishes.
+        the size so far (decisions, slot records, sessions, orders with their events, corporate
+        actions and benchmark) is projected over the run's sessions; the run stops with the limit
+        stated, rather than failing after LEAN finishes.
         """
         total = getattr(self, "_total_sessions", None)
         recorded = len(self._decisions)
         if not total or recorded < SESSION_RECORD_PROJECTION_AFTER:
             return
-        projected = int(self._record_bytes / recorded * max(total, recorded))
+        # Orders gain events as LEAN processes them, so these parts are measured afresh.
+        written = getattr(self, "_record_bytes", 0) + sum(
+            len(json.dumps(part, separators=(",", ":"), default=str))
+            for part in (getattr(self, "_orders", {}), getattr(self, "_corporate_actions", []),
+                         getattr(self, "_benchmark", {})))
+        projected = int(written / recorded * max(total, recorded))
         if projected > SESSION_RECORD_MAX_JSON_BYTES:
             raise RuntimeError(
                 f"the session record is projected at {projected / 1e6:.0f} MB over {total} sessions "
-                f"({self._record_bytes / 1e6:.1f} MB after {recorded}), above the supported "
+                f"({written / 1e6:.1f} MB after {recorded}), above the supported "
                 f"{SESSION_RECORD_MAX_JSON_BYTES / 1e6:.0f} MB; narrow the universe or shorten the period"
             )
 
