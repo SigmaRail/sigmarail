@@ -169,6 +169,22 @@ def test_a_sessions_parameter_needs_whole_number_bounds_within_504():
     assert codes(doc) == ["history_too_long"]
 
 
+def test_rules_read_an_as_raw_result_as_a_row_field_and_defs_may_hold_it():
+    """ADR 0043 §3: as_raw is computed in the Universe query; rules read its field."""
+    doc = copy.deepcopy(SPY)
+    pivot = {"type": "as_raw", "of": {"type": "value_at", "when": REF("row", "breakout_signal"),
+                                      "of": REF("row", "high"), "sessions": {"type": "lit", "value": 10}}}
+    doc["defs"] = {"pivot": pivot}
+    doc["universe"]["query"]["fields"]["pivot_raw"] = REF("def", "pivot")
+    doc["universe"]["query"]["fields"]["closeunadj"] = REF("row", "closeunadj")
+    doc["universe"]["rules"][0]["when"] = {"type": "gt", "left": REF("row", "closeunadj"),
+                                           "right": REF("row", "pivot_raw")}
+    assert codes(doc) == []
+    # A rule can't convert by itself.
+    doc["alpha"]["rules"][0]["when"] = {"type": "gt", "left": REF("row", "closeunadj"), "right": REF("def", "pivot")}
+    assert "as_raw_sql_only" in codes(doc)
+
+
 def test_rules_read_the_entry_fields_and_last_entry_setup_names_a_setup():
     """ADR 0044: the pos entry fields are readable, prices in the raw basis."""
     doc = _with_setups()

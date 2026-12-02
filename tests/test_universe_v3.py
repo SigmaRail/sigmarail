@@ -534,6 +534,61 @@ def test_history_recipes_filter_rows_and_bind_session_parameters(history_seeded)
     assert [r["ticker"] for r in rows] == ["V3HGAP", "V3HRISE"]
 
 
+@pytest.fixture
+def split_seeded(global_client):
+    """V3SPLIT splits 2-for-1 at its seventh of twelve sessions (ADR 0043).
+
+    Raw prices halve at the split; the warehouse's split-adjusted prices are already in the
+    post-split share terms throughout; ``closeadj``/``highadj`` are 1% under them for a
+    dividend. V3SPLITX has no traded close on the data date.
+    """
+    table, tickers = "screener_price_tech_daily", ["V3SPLIT", "V3SPLITX"]
+
+    def clear():
+        global_client.command(f"ALTER TABLE {table} DELETE WHERE ticker IN %(t)s SETTINGS mutations_sync = 2",
+                              parameters={"t": tickers})
+
+    clear()
+    rows = []
+    for ticker in tickers:
+        for i, day in enumerate(HISTORY_DAYS):
+            close, high = (100.0 + i) / 2, (104.0 + i) / 2
+            factor = 1.0 if i >= 6 else 2.0  # traded shares before the split were twice the price
+            unadj = None if ticker == "V3SPLITX" and i == 11 else close * factor
+            rows.append((ticker, day, "common_stock", close, unadj, high, close * 0.99, high * 0.99,
+                         1 if i == 3 else 0, datetime(2031, 3, 14, 18, 0)))
+    global_client.insert(table, rows, column_names=["ticker", "date", "security_type", "close", "closeunadj", "high",
+                                                    "closeadj", "highadj", "breakout_signal", "lastupdated"])
+    yield global_client
+    clear()
+
+
+@pytest.mark.integration
+def test_as_raw_states_a_pivot_from_before_a_split_in_the_data_dates_share_terms(split_seeded):
+    """ADR 0043: as_raw(value_at(setup, high, 10)) after a 2-for-1 split inside the window."""
+    from sigmarail.universe_v3 import run_universe_query
+
+    breakout = ref("breakout_signal")
+    q = {"type": "query", "version": 3, "from": "screener",
+         "fields": {"ticker": ref("ticker"),
+                    "pivot_raw": {"type": "as_raw", "of": {"type": "value_at", "when": breakout, "of": ref("high"),
+                                                           "sessions": lit(10)}},
+                    "pivot_tr": {"type": "as_raw", "of": {"type": "value_at", "when": breakout, "of": ref("highadj"),
+                                                          "sessions": lit(10)}},
+                    "close_raw": {"type": "as_raw", "of": ref("close")}},
+         "where": {"type": "in", "value": ref("ticker"), "items": ["V3SPLIT", "V3SPLITX"]}}
+
+    rows = {r["ticker"]: r for r in run_universe_query(q, HISTORY_AS_OF, {}, client=split_seeded)}
+
+    # The breakout session traded a high of 107 on pre-split shares: 53.5 in today's terms,
+    # from the split-adjusted and from the total-return series alike.
+    assert rows["V3SPLIT"]["pivot_raw"] == pytest.approx(53.5)
+    assert rows["V3SPLIT"]["pivot_tr"] == pytest.approx(53.5)
+    assert rows["V3SPLIT"]["close_raw"] == pytest.approx(55.5)
+    # No traded close on the data date: the conversion is unknown (ADR 0003).
+    assert (rows["V3SPLITX"]["pivot_raw"], rows["V3SPLITX"]["close_raw"]) == (None, None)
+
+
 @pytest.mark.integration
 def test_a_504_session_history_is_known_over_real_session_dates(global_client):
     """#182: the synthetic baseline's sessions follow the NYSE calendar, holidays included.
