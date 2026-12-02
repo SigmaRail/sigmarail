@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-01
-- **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.5. Supersedes 0012's definition of `pos.r` and adds `pos` fields, as 0012 requires. Refines 0013 for increases to holdings. Builds on 0015 and 0040. Build sequence on #142, step 2c.
+- **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.5. Adds `pos` fields, as 0012 requires; 0012's fields, `r` included, are unchanged. Refines 0013 for increases to holdings. Builds on 0015 and 0040. Build sequence on #142, step 2c.
 
 ## Decision
 
@@ -19,21 +19,25 @@
    - A split rescales the two prices with the position's other prices (0015).
    - Live deployments persist and reconcile the fields with the rest of `pos` (0012).
 2. **`entry_price` stays the average cost.** `return` and `weight` are unchanged.
-3. **`r` is measured from the first entry.** This supersedes 0012's definition:
-   - `r = (last_price − first_entry_price) ÷ (first_entry_price − initial_stop)`, unknown until `initial_stop` is set;
-   - with one entry it equals the old definition, and with adds it no longer drifts as the average cost rises;
+3. **R stays as defined in 0012, on average cost.** An author who wants R on the first entry writes it:
+   - `(pos.last_price − pos.first_entry_price) ÷ (pos.first_entry_price − pos.initial_stop)`, as a `def`;
    - 0028's `attach_stop` sets `initial_stop` at the first entry.
-4. **An add is a target increase that competes for room.** A Portfolio `target_weight` above a holding's current weight asks for the difference. Allocation (0013) caps the new weight at `max_weight`. It treats the increase like a new candidate: in `order_by` order, under `max_exposure` and `cash_buffer`, with the document's `overflow` policy. It doesn't count against `max_positions`. Today increases are capped only by `max_weight`; this record changes that. There is no tranche object, so 0012's "no tranches" stays true.
+4. **An add is a target increase under the author's own limits.**
+   - A Portfolio `target_weight` above a holding's current weight asks for the difference.
+   - Allocation (0013) applies the document's `max_weight`, `max_exposure` and `cash_buffer` to it. It orders it among new candidates by the document's `order_by`, and applies the document's `overflow`.
+   - It doesn't count against `max_positions`.
+   - Today increases skip every limit but `max_weight`. That leaves the author's exposure limit unenforced, which this record fixes.
+   - There is no tranche object, so 0012's "no tranches" stays true.
 5. **Recipe for pyramiding:**
    - an Alpha rule with setup `add` fires when `pos.is_open`, `pos.entry_count < param.max_entries`, `pos.sessions_since_entry ≥ 1`, and `row.closeunadj ≥ pos.last_entry_price × (1 + param.add_step)`;
    - a Portfolio rule for `cand.setup = "add"` sets `target_weight = min(param.max_weight, pos.weight + param.add_weight)`.
 
 ## Why
 
-Legacy pyramid phases added at a step above the last entry, held for a day first. Version 3 can raise a target, but no field records the last entry. 0012's `r` uses the average cost, so every add moves R and every stop or scale-out written in R. Measuring from the first entry keeps R on the original risk unit. Adds that skip the exposure and cash limits could breach them, so they compete with new candidates. Rejected: tranche objects per entry, which turn one position into several for state, reconciliation and reporting.
+Legacy pyramid phases added at a step above the last entry, held for a day first. Version 3 can raise a target, but no field records the last entry. 0012's `r` uses the average cost, so every add moves it. The record gives authors the inputs to choose their R instead of choosing it for them (the owner's rule: facts from the platform, choices in rules). Adds that skip the exposure and cash limits would breach limits the author set. Rejected: tranche objects per entry, which turn one position into several for state, reconciliation and reporting.
 
 ## Consequences
 
 - Spec state fields, runtime `state.py` (fill and split), the order-to-insight link that `last_entry_setup` needs, and `allocation.py` for increases. Generated schemas and the authoring tool also change.
-- When accepted, the index marks 0012 and 0013 as refined by 0044.
-- Re-runs of strategies that add can differ wherever they read `pos.r` or exceed exposure. Strategies without adds are unchanged.
+- When accepted, the index marks 0013 as refined by 0044.
+- Re-runs of strategies that add can differ where an add exceeded `max_exposure` or `cash_buffer`. Strategies without adds are unchanged.
