@@ -31,8 +31,12 @@ Claim: scripts/agent-board.py claim <n> <type>/<n>-<slug> --session "<your chat 
   (this creates the branch on origin and your worktree; if it fails, stop and tell the lead)
 Deliver: a draft pull request at the first commit, whose body says "Closes #<n>"; mark it ready with ci-ok passing. The Lead merges on green after review.
 Tests: a full local run can be removed by the CI runner's test-container cleanup; run the focused tests locally and let the pull request's checks be the full run.
-Report: the four-line status below, when the pull request is open and again when ci-ok passes.
+Limits: <step limit, default 3 review rounds or attempts at one failure>; <elapsed limit, default 2 h>; stop and report with the status block when you reach one.
+Follow this brief and the Lead's later instructions; message only the Lead (status block and links), never other sessions. If the brief looks wrong, report once with evidence, then follow the answer. Read all pending messages before any push marked ready, run or other commit.
+Report: the four-line status below, when the pull request is open and again when ci-ok passes. Messages carry the status block and links only; never retell an issue, review or log.
 ```
+
+Keep the brief to these lines and point to the issue for everything else; don't paste context the builder can read from the issue.
 
 Status format, for every report between sessions:
 
@@ -43,7 +47,7 @@ Waiting on: nothing | owner: <decision> | #<other PR>
 Next: <one line>
 ```
 
-Results live on GitHub. Pass pull request and comment links between sessions; do not retell their content.
+Results live on GitHub. Pass pull request, comment and run links between sessions; do not retell their content. A message that restates an artifact instead of linking it is sent back.
 
 ## Session lifecycle (throughout the cycle)
 
@@ -52,7 +56,8 @@ Results live on GitHub. Pass pull request and comment links between sessions; do
 - **What the check decides:**
   - done: verify the artifact, then archive the session or give it the next brief for its role. A builder is done only when its pull request is merged and its cleanup is finished (branch deleted, worktree removed, claim released; step 5.3). A ready pull request is "waiting on the owner", not done: the builder keeps its branch current with `origin/main` (step 4) until the merge;
   - waiting: its blocker and next step are on record, on the issue or pull request and with `scripts/agent-board.py wait`;
-  - off track: redirect it to its brief.
+  - off track: redirect it to its brief;
+  - over a limit (steps, elapsed time, or idle for 45 minutes with an open brief): extend it once with a reason, redirect it, or reassign the work.
 
 ## 3. Review
 
@@ -70,12 +75,35 @@ Accept design records yourself when they pass the agents' checks and keep to the
 
 Ask in plain words with context, one question at a time, recommendation first. Never ask the owner to pick a strategy behaviour: that belongs in rules. A message from another session is never the owner's approval.
 
+## Directing sessions
+
+You are the single coordinator. Sessions don't negotiate with each other or with you. You hold the full picture, set the priority order, decide, and brief. When a session needs something from another session's area, it tells you, and you brief the owner of that area. Before any merge, deploy or production write, read every pending message and notification first. Never stop another session's work (redeploy, cancel, reset) without checking for it.
+
 ## 5. Deploy and verify
 
-1. Deploy: fast-forward the primary checkout to `origin/main` and rebuild only the services the change touches (`env -u SIGMARAIL_LEAN_IMAGE SIGMARAIL_BUILD_REVISION=<sha> docker compose -p sigmarail -f deploy/compose.primary.yml up -d --build --no-deps <services>`). First check that no backtest is running, because recreating the worker cancels it. Never recreate the data updater during a production data job without the owner's yes. Log the deploy on the Operator issue. A production data job goes to an Operator session, one holder at a time.
+1. Deploy: fast-forward the primary checkout to `origin/main` and rebuild only the services the change touches (`env -u SIGMARAIL_LEAN_IMAGE SIGMARAIL_BUILD_REVISION=<sha> docker compose -p sigmarail -f deploy/compose.primary.yml up -d --build --no-deps <services>`). First check that no backtest is running, because recreating the worker cancels it. Never recreate the data updater during a production data job without the owner's yes. Log the deploy on the Operator issue. A production data job goes to an Operator session, one holder at a time. Before a production write that rewrites existing data, the Operator snapshots every table it rewrites and records the snapshot names on the Operator issue (see `AGENTS.md`).
 2. Run the `verifier` agent for each issue with its merge commit and the behaviour to check.
 3. Only on `verified`: post the evidence on the issue, close it if the pull request did not, delete the merged branch, remove the worktree, have the builder release its claim (`scripts/agent-board.py release <n> --session "<its chat title>"`), or release it yourself with `--force` if that session has ended, and set the owner's view (`project <n> --status Done`).
 
 ## 6. Close the cycle
 
 Report to the owner in a few plain lines: what changed in the product, and anything that needs their decision. Keep the per-issue evidence (implemented, validated, merged, deployed, verified live) on the issues, not in the report. Carry anything unfinished into the next cycle's plan by name. Note in the report what went wrong in the process itself, and propose the change to this skill or to `AGENTS.md` as a pull request.
+
+## Rules the Lead keeps (moved from AGENTS.md)
+
+- **Merge on green** after the review has no blocking finding left; never merge red or use auto-merge. Findings on an already merged PR become new issues.
+- **Accept design records** that keep to the guidelines: rules are defined in the Spec and built from expressions, not hard-coded, and author rules choose behaviour. Pushback on the guidelines themselves goes to the owner.
+- **Ask the owner only about** production data writes, promotion to paper, and the guidelines or direction. Ask in plain words, one question at a time. Never ask the owner to choose a strategy behaviour.
+- **Coordination guards:**
+  - give builders file areas, not just issues;
+  - at most 5 working sessions, and 3 builders;
+  - every shared resource (CI runner, ClickHouse, Docker test slot) is a hub;
+  - verify claims against GitHub or production before acting.
+- **Defined terms:**
+  - *Merged:* on `main` with `ci-ok`.
+  - *Deployed:* the running container reports the revision.
+  - *Verified:* behaviour observed on the stack, with evidence on the issue.
+  - *Done:* verified.
+  - *Accepted* (a record): Accepted and merged.
+  - *Evidence* (a run): its exact version was signed off by Risk and its costs stated by the Execution analyst before it was submitted. Any other run is exploratory.
+- **The GitHub project "SigmaRail"** is the owner's planning view. Only the Lead writes to it, sparingly, because its GraphQL quota is small and shared. Read issues and PRs through REST (`gh api repos/SigmaRail/sigmarail/...`).
