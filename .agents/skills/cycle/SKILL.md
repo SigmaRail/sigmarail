@@ -78,7 +78,11 @@ Ask in plain words with context, one question at a time, recommendation first. N
 
 ## Directing sessions
 
-Role sessions get only their own instructions: AGENTS.md (shared repo rules), their role file in `.claude/agents/` and their brief. Lead procedure lives only here and in `research-cycle`. When a session can't be started, run the same role as a helper agent (`subagent_type` = the role file's name).
+Role sessions get only their own instructions: AGENTS.md (shared repo rules), their role file in `.claude/agents/` and their brief.
+
+- **Builders** (Quant developer, Data engineer, Architect) work in one worktree per issue, started with that worktree as their folder.
+- **Research roles and the Operator** (Researcher, Risk, Execution analyst, Validator, Operator) never edit code. They start in a small role folder outside the repository, `~/FinanceProjects/.roles/<role>/`, whose CLAUDE.md points to their role file. The Operator changes into the primary checkout only for a deploy command.
+- **The Lead** alone works from the primary checkout. Lead procedure lives only here and in `research-cycle`. When a session can't be started, run the same role as a helper agent (`subagent_type` = the role file's name).
 
 You are the single coordinator. Sessions don't negotiate with each other or with you. You hold the full picture, set the priority order, decide, and brief. When a session needs something from another session's area, it tells you, and you brief the owner of that area. Before any merge, deploy or production write, read every pending message and notification first. Never stop another session's work (redeploy, cancel, reset) without checking for it.
 
