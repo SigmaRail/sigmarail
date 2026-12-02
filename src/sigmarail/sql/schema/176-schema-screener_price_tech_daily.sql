@@ -16,11 +16,11 @@ CREATE TABLE IF NOT EXISTS screener_price_tech_daily
     `date` Date COMMENT 'Trading date',
     `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'ReplacingMergeTree version column',
     `company_name` String COMMENT 'Company name (from tickers)',
-    `sector` String COMMENT 'Sector (from tickers)',
-    `industry` String COMMENT 'Industry (from tickers)',
-    `exchange` LowCardinality(String) COMMENT 'Primary exchange (from tickers)',
+    `sector` String COMMENT 'Sector (Sharadar tickers.sector) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none',
+    `industry` String COMMENT 'Industry (Sharadar tickers.industry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none',
+    `exchange` LowCardinality(String) COMMENT 'Primary exchange (Sharadar tickers.exchange) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none',
     `currency` String COMMENT 'Trading currency (from tickers)',
-    `category` LowCardinality(String) COMMENT 'Security category (from tickers)',
+    `category` LowCardinality(String) COMMENT 'Security category (Sharadar tickers.category) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none',
     `open` Nullable(Float64) COMMENT 'Open - split adjusted (daily_metrics.open)',
     `high` Nullable(Float64) COMMENT 'High - split adjusted (daily_metrics.high)',
     `low` Nullable(Float64) COMMENT 'Low - split adjusted (daily_metrics.low)',
@@ -123,10 +123,14 @@ CREATE TABLE IF NOT EXISTS screener_price_tech_daily
     `minervini_tt_all_conditions_full` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_all_conditions_full',
     `minervini_tt_all_conditions_light` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_all_conditions_light',
     `minervini_tt_all_conditions_enhanced` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_all_conditions_enhanced',
-    `security_type` LowCardinality(String) DEFAULT 'unknown' COMMENT 'Instrument type mapped from tickers.category (ADR 0016 mapping v1): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown',
+    `security_type` LowCardinality(String) DEFAULT 'unknown' COMMENT 'Instrument type mapped from the point-in-time category (ADR 0016 mapping v1, ADR 0047): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown',
     `closeunadj` Nullable(Float64) COMMENT 'Close - unadjusted, as traded (Sharadar SEP/SFP closeunadj via daily_prices)',
     `marketcap` Nullable(Float64) COMMENT 'Market capitalization in USD millions (Sharadar DAILY marketcap); NULL where DAILY has no row',
-    `adv20_dollar` Nullable(Float64) COMMENT 'Average daily dollar volume over the last 20 sessions: avg(daily_metrics.close * daily_metrics.volume); split-adjusted price x split-adjusted volume equals traded dollars'
+    `adv20_dollar` Nullable(Float64) COMMENT 'Average daily dollar volume over the last 20 sessions: avg(daily_metrics.close * daily_metrics.volume); split-adjusted price x split-adjusted volume equals traded dollars',
+    `famaindustry` String COMMENT 'Fama-French industry (Sharadar tickers.famaindustry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none',
+    `sicsector` String COMMENT 'SIC sector (Sharadar tickers.sicsector) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none',
+    `sicindustry` String COMMENT 'SIC industry (Sharadar tickers.sicindustry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none; the key joining industry_group_strength',
+    `classification_pit` Bool DEFAULT false COMMENT 'True when the classification snapshot this row read was observed within one session of its date: observed_on on or after the snapshot date and no later than the next weekday (ADR 0047 rule 4). False for a seed, a backfill, a rewritten row or no snapshot. Never unknown.'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)
@@ -257,20 +261,24 @@ CREATE VIEW IF NOT EXISTS xform_screener_price_tech_daily (
     `security_type`,
     `closeunadj`,
     `marketcap`,
-    `adv20_dollar`
+    `adv20_dollar`,
+    `famaindustry`,
+    `sicsector`,
+    `sicindustry`,
+    `classification_pit`
 )
-COMMENT '{"order":120,"target":"screener_price_tech_daily","sources":["daily_metrics","daily_metrics_derived","daily_prices","daily","tickers","relative_strength","industry_group_strength","minervini_trend_template"],"chunk_size":"1w","grain":"ticker"}'
+COMMENT '{"order":120,"target":"screener_price_tech_daily","sources":["daily_metrics","daily_metrics_derived","daily_prices","daily","tickers","ticker_classification_daily","relative_strength","industry_group_strength","minervini_trend_template"],"chunk_size":"1w","grain":"ticker"}'
 AS
 SELECT
     dm.ticker AS ticker,
     dm.date AS date,
     now() AS lastupdated,
     coalesce(t.name, '') AS company_name,
-    coalesce(t.sector, '') AS sector,
-    coalesce(t.industry, '') AS industry,
-    coalesce(t.exchange, '') AS exchange,
+    c.sector AS sector,
+    c.industry AS industry,
+    c.exchange AS exchange,
     coalesce(t.currency, '') AS currency,
-    coalesce(t.category, '') AS category,
+    c.category AS category,
     dm.open AS `open`,
     dm.high AS `high`,
     dm.low AS `low`,
@@ -374,14 +382,22 @@ SELECT
     coalesce(mttt.tt_all_conditions_light, 0) AS minervini_tt_all_conditions_light,
     coalesce(mttt.tt_all_conditions_enhanced, 0) AS minervini_tt_all_conditions_enhanced,
     multiIf(
-        coalesce(t.category, '') = '', 'unknown',
+        c.category = '', 'unknown',
         stc.security_type != '', stc.security_type,
         'other'
     ) AS security_type,
     dp.closeunadj,
     -- Unmatched LEFT JOIN rows carry the key default (''), not NULL.
     if(dly.ticker = '', NULL, dly.marketcap) AS marketcap,
-    dv.adv20_dollar
+    dv.adv20_dollar,
+    c.famaindustry AS famaindustry,
+    c.sicsector AS sicsector,
+    c.sicindustry AS sicindustry,
+    -- ADR 0047 rule 4. An unmatched ASOF row carries the key default (ticker '').
+    c.ticker != ''
+        AND c.observed_on >= c.date
+        AND c.observed_on <= addDays(c.date, multiIf(toDayOfWeek(c.date) = 5, 3, toDayOfWeek(c.date) = 6, 2, 1))
+        AS classification_pit
 FROM daily_metrics AS dm FINAL
 LEFT JOIN daily_metrics_derived AS dmd FINAL
     ON dm.ticker = dmd.ticker AND dm.date = dmd.date
@@ -410,6 +426,35 @@ LEFT JOIN (
     ON dm.ticker = dv.ticker AND dm.date = dv.date
 LEFT JOIN (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t
     ON dm.ticker = t.ticker
+-- ADR 0047: classification as Sharadar listed it on the data date, the latest snapshot
+-- on or before it. A ticker with none reads empty labels and classification_pit false.
+-- The right side is the chunk's snapshots plus each ticker's latest one before the
+-- chunk, which is all an ASOF lookup in the chunk can pick; it keeps the join small.
+-- UNION ALL matches columns by position; the second part's names differ from the
+-- source columns so no alias shadows a column it reads.
+ASOF LEFT JOIN (
+    SELECT ticker, date, sector, industry, exchange, category, famaindustry, sicsector, sicindustry, observed_on
+    FROM ticker_classification_daily FINAL
+    WHERE date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
+      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
+    UNION ALL
+    SELECT
+        ticker,
+        max(date) AS last_date,
+        argMax(sector, (date, lastupdated)) AS last_sector,
+        argMax(industry, (date, lastupdated)) AS last_industry,
+        argMax(exchange, (date, lastupdated)) AS last_exchange,
+        argMax(category, (date, lastupdated)) AS last_category,
+        argMax(famaindustry, (date, lastupdated)) AS last_famaindustry,
+        argMax(sicsector, (date, lastupdated)) AS last_sicsector,
+        argMax(sicindustry, (date, lastupdated)) AS last_sicindustry,
+        argMax(observed_on, (date, lastupdated)) AS last_observed_on
+    FROM ticker_classification_daily
+    WHERE date < toDate({chunk_start_date:String})
+      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
+    GROUP BY ticker
+) AS c
+    ON c.ticker = dm.ticker AND dm.date >= c.date
 LEFT JOIN (
     -- security_type mapping v1 (ADR 0016): Sharadar TICKERS category -> security_type.
     -- Unlisted categories map to 'other'; a blank category (ticker missing from
@@ -444,13 +489,13 @@ LEFT JOIN (
         ('MF', 'other')
     )
 ) AS stc
-    ON coalesce(t.category, '') = stc.category
+    ON c.category = stc.category
 LEFT JOIN relative_strength AS rs FINAL
     ON dm.ticker = rs.ticker AND dm.date = rs.date
    AND rs.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
    AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, rs.ticker))
 LEFT JOIN industry_group_strength AS igs FINAL
-    ON dm.date = igs.date AND t.sicindustry = igs.industry
+    ON dm.date = igs.date AND c.sicindustry = igs.industry
    AND igs.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
 LEFT JOIN minervini_trend_template AS mttt FINAL
     ON dm.ticker = mttt.ticker AND dm.date = mttt.date

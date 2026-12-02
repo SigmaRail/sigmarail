@@ -38,6 +38,7 @@ TICKERS has one row for each Sharadar table a security appears in. The `table` c
 - Within `stocks` and `funds`, each ticker has exactly one row. A reader that wants one row per security filters ``table IN ('SEP', 'stocks', 'SFP', 'funds')``; `tests/test_tickers_table_filter.py` enforces this.
 - A delisted company's ticker gets a numeric suffix when the symbol is reused (for example `ABAT1`); ACTIONS records ticker changes.
 - The daily load downloads only the `stocks` and `funds` rows.
+- TICKERS holds today's labels only. The classification fields (`sector`, `industry`, `exchange`, `category`, `famaindustry`, `sicsector`, `sicindustry`) are kept point-in-time in `ticker_classification_daily` ([ADR 0047](../adr/0047-pit-classification.md)). Each night the transform writes the newest data date's snapshot from that night's TICKERS, once, with the date it was read (`observed_on`). Nothing rewrites a snapshot, and `--rebuild` never drops the table. The screener reads each field from the latest snapshot on or before its date, and `classification_pit` says whether that snapshot was observed within one session of its date (approximated as no later than the next weekday). Rows written before ADR 0047, and the 1970-01-01 seeds, read `classification_pit` false. Their `exchange` and `category` come from the one-time backfill in `src/sigmarail/sql/operations/classification_backfill_0047.sql`.
 
 ## DAILY: valuation
 

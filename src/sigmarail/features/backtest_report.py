@@ -614,6 +614,18 @@ def v3_assumed_fills(v3_sessions: Any) -> dict[str, Any] | None:
     return {"assumed_fills": count, "assumed_fill_pnl": pnl, "symbols": sorted(symbols)}
 
 
+def v3_classification(v3_sessions: Any) -> dict[str, Any] | None:
+    """ADR 0047 rule 4: the Universe rows a version 3 run read, and the share of them whose
+    classification wasn't point-in-time (``classification_pit`` false). ``None`` for a run
+    whose capture didn't count them."""
+    counts = v3_sessions.get("universe_classification") if isinstance(v3_sessions, dict) else None
+    if not isinstance(counts, dict):
+        return None
+    rows, not_pit = int(counts.get("rows") or 0), int(counts.get("not_pit") or 0)
+    return {"universe_rows": rows, "rows_not_point_in_time": not_pit,
+            "share_not_point_in_time": (not_pit / rows) if rows else None}
+
+
 def v3_trades_by_setup(v3_sessions: Any) -> dict[str, Any] | None:
     """A version 3 run's trades grouped by the setup that opened them (ADR 0040).
 
@@ -1302,6 +1314,7 @@ def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
     price_gaps = v3_price_gaps(v3_sessions)
     assumed = v3_assumed_fills(v3_sessions)
     side_changed = v3_side_changed(v3_sessions)
+    classification = v3_classification(v3_sessions)
     validity_warnings = _validity_warnings(
         run, artifact_types, benchmark,
         reconcile_accounting(evidence), lineage, costs, price_gaps,
@@ -1350,7 +1363,8 @@ def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
             **({"price_gaps": price_gaps} if price_gaps is not None else {}),
             # ADR 0028 rule 4: fills the daily bar couldn't decide, assumed pessimistically.
             **({"assumed_fills": assumed} if assumed is not None else {}),
-        }} if price_gaps is not None or assumed is not None else {}),
+            **({"classification": classification} if classification is not None else {}),
+        }} if price_gaps is not None or assumed is not None or classification is not None else {}),
         # ADR 0050 rule 3: orders the decision didn't place because their side changed.
         **({"orders_not_placed": side_changed} if side_changed and side_changed["orders"] else {}),
         "provenance": {
