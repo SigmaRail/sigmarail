@@ -67,8 +67,18 @@ def is_memory_limit_error(error: Exception) -> bool:
 
 
 def is_retryable_read_error(error: Exception) -> bool:
-    """A read the busy server refused or did not answer in time."""
-    return is_memory_limit_error(error) or "Read timed out" in str(error)
+    """A read the busy server refused or did not answer in time.
+
+    After a timeout the server keeps running the abandoned query in the same
+    HTTP session, so the retry can meet SESSION_IS_LOCKED until it finishes.
+    """
+    text = str(error)
+    return (
+        is_memory_limit_error(error)
+        or "timed out" in text
+        or "SESSION_IS_LOCKED" in text
+        or "Code: 373" in text
+    )
 
 APPLIED = "applied"
 REFUSED = "refused"

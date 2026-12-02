@@ -549,4 +549,6 @@ def test_a_row_the_loader_wrote_meanwhile_is_not_deleted():
 def test_a_read_that_timed_out_is_retried():
     from sigmarail.price_renames import is_retryable_read_error
     assert is_retryable_read_error(RuntimeError("HTTPConnectionPool: Read timed out. (read timeout=300)"))
+    assert is_retryable_read_error(RuntimeError("Code: 373. DB::Exception: Session x is locked (SESSION_IS_LOCKED)"))
+    assert is_retryable_read_error(TimeoutError("timed out"))
     assert not is_retryable_read_error(RuntimeError("Code: 62. Syntax error"))
