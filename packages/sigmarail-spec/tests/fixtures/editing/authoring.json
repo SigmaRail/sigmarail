@@ -44,6 +44,7 @@
         "acct",
         "cand",
         "def",
+        "grp",
         "mkt",
         "order",
         "param",
@@ -65,6 +66,7 @@
       "namespaces": [
         "acct",
         "def",
+        "grp",
         "mkt",
         "order",
         "param",
@@ -1824,7 +1826,47 @@
           "skip",
           "scale"
         ]
+      },
+      {
+        "name": "groups",
+        "required": false,
+        "kind": "group_limits",
+        "item_fields": [
+          {
+            "name": "by",
+            "required": true,
+            "kind": "string"
+          },
+          {
+            "name": "max_positions",
+            "required": true,
+            "kind": "expr"
+          },
+          {
+            "name": "max_weight",
+            "required": true,
+            "kind": "expr"
+          },
+          {
+            "name": "overflow",
+            "required": true,
+            "kind": "enum",
+            "values": [
+              "skip",
+              "clip"
+            ]
+          }
+        ],
+        "min_items": 1
       }
+    ]
+  },
+  "group_fields": {
+    "ns": "grp",
+    "type": "number",
+    "suffixes": [
+      "positions",
+      "weight"
     ]
   },
   "schedule": {

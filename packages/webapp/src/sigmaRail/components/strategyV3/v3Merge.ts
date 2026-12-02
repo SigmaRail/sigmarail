@@ -18,6 +18,9 @@ export const ALLOCATION_FIELDS = [
   "overflow",
 ] as const;
 
+/** Allocation fields a document may omit (ADR 0045): an item exists only when the field does. */
+export const OPTIONAL_ALLOCATION_FIELDS = ["groups"] as const;
+
 export type V3Items = Record<string, unknown>;
 
 /** Canonical JSON used to compare item values: sorted keys, compact, `undefined` dropped. */
@@ -50,6 +53,9 @@ export function items(doc: V3Document): V3Items {
     out[`${slot}.order`] = rules.map((r) => r.id);
   }
   for (const field of ALLOCATION_FIELDS) out[`portfolio.allocation.${field}`] = doc.portfolio.allocation[field];
+  for (const field of OPTIONAL_ALLOCATION_FIELDS) {
+    if (doc.portfolio.allocation[field] !== undefined) out[`portfolio.allocation.${field}`] = doc.portfolio.allocation[field];
+  }
   return out;
 }
 
@@ -64,6 +70,9 @@ function ordered(values: V3Items, prefix: string, preferred: string[]): string[]
 /** Rebuild a document from items, in canonical slot order. */
 export function fromItems(values: V3Items, paramOrder: string[] = [], defOrder: string[] = []): V3Document {
   const allocation = Object.fromEntries(ALLOCATION_FIELDS.map((f) => [f, values[`portfolio.allocation.${f}`]]));
+  for (const field of OPTIONAL_ALLOCATION_FIELDS) {
+    if (`portfolio.allocation.${field}` in values) allocation[field] = values[`portfolio.allocation.${field}`];
+  }
   const slotRules = (slot: V3SlotKey) =>
     ((values[`${slot}.order`] as string[] | undefined) ?? [])
       .filter((id) => `${slot}.rule.${id}` in values)
