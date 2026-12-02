@@ -24,7 +24,13 @@ import { ScreenerFilterSummary } from "./ScreenerFilterSummary";
 import { ScreenerMembershipHistory } from "./ScreenerMembershipHistory";
 import { useFieldPicker } from "./FieldPickerProvider";
 import { Button } from "@sb/webapp-core/components/ui/button";
-import { sectorColor } from "./sectorColors";
+import {
+  UniverseSectorSummaryTable,
+  formatRating,
+  sectorSummariesFromRows,
+  sectorSummariesFromServer,
+  summarizeNumericField,
+} from "./UniverseSectorSummaryTable";
 
 export type UniverseChoice =
   | { kind: "inline" }
@@ -55,133 +61,6 @@ const CANDIDATE_COLUMN_LABELS: Readonly<Record<string, string>> = {
   days_in_universe: "Days in universe",
   sector: "Sector",
 };
-
-type NumericSummary = {
-  count: number;
-  mean: number;
-  q1: number;
-  median: number;
-  q3: number;
-};
-
-type SectorSortKey =
-  | "alpha"
-  | "sector"
-  | "count"
-  | "share"
-  | "rsMean"
-  | "rsQ1"
-  | "rsMedian"
-  | "rsQ3"
-  | "scoreQ1"
-  | "scoreMedian"
-  | "scoreQ3"
-  | "atrMedian";
-
-type SectorSummary = {
-  sector: string;
-  alphaOrder: number;
-  count: number;
-  share: number;
-  rs: NumericSummary | null;
-  score: NumericSummary | null;
-  atr: NumericSummary | null;
-};
-
-const SECTOR_METRIC_COLUMNS: { key: Exclude<SectorSortKey, "alpha">; label: string; align: "left" | "right" }[] = [
-  { key: "sector", label: "Sector", align: "left" },
-  { key: "count", label: "Members", align: "right" },
-  { key: "share", label: "Share", align: "right" },
-  { key: "rsMean", label: "RS mean", align: "right" },
-  { key: "rsQ1", label: "RS P25", align: "right" },
-  { key: "rsMedian", label: "RS median", align: "right" },
-  { key: "rsQ3", label: "RS P75", align: "right" },
-  { key: "scoreQ1", label: "Score P25", align: "right" },
-  { key: "scoreMedian", label: "Score median", align: "right" },
-  { key: "scoreQ3", label: "Score P75", align: "right" },
-  { key: "atrMedian", label: "ATR P50", align: "right" },
-];
-
-function sectorSortValue(row: SectorSummary, key: Exclude<SectorSortKey, "alpha">): string | number | null {
-  switch (key) {
-    case "sector": return row.sector;
-    case "count": return row.count;
-    case "share": return row.share;
-    case "rsMean": return row.rs?.mean ?? null;
-    case "rsQ1": return row.rs?.q1 ?? null;
-    case "rsMedian": return row.rs?.median ?? null;
-    case "rsQ3": return row.rs?.q3 ?? null;
-    case "scoreQ1": return row.score?.q1 ?? null;
-    case "scoreMedian": return row.score?.median ?? null;
-    case "scoreQ3": return row.score?.q3 ?? null;
-    case "atrMedian": return row.atr?.median ?? null;
-  }
-}
-
-function summarizeNumericField(rows: ScreenRow[], field: string): NumericSummary | null {
-  const values = rows
-    .map((row) => row[field])
-    .filter((value) => value != null && value !== "")
-    .map(Number)
-    .filter(Number.isFinite)
-    .sort((a, b) => a - b);
-  if (!values.length) return null;
-
-  const quantile = (p: number) => {
-    const position = (values.length - 1) * p;
-    const lower = Math.floor(position);
-    const upper = Math.ceil(position);
-    return values[lower]! + (values[upper]! - values[lower]!) * (position - lower);
-  };
-
-  return {
-    count: values.length,
-    mean: values.reduce((sum, value) => sum + value, 0) / values.length,
-    q1: quantile(0.25),
-    median: quantile(0.5),
-    q3: quantile(0.75),
-  };
-}
-
-const UNKNOWN_SECTOR = "Unknown / unclassified";
-
-function rowSector(row: ScreenRow): string {
-  const raw = row.sector;
-  return typeof raw === "string" && raw.trim() ? raw.trim() : UNKNOWN_SECTOR;
-}
-
-/**
- * Sector rows from the complete server-side summary. `alphaOrder` is the rank of each sector's
- * first member in the Alpha-sorted preview rows; sectors with no member on the preview page
- * follow, largest first.
- */
-function sectorSummariesFromServer(summary: UniverseSectorSummary, rankedRows: ScreenRow[]): SectorSummary[] {
-  const firstRank = new Map<string, number>();
-  rankedRows.forEach((row, index) => {
-    const sector = rowSector(row);
-    if (!firstRank.has(sector)) firstRank.set(sector, index);
-  });
-  const total = summary.count;
-  return [...summary.sectors]
-    .sort((a, b) => {
-      const left = firstRank.get(a.sector) ?? Number.POSITIVE_INFINITY;
-      const right = firstRank.get(b.sector) ?? Number.POSITIVE_INFINITY;
-      return left === right ? b.count - a.count || a.sector.localeCompare(b.sector) : left - right;
-    })
-    .map((item, alphaOrder) => ({
-      sector: item.sector,
-      alphaOrder,
-      count: item.count,
-      share: total ? item.count / total * 100 : 0,
-      rs: item.rs_rating,
-      score: item.overall_score,
-      atr: item.atr_14_pct,
-    }));
-}
-
-function formatRating(value: number): string {
-  return Number.isInteger(value) ? String(value) : value.toFixed(1);
-}
 
 function formatCandidateValue(column: string, value: unknown): string {
   if (value == null || value === "") return "—";
@@ -321,11 +200,6 @@ export function UniverseSlotCard({
   const [visibleRows, setVisibleRows] = useState(TABLE_PAGE);
   const [sortField, setSortField] = useState(DEFAULT_SORT_FIELD);
   const [sortDir, setSortDir] = useState<OrderDirection>(DEFAULT_SORT_DIR);
-  const [sectorFilter, setSectorFilter] = useState("");
-  const [sectorSort, setSectorSort] = useState<{ key: SectorSortKey; direction: "asc" | "desc" }>({
-    key: "alpha",
-    direction: "asc",
-  });
   const [extraSelect, setExtraSelect] = useState<string[]>([]);
   const [chartTicker, setChartTicker] = useState<string | null>(restoredStockReview?.ticker ?? null);
 
@@ -435,45 +309,10 @@ export function UniverseSlotCard({
   const shownRows = allRows.slice(0, visibleRows);
   const hasMoreRows = visibleRows < allRows.length;
   const serverSectorSummary = sectorSummaryQuery.data?.as_of === tableDate ? sectorSummaryQuery.data : undefined;
-  const sectorMix = useMemo(() => {
-    if (serverSectorSummary) return sectorSummariesFromServer(serverSectorSummary, allRows);
-    const groups = new Map<string, ScreenRow[]>();
-    for (const row of allRows) {
-      const sector = rowSector(row);
-      const members = groups.get(sector) ?? [];
-      members.push(row);
-      groups.set(sector, members);
-    }
-    // allRows is already ordered by the active Alpha/result sort; Map preserves
-    // first occurrence so sector rows follow the same ranking instead of size.
-    return [...groups.entries()].map(([sector, members], alphaOrder): SectorSummary => ({
-      sector,
-      alphaOrder,
-      count: members.length,
-      share: allRows.length ? members.length / allRows.length * 100 : 0,
-      rs: summarizeNumericField(members, "rs_rating"),
-      score: summarizeNumericField(members, "overall_score"),
-      atr: summarizeNumericField(members, "atr_14_pct"),
-    }));
-  }, [allRows, serverSectorSummary]);
-  const visibleSectors = useMemo(() => {
-    const query = sectorFilter.trim().toLocaleLowerCase();
-    const rows = sectorMix.filter((row) => !query || row.sector.toLocaleLowerCase().includes(query));
-    const key = sectorSort.key;
-    if (key === "alpha") return rows;
-    const direction = sectorSort.direction === "asc" ? 1 : -1;
-    return [...rows].sort((a, b) => {
-      const left = sectorSortValue(a, key);
-      const right = sectorSortValue(b, key);
-      if (left == null && right != null) return 1;
-      if (right == null && left != null) return -1;
-      if (left == null || right == null) return a.alphaOrder - b.alphaOrder;
-      const comparison = typeof left === "string" && typeof right === "string"
-        ? left.localeCompare(right)
-        : Number(left) - Number(right);
-      return comparison === 0 ? a.alphaOrder - b.alphaOrder : comparison * direction;
-    });
-  }, [sectorMix, sectorFilter, sectorSort]);
+  const sectorMix = useMemo(
+    () => serverSectorSummary ? sectorSummariesFromServer(serverSectorSummary, allRows) : sectorSummariesFromRows(allRows),
+    [allRows, serverSectorSummary],
+  );
   const universeRs = useMemo(
     () => serverSectorSummary ? serverSectorSummary.universe.rs_rating : summarizeNumericField(allRows, "rs_rating"),
     [allRows, serverSectorSummary],
@@ -481,12 +320,6 @@ export function UniverseSlotCard({
   const sectorSummaryTruncated = !serverSectorSummary
     && asofQuery.data?.count != null
     && asofQuery.data.count > allRows.length;
-
-  function handleSectorSort(key: Exclude<SectorSortKey, "alpha">) {
-    setSectorSort((current) => current.key === key
-      ? { key, direction: current.direction === "asc" ? "desc" : "asc" }
-      : { key, direction: key === "sector" ? "asc" : "desc" });
-  }
 
   const previewCols = useMemo(() => {
     const preferred = [
@@ -587,16 +420,10 @@ export function UniverseSlotCard({
   }
 
   const sectorSummaryContent = sectorMix.length > 0 ? (
-    <section
-      aria-labelledby="universe-sector-mix-title"
-      className="rounded-md border border-border/70 bg-surface/40 p-3"
-      data-testid="universe-sector-mix"
-    >
-      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h3 id="universe-sector-mix-title" className="text-xs font-semibold">
-          Sector summary
-        </h3>
-        <p className="font-mono text-[10px] text-muted-foreground">
+    <UniverseSectorSummaryTable
+      sectors={sectorMix}
+      caption={
+        <>
           {asofQuery.data?.as_of ? `As of ${asofQuery.data.as_of} · ` : ""}
           {serverSectorSummary
             ? `Share of ${serverSectorSummary.count.toLocaleString()} members`
@@ -606,91 +433,9 @@ export function UniverseSlotCard({
           {universeRs
             ? ` · ${sectorSummaryTruncated ? "Returned" : "Universe"} RS median ${formatRating(universeRs.median)}`
             : ""}
-          {sectorSort.key === "alpha" ? " · Rank order" : ` · Sorted by ${SECTOR_METRIC_COLUMNS.find((column) => column.key === sectorSort.key)?.label ?? sectorSort.key} ${sectorSort.direction}`}
-        </p>
-      </div>
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <input
-          type="search"
-          value={sectorFilter}
-          onChange={(event) => setSectorFilter(event.target.value)}
-          aria-label="Filter sectors"
-          placeholder="Filter sectors…"
-          className="h-8 w-full max-w-xs rounded border border-input bg-background px-2 text-xs text-foreground placeholder:text-muted-foreground"
-        />
-        {sectorSort.key !== "alpha" ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-8 px-2 text-[10px]"
-            onClick={() => setSectorSort({ key: "alpha", direction: "asc" })}
-          >
-            Reset to rank order
-          </Button>
-        ) : null}
-      </div>
-      <div className="overflow-x-auto rounded border border-line">
-        <table className="w-full min-w-[1050px] border-collapse text-left text-[11px]">
-          <thead className="bg-surface-sunk text-ink-muted">
-            <tr>
-              {SECTOR_METRIC_COLUMNS.map(({ key, label, align }) => (
-                <th
-                  key={key}
-                  scope="col"
-                  aria-sort={sectorSort.key === key
-                    ? sectorSort.direction === "asc" ? "ascending" : "descending"
-                    : "none"}
-                  className={`whitespace-nowrap border-b border-line px-2.5 py-2 font-semibold ${align === "right" ? "text-right" : "text-left"}`}
-                >
-                  <button
-                    type="button"
-                    className="hover:text-ink focus-visible:outline-none focus-visible:underline"
-                    onClick={() => handleSectorSort(key)}
-                  >
-                    {label}{sectorSort.key === key ? (sectorSort.direction === "asc" ? " ↑" : " ↓") : ""}
-                  </button>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {visibleSectors.map(({ sector, count, share, rs, score, atr }) => (
-              <tr key={sector} className="border-b border-line/70 last:border-0 hover:bg-surface-sunk/40">
-                <th scope="row" className="whitespace-nowrap px-2.5 py-2 font-medium text-ink">{sector}</th>
-                <td className="px-2.5 py-2 text-right font-mono tabular-nums">{count.toLocaleString()}</td>
-                <td className="min-w-28 px-2.5 py-2 text-right font-mono tabular-nums">
-                  <div className="flex items-center justify-end gap-2">
-                    <span>{share.toFixed(1)}%</span>
-                    <span className="h-1.5 w-14 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-                      <span
-                        className={`block h-full rounded-full ${sectorColor(sector).className}`}
-                        style={{ width: `${share}%` }}
-                      />
-                    </span>
-                  </div>
-                </td>
-                <td className="px-2.5 py-2 text-right font-mono tabular-nums">{rs ? rs.mean.toFixed(1) : "—"}</td>
-                <td className="px-2.5 py-2 text-right font-mono tabular-nums">{rs ? formatRating(rs.q1) : "—"}</td>
-                <td className="px-2.5 py-2 text-right font-mono tabular-nums">{rs ? formatRating(rs.median) : "—"}</td>
-                <td className="px-2.5 py-2 text-right font-mono tabular-nums">{rs ? formatRating(rs.q3) : "—"}</td>
-                <td className="px-2.5 py-2 text-right font-mono tabular-nums">{score ? score.q1.toFixed(1) : "—"}</td>
-                <td className="px-2.5 py-2 text-right font-mono tabular-nums">{score ? score.median.toFixed(1) : "—"}</td>
-                <td className="px-2.5 py-2 text-right font-mono tabular-nums">{score ? score.q3.toFixed(1) : "—"}</td>
-                <td className="px-2.5 py-2 text-right font-mono tabular-nums">{atr ? `${atr.median.toFixed(1)}%` : "—"}</td>
-              </tr>
-            ))}
-            {!visibleSectors.length ? (
-              <tr>
-                <td colSpan={SECTOR_METRIC_COLUMNS.length} className="px-3 py-5 text-center text-muted-foreground">
-                  No sectors match this filter.
-                </td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
-      </div>
-    </section>
+        </>
+      }
+    />
   ) : null;
 
   return (

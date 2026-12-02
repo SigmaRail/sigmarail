@@ -1,0 +1,112 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { readFileSync } from "fs";
+import { join } from "path";
+import { fetchAsOfRange } from "../../api/screens";
+import { fetchV3UniverseHistory, fetchV3UniverseMembers, type V3UniverseMembers } from "../../api/strategyV3";
+import { V3UniverseResults } from "./V3UniverseResults";
+import type { V3Document } from "./v3Document";
+
+jest.mock("../../api/screens", () => ({
+  fetchAsOfRange: jest.fn(),
+  fetchUniverseRangeSummary: jest.fn(),
+  fetchUniverseSectorRangeSummary: jest.fn(),
+}));
+jest.mock("../../api/strategyV3", () => ({
+  fetchV3UniverseMembers: jest.fn(),
+  fetchV3UniverseHistory: jest.fn(),
+}));
+jest.mock("../workbench/StockIntrospectionPanel", () => ({
+  StockIntrospectionPanel: ({ ticker }: { ticker: string }) => <div>review {ticker}</div>,
+}));
+
+const EXAMPLE = join(__dirname, "../../../../../sigmarail-spec/examples/v3/trend-template-breakout.json");
+const doc = JSON.parse(readFileSync(EXAMPLE, "utf-8")) as V3Document;
+
+const metric = (median: number) => ({ count: 2, mean: median, q1: median - 1, median, q3: median + 1 });
+const MEMBERS: V3UniverseMembers = {
+  as_of: "2026-11-27",
+  requested_as_of: "2026-11-27",
+  fields: ["ticker", "rs_rating", "close"],
+  rows: [
+    { ticker: "AAA", rs_rating: 99, close: 10.5 },
+    { ticker: "BBB", rs_rating: 97, close: 30 },
+    { ticker: "CCC", rs_rating: 95, close: 20 },
+  ],
+  count: 3,
+  sql_hash: "sha256:x",
+  sectors: {
+    as_of: "2026-11-27",
+    count: 3,
+    universe: { count: 3, rs_rating: metric(97), atr_14_pct: metric(4) },
+    sectors: [
+      { sector: "Technology", count: 2, rs_rating: metric(98), atr_14_pct: metric(5) },
+      { sector: "Energy", count: 1, rs_rating: metric(95), atr_14_pct: null },
+    ],
+  },
+};
+
+function renderResults() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <V3UniverseResults doc={doc} />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  jest.mocked(fetchAsOfRange).mockResolvedValue(["2026-11-27", "2026-11-26"]);
+  jest.mocked(fetchV3UniverseMembers).mockResolvedValue(MEMBERS);
+  jest.mocked(fetchV3UniverseHistory).mockResolvedValue({
+    start_date: "2025-11-27",
+    end_date: "2026-11-27",
+    dates: ["2026-11-26", "2026-11-27"],
+    member_counts: [2, 3],
+    sector_counts: [
+      { date: "2026-11-26", sector: "Technology", count: 2 },
+      { date: "2026-11-27", sector: "Technology", count: 2 },
+      { date: "2026-11-27", sector: "Energy", count: 1 },
+    ],
+    summary: { trading_days: 251, points: 2, sampled: true, avg_members_per_day: 2.5, min_members_per_day: 2, max_members_per_day: 3 },
+  });
+});
+
+test("shows members over time, the sector summary and the query's rows", async () => {
+  renderResults();
+
+  // Members over time: the v3 history of the document's query, with the sector mix.
+  await waitFor(() => expect(fetchV3UniverseHistory).toHaveBeenCalled());
+  expect(jest.mocked(fetchV3UniverseHistory).mock.calls[0]![0]).toEqual(doc);
+  expect(await screen.findByRole("img", { name: /stacked sector membership/i })).toBeTruthy();
+  expect(screen.getByText(/points=2 of 251 sessions/)).toBeTruthy();
+
+  // Sector summary over all members; no score columns for the v3 screener.
+  const sectorTable = await screen.findByTestId("universe-sector-mix");
+  expect(within(sectorTable).getByText("Technology")).toBeTruthy();
+  expect(within(sectorTable).getByText(/Share of 3 members/)).toBeTruthy();
+  expect(within(sectorTable).queryByText("Score median")).toBeNull();
+
+  // The rows on the latest session, with exactly the query's fields, in query order.
+  expect(fetchV3UniverseMembers).toHaveBeenCalledWith(doc, "2026-11-27");
+  const rows = screen.getByTestId("v3-universe-rows");
+  expect(within(rows).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["ticker", "rs_rating", "close"]);
+  expect(screen.getByText(/3 matches · 2026-11-27/)).toBeTruthy();
+});
+
+test("sorting by a field reorders the rows", async () => {
+  renderResults();
+  const rows = await screen.findByTestId("v3-universe-rows");
+  await within(rows).findByText("AAA");
+  fireEvent.click(within(rows).getByRole("button", { name: /close/ }));
+  const tickers = () => within(rows).getAllByRole("button", { name: /^(AAA|BBB|CCC)$/ }).map((b) => b.textContent);
+  expect(tickers()).toEqual(["BBB", "CCC", "AAA"]);
+});
+
+test("an invalid document shows the server's message", async () => {
+  jest.mocked(fetchV3UniverseMembers).mockRejectedValue(
+    new Error('Request failed 400: {"detail": "where: not true/false"}'),
+  );
+  renderResults();
+  expect(await screen.findByRole("alert")).toHaveTextContent("where: not true/false");
+});
