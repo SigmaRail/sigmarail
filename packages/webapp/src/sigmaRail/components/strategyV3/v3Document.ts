@@ -38,6 +38,15 @@ export type V3Allocation = {
   max_exposure: V3Expr | null;
   cash_buffer: V3Expr | null;
   overflow: "skip" | "scale" | null;
+  /** ADR 0045: optional; absent means no group limits. */
+  groups?: V3GroupLimit[];
+};
+
+export type V3GroupLimit = {
+  by: string;
+  max_positions: V3Expr | null;
+  max_weight: V3Expr | null;
+  overflow: "skip" | "clip" | null;
 };
 
 export type V3Param = { type: "number" | "bool" | "string"; value: number | boolean | string; min?: number; max?: number };
@@ -66,6 +75,7 @@ export type V3FieldKind =
   | "expr_list"
   | "literal_list"
   | "order_keys"
+  | "group_limits"
   | "enum"
   | "string"
   | "integer"
@@ -79,6 +89,7 @@ export type V3FieldMeta = {
   values?: (string | number | boolean)[];
   default?: unknown;
   min_items?: number;
+  item_fields?: V3FieldMeta[];
   ge?: number;
   le?: number;
 };

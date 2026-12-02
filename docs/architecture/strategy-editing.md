@@ -32,7 +32,7 @@ Merging (Studio) and edit results (backend) both work on **items**, the smallest
 | `defs.<name>` | one def expression |
 | `<slot>.rule.<id>` | one rule object, for slots `universe`, `alpha`, `portfolio`, `risk`, `execution` |
 | `<slot>.order` | the list of rule IDs in that slot |
-| `portfolio.allocation.<field>` | one allocation field (`order_by`, `max_positions`, `max_weight`, `max_exposure`, `cash_buffer`, `overflow`) |
+| `portfolio.allocation.<field>` | one allocation field (`order_by`, `max_positions`, `max_weight`, `max_exposure`, `cash_buffer`, `overflow`, and `groups` when present: [0045](../adr/0045-group-limits.md)) |
 | `risk.mode` | `none` or `rules` |
 
 Values are compared by canonical JSON (sorted keys, compact separators).
@@ -77,7 +77,7 @@ Pydantic models with `extra="forbid"`, discriminated by `op`. Rules are named by
 | `set_name` | `value` | sets the name | |
 | `set_schedule` | `value` | replaces the schedule | |
 | `set_query` | `value` | replaces the universe query | |
-| `set_allocation` | `field`, `value` | sets one allocation field | the field is not listed in section 2 |
+| `set_allocation` | `field`, `value` | sets one allocation field; for `groups`, replaces the whole list, and `null` removes it ([0045](../adr/0045-group-limits.md)) | the field is not listed in section 2 |
 | `set_param` | `name`, `value` (a param spec, or `null` to remove) | adds, replaces or removes the param | removing an unknown name |
 | `set_def` | `name`, `value` (an expression, or `null` to remove) | adds, replaces or removes the def | removing an unknown name |
 | `set_regime` | `value` (a regime block, or `null` to remove; ADR 0033) | declares, replaces or removes the regime block | |

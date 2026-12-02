@@ -14,7 +14,16 @@ into final target weights under the document's limits:
    ``skip`` skips it and every later candidate; ``scale`` scales the new weights down
    proportionally so they fit.
 
-Every limit is an expression (so parameters can optimize it) and every field is required.
+Group limits (``groups``, ADR 0045) cap positions and weight per value of a query field,
+such as a sector. Holdings seed each group. An increase counts toward its group's weight
+only and is capped by the group's room. A new candidate, after the per-name ``max_weight``
+cap and before the steps above, is skipped when its group is at ``max_positions``; when it
+would take the group past ``max_weight``, the limit's ``overflow`` skips it or clips it to
+the room left. Either way the decision's limit is ``group_limit`` and later candidates are
+still considered. A symbol whose group value is unknown is outside every group.
+
+Every limit is an expression (so parameters can optimize it) and every field is required
+except ``groups``.
 The step reports why each candidate was added, capped, scaled or skipped.
 
 Interpretation recorded for review: a candidate whose desired weight exceeds
@@ -44,6 +53,27 @@ class OrderKey:
 
 
 @dataclass(frozen=True)
+class GroupConfig:
+    """A group limit (ADR 0045): at most ``max_positions`` and ``max_weight`` per value of ``row.<by>``."""
+
+    by: str
+    max_positions: Node
+    max_weight: Node
+    overflow: Literal["skip", "clip"]
+
+    @classmethod
+    def from_json(cls, data: Any, index: int) -> GroupConfig:
+        keys = {"by", "max_positions", "max_weight", "overflow"}
+        if not isinstance(data, dict) or set(data) != keys:
+            raise AllocationError(f"allocation.groups[{index}] needs exactly: {', '.join(sorted(keys))}")
+        if data["overflow"] not in ("skip", "clip"):
+            raise AllocationError(f"allocation.groups[{index}].overflow must be 'skip' or 'clip'")
+        if not isinstance(data["by"], str):
+            raise AllocationError(f"allocation.groups[{index}].by must name a query field")
+        return cls(data["by"], parse_expr(data["max_positions"]), parse_expr(data["max_weight"]), data["overflow"])
+
+
+@dataclass(frozen=True)
 class AllocationConfig:
     order_by: tuple[OrderKey, ...]
     max_positions: Node
@@ -51,12 +81,13 @@ class AllocationConfig:
     max_exposure: Node
     cash_buffer: Node
     overflow: Literal["skip", "scale"]
+    groups: tuple[GroupConfig, ...] = ()
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> AllocationConfig:
         required = {"order_by", "max_positions", "max_weight", "max_exposure", "cash_buffer", "overflow"}
         missing = sorted(required - set(data))
-        unknown = sorted(set(data) - required)
+        unknown = sorted(set(data) - required - {"groups"})
         if missing or unknown:
             raise AllocationError(
                 "allocation: " + "; ".join(
@@ -66,6 +97,12 @@ class AllocationConfig:
             )
         if data["overflow"] not in ("skip", "scale"):
             raise AllocationError("allocation.overflow must be 'skip' or 'scale'")
+        groups = data.get("groups")
+        if groups is not None and (not isinstance(groups, list) or not groups):
+            raise AllocationError("allocation.groups must be a non-empty list; omit it for no group limits")
+        bys = [g.get("by") if isinstance(g, dict) else None for g in groups or []]
+        if len(set(bys)) != len(bys):
+            raise AllocationError("allocation.groups: each by appears once")
         keys = []
         for i, item in enumerate(data["order_by"]):
             if not isinstance(item, dict) or set(item) != {"expr", "direction"} or item["direction"] not in ("asc", "desc"):
@@ -78,6 +115,7 @@ class AllocationConfig:
             max_exposure=parse_expr(data["max_exposure"]),
             cash_buffer=parse_expr(data["cash_buffer"]),
             overflow=data["overflow"],
+            groups=tuple(GroupConfig.from_json(g, i) for i, g in enumerate(groups or [])),
         )
 
 
@@ -95,19 +133,55 @@ class Desired:
 class Decision:
     symbol: str
     status: Literal["kept", "retargeted", "increased", "capped_room", "exited", "added", "capped_max_weight",
-                    "scaled", "skipped"]
+                    "scaled", "skipped", "clipped"]
     weight: float
     reason: str
     #: ADR 0044, for an increase to a holding: its weight before and the target the rule asked for.
     held: float | None = None
     requested: float | None = None
+    #: ADR 0045: ``group_limit`` when a group limit skipped or clipped it, with the group.
+    limit: str | None = None
+    group: dict[str, Any] | None = None
 
 
 @dataclass
 class AllocationResult:
     targets: dict[str, float]
     decisions: list[Decision] = field(default_factory=list)
-    limits: dict[str, float] = field(default_factory=dict)
+    limits: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class _Group:
+    """One group limit's evaluated caps and each group's positions and weight so far."""
+
+    config: GroupConfig
+    max_positions: int
+    max_weight: float
+    positions: dict[Any, int] = field(default_factory=dict)
+    weight: dict[Any, float] = field(default_factory=dict)
+
+    def value(self, rows: dict[str, dict[tuple[str, str], Any]], symbol: str) -> Any:
+        """The symbol's group, or ``None`` when its ``by`` is unknown (outside every group)."""
+        value = rows.get(symbol, {}).get(("row", self.config.by))
+        return None if value is None or is_unknown(value) else value
+
+    def add(self, value: Any, positions: int, weight: float) -> None:
+        if value is not None:
+            self.positions[value] = self.positions.get(value, 0) + positions
+            self.weight[value] = self.weight.get(value, 0.0) + weight
+
+    def room(self, value: Any) -> float:
+        return self.max_weight - self.weight.get(value, 0.0)
+
+    def label(self, value: Any) -> dict[str, Any]:
+        return {"by": self.config.by, "value": value}
+
+
+def _whole(value: float, name: str) -> int:
+    if value != int(value):
+        raise AllocationError(f"allocation.{name} must be a whole number, got {value}")
+    return int(value)
 
 
 def _number(node: Node, values: dict[tuple[str, str], Any], name: str) -> float:
@@ -163,10 +237,7 @@ def allocate(
     candidate's ``row`` values for ``order_by``. ``params`` supplies ``param``/``def``
     values for the limits. Symbols absent from the result are not targeted (no change).
     """
-    max_positions_f = _number(config.max_positions, params, "max_positions")
-    if max_positions_f != int(max_positions_f):
-        raise AllocationError(f"allocation.max_positions must be a whole number, got {max_positions_f}")
-    max_positions = int(max_positions_f)
+    max_positions = _whole(_number(config.max_positions, params, "max_positions"), "max_positions")
     max_weight = _number(config.max_weight, params, "max_weight")
     max_exposure = _number(config.max_exposure, params, "max_exposure")
     cash_buffer = _number(config.cash_buffer, params, "cash_buffer")
@@ -175,6 +246,14 @@ def allocate(
         "max_positions": max_positions, "max_weight": max_weight,
         "max_exposure": max_exposure, "cash_buffer": cash_buffer, "room": room_total,
     })
+    groups = [
+        _Group(g, _whole(_number(g.max_positions, params, f"groups[{i}].max_positions"), f"groups[{i}].max_positions"),
+               _number(g.max_weight, params, f"groups[{i}].max_weight"))
+        for i, g in enumerate(config.groups)
+    ]
+    if groups:
+        result.limits["groups"] = [{"by": g.config.by, "max_positions": g.max_positions, "max_weight": g.max_weight,
+                                    "overflow": g.config.overflow} for g in groups]
 
     # 1. Holdings first. Each keeps at least its current weight until its increase is sized.
     used = 0.0
@@ -198,6 +277,8 @@ def allocate(
             weight = holdings[symbol]
             result.decisions.append(Decision(symbol, "kept", weight, "held; no rule changed it"))
         used += weight
+        for g in groups:
+            g.add(g.value(rows, symbol), 1, weight)
 
     # ADR 0044: increases to holdings, before new candidates, in candidate order. Each is
     # capped by max_weight and by the room left; an increase doesn't count against max_positions.
@@ -206,7 +287,18 @@ def allocate(
         current, wanted = holdings[symbol], desired[symbol].weight
         weight = min(wanted, max_weight)
         room = room_total - used
-        if weight - current > room + EPS:
+        # ADR 0045: an increase adds no position, so only its group's weight room caps it.
+        binding = min(((g.room(v), g, v) for g in groups if (v := g.value(rows, symbol)) is not None),
+                      key=lambda t: t[0], default=None)
+        if binding is not None and weight - current > binding[0] + EPS and binding[0] < room - EPS:
+            group_room, g, value = binding
+            weight = current + max(group_room, 0.0)
+            result.decisions.append(Decision(
+                symbol, "clipped", weight,
+                f"increase from {current:.6g} to {min(wanted, max_weight):.6g} reduced to the room left "
+                f"{max(group_room, 0.0):.6g} in {g.config.by} {value!r} under its max_weight {g.max_weight:.6g}",
+                held=current, requested=wanted, limit="group_limit", group=g.label(value)))
+        elif weight - current > room + EPS:
             weight = current + max(room, 0.0)
             result.decisions.append(Decision(
                 symbol, "capped_room", weight,
@@ -219,6 +311,8 @@ def allocate(
             result.decisions.append(Decision(symbol, "increased", weight, reason, held=current, requested=wanted))
         result.targets[symbol] = weight
         used += weight - current
+        for g in groups:
+            g.add(g.value(rows, symbol), 0, weight - current)
 
     # 2. New candidates in order.
     candidates = [
@@ -229,6 +323,7 @@ def allocate(
     candidates.sort(key=lambda s: _sort_key(config, s, rows.get(s, {})))
 
     added: list[tuple[str, float]] = []
+    clipped: dict[str, Decision] = {}
     blocked = False
     for symbol in candidates:
         weight = desired[symbol].weight
@@ -236,6 +331,10 @@ def allocate(
         weight = min(weight, max_weight)
         if blocked:
             result.decisions.append(Decision(symbol, "skipped", 0.0, "an earlier candidate overflowed (overflow=skip)"))
+            continue
+        weight, refused = _group_check(groups, rows, symbol, weight)
+        if isinstance(refused, Decision) and refused.status == "skipped":
+            result.decisions.append(refused)
             continue
         if positions + len(added) >= max_positions:
             result.decisions.append(Decision(symbol, "skipped", 0.0, f"max_positions {max_positions} reached"))
@@ -246,7 +345,11 @@ def allocate(
             result.decisions.append(Decision(symbol, "skipped", 0.0, f"needs {weight:.6g}, room {max(room, 0):.6g} (overflow=skip)"))
             continue
         added.append((symbol, weight))
-        if capped:
+        for g in groups:
+            g.add(g.value(rows, symbol), 1, weight)
+        if isinstance(refused, Decision):
+            result.decisions.append(refused)
+        elif capped:
             result.decisions.append(Decision(symbol, "capped_max_weight", weight, f"capped to max_weight {max_weight:.6g}"))
 
     if config.overflow == "scale" and added:
@@ -266,9 +369,42 @@ def allocate(
             result.decisions.append(Decision(symbol, "added", weight,
                                              "a share target with no price to weigh it: takes a slot, adds no weight"))
             continue
-        if not any(d.symbol == symbol and d.status in ("capped_max_weight", "scaled") for d in result.decisions):
+        if not any(d.symbol == symbol and d.status in ("capped_max_weight", "scaled", "clipped") for d in result.decisions):
             result.decisions.append(Decision(symbol, "added", weight, "fits all limits"))
     return result
+
+
+def _group_check(groups: list[_Group], rows: dict[str, dict[tuple[str, str], Any]], symbol: str,
+                 weight: float) -> tuple[float, Decision | None]:
+    """A new candidate against each group limit (ADR 0045).
+
+    Returns the weight it may take and, when a group limit decided, a ``skipped`` decision
+    (it isn't added) or a ``clipped`` one (it is added at the returned weight if the other
+    limits allow).
+    """
+    decision: Decision | None = None
+    for g in groups:
+        value = g.value(rows, symbol)
+        if value is None:
+            continue  # an unknown group is outside every group
+        held = g.positions.get(value, 0)
+        if held + 1 > g.max_positions:
+            return weight, Decision(symbol, "skipped", 0.0,
+                                    f"{g.config.by} {value!r} holds {held} of max_positions {g.max_positions}",
+                                    limit="group_limit", group=g.label(value))
+        room = g.room(value)
+        if weight > room + EPS:
+            if g.config.overflow == "skip" or room <= EPS:
+                return weight, Decision(symbol, "skipped", 0.0,
+                                        f"needs {weight:.6g}, room {max(room, 0.0):.6g} in {g.config.by} {value!r} "
+                                        f"under its max_weight {g.max_weight:.6g} (overflow={g.config.overflow})",
+                                        limit="group_limit", group=g.label(value))
+            weight = room
+            decision = Decision(symbol, "clipped", weight,
+                                f"clipped to the room left {room:.6g} in {g.config.by} {value!r} under its "
+                                f"max_weight {g.max_weight:.6g} (overflow=clip)", limit="group_limit",
+                                group=g.label(value))
+    return weight, decision
 
 
 def target_shares(weight: float, *, equity: float, price: float) -> int:

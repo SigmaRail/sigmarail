@@ -38,6 +38,8 @@ TOP_LEVEL = ("kind", "version", "name", "params", "defs", "schedule",
 #: Top-level fields a document may leave out (ADR 0033).
 OPTIONAL_TOP_LEVEL = ("regime",)
 ALLOCATION_FIELDS = ("order_by", "max_positions", "max_weight", "max_exposure", "cash_buffer", "overflow")
+#: Allocation fields a document may omit (ADR 0045): absent means no group limits.
+OPTIONAL_ALLOCATION_FIELDS = ("groups",)
 RULE_FIELDS = ("label", "when", "then", "priority", "once")
 
 
@@ -118,8 +120,11 @@ def check_outline(document: Any) -> list[Diagnostic]:
     portfolio = document.get("portfolio")
     if isinstance(portfolio, dict) and "allocation" in portfolio:
         allocation = portfolio["allocation"]
-        if not isinstance(allocation, dict) or set(allocation) != set(ALLOCATION_FIELDS):
-            out.append(bad("portfolio.allocation", f"the allocation must be an object with exactly: {', '.join(ALLOCATION_FIELDS)}"))
+        if not isinstance(allocation, dict) or not (
+                set(ALLOCATION_FIELDS) <= set(allocation) <= set(ALLOCATION_FIELDS) | set(OPTIONAL_ALLOCATION_FIELDS)):
+            out.append(bad("portfolio.allocation",
+                           f"the allocation must be an object with exactly: {', '.join(ALLOCATION_FIELDS)}, "
+                           f"and optionally {', '.join(OPTIONAL_ALLOCATION_FIELDS)}"))
 
     risk = document.get("risk")
     if "risk" in document and not (risk == {"mode": "none"} or (isinstance(risk, dict) and set(risk) == {"rules"})):
@@ -283,8 +288,16 @@ def diagnose(document: Any) -> list[Diagnostic]:
         assembled["schedule"] = {"decide": "before_open", "minutes": 30}
     if out and any(d.path == "name" for d in out):
         assembled["name"] = "untitled"
+    kept_groups = False
     if allocation_problems:
-        assembled["portfolio"]["allocation"] = _PLACEHOLDER_ALLOCATION
+        placeholder = dict(_PLACEHOLDER_ALLOCATION)
+        # Valid group limits stay, so rules reading grp fields are still checked (ADR 0045).
+        groups = allocation.get("groups")
+        if groups is not None and not _validate(Allocation.model_validate, {**placeholder, "groups": groups},
+                                                "portfolio.allocation", defs):
+            placeholder["groups"] = groups
+            kept_groups = True
+        assembled["portfolio"]["allocation"] = placeholder
     for slot in SLOTS:
         if slot == "risk" and "rules" not in assembled["risk"]:
             continue
@@ -293,7 +306,8 @@ def diagnose(document: Any) -> list[Diagnostic]:
     for diag in validate_document(parsed):
         if diag.code == "empty_slot" and diag.path.split(".")[0] in dropped:
             continue
-        if allocation_problems and diag.path.startswith("portfolio.allocation"):
+        if allocation_problems and diag.path.startswith("portfolio.allocation") and not (
+                kept_groups and diag.path.startswith("portfolio.allocation.groups")):
             continue
         match = _RULE_INDEX.match(diag.path)
         if match:
@@ -375,6 +389,11 @@ def describe_expressions(document: dict[str, Any]) -> dict[str, str]:
         for key, value in allocation.items():
             if key == "order_by":
                 order_keys("portfolio.allocation.order_by", value)
+            elif key == "groups":
+                for i, group in enumerate(value if isinstance(value, list) else []):
+                    if isinstance(group, dict):
+                        for limit in ("max_positions", "max_weight"):
+                            put(f"portfolio.allocation.groups[{i}].{limit}", group.get(limit))
             else:
                 put(f"portfolio.allocation.{key}", value)
     return out
@@ -402,8 +421,12 @@ def items(document: dict[str, Any]) -> dict[str, Any]:
         for rule in rules:
             out[f"{slot}.rule.{rule['id']}"] = rule
         out[f"{slot}.order"] = [r["id"] for r in rules]
+    allocation = document["portfolio"]["allocation"]
     for fname in ALLOCATION_FIELDS:
-        out[f"portfolio.allocation.{fname}"] = document["portfolio"]["allocation"][fname]
+        out[f"portfolio.allocation.{fname}"] = allocation[fname]
+    for fname in OPTIONAL_ALLOCATION_FIELDS:
+        if fname in allocation:
+            out[f"portfolio.allocation.{fname}"] = allocation[fname]
     return out
 
 
@@ -431,6 +454,9 @@ def from_items(values: dict[str, Any], *, param_order: Iterable[str] = (), def_o
                               if f"{slot}.rule.{rid}" in values]
     for fname in ALLOCATION_FIELDS:
         doc["portfolio"]["allocation"][fname] = values[f"portfolio.allocation.{fname}"]
+    for fname in OPTIONAL_ALLOCATION_FIELDS:
+        if f"portfolio.allocation.{fname}" in values:
+            doc["portfolio"]["allocation"][fname] = values[f"portfolio.allocation.{fname}"]
     return doc
 
 
@@ -494,7 +520,7 @@ class SetQuery(_Op):
 
 class SetAllocation(_Op):
     op: Literal["set_allocation"]
-    field: Literal["order_by", "max_positions", "max_weight", "max_exposure", "cash_buffer", "overflow"]
+    field: Literal["order_by", "max_positions", "max_weight", "max_exposure", "cash_buffer", "overflow", "groups"]
     value: Any
 
 
@@ -612,7 +638,10 @@ def _apply_one(doc: dict[str, Any], op: Any, index: int) -> None:
     elif isinstance(op, SetQuery):
         doc["universe"]["query"] = copy.deepcopy(op.value)
     elif isinstance(op, SetAllocation):
-        doc["portfolio"]["allocation"][op.field] = copy.deepcopy(op.value)
+        if op.field in OPTIONAL_ALLOCATION_FIELDS and op.value is None:
+            doc["portfolio"]["allocation"].pop(op.field, None)  # ADR 0045: null removes the field
+        else:
+            doc["portfolio"]["allocation"][op.field] = copy.deepcopy(op.value)
     elif isinstance(op, (SetParam, SetDef)):
         table = doc["params"] if isinstance(op, SetParam) else doc["defs"]
         kind = "param" if isinstance(op, SetParam) else "def"
@@ -720,7 +749,7 @@ def merge_documents(base: dict[str, Any], mine: dict[str, Any], theirs: dict[str
 
 
 __all__ = [
-    "ALLOCATION_FIELDS", "AddRule", "EditError", "EditResult", "MergeConflict", "MergeResult", "MoveRule",
+    "ALLOCATION_FIELDS", "OPTIONAL_ALLOCATION_FIELDS", "AddRule", "EditError", "EditResult", "MergeConflict", "MergeResult", "MoveRule",
     "OPTIONAL_TOP_LEVEL", "Operation", "RULE_FIELDS", "RemoveRule", "SetAllocation", "SetDef", "SetName", "SetParam",
     "SetQuery", "SetRegime",
     "SetRiskMode", "SetRule", "SetSchedule", "apply", "blank_document", "canonical", "changed_items",

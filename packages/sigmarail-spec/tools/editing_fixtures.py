@@ -17,6 +17,7 @@ the merge (strategy-editing design, sections 2, 6.4 and 7.1):
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import sys
 from pathlib import Path
@@ -68,7 +69,19 @@ def merge_cases() -> dict[str, dict[str, Any]]:
     leaders = example("liquid-rs-leaders")
     extra_rule = {"id": "p3", "label": "Never enter below 90", "when": {"type": "lit", "value": False},
                   "then": [{"type": "exit"}]}
+    # ADR 0045: the optional allocation groups, added on one side and removed on one side.
+    sectors = copy.deepcopy(leaders)
+    sectors["universe"]["query"]["fields"]["sector"] = {"type": "ref", "ns": "row", "field": "sector"}
+    groups = [{"by": "sector", "max_positions": {"type": "lit", "value": 2},
+               "max_weight": {"type": "lit", "value": 0.3}, "overflow": "clip"}]
+    grouped = edits.apply(sectors, [{"op": "set_allocation", "field": "groups", "value": groups}]).document
     cases = {
+        "groups-added": ("Group limits added on one side merge with an edit on the other.", sectors,
+                         [{"op": "set_allocation", "field": "groups", "value": groups}],
+                         [label("portfolio", "p2", "Theirs: equal weight")]),
+        "groups-removed": ("Group limits removed on one side merge with an edit on the other.", grouped,
+                           [label("alpha", "a1", "Mine")],
+                           [{"op": "set_allocation", "field": "groups", "value": None}]),
         "different-rules": ("Edits to different rules merge.", leaders,
                             [label("alpha", "a1", "Mine: long above the 200-day average")],
                             [label("portfolio", "p2", "Theirs: equal weight")]),
