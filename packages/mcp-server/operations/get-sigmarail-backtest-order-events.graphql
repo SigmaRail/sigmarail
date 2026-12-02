@@ -1,0 +1,4 @@
+# Read the LEAN order events of a tenant-owned backtest run: every submission, fill and cancellation with symbol, quantity, fill price, fee and time. Use it for cost and liquidity checks, for example fills above a share of average dollar volume. First find the run with ListSigmaRailBacktestRuns.
+query GetSigmaRailBacktestOrderEvents($tenantId: ID!, $runId: String!, $limit: Int) {
+  sigmarailBacktestOrderEvents(tenantId: $tenantId, runId: $runId, limit: $limit)
+}

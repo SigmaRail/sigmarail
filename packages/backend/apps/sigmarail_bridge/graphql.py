@@ -280,6 +280,23 @@ class Query(graphene.ObjectType):
         tenant_id=graphene.ID(required=True),
         description="Read the analytical report for a backtest run owned by the active tenant.",
     )
+    sigmarail_backtest_session_record = GenericScalar(
+        run_id=graphene.String(required=True),
+        tenant_id=graphene.ID(required=True),
+        from_session=graphene.String(),
+        to_session=graphene.String(),
+        limit=graphene.Int(),
+        description=(
+            "Read a slice of a version 3 backtest's session record: decisions, slot records, sessions, "
+            "orders, corporate actions and benchmark closes, at most 40 sessions per read."
+        ),
+    )
+    sigmarail_backtest_order_events = GenericScalar(
+        run_id=graphene.String(required=True),
+        tenant_id=graphene.ID(required=True),
+        limit=graphene.Int(),
+        description="Read the LEAN order events of a tenant-owned backtest run: submissions, fills and fees.",
+    )
     sigmarail_backtest_compare = GenericScalar(
         run_id_a=graphene.String(required=True),
         run_id_b=graphene.String(required=True),
@@ -1130,6 +1147,45 @@ class Query(graphene.ObjectType):
         client = _clickhouse_client()
         try:
             return get_backtest_report(client, run_id)
+        finally:
+            client.close()
+
+    @staticmethod
+    def _owned_run_client(info, tenant_id, run_id):
+        """A ClickHouse client for a run the tenant owns, or ``None`` if it does not own it."""
+        tenant = _authorize_tenant(info, tenant_id)
+        from django.db.models import Q
+        from .models import WorkspaceBacktestReference
+
+        run_id = str(run_id).strip()
+        if not run_id or not WorkspaceBacktestReference.objects.filter(tenant=tenant).filter(
+            Q(run_id=run_id) | Q(job_id=run_id)
+        ).exists():
+            return None
+        return _clickhouse_client()
+
+    @staticmethod
+    def resolve_sigmarail_backtest_session_record(root, info, run_id, tenant_id, from_session=None,
+                                                  to_session=None, limit=None):
+        from sigmarail.features.backtest_report import get_backtest_session_record
+
+        client = Query._owned_run_client(info, tenant_id, run_id)
+        if client is None:
+            return {"error": "Backtest run not found.", "code": "not_found"}
+        try:
+            return get_backtest_session_record(client, str(run_id).strip(), from_session, to_session, limit)
+        finally:
+            client.close()
+
+    @staticmethod
+    def resolve_sigmarail_backtest_order_events(root, info, run_id, tenant_id, limit=None):
+        from sigmarail.features.backtest_report import get_backtest_order_events
+
+        client = Query._owned_run_client(info, tenant_id, run_id)
+        if client is None:
+            return {"error": "Backtest run not found.", "code": "not_found"}
+        try:
+            return get_backtest_order_events(client, str(run_id).strip(), limit)
         finally:
             client.close()
 

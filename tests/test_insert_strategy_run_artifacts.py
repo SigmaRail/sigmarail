@@ -1,4 +1,5 @@
 import importlib.util
+import json
 from pathlib import Path
 import sys
 
@@ -63,3 +64,23 @@ def test_a_failed_run_is_recorded_as_artifacts_without_a_run_row(tmp_path, monke
     assert inserted == ["algorithm_log", "order_events"]
     assert [table for table, _ in posted] == ["strategy_run_artifacts", "strategy_run_artifacts"]
     assert posted[0][1]["artifact_type"] == "algorithm_log" and posted[0][1]["run_id"] == "r"
+
+
+def test_a_large_artifact_is_recorded_compressed(tmp_path, monkeypatch):
+    """#187: a two-year run's sessions artifact is above the old 15 MB cap; it is stored gzip-compressed."""
+    from sigmarail.artifact_codec import INLINE_BYTES, decode, is_compressed
+
+    failure = tmp_path / "sigmarail-run-failure.json"
+    failure.write_text('{"kind": "sigmarail.run_failure"}', encoding="utf-8")
+    sessions = tmp_path / "sigmarail-v3-sessions.json"
+    text = json.dumps({"sessions": [{"session": f"s{i}", "note": "x" * 80} for i in range(INLINE_BYTES // 90 + 1000)]})
+    sessions.write_text(text, encoding="utf-8")
+    posted = []
+    monkeypatch.setattr(MODULE, "post_jsoneachrow", lambda *args: posted.append(args[6]))
+
+    MODULE.record_failed_run(("h", "8123", "db", "u", "p"), run_id="r", strategy_id="s",
+                             failure_json=str(failure), v3_sessions_json=str(sessions))
+
+    stored = {row["artifact_type"]: row["artifact_json"] for row in posted}
+    assert not is_compressed(stored["algorithm_log"])
+    assert is_compressed(stored["v3_sessions"]) and decode(stored["v3_sessions"]) == text

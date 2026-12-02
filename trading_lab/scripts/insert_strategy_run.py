@@ -20,6 +20,8 @@ if str(repo_root) not in sys.path:
     sys.path.insert(0, str(repo_root))
 
 from sigmarail_lab.models.strategy_runs import ArtifactRecord, StrategyRunRecord
+# #187: large artifacts are stored gzip-compressed; every reader decodes them the same way.
+from sigmarail.artifact_codec import MAX_JSON_BYTES, encode as encode_artifact
 
 
 def _require_env(name: str) -> str:
@@ -53,7 +55,7 @@ def post_jsoneachrow(
         _ = resp.read()
 
 
-def read_text(path: str, max_bytes: int = 15_000_000) -> str:
+def read_text(path: str, max_bytes: int = MAX_JSON_BYTES) -> str:
     if not path:
         return ""
     with open(path, "rb") as f:
@@ -63,7 +65,7 @@ def read_text(path: str, max_bytes: int = 15_000_000) -> str:
     return data.decode("utf-8", errors="replace")
 
 
-def read_optional_artifact(path: str, *, artifact_type: str, max_bytes: int = 15_000_000) -> str:
+def read_optional_artifact(path: str, *, artifact_type: str, max_bytes: int = MAX_JSON_BYTES) -> str:
     """Read an optional artifact, skipping oversized snapshots without losing run metrics."""
     if not path:
         return ""
@@ -127,7 +129,7 @@ def record_failed_run(
         if not content:
             continue
         art = ArtifactRecord(run_id=run_id, strategy_id=strategy_id, run_timestamp=run_timestamp,
-                             artifact_type=artifact_type, artifact_json=content)
+                             artifact_type=artifact_type, artifact_json=encode_artifact(content))
         post_jsoneachrow(*connection, "strategy_run_artifacts", art.to_clickhouse_row())
         inserted.append(artifact_type)
     return inserted
@@ -273,7 +275,7 @@ def main() -> int:
             strategy_id=args.repo_name,
             run_timestamp=record.run_timestamp,
             artifact_type=artifact_type,
-            artifact_json=content,
+            artifact_json=encode_artifact(content),
         )
         post_jsoneachrow(
             host, port, database, user, password,
