@@ -685,22 +685,39 @@ class PriceRenamer:
             {"s": table, "o": rename.old, "n": rename.new, "d": rename.date},
         )
 
-    def _delete(self, table: str, rename: Rename, dates: Sequence[date]) -> None:
+    def _delete(self, table: str, rename: Rename, dates: Sequence[date]) -> List[date]:
         """Remove the old symbol's backed-up rows, and nothing newer.
 
-        Only row versions no newer than the newest backed-up copy are removed,
-        so a row the loader writes under the old symbol meanwhile survives.
-        The stamp is read from the backup on the server, in its own time zone.
+        A date where the old symbol now has a row newer than the newest
+        backed-up copy (the loader wrote it meanwhile) is left alone and
+        returned. The stamp is read from the backup on the server, in its own
+        time zone. The DELETE itself filters on dates only: a condition on
+        ``lastupdated``, the table's version column, turns a lightweight delete
+        into a slow mutation.
         """
         where, params = self._backup_key(table, rename)
         rows = self._query(f"SELECT max(toUnixTimestamp(lastupdated)) FROM {self.tables.backup} WHERE {where}", params)
         if not rows or rows[0][0] is None:
             raise RuntimeError(f"no backup rows for {table} {rename.old} -> {rename.new}; refusing to delete")
-        self.client.command(
-            f"DELETE FROM {self.tables.price(table)} WHERE ticker = {{t:String}} "
-            "AND has({d:Array(Date)}, date) AND toUnixTimestamp(lastupdated) <= {s:UInt32}",
-            parameters={"t": rename.old, "d": list(dates), "s": int(rows[0][0])},
-        )
+        newer = {
+            _as_date(r[0]) for r in self._query(
+                f"SELECT DISTINCT date FROM {self.tables.price(table)} WHERE ticker = {{t:String}} "
+                "AND has({d:Array(Date)}, date) AND toUnixTimestamp(lastupdated) > {s:UInt32}",
+                {"t": rename.old, "d": list(dates), "s": int(rows[0][0])},
+            )
+        }
+        if newer:
+            logger.warning(
+                "%s %s: %d date(s) have rows newer than the backup and are kept: %s",
+                table, rename.old, len(newer), ", ".join(str(d) for d in sorted(newer)[:10]),
+            )
+        doomed = [d for d in dates if d not in newer]
+        if doomed:
+            self.client.command(
+                f"DELETE FROM {self.tables.price(table)} WHERE ticker = {{t:String}} AND has({{d:Array(Date)}}, date)",
+                parameters={"t": rename.old, "d": doomed},
+            )
+        return sorted(newer)
 
     def _write(self, result: RenameResult) -> None:
         """Back up, fill, log, remove: in that order, so a crash loses nothing.

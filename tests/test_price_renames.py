@@ -228,6 +228,7 @@ class _FakeClient:
         self.splits, self.applied = list(splits), list(applied)
         self.fetches: List[List[str]] = []
         self.backup_dates: List[date] = []
+        self.newer_dates: List[date] = []
         self.writes: List[tuple] = []
 
     def insert(self, table, rows, column_names=None):
@@ -242,6 +243,8 @@ class _FakeClient:
             rows = [(r.date, r.new, r.old, r.name, r.contraname) for r in self.renames]
         elif "max(toUnixTimestamp(lastupdated))" in sql:
             rows = [(1591070399,)]
+        elif "toUnixTimestamp(lastupdated) >" in sql:
+            rows = [(d,) for d in self.newer_dates if d in p["d"]]
         elif "new_ticker = " in sql:
             rows = [(d,) for d in self.backup_dates]
         elif "SELECT DISTINCT ticker FROM" in sql:
@@ -454,8 +457,7 @@ def test_a_logged_rename_whose_delete_did_not_run_is_finished():
     assert results[0].status == ALREADY_APPLIED and results[0].detail.endswith("removed")
     delete = next(w for w in client.writes if w[0] == "command" and w[1] == "DELETE")
     assert delete[2]["t"] == "MERC" and delete[2]["d"] == _days("2021-09-01", "2021-09-15")
-    # Only versions no newer than the newest backed-up copy are removed.
-    assert delete[2]["s"] == 1591070399
+    assert "s" not in delete[2], "the DELETE filters on dates only"
 
 
 def test_rows_before_the_new_securitys_first_price_date_are_their_own_refusal():
@@ -531,3 +533,14 @@ def test_a_rescale_the_split_ratios_explain_is_not_flagged():
     unexplained = plan_rename(BNRG, "sep", old, new, security, [], check_splits=[])
     assert unexplained.splits_disagree
     assert "split ratios do not explain: 1" in report([unexplained], applied=False)
+
+
+def test_a_row_the_loader_wrote_meanwhile_is_not_deleted():
+    bars = {("sep", "MERC"): _bars(_days("2021-09-01", "2021-10-01"), 10.0),
+            ("sep", "MERCQ"): _bars(_days("2021-09-30", "2021-10-01"), 10.0)}
+    client = _FakeClient(bars, [("sep", MERCQ_SECURITY)], [MERC])
+    client.newer_dates = [date(2021, 9, 2)]  # written under MERC after the backup
+    PriceRenamer(client, apply=True).run()
+    delete = next(w for w in client.writes if w[0] == "command" and w[1] == "DELETE")
+    assert date(2021, 9, 2) not in delete[2]["d"]
+    assert date(2021, 9, 1) in delete[2]["d"]
