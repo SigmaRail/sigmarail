@@ -1,6 +1,7 @@
 /** API client for version 3 strategy authoring (/api/strategy/v3/*; ADR 0025). */
 
 import type { V3Authoring, V3Diagnostic, V3Document, V3RuleDescriptions } from "../components/strategyV3/v3Document";
+import type { UniverseRangeSummary, UniverseSectorMetricSummary } from "../types";
 import { authenticatedFetch } from "./authenticatedFetch";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -30,4 +31,47 @@ export type V3ValidationResult = {
 
 export function validateV3Document(document: V3Document): Promise<V3ValidationResult> {
   return request("/api/strategy/v3/validate", { method: "POST", body: JSON.stringify({ document }) });
+}
+
+/** One sector of a v3 Universe sector summary (screener `rs_rating` and `atr_14_pct`). */
+export type V3SectorMetrics = {
+  count: number;
+  rs_rating: UniverseSectorMetricSummary | null;
+  atr_14_pct: UniverseSectorMetricSummary | null;
+};
+
+export type V3UniverseMembers = {
+  /** The session the rows are for: the last one on or before `requested_as_of`; null if none. */
+  as_of: string | null;
+  requested_as_of: string;
+  /** The query's `fields`, in declared order: the columns of `rows`. */
+  fields: string[];
+  rows: Record<string, unknown>[];
+  count: number;
+  sql_hash: string | null;
+  sectors: {
+    as_of: string;
+    count: number;
+    universe: V3SectorMetrics;
+    sectors: Array<V3SectorMetrics & { sector: string }>;
+  } | null;
+};
+
+/** The Universe query's rows and sector summary on one session, as a run captures them (#193). */
+export function fetchV3UniverseMembers(document: V3Document, asOf: string): Promise<V3UniverseMembers> {
+  return request("/api/strategy/v3/universe/members", {
+    method: "POST",
+    body: JSON.stringify({ document, as_of: asOf }),
+  });
+}
+
+/** Members and members by sector per session over a window; long windows are sampled (#193). */
+export function fetchV3UniverseHistory(
+  document: V3Document,
+  window: { start_date: string; end_date: string },
+): Promise<UniverseRangeSummary> {
+  return request("/api/strategy/v3/universe/history", {
+    method: "POST",
+    body: JSON.stringify({ document, ...window }),
+  });
 }

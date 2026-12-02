@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Input } from "@sb/webapp-core/components/ui/input";
@@ -49,6 +50,8 @@ export type V3StrategyEditorProps = {
   expressionDescriptions?: V3ExprDescriptions;
   /** Item keys another author changed since this editor last saved (design section 6.3). */
   highlighted?: ReadonlySet<string>;
+  /** Shown under the Universe query: what the query returns (issue #193). */
+  universeResults?: ReactNode;
 };
 
 /** Version 3 document editor: five rule slots plus document settings (ADR 0009, 0025). */
@@ -62,6 +65,7 @@ export function V3StrategyEditor({
   ruleDescriptions = {},
   expressionDescriptions = NO_DESCRIPTIONS,
   highlighted = new Set<string>(),
+  universeResults,
 }: V3StrategyEditorProps) {
   const countFor = (tab: string) =>
     tab === "settings"
@@ -104,6 +108,7 @@ export function V3StrategyEditor({
       <TabsContent value="universe">
         <Card className="space-y-4 p-3.5 shadow-sm">
           <UniverseQueryEditor doc={doc} onChange={onChange} authoring={authoring} diagnostics={diagnostics} />
+          {universeResults}
           {rulesEditor("universe")}
         </Card>
       </TabsContent>

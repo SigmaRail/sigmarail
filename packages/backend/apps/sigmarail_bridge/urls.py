@@ -25,7 +25,12 @@ from .strategy_catalog import (
     StrategyPresetView,
     StrategyPresetsView,
 )
-from .strategy_v3 import StrategyV3AuthoringView, StrategyV3ValidateView
+from .strategy_v3 import (
+    StrategyV3AuthoringView,
+    StrategyV3UniverseHistoryView,
+    StrategyV3UniverseMembersView,
+    StrategyV3ValidateView,
+)
 from .template_catalog import CatalogTemplateDetailView, CatalogTemplatesView
 from .screen_templates import UniverseScreenTemplateView, UniverseScreenTemplatesView
 from .strategy_framework_templates import (
@@ -74,6 +79,10 @@ urlpatterns.extend(
         path("strategy/factors", StrategyFactorsView.as_view(), name="strategy-factors"),
         path("strategy/v3/authoring", StrategyV3AuthoringView.as_view(), name="strategy-v3-authoring"),
         path("strategy/v3/validate", StrategyV3ValidateView.as_view(), name="strategy-v3-validate"),
+        path("strategy/v3/universe/members", StrategyV3UniverseMembersView.as_view(),
+             name="strategy-v3-universe-members"),
+        path("strategy/v3/universe/history", StrategyV3UniverseHistoryView.as_view(),
+             name="strategy-v3-universe-history"),
         path("strategy/position-fields", StrategyPositionFieldsView.as_view(), name="strategy-position-fields"),
         path("strategy/presets", StrategyPresetsView.as_view(), name="strategy-presets"),
         path("strategy/presets/<str:preset_id>", StrategyPresetView.as_view(), name="strategy-preset"),
