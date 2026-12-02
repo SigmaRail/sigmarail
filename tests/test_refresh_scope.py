@@ -435,7 +435,7 @@ CREATE TABLE daily_prices (ticker String, date Date, lastupdated DateTime) ENGIN
 -- lookback). DDD: the latest covered session is missing (a partly written
 -- insert). EEE: no rows at all. FFF (a fund): complete. BBB: complete, and its
 -- newer SEP session is a new session, not a gap. ZZZ has prices but no TICKERS
--- row, so the spine does not expect it.
+-- row; the spine keeps every SEP/SFP row (ADR 0024 rule 2), so it expects them.
 INSERT INTO daily_prices SELECT t, d, now() FROM base
 WHERE t IN ('AAA', 'BBB', 'FFF') OR (t = 'CCC' AND NOT (i BETWEEN 10 AND 19)) OR (t = 'DDD' AND i < 299);
 INSERT INTO sep SELECT 'ZZZ', d, p, p, p, p, 1000, p, now() FROM base WHERE t = 'BBB';
@@ -443,7 +443,9 @@ INSERT INTO sep SELECT 'ZZZ', d, p, p, p, p, 1000, p, now() FROM base WHERE t = 
 
 
 def _check_coverage(rows: dict) -> None:
-    assert set(rows) == {"CCC", "DDD", "EEE", "GGG"}
+    assert set(rows) == {"CCC", "DDD", "EEE", "GGG", "ZZZ"}
+    # ZZZ has no TICKERS row, and its SEP rows still belong in the spine.
+    assert rows["ZZZ"] == ["2024-01-01", "2025-02-21"]
     # CCC: a ten-session hole far older than any lookback.
     assert rows["CCC"] == ["2024-01-15", "2024-01-26"]
     assert rows["DDD"] == ["2025-02-21", "2025-02-21"]

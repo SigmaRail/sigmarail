@@ -349,21 +349,17 @@ def price_coverage_query() -> str:
     Returns (ticker, first_missing, last_missing). Only dates the price spine
     already covers count: later dates are new sessions. Value comparison cannot
     see a partly written insert, so keys are compared over full history.
+    The spine holds every SEP and SFP row whether or not TICKERS lists the
+    ticker (ADR 0024 rule 2), so every source key is expected; a key in both
+    tables is one spine row.
     """
     in_range = "ticker >= {lo:String} AND ({hi:String} = '' OR ticker < {hi:String})"
-    in_range_p = in_range.replace("ticker", "p.ticker")
     return f"""
 WITH
 src AS (
-    SELECT p.ticker AS ticker, p.date AS date
-    FROM sep AS p
-    INNER JOIN tickers AS tk FINAL ON tk.ticker = p.ticker AND tk.`table` IN ('SEP', 'stocks')
-    WHERE {in_range_p}
+    SELECT ticker, date FROM sep WHERE {in_range}
     UNION ALL
-    SELECT p.ticker AS ticker, p.date AS date
-    FROM sfp AS p
-    INNER JOIN tickers AS tk FINAL ON tk.ticker = p.ticker AND tk.`table` IN ('SFP', 'funds')
-    WHERE {in_range_p}
+    SELECT ticker, date FROM sfp WHERE {in_range}
 )
 SELECT s.ticker AS ticker, min(s.date) AS first_missing, max(s.date) AS last_missing
 FROM src AS s

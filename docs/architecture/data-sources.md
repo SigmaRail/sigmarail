@@ -21,7 +21,7 @@ Sharadar rewrites a ticker's whole history after a split (`close` and the rest) 
 - Every price-derived transform rewrites all tickers from the earliest action date, and from its own latest stored date for new sessions.
 - `sigmarail-populate --metrics all --plan` logs the plan and each transform's range without writing anything.
 
-`daily_prices` is SigmaRail's raw price spine built from SEP and SFP. LEAN reads raw bars from it and applies Sharadar splits and dividends itself, through factor files built from ACTIONS (#67).
+`daily_prices` is SigmaRail's raw price spine built from SEP and SFP. It keeps every SEP and SFP row whether or not TICKERS lists the ticker ([ADR 0024](../adr/0024-price-history-renames.md) rule 2). TICKERS only settles a ticker and date found in both tables: a `funds` label selects SFP, and otherwise SEP wins. The coverage check expects every SEP and SFP key in it. LEAN reads raw bars from it and applies Sharadar splits and dividends itself, through factor files built from ACTIONS (#67).
 
 ### Renames in stored history
 

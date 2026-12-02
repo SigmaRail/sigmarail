@@ -1,5 +1,5 @@
 -- kind=vendor_copy layer=L1
--- Unified equity+fund OHLCV spine (SEP/SFP price tables routed by Sharadar TICKERS labels).
+-- Unified equity+fund OHLCV spine: every SEP and SFP row (ADR 0024 rule 2).
 -- Episode B: L3 (01/03) may later read this instead of re-joining L0.
 CREATE TABLE IF NOT EXISTS daily_prices
 (
@@ -22,7 +22,10 @@ SETTINGS index_granularity = 8192;
 
 -- Managed transform view for target: daily_prices
 -- kind=vendor_copy layer=L1
--- Episode B: unified OHLCV from sep/sfp routed by Sharadar TICKERS labels.
+-- ADR 0024 rule 2: the price spine keeps every SEP and SFP row, whether or not
+-- TICKERS lists the ticker; TICKERS supplies metadata only. Where a ticker and
+-- date appear in both tables, a TICKERS funds label selects SFP, and
+-- otherwise SEP wins.
 --
 DROP VIEW IF EXISTS xform_daily_prices;
 
@@ -48,9 +51,17 @@ SELECT
     'SEP' AS source_table,
     p.open, p.high, p.low, p.close, p.volume, p.closeadj, p.closeunadj
 FROM sep AS p FINAL
-INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
 WHERE p.date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
   AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
+  -- A fund's row on a date SFP also has comes from SFP.
+  AND NOT (
+      p.ticker IN (SELECT ticker FROM tickers FINAL WHERE `table` IN ('SFP', 'funds'))
+      AND (p.ticker, p.date) IN (
+          SELECT ticker, date FROM sfp FINAL
+          WHERE date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
+            AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
+      )
+  )
 UNION ALL
 SELECT
     p.ticker,
@@ -59,6 +70,14 @@ SELECT
     'SFP' AS source_table,
     p.open, p.high, p.low, p.close, p.volume, p.closeadj, p.closeunadj
 FROM sfp AS p FINAL
-INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
 WHERE p.date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
-  AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker));
+  AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
+  -- Any other ticker's row on a date SEP also has comes from SEP.
+  AND NOT (
+      p.ticker NOT IN (SELECT ticker FROM tickers FINAL WHERE `table` IN ('SFP', 'funds'))
+      AND (p.ticker, p.date) IN (
+          SELECT ticker, date FROM sep FINAL
+          WHERE date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
+            AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
+      )
+  );
