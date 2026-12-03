@@ -1,6 +1,6 @@
 # 0055. Rules read a declared screen's daily components as of the data date
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-02, #263), by the Lead (ADR 0048)
 - **Date:** 2026-12-02
 - **Context doc:** [strategy-expression-architecture.md §4.2 and §4.4](../architecture/strategy-expression-architecture.md#42-expression-language). Builds on 0003, 0015, 0021, 0026, 0027, 0033, 0039 and 0045. Lifts 0052 rule 3's "no rule reads them" for 0052's stored components. Extends 0051 rule 7 and 0014 with screen components in the capture. Issue #260.
 
@@ -21,6 +21,7 @@
 5. **The run computes and captures them.** The capture runs each mask's range statement (0051 rule 4) over the run's decision dates, then 0052's rollup. Its reads start early enough for the mask's history warm-up (0039) and one prior session. It always computes in full, and it never reads `screen_membership` or waits for a backfill.
    - At capture time the values equal the stored facts. Restatements may change the stored rows later, and a re-run uses its capture (0014).
    - A live run computes each decision's values from the warehouse after that night's populate.
+   - The capture logs each mask's compute time. There is no cap; one can follow if those timings call for it.
    - Optimization candidates share a capture only when their resolved masks are identical, as for queries (0014).
 6. **Registration** follows 0051 rule 5, with the param values each revision saves or runs. Optimization candidates don't register. A run started from a candidate does.
 7. **Validation and editing.** These are diagnostics (0027):
@@ -42,4 +43,4 @@ The owner wants rules to read stored screen metrics, point-in-time with no look-
 
 - **Spec:** `screens` in the outline (`OPTIONAL_TOP_LEVEL`) and in `diagnose`, `items` and `from_items`; `set_screen`; `scr` in `COMMON_NAMESPACES`, with fields generated per declared name; checks and generated documents. Changes to `SOURCES` paths refresh the lock.
 - **Capture and runtime:** the capture gains a screens section, and the runtime a `scr` lookup with its own reads-screens check. These are new code, not a copy of `mkt`.
-- **Out of scope:** history of a screen's components in rules, for example members rising over 10 sessions.
+- **Out of scope:** history of a screen's components in rules, for example members rising over 10 sessions. That is #264, a later record. Sector-level components, such as members in the row's own sector, aren't readable either; this is noted on #264.
