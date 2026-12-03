@@ -65,3 +65,6 @@ Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
 | [0048](0048-merge-on-green-and-lead-acceptance.md) | Merge on green; the Lead accepts records within the guidelines | Accepted | who merges, who accepts design records, what needs the owner |
 | [0049](0049-raw-history-inputs.md) | A history input may read raw prices when its result carries no price basis | Accepted | `raw` fields inside `lag`, `window`, `count`, `since` or `value_at`; price-level history |
 | [0050](0050-order-side.md) | Execution rules read the order's side | Accepted | Execution rules, `order` fields, buy-only order types, sizing of stop or limit orders |
+| [0051](0051-stored-screen-membership.md) | Screen membership is stored for every session, keyed by the query's mask hash | Accepted | screen or Universe membership history, saved screens, the mask hash, range lowering, `screen_membership` |
+| [0052](0052-screen-metrics-rollup.md) | Each stored screen has a daily rollup of components, including an equal-weight return | Accepted | screen metrics, sector mix over time, `screen_metrics_daily`, screen indexes and comparisons |
+| [0053](0053-bucket-aggregation.md) | Long ranges aggregate every session in a calendar bucket; no single day stands for a bucket | Accepted | downsampling, chart resolution, Universe history endpoints, bucketed series |
