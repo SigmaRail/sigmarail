@@ -26,7 +26,7 @@
    - a history node is unknown wherever the per-date warm-up window (`history_from`) holds too few sessions (0039).
 
    Tests compare the two statements on every date of a synthetic fixture, and on sampled production dates.
-5. **Registration.** A hash is registered for each saved screen, for the current revision of each saved strategy, and for every revision that has run. A hash that no saved screen or current revision references is dropped after 30 days. A hash that a run references is never dropped.
+5. **Registration.** A hash is registered for each saved screen, for the current revision of each saved strategy, and for every revision that has run. A hash that no saved screen or current revision references is dropped 30 days after the last one stopped referencing it. A hash that a run references is never dropped.
 6. **Backfill, append and refresh.** A newly registered hash queues one backfill over the screener's full history. Updates then follow the screener's own rows:
    - **New sessions:** the nightly populate appends them for every registered hash.
    - **Screener rewrites:** any refresh, rebuild or schema change that rewrites screener rows recomputes every mask on the dates it rewrote, plus the following 504 sessions for masks with history nodes.
