@@ -42,6 +42,7 @@ export function membershipPanes(summary: Pick<UniverseRangeSummary, "dates" | "m
       kind: "line",
       title: "Members",
       showValue: false,
+      integer: true,
       color: MEMBERS_COLOR,
       data: dates.map((time, i) => ({ time, value: summary.member_counts?.[i] ?? 0 })),
     }],
@@ -78,7 +79,7 @@ export function membershipPanes(summary: Pick<UniverseRangeSummary, "dates" | "m
         kind: "area" as const,
         color: sectorColor(sector).hex,
         data: cumulative[i]!,
-        priceScaleId: "sector-share",
+        // The pane's own right scale, which shows its labels (a custom id is an unlabelled overlay).
         range: { min: 0, max: 100 },
         percent: true,
         showValue: false,
@@ -174,7 +175,8 @@ export function MembershipPriceChart({
     <div className="min-w-0 space-y-1.5" data-testid="membership-price-chart">
       <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-ink-muted">
         <span>
-          <span className="font-semibold text-ink">{ticker}</span> price · members · sector mix (100% stacked)
+          <span className="font-semibold text-ink">{ticker}</span>
+          <span className="hidden sm:inline"> price · members · sector mix (100% stacked)</span>
           {candlesQuery.isPlaceholderData ? <span className="text-ink-faint"> · loading {ticker}…</span> : null}
         </span>
         {onOpenTicker ? (
@@ -210,12 +212,12 @@ export function MembershipPriceChart({
       )}
       {/* #255: one readout line under the crosshair (or the latest date), not a 13-item legend. */}
       {readout ? (
-        <p data-testid="membership-readout" className="font-mono text-[10px] text-ink-muted">
+        <p data-testid="membership-readout" className="break-words font-mono text-[10px] text-ink-muted">
           <span className="text-ink">{readout.date}</span>
           {" · "}
           <span style={{ color: MEMBERS_COLOR }}>members {readout.members.toLocaleString()}</span>
           {readout.shares.slice(0, READOUT_SECTORS).map(({ sector, share }) => (
-            <span key={sector} className="whitespace-nowrap">
+            <span key={sector}>
               {" · "}
               <span className="mr-0.5 inline-block h-1.5 w-1.5 rounded-full align-middle"
                 style={{ backgroundColor: sectorColor(sector).hex }} />

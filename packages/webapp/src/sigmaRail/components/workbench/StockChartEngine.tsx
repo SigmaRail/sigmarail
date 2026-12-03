@@ -59,6 +59,8 @@ export type ChartPaneSeries = {
   range?: { min: number; max: number };
   /** Values read as percentages on the scale (``42%``). */
   percent?: boolean;
+  /** Values are counts: whole numbers on the scale. */
+  integer?: boolean;
   /** Show the value label on the scale; default when the series has a title (#255). */
   showValue?: boolean;
 };
@@ -914,7 +916,9 @@ export function StockChartEngine({
           ...(range ? { autoscaleInfoProvider: () => ({ priceRange: { minValue: range.min, maxValue: range.max } }) } : {}),
           ...(spec.percent
             ? { priceFormat: { type: "custom" as const, minMove: 1, formatter: (value: number) => `${Math.round(value)}%` } }
-            : {}),
+            : spec.integer
+              ? { priceFormat: { type: "price" as const, precision: 0, minMove: 1 } }
+              : {}),
         };
         // On 1W the price bars sit on each week's Monday: put the pane points there too, the
         // week's last value winning, so the panes line up with the bars (#240 review).
@@ -1304,7 +1308,9 @@ export function StockChartEngine({
         position: "aboveBar",
         color: "#f59e0b",
         shape: "arrowDown",
-        text: compact ? "Screen" : `📍 Screen (${screenAsOfDate})`,
+        // A compact chart shows just the arrow: its date is in the header, and a label at the
+        // right edge would be cut off (#255).
+        text: compact ? "" : `📍 Screen (${screenAsOfDate})`,
         size: 1.3,
       });
     }
