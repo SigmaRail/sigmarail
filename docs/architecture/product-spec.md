@@ -1,6 +1,6 @@
 # SigmaRail product spec
 
-**Status:** Accepted (2026-12-03). It records the owner's answers in the Lead chat of 2026-12-03, issue #266. Where it uses an accepted record, the record is cited. Scope changes to ADR 0011 are proposed in [ADR 0056](../adr/0056-v1-scope-intraday-timing-and-snaptrade.md).
+**Status:** Accepted (2026-12-03, #268). It records the owner's answers in the Lead chat of 2026-12-03, issue #266. Where it uses an accepted record, the record is cited. Scope changes to ADR 0011 are proposed in [ADR 0056](../adr/0056-v1-scope-intraday-timing-and-snaptrade.md).
 
 ## 1. Purpose
 
@@ -18,7 +18,7 @@ One loop, from an idea to money at risk. Each step names the record that governs
 2. **Screen → strategy.** A version 3 document with five slots: Universe, Alpha, Portfolio, Risk and Execution ([0009](../adr/0009-strategy-document-v3.md)). People and agents edit the same document ([0026](../adr/0026-shared-strategy-editing.md)), and Studio explains each slot ([0054](../adr/0054-slot-authoring-facts.md)).
 3. **Strategy → backtest.** Run inputs are captured ([0014](../adr/0014-run-input-capture.md)). Costs are stated ([0046](../adr/0046-cost-expressions.md)).
 4. **Backtest → evidence.** The Risk role sets the strategy's success criteria and signs off before its runs count ([0036](../adr/0036-risk-sign-off.md)). The Validator's decision gates paper trading ([0037](../adr/0037-validator-gate.md)).
-5. **Paper → live.** Promotion from paper to live follows the targets Risk set.
+5. **Paper → live.** Promotion from paper to live follows the targets Risk set (answer 3). The gate's contract is its own record. Until then, today's live checks apply: a qualifying backtest (0011) and 0037.
 6. **Daily operation.** The routines in section 5.
 
 ## 4. The owner's answers
