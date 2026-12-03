@@ -1,0 +1,131 @@
+"""ADR 0028 rule 4: daily-bar fills of resting orders, on synthetic bars."""
+
+from __future__ import annotations
+
+import pytest
+
+from sigmarail_lab.v3.fills import (
+    DailyBar,
+    Fill,
+    attached_stop_in_entry_bar,
+    buy_stop,
+    buy_stop_limit,
+    limit_day,
+    sell_stop,
+    sell_stop_and_limit,
+)
+
+
+def bar(o, h, l, c):
+    return DailyBar(o, h, l, c)
+
+
+# ----- buy stop ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("b, expected", [
+    (bar(98, 103, 97, 101), 100.0),   # trades through the stop during the session
+    (bar(104, 106, 103, 105), 104.0),  # gaps above the stop: fills at the open
+    (bar(97, 100, 96, 99), 100.0),    # the high just touches it
+])
+def test_a_buy_stop_fills_at_the_higher_of_the_open_and_the_stop(b, expected):
+    assert buy_stop(100.0, b) == Fill(expected, reason=buy_stop(100.0, b).reason)
+    assert not buy_stop(100.0, b).assumed
+
+
+def test_a_buy_stop_below_the_high_never_fills():
+    assert buy_stop(100.0, bar(97, 99.9, 95, 99)) is None
+
+
+# ----- buy stop-limit ------------------------------------------------------------------------
+
+
+def test_a_buy_stop_limit_fills_like_a_stop_up_to_its_limit():
+    assert buy_stop_limit(100.0, 101.0, bar(98, 103, 97, 101)).price == 100.0
+    assert buy_stop_limit(100.0, 101.0, bar(100.5, 103, 99, 102)).price == 100.5
+
+
+def test_a_buy_stop_limit_gapping_above_its_limit_does_not_fill():
+    assert buy_stop_limit(100.0, 101.0, bar(102, 105, 101.5, 104)) is None
+
+
+def test_a_stop_limit_below_its_stop_is_refused():
+    with pytest.raises(ValueError, match="below its stop"):
+        buy_stop_limit(100.0, 99.0, bar(98, 103, 97, 101))
+
+
+# ----- day limits ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("side, b, expected", [
+    ("buy", bar(102, 103, 99, 101), 100.0),    # the low reaches the limit
+    ("buy", bar(98, 101, 97, 100), 98.0),      # gaps below the limit: fills at the open
+    ("buy", bar(101, 103, 100.5, 102), None),  # never reaches it
+    ("sell", bar(98, 101, 97, 100), 100.0),    # the high reaches the limit
+    ("sell", bar(102, 104, 101, 103), 102.0),  # gaps above: fills at the open
+    ("sell", bar(97, 99.5, 96, 99), None),
+])
+def test_a_day_limit_fills_at_the_limit_or_a_better_open(side, b, expected):
+    fill = limit_day(side, 100.0, b)
+    assert (fill.price if fill else None) == expected
+
+
+# ----- sell stop -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("b, expected", [
+    (bar(93, 94, 89, 91), 90.0),   # trades through the stop
+    (bar(88, 89, 85, 86), 88.0),   # gaps below it: fills at the open, worse than the stop
+    (bar(92, 95, 90.5, 94), None),
+])
+def test_a_resting_sell_stop_fills_at_the_lower_of_the_open_and_the_stop(b, expected):
+    fill = sell_stop(90.0, b)
+    assert (fill.price if fill else None) == expected
+
+
+# ----- the attached stop in its entry bar ----------------------------------------------------
+
+
+def test_an_entry_at_the_open_then_a_low_through_the_stop_stops_out():
+    # A buy stop gapped open at 104; the low later reached the 96 stop.
+    fill = attached_stop_in_entry_bar(96.0, entry_price=104.0, bar=bar(104, 105, 95, 98))
+    assert (fill.price, fill.assumed) == (96.0, False)
+
+
+def test_an_entry_during_the_session_and_a_close_below_the_stop_stops_out():
+    fill = attached_stop_in_entry_bar(96.0, entry_price=100.0, bar=bar(98, 101, 94, 95))
+    assert (fill.price, fill.assumed) == (96.0, False)
+
+
+def test_an_entry_during_the_session_and_a_low_through_the_stop_is_assumed_to_stop_out():
+    # The low may have come before the entry, or after; rule 4 assumes the worse.
+    fill = attached_stop_in_entry_bar(96.0, entry_price=100.0, bar=bar(98, 101, 95, 99))
+    assert (fill.price, fill.assumed) == (96.0, True)
+    assert "assumed" in fill.reason
+
+
+def test_an_entry_bar_that_stays_above_the_stop_keeps_the_position():
+    assert attached_stop_in_entry_bar(96.0, entry_price=100.0, bar=bar(98, 101, 96.5, 99)) is None
+
+
+# ----- a sell stop and a sell limit in one bar ------------------------------------------------
+
+
+def test_a_bar_reaching_both_is_assumed_to_stop_out_first():
+    which, fill = sell_stop_and_limit(90.0, 110.0, bar(100, 112, 88, 105))
+    assert (which, fill.price, fill.assumed) == ("stop", 90.0, True)
+
+
+@pytest.mark.parametrize("b, expected", [
+    (bar(89, 112, 85, 100), ("stop", 89.0)),    # opens through the stop
+    (bar(111, 115, 88, 100), ("limit", 111.0)),  # opens through the limit
+    (bar(100, 112, 95, 105), ("limit", 110.0)),  # only the limit
+    (bar(100, 105, 88, 95), ("stop", 90.0)),     # only the stop
+])
+def test_the_open_or_a_single_trigger_decides_without_assuming(b, expected):
+    which, fill = sell_stop_and_limit(90.0, 110.0, b)
+    assert (which, fill.price) == expected and not fill.assumed
+
+
+def test_neither_reached_keeps_the_position():
+    assert sell_stop_and_limit(90.0, 110.0, bar(100, 105, 95, 101)) is None

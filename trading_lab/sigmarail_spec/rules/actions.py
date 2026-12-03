@@ -252,31 +252,64 @@ class PauseEntriesAction(Action):
 # --- Execution --------------------------------------------------------------------------
 
 
+#: ADR 0028 rule 1: the sessions each order type may rest for, and the prices it needs.
+ORDER_TABLE: dict[str, tuple[frozenset[str], frozenset[str]]] = {
+    "market": (frozenset({"open", "close"}), frozenset()),
+    "limit": (frozenset({"open", "close", "day"}), frozenset({"limit"})),
+    "stop": (frozenset({"day"}), frozenset({"stop"})),
+    "stop_limit": (frozenset({"day"}), frozenset({"stop", "limit"})),
+}
+
+
 class OrderAction(Action):
-    """Order instructions for a target. ``limit`` is required for, and only for, limit orders."""
+    """Order instructions for a target (ADR 0028 rule 1).
+
+    Each order type rests for the sessions and needs exactly the prices of ``ORDER_TABLE``:
+    ``market`` at the open or close; ``limit`` at the open, close or for the whole ``day``;
+    ``stop`` and ``stop_limit`` for the ``day``. Prices are raw (ADR 0015). ``stop`` and
+    ``stop_limit`` are buy orders: a sell stop is Risk's ``set_stop``. ``attach_stop`` is a
+    protective sell stop that rests once the entry fills.
+    """
 
     type: Literal["order"] = "order"
     order_type: fx.OrderType
     session: fx.OrderSession
     limit: Expr | None = None
     tif: fx.TimeInForce = "day"
-    numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (NumericInput("limit", RAW_PRICE),)
+    stop: Expr | None = None
+    attach_stop: Expr | None = None
+    numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (
+        NumericInput("limit", RAW_PRICE), NumericInput("stop", RAW_PRICE), NumericInput("attach_stop", RAW_PRICE),
+    )
 
     @model_validator(mode="after")
-    def _limit_matches_type(self) -> OrderAction:
-        if self.order_type == "limit" and self.limit is None:
-            raise ValueError("a limit order needs a limit price")
-        if self.order_type == "market" and self.limit is not None:
-            raise ValueError("a market order has no limit price")
+    def _matches_the_order_table(self) -> OrderAction:
+        sessions, prices = ORDER_TABLE[self.order_type]
+        if self.session not in sessions:
+            raise ValueError(f"a {self.order_type} order rests at the {' or '.join(sorted(sessions))}, "
+                             f"not at the {self.session}")
+        for price in ("limit", "stop"):
+            given = getattr(self, price) is not None
+            if price in prices and not given:
+                raise ValueError(f"a {self.order_type} order needs a {price} price")
+            if price not in prices and given:
+                raise ValueError(f"a {self.order_type} order has no {price} price")
         return self
 
     def _effect(self, symbol, numbers):
-        return fx.Order(symbol, self.order_type, self.session, numbers.get("limit"), self.tif)
+        return fx.Order(symbol, self.order_type, self.session, numbers.get("limit"), self.tif,
+                        numbers.get("stop"), numbers.get("attach_stop"))
 
     def describe(self) -> str:
-        text = f"place a {self.order_type} order at the {self.session}"
+        if self.order_type in ("stop", "stop_limit"):
+            text = f"place a buy {self.order_type.replace('_', '-')} order for the day, triggered at {self.stop.describe()}"
+        else:
+            session = "for the day" if self.session == "day" else f"at the {self.session}"
+            text = f"place a {self.order_type} order {session}"
         if self.limit is not None:
             text += f" limited to {self.limit.describe()}"
+        if self.attach_stop is not None:
+            text += f", with a protective stop at {self.attach_stop.describe()} once filled"
         return text + f", good for the {self.tif}"
 
 
@@ -294,6 +327,7 @@ ACTION_TYPES: tuple[type[Action], ...] = (
 
 __all__ = [
     "ACTION_TYPES",
+    "ORDER_TABLE",
     "Action",
     "ActionModel",
     "CooldownAction",
