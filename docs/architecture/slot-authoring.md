@@ -1,6 +1,6 @@
 # Slot authoring: technical design
 
-**Status:** Proposed (#259). Implements [ADR 0054](../adr/0054-slot-authoring-facts.md). Builds on [strategy-editing.md](strategy-editing.md) (saving, operations, merge) and ADRs 0006, 0026, 0027, 0038 and 0040, and on proposed ADR 0051 (stored screen membership, PR #258). Describes `main` at `94f7a54`.
+**Status:** Accepted (2026-12-02, #261). Implements [ADR 0054](../adr/0054-slot-authoring-facts.md). Builds on [strategy-editing.md](strategy-editing.md) (saving, operations, merge) and ADRs 0006, 0026, 0027, 0038 and 0040, and on proposed ADR 0051 (stored screen membership, PR #258). Describes `main` at `94f7a54`.
 
 Studio should explain what each of the five slots is for and show each rule's conditions one per line. On a chosen date it shows which condition binds, checks one ticker against every condition, shows what the strategy contains and what it lacks, and offers well-known methods as ordinary rules. Nothing here changes the strategy document format.
 
@@ -83,7 +83,7 @@ Machine checks:
 - **Initial stop:** a rule of that kind with a `set_stop` action.
 - **Order side:** a buy can come from any entry effect, and a sell from any exit effect. The check passes when some Execution rule's `when` doesn't test `order.side`, or tests it for that side.
 
-The runtime still fails a target that no Execution rule matches (`NotRunnable`, 0006). A static diagnostic for that would be a new record, and it is listed as an open question on #259.
+The runtime still fails a target that no Execution rule matches (`NotRunnable`, 0006). A static diagnostic for it is designed in #262.
 
 Candidate coverage items that need a machine definition first are left out for now. One example is "a buy stop for a pivot setup", which needs the pivot as a declared fact.
 
@@ -94,7 +94,7 @@ File: `packages/sigmarail-spec/methods/<id>.json`, validated by a Spec schema.
 | Key | Content |
 |---|---|
 | `id`, `title`, `summary` | the method's name and one paragraph |
-| `sources` | `[{author, title, year, url?, note}]`: the book or paper the rules follow |
+| `sources`, `unverified` | `[{author, title, year, url?, note}]`: the verified book or paper the rules follow; `unverified` is true when the list is empty |
 | `slots` | the slots it adds rules to |
 | `params`, `requires` | the params it declares, prefixed by `id`; the catalog fields it reads |
 | `deviations` | where the rules differ from the source, for example a proxy for a field we don't have |
@@ -102,7 +102,7 @@ File: `packages/sigmarail-spec/methods/<id>.json`, validated by a Spec schema.
 
 The file writes ids and param names with the method prefix already applied, and its expressions refer to params by those names, so nothing is rewritten on insert. Insertion sends the operations to the edit endpoint with the base hash. Studio first shows the diff, and the person accepts it or not. A collision with an existing id or param is refused, with the names listed. That includes inserting the same method twice. A method that adds Risk rules sets `risk.mode` to `rules` and adds its rules after any that already exist.
 
-Initial methods and the sources to verify while writing them:
+Initial methods and the sources to verify while writing them. The builder checks each citation against the source before the method enters the catalog. A method with no verified source ships with an empty `sources` list and `"unverified": true`, and Studio shows it as unverified.
 
 | Method | Slots | Starts from (`packages/sigmarail-spec/`) | Source to cite |
 |---|---|---|---|
@@ -123,7 +123,7 @@ A Spec test applies every method to each v3 example and to a minimal runnable fi
 ## 6. Authoring help
 
 - **Field picker.** Fields grouped by `FieldSpec.group`, each with its description, type and basis (0015). Choosing one inserts a `ref`.
-- **Plain-language requests** (ADR 0054 rule 6). The request goes to an agent, which returns 0026 operations against the current hash. Studio shows the diff and the diagnostics the result would have, and applies the operations only on accept. A stale hash is merged as in strategy-editing.md §6.4.
+- **Plain-language requests** (ADR 0054 rule 6). The person asks their own Claude, which edits through SigmaRail MCP and returns 0026 operations against the current hash. Studio adds no agent runtime. Studio shows the diff and the diagnostics the result would have, and applies the operations only on accept. A stale hash is merged as in strategy-editing.md §6.4.
 - **Coverage requirements** stand in for cross-slot lint (§4).
 
 ## 7. Delivery
@@ -151,4 +151,4 @@ Stages 2, 3 and 4 can be built in parallel after stage 1. Each stage regenerates
 
 ## 9. Not in scope
 
-Changing the strategy document format; conditions stored as their own objects; making any coverage requirement block runs; funnels over date ranges (after 0051 lands); choosing where the in-Studio agent runs (an open question on #259).
+Changing the strategy document format; conditions stored as their own objects; making any coverage requirement block runs; funnels over date ranges (after 0051 lands); an in-app chat panel (it needs its own record).

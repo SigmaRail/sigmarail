@@ -1,6 +1,6 @@
 # 0054. Studio's slot authoring is built from Spec facts: slot jobs, condition trees, requirements and methods
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-02, #261), by the Lead (ADR 0048)
 - **Date:** 2026-12-02
 - **Context doc:** [slot-authoring.md](../architecture/slot-authoring.md) covers the UI and delivery. Builds on 0003, 0006, 0026, 0027 and 0040. Refines 0038 rule 1: Validate's result gains `requirements`. Refines [strategy-editing.md §3.3](../architecture/strategy-editing.md#33-rule-descriptions). Issue #259.
 
@@ -38,15 +38,15 @@
    - **`run`:** exactly the diagnostics that exist today. These are `missing_query`, `missing_ticker`, `empty_slot` (Universe, Alpha, Portfolio, Execution), `missing_value` for each allocation field, and expression, action and setup-name checks. They block runs (0027).
    - **`coverage`:** states only whether the document contains something. Examples are a `security_type` filter, a `closeunadj` floor, an exit for each setup, and an Execution rule for each order side the slots can produce. A coverage requirement never blocks a run and never names a method.
 
-   Diagnostics stay the only run gate (0038 rule 3). Turning a coverage item into a diagnostic needs its own record.
+   Diagnostics stay the only run gate (0038 rule 3). Coverage items never block runs. A static diagnostic for an order that no Execution rule can match is designed separately, in #262. Until it lands, the run-time `NotRunnable` (0006) stays.
 5. **Methods are version 3 edit operations with sources.** The Spec holds a method catalog: one file per method under `packages/sigmarail-spec/methods/`. Each file declares:
    - its sources and the slots it fills;
    - its params and the data fields it requires;
    - how it differs from its sources;
    - the 0026 operations that insert it.
 
-   The file writes rule ids and param names already prefixed with the method id, so nothing is rewritten when it is inserted. Inserting applies the operations against a base hash, like any edit. Nothing is applied implicitly, and a name collision is refused. The catalog replaces the schema 2 setup recipes.
-6. **Agent proposals are operations shown as a diff.** A plain-language request returns 0026 operations and the diff they would make. Studio applies them only when the person accepts.
+   The file writes rule ids and param names already prefixed with the method id, so nothing is rewritten when it is inserted. Inserting applies the operations against a base hash, like any edit. Nothing is applied implicitly, and a name collision is refused. Before a method enters the catalog, its builder verifies each cited source. A method with no verified source ships without a citation and is marked `unverified`. The catalog replaces the schema 2 setup recipes.
+6. **Agent proposals are operations shown as a diff.** This record adds no agent runtime. A plain-language request goes to the person's own Claude through SigmaRail MCP. The agent's 0026 operations appear in Studio as a diff on the shared document, and Studio applies them only when the person accepts. An in-app chat panel would need its own record.
 
 ## Why
 

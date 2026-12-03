@@ -7,7 +7,7 @@ Living design documents. Each states its status and the revision it describes. D
 | [system-architecture.md](system-architecture.md) | Accepted | services, layers and owners, main flows, migration away from `studio/` (ADR 0029) |
 | [strategy-expression-architecture.md](strategy-expression-architecture.md) | Accepted | expressions, metrics, queries, rules, slots, runs, MCP surface |
 | [strategy-editing.md](strategy-editing.md) | Accepted | saving, edit operations, merging, save history, admission of incomplete strategies (ADR 0026, 0027) |
-| [slot-authoring.md](slot-authoring.md) | Proposed | slot jobs, structured conditions, funnels and ticker checks, requirements, method library, authoring help (ADR 0054) |
+| [slot-authoring.md](slot-authoring.md) | Accepted | slot jobs, structured conditions, funnels and ticker checks, requirements, method library, authoring help (ADR 0054) |
 | [spy-buy-and-hold-trace.md](spy-buy-and-hold-trace.md) | Analysis | SPY buy-and-hold traced through the current code |
 | [reference/spy-buy-and-hold.md](reference/spy-buy-and-hold.md) | Accepted | SPY expected results; acceptance test for the slot framework |
 | [reference/liquid-universe.md](reference/liquid-universe.md) | Accepted | screening, price basis, missing history, incomplete-strategy rejection |
