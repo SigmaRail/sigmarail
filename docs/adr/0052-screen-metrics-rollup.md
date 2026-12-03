@@ -1,6 +1,6 @@
 # 0052. Each stored screen has a daily rollup of components, including an equal-weight return
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-02, #258), by the Lead (ADR 0048)
 - **Date:** 2026-12-02
 - **Context doc:** [strategy-expression-architecture.md §4.3 Metrics and §4.8 Recipes](../architecture/strategy-expression-architecture.md#43-metrics). Builds on 0002, 0003, 0016, 0023, 0032, 0042, 0047 and 0051. Issue #257.
 

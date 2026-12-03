@@ -1,6 +1,6 @@
 # 0051. Screen membership is stored for every session, keyed by the query's mask hash
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-02, #258), by the Lead (ADR 0048)
 - **Date:** 2026-12-02
 - **Context doc:** [strategy-expression-architecture.md §4.4 Queries](../architecture/strategy-expression-architecture.md#44-queries). Builds on 0002, 0003, 0014, 0018, 0031, 0032, 0034, 0039 and 0047. Issue #257.
 
