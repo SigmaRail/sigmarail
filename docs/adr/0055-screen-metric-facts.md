@@ -13,7 +13,7 @@
    - **Self-contained:** no saved screen is referenced by id, because a saved screen can change after a run.
 2. **Facts for rules.** Every slot's rules can read `scr.<name>_<component>` for each declared screen and for `universe`.
    - **Components:** 0052 rule 1's `members`, `entries`, `exits`, `ew_return`, `ew_unpriced`, `rs_rating_p10` … `_p90`, `rs_rating_known` and `classification_pit_members`.
-   - **Names:** the catalog generates one field per declared name and component, and refs resolve against that list, not by splitting the name. The suffixes are coined, as 0045 notes for `grp`.
+   - **Names:** the catalog generates one field per declared name and component, and refs resolve against that list, not by splitting the name. The suffixes are coined, as 0045 notes for `grp`. Every `scr` field is a number with basis `none` (0015): none is a price level.
    - **Labels:** generated field descriptions name 0052's conventions, for example "equal-weight, held from the prior session".
    - **Not in `regime`:** `regime.weights` still names `mkt` fields only (0033).
 3. **As of the data date, with no look-ahead.** A rule reads the component row dated the decision's data date (0015), the date `mkt` and the screener are read on. Every input to that row, including `ew_return` over the two sessions ending there, is known before the decision. A missing row or an unknown component makes the field unknown (0003). Forward returns, bucketed values (0053) and on-demand aggregates (0052 rule 5) can't be read.
@@ -27,6 +27,7 @@
    - a `scr` ref to an undeclared name or component, which includes a screen removed while a rule still reads it;
    - a mask that fails the query checks;
    - a screen declared as `universe`;
+   - two declared names that generate the same field, for example `x` (`x_classification_pit_members`) and `x_classification_pit` (`…_members`);
    - a `scr.universe_*` ref when the Universe query is null.
 
    A new `set_screen` operation (name, mask or null) edits one screen, as `set_regime` does (0026 rule 5). The merge item is `screens.<name>` (0026 rule 4).
