@@ -832,7 +832,6 @@ def _scoped_populator(target, tickers):
     pop._get_transform_specs = lambda metrics: [_spec(m, "ticker") for m in metrics]
     pop._warn_on_empty_targets = lambda specs: None
     pop._verify_screener_price_tech_coverage = lambda end: None
-    pop._refresh_screens = lambda: None  # stored screens are tested in tests/test_screen_store.py
     return pop
 
 
