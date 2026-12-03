@@ -606,6 +606,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if costs is None or hasattr(costs, "commission") or not event.FillQuantity:
             return event
         record = self._orders.get(int(order.Id), {})
+        if record.get("fill_quantity"):
+            # ADR 0046 rule 4: a capped order's rest expires. LEAN may offer the order again
+            # before the next decision cancels it; it takes no second fill.
+            return OrderEvent(order, self.UtcTime, OrderFee.Zero)
         ticker = self._ticker_of(asset.Symbol)
         side = "buy" if order.Quantity > 0 else "sell"
         authored = {"moo": ("market", "open"), "limit_day": ("limit", "day"), "stop_day": ("stop", "day"),
@@ -625,9 +629,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                                            "slippage": abs(fill.fill_price - float(event.FillPrice)) * fill.quantity,
                                            "commission": fill.commission, "fees": fill.fees}
         if fill.quantity == 0:
-            event.Status = OrderStatus.Submitted  # the limit allows no shares: nothing fills
-            event.FillQuantity = 0
-            return event
+            return OrderEvent(order, self.UtcTime, OrderFee.Zero)  # the limit allows no shares
         if fill.quantity < abs(int(order.Quantity)):
             event.Status = OrderStatus.PartiallyFilled  # the rest expires (rule 4)
         event.FillQuantity = fill.quantity if side == "buy" else -fill.quantity

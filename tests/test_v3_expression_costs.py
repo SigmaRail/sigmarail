@@ -88,6 +88,9 @@ def _algorithm(harness, costs):
     algorithm._last_data_through = "2025-06-02"
     algorithm._orders = {5: {"order_type": "moo"}}
     algorithm._ticker_of = lambda symbol: "AAA"
+    algorithm.UtcTime = "now"
+    harness.OrderEvent = lambda order, time, fee: types.SimpleNamespace(FillQuantity=0, FillPrice=0.0, Status="open")
+    harness.OrderFee = types.SimpleNamespace(Zero=0)
     return algorithm
 
 
@@ -137,3 +140,18 @@ def test_the_report_totals_each_term_and_counts_partial_orders():
     assert v3_cost_totals({"orders": orders}) == {"fills": 2, "slippage": 100.0, "commission": 2.0,
                                                   "fees": pytest.approx(1.39), "partial_orders": 1}
     assert v3_cost_totals({"orders": [{"events": [{"fill_quantity": 1}]}]}) is None
+
+
+def test_a_capped_order_takes_no_second_fill_before_it_expires(harness):
+    """#242's first LEAN run: LEAN offered the capped market order again the same session, and a
+    second capped fill took it past its ordered quantity."""
+    algorithm = _algorithm(harness, V2)
+    first = _fill(algorithm, 1000)
+    algorithm._orders[5]["fill_quantity"] = first.FillQuantity  # OnOrderEvent records the fill
+    again = _fill(algorithm, 1000)
+    assert (first.FillQuantity, again.FillQuantity) == (500, 0)
+
+
+def test_a_limit_that_allows_no_shares_fills_nothing(harness):
+    algorithm = _algorithm(harness, {**V2, "max_fill_quantity": lit(0)})
+    assert _fill(algorithm, 1000).FillQuantity == 0
