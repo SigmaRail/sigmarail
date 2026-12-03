@@ -17,7 +17,7 @@
    | `classification_pit_members` | members whose row has `classification_pit` true (0047) |
 
 2. **By sector.** `screen_metrics_sector_daily (screen_hash, date, sector, security_type, members, entries, exits)` stores the row's point-in-time `sector` and `security_type` as values (0047). Readers apply 0016 rule 5's labels. Today's v3 code puts every blank sector under "Unknown" (`universe_v3_results.py:25`), and that is corrected when it moves to this table.
-3. **Evaluation conventions, not strategy rules.** `ew_return` describes the screen as an index: equal weight, rebalanced at each close, holding the prior session's members. It never holds a stock before the screen selects it. These tables are not in the query catalog, and rules can't read them. Letting a strategy read a screen's metrics would need its own record.
+3. **Evaluation conventions, not strategy rules.** `ew_return` describes the screen as an index: equal weight, rebalanced at each close, holding the prior session's members. It never holds a stock before the screen selects it. Wherever a value is shown, the UI labels its convention, for example "equal-weight, held from the prior session". These tables are not in the query catalog, and no rule reads them under this record.
 4. **Recipes:** the index level is the running product of `1 + ew_return`. Retention is `members − entries`. A screen compared with SPY, with another screen or with `regime_signals_canonical` (#254) is a join on `date`. These are views or Studio calculations, as 0023 rule 3 treats breadth states.
 5. **On-demand aggregates.** Any other aggregate is SQL over `screen_membership` joined to a warehouse table and grouped by date or bucket (0053), run by the backend. It is not stored and has no Spec grammar.
    - Members' forward returns are one of these: means of `screener_forward_returns_daily` (`FINAL`) with known counts.
@@ -33,3 +33,4 @@ The owner wants metrics over the sets of stocks that screens define, correct at 
 - The warehouse gains two tables and a transform after the membership step. The backend's Universe history endpoints read them.
 - Sector shares before 0047's deployment come from rows with `classification_pit` false. Charts can show `classification_pit_members ÷ members`.
 - Each further stored component needs a new record, as in 0023.
+- **Future work (#260):** the owner wants rules to read screen metrics. A follow-up record will define this as point-in-time reads with no look-ahead, after 0051–0053 are accepted.

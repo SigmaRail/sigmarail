@@ -23,7 +23,7 @@
    A session with no members adds no member-days and counts in `sessions`. Every value is stored per session, so a range's first session uses its stored `ew_return`, which already reads the prior session.
 3. **Partial buckets.** The first and last buckets cover only the sessions inside the range, and their `sessions` say so. They are drawn as they are, not scaled.
 4. **No point sampling.** No series reports one session's value as a bucket's value. `sample_sessions` and `max_points` in `universe_v3_results.py` are removed along with the per-session re-runs.
-5. **Evaluation conventions.** These rules describe how Studio and the API summarise a screen. They aren't strategy behaviour, and rules don't read them (0052 rule 3).
+5. **Evaluation conventions.** These rules describe how Studio and the API summarise a screen. They aren't strategy behaviour, and rules don't read them (0052 rule 3). Charts label each one where it is shown, for example "share = sector member-days ÷ member-days" or "quantiles over all member-days".
 
 ## Why
 

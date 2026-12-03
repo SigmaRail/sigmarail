@@ -15,7 +15,7 @@
 3. **Storage.** `screen_membership (screen_hash, date, ticker, position)` stores the rows kept after `limit`. `position` is each row's 1-based place under `order_by`, including the tie-break. `screen_registry` holds one row per hash, with these columns:
    - the normalised mask;
    - the `sql_hash` of the range statement that built it;
-   - its refresh grain (rule 5);
+   - its refresh grain (rule 6);
    - its first and last stored session;
    - the saved screens and strategy revisions that use it.
 
@@ -26,7 +26,8 @@
    - a history node is unknown wherever the per-date warm-up window (`history_from`) holds too few sessions (0039).
 
    Tests compare the two statements on every date of a synthetic fixture, and on sampled production dates.
-5. **Backfill, append and refresh.** Saving a screen or strategy revision with a new hash queues one backfill over the screener's full history. Updates then follow the screener's own rows:
+5. **Registration.** A hash is registered for each saved screen, for the current revision of each saved strategy, and for every revision that has run. A hash that no saved screen or current revision references is dropped after 30 days. A hash that a run references is never dropped.
+6. **Backfill, append and refresh.** A newly registered hash queues one backfill over the screener's full history. Updates then follow the screener's own rows:
    - **New sessions:** the nightly populate appends them for every registered hash.
    - **Screener rewrites:** any refresh, rebuild or schema change that rewrites screener rows recomputes every mask on the dates it rewrote, plus the following 504 sessions for masks with history nodes.
    - **Restatements:** the compiler gives each mask a grain (0032).
@@ -39,7 +40,8 @@
      - A `date` grain mask refreshes from the earliest action date.
      - A `ticker` grain mask refreshes its full history.
    - **Compiler changes:** a mask whose range `sql_hash` changes is rebuilt.
-6. **Runs are unchanged.** A run's capture still executes its own query and keeps its own copy (0014). Universe rules and held non-members (0041) belong to the run, not to the mask.
+   - **Timings:** the nightly run logs each mask's refresh time, so the cost of full-history masks shows. A cap can follow if those timings call for one.
+7. **Runs are unchanged.** A run's capture still executes its own query and keeps its own copy (0014). Universe rules and held non-members (0041) belong to the run, not to the mask.
 
 ## Why
 
