@@ -72,7 +72,7 @@ Initial list. `run` requirements are the diagnostics `edits.diagnose` already em
 
 | Slot | `run` (blocks; existing diagnostic) | `coverage` (fact only; feature defined in) |
 |---|---|---|
-| Universe | `missing_query`, `missing_ticker`, `empty_slot` | a `security_type` filter (0016); a `closeunadj` floor (0020); a liquidity floor on `adv20_dollar` (0020); an explicit `order_by` and a `limit` (§4.4) |
+| Universe | `missing_query`, `missing_ticker`, `empty_slot` | a `security_type` filter (0016); a `closeunadj` floor (0020); a liquidity floor on `adv20_dollar` (0020); an explicit `order_by` and a `limit` ([strategy-expression-architecture.md §4.4](strategy-expression-architecture.md#44-queries)) |
 | Alpha | `empty_slot`; setup names that no insight produces (0040 rule 5) | at least one rule with an `insight` (0005); each insight names its setup (0040) |
 | Portfolio | `empty_slot`; `missing_value` for each allocation field: `order_by`, `max_positions`, `max_weight`, `max_exposure`, `cash_buffer`, `overflow` (0013) | a sizing rule, `target_weight` or `target_quantity` (0034) |
 | Risk | none (`risk.mode: none` is valid) | for each setup, an initial stop and at least one other exit (0012, 0044, 0033) |
