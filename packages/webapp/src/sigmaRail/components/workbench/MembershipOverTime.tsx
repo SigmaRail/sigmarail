@@ -15,6 +15,7 @@ import { fetchAsOfRange, fetchUniverseRangeSummary, fetchUniverseSectorRangeSumm
 import { RANGE_PRESETS, clampWindow, membershipHistoryStart, presetWindow } from "../../lib/rangePresets";
 import type { UniverseQueryV1, UniverseRangeSummary } from "../../types";
 import { ProbeRangeChart } from "../ProbeRangeChart";
+import { MembershipPriceChart } from "./MembershipPriceChart";
 import { SectorMembershipAreaChart } from "./SectorMembershipAreaChart";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Input } from "@sb/webapp-core/components/ui/input";
@@ -38,6 +39,13 @@ interface MembershipOverTimeProps {
   height?: number;
   /** Include a server-aggregated 100% stacked sector composition history. */
   showSectorComposition?: boolean;
+  /**
+   * The ticker selected in the results below. When set, membership is drawn under that
+   * ticker's price chart on one time scale (#240), instead of on its own.
+   */
+  priceTicker?: string | null;
+  /** Opens the stock review of the charted ticker (shown with the price chart). */
+  onOpenTicker?: (ticker: string) => void;
 }
 
 export function MembershipOverTime({
@@ -50,6 +58,8 @@ export function MembershipOverTime({
   onPickDate,
   height = 140,
   showSectorComposition = false,
+  priceTicker,
+  onOpenTicker,
 }: MembershipOverTimeProps) {
   // A caller may not have a strategy's evaluation start; default to the last year so the window
   // is always valid (and cheap — the full history is one click away via `Max`).
@@ -154,7 +164,15 @@ export function MembershipOverTime({
             {String(rangeQuery.data.summary?.avg_members_per_day ?? "—")} ·{" "}
             {rangeFrom} → {rangeTo}
           </p>
-          {showSectorComposition && rangeQuery.data.sector_counts ? (
+          {priceTicker ? (
+            <MembershipPriceChart
+              ticker={priceTicker}
+              summary={rangeQuery.data}
+              window={{ from: rangeFrom, to: rangeTo }}
+              onPickDate={onPickDate}
+              onOpenTicker={onOpenTicker}
+            />
+          ) : showSectorComposition && rangeQuery.data.sector_counts ? (
             <SectorMembershipAreaChart
               dates={dates}
               memberCounts={memberCounts}

@@ -385,6 +385,7 @@ class StrategyRuntime:
 
         # 5. Execution.
         intents: list[OrderIntent] = []
+        side_changed: list[dict[str, Any]] = []
         record["execution"] = []
         equity = self.book.equity()
         for symbol in sorted(targets):
@@ -415,25 +416,52 @@ class StrategyRuntime:
                 setup = position.entry_setup
             else:
                 setup = live[symbol].setup if symbol in live else None
+            side = "buy" if delta > 0 else "sell"
             values = {**row_values.get(symbol, self._row_ns(None, in_universe=False)),
-                      **self._state_ns(symbol, max_positions), **common}
+                      **self._state_ns(symbol, max_positions), **common,
+                      ("order", "side"): side}  # ADR 0050: the side of this target's order
             trace = self._run("execution", symbol, values)
             orders = [e for e in trace.effects if isinstance(e, fx.Order)]
             record["execution"].append(_trace_json(trace, quantity=delta))
+            if not orders and trace.matched:
+                # ADR 0042: a matched rule whose order price is unknown can't be placed.
+                unsized.append({"symbol": symbol, "target_quantity": want,
+                                "reason": f"rule {trace.matched[0]} matched, but an order price is unknown"})
+                record["execution"][-1]["unsized"] = True
+                continue
             if not orders:
                 raise NotRunnable(f"{context.session}: no Execution rule matched the {symbol} target of {want} shares")
-            order = orders[0]
-            if order.order_type != "market" or order.session != "open":
-                raise NotRunnable(f"{symbol}: {order.order_type} orders at the {order.session} are not supported yet")
-            intents.append(OrderIntent(symbol=symbol, quantity=int(delta), order_type="moo",
+            order = _rescaled(orders[0], context.splits.get(symbol))
+            rule_id = trace.matched[0] if trace.matched else "execution"
+            kind = _intent_type(symbol, order, delta, rule_id, context.session)
+            price = order.stop if order.stop is not None else order.limit
+            if price is not None and symbol not in quantity_targets and targets[symbol] != 0:
+                # ADR 0028 rule 2: the quantity is fixed now, sized at the stop or limit price.
+                if not price > 0:
+                    raise NotRunnable(f"{symbol}: the {order.order_type} order's price {price} is not positive")
+                sized = whole_shares(targets[symbol], equity, price) - held_qty
+                if sized == 0 or (sized > 0) != (delta > 0):
+                    # ADR 0050 rule 3: the order can't be placed as decided; none is placed.
+                    side_changed.append({"symbol": symbol, "rule": rule_id, "side": side, "price": price,
+                                         "target_weight": targets[symbol], "shares": sized})
+                    record["execution"][-1]["side_changed"] = True
+                    continue
+                delta = sized
+                want = held_qty + sized
+                record["execution"][-1]["quantity"] = delta
+            intents.append(OrderIntent(symbol=symbol, quantity=int(delta), order_type=kind,
                                        tag=f"v3:{trace.matched[0] if trace.matched else 'execution'}",
                                        reason={"target_weight": targets[symbol], "target_quantity": want,
-                                               "setup": setup}))
+                                               "setup": setup},
+                                       limit=order.limit, stop=order.stop, attach_stop=order.attach_stop))
             # ADR 0044: a buy records the setup of the insight behind it, an add's included.
             buy_setup = (live[symbol].setup if symbol in live else None) if position is not None else setup
-            self.book.order_submitted(symbol, int(delta), entry_setup=buy_setup if delta > 0 else None)
+            self.book.order_submitted(symbol, int(delta), entry_setup=buy_setup if delta > 0 else None,
+                                      attach_stop=order.attach_stop)
         if unsized:
             record["unsized"] = unsized
+        if side_changed:
+            record["side_changed"] = side_changed
         record["orders"] = [i.to_dict() for i in intents]
         record["state"] = {"cash": self.book.cash, "equity": self.book.equity(),
                            "positions": {s: p.quantity for s, p in self.book.positions.items()},
@@ -617,14 +645,8 @@ class StrategyRuntime:
             self._check_restored(context)
             self._verify_after_restore = False
         for symbol, order in context.last_orders.items():
-            if order.order_id in self._seen_orders:
-                continue
-            if order.status == "rejected":
+            if order.order_id not in self._seen_orders and order.status == "rejected":
                 self.book.order_rejected(symbol)
-                self._seen_orders.add(order.order_id)
-                results.append(_order_result(order))
-            elif order.status == "canceled":
-                self.book.order_canceled(symbol)
                 self._seen_orders.add(order.order_id)
                 results.append(_order_result(order))
         for symbol in sorted(set(context.positions) | set(self.book.positions)):
@@ -645,6 +667,13 @@ class StrategyRuntime:
                         self.once[slot] = self.once[slot].clear_position(symbol)
             if symbol in self.book.positions and symbol in context.bars:
                 self.book.mark(symbol, context.bars[symbol].close / float(context.splits.get(symbol, 1.0)))
+        # After the fills: a day order that expired after a partial fill keeps its fills and
+        # reads ``partial`` (ADR 0028 rule 6).
+        for symbol, order in context.last_orders.items():
+            if order.order_id not in self._seen_orders and order.status == "canceled":
+                self.book.order_canceled(symbol)
+                self._seen_orders.add(order.order_id)
+                results.append(_order_result(order))
         for symbol, order in context.last_orders.items():
             if order.status == "filled" and order.order_id not in self._seen_orders:
                 self._seen_orders.add(order.order_id)
@@ -661,6 +690,37 @@ class StrategyRuntime:
                     self.book.order_canceled(symbol)
         self.book.cash = float(context.cash)
         return results
+
+
+def _intent_type(symbol: str, order: fx.Order, delta: int, rule_id: str = "execution",
+                 session: date | None = None) -> str:
+    """The order kind the harness places for an Execution ``order`` effect (ADR 0028)."""
+    kinds = {("market", "open"): "moo", ("limit", "day"): "limit_day", ("stop", "day"): "stop_day",
+             ("stop_limit", "day"): "stop_limit_day"}
+    kind = kinds.get((order.order_type, order.session))
+    if kind is None:
+        raise NotRunnable(f"{symbol}: {order.order_type} orders at the {order.session} are not supported yet; "
+                          "ADR 0028 rule 4 states fills for market orders at the open and for day orders")
+    if kind in ("stop_day", "stop_limit_day") and delta < 0:
+        # ADR 0050 rule 4: an error, never a fallback to another order type.
+        raise NotRunnable(f"{session}: rule {rule_id} placed a {order.order_type} order for a sell of {symbol}; "
+                          "it only buys, so its condition needs order.side = \"buy\" (ADR 0028, 0050)")
+    if order.attach_stop is not None and delta < 0:
+        raise NotRunnable(f"{symbol}: attach_stop protects an entry; a sell has none (ADR 0028 rule 3)")
+    if kind == "stop_limit_day" and order.limit < order.stop:
+        raise NotRunnable(f"{symbol}: the stop-limit's limit {order.limit} is below its stop {order.stop}")
+    return kind
+
+
+def _rescaled(order: fx.Order, ratio: float | None) -> fx.Order:
+    """An order whose prices come from data before a split LEAN applied at this session's
+    open, in the new share terms (ADR 0015, 0043): each price divided by the split ratio."""
+    if not ratio or ratio == 1:
+        return order
+    from dataclasses import replace
+
+    return replace(order, **{name: getattr(order, name) / float(ratio)
+                             for name in ("limit", "stop", "attach_stop") if getattr(order, name) is not None})
 
 
 def _order_result(order) -> dict[str, Any]:
