@@ -4,6 +4,7 @@ Living design documents. Each states its status and the revision it describes. D
 
 | Document | Status | Covers |
 |---|---|---|
+| [product-spec.md](product-spec.md) | Accepted | purpose, users, the loop from idea to live, the owner's answers of 2026-12-03, daily routines, brokers, the first target (#266) |
 | [system-architecture.md](system-architecture.md) | Accepted | services, layers and owners, main flows, migration away from `studio/` (ADR 0029) |
 | [strategy-expression-architecture.md](strategy-expression-architecture.md) | Accepted | expressions, metrics, queries, rules, slots, runs, MCP surface |
 | [strategy-editing.md](strategy-editing.md) | Accepted | saving, edit operations, merging, save history, admission of incomplete strategies (ADR 0026, 0027) |
