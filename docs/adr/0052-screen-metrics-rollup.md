@@ -23,6 +23,17 @@
    - Members' forward returns are one of these: means of `screener_forward_returns_daily` (`FINAL`) with known counts.
    - They stay out of the stored set because forward rows are per-ticker (0032 rule 4) and change nightly for the last 21 sessions.
 6. **Refresh.** The rollup is recomputed on every date where 0051 recomputes membership, and appended nightly after it.
+7. **Views.** These are the owner's decision on #257 (issue comment 7365178406), and they read only these facts:
+   - **Basket against SPY.**
+     - The cumulative product of `1 + ew_return` against SPY's cumulative total return (its `closeadj` ratio) on the same sessions. Both are rebased to 1 at the range start, and both are compounded per bucket (0053).
+     - A relative line below shows basket ÷ SPY.
+     - The chart is labelled "frictionless: daily rebalance, no costs, stops or sizing".
+     - A session where SPY has no bar leaves the SPY series unknown for that session. It is not filled.
+   - **Member count and sector heatmap:** `members` and sector shares on the same axis, with exact shares.
+   - **Ticker drill-down from the members table:**
+     - The ticker's member periods are runs of consecutive sessions in `screen_membership` for that hash and ticker, read on demand.
+     - An entry marker sits on a run's first session, and an exit marker on the first session after the run.
+     - The price axis is clipped to the ticker's own trading dates.
 
 ## Why
 
