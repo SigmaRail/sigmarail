@@ -2,49 +2,61 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-02
-- **Context doc:** [slot-authoring.md](../architecture/slot-authoring.md) (the UI and delivery). Builds on 0003, 0006, 0026, 0027, 0038 and 0040. Refines [strategy-editing.md §3.3](../architecture/strategy-editing.md#33-rule-descriptions). Issue #259.
+- **Context doc:** [slot-authoring.md](../architecture/slot-authoring.md) covers the UI and delivery. Builds on 0003, 0006, 0026, 0027 and 0040. Refines 0038 rule 1: Validate's result gains `requirements`. Refines [strategy-editing.md §3.3](../architecture/strategy-editing.md#33-rule-descriptions). Issue #259.
 
 ## Decision
 
-1. **Slot jobs are Spec data.** `GetSigmaRailStrategyAuthoring` gains one entry per slot, generated from the Spec's slot definitions:
-   - the question the slot answers;
+1. **Slot jobs are Spec data.** Each slot definition (`rules/slots.py`) gains authored copy: the question the slot answers. `GetSigmaRailStrategyAuthoring` returns one entry per slot with:
+   - that question;
    - the namespaces its rules read;
    - the effects it may return;
    - what no matching rule means (0006).
 
-   Studio's slot headers render this entry and add no text of their own.
-2. **Conditions are a view of the AST, not a new format.** `edits.conditions(expr)` turns a boolean expression into a tree. An `all` becomes lines, an `any` becomes a group, and every other boolean node is a leaf. A leaf carries:
-   - its AST path;
-   - its `describe()` text;
-   - the fields and params it reads;
-   - for a comparison, its two operands.
+   Studio's headers render this entry and add no text of their own.
+2. **Conditions are a view of the AST, not a new format.** `edits.conditions(expr)` turns a boolean expression into a tree:
+   - **Lines and groups:** an `all` gives lines, an `any` gives a "one of" group, and a `not` over an `all` or an `any` gives a negated group.
+   - **Leaves:** every other boolean node is a leaf.
+   - **Def refs:** a `def` ref is a leaf named after the def, and it can be expanded to the def's own tree.
 
-   Each leaf's group (trend, strength, range position, liquidity, volatility, fundamentals, classification, …) is the `group` of the first field it reads. `FieldSpec` gains `group`. The document is unchanged. Edits still go through 0026 operations on the AST.
-3. **One condition evaluation, shared by the funnel and the ticker check.** Given a document, a decision date and optionally one ticker, SigmaRail core returns each leaf's value per ticker (true, false or unknown, 0003) and, for a comparison, its operand values.
-   - **Universe `where`:** one SQL scan over the screener (0002, 0018), using the normalised mask of 0051.
-   - **Alpha rules reading only `row`, `param`, `def`, `mkt` and `regime`:** the same scan over the Universe's members.
-   - **Rules that read `pos`, `acct`, `order` or `cand`:** a run supplies the values. The run trace records each leaf's value and operands for each rule it evaluates.
+   A leaf carries its AST path, its `describe()` text, the fields and params it reads and, for a comparison, its two operands. Its group (trend, strength, range position, liquidity, volatility, fundamentals, classification, …) is the `group` of the first field it reads, or `other` when it reads no field. `FieldSpec` gains `group`. The document is unchanged, and edits still go through 0026 operations.
+3. **One condition evaluation, shared by the funnel and the ticker check.** For a document, a decision date and optionally one ticker, SigmaRail core returns:
+   - every leaf's value per row (true, false or unknown, 0003), evaluated without short-circuiting;
+   - for a comparison, the operand values.
 
-   The funnel is a set of facts per leaf, in document order: the rows left after it, the rows it alone removes (binding), and whether it removes none of them (redundant). Nothing is sampled.
-4. **Requirements are facts, not a lint.** Spec lists each slot's requirements, each with an id, a slot, text, the record it comes from, and a check over the document. There are two kinds:
-   - **`run` requirements** are the existing diagnostics. Examples: an empty slot, or an Execution target no rule matches (0006). They block runs (0027).
-   - **`coverage` requirements** say only that the document contains something or doesn't. Examples: a `security_type` filter (0016), a `closeunadj` floor (0020), a liquidity floor, a stop, an exit for each setup, a buy stop for a pivot setup.
+   Where the values come from:
+   - **Universe `where`:** one SQL scan of the screener (0002, 0018), over the normalised mask of proposed 0051.
+   - **Alpha rules that read only `row`, `param`, `def`, `mkt` and `regime`:** the same scan, over the Universe's members.
+   - **Rules that read `pos`, `acct`, `order` or `cand`:** a run supplies the values. The run trace records every leaf's value and operands for each rule it evaluates.
 
-   A coverage requirement never blocks a run and never names a method. Validate returns both kinds, and diagnostics stay the only run gate (0038 rule 3).
+   The funnel gives facts for each line of the top-level `all`, in document order:
+   - the rows left after the line;
+   - the rows the line alone removes;
+   - whether the line is redundant, meaning it removes no row on its own.
+
+   Inside a group, a leaf reports its true, false and unknown counts. Nothing is sampled.
+4. **Requirements are facts, not a lint.** The Spec lists each slot's requirements, each with an id, a slot, text, a machine check over the document, and the record where the feature is defined. There are two kinds:
+   - **`run`:** exactly the diagnostics that exist today. These are `missing_query`, `missing_ticker`, `empty_slot` (Universe, Alpha, Portfolio, Execution), `missing_value` for each allocation field, and expression, action and setup-name checks. They block runs (0027).
+   - **`coverage`:** states only whether the document contains something. Examples are a `security_type` filter, a `closeunadj` floor, an exit for each setup, and an Execution rule for each order side the slots can produce. A coverage requirement never blocks a run and never names a method.
+
+   Diagnostics stay the only run gate (0038 rule 3). Turning a coverage item into a diagnostic needs its own record.
 5. **Methods are version 3 edit operations with sources.** The Spec holds a method catalog: one file per method under `packages/sigmarail-spec/methods/`. Each file declares:
    - its sources and the slots it fills;
    - its params and the data fields it requires;
    - how it differs from its sources;
-   - the 0026 operations that insert it, with rule ids and param names prefixed by the method id.
+   - the 0026 operations that insert it.
 
-   Inserting a method applies those operations against a base hash, like any edit. Nothing is applied implicitly. The catalog replaces the schema 2 setup recipes that 0038 rule 4 removes.
-6. **Agent proposals are operations shown as a diff.** A plain-language request returns 0026 operations and the diff they would make. The diff is applied only when the person accepts it.
+   The file writes rule ids and param names already prefixed with the method id, so nothing is rewritten when it is inserted. Inserting applies the operations against a base hash, like any edit. Nothing is applied implicitly, and a name collision is refused. The catalog replaces the schema 2 setup recipes.
+6. **Agent proposals are operations shown as a diff.** A plain-language request returns 0026 operations and the diff they would make. Studio applies them only when the person accepts.
 
 ## Why
 
-The owner wants each slot to explain itself, conditions to show which one binds, the minimum to be visible, and well-known methods to be at hand. If Studio wrote any of that itself, it would drift from the Spec: slot text from 0006, groups from the catalog, and method rules that never pass validation. Deriving it all from the AST and the catalog keeps one source and leaves documents unchanged. Making the issue's minimums blocking would choose behaviour for authors. `etf-momentum-rotation`, an accepted example, has no Risk rule and would stop running. So only what the runtime can't execute blocks, and everything else is a stated fact.
+The owner wants each slot to explain itself, conditions that show which one binds, a visible minimum, and well-known methods to hand. If Studio wrote any of that itself, it would drift from the Spec: slot text from 0006, groups from the catalog, method rules that fail validation. Deriving it all from the AST and the catalog keeps one source and leaves documents unchanged.
+
+Making the issue's minimums blocking would choose behaviour for authors. `etf-momentum-rotation`, an accepted example, has no Risk rule and would stop running. So only today's diagnostics block, and the rest are stated facts.
 
 ## Consequences
 
-- Spec work: `conditions`, `FieldSpec.group`, slot jobs, requirements, and the method catalog with tests that apply every method. Core work: condition evaluation. The runtime trace gains condition values. MCP adds a methods query and a requirements field on Validate. Studio implements slot-authoring.md.
-- `GetSigmaRailStrategySetupRecipes` and the schema 2 recipes are removed as 0038 rule 4 already says. Methods start from the v3 examples.
+- **Spec:** slot questions, `conditions`, `FieldSpec.group` in every catalog, requirements, and the method catalog with tests. Each change refreshes the Spec lock.
+- **Core and runtime:** condition evaluation in core. The runtime evaluates every leaf and traces the values.
+- **MCP and Studio:** MCP adds a methods query and `requirements` on Validate. Studio implements slot-authoring.md.
+- 0038 rule 4 already removes `GetSigmaRailStrategySetupRecipes` and the schema 2 recipes, together with their copies in `studio/` and the generated `trading_lab` subset. This record doesn't move that deadline. If they remain when methods land, that stage removes them.
