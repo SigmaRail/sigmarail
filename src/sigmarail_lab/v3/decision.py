@@ -90,18 +90,31 @@ class DecisionContext:
         return any(o.symbol == symbol and o.is_pending for o in self.open_orders)
 
 
+#: Order kinds the harness places: ``moo`` = market on open; the others rest for the
+#: session's whole day and are judged on its daily bar (ADR 0028).
+IntentType = Literal["moo", "limit_day", "stop_day", "stop_limit_day"]
+
+
 @dataclass(frozen=True)
 class OrderIntent:
-    """An order the hook wants placed for the session. ``moo`` = market on open."""
+    """An order the hook wants placed for the session.
+
+    ``limit`` and ``stop`` are the raw prices of a resting order; ``attach_stop`` is a buy's
+    protective sell stop, which rests once the buy fills (ADR 0028 rule 3).
+    """
 
     symbol: str
     quantity: int
-    order_type: Literal["moo"]
+    order_type: IntentType
     tag: str = ""
     reason: Mapping[str, Any] = field(default_factory=dict)
+    limit: float | None = None
+    stop: float | None = None
+    attach_stop: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        # Prices are recorded only when the order has them.
+        return {k: v for k, v in asdict(self).items() if v is not None or k not in ("limit", "stop", "attach_stop")}
 
 
 Decide = Callable[[DecisionContext], list[OrderIntent]]

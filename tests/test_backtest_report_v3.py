@@ -359,6 +359,32 @@ def test_v3_report_groups_trades_by_entry_setup():
     assert get_backtest_report(client, RUN_ID)["trades_by_setup"]["by_setup"] == result["by_setup"]
 
 
+def test_v3_report_counts_assumed_fills_and_their_pnl():
+    # ADR 0028 rule 4: an entry at 100, then a protective stop at 96 the bar couldn't decide.
+    def order(order_id, quantity, price, time, **extra):
+        message = "SigmaRail assumed fill: unknown" if extra.get("assumed_fill") else "SigmaRail fill: ok"
+        return {"order_id": order_id, "symbol": "AAA", "quantity": quantity, "status": "filled", "submitted_for": time[:10],
+                "events": [{"time": time, "status": "filled", "fill_price": price, "fill_quantity": quantity,
+                            "fee": 0.0, "message": message}], **extra}
+
+    orders = [order(1, 100, 100.0, "2025-06-03T16:00:00"),
+              order(2, -100, 96.0, "2025-06-03T16:00:01", order_type="protective_stop", assumed_fill=True)]
+    sessions = {**V3_SESSIONS, "orders": orders}
+    report = get_backtest_report(_Client({"v3_sessions": json.dumps(sessions)}), RUN_ID)
+
+    assert report["data_quality"]["assumed_fills"] == {"assumed_fills": 1, "assumed_fill_pnl": -400.0, "symbols": ["AAA"]}
+
+
+def test_v3_report_counts_orders_whose_side_changed_apart_from_unsized():
+    records = [{"session": "2025-06-03", "side_changed": [{"symbol": "AAA", "rule": "e_buy", "side": "buy", "shares": 0}]}]
+    sessions = {**V3_SESSIONS, "slot_records": records}
+    report = get_backtest_report(_Client({"v3_sessions": json.dumps(sessions)}), RUN_ID)
+
+    assert report["orders_not_placed"]["orders"] == 1
+    assert report["orders_not_placed"]["side_changed"][0]["session"] == "2025-06-03"
+    assert report["data_quality"]["price_gaps"]["unsized_orders"] == 0
+
+
 def test_v3_report_states_the_share_of_universe_rows_without_a_point_in_time_classification():
     # ADR 0047 rule 4: the capture counts them and the session record carries the totals.
     sessions = {**V3_SESSIONS, "universe_classification": {"rows": 40, "not_pit": 10}}

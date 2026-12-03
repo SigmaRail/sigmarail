@@ -500,3 +500,83 @@ def test_an_insight_that_is_not_produced_does_not_stop_later_rules():
     trace = rs.evaluate("AAA", {("row", "rs"): None})
     assert trace.effects == (Insight("AAA", "up", 5.0, setup="fallback"),)
     assert trace.stopped_by == "fallback"
+
+
+# ----- ADR 0028: resting session orders ---------------------------------------------------------
+
+
+def _order(order_type, session, **prices):
+    return {"type": "order", "order_type": order_type, "session": session, **prices}
+
+
+@pytest.mark.parametrize("action", [
+    _order("market", "open"), _order("market", "close"),
+    _order("limit", "open", limit=lit(10)), _order("limit", "close", limit=lit(10)), _order("limit", "day", limit=lit(10)),
+    _order("stop", "day", stop=lit(10)),
+    _order("stop_limit", "day", stop=lit(10), limit=lit(10.5)),
+    _order("stop", "day", stop=lit(10), attach_stop=lit(9.2)),
+    _order("market", "open", attach_stop=lit(9.2)),
+])
+def test_the_order_table_admits_each_type_at_its_sessions_with_its_prices(action):
+    parsed = parse_action(action)
+    assert parsed.describe()
+    assert parse_action(parsed.model_dump(mode="json")) == parsed
+
+
+@pytest.mark.parametrize("action, message", [
+    (_order("market", "day"), "rests at the close or open"),
+    (_order("stop", "open", stop=lit(10)), "rests at the day"),
+    (_order("stop_limit", "close", stop=lit(10), limit=lit(11)), "rests at the day"),
+    (_order("stop", "day"), "needs a stop price"),
+    (_order("stop_limit", "day", stop=lit(10)), "needs a limit price"),
+    (_order("stop", "day", stop=lit(10), limit=lit(11)), "has no limit price"),
+    (_order("limit", "day", limit=lit(10), stop=lit(9)), "has no stop price"),
+    (_order("market", "open", stop=lit(9)), "has no stop price"),
+])
+def test_the_order_table_refuses_other_shapes(action, message):
+    with pytest.raises(ValidationError, match=message):
+        parse_action(action)
+
+
+def test_a_stop_order_carries_its_prices_in_the_effect():
+    action = _order("stop_limit", "day", stop=ref("row", "pivot"), limit=lit(10.5), attach_stop=lit(9.2))
+    effects = parse_action(action).effects(RuleContext({("row", "pivot"): 10.0}, "AAA"))
+    assert effects == [Order("AAA", "stop_limit", "day", 10.5, "day", 10.0, 9.2)]
+    # An unknown price yields no order, like any unknown input.
+    assert parse_action(action).effects(RuleContext({("row", "pivot"): None}, "AAA")) == []
+
+
+def test_stop_and_attach_stop_are_raw_prices():
+    raw = _order("stop", "day", stop=ref("row", "closeunadj"), attach_stop=ref("row", "closeunadj"))
+    adjusted = _order("stop", "day", stop=ref("row", "close"), attach_stop=ref("row", "close"))
+    assert _codes([rule("e", TRUE, raw)], "execution") == []
+    assert _codes([rule("e", TRUE, adjusted)], "execution") == [
+        ("basis_mismatch", "rules[0].then[0].stop"), ("basis_mismatch", "rules[0].then[0].attach_stop")]
+
+
+# ----- ADR 0050: buy-only orders need order.side = "buy" ------------------------------------------
+
+
+def test_a_buy_only_order_needs_a_buy_side_condition():
+    import copy
+    import json
+    from pathlib import Path
+
+    from sigmarail_spec.document import load_document, parse_document, validate_document
+
+    spy = json.loads((Path(__file__).parents[2] / "examples/v3/spy-buy-and-hold.json").read_text())
+    spy["universe"]["query"]["fields"]["closeunadj"] = ref("row", "closeunadj")
+    buy = {"type": "eq", "left": ref("order", "side"), "right": lit("buy")}
+    stop = _order("stop", "day", stop=ref("row", "closeunadj"))
+
+    def codes(when):
+        doc = copy.deepcopy(spy)
+        doc["execution"]["rules"] = [{"id": "e1", "label": "Stop", "when": when, "then": [stop]}]
+        return [(d.code, d.rule_id) for d in validate_document(parse_document(doc))]
+
+    assert codes(TRUE) == [("buy_only_order", "e1")]
+    assert codes({"type": "any", "items": [buy, TRUE]}) == [("buy_only_order", "e1")]
+    assert codes(buy) == []
+    assert codes({"type": "all", "items": [TRUE, {"type": "eq", "left": lit("buy"), "right": ref("order", "side")}]}) == []
+    # order.side is a string fact of the order namespace.
+    assert codes({"type": "all", "items": [buy, {"type": "neq", "left": ref("order", "side"), "right": lit("x")}]}) == []

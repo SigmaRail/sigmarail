@@ -28,6 +28,7 @@ from sigmarail_lab.v3.decision import (
     OrderState,
     Position,
 )
+from sigmarail_lab.v3 import fills as daily_fills
 from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_JSON_BYTES, SESSION_RECORD_PROJECTION_AFTER
 from sigmarail_lab.v3.runtime import Capture, StrategyRuntime
 from sigmarail_lab.v3.run_package import (
@@ -67,16 +68,47 @@ class SigmaRailV3StatedFeeModel(FeeModel):
         return OrderFee(CashAmount(fee, "USD"))
 
 
-def _security_initializer_for(run_costs):
+def _security_initializer_for(run_costs, algorithm=None):
     slippage = run_costs.slippage_fraction
+    fill_model = _daily_fill_model(algorithm) if algorithm is not None else None
 
     def _initialize(security):
         security.SetLeverage(1.0)
         security.SetDataNormalizationMode(DataNormalizationMode.Raw)
         security.SetFeeModel(SigmaRailV3StatedFeeModel(run_costs))
         security.SetSlippageModel(ConstantSlippageModel(slippage))
+        if fill_model is not None:
+            security.SetFillModel(fill_model)
 
     return _initialize
+
+
+#: Order kinds that rest for the session's day (ADR 0028) and expire at its close.
+DAY_ORDER_TYPES = ("limit_day", "stop_day", "stop_limit_day")
+#: The order record kind of a position's protective sell stop (ADR 0028 rule 3).
+PROTECTIVE_STOP = "protective_stop"
+ASSUMED_FILL = "SigmaRail assumed fill: "
+
+
+def _daily_fill_model(algorithm):
+    """LEAN's equity fill model, with resting orders judged by ADR 0028 rule 4 on the daily bar.
+
+    Market orders keep LEAN's fills. Limit, stop and stop-limit orders, and the protective
+    stops, go to the algorithm, which applies ``sigmarail_lab.v3.fills``. The class is built
+    here, under LEAN, so modules that import this file without LEAN don't need it.
+    """
+
+    class SigmaRailDailyFillModel(EquityFillModel):
+        def LimitFill(self, asset, order):
+            return algorithm._resting_fill(asset, order)
+
+        def StopMarketFill(self, asset, order):
+            return algorithm._resting_fill(asset, order)
+
+        def StopLimitFill(self, asset, order):
+            return algorithm._resting_fill(asset, order)
+
+    return SigmaRailDailyFillModel()
 
 
 def _trading_sessions(hours, start: date, end: date) -> int:
@@ -147,7 +179,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self.SetCash(spec.cash)
         account_type = AccountType.Cash if spec.brokerage.account_type == "cash" else AccountType.Margin
         self.SetBrokerageModel(BrokerageName.Default, account_type)
-        self.SetSecurityInitializer(_security_initializer_for(spec.costs))
+        self.SetSecurityInitializer(_security_initializer_for(spec.costs, self))
 
         capture = Capture.from_json(self._package.capture)
         self._classification = _classification_totals(self._package.capture)
@@ -178,6 +210,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
         self._last_bars = {}
         self._orders = {}
+        # ADR 0028 rule 3: each position's resting protective sell stop, by ticker.
+        self._protective = {}
         self._invalid_orders = 0  # orders LEAN refused before giving them an id
         self._decisions = []
         self._sessions = []
@@ -232,8 +266,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 submitted_for=date.fromisoformat(r["submitted_for"]),
                 message=next((e["message"] for e in reversed(r["events"]) if e["message"]), ""),
             )
-            # Submission order: an order LEAN refused at submission has a negative id.
-            for r in self._orders.values()
+            # Submission order: an order LEAN refused at submission has a negative id. A
+            # protective stop is position state, not the target's order (ADR 0028 rule 3).
+            for r in self._orders.values() if r["order_type"] != PROTECTIVE_STOP
         ]
 
     def _decide_session(self):
@@ -262,6 +297,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._check_record_size()
             return
 
+        self._expire_day_orders(session)
         orders = self._order_states()
         last_orders = {}
         for state in orders:
@@ -299,10 +335,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             }
         )
         for intent in intents:
-            if intent.order_type != "moo":
-                raise ValueError(f"unsupported order type {intent.order_type!r}")
             symbol = self._symbols[intent.symbol]
-            ticket = self.MarketOnOpenOrder(symbol, intent.quantity, False, intent.tag)
+            ticket = self._place(symbol, intent)
             order_id = int(ticket.OrderId)
             if order_id <= 0:
                 # LEAN refused the order before giving it an id (its pre-order checks, for
@@ -313,13 +347,12 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 self._orders[order_id] = self._rejected_at_submission(order_id, intent, session, ticket)
                 self._count_record_bytes(self._orders[order_id])
             else:
-                if order_id not in self._orders:
-                    self._orders[order_id] = self._new_order_record(order_id, intent, session)
-                    self._count_record_bytes(self._orders[order_id])
+                self._record_intent(order_id, intent, session)
                 # A submission-time rejection may already have arrived as an order event.
                 if _status_name(ticket.Status) == "rejected":
                     self._orders[order_id]["status"] = "rejected"
             record["order_ids"].append(order_id)
+        self._sync_protective_stops(intents)
         self._decisions.append(record)
         runtime = getattr(self, "_runtime", None)
         self._count_record_bytes(record, runtime.records[-1] if runtime is not None and runtime.records else None)
@@ -360,7 +393,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             )
 
     def _new_order_record(self, order_id, intent, session):
-        return {
+        record = {
             "order_id": order_id,
             "symbol": intent.symbol,
             "quantity": int(intent.quantity),
@@ -375,6 +408,184 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             "fees": 0.0,
             "events": [],
         }
+        # ADR 0028: a resting order's raw prices, recorded only when it has them.
+        for name in ("limit", "stop", "attach_stop"):
+            if getattr(intent, name, None) is not None:
+                record[name] = float(getattr(intent, name))
+        return record
+
+    def _record_intent(self, order_id, intent, session):
+        """Record a placed order. LEAN reports the submission while the order call runs, so
+        OnOrderEvent may have recorded it first, without the intent: keep its events, add the intent."""
+        record = self._new_order_record(order_id, intent, session)
+        early = self._orders.get(order_id)
+        if early is None:
+            self._orders[order_id] = record
+            self._count_record_bytes(record)
+        else:
+            self._orders[order_id] = {**record, **{k: early[k] for k in
+                                                   ("status", "fill_price", "fill_quantity", "fees", "events")}}
+
+    # -- resting orders (ADR 0028) --------------------------------------------
+
+    def _place(self, symbol, intent):
+        quantity, tag = intent.quantity, intent.tag
+        if intent.order_type == "moo":
+            return self.MarketOnOpenOrder(symbol, quantity, False, tag)
+        if intent.order_type == "limit_day":
+            return self.LimitOrder(symbol, quantity, intent.limit, False, tag)
+        if intent.order_type == "stop_day":
+            return self.StopMarketOrder(symbol, quantity, intent.stop, False, tag)
+        if intent.order_type == "stop_limit_day":
+            return self.StopLimitOrder(symbol, quantity, intent.stop, intent.limit, False, tag)
+        raise ValueError(f"unsupported order type {intent.order_type!r}")
+
+    def _expire_day_orders(self, session):
+        """A day order rests for its session only (ADR 0028 rule 1): before the next decision,
+        an unfilled one, or the unfilled rest of a partly filled one, expires."""
+        for order_id, record in list(self._orders.items()):
+            if (record["order_type"] in DAY_ORDER_TYPES and order_id > 0
+                    and record["status"] in ("pending", "partially_filled")
+                    and record["submitted_for"] < session.isoformat()):
+                self.Transactions.CancelOrder(
+                    order_id, f"expired: day order not filled by the close of {record['submitted_for']}")
+                record["status"] = "canceled"
+                record["expired"] = True
+
+    def _protect(self, ticker, record):
+        """Place or resize the protective sell stop of a filled entry that carries ``attach_stop``,
+        and judge it on the entry's own bar (rule 4)."""
+        symbol = self._symbols[ticker]
+        # The portfolio may not show this fill yet while its event is handled: at least the
+        # order's own filled shares are held.
+        held = max(int(self.Portfolio[symbol].Quantity), int(record.get("fill_quantity") or 0))
+        if held <= 0:
+            return
+        stop = float(record["attach_stop"])
+        self._protective = getattr(self, "_protective", {})
+        existing = self._protective.get(ticker)
+        if existing is not None and self._orders[existing]["status"] in ("pending", "partially_filled"):
+            self._update_stop(existing, -held, stop)  # a later fill of the same entry
+            return
+        bar = self._last_bar_of(self.Securities[symbol])
+        entry_fill = None
+        if bar is not None and record.get("fill_price") is not None:
+            entry_fill = daily_fills.attached_stop_in_entry_bar(stop, float(record["fill_price"]), bar[1])
+        ticket = self.StopMarketOrder(symbol, -held, stop, False, f"v3:attach_stop:{record['order_id']}")
+        order_id = int(ticket.OrderId)
+        if order_id <= 0:
+            return
+        early = self._orders.get(order_id)  # the submission event may already have been recorded
+        self._orders[order_id] = {
+            "order_id": order_id, "symbol": ticker, "quantity": -held, "order_type": PROTECTIVE_STOP,
+            "tag": f"v3:attach_stop:{record['order_id']}", "setup": record.get("setup"),
+            "submitted_for": record["submitted_for"], "status": "pending", "fill_price": None,
+            "fill_quantity": 0, "fees": 0.0, "events": [], "stop": stop, "entry_order_id": record["order_id"],
+            "entry_session": bar[0] if bar is not None else None,
+            "entry_bar_fill": None if entry_fill is None else {
+                "price": entry_fill.price, "assumed": entry_fill.assumed, "reason": entry_fill.reason},
+        }
+        if early is not None:
+            self._orders[order_id].update({k: early[k] for k in ("status", "fill_price", "fill_quantity", "fees", "events")})
+        self._protective[ticker] = order_id
+        self._count_record_bytes(self._orders[order_id])
+
+    def _sync_protective_stops(self, intents):
+        """Keep each protective stop at the position's stop and remaining quantity after this
+        decision's orders: Risk's ``set_stop`` moves it from the next session (rule 3)."""
+        selling = {}
+        for intent in intents:
+            if intent.quantity < 0:
+                selling[intent.symbol] = selling.get(intent.symbol, 0) + int(intent.quantity)
+        book = getattr(getattr(self, "_runtime", None), "book", None)
+        self._protective = getattr(self, "_protective", {})
+        for ticker, order_id in list(self._protective.items()):
+            record = self._orders[order_id]
+            if record["status"] not in ("pending", "partially_filled"):
+                del self._protective[ticker]
+                continue
+            remaining = int(self.Portfolio[self._symbols[ticker]].Quantity) + selling.get(ticker, 0)
+            position = book.positions.get(ticker) if book is not None else None
+            if remaining <= 0 or position is None:
+                self.Transactions.CancelOrder(order_id, "the position is closing")
+                record["status"] = "canceled"
+                del self._protective[ticker]
+                continue
+            stop = position.stop if position.stop is not None else record["stop"]
+            if remaining != -record["quantity"] or stop != record["stop"]:
+                self._update_stop(order_id, -remaining, stop)
+
+    def _update_stop(self, order_id, quantity, stop):
+        fields = UpdateOrderFields()  # noqa: F405 (LEAN)
+        fields.Quantity = int(quantity)
+        fields.StopPrice = float(stop)
+        self.Transactions.GetOrderTicket(order_id).Update(fields)
+        self._orders[order_id]["quantity"], self._orders[order_id]["stop"] = int(quantity), float(stop)
+
+    def _last_bar_of(self, security):
+        """``(session ISO date, DailyBar)`` of the security's latest daily trade bar, or None."""
+        data = security.GetLastData()
+        if data is None or not hasattr(data, "Open"):
+            return None
+        return (_as_date(data.EndTime).isoformat(),
+                daily_fills.DailyBar(float(data.Open), float(data.High), float(data.Low), float(data.Close)))
+
+    def _resting_fill(self, asset, order):
+        """The fill event of a resting order on the bar after it was placed (rule 4)."""
+        # The algorithm's clock is the fill's time (asset.LocalTime is a Python datetime here).
+        event = OrderEvent(order, self.UtcTime, OrderFee.Zero)
+        if order.Status == OrderStatus.Canceled:
+            return event
+        latest = self._last_bar_of(asset)
+        record = self._orders.get(int(order.Id), {})
+        if latest is None or latest[0] < record.get("submitted_for", ""):
+            return event  # no bar of the order's session yet
+        session, bar = latest
+        fill = self._judge(record, order, session, bar)
+        if fill is None:
+            return event
+        slip = float(asset.SlippageModel.GetSlippageApproximation(asset, order))
+        event.Status = OrderStatus.Filled
+        event.FillQuantity = order.Quantity
+        event.FillPrice = fill.price + slip if order.Quantity > 0 else fill.price - slip
+        event.Message = (ASSUMED_FILL if fill.assumed else "SigmaRail fill: ") + fill.reason
+        return event
+
+    def _judge(self, record, order, session, bar):
+        kind = record.get("order_type")
+        ticker = record.get("symbol")
+        if kind == PROTECTIVE_STOP:
+            entry_fill = record.get("entry_bar_fill")
+            if session == record.get("entry_session") or (entry_fill is not None and not record.get("entry_bar_done")):
+                # The entry's own bar decides; a stop-out found there fills even if LEAN first
+                # offers the order the next bar (its time is then a session late; the price isn't).
+                record["entry_bar_done"] = True
+                return None if entry_fill is None else daily_fills.Fill(**entry_fill)
+            limit = self._sibling_limit(ticker, sell=True)
+            if limit is not None:
+                decided = daily_fills.sell_stop_and_limit(float(order.StopPrice), limit, bar)
+                return decided[1] if decided is not None and decided[0] == "stop" else None
+            return daily_fills.sell_stop(float(order.StopPrice), bar)
+        if kind == "stop_day":
+            return daily_fills.buy_stop(float(order.StopPrice), bar)
+        if kind == "stop_limit_day":
+            return daily_fills.buy_stop_limit(float(order.StopPrice), float(order.LimitPrice), bar)
+        if kind == "limit_day":
+            side = "buy" if order.Quantity > 0 else "sell"
+            protective = getattr(self, "_protective", {}).get(ticker)
+            if side == "sell" and protective is not None:
+                decided = daily_fills.sell_stop_and_limit(float(self._orders[protective]["stop"]),
+                                                          float(order.LimitPrice), bar)
+                return decided[1] if decided is not None and decided[0] == "limit" else None
+            return daily_fills.limit_day(side, float(order.LimitPrice), bar)
+        return None
+
+    def _sibling_limit(self, ticker, *, sell):
+        for record in self._orders.values():
+            if (record["symbol"] == ticker and record["order_type"] == "limit_day"
+                    and record["status"] in ("pending", "partially_filled") and (record["quantity"] < 0) == sell):
+                return float(record["limit"])
+        return None
 
     def _rejected_at_submission(self, order_id, intent, session, ticket):
         record = self._new_order_record(order_id, intent, session)
@@ -433,6 +644,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             # when that bar closes (16:00). The execution time is the session's open (ADR 0015).
             hours = self.Securities[order_event.Symbol].Exchange.Hours
             executed_at = _as_datetime(hours.GetNextMarketOpen(_as_datetime(_as_date(self.Time)), False))
+        message = str(order_event.Message or "")
         record["events"].append(
             {
                 "time": executed_at.isoformat(),
@@ -441,10 +653,15 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 "fill_price": float(order_event.FillPrice),
                 "fill_quantity": fill_quantity,
                 "fee": fee,
-                "message": str(order_event.Message or ""),
+                "message": message,
             }
         )
+        if fill_quantity and message.startswith(ASSUMED_FILL):
+            # ADR 0028 rule 4: the bar couldn't say whether this fill happened.
+            record["assumed_fill"] = True
         self._count_record_bytes(record["events"][-1])
+        if fill_quantity > 0 and record.get("attach_stop") is not None:
+            self._protect(record["symbol"], record)
 
     def OnData(self, data):
         self._record_corporate_actions(data)
