@@ -57,6 +57,10 @@ export type ChartPaneSeries = {
   priceScaleId?: string;
   /** A fixed scale range, e.g. 0–100 for shares. */
   range?: { min: number; max: number };
+  /** Values read as percentages on the scale (``42%``). */
+  percent?: boolean;
+  /** Show the value label on the scale; default when the series has a title (#255). */
+  showValue?: boolean;
 };
 
 /** A pane below price and volume on the same time scale (issue #240). */
@@ -64,6 +68,8 @@ export type ChartExtraPane = {
   key: string;
   /** Share of the chart height to start with; panes stay resizable. */
   stretch?: number;
+  /** Space kept above and below the pane's data, so its scale labels aren't cut off (#255). */
+  margins?: { top: number; bottom: number };
   series: ChartPaneSeries[];
 };
 
@@ -81,6 +87,13 @@ interface StockChartEngineProps {
    * height, so resizing an inline chart doesn't resize the full stock chart (#240 review).
    */
   heightStorageKey?: string;
+  /** Told the date under the crosshair (``null`` when it leaves), for a readout outside the chart. */
+  onHoverDate?: (date: string | null) => void;
+  /**
+   * A small inline chart (#255): the header keeps the ticker and close on a phone, the
+   * screen-date marker is short, and the TradingView logo is left to the caller's attribution.
+   */
+  compact?: boolean;
   candles: ChartCandlePoint[];
   screenAsOfDate: string;
   inspectedDate: string;
@@ -292,6 +305,8 @@ export function StockChartEngine({
   extraPanes,
   visibleRange,
   heightStorageKey,
+  onHoverDate,
+  compact = false,
   candles,
   screenAsOfDate,
   inspectedDate,
@@ -330,6 +345,8 @@ export function StockChartEngine({
   const extraPaneStretchRef = useRef<Record<string, number>>({});
   const visibleRangeRef = useRef(visibleRange);
   visibleRangeRef.current = visibleRange;
+  const onHoverDateRef = useRef(onHoverDate);
+  onHoverDateRef.current = onHoverDate;
   /** The dates on screen when the caller drives the range: a rebuild (new ticker or data) keeps them. */
   const visibleTimeRef = useRef<{ from: string; to: string } | null>(null);
   const prevTickerRef = useRef<string | undefined>(ticker);
@@ -455,7 +472,9 @@ export function StockChartEngine({
     setSettings((prev) => persistSettings({ ...prev, lastTimeframe: tf }, profileUserIdRef.current));
   };
 
-  const showRsLine = indicatorConfig.rsLine;
+  // #255: no RS pane when the candles carry no RS line (it would be an empty band).
+  const hasRsData = useMemo(() => candles.some((c) => typeof c.rs_line === "number" && c.rs_line > 0), [candles]);
+  const showRsLine = indicatorConfig.rsLine && hasRsData;
   const showEpsLine = indicatorConfig.epsLine;
   const showEarningsFlags = indicatorConfig.earningsFlags;
   const showFairValueRibbon = indicatorConfig.fairValueRibbon;
@@ -822,6 +841,10 @@ export function StockChartEngine({
         textColor: chartColors.text,
         fontSize: 10,
         fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+        // #255: subtle pane separators in the theme's border colour.
+        panes: { separatorColor: chartColors.border, separatorHoverColor: "rgba(59, 130, 246, 0.35)", enableResize: true },
+        // A compact chart's caller shows the TradingView attribution as a link instead.
+        attributionLogo: !compact,
       },
       grid: {
         vertLines: { color: chartColors.grid },
@@ -838,6 +861,8 @@ export function StockChartEngine({
         secondsVisible: false,
         rightOffset: 0,
         barSpacing: 8,
+        // When the caller sets the dates, a resize (a phone's width settling) keeps them.
+        lockVisibleTimeRangeOnResize: Boolean(visibleRangeRef.current),
       },
       rightPriceScale: {
         borderColor: chartColors.border,
@@ -877,14 +902,19 @@ export function StockChartEngine({
       const paneIndex = basePaneCount + i;
       chart.addPane();
       chart.panes()[paneIndex]?.setStretchFactor(extraStretch[pane.key] ?? pane.stretch ?? 0.25);
+      const scaled = new Set<string>();
       for (const spec of pane.series) {
         const range = spec.range;
+        const showValue = spec.showValue ?? Boolean(spec.title);
         const common = {
-          title: spec.title ?? "",
-          lastValueVisible: Boolean(spec.title),
+          title: showValue ? (spec.title ?? "") : "",
+          lastValueVisible: showValue,
           priceLineVisible: false,
           priceScaleId: spec.priceScaleId ?? "right",
           ...(range ? { autoscaleInfoProvider: () => ({ priceRange: { minValue: range.min, maxValue: range.max } }) } : {}),
+          ...(spec.percent
+            ? { priceFormat: { type: "custom" as const, minMove: 1, formatter: (value: number) => `${Math.round(value)}%` } }
+            : {}),
         };
         // On 1W the price bars sit on each week's Monday: put the pane points there too, the
         // week's last value winning, so the panes line up with the bars (#240 review).
@@ -903,6 +933,11 @@ export function StockChartEngine({
           }, paneIndex).setData(data);
         } else {
           chart.addSeries(LineSeries, { ...common, color: spec.color, lineWidth: 2 }, paneIndex).setData(data);
+        }
+        const scaleId = spec.priceScaleId ?? "right";
+        if (pane.margins && !scaled.has(scaleId)) {
+          scaled.add(scaleId);
+          chart.priceScale(scaleId, paneIndex).applyOptions({ scaleMargins: pane.margins });
         }
       }
     });
@@ -1269,7 +1304,7 @@ export function StockChartEngine({
         position: "aboveBar",
         color: "#f59e0b",
         shape: "arrowDown",
-        text: `📍 Screen (${screenAsOfDate})`,
+        text: compact ? "Screen" : `📍 Screen (${screenAsOfDate})`,
         size: 1.3,
       });
     }
@@ -1406,6 +1441,7 @@ export function StockChartEngine({
 
     // 8. Crosshair Hover Listener
     chart.subscribeCrosshairMove((param) => {
+      onHoverDateRef.current?.(param && param.time && param.point ? String(param.time) : null);
       if (!param || !param.time || !param.point) {
         setHoveredCandle(null);
         return;
@@ -1580,22 +1616,26 @@ export function StockChartEngine({
       <div data-testid="stock-chart-toolbar" className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/30 px-2 py-2 text-[11px] sm:px-3">
         {/* Active Stats */}
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+          {/* #255: which ticker is charted, first. */}
+          {ticker ? (
+            <span data-testid="chart-ticker" className="shrink-0 font-mono text-[11px] font-bold text-ink">{ticker}</span>
+          ) : null}
           {activeCandle && (
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10px] sm:gap-x-2.5 sm:text-[10.5px]">
               <span className={cn("whitespace-nowrap rounded border px-1.5 py-0.5 font-semibold", activeCandleIsForecast ? "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300" : isAtScreenDate ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300" : "border-border bg-background text-muted-foreground")}>
-                {activeCandleIsForecast ? "Forecast" : isAtScreenDate ? "Screen date" : "Inspected"} · {activeCandle.time}
+                {activeCandleIsForecast ? "Forecast" : isAtScreenDate ? (compact ? "Screen" : "Screen date") : "Inspected"} · {activeCandle.time}
               </span>
               {activeCandleIsForecast ? (
                 <span className="whitespace-nowrap text-muted-foreground">No traded OHLC or volume</span>
               ) : (
                 <>
-                  <span className="whitespace-nowrap text-foreground">
+                  <span className={cn("whitespace-nowrap text-foreground", compact && "hidden sm:inline")}>
                     <strong className="text-ink-muted">O: </strong>${typeof activeCandle.open === "number" ? activeCandle.open.toFixed(2) : "—"}
                   </span>
-                  <span className="whitespace-nowrap text-foreground">
+                  <span className={cn("whitespace-nowrap text-foreground", compact && "hidden sm:inline")}>
                     <strong className="text-ink-muted">H: </strong>${typeof activeCandle.high === "number" ? activeCandle.high.toFixed(2) : "—"}
                   </span>
-                  <span className="whitespace-nowrap text-foreground">
+                  <span className={cn("whitespace-nowrap text-foreground", compact && "hidden sm:inline")}>
                     <strong className="text-ink-muted">L: </strong>${typeof activeCandle.low === "number" ? activeCandle.low.toFixed(2) : "—"}
                   </span>
                   <span className={cn("whitespace-nowrap font-semibold", typeof activeCandle.close === "number" && typeof activeCandle.open === "number" && activeCandle.close >= activeCandle.open ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>

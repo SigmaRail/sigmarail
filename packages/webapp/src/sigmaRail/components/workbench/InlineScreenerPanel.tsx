@@ -745,6 +745,7 @@ export function InlineScreenerPanel({
             showSectorComposition
             priceTicker={chartTicker}
             onOpenTicker={setReviewTicker}
+            markDate={asOf}
             onPickDate={(date) => {
               setAsOf(date);
               onAsOfChange?.(date);

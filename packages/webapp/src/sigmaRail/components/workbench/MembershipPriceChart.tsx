@@ -8,7 +8,7 @@
  * Display only: prices come from the existing ticker-candles query.
  */
 
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { fetchTickerCandles } from "../../api/backtests";
@@ -35,10 +35,13 @@ export function membershipPanes(summary: Pick<UniverseRangeSummary, "dates" | "m
   const members: ChartExtraPane = {
     key: "members",
     stretch: 0.16,
+    // #255: room above the line for the top scale label; the value is in the readout, not a box.
+    margins: { top: 0.22, bottom: 0.12 },
     series: [{
       key: "members",
       kind: "line",
       title: "Members",
+      showValue: false,
       color: MEMBERS_COLOR,
       data: dates.map((time, i) => ({ time, value: summary.member_counts?.[i] ?? 0 })),
     }],
@@ -68,6 +71,7 @@ export function membershipPanes(summary: Pick<UniverseRangeSummary, "dates" | "m
   const mix: ChartExtraPane = {
     key: "sector-mix",
     stretch: 0.22,
+    margins: { top: 0.04, bottom: 0.02 },
     series: sectors
       .map((sector, i) => ({
         key: `sector-${sector}`,
@@ -76,11 +80,43 @@ export function membershipPanes(summary: Pick<UniverseRangeSummary, "dates" | "m
         data: cumulative[i]!,
         priceScaleId: "sector-share",
         range: { min: 0, max: 100 },
+        percent: true,
+        showValue: false,
       }))
       .reverse(),
   };
   return { panes: [members, mix], sectors };
 }
+
+export type MembershipReadout = {
+  date: string;
+  members: number;
+  /** Each sector's share of that date's members, largest first. */
+  shares: Array<{ sector: string; share: number }>;
+};
+
+/** Members and sector shares on the summary date at or before ``date`` (the latest by default). */
+export function membershipReadout(
+  summary: Pick<UniverseRangeSummary, "dates" | "member_counts" | "sector_counts">,
+  date?: string | null,
+): MembershipReadout | null {
+  const dates = summary.dates ?? [];
+  let index = dates.length - 1;
+  if (date) {
+    while (index >= 0 && dates[index]! > date) index -= 1;
+  }
+  if (index < 0) return null;
+  const day = dates[index]!;
+  const counts = (summary.sector_counts ?? []).filter((row) => row.date === day);
+  const total = counts.reduce((sum, row) => sum + row.count, 0);
+  const shares = counts
+    .map((row) => ({ sector: row.sector, share: total > 0 ? (row.count / total) * 100 : 0 }))
+    .sort((a, b) => b.share - a.share || a.sector.localeCompare(b.sector));
+  return { date: day, members: summary.member_counts?.[index] ?? total, shares };
+}
+
+/** Sectors named in the readout line before "+N more". */
+const READOUT_SECTORS = 3;
 
 export function MembershipPriceChart({
   ticker,
@@ -88,9 +124,12 @@ export function MembershipPriceChart({
   window: range,
   onPickDate,
   onOpenTicker,
+  markDate,
 }: {
   ticker: string;
   summary: UniverseRangeSummary;
+  /** The date the results list and sector summary are for; marked on the chart (#255). */
+  markDate?: string | null;
   /** The dates the range controls chose; the chart shows exactly these. */
   window: { from: string; to: string };
   onPickDate?: (date: string) => void;
@@ -127,6 +166,9 @@ export function MembershipPriceChart({
   const pickRef = useRef(onPickDate);
   pickRef.current = onPickDate;
   const selectDate = useCallback((date: string) => pickRef.current?.(date), []);
+  const [hoverDate, setHoverDate] = useState<string | null>(null);
+  const readout = useMemo(() => membershipReadout(summary, hoverDate), [summary, hoverDate]);
+  const [legendOpen, setLegendOpen] = useState(false);
 
   return (
     <div className="min-w-0 space-y-1.5" data-testid="membership-price-chart">
@@ -154,9 +196,11 @@ export function MembershipPriceChart({
         <StockChartEngine
           ticker={shownTicker}
           heightStorageKey="sigmarail.membershipPriceChart.height"
+          compact
+          onHoverDate={setHoverDate}
           candles={candles}
-          screenAsOfDate={range.to}
-          inspectedDate={range.to}
+          screenAsOfDate={markDate || range.to}
+          inspectedDate={markDate || range.to}
           onSelectDate={selectDate}
           revealFuture={false}
           extraPanes={panes}
@@ -164,18 +208,44 @@ export function MembershipPriceChart({
           className="min-h-0 w-full"
         />
       )}
-      <div className="flex flex-wrap gap-x-3 gap-y-1 text-[9px] text-ink-muted" aria-label="Chart legend">
-        <span className="inline-flex items-center gap-1">
-          <span className="h-0.5 w-3" style={{ backgroundColor: MEMBERS_COLOR }} />
-          Members
-        </span>
-        {sectors.map((sector) => (
-          <span key={sector} className="inline-flex items-center gap-1">
-            <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: sectorColor(sector).hex }} />
-            {sector}
-          </span>
-        ))}
+      {/* #255: one readout line under the crosshair (or the latest date), not a 13-item legend. */}
+      {readout ? (
+        <p data-testid="membership-readout" className="font-mono text-[10px] text-ink-muted">
+          <span className="text-ink">{readout.date}</span>
+          {" · "}
+          <span style={{ color: MEMBERS_COLOR }}>members {readout.members.toLocaleString()}</span>
+          {readout.shares.slice(0, READOUT_SECTORS).map(({ sector, share }) => (
+            <span key={sector} className="whitespace-nowrap">
+              {" · "}
+              <span className="mr-0.5 inline-block h-1.5 w-1.5 rounded-full align-middle"
+                style={{ backgroundColor: sectorColor(sector).hex }} />
+              {sector} {share.toFixed(0)}%
+            </span>
+          ))}
+          {readout.shares.length > READOUT_SECTORS ? ` · +${readout.shares.length - READOUT_SECTORS} more` : ""}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[9px] text-ink-muted">
+        {sectors.length ? (
+          <button type="button" className="underline-offset-2 hover:underline" aria-expanded={legendOpen}
+            onClick={() => setLegendOpen((open) => !open)}>
+            {legendOpen ? "Hide" : "Show"} sector colours ({sectors.length})
+          </button>
+        ) : <span />}
+        <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer" className="hover:underline">
+          Charts by TradingView
+        </a>
       </div>
+      {legendOpen ? (
+        <div className="flex flex-wrap gap-x-3 gap-y-1 text-[9px] text-ink-muted" aria-label="Sector colours">
+          {sectors.map((sector) => (
+            <span key={sector} className="inline-flex items-center gap-1">
+              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: sectorColor(sector).hex }} />
+              {sector}
+            </span>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

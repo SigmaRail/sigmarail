@@ -31,3 +31,24 @@ test("without sector counts only the member pane is drawn", () => {
   expect(panes.map((pane) => pane.key)).toEqual(["members"]);
   expect(sectors).toEqual([]);
 });
+
+test("the readout gives members and sector shares, largest first, on the date at or before the hover (#255)", () => {
+  const { membershipReadout } = jest.requireActual("./MembershipPriceChart");
+  const summary = {
+    dates: ["2026-11-26", "2026-11-27"],
+    member_counts: [2, 4],
+    sector_counts: [
+      { date: "2026-11-26", sector: "Technology", count: 2 },
+      { date: "2026-11-27", sector: "Technology", count: 3 },
+      { date: "2026-11-27", sector: "Energy", count: 1 },
+    ],
+  };
+  // No hover: the latest date.
+  expect(membershipReadout(summary)).toEqual({
+    date: "2026-11-27", members: 4,
+    shares: [{ sector: "Technology", share: 75 }, { sector: "Energy", share: 25 }],
+  });
+  // A hovered date between samples reads the sample before it.
+  expect(membershipReadout(summary, "2026-11-26T12")?.date).toBe("2026-11-26");
+  expect(membershipReadout(summary, "2026-11-25")).toBeNull();
+});
