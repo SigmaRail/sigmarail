@@ -634,6 +634,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             event.Status = OrderStatus.PartiallyFilled  # the rest expires (rule 4)
         event.FillQuantity = fill.quantity if side == "buy" else -fill.quantity
         event.FillPrice = fill.fill_price
+        # LEAN's market fill may have charged the fee model before these costs existed; the
+        # event carries the stated commission and fees itself (the fee model agrees, _fee_for).
+        event.OrderFee = OrderFee(CashAmount(fill.commission + fill.fees, "USD"))
         return event
 
     def _expression_costs(self) -> bool:

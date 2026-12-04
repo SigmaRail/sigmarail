@@ -90,7 +90,8 @@ def _algorithm(harness, costs):
     algorithm._ticker_of = lambda symbol: "AAA"
     algorithm.UtcTime = "now"
     harness.OrderEvent = lambda order, time, fee: types.SimpleNamespace(FillQuantity=0, FillPrice=0.0, Status="open")
-    harness.OrderFee = types.SimpleNamespace(Zero=0)
+    harness.OrderFee = type("OrderFee", (), {"Zero": 0, "__init__": lambda self, cash: setattr(self, "Value", cash)})
+    harness.CashAmount = lambda amount, currency: types.SimpleNamespace(Amount=amount, Currency=currency)
     return algorithm
 
 
@@ -106,6 +107,8 @@ def test_a_fill_is_capped_slipped_and_charged_as_the_expressions_say(harness):
     # 1% of 50,000 shares caps it at 500; the rest expires (partial); 10 bps against the buy.
     assert (buy.FillQuantity, buy.Status, buy.FillPrice) == (500, 4, pytest.approx(100.1))
     assert algorithm._fee_for(5) == pytest.approx(1.0)
+    # The event carries the fee itself: LEAN's market fill may have asked the fee model earlier.
+    assert (buy.OrderFee.Value.Amount, buy.OrderFee.Value.Currency) == (pytest.approx(1.0), "USD")
     sell = _fill(algorithm, -200)
     assert (sell.FillQuantity, sell.Status, sell.FillPrice) == (-200, 5, pytest.approx(99.9))
     assert algorithm._fee_for(5) == pytest.approx(1.0 + 0.0000278 * 200 * 100)
