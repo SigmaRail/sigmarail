@@ -1,0 +1,33 @@
+# 0058. Positions keep values the author names, frozen at each entry
+
+- **Status:** Proposed
+- **Date:** 2026-12-03
+- **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.5. Adds state fields, as [0012](0012-strategy-state.md) requires. Builds on [0044](0044-pyramid-fields.md) (entries), [0015](0015-timing-price-basis-stops.md), [0028](0028-resting-session-orders.md) and [0043](0043-as-raw-conversion.md). Issue #271 (MVP gaps G6 and G7 on #267).
+
+## Decision
+
+1. **The document declares `entry_values`**, a map from a name to an expression. The expression may read `row`, `def`, `param` and `cand`. It may not read `pos`, `order`, `sym` or `acct`. The map is document-level, like `defs`, and is not a sixth slot.
+2. **The values are captured when the entry is decided.** When a decision places a buy order that would be an entry (0044 rule 1), each expression is evaluated for that symbol on that decision's data, D−1 (0015). The values travel with the order, as `attach_stop` does (0028 rule 3). They are committed to the position only when the order fills. Partial fills of the order use the same values. An order that expires unfilled leaves nothing behind.
+3. **Rules read the first entry and the latest one** through two namespaces, `first_entry.<name>` and `last_entry.<name>`. They are readable wherever `pos` is. An add updates `last_entry` and leaves `first_entry` unchanged. Trims leave both unchanged, and a full close clears both (0012 resets).
+4. **Basis.** A value must be `raw` or carry no basis (a count, ratio, rank, boolean or string). A `split_adjusted` or `total_return` value is a validation error, `entry_value_basis`, because later adjustments move its scale. Price levels are captured with `as_raw` (0043). On a split, the state service rescales `raw` values by the split factor, as it does `entry_price` (0015).
+5. **Unknown, never guessed** (0003). A value is unknown if its expression was unknown at the decision, or if it reads `cand` for an entry with no insight. It is also unknown for a position with no recorded entry: one opened before this record, or adopted from the broker. Authors handle these cases with `coalesce`.
+6. **Live** (0012). Values are persisted with the rest of the position after each fill, and restored on restart. The broker can't supply them. A position the broker holds but the persisted state does not becomes adopted, and its values are unknown. A new strategy version reads only the names it declares. A name it adds is unknown for positions that are already open.
+7. **What `pos.sessions_since_entry` reads, as built and unchanged.** At the first decision after a fill, both `sessions_since_entry` and `days_held` are 0. That decision's data date is the fill session, so `row` holds the entry day's bar. The recipe for "closed back below the pivot on the breakout day" is `pos.sessions_since_entry = 0 and row.closeunadj < first_entry.pivot_raw`, with `entry_values: {pivot_raw: row.pivot_raw}`. 0044's add recipe (`≥ 1`) waits one full session after the fill session.
+
+## Why
+
+Weak-breakout exits and "back below the pivot" exits need the pivot the entry was decided on. An initial stop needs the ATR on the entry day. `pos.first_entry_price` is the fill price, not the pivot. Rejected alternatives:
+- **Specific fields such as `pos.entry_pivot`:** the pivot is the author's own query field, so the platform can't know it. A fixed field list would choose for authors (0048's guidelines).
+- **Capture at the first decision after the fill:** the exit above needs the value on that same decision. It would also record the fill day's row instead of the values the order was decided on.
+- **History nodes (`value_at`):** the Universe query has no position state.
+- **Fallbacks for adopted positions (the 0044 style):** an arbitrary expression has no sensible fallback.
+- **Freezing adjusted values and tracking each adjustment:** this adds state the warehouse already owns, and `as_raw` covers price levels.
+
+This is the state-driven memory 0039 deferred "until a strategy needs it". The MVP now needs it.
+
+## Consequences
+
+- **Spec:** an `entry_values` document field. The `first_entry` and `last_entry` namespaces have fields taken from the declared names. Validation covers the allowed namespaces and `entry_value_basis`. Generated schemas, the authoring tool and the Studio editor change, and the LEAN subset is regenerated.
+- **Runtime:** `state.py` carries values on `OrderState` and commits them in `_record_entry`, rescales `raw` values in `split`, and clears them on close. The run trace records each entry's values (0014). The #224 live state store persists them.
+- **Transforms and the SOURCES lock:** no change.
+- **Tests:** synthetic tests cover an add, a trim, a split, partial fills, an unfilled order, an adopted position and the 0 reading in rule 7.
