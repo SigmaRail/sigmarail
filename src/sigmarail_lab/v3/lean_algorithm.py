@@ -57,25 +57,35 @@ def _classification_totals(capture) -> dict | None:
             "not_pit": sum(int(c.get("not_pit", 0)) for c in counts.values())}
 
 class SigmaRailV3StatedFeeModel(FeeModel):
-    """Fee model built from the run package's stated costs (ADR 0007)."""
+    """Fee model built from the run package's stated costs (ADR 0007).
 
-    def __init__(self, run_costs):
+    Version 1 costs compute the commission here. Expression costs (ADR 0046) are evaluated by
+    the fill model for each fill; this charges the commission and fees it computed.
+    """
+
+    def __init__(self, run_costs, algorithm=None):
         super().__init__()
         self._run_costs = run_costs
+        self._algorithm = algorithm
 
     def GetOrderFee(self, parameters):
-        fee = self._run_costs.commission(float(parameters.Order.AbsoluteQuantity))
+        if hasattr(self._run_costs, "commission"):
+            fee = self._run_costs.commission(float(parameters.Order.AbsoluteQuantity))
+        else:
+            fee = self._algorithm._fee_for(int(parameters.Order.Id))
         return OrderFee(CashAmount(fee, "USD"))
 
 
 def _security_initializer_for(run_costs, algorithm=None):
-    slippage = run_costs.slippage_fraction
-    fill_model = _daily_fill_model(algorithm) if algorithm is not None else None
+    expression_costs = not hasattr(run_costs, "slippage_fraction")
+    # ADR 0046: expression slippage is applied by the fill model, so LEAN adds none.
+    slippage = 0.0 if expression_costs else run_costs.slippage_fraction
+    fill_model = _daily_fill_model(algorithm, market=expression_costs) if algorithm is not None else None
 
     def _initialize(security):
         security.SetLeverage(1.0)
         security.SetDataNormalizationMode(DataNormalizationMode.Raw)
-        security.SetFeeModel(SigmaRailV3StatedFeeModel(run_costs))
+        security.SetFeeModel(SigmaRailV3StatedFeeModel(run_costs, algorithm))
         security.SetSlippageModel(ConstantSlippageModel(slippage))
         if fill_model is not None:
             security.SetFillModel(fill_model)
@@ -90,7 +100,7 @@ PROTECTIVE_STOP = "protective_stop"
 ASSUMED_FILL = "SigmaRail assumed fill: "
 
 
-def _daily_fill_model(algorithm):
+def _daily_fill_model(algorithm, market=False):
     """LEAN's equity fill model, with resting orders judged by ADR 0028 rule 4 on the daily bar.
 
     Market orders keep LEAN's fills. Limit, stop and stop-limit orders, and the protective
@@ -100,13 +110,18 @@ def _daily_fill_model(algorithm):
 
     class SigmaRailDailyFillModel(EquityFillModel):
         def LimitFill(self, asset, order):
-            return algorithm._resting_fill(asset, order)
+            return algorithm._with_costs(asset, order, algorithm._resting_fill(asset, order))
 
         def StopMarketFill(self, asset, order):
-            return algorithm._resting_fill(asset, order)
+            return algorithm._with_costs(asset, order, algorithm._resting_fill(asset, order))
 
         def StopLimitFill(self, asset, order):
-            return algorithm._resting_fill(asset, order)
+            return algorithm._with_costs(asset, order, algorithm._resting_fill(asset, order))
+
+        if market:
+            # ADR 0046: expression costs cap and price every fill, market-on-open orders too.
+            def MarketOnOpenFill(self, asset, order):
+                return algorithm._with_costs(asset, order, EquityFillModel.MarketOnOpenFill(self, asset, order))
 
     return SigmaRailDailyFillModel()
 
@@ -306,6 +321,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         anchor = self._anchor
         previous = _as_date(self.Securities[anchor].Exchange.Hours.GetPreviousTradingDay(self.Time))
         record = {"session": session.isoformat(), "data_through": previous.isoformat()}
+        self._last_data_through = previous.isoformat()
         closes = self._benchmark["closes"]
         loaded = any(b.session == previous for b in self._last_bars.values()) or (
             bool(closes) and closes[-1]["session"] == previous.isoformat())
@@ -477,7 +493,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         """A day order rests for its session only (ADR 0028 rule 1): before the next decision,
         an unfilled one, or the unfilled rest of a partly filled one, expires."""
         for order_id, record in list(self._orders.items()):
-            if (record["order_type"] in DAY_ORDER_TYPES and order_id > 0
+            # ADR 0046 rule 4: the rest of a market order a fill limit capped expires too.
+            day_order = record["order_type"] in DAY_ORDER_TYPES or (
+                record["order_type"] == "moo" and record["status"] == "partially_filled" and self._expression_costs())
+            if (day_order and order_id > 0
                     and record["status"] in ("pending", "partially_filled")
                     and record["submitted_for"] < session.isoformat()):
                 self.Transactions.CancelOrder(
@@ -613,6 +632,54 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             return daily_fills.limit_day(side, float(order.LimitPrice), bar)
         return None
 
+    def _with_costs(self, asset, order, event):
+        """ADR 0046: cap the fill's quantity and apply slippage, commission and fees, as the run's
+        expression costs state. Version 1 costs pass the event through (LEAN applies them)."""
+        costs = self._package.run_spec.costs if getattr(self, "_package", None) is not None else None
+        if costs is None or hasattr(costs, "commission") or not event.FillQuantity:
+            return event
+        record = self._orders.get(int(order.Id), {})
+        if record.get("fill_quantity"):
+            # ADR 0046 rule 4: a capped order's rest expires. LEAN may offer the order again
+            # before the next decision cancels it; it takes no second fill.
+            return OrderEvent(order, self.UtcTime, OrderFee.Zero)
+        ticker = self._ticker_of(asset.Symbol)
+        side = "buy" if order.Quantity > 0 else "sell"
+        authored = {"moo": ("market", "open"), "limit_day": ("limit", "day"), "stop_day": ("stop", "day"),
+                    "stop_limit_day": ("stop_limit", "day"), PROTECTIVE_STOP: ("stop", "day")}
+        order_type, session = authored.get(record.get("order_type"), ("market", "open"))
+        row = (self._package.capture.get("cost_rows") or {}).get(getattr(self, "_last_data_through", ""), {}).get(ticker, {})
+        row = {f: row.get(f) for f in (self._package.capture.get("cost_fields") or [])}
+        try:
+            fill = costs.apply(symbol=ticker, side=side, opens=side == "buy", order_type=order_type, session=session,
+                               ordered_quantity=abs(int(order.Quantity)), price=float(event.FillPrice), row=row)
+        except Exception as exc:  # CostEvaluationError: the run fails, naming the term and symbol
+            self._cost_failure = f"{type(exc).__name__}: {exc}"
+            self._write_sessions_artifact(failure={"session": _as_date(self.Time).isoformat(), "error": self._cost_failure})
+            raise
+        self._fill_costs = getattr(self, "_fill_costs", {})
+        self._fill_costs[int(order.Id)] = {"slippage_bps": fill.slippage_bps,
+                                           "slippage": abs(fill.fill_price - float(event.FillPrice)) * fill.quantity,
+                                           "commission": fill.commission, "fees": fill.fees}
+        if fill.quantity == 0:
+            return OrderEvent(order, self.UtcTime, OrderFee.Zero)  # the limit allows no shares
+        if fill.quantity < abs(int(order.Quantity)):
+            event.Status = OrderStatus.PartiallyFilled  # the rest expires (rule 4)
+        event.FillQuantity = fill.quantity if side == "buy" else -fill.quantity
+        event.FillPrice = fill.fill_price
+        # LEAN's market fill may have charged the fee model before these costs existed; the
+        # event carries the stated commission and fees itself (the fee model agrees, _fee_for).
+        event.OrderFee = OrderFee(CashAmount(fill.commission + fill.fees, "USD"))
+        return event
+
+    def _expression_costs(self) -> bool:
+        costs = getattr(getattr(getattr(self, "_package", None), "run_spec", None), "costs", None)
+        return costs is not None and not hasattr(costs, "commission")
+
+    def _fee_for(self, order_id):
+        costs = getattr(self, "_fill_costs", {}).get(order_id)
+        return 0.0 if costs is None else costs["commission"] + costs["fees"]
+
     def _sibling_limit(self, ticker, *, sell):
         for record in self._orders.values():
             if (record["symbol"] == ticker and record["order_type"] == "limit_day"
@@ -689,6 +756,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 "message": message,
             }
         )
+        term_costs = getattr(self, "_fill_costs", {}).get(order_id)
+        if fill_quantity and term_costs is not None:
+            # ADR 0046: each term's dollars for this fill, for the report's totals.
+            record["events"][-1]["costs"] = dict(term_costs)
         if fill_quantity and message.startswith(ASSUMED_FILL):
             # ADR 0028 rule 4: the bar couldn't say whether this fill happened.
             record["assumed_fill"] = True

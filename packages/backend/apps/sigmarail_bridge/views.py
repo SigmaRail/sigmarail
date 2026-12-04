@@ -1086,12 +1086,17 @@ class DomainAPIRouteView(APIView):
                                         status=status.HTTP_400_BAD_REQUEST)
                     evaluation["benchmark"] = benchmark
                 # ADR 0007: every run states its fees and slippage; no defaults.
-                from sigmarail_spec.run_costs import RunCostsError, parse_run_costs
+                from sigmarail_spec.run_costs import ExpressionCosts, RunCostsError, parse_run_costs
 
                 try:
                     run_costs = parse_run_costs(request_payload.get("cost_assumptions"))
                 except RunCostsError as exc:
                     return Response({"detail": str(exc), "code": "invalid_costs"},
+                                    status=status.HTTP_400_BAD_REQUEST)
+                if not is_v3_strategy(strategy) and isinstance(run_costs, ExpressionCosts):
+                    # ADR 0046 and 0025: expression costs run on the version 3 path only.
+                    return Response({"detail": "Expression costs (schema_version 2) apply to version 3 strategies; "
+                                               "this strategy takes version 1 costs.", "code": "invalid_costs"},
                                     status=status.HTTP_400_BAD_REQUEST)
                 request_payload["cost_assumptions"] = run_costs.to_dict()
                 evaluation["run-costs"] = run_costs.to_json()
