@@ -1,6 +1,6 @@
 # 0058. Positions keep values the author names, frozen at each entry
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-04, #277), by the Lead (ADR 0048)
 - **Date:** 2026-12-03
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.5. Adds state fields, as [0012](0012-strategy-state.md) requires. Builds on [0044](0044-pyramid-fields.md) (entries), [0015](0015-timing-price-basis-stops.md), [0028](0028-resting-session-orders.md) and [0043](0043-as-raw-conversion.md). Issue #271 (MVP gaps G6 and G7 on #267).
 
