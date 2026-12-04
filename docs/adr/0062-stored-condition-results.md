@@ -1,6 +1,6 @@
 # 0062. Per-ticker condition results are stored per session like screen membership, for previews before a run
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-04, #325)
 - **Date:** 2026-12-04
 - **Context doc:** [slot-authoring.md](../architecture/slot-authoring.md) §2–3 (pipeline line, condition evaluation). Builds on [0051](0051-stored-screen-membership.md), [0053](0053-bucket-aggregation.md), [0054](0054-slot-authoring-facts.md) rule 3, [0055](0055-screen-metric-facts.md), [0003](0003-three-valued-logic.md), [0032](0032-refresh-from-action-date.md). Issue #324.
 
