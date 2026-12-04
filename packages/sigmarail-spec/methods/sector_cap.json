@@ -1,0 +1,50 @@
+{
+  "kind": "sigmarail.method",
+  "version": 1,
+  "id": "sector_cap",
+  "title": "Sector cap",
+  "summary": "At most sector_cap_max positions per Sharadar sector; a candidate over the cap is skipped (ADR 0045). A symbol with no sector is outside every limit, so pair it with a universe that requires a sector.",
+  "slots": [
+    "portfolio"
+  ],
+  "verification": "unverified",
+  "sources": [],
+  "differs_from_sources": null,
+  "requires": [],
+  "reads_fields": [],
+  "provides_fields": [],
+  "params": [
+    "sector_cap_max"
+  ],
+  "operations": [
+    {
+      "op": "set_param",
+      "name": "sector_cap_max",
+      "value": {
+        "max": 3,
+        "min": 1,
+        "type": "number",
+        "value": 2
+      }
+    },
+    {
+      "op": "set_allocation",
+      "field": "groups",
+      "value": [
+        {
+          "by": "sector",
+          "max_positions": {
+            "field": "sector_cap_max",
+            "ns": "param",
+            "type": "ref"
+          },
+          "max_weight": {
+            "type": "lit",
+            "value": 1
+          },
+          "overflow": "skip"
+        }
+      ]
+    }
+  ]
+}

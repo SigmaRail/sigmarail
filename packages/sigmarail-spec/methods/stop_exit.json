@@ -1,0 +1,87 @@
+{
+  "kind": "sigmarail.method",
+  "version": 1,
+  "id": "stop_exit",
+  "title": "Exit below the stop (decision time)",
+  "summary": "Exits at the next open after a close below the position's stop (or its initial stop before one is set) and starts a stop_exit_cooldown-session cooldown. With a resting protective stop it is the backup.",
+  "slots": [
+    "risk"
+  ],
+  "verification": "unverified",
+  "sources": [],
+  "differs_from_sources": null,
+  "requires": [
+    "stop_distance"
+  ],
+  "reads_fields": [],
+  "provides_fields": [],
+  "params": [
+    "stop_exit_cooldown"
+  ],
+  "operations": [
+    {
+      "op": "set_risk_mode",
+      "mode": "rules"
+    },
+    {
+      "op": "set_param",
+      "name": "stop_exit_cooldown",
+      "value": {
+        "max": 20,
+        "min": 0,
+        "type": "number",
+        "value": 10
+      }
+    },
+    {
+      "op": "add_rule",
+      "slot": "risk",
+      "rule": {
+        "id": "stop_exit_hit",
+        "label": "Exit when the last close is below the stop (decision-time backup)",
+        "priority": 90,
+        "then": [
+          {
+            "fraction": {
+              "type": "lit",
+              "value": 1
+            },
+            "type": "exit_fraction"
+          },
+          {
+            "sessions": {
+              "field": "stop_exit_cooldown",
+              "ns": "param",
+              "type": "ref"
+            },
+            "type": "cooldown"
+          }
+        ],
+        "when": {
+          "left": {
+            "field": "last_price",
+            "ns": "pos",
+            "type": "ref"
+          },
+          "right": {
+            "args": [
+              {
+                "field": "stop",
+                "ns": "pos",
+                "type": "ref"
+              },
+              {
+                "field": "stop_distance_initial_stop",
+                "ns": "def",
+                "type": "ref"
+              }
+            ],
+            "type": "coalesce"
+          },
+          "type": "lt"
+        }
+      },
+      "after": null
+    }
+  ]
+}
