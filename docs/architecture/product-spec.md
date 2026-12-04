@@ -28,12 +28,12 @@ One loop, from an idea to money at risk. Each step names the record that governs
 | 1 | Execution | Both, chosen per strategy. Some strategies trade automatically at the broker. Others produce a daily plan (watchlist, entries, stops, sizes) that the owner places by hand. |
 | 2 | Timeframe | Daily setups, decided after the close. Entries and exits are timed intraday on 5-minute bars, for example breakout volume or the opening range. The Alpaca 5-minute backfill is on this path. |
 | 3 | Success criteria | Set per strategy by the Risk role (0036) before its runs count as evidence. Promotion from paper to live follows those targets. |
-| 4 | Other tools | SigmaRail replaces Deepvue, TradingView, Chartmill and IBD over time. It becomes the one place for screens, charts, market health and strategies, so Studio's charting and screening must reach their standard of usability. |
+| 4 | Other tools | SigmaRail replaces TradingView, Chartmill, IBD and other third-party screeners over time. It becomes the one place for screens, charts, market health and strategies, so Studio's charting and screening must reach their standard of usability. |
 | 5 | Daily use | The three routines in section 5 are all core. |
 | 6 | Brokers | Automated strategies can use any LEAN-supported brokerage. SnapTrade is newly supported: it links the owner's existing brokerage accounts for positions, and potentially for placing trades. |
 | 7 | Exposure control | Each strategy controls its own exposure through its Portfolio and Risk rules over market facts: regime (0033), breadth and screen metrics (0055). There is no global override layer and no account-level allocator. |
 | 8 | Users | The owner plus a few trusted people, each with their own accounts. Screens and strategies can be shared within the group. Not a commercial product. |
-| 9 | First real target | One strategy paper trading automatically, monitored in Studio (#33 M3). This comes before the market-health dashboard, the evening plan and replacing Deepvue screens. |
+| 9 | First real target | One strategy paper trading automatically, monitored in Studio (#33 M3). This comes before the market-health dashboard, the evening plan and replacing third-party screens. |
 | 10 | First strategy | An MVP proof of concept across all five slots (#267). Portfolio, Risk and Execution get modular, reusable rule sets that implement proven, sourced rules. The first paper-traded strategy exercises every slot with them. |
 
 The owner's words on answer 10: "we need a Minimum Viable Product that can be used as a proof of concept on all the slots. I don't think we have this well defined in any of the strategies so far because we have been focus almost solely on the Universe / Alpha screener. I need you to invest more time in the remaining slots and rules both in the modularization but also in the implementation of proven rules."
@@ -55,7 +55,7 @@ All three are core (answer 5).
 
 ## 7. First target
 
-The all-slots MVP strategy (#267) paper trading automatically and monitored in Studio. This is #33's M3. Work on Portfolio, Risk and Execution rule modules comes first (answer 10). The market-health dashboard, the evening plan and replacing Deepvue screens follow (answer 9).
+The all-slots MVP strategy (#267) paper trading automatically and monitored in Studio. This is #33's M3. Work on Portfolio, Risk and Execution rule modules comes first (answer 10). The market-health dashboard, the evening plan and replacing third-party screens follow (answer 9).
 
 ## 8. Not decided here
 
