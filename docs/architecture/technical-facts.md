@@ -96,3 +96,15 @@ Terms: the *running high* is max(H) since seeking began, with its date; the *pre
 - The formula isn't public: third-party ratings, projected volume, group rank scores.
 - Display only: stop lines, MA ribbons and clouds, rating-scaled RS lines.
 - Later, each with its own issue when a strategy needs it: RS quick-break facts, RS phase divergence, volatility pivots, a point-in-time high tight flag, anchored VWAP.
+
+## 8. Issues
+
+| Area | Issues |
+|---|---|
+| Base tables | #295 `monthly_metrics`; #296 seeded averages |
+| `tech_window_daily` | #297 three-week closes (creates the table); #298 `volume_max_756` |
+| `tech_relative_daily` | #299 `rs_ratio` (creates the table); #300 Mansfield |
+| Folds | #301 power trend; #302 all-time high; #303 highest-volume events; #304 monthly ATH line; #305 base pivot; #306 swings; #307 gap zones; #308 base count |
+| Cross-section | #309 `pct_above_sma5d`; #310 stage distribution |
+| Audits | #311 stage sub-states; #312 Darvas fields |
+| Recipes | #313 volatility; #314 bars; #315 volume; #316 trend and RS; #317 candles |
