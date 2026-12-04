@@ -336,12 +336,18 @@ def param_values(doc: StrategyDocument, overrides: dict[str, Any] | None = None)
     if unknown:
         raise DocumentError(f"undeclared parameters: {', '.join(unknown)}")
     values: dict[str, Any] = {}
+    limit = limit_param(doc.universe.query)
     for name, spec in doc.params.items():
         value = overrides.get(name, spec.value)
         try:
             check_param_value(spec, value, f"param.{name}")
         except ValueError as exc:
             raise DocumentError(str(exc)) from exc
+        if name == limit and not _whole_count(value):
+            # The Universe limit is a row count: refuse a fractional or negative override here,
+            # before any capture compiles the query (#273).
+            raise DocumentError(f"param.{name} sets the Universe limit, so it must be a whole number of at least 0, "
+                                f"got {value!r}")
         values[name] = value
     return values
 
@@ -455,24 +461,43 @@ def check_history_params(query: Query, params: dict[str, ParamSpec]) -> list[Dia
     return out
 
 
+def limit_param(query: Query) -> str | None:
+    """The parameter that sets the Universe ``limit``, when it is one: a bare ``param`` reference."""
+    limit = query.limit
+    return limit.field if isinstance(limit, Ref) and limit.ns == "param" else None
+
+
+def _whole_count(value: Any) -> bool:
+    return (isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+            and float(value).is_integer() and value >= 0)
+
+
 def check_limit_params(query: Query, params: dict[str, ParamSpec]) -> list[Diagnostic]:
-    """A parameter used in the Universe ``limit`` is a row count (ADR 0051 rule 1): a number
-    whose value, and declared ``min`` and ``max``, are whole numbers of at least 0. Otherwise
-    the limit can't be compiled for some of the values the parameter may take."""
+    """The Universe ``limit`` is a row count the compiler binds before reading rows
+    (``resolve_limit``; ADR 0051 rule 4 ranks rows up to it on each date). A parameter may set
+    it only as the whole ``limit``, a bare ``param`` reference, so every value the parameter can
+    take is a valid count: it is a number with declared ``min`` and ``max``, its value, ``min``
+    and ``max`` are whole, and ``min`` is at least 0. A run's override is checked whole too
+    (``param_values``)."""
     if query.limit is None:
         return []
     used = sorted({n.field for n in _walk(query.limit) if isinstance(n, Ref) and n.ns == "param"})
-    out: list[Diagnostic] = []
-    for name in used:
-        spec = params.get(name)
-        if spec is None or spec.type != "number":
-            continue  # check_query reports an unknown or non-number parameter
-        bounds = [b for b in (spec.value, spec.min, spec.max) if b is not None]
-        if not all(isinstance(b, (int, float)) and float(b).is_integer() and b >= 0 for b in bounds):
-            out.append(Diagnostic("limit_param_not_whole", f"params.{name}",
-                                  f"param.{name} sets the Universe limit, a row count, so its value, min and max "
-                                  "must be whole numbers of at least 0"))
-    return out
+    if not used:
+        return []
+    name = limit_param(query)
+    if name is None:
+        return [Diagnostic("limit_param_expression", "universe.query.limit",
+                           "a parameter may set the Universe limit only as the whole limit "
+                           "({type: ref, ns: param}); an expression of it can give a fraction or a negative count")]
+    spec = params.get(name)
+    if spec is None or spec.type != "number":
+        return []  # check_query reports an unknown or non-number parameter
+    if not (spec.min is not None and spec.max is not None
+            and all(_whole_count(b) for b in (spec.value, spec.min, spec.max))):
+        return [Diagnostic("limit_param_not_whole", f"params.{name}",
+                           f"param.{name} sets the Universe limit, a row count, so it needs a whole-number value "
+                           "and whole-number min and max, with min at least 0")]
+    return []
 
 
 def _walk(node: Node):
@@ -653,7 +678,7 @@ __all__ = [
     "DOCUMENT_KIND", "DOCUMENT_VERSION", "MARKET_FIELDS", "MARKET_TABLE", "MARKET_TICKER", "REGIME_FIELDS",
     "SETUP_FIELDS", "STATE_FIELDS", "GROUP_FIELD_SUFFIXES", "Allocation", "DocumentError", "GroupLimit", "NoRisk",
     "ParamSpec", "PortfolioSlot", "RegimeBlock", "RuleSlot", "Schedule", "StrategyDocument", "UniverseSlot",
-    "check_groups", "check_history_params", "check_limit_params", "document_hash", "document_setups", "group_fields", "inline_defs",
+    "check_groups", "check_history_params", "check_limit_params", "limit_param", "document_hash", "document_setups", "group_fields", "inline_defs",
     "load_document", "param_values", "side_diagnostics",
     "parse_document", "reads_market", "row_catalog", "setup_diagnostics",
     "validate_document",

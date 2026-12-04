@@ -387,3 +387,18 @@ def test_a_parameter_limit_caps_the_universe_and_an_override_changes_the_cap():
     assert declared == {d: [r["ticker"] for r in rows] for d, rows in EXPECTED_MEMBERS.items()} and limits == {2}
     capped, limits = members({"max_names": 1})
     assert capped == {"2032-03-01": ["A"], "2032-03-02": ["A"], "2032-03-03": ["A"]} and limits == {1}
+
+
+def test_a_fractional_limit_override_is_refused_before_the_capture_queries():
+    """#284 review: an override the limit can't take fails at the start, not in the compiler."""
+    from sigmarail_spec.document import DocumentError
+
+    from sigmarail.v3_capture import build_capture
+
+    doc = liquidity_document()
+    doc["params"]["max_names"] = {"type": "number", "value": 2, "min": 1, "max": 10}
+    doc["universe"]["query"]["limit"] = ref("max_names", "param")
+    client = _FakeScreener(FAKE_ROWS)
+    with pytest.raises(DocumentError, match="sets the Universe limit"):
+        build_capture(doc, {"max_names": 1.5}, start="2032-03-02", end="2032-03-04", client=client)
+    assert client.calls == []

@@ -201,24 +201,57 @@ def test_rules_read_the_entry_fields_and_last_entry_setup_names_a_setup():
     assert codes(doc) == ["unknown_setup"]
 
 
-def test_a_universe_limit_can_be_a_declared_whole_number_parameter():
-    """#273, ADR 0051 rule 1: the limit is part of the mask; a parameter may set it."""
+def _limit_doc(spec, limit=None):
     doc = copy.deepcopy(SPY)
-    doc["params"]["max_names"] = {"type": "number", "value": 200, "min": 10, "max": 500}
-    doc["universe"]["query"]["limit"] = REF("param", "max_names")
-    assert codes(doc) == []
-    # An expression of the parameter is fine too; only literals and parameters may appear.
-    doc["universe"]["query"]["limit"] = {"type": "mul", "left": REF("param", "max_names"), "right": {"type": "lit", "value": 2}}
-    assert codes(doc) == []
+    doc["params"]["max_names"] = spec
+    doc["universe"]["query"]["limit"] = limit or REF("param", "max_names")
+    return doc
+
+
+BOUNDED = {"type": "number", "value": 200, "min": 10, "max": 500}
+
+
+def test_a_universe_limit_can_be_a_declared_whole_number_parameter():
+    """#273: the limit is part of the mask (ADR 0051 rule 1); a bounded whole parameter may set it."""
+    assert codes(_limit_doc(BOUNDED)) == []
+    assert codes(_limit_doc({**BOUNDED, "min": 0})) == []
 
 
 @pytest.mark.parametrize("spec", [
-    {"type": "number", "value": 20.5},
-    {"type": "number", "value": 20, "min": -1},
+    {"type": "number", "value": 20.5, "min": 0, "max": 100},
+    {"type": "number", "value": 20, "min": -1, "max": 100},
     {"type": "number", "value": 20, "min": 0, "max": 99.5},
+    {"type": "number", "value": 200},                 # no bounds: any override could be fractional
+    {"type": "number", "value": 200, "min": 10},      # no max
+    {"type": "number", "value": 200, "max": 500},     # no min
 ])
-def test_a_limit_parameter_must_be_a_whole_row_count(spec):
-    doc = copy.deepcopy(SPY)
-    doc["params"]["max_names"] = spec
-    doc["universe"]["query"]["limit"] = REF("param", "max_names")
-    assert codes(doc) == ["limit_param_not_whole"]
+def test_a_limit_parameter_must_be_a_bounded_whole_row_count(spec):
+    assert codes(_limit_doc(spec)) == ["limit_param_not_whole"]
+
+
+@pytest.mark.parametrize("limit", [
+    {"type": "mul", "left": REF("param", "max_names"), "right": {"type": "lit", "value": 0.5}},
+    {"type": "div", "left": REF("param", "max_names"), "right": {"type": "lit", "value": 3}},
+    {"type": "sub", "left": REF("param", "max_names"), "right": {"type": "lit", "value": 300}},
+])
+def test_a_limit_parameter_must_be_the_whole_limit_not_an_expression(limit):
+    assert codes(_limit_doc(BOUNDED, limit)) == ["limit_param_expression"]
+
+
+@pytest.mark.parametrize("spec", [{"type": "bool", "value": True}, {"type": "string", "value": "200"}])
+def test_a_limit_parameter_must_be_a_number(spec):
+    found = codes(_limit_doc(spec))
+    assert found and "limit_param_not_whole" not in found  # the query check reports the type
+
+
+@pytest.mark.parametrize("override", [2.5, -5])
+def test_a_run_override_of_a_limit_parameter_must_be_whole(override):
+    from sigmarail_spec.document import DocumentError, param_values, parse_document
+
+    doc = parse_document(_limit_doc({"type": "number", "value": 20, "min": -10, "max": 100}))
+    with pytest.raises(DocumentError):
+        param_values(doc, {"max_names": override})
+    bounded = parse_document(_limit_doc(BOUNDED))
+    with pytest.raises(DocumentError, match="sets the Universe limit"):
+        param_values(bounded, {"max_names": 12.5})
+    assert param_values(bounded, {"max_names": 12})["max_names"] == 12
