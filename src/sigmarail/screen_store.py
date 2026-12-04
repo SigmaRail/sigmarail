@@ -332,7 +332,6 @@ class ScreenStore:
             rollup_end = self._next_session(end, valid_last) or end
         keep_first = valid_first if valid_first is not None and valid_first < start else None
         current = self._span(known, keep_first, start - timedelta(days=1) if keep_first else None)
-        settled = start - timedelta(days=1)
         rows = 0
         started = time.monotonic()
         for lo, hi in year_chunks(start, end):
@@ -346,8 +345,7 @@ class ScreenStore:
             )
             rows += int(self._query(f"SELECT count() FROM {MEMBERSHIP} WHERE {_RANGE}", part)[0][0])
             self._rollup({"h": screen_hash_, "lo": lo, "hi": rollup_end if hi == end else hi})
-            settled = hi
-            current = self._span(current, keep_first or start, settled)
+            current = self._span(current, keep_first or start, hi)
         first = min(d for d in (valid_first, start) if d is not None)
         last = max(d for d in (valid_last, end) if d is not None)
         self._span(current, first, last, sql=sql_hash(known.mask))
