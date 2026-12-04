@@ -133,6 +133,7 @@ export function V3UniverseResults({ doc }: { doc: V3Document }) {
             onPickDate={(date) => setPinnedDate(date)}
             priceTicker={chartTicker}
             onOpenTicker={setReviewTicker}
+            markDate={members?.as_of ?? null}
           />
         ) : (
           <p className="font-mono text-[10px] text-ink-faint">
@@ -151,7 +152,10 @@ export function V3UniverseResults({ doc }: { doc: V3Document }) {
         <UniverseSectorSummaryTable
           sectors={sectors}
           rankLabel="Largest first"
-          caption={`As of ${members.sectors.as_of} · Share of ${members.sectors.count.toLocaleString()} members${
+          caption={`As of ${members.sectors.as_of}${
+            members.requested_as_of !== members.sectors.as_of
+              ? ` (the latest screener session on or before ${members.requested_as_of})` : ""
+          } · Share of ${members.sectors.count.toLocaleString()} members${
             rsMedian != null ? ` · RS median ${formatRating(rsMedian)}` : ""}`}
         />
       ) : null}
