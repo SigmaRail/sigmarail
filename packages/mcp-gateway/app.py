@@ -26,7 +26,7 @@ MCP_PATH = "/sigmarail/mcp"
 PROTECTED_RESOURCE_METADATA = f"/.well-known/oauth-protected-resource{MCP_PATH}"
 DCR_PATH = "/register"
 # Retired with the Vera MCP stack (ADR 0019); answered with 410 instead of proxied.
-RETIRED_MCP_PATHS = ("/mcp", "/deepvue/mcp")
+RETIRED_MCP_PATHS = ("/mcp",)
 DCR_MAX_BODY_BYTES = 16 * 1024
 DCR_ALLOWED_GRANTS = {"authorization_code", "refresh_token"}
 DCR_ALLOWED_SCOPES = {"openid", "profile", "email", "offline_access"}
@@ -372,7 +372,7 @@ async def app(scope, receive, send):
     if path in RETIRED_MCP_PATHS or any(path.startswith(f"{p}/") for p in RETIRED_MCP_PATHS):
         status, headers, body = _json(410, {
             "error": "gone",
-            "message": "The Vera and DeepVue MCP routes are retired (ADR 0019). "
+            "message": "The Vera MCP route is retired (ADR 0019). "
                        f"Use https://turnip.tail850cb1.ts.net{MCP_PATH}.",
         })
         await _send(send, status, headers, body)

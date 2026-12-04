@@ -46,7 +46,9 @@ with ``row.in_universe`` false. So do query rows the Universe rules leave out.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import hashlib
+import json
+from dataclasses import asdict, dataclass, field
 from datetime import date
 from decimal import ROUND_FLOOR, Decimal
 from typing import Any, Mapping
@@ -58,6 +60,7 @@ from sigmarail_spec.rules import effects as fx
 
 from .allocation import AllocationConfig, Desired, allocate
 from .decision import DecisionContext, OrderIntent, whole_shares
+from .state_store import STATE_KIND, STATE_VERSION, ReconciliationError, book_from_json, book_to_json
 from .regime import RegimeState
 from .state import StateBook
 
@@ -149,6 +152,82 @@ class StrategyRuntime:
         self.insights: dict[str, _Insight] = {}
         self.records: list[dict[str, Any]] = []
         self._seen_orders: set[int] = set()
+        #: What restored state must belong to: this document with these parameters (#224).
+        self._identity = hashlib.sha256(json.dumps(
+            {"document": dict(document), "params": dict(self.params)}, sort_keys=True, default=str,
+        ).encode("utf-8")).hexdigest()
+        #: Set by ``restore``: the next decision first checks the state against the broker.
+        self._verify_after_restore = False
+
+    # ----- live state (ADR 0012, #224) --------------------------------------------------
+
+    def snapshot(self) -> dict[str, Any]:
+        """The runtime's state as JSON: what a live deployment persists after each decision and fill."""
+        return {
+            "kind": STATE_KIND,
+            "version": STATE_VERSION,
+            "identity": self._identity,
+            "book": book_to_json(self.book),
+            "once": {slot: sorted([list(k) for k in state.fired], key=lambda k: [str(x) for x in k])
+                     for slot, state in sorted(self.once.items())},
+            "insights": {s: asdict(i) for s, i in sorted(self.insights.items())},
+            "regime": None if self.regime is None else {
+                "state": self.regime.state, "consecutive_on": self.regime.consecutive_on,
+                "consecutive_off": self.regime.consecutive_off},
+            # Not the seen order ids: a new LEAN process numbers its orders from 1 again.
+        }
+
+    def restore(self, snapshot: Mapping[str, Any]) -> None:
+        """Continue from ``snapshot`` after a restart.
+
+        The next decision checks the restored positions against the broker's before it
+        decides (ADR 0012): a fill of a recorded order explains a change, anything else
+        raises :class:`ReconciliationError`.
+        """
+        if snapshot.get("kind") != STATE_KIND or snapshot.get("version") != STATE_VERSION:
+            raise ReconciliationError(f"not a version {STATE_VERSION} {STATE_KIND} snapshot")
+        if snapshot.get("identity") != self._identity:
+            raise ReconciliationError("the stored state belongs to another strategy document or parameters")
+        self.book = book_from_json(dict(snapshot["book"]))
+        self.once = {slot: OnceState() for slot in self.slots}
+        for slot, fired in (snapshot.get("once") or {}).items():
+            if slot in self.once:
+                self.once[slot] = OnceState(frozenset((k[0], k[1], k[2]) for k in fired))
+        self.insights = {s: _Insight(**i) for s, i in (snapshot.get("insights") or {}).items()}
+        regime = snapshot.get("regime")
+        if self.regime is not None and regime is not None:
+            self.regime.state = bool(regime["state"])
+            self.regime.consecutive_on = int(regime["consecutive_on"])
+            self.regime.consecutive_off = int(regime["consecutive_off"])
+        self._seen_orders = set()
+        self._verify_after_restore = True
+
+    def _check_restored(self, context: DecisionContext) -> None:
+        """ADR 0012: the broker is authoritative; the stored state may differ from it only by
+        fills of the orders it recorded as pending. Anything else halts the deployment."""
+        problems = []
+        for symbol in sorted(set(context.positions) | set(self.book.positions)):
+            broker = context.position(symbol).quantity
+            stored = self.book.positions[symbol].quantity if symbol in self.book.positions else 0
+            delta = broker - stored
+            if not delta:
+                continue
+            order = self.book.orders.get(symbol)
+            pending = order.pending_quantity if order is not None else 0
+            if pending and delta * pending > 0 and abs(delta) <= abs(pending):
+                continue  # the recorded order filled, wholly or partly, while the deployment was down
+            held = self.book.positions.get(symbol)
+            if held is not None and held.stop is not None and delta < 0 and broker >= 0:
+                # The position's resting protective stop sold it, wholly or partly, while the
+                # deployment was down (ADR 0028 rule 3); the reconcile below records the sale.
+                continue
+            problems.append(f"{symbol}: the broker holds {broker} shares, the stored state {stored}"
+                            + (f" with {pending} pending" if pending else " and no pending order"))
+        if problems:
+            raise ReconciliationError(
+                "the stored state does not match the broker, so the deployment stops instead of guessing "
+                "(ADR 0012); a split or a trade outside the strategy while it was down needs a decision: "
+                + "; ".join(problems))
 
     # ----- the hook ---------------------------------------------------------------------
 
@@ -566,6 +645,10 @@ class StrategyRuntime:
         # pre-split; the rescaled last price is what sizing uses.
         for symbol, ratio in context.splits.items():
             self.book.split(symbol, float(ratio))
+        verify = self._verify_after_restore
+        if verify:
+            self._check_restored(context)
+            self._verify_after_restore = False
         for symbol, order in context.last_orders.items():
             if order.order_id not in self._seen_orders and order.status == "rejected":
                 self.book.order_rejected(symbol)
@@ -603,6 +686,13 @@ class StrategyRuntime:
                 state = self.book.orders.get(symbol)
                 if state is not None:
                     state.pending_quantity = 0
+        if verify:
+            # A recorded order the broker no longer has open ended while the deployment was
+            # down; what it filled is in the positions above, the rest is canceled.
+            open_symbols = {o.symbol for o in context.open_orders if o.is_pending}
+            for symbol, state in sorted(self.book.orders.items()):
+                if state.pending_quantity and symbol not in open_symbols:
+                    self.book.order_canceled(symbol)
         self.book.cash = float(context.cash)
         return results
 
