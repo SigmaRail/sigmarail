@@ -16,12 +16,12 @@ Notation: `O H L C V` are a ticker's split-adjusted open, high, low, close and v
 | 6 | `monthly_metrics` (new) | window over the month's sessions | ticker | `sep`, `sfp`, `daily_price_sequence` (as `weekly_metrics`) | 12m |
 | 140 | `tech_window_daily` | window | ticker | `daily_metrics`, `weekly_metrics` | 1m |
 | 141 | `tech_relative_daily` | benchmark (`"benchmarks":["SPY"]`) | ticker | `daily_metrics`, `weekly_metrics` | 1m |
-| 142 | `tech_trend_state_daily` | fold | ticker | `daily_metrics` | ticker batch (new mode, 0060 rule 4) |
+| 142 | `tech_trend_state_daily` | fold | ticker | `daily_metrics`, `weekly_metrics` | ticker batch (new mode, 0060 rule 4) |
 | 143 | `tech_levels_daily` | fold | ticker | `daily_metrics`, `monthly_metrics` | ticker batch (new mode, 0060 rule 4) |
-| 144 | `tech_pivots_daily` | fold | ticker | `daily_metrics` | ticker batch (new mode, 0060 rule 4) |
+| 144 | `tech_pivots_daily` | fold | ticker | `daily_metrics`, `tech_trend_state_daily` (`stage8_code`) | ticker batch (new mode, 0060 rule 4) |
 | 145 | `tech_gaps_daily` | fold | ticker | `daily_metrics` | ticker batch (new mode, 0060 rule 4) |
-| 146 | `tech_bases_daily` | fold | ticker | `daily_metrics` | ticker batch (new mode, 0060 rule 4) |
-| (existing) | `broad_market_breadth` | cross-section by `universe` (0023; the key isn't built yet, #77) | date | as 0023, plus `daily_metrics_derived.stage_code` | as today |
+| 146 | `tech_bases_daily` | fold | ticker | `daily_metrics`, `weekly_metrics` | ticker batch (new mode, 0060 rule 4) |
+| (existing) | `broad_market_breadth` | cross-section by `universe` (0023; the key isn't built yet, #77) | date | as 0023, plus `daily_metrics_derived.stage_code` and `ticker_classification_daily.exchange` | as today |
 
 All tables are `ReplacingMergeTree(lastupdated)`, `ORDER BY (ticker, date)`, `PARTITION BY toYYYYMM(date)`; `broad_market_breadth` keeps 0023's key. Fold tables also store their state columns, tagged `internal` (0060 rule 2).
 
@@ -43,18 +43,23 @@ Facts that read `ema21d` wait for #77, which populates it (today it is NULL).
 |---|---|---|---|
 | Three-week closes | `weekly_close_change_max_3w` | window | max of abs(Cw/Cw₁ − 1) over the last three completed weeks (four weekly closes) |
 | Highest volume in 756 sessions | `volume_max_756`, `volume_max_756_sessions` | window | max of `V` over the last 756 sessions, or over all sessions when fewer; the second column is the number of sessions used, so authors can require a full window |
-| RS ratio | `rs_ratio` | benchmark | `C / C_SPY` on the same date. If SPY has no row that date, SPY's last close from up to 5 sessions earlier is used; beyond that the value is NULL |
+| RS ratio | `rs_ratio`, `rs_ratio_spy_date` | benchmark | `C / C_SPY`. If SPY has no row that date, SPY's latest earlier close is carried forward with no limit; `rs_ratio_spy_date` is the date of the SPY close used, so authors can reject stale ones |
 | Mansfield relative strength | `mansfield_rs_52w`, `mansfield_sma_52w_slope` | benchmark | weekly ratio r = Cw / Cw_SPY over completed weeks; `(r / sma(r,52) − 1)·100`; slope = sma(r,52) − its value a week earlier. NULL before 52 completed weeks (53 for the slope) |
 | Power trend | `power_trend_on`, `power_trend_start_date` | trend state | each session: if off, it turns on when the last 10+ consecutive sessions had L > `ema21d`, the last 5+ consecutive sessions had `ema21d` > `sma50d`, `sma50d` > `sma50d₁`, and C > C₁; if on (including a session it turned on), it turns off when `ema21d` < `sma50d`, or when C < 0.9·max(H,10) and C < `sma50d`. `power_trend_start_date` is the latest start while on and NULL while off; each restart sets a new date |
+| Stage machine | `stage8_code`, `stage8_count`, `stage8_entered_date` | trend state | the eight-state machine in section 5b, on `sma50d`, `sma150d`, `sma200d`, with the weekly close read from the last completed week |
+| Darvas box | `darvas8_state`, `darvas8_top`, `darvas8_bottom`, `darvas8_confirmed_date`, `darvas8_breakout_date` | trend state | a candidate starts when H = max(H,52) > the previous session's max(H,52), with no active box or candidate: top = H, bottom = L. A higher high restarts it; otherwise a count rises and bottom = min(bottom, L). At count 3 the box is confirmed. A close above the top is a breakout (the top ends; the bottom stays). A close below the bottom ends the box. States: none, candidate, confirmed, broken out |
 | All-time high | `ath_high`, `ath_date` | levels | max of `H` from the ticker's first row in `daily_metrics` to date, and its latest date. "Listing" below means that first row; a ticker's history follows its permaticker, so reused symbols don't merge |
-| Highest-volume events | `hv_event_kind`, `hv_event_date`, `hv_event_close` | levels | a session t (counting the first row as 1) gets the first kind that holds: 1 V ≥ max V over the previous 755 sessions (or all earlier sessions); 2 5 < t ≤ 2,520, V ≥ max V of sessions 2…t−1 and V < V of session 1; 3 5 < t ≤ 2,520, V ≥ max V of sessions 6…t−1; 4 V ≥ max V over the previous 251 sessions. Columns hold the latest session with any kind, its kind and its close |
-| Monthly ATH line | `ath_month_line`, `ath_month_line_date`, `ath_month_line_confirmed_date`, `ath_month_high_since` | levels | a completed month whose high exceeds every earlier monthly high, followed by three completed months with no higher high; stored from the first session after the third month ends; `ath_month_high_since` = max monthly high after it |
-| Base pivot | `pivot15_price`, `pivot15_date`, `pivot15_high_since` | pivots | h16 = max(H over the last 16 sessions, today included). When h16 has had exactly the same value on each of the last 15 sessions, that value is a pivot dated at the session where that high was made; a price equal to the current pivot is not repeated. Columns keep the latest pivot and max(H) over the sessions after its date |
+| Highest-volume events | `hv_event_kind`, `hv_event_date`, `hv_event_close`, `hv_event_sessions`, `hv_event_round_support`; the same five with suffix `_strong` | levels | session t (the first row is 1) gets the first kind that holds: 1 V ≥ max V over the previous 755 sessions (or all earlier sessions); 2 5 < t ≤ 2,520, V ≥ max V of sessions 2…t−1 and V < V of session 1; 3 5 < t ≤ 2,520, V ≥ max V of sessions 6…t−1; 4 V ≥ max V over the previous 251 sessions. Kind 5, V ≥ max V since the latest earnings release before t, waits for a release-date source: the stored actuals' `available_at` trails the release by up to a week (data-sources.md), so it would mark the wrong sessions (#321). Columns hold the latest session with any kind: its kind, date, close and age in sessions (a level is current for 20 sessions). Round support = floor(O/2.5)·2.5 when O > C₁ and that level is ≥ 5 and ≥ C₁, else NULL. The `_strong` set counts only sessions with C > C₁ and (C − L)/(H − L) ≥ 0.4. The highest-volume 15-minute bar's range needs intraday bars and is not stored |
+| Monthly ATH lines | `ath_month_line`, `ath_month_line_date`, `ath_month_line_confirmed_date`, `ath_month_high_since`; lists `ath_month_lines_price`, `_month`, `_confirmed`, `_broken` | levels | a completed month whose high exceeds every earlier monthly high, followed by three completed months with no higher high, stored from the first session after the third month ends. A line is broken in the first later completed month whose high > price × 1.02. The list keeps the last 50 lines after merging: sorted by price, a line within 3% of the previous one joins its group, and each group keeps its longest-lived line. The scalars describe the newest line |
+| Base pivots | `pivot15_price`, `pivot15_date`, `pivot15_high_since`, `pivot15_nearest_above`; lists `pivots15_price`, `_start`, `_end`, `_depth_pct` | pivots | h16 = max(H over the last 16 sessions, today included); a counter counts consecutive sessions with h16 unchanged and resets when it changes. When it reaches 15, h16 is a pivot starting 15 sessions back, unless that price is already a pivot or the start session's `stage8_code` is not a stage 1 or 2 state (then that h16 is skipped until it changes). A pivot stays active until a later H > price × 1.02; depth = (price − lowest L while active)/price. The list keeps the last 30, merged for display as pivots within 3% whose lifetimes overlap, keeping the longer-lived. `pivot15_nearest_above` = the lowest active pivot price above C |
 | Confirmed swings | `swing9_high`, `swing9_high_date`, `swing9_low`, `swing9_low_date` | pivots | a swing high at t: H[t] ≥ each of H[t−9]…H[t−1] and > each of H[t+1]…H[t+9]; stored from session t + 9; swing low mirrored with L (≤ before, < after) |
-| Open gap zones | `gap_up_zone_top`, `gap_up_zone_bottom`, `gap_up_zone_date`, `gap_down_zone_top`, `gap_down_zone_bottom`, `gap_down_zone_date`, `gap_up_open_252`, `gap_down_open_252` | gaps | a gap up opens when L > C₁: zone [bottom C₁, top L]. On each later session, in this order: if C ≤ bottom the zone is filled and removed; else if C < top, top = C. Gap downs mirror (zone [H, C₁]; C ≥ top fills, C > bottom raises the bottom to C). After the update every open gap-up zone lies at or below C, and every gap-down zone at or above it. Zones expire after 252 sessions, and at most 50 per kind stay open (oldest dropped). Columns hold the open gap-up zone with the highest top, the gap-down zone with the lowest bottom, and the open counts |
-| Base count | `in_base`, `base_start_date`, `base_left_high`, `base_low`, `base_depth_pct`, `base_weeks`, `base_buy_point`, `base_number`, `base_on_base`, `base_breakout_date` | bases | the base machine in section 5 |
-| Breadth above 5-day | `pct_above_sma5d` | cross-section | share of the universe with C > sma(C,5), per 0023 |
+| Volatility pivots | `rmv_pivot_price`, `rmv_pivot_date`, `rmv_pivot_nearest_above`; lists `rmv_pivots_price`, `_start`, `_end` | pivots | with `rmv_15` and its previous value: a pivot forms on session i > 15 when `rmv_15` < 12, H/H₂ < 1.10, and (previous `rmv_15` > 10 or `rmv_15` < 5). Its price is the lower of H and H₁ (and that session) when they differ by more than 1.5%, else the higher. An equal price is skipped. It ends at the first later H > price × 1.02. The list keeps the last 30, grouped within 3% for display, keeping the longest-lived |
+| High tight flag | `htf_pole_start_date`, `htf_pole_top_date`, `htf_pole_pct`, `htf_flag_end_date`, `htf_flag_high`, `htf_flag_low`, `htf_forming` | pivots | pole top p: H[p] is the highest H within 3 sessions on each side (known at p + 3). Pole start: the session in p−40…p−20 whose L gives the largest (H[p] − L)/L, which must be ≥ 90%. Flag: from p + 1, it fails if any L < 0.75·H[p]; if a high > H[p] comes 15 or more sessions in, the flag ends there; with no such high, it ends at p + 25. The flag is stored from its end session. `htf_forming` = 1 on sessions 15–25 after a qualifying pole with no failure yet. The scan resumes after the flag end |
+| Open gap zones | `gap_up_zone_top`, `gap_up_zone_bottom`, `gap_up_zone_date`, `gap_down_zone_top`, `gap_down_zone_bottom`, `gap_down_zone_date`, `gap_up_open_252`, `gap_down_open_252`; lists `gap_zones_kind`, `_top`, `_bottom`, `_original_top`, `_date`, `_tagged` | gaps | a gap up opens when L > C₁: zone [bottom C₁, top L]. On each later session, in this order: if C ≤ bottom the zone is filled and removed; else if C < top, top = C. The zone is tagged (has become support) the first session L ≤ its original top. Gap downs mirror (zone [H, C₁]; C ≥ top fills, C > bottom raises the bottom to C; tagged when H ≥ the original bottom). Zones expire after 252 sessions; at most 50 stay open (oldest dropped). The list holds every open zone; the scalars hold the gap-up zone with the highest top, the gap-down zone with the lowest bottom, and the open counts |
+| Base count | `in_base`, `base_start_date`, `base_left_high`, `base_low`, `base_depth_pct`, `base_weeks`, `base_buy_point`, `base_number`, `base_on_base`, `base_breakout_date`; the same with prefix `wbase_` | bases | the base machine in section 5, on daily sessions; the `wbase_` set runs the same machine on completed weekly bars from `weekly_metrics` |
+| Breadth above 5-day | `pct_above_sma5d` | cross-section | share of the universe with C > mean(C,5), per 0023, for every universe including the exchange universes (0059 rule 4) |
 | Stage distribution | `stage_count_<k>`, `stage_pct_<k>` | cross-section | counts and shares of the universe by `stage_code` |
+| Breadth by exchange | 0023's components (`new_highs_52w`, `new_lows_52w`, `advancers`, `decliners`, …) and `pct_above_sma5d` | cross-section | the same columns for universes `nyse`, `nasdaq`, `nysemkt`, `us_listed`; net new highs is a recipe |
 
 ## 4. Recipes (method catalog, #274)
 
@@ -80,10 +85,25 @@ Terms: the *running high* is max(H) since seeking began, with its date; the *pre
 4. **Number.** A valid base gets 1 if there is no earlier valid base or that base was undercut. Otherwise the previous number + 1 when (left high − previous buy point)/previous buy point is 20% or more; else the same number with `base_on_base` = 1.
 5. **Each session** stores the open base (`in_base` = 1, with its would-be buy point and number) or else the last valid base, and the date of the latest valid breakout.
 
+## 5b. Stage machine (`stage8_code`)
+
+States: 1A, 1B, 2A, 2B, 3A, 3B, 4A, 4B (codes 1–8), and none before the first match. Each state has a counter that resets when another state is entered; `s4low` (internal) is the lowest L while in 4A, reset when 2A is entered. c = C, w = the last completed weekly close, m1/m2/m3 = `sma50d`/`sma150d`/`sma200d`. The rules run in this order every session; a later rule overrides an earlier one, and with no match the state is kept:
+
+1. to 1A from none, 1A, 4A, 4B: c > m1, c > m2, c < m3 (1A counter + 1);
+2. to 1B from none, 1A, 1B: the 1A counter ≥ 10 (1B counter + 1);
+3. to 2A from none, 1A, 1B, 2A, 3A, 3B, 4A, 4B (not 2B): c above all three (2A counter + 1; `s4low` reset);
+4. to 2B from none, 2A, 2B: the 2A counter ≥ 10 (2B counter + 1);
+5. to 3A from none, 2A, 2B, 3A: w < m1, w > m2, w > m3 (3A counter + 1);
+6. to 3B from none, 3A, 3B: c < m1, c < m2, c > m3 (3B counter + 1);
+7. to 4A from any state: c below all three and c ≤ `s4low` (4A counter + 1; `s4low` = min(`s4low`, L));
+8. while in 4A: `s4low` = min(`s4low`, L);
+9. to 4B from 4A only: c > m1, c < m2, c < m3 (4B counter + 1).
+
+Point-in-time change: rule 5 reads the last completed week's close, not the developing week.
+
 ## 6. Existing fields to audit, not rebuild
 
-- `stage_code`, the stage sub-states: whether the 3A test reads the weekly close, whether 2B can return to 2A, and the running low while in 4A.
-- The Darvas fields: the 52-session high trigger, 3-session confirmation, breakout on close.
+- `stage_code` and the existing Darvas fields keep their meaning (0021). `stage8_*` and `darvas8_*` are the exact machines beside them; compare the distributions and decide later whether the old ones retire.
 - `high_52w`: 252 sessions, not 364 calendar days.
 - ADR, extension in ATR and breadth components are already decided in 0022 and 0023 (#77, #250).
 - The weekly EMAs in `04-schema-weekly-metrics.sql` pass 2/(n+1) to `exponentialMovingAverage`, which takes a half-life (0022 already asks for this re-check).
@@ -95,7 +115,8 @@ Terms: the *running high* is max(H) since seeking began, with its date; the *pre
 - Needs a feed: sentiment surveys, futures positioning, intraday levels, consensus estimates.
 - The formula isn't public: third-party ratings, projected volume, group rank scores.
 - Display only: stop lines, MA ribbons and clouds, rating-scaled RS lines.
-- Later, each with its own issue when a strategy needs it: RS quick-break facts, RS phase divergence, volatility pivots, a point-in-time high tight flag, anchored VWAP.
+- Later, each with its own issue when a strategy needs it: RS quick-break facts, RS phase divergence, anchored VWAP.
+- Third-party RS, AS and group ratings: computed on the vendor's server, so the formula isn't public. Matching them would mean fitting a formula to their published values (#322); until then, SigmaRail's own `rs_rating*` stay.
 
 ## 8. Issues
 
@@ -104,7 +125,7 @@ Terms: the *running high* is max(H) since seeking began, with its date; the *pre
 | Base tables | #295 `monthly_metrics`; #296 seeded averages |
 | `tech_window_daily` | #297 three-week closes (creates the table); #298 `volume_max_756` |
 | `tech_relative_daily` | #299 `rs_ratio` (creates the table); #300 Mansfield |
-| Folds | #301 power trend; #302 all-time high; #303 highest-volume events; #304 monthly ATH line; #305 base pivot; #306 swings; #307 gap zones; #308 base count |
-| Cross-section | #309 `pct_above_sma5d`; #310 stage distribution |
-| Audits | #311 stage sub-states; #312 Darvas fields |
+| Folds | #301 power trend; #311 stage machine; #312 Darvas box; #302 all-time high; #303 highest-volume events (#321 adds the earnings kind); #304 monthly ATH lines; #305 base pivots; #306 swings; #319 volatility pivots; #320 high tight flag; #307 gap zones; #308 base count, daily and weekly |
+| Cross-section | #309 exchange universes and `pct_above_sma5d`; #310 stage distribution |
 | Recipes | #313 volatility; #314 bars; #315 volume; #316 trend and RS; #317 candles |
+| Research | #322 third-party RS ratings |

@@ -10,7 +10,7 @@
    - A new session seeds each ticker from its stored row on the previous session.
    - A missing seed row, or a restated ticker, recomputes the ticker's whole series from the full-history start (`FULL_HISTORY_START` in `populate.py`).
    - A test checks that a seeded run equals a full recompute.
-2. **Fold state is stored.** Whatever a fold needs to resume, it stores in its own table as columns: counters, the open base's left high, the open gap zones as arrays. These columns are tagged `internal` and aren't author fields. `FieldSpec` gains this tag (a Spec change, like 0054's `group`).
+2. **Fold state is stored.** Whatever a fold needs to resume, it stores in its own table as columns: counters, the open base's left high, the open gap zones as arrays. These columns are tagged `internal` and aren't author fields. A detector's level lists (0059 rule 6) are both its state and its output, so they are not internal. `FieldSpec` gains this tag (a Spec change, like 0054's `group`).
 3. **Seeded averages extend 0057's EMA transform.** It computes true range itself (the first session's TR = H − L) rather than reading `daily_metrics.true_range`, and gains Wilder averages (RMA: seeded with the n-session mean, then `(prev·(n−1) + x)/n`). This record accepts these stored lengths, all on `split_adjusted` inputs:
 
    | Kind | Input | Lengths | Names |

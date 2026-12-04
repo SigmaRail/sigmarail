@@ -31,11 +31,13 @@
    - `weekly_metrics`, and a new `monthly_metrics` calendar-month roll-up (order 6) that reads the same sources as `weekly_metrics` (`sep`, `sfp`, `daily_price_sequence`) with `split_adjusted` prices;
    - other `tech_*` tables of a lower order.
 
-   They never read `screener_*` marts. Cross-section columns follow 0023's breadth transform and may read `daily_metrics_derived` (`stage_code`); this record adds `pct_above_sma5d` and the stage counts to 0023's component list. Transform orders 140–149 are reserved for `tech_*`.
+   They never read `screener_*` marts. Cross-section columns follow 0023's breadth transform and may read `daily_metrics_derived` (`stage_code`); this record adds `pct_above_sma5d` and the stage counts to 0023's component list. It also admits exchange universes (`nyse`, `nasdaq`, `nysemkt`, and `us_listed` for all three). Their membership is each ticker's exchange on that date in `ticker_classification_daily` (0047), which is the point-in-time membership 0023 rule 1 requires. Transform orders 140–149 are reserved for `tech_*`.
 5. **Exposure.** Each `tech_*` table is registered in the Spec catalog and joined on `(ticker, date)`, like the other registered screener tables. Its columns are not copied into `screener_price_tech_daily`.
 6. **Names and values.**
    - Facts are measurements: ratios, counts, ages, prices and dates. Thresholds an author would tune stay in author rules.
    - A detector or state machine (power trend, base count, gap zones) has fixed parameters that define it. They are named in the column comments and are part of this record's version, as 0022 fixes its ATR length; changing one needs a record. Authors who want other parameters write a recipe or propose a new fact.
+   - **Lists.** A detector that keeps several levels at once (gap zones, pivots, monthly lines) stores the whole list, as parallel array columns capped as the definition caps it, with each level's start, end and state. It also stores scalar columns for the nearest level. Screens read the scalars. Arrays serve charts, the MCP and backtest capture; reading arrays in expressions needs its own record.
+   - **Fidelity.** A stored detector follows its source definition exactly (lengths, order of checks, caps, merge rules). The only changes are the ones point-in-time correctness forces (0060 rule 5), and each is named in technical-facts.md.
    - A fixed length is part of the name (`rmv_15`). Existing names are reused (0021).
    - The price basis is `split_adjusted`.
 7. **Market facts are per-ticker facts.** A fact computed on SPY or QQQ (cycle count, trend quadrant, signal checklist) is the same per-ticker fact read on the benchmark's row. There is no separate market table. Reading a benchmark's row from a strategy's `mkt` namespace needs its own record (0033's last consequence).
