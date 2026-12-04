@@ -52,3 +52,22 @@ test("the readout gives members and sector shares, largest first, on the date at
   expect(membershipReadout(summary, "2026-11-26T12")?.date).toBe("2026-11-26");
   expect(membershipReadout(summary, "2026-11-25")).toBeNull();
 });
+
+
+test("membership outside the price series' dates is clipped (#255)", () => {
+  const { clipSummary } = jest.requireActual("./MembershipPriceChart");
+  const summary = {
+    dates: ["1998-01-02", "2010-06-01", "2026-11-26", "2026-11-27"],
+    member_counts: [40, 30, 2, 4],
+    sector_counts: [
+      { date: "1998-01-02", sector: "Energy", count: 40 },
+      { date: "2026-11-27", sector: "Technology", count: 4 },
+    ],
+  };
+  expect(clipSummary(summary, "2026-01-02", "2026-11-27")).toEqual({
+    dates: ["2026-11-26", "2026-11-27"],
+    member_counts: [2, 4],
+    sector_counts: [{ date: "2026-11-27", sector: "Technology", count: 4 }],
+  });
+  expect(clipSummary(summary, null, null)).toBe(summary);  // no prices yet: nothing to clip to
+});

@@ -96,6 +96,25 @@ export type MembershipReadout = {
   shares: Array<{ sector: string; share: number }>;
 };
 
+type SummarySeries = Pick<UniverseRangeSummary, "dates" | "member_counts" | "sector_counts">;
+
+/**
+ * The summary's dates inside ``[from, to]`` only (#255).
+ *
+ * The chart's time axis is spaced per price bar, so a membership date outside the price
+ * series gets a slot of its own: decades of sampled dates before a ticker's first bar were
+ * crushed into the left edge, spiky and with a readout from years before the price.
+ */
+export function clipSummary(summary: SummarySeries, from: string | null, to: string | null): SummarySeries {
+  if (!from || !to) return summary;
+  const keep = (summary.dates ?? []).map((date) => date >= from && date <= to);
+  return {
+    dates: (summary.dates ?? []).filter((_, i) => keep[i]),
+    member_counts: (summary.member_counts ?? []).filter((_, i) => keep[i]),
+    sector_counts: summary.sector_counts?.filter((row) => row.date >= from && row.date <= to),
+  };
+}
+
 /** Members and sector shares on the summary date at or before ``date`` (the latest by default). */
 export function membershipReadout(
   summary: Pick<UniverseRangeSummary, "dates" | "member_counts" | "sector_counts">,
@@ -161,14 +180,20 @@ export function MembershipPriceChart({
       })),
     [candlesQuery.data?.candles, range.to],
   );
-  const { panes, sectors } = useMemo(() => membershipPanes(summary), [summary]);
+  // Only the dates the price series covers (#255): first and last traded bar.
+  const priced = useMemo(() => {
+    const traded = candles.filter((c) => typeof c.close === "number" && !c.is_future).map((c) => c.time).sort();
+    return { from: traded[0] ?? null, to: traded[traded.length - 1] ?? null };
+  }, [candles]);
+  const shown = useMemo(() => clipSummary(summary, priced.from, priced.to), [summary, priced.from, priced.to]);
+  const { panes, sectors } = useMemo(() => membershipPanes(shown), [shown]);
   const visibleRange = useMemo(() => ({ from: range.from, to: range.to }), [range.from, range.to]);
   // A stable handler: the engine rebuilds its chart when its click handler changes.
   const pickRef = useRef(onPickDate);
   pickRef.current = onPickDate;
   const selectDate = useCallback((date: string) => pickRef.current?.(date), []);
   const [hoverDate, setHoverDate] = useState<string | null>(null);
-  const readout = useMemo(() => membershipReadout(summary, hoverDate), [summary, hoverDate]);
+  const readout = useMemo(() => membershipReadout(shown, hoverDate), [shown, hoverDate]);
   const [legendOpen, setLegendOpen] = useState(false);
 
   return (
@@ -178,6 +203,9 @@ export function MembershipPriceChart({
           <span className="font-semibold text-ink">{ticker}</span>
           <span className="hidden sm:inline"> price · members · sector mix (100% stacked)</span>
           {candlesQuery.isPlaceholderData ? <span className="text-ink-faint"> · loading {ticker}…</span> : null}
+          {priced.from && (summary.dates?.[0] ?? "") < priced.from ? (
+            <span className="text-ink-faint"> · membership shown from {priced.from}, where {shownTicker}'s prices start</span>
+          ) : null}
         </span>
         {onOpenTicker ? (
           <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-[10px]"

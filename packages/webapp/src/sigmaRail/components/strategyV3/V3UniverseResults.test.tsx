@@ -181,3 +181,25 @@ test("switching ticker keeps the chart mounted while the new prices load (#240 r
   resolve({ ticker: "BBB", candles: [{ date: "2026-11-27", open: 1, high: 2, low: 1, close: 2, volume: 10 }] });
   await waitFor(() => expect(screen.getByTestId("price-engine")).toHaveTextContent(/^BBB · 1 candles/));
 });
+
+
+test("membership before the ticker's first price isn't drawn, and the chart says so (#255)", async () => {
+  jest.mocked(fetchV3UniverseHistory).mockResolvedValue({
+    start_date: "1998-01-02", end_date: "2026-11-27",
+    dates: ["1998-01-02", "2026-11-26", "2026-11-27"],
+    member_counts: [40, 2, 3],
+    sector_counts: [
+      { date: "1998-01-02", sector: "Energy", count: 40 },
+      { date: "2026-11-26", sector: "Technology", count: 2 },
+      { date: "2026-11-27", sector: "Technology", count: 2 },
+      { date: "2026-11-27", sector: "Energy", count: 1 },
+    ],
+    summary: { trading_days: 7000, points: 3, sampled: true, avg_members_per_day: 15, min_members_per_day: 2, max_members_per_day: 40 },
+  });
+  renderResults();
+  await screen.findByTestId("price-engine");
+  const last = engineProps[engineProps.length - 1]!;
+  const members = last.extraPanes.find((p: any) => p.key === "members");
+  expect(members.series[0].data.map((p: any) => p.time)).toEqual(["2026-11-26", "2026-11-27"]);
+  expect(screen.getByText(/membership shown from 2026-11-26, where AAA's prices start/)).toBeTruthy();
+});
