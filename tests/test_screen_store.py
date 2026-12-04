@@ -190,43 +190,116 @@ def test_bucket_sector_shares_weigh_member_days_and_quantiles_pool_them():
 # --- populate follows the screener (ADR 0051 rule 6) ------------------------------------------
 
 
-def test_populate_records_the_earliest_screener_rewrite_and_refreshes_after_its_transforms(monkeypatch):
+def test_invalidate_from_ends_every_span_before_the_rewritten_date():
+    store = ss.ScreenStore(_Registry())
+    a = store.register(QUERY, ref="screen:1", params={"min_rs": 80})
+    b = store.register(QUERY, ref="screen:2", params={"min_rs": 90})
+    queued = store.register(QUERY, ref="screen:3", params={"min_rs": 70})
+    store._span(store.get(a), date(2020, 1, 2), date(2024, 6, 28))
+    store._span(store.get(b), date(2024, 3, 4), date(2024, 6, 28))
+    assert sorted(store.invalidate_from(date(2024, 3, 4))) == sorted([a, b])
+    assert (store.get(a).first_session, store.get(a).last_session) == (date(2020, 1, 2), date(2024, 3, 3))
+    assert store.get(b).first_session is None and store.get(b).last_session is None, "nothing valid is left"
+    assert store.get(queued).last_session is None
+    assert store.invalidate_from(date(2024, 3, 4)) == [], "already before the date"
+
+
+def test_registry_versions_grow_with_every_write():
+    reg = _Registry()
+    store = ss.ScreenStore(reg)
+    h = store.register(QUERY, ref="screen:1", params={"min_rs": 80})
+    stamps = []
+    for _ in range(5):
+        store._span(store.get(h), date(2024, 1, 2), date(2024, 1, 5))
+        stamps.append(reg.rows[h]["updated_at"])
+    assert stamps == sorted(stamps) and len(set(stamps)) == 5
+
+
+def test_one_failing_mask_is_reported_and_the_others_still_refresh(monkeypatch):
+    store = ss.ScreenStore(_Registry())
+    a = store.register(QUERY, ref="screen:1", params={"min_rs": 80})
+    b = store.register(QUERY, ref="screen:2", params={"min_rs": 90})
+    monkeypatch.setattr(store, "screener_span", lambda: (date(2024, 1, 2), date(2024, 1, 5)))
+    rebuilt = []
+
+    def rebuild(h, start, end):
+        if h == a:
+            raise MemoryError("MEMORY_LIMIT_EXCEEDED")
+        rebuilt.append((h, start, end))
+        return 0
+
+    monkeypatch.setattr(store, "rebuild", rebuild)
+    outcome = store.refresh()
+    assert outcome[a].startswith("failed: MemoryError")
+    assert outcome[b] == "rebuilt 2024-01-02..2024-01-05" and rebuilt == [(b, date(2024, 1, 2), date(2024, 1, 5))]
+
+
+# --- populate follows the screener (ADR 0051 rule 6) ------------------------------------------
+
+
+class _Tables:
+    def __init__(self, found):
+        self.found = found
+
+    def query(self, sql, parameters=None, settings=None):
+        from types import SimpleNamespace
+        assert "system.tables" in sql and set(parameters["names"]) == {ss.REGISTRY, ss.MEMBERSHIP, ss.METRICS, ss.SECTORS}
+        return SimpleNamespace(result_rows=[(self.found,)])
+
+
+def _populator(found):
     from sigmarail.populate import DataPopulator
 
     pop = DataPopulator.__new__(DataPopulator)
-    pop._screener_rewritten_from = None
-    pop._note_screener_rewrite("daily_metrics", "1997-12-31")
-    assert pop._screener_rewritten_from is None, "only the screener's rewrites count"
-    pop._note_screener_rewrite("screener_price_tech_daily", "2026-11-20")
-    pop._note_screener_rewrite("screener_price_tech_daily", "2024-03-01")
-    assert pop._screener_rewritten_from == date(2024, 3, 1)
+    pop._populate_query_settings = lambda *a, **k: {}
+    pop.client = _Tables(found)
+    return pop
 
+
+def test_populate_writes_the_screener_rewrite_to_the_registry_before_the_screener_runs(monkeypatch):
     calls = []
-
-    class _Client:
-        def __init__(self, exists):
-            self.exists = exists
-
-        def query(self, sql, parameters=None, settings=None):
-            from types import SimpleNamespace
-            return SimpleNamespace(result_rows=[(self.exists,)])
 
     class _Store:
         def __init__(self, client, settings=None):
             pass
 
-        def refresh(self, since):
-            calls.append(since)
-            return {"h": "rebuilt"}
+        def invalidate_from(self, day):
+            calls.append(day)
 
     monkeypatch.setattr(ss, "ScreenStore", _Store)
-    pop._populate_query_settings = lambda *a, **k: {}
-    pop.client = _Client(0)
-    pop._refresh_screens()
-    assert calls == [], "skipped until the screen tables exist"
-    pop.client = _Client(1)
-    pop._refresh_screens()
-    assert calls == [date(2024, 3, 1)]
+    pop = _populator(4)
+    pop._note_screener_rewrite("daily_metrics", "1997-12-31")
+    assert calls == [], "only the screener's rewrites count"
+    pop._note_screener_rewrite("screener_price_tech_daily", "2024-03-01")
+    assert calls == [date(2024, 3, 1)], "persisted at once, not held until the refresh"
+    _populator(3)._note_screener_rewrite("screener_price_tech_daily", "2024-03-01")
+    assert calls == [date(2024, 3, 1)], "skipped until all four screen tables exist"
+
+
+def test_populate_reports_screen_failures_without_failing_the_nightly(monkeypatch, capsys):
+    class _Store:
+        outcome = {"a" * 64: "failed: MemoryError: too big", "b" * 64: "rebuilt 2024-01-02..2024-01-05", "c" * 64: "current"}
+
+        def __init__(self, client, settings=None):
+            pass
+
+        def refresh(self):
+            return self.outcome
+
+    monkeypatch.setattr(ss, "ScreenStore", _Store)
+    _populator(3)._refresh_screens()
+    assert capsys.readouterr().out == "", "skipped until the screen tables exist"
+    _populator(4)._refresh_screens()
+    out = capsys.readouterr().out
+    assert "Stored screens: 1 current, 1 failed, 1 rebuilt" in out
+    assert "STORED SCREEN FAILED aaaaaaaaaaaa: failed: MemoryError" in out
+
+    def boom(self):
+        raise RuntimeError("registry unreadable")
+
+    monkeypatch.setattr(_Store, "refresh", boom)
+    _populator(4)._refresh_screens()  # does not raise
+    assert "STORED SCREENS FAILED: RuntimeError: registry unreadable" in capsys.readouterr().out
 
 
 # --- end to end on the test ClickHouse ---------------------------------------------------------
@@ -273,7 +346,7 @@ CROSS JOIN (SELECT date AS d FROM daily_price_sequence) AS dd;
                  "order_by": [{"expr": {"type": "ref", "ns": "row", "field": "rs_rating"}, "direction": "desc"}],
                  "limit": {"type": "lit", "value": 3}}
         h = store.register(query, ref="screen:1")
-        assert store.refresh(None)[h].startswith("rebuilt"), "a queued mask is backfilled"
+        assert store.refresh()[h].startswith("rebuilt"), "a queued mask is backfilled"
         days = [r[0] for r in client.query("SELECT date FROM daily_price_sequence ORDER BY date").result_rows]
         compiled = parse_query(mask_query(screen_mask(query)))
 
@@ -282,29 +355,33 @@ CROSS JOIN (SELECT date AS d FROM daily_price_sequence) AS dd;
                 "SELECT ticker FROM screen_membership WHERE screen_hash = {h:String} AND date = {d:Date} ORDER BY position",
                 parameters={"h": h, "d": day}).result_rows]
 
-        for day in days:
-            sql, values = query_to_sql(compiled, as_of=day)
-            assert members(day) == [r[0] for r in client.query(sql, parameters=values).result_rows], day
-        assert client.query("SELECT count() FROM screen_metrics_daily FINAL WHERE screen_hash = {h:String}",
-                            parameters={"h": h}).result_rows[0][0] == len(days), "one rollup row per session"
-        assert store.refresh(None)[h] == "current", "nothing new, nothing rewritten"
-
-        # The stored facts equal the on-demand components, row for row (ADR 0052).
+        # The stored facts equal on-demand membership and components, row for row (ADR 0052).
         from sigmarail.screen_components import components_sql, sector_components_sql
 
         lo, hi = days[1], days[-1]
         cols = ("date, members, entries, exits, ew_return, ew_unpriced, rs_rating_p10, rs_rating_p25, rs_rating_p50, "
                 "rs_rating_p75, rs_rating_p90, rs_rating_known, classification_pit_members")
-        stored = client.query(f"SELECT {cols} FROM screen_metrics_daily FINAL WHERE screen_hash = {{h:String}} "
-                              "AND date BETWEEN {lo:Date} AND {hi:Date} ORDER BY date",
-                              parameters={"h": h, "lo": lo, "hi": hi}).result_rows
-        sql, values = components_sql(compiled, start=lo, end=hi)
-        assert [tuple(r) for r in stored] == [tuple(r) for r in client.query(sql, parameters=values).result_rows]
-        stored = client.query("SELECT date, sector, security_type, members, entries, exits FROM screen_metrics_sector_daily "
-                              "FINAL WHERE screen_hash = {h:String} AND date BETWEEN {lo:Date} AND {hi:Date} "
-                              "ORDER BY date, sector, security_type", parameters={"h": h, "lo": lo, "hi": hi}).result_rows
-        sql, values = sector_components_sql(compiled, start=lo, end=hi)
-        assert [tuple(r) for r in stored] == [tuple(r) for r in client.query(sql, parameters=values).result_rows]
+
+        def assert_stored_equals_on_demand():
+            for day in days:
+                sql, values = query_to_sql(compiled, as_of=day)
+                assert members(day) == [r[0] for r in client.query(sql, parameters=values).result_rows], day
+            assert client.query("SELECT count() FROM screen_metrics_daily FINAL WHERE screen_hash = {h:String}",
+                                parameters={"h": h}).result_rows[0][0] == len(days), "one rollup row per session"
+            stored = client.query(f"SELECT {cols} FROM screen_metrics_daily FINAL WHERE screen_hash = {{h:String}} "
+                                  "AND date BETWEEN {lo:Date} AND {hi:Date} ORDER BY date",
+                                  parameters={"h": h, "lo": lo, "hi": hi}).result_rows
+            sql, values = components_sql(compiled, start=lo, end=hi)
+            assert [tuple(r) for r in stored] == [tuple(r) for r in client.query(sql, parameters=values).result_rows]
+            stored = client.query("SELECT date, sector, security_type, members, entries, exits FROM screen_metrics_sector_daily "
+                                  "FINAL WHERE screen_hash = {h:String} AND date BETWEEN {lo:Date} AND {hi:Date} "
+                                  "ORDER BY date, sector, security_type", parameters={"h": h, "lo": lo, "hi": hi}).result_rows
+            sql, values = sector_components_sql(compiled, start=lo, end=hi)
+            assert [tuple(r) for r in stored] == [tuple(r) for r in client.query(sql, parameters=values).result_rows]
+
+        assert_stored_equals_on_demand()
+        assert (store.get(h).first_session, store.get(h).last_session) == (days[0], days[-1])
+        assert store.refresh()[h] == "current", "nothing new, nothing rewritten"
 
         # The Universe read path: exact daily shares, and returns compounded per calendar bucket (ADR 0053).
         import json as _json
@@ -335,15 +412,38 @@ CROSS JOIN (SELECT date AS d FROM daily_price_sequence) AS dd;
         client.command("INSERT INTO screener_price_tech_daily SELECT ticker, date, closeadj, if(ticker = 'FFF', 100, 1), "
                        "sector, security_type, classification_pit, toDateTime('2024-02-01 00:00:00') "
                        "FROM screener_price_tech_daily FINAL WHERE date = {d:Date}", parameters={"d": day})
-        assert store.refresh(day)[h] == f"rebuilt {day}..{days[-1]}"
+        store.invalidate_from(day)  # populate does this before the screener writes
+        assert store.refresh()[h] == f"rebuilt {day}..{days[-1]}"
         assert members(day) == ["FFF"], "only FFF passes rs_rating >= 20 on the rewritten date"
         assert client.query("SELECT members FROM screen_metrics_daily FINAL WHERE screen_hash = {h:String} AND date = {d:Date}",
                             parameters={"h": h, "d": day}).result_rows[0][0] == 1
+        assert_stored_equals_on_demand()
+
+        # A rebuild that stops in its second year leaves the first year valid and the rest for
+        # the next refresh, which repairs it (the sessions span 2023 and 2024).
+        assert days[0].year == 2023 and days[-1].year == 2024
+        real_rollup = store._rollup
+
+        def rollup_then_stop(span):
+            if span["lo"].year == 2024:
+                client.command("ALTER TABLE screen_metrics_daily DELETE WHERE screen_hash = {h:String} AND date >= {d:Date} "
+                               "SETTINGS mutations_sync = 2", parameters={"h": h, "d": span["lo"]})
+                raise MemoryError("stopped mid-rebuild")
+            real_rollup(span)
+
+        monkeypatch.setattr(store, "_rollup", rollup_then_stop)
+        with pytest.raises(MemoryError):
+            store.rebuild(h, days[0], days[-1])
+        assert (store.get(h).first_session, store.get(h).last_session) == (days[0], date(2023, 12, 31))
+        monkeypatch.setattr(store, "_rollup", real_rollup)
+        first_2024 = next(d for d in days if d.year == 2024)
+        assert store.refresh()[h] == f"rebuilt {date(2024, 1, 1)}..{days[-1]}" and first_2024 >= date(2024, 1, 1)
+        assert_stored_equals_on_demand()
 
         # An expired mask is dropped with its rows.
         from datetime import datetime as dt
         store.unreference(h, "screen:1", now=dt(2026, 1, 1))
-        assert store.refresh(None, now=dt(2026, 2, 1))[h] == "dropped"
+        assert store.refresh(now=dt(2026, 2, 1))[h] == "dropped"
         for table in (ss.MEMBERSHIP, ss.METRICS, ss.SECTORS, ss.REGISTRY):
             assert client.query(f"SELECT count() FROM {table} WHERE screen_hash = {{h:String}}",
                                 parameters={"h": h}).result_rows[0][0] == 0, table

@@ -4,12 +4,21 @@
   ``screen_registry`` with the saved screen or strategy revision that uses it. A mask with
   no stored session is queued: the next :meth:`ScreenStore.refresh` backfills it over the
   screener's full history.
-* :meth:`ScreenStore.rebuild` recomputes one mask over a date range: it deletes the range's
-  membership and rollup rows and writes them again, membership first. A stop in between
-  leaves the range for the next refresh, which starts from the earliest rewritten date.
+* A mask's ``first_session``..``last_session`` in the registry is the span whose stored rows
+  are valid. Anything that may change rows shrinks it first and only widens it once the rows
+  are written, so a run that stops partway leaves the damaged range outside the span and the
+  next refresh rebuilds it:
+
+  - :meth:`ScreenStore.invalidate_from` runs in populate before the screener rewrites rows
+    from a date (ADR 0051 rule 6): every span ends the session before it.
+  - :meth:`ScreenStore.rebuild` recomputes one mask over a date range, one calendar year at a
+    time (membership, then the rollups, which read 30 days back and so stay independent per
+    year). It shrinks the span before its first delete and advances it after each year.
+
 * :meth:`ScreenStore.refresh` runs after the screener in populate: it drops expired masks
-  (ADR 0051 rule 5), backfills queued ones, and rebuilds every other mask from the earliest
-  date the screener rewrote through the latest session (new sessions are the nightly append).
+  (ADR 0051 rule 5), backfills queued ones, and rebuilds every other mask from the session
+  after its span through the latest session. One mask's failure is logged and reported; the
+  other masks still run.
 * :func:`bucket_rows` reads a mask's rollup in calendar buckets (ADR 0053).
 
 Masks with history nodes (ADR 0039) are registered but not built yet: their range lowering
@@ -69,6 +78,9 @@ def sql_hash(mask: dict) -> str:
         return ""
     text, _ = query_range_to_sql(query, start=_PROBE[0], end=_PROBE[1])
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+_RANGE = "screen_hash = {h:String} AND date BETWEEN {lo:Date} AND {hi:Date}"
 
 
 def year_chunks(start: date, end: date) -> List[Tuple[date, date]]:
@@ -192,6 +204,7 @@ class ScreenStore:
     def __init__(self, client: Any, *, settings: Optional[Dict[str, Any]] = None):
         self.client = client
         self.settings = settings or {}
+        self._stamp: Optional[datetime] = None
 
     def _query(self, sql: str, params: Optional[Dict[str, Any]] = None) -> List[Sequence[Any]]:
         return self.client.query(sql, parameters=params or {}, settings=self.settings).result_rows
@@ -210,11 +223,41 @@ class ScreenStore:
         return next((r for r in self.registered() if r.screen_hash == screen_hash_), None)
 
     def _write(self, r: Registered, *, grain: str = "ticker") -> None:
+        # The row's version must grow with every write, even two in one millisecond.
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        if self._stamp is not None and now <= self._stamp:
+            now = self._stamp + timedelta(milliseconds=1)
+        self._stamp = now
         self.client.insert(REGISTRY, [[
             r.screen_hash, canonical_mask(r.mask), r.sql_hash, grain, r.first_session, r.last_session,
-            list(r.saved_refs), list(r.run_refs), r.unreferenced_since,
+            list(r.saved_refs), list(r.run_refs), r.unreferenced_since, now,
         ]], column_names=["screen_hash", "mask", "sql_hash", "grain", "first_session", "last_session",
-                          "saved_refs", "run_refs", "unreferenced_since"])
+                          "saved_refs", "run_refs", "unreferenced_since", "updated_at"])
+
+    def _span(self, r: Registered, first: Optional[date], last: Optional[date], *, sql: Optional[str] = None) -> Registered:
+        """Write ``r`` with the valid span ``first``..``last`` (both None: nothing valid)."""
+        if first is None or last is None or last < first:
+            first = last = None
+        out = Registered(r.screen_hash, r.mask, r.sql_hash if sql is None else sql, first, last,
+                         r.saved_refs, r.run_refs, r.unreferenced_since)
+        self._write(out)
+        return out
+
+    def invalidate_from(self, day: date) -> List[str]:
+        """Rows from ``day`` on are about to change: every span ends before it (ADR 0051 rule 6).
+
+        Called before the screener rewrites them, so a populate that stops after the screener
+        and before :meth:`refresh` still leaves the next refresh to rebuild from ``day``.
+        Returns the masks whose span shrank.
+        """
+        shrunk = []
+        for r in self.registered():
+            if r.last_session is not None and r.last_session >= day:
+                self._span(r, r.first_session, day - timedelta(days=1))
+                shrunk.append(r.screen_hash)
+        if shrunk:
+            logger.info("Stored screens invalidated from %s: %d mask(s)", day, len(shrunk))
+        return shrunk
 
     def register(
         self, query: dict, *, ref: str, run: bool = False, defs: Optional[dict] = None, params: Optional[dict] = None,
@@ -264,79 +307,119 @@ class ScreenStore:
     # --- membership and rollup (ADR 0051 rule 4, ADR 0052) ------------------------------------
 
     def rebuild(self, screen_hash_: str, start: date, end: date) -> int:
-        """Recompute one mask's membership and rollup on ``[start, end]``; returns member rows written."""
+        """Recompute one mask's membership and rollup on ``[start, end]``; returns member rows written.
+
+        A range that would leave a gap next to the valid span is widened to close it. The span
+        is shrunk to end before ``start`` before the first delete and advanced after each year,
+        so a stop partway leaves the rest for the next refresh.
+        """
         known = self.get(screen_hash_)
         if known is None:
             raise KeyError(f"screen {screen_hash_} is not registered")
         query = parse_query(mask_query(known.mask))
         if not range_supported(query):
             raise NotImplementedError("masks with history nodes are not built yet (#257)")
-        where = "screen_hash = {h:String} AND date BETWEEN {lo:Date} AND {hi:Date}"
-        span = {"h": screen_hash_, "lo": start, "hi": end}
+        valid_first, valid_last = known.first_session, known.last_session
+        if valid_last is not None and start > valid_last + timedelta(days=1):
+            logger.info("Screen %s: rebuild widened to start %s, after the valid span", screen_hash_, valid_last + timedelta(days=1))
+            start = valid_last + timedelta(days=1)
+        if valid_first is not None and end < valid_first - timedelta(days=1):
+            logger.info("Screen %s: rebuild widened to end %s, before the valid span", screen_hash_, valid_first - timedelta(days=1))
+            end = valid_first - timedelta(days=1)
+        # The rollup of the first session after the range reads the range's last membership.
+        rollup_end = end
+        if valid_last is not None and end < valid_last:
+            rollup_end = self._next_session(end, valid_last) or end
+        keep_first = valid_first if valid_first is not None and valid_first < start else None
+        current = self._span(known, keep_first, start - timedelta(days=1) if keep_first else None)
+        settled = start - timedelta(days=1)
         rows = 0
         started = time.monotonic()
         for lo, hi in year_chunks(start, end):
             part = {"h": screen_hash_, "lo": lo, "hi": hi}
-            ch_deletes.delete_and_wait(self.client, lambda sql, p: self._query(sql, p), MEMBERSHIP, where, part)
+            self._delete(MEMBERSHIP, part)
             sql, values = query_range_to_sql(query, start=lo, end=hi)
             self.client.command(
                 f"INSERT INTO {MEMBERSHIP} (screen_hash, date, ticker, position) "
                 f"SELECT {{screen_hash_param:String}}, date, ticker, position FROM ({sql})",
                 parameters={**values, "screen_hash_param": screen_hash_}, settings=self.settings,
             )
-            rows += int(self._query(f"SELECT count() FROM {MEMBERSHIP} WHERE {where}", part)[0][0])
-        for table, statement in ((METRICS, METRICS_SQL), (SECTORS, SECTORS_SQL)):
-            ch_deletes.delete_and_wait(self.client, lambda sql, p: self._query(sql, p), table, where, span)
-            self.client.command(statement, parameters=span, settings=self.settings)
-        first = min(d for d in (known.first_session, start) if d) if known.first_session else start
-        last = max(d for d in (known.last_session, end) if d) if known.last_session else end
-        self._write(Registered(known.screen_hash, known.mask, sql_hash(known.mask), first, last,
-                               known.saved_refs, known.run_refs, known.unreferenced_since))
+            rows += int(self._query(f"SELECT count() FROM {MEMBERSHIP} WHERE {_RANGE}", part)[0][0])
+            self._rollup({"h": screen_hash_, "lo": lo, "hi": rollup_end if hi == end else hi})
+            settled = hi
+            current = self._span(current, keep_first or start, settled)
+        first = min(d for d in (valid_first, start) if d is not None)
+        last = max(d for d in (valid_last, end) if d is not None)
+        self._span(current, first, last, sql=sql_hash(known.mask))
         logger.info("Screen %s rebuilt %s..%s: %d member row(s) in %.0f s",
                     screen_hash_, start, end, rows, time.monotonic() - started)
         return rows
+
+    def _delete(self, table: str, span: Dict[str, Any]) -> None:
+        ch_deletes.delete_and_wait(self.client, lambda sql, p: self._query(sql, p), table, _RANGE, span)
+
+    def _rollup(self, span: Dict[str, Any]) -> None:
+        """Rewrite the daily and sector rollups on one span (at most a year, ADR 0052)."""
+        for table, statement in ((METRICS, METRICS_SQL), (SECTORS, SECTORS_SQL)):
+            self._delete(table, span)
+            self.client.command(statement, parameters=span, settings=self.settings)
+
+    def _next_session(self, after: date, upto: date) -> Optional[date]:
+        (nxt,) = self._query(
+            "SELECT min(date) FROM daily_price_sequence FINAL WHERE date > {a:Date} AND date <= {b:Date}",
+            {"a": after, "b": upto},
+        )[0]
+        nxt = _date(nxt)
+        return nxt if nxt is not None and nxt > after and nxt <= upto else None
 
     def screener_span(self) -> Tuple[Optional[date], Optional[date]]:
         lo, hi = self._query(f"SELECT min(date), max(date) FROM {SCREENER}")[0]
         return _date(lo), _date(hi)
 
-    def refresh(self, rewritten_from: Optional[date], *, now: Optional[datetime] = None) -> Dict[str, str]:
+    def refresh(self, *, now: Optional[datetime] = None) -> Dict[str, str]:
         """The populate step after the screener (ADR 0051 rules 5 and 6). Returns hash -> outcome.
 
-        ``rewritten_from`` is the earliest date the screener rewrote in this run (None when it
-        wrote nothing): every built mask is recomputed from there; a mask whose ``sql_hash``
-        changed is rebuilt over its whole span; a queued mask is backfilled.
+        Every built mask is rebuilt from the session after its valid span (which
+        :meth:`invalidate_from` shrank to before the screener's rewrite) through the latest
+        session; a mask whose ``sql_hash`` changed is rebuilt over its whole span; a queued mask
+        is backfilled. A mask that fails is reported as ``failed: ...`` and the rest still run.
         """
         outcome: Dict[str, str] = {}
         for h in self.expired(now=now):
-            self.drop(h)
-            outcome[h] = "dropped"
+            outcome[h] = self._guarded(h, lambda h=h: self.drop(h) or "dropped")
         first, latest = self.screener_span()
         if latest is None:
             return outcome
         for r in self.registered():
-            if r.screen_hash in outcome:
-                continue
-            query = parse_query(mask_query(r.mask))
-            if not range_supported(query):
-                logger.warning("Screen %s has history nodes; its range lowering is not built yet (#257)", r.screen_hash)
-                outcome[r.screen_hash] = "skipped: history nodes"
-                continue
-            if r.first_session is None or r.last_session is None:
-                start = first
-            elif sql_hash(r.mask) != r.sql_hash:
-                start = r.first_session
-            else:
-                after_last = r.last_session + timedelta(days=1)
-                start = min(rewritten_from, after_last) if rewritten_from else after_last
-            if start is None or start > latest:
-                outcome[r.screen_hash] = "current"
-                continue
-            self.rebuild(r.screen_hash, start, latest)
-            outcome[r.screen_hash] = f"rebuilt {start}..{latest}"
+            if r.screen_hash not in outcome:
+                outcome[r.screen_hash] = self._guarded(r.screen_hash, lambda r=r: self._refresh_one(r, first, latest))
         for h, what in sorted(outcome.items()):
-            logger.info("SCREEN %s: %s", h[:12], what)
+            (logger.error if what.startswith("failed") else logger.info)("SCREEN %s: %s", h[:12], what)
         return outcome
+
+    def _refresh_one(self, r: Registered, first: Optional[date], latest: date) -> str:
+        query = parse_query(mask_query(r.mask))
+        if not range_supported(query):
+            logger.warning("Screen %s has history nodes; its range lowering is not built yet (#257)", r.screen_hash)
+            return "skipped: history nodes"
+        if r.first_session is None or r.last_session is None:
+            start = first
+        elif sql_hash(r.mask) != r.sql_hash:
+            start = r.first_session
+        else:
+            start = r.last_session + timedelta(days=1)
+        if start is None or start > latest:
+            return "current"
+        self.rebuild(r.screen_hash, start, latest)
+        return f"rebuilt {start}..{latest}"
+
+    @staticmethod
+    def _guarded(screen_hash_: str, step) -> str:
+        try:
+            return step()
+        except Exception as exc:  # one mask must not stop the others or the nightly
+            logger.exception("Screen %s failed", screen_hash_)
+            return f"failed: {type(exc).__name__}: {exc}"[:300]
 
 
 # --- bucketed reads (ADR 0053) -----------------------------------------------------------------
@@ -364,7 +447,8 @@ def bucket_sql(bucket: str) -> str:
     """One row per bucket of a mask's rollup in ``[lo, hi]`` (ADR 0053 rule 2).
 
     ``members`` is the mean over the bucket's sessions (with min and max); flows and
-    ``ew_unpriced`` are sums; ``ew_return`` compounds the sessions where it is known;
+    ``ew_unpriced`` are sums; ``ew_return`` compounds the sessions where it is known (a
+    session at -100% makes the bucket -100%: ``exp(log1p(-1))`` is 0);
     ``classification_pit_share`` is member-days with the flag over member-days. A session with
     no members counts in ``sessions``. Quantiles over member-days and sector shares are read
     from membership by :func:`bucket_quantiles_sql` and :func:`bucket_sectors_sql`.
@@ -477,7 +561,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     rb.add_argument("--start")
     rb.add_argument("--end")
     rf = sub.add_parser("refresh", help="Drop expired masks, backfill queued ones and append new sessions")
-    rf.add_argument("--rewritten-from", help="Earliest date the screener rewrote (default: none)")
+    rf.add_argument("--rewritten-from", help="Rebuild every mask from this date (the earliest date the screener rewrote)")
     args = parser.parse_args(argv)
     process_shared_args(args)
     store = ScreenStore(get_client())
@@ -495,9 +579,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         end = date.fromisoformat(args.end) if args.end else latest
         print(store.rebuild(args.screen_hash, start, end))
     else:
-        since = date.fromisoformat(args.rewritten_from) if args.rewritten_from else None
-        for h, what in store.refresh(since).items():
+        if args.rewritten_from:
+            store.invalidate_from(date.fromisoformat(args.rewritten_from))
+        outcome = store.refresh()
+        for h, what in outcome.items():
             print(h, what)
+        return 1 if any(what.startswith("failed") for what in outcome.values()) else 0
     return 0
 
 
