@@ -58,6 +58,9 @@ from sigmarail.refresh_scope import (
 
 logger = logging.getLogger(__name__)
 
+# Stored screens are masks over this table (ADR 0051).
+SCREEN_SOURCE = "screener_price_tech_daily"
+
 
 def _read_tickers(values: Optional[List[str]]) -> Optional[List[str]]:
     """Tickers from ``--tickers``: names separated by spaces or commas, or ``@FILE``."""
@@ -1125,6 +1128,7 @@ class DataPopulator:
             explicit_start = start_date
             manual = bool(explicit_start or force_refresh)
             self._chunk_scope = None
+            self._screener_rewritten_from = None
             self._manual_scope = sorted(set(tickers)) if tickers else None
             if self._manual_scope:
                 if not manual:
@@ -1180,6 +1184,7 @@ class DataPopulator:
             self._warn_on_empty_targets(sql_files)
             if any(spec.target == 'screener_price_tech_daily' for spec in sql_files):
                 self._verify_screener_price_tech_coverage(end_date)
+            self._refresh_screens()
 
             logger.info("Metrics population process finished.")
             return True
@@ -1211,6 +1216,7 @@ class DataPopulator:
             return
 
         merge_table = self._transform_target_table(spec)
+        self._note_screener_rewrite(merge_table, file_start)
         stale = self._stale_in_target(merge_table) if is_session_dated(merge_table) else {}
         stale = self._within_scope(merge_table, stale)
         chunk_size_days = self._get_chunk_size_for_transform(spec)
@@ -1380,6 +1386,7 @@ class DataPopulator:
         print(f"🔄 Processing: {msg}", flush=True)
         if plan_only:
             return
+        self._note_screener_rewrite(merge_table, history_start if ticker_scope else date_start)
 
         if ticker_scope:
             # Rows from date_start on are rewritten for every ticker below.
@@ -1415,6 +1422,32 @@ class DataPopulator:
                 raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
         self._remove_stale_keys(merge_table, stale)
         print(f"✅ Completed: {label}", flush=True)
+
+    def _note_screener_rewrite(self, target: Optional[str], start: Optional[str]) -> None:
+        """Remember the earliest date this run rewrites screener rows (ADR 0051 rule 6)."""
+        if target != SCREEN_SOURCE or not start:
+            return
+        day = _to_date(start)
+        known = getattr(self, "_screener_rewritten_from", None)
+        self._screener_rewritten_from = day if known is None else min(known, day)
+
+    def _refresh_screens(self) -> None:
+        """Stored screens follow the screener (ADR 0051 rule 6, ADR 0052 rule 6).
+
+        After the screener's transform, every registered mask is recomputed from the earliest
+        date the screener rewrote, new sessions are appended, queued masks are backfilled and
+        expired ones dropped. Skipped until the screen tables exist (before their first deploy).
+        """
+        exists = self.client.query(
+            "SELECT count() FROM system.tables WHERE database = currentDatabase() AND name = 'screen_registry'"
+        ).result_rows[0][0]
+        if not exists:
+            return
+        from sigmarail.screen_store import ScreenStore
+
+        outcome = ScreenStore(self.client, settings=self._populate_query_settings()).refresh(
+            getattr(self, "_screener_rewritten_from", None))
+        print(f"🧮 Stored screens: {len(outcome)} mask(s) refreshed", flush=True)
 
     def _within_scope(self, target: Optional[str], stale: Dict[str, Tuple[date, int]]) -> Dict[str, Tuple[date, int]]:
         """In a ``--tickers`` run, only the named tickers' stale keys are removed.
