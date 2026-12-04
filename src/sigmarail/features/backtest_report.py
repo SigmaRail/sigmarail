@@ -571,6 +571,49 @@ def v3_price_gaps(v3_sessions: Any) -> dict[str, Any] | None:
     }
 
 
+def v3_side_changed(v3_sessions: Any) -> dict[str, Any] | None:
+    """ADR 0050 rule 3: orders not placed because sizing at their stop or limit price gave zero
+    shares or the other side. Counted apart from 0042's unsized orders: no data is missing."""
+    records = v3_sessions.get("slot_records") if isinstance(v3_sessions, dict) else None
+    if not isinstance(records, list):
+        return None
+    found = [{"session": r.get("session"), **item} for r in records if isinstance(r, dict)
+             for item in r.get("side_changed") or [] if isinstance(item, dict)]
+    return {"orders": len(found), "side_changed": found[:50]}
+
+
+def v3_assumed_fills(v3_sessions: Any) -> dict[str, Any] | None:
+    """ADR 0028 rule 4: how many fills the daily bar couldn't decide, and the P&L they account
+    for: each assumed sell's shares times its price less the position's average cost then.
+    ``None`` for a run whose orders carry no flag."""
+    orders = v3_sessions.get("orders") if isinstance(v3_sessions, dict) else None
+    if not isinstance(orders, list):
+        return None
+    fills = []
+    for order in orders:
+        if not isinstance(order, dict):
+            continue
+        for event in order.get("events") or []:
+            if isinstance(event, dict) and event.get("fill_quantity"):
+                fills.append((str(event.get("time") or ""), order, event))
+    fills.sort(key=lambda f: (f[0], f[1].get("order_id") or 0))
+    held: dict[str, tuple[float, float]] = {}
+    count, pnl, symbols = 0, 0.0, set()
+    for _, order, event in fills:
+        symbol, quantity, price = order.get("symbol"), float(event["fill_quantity"]), float(event.get("fill_price") or 0.0)
+        shares, cost = held.get(symbol, (0.0, 0.0))
+        if quantity > 0:
+            held[symbol] = (shares + quantity, (cost * shares + price * quantity) / (shares + quantity))
+            continue
+        if order.get("assumed_fill") and str(event.get("message") or "").startswith("SigmaRail assumed fill"):
+            count += 1
+            symbols.add(symbol)
+            pnl += -quantity * (price - cost)
+        remaining = shares + quantity
+        held[symbol] = (remaining, cost if remaining > 0 else 0.0)
+    return {"assumed_fills": count, "assumed_fill_pnl": pnl, "symbols": sorted(symbols)}
+
+
 def v3_classification(v3_sessions: Any) -> dict[str, Any] | None:
     """ADR 0047 rule 4: the Universe rows a version 3 run read, and the share of them whose
     classification wasn't point-in-time (``classification_pit`` false). ``None`` for a run
@@ -1269,6 +1312,8 @@ def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
     }
     costs = _run_costs(accounting_ledger)
     price_gaps = v3_price_gaps(v3_sessions)
+    assumed = v3_assumed_fills(v3_sessions)
+    side_changed = v3_side_changed(v3_sessions)
     classification = v3_classification(v3_sessions)
     validity_warnings = _validity_warnings(
         run, artifact_types, benchmark,
@@ -1316,8 +1361,12 @@ def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
            if v3_sessions is not None else {}),
         **({"data_quality": {
             **({"price_gaps": price_gaps} if price_gaps is not None else {}),
+            # ADR 0028 rule 4: fills the daily bar couldn't decide, assumed pessimistically.
+            **({"assumed_fills": assumed} if assumed is not None else {}),
             **({"classification": classification} if classification is not None else {}),
-        }} if price_gaps is not None or classification is not None else {}),
+        }} if price_gaps is not None or assumed is not None or classification is not None else {}),
+        # ADR 0050 rule 3: orders the decision didn't place because their side changed.
+        **({"orders_not_placed": side_changed} if side_changed and side_changed["orders"] else {}),
         "provenance": {
             "git_commit": run.get("git_commit"),
             "git_branch": run.get("git_branch"),

@@ -46,6 +46,8 @@ interface MembershipOverTimeProps {
   priceTicker?: string | null;
   /** Opens the stock review of the charted ticker (shown with the price chart). */
   onOpenTicker?: (ticker: string) => void;
+  /** The date the results below are for, marked on the price chart (#255). */
+  markDate?: string | null;
 }
 
 export function MembershipOverTime({
@@ -60,6 +62,7 @@ export function MembershipOverTime({
   showSectorComposition = false,
   priceTicker,
   onOpenTicker,
+  markDate,
 }: MembershipOverTimeProps) {
   // A caller may not have a strategy's evaluation start; default to the last year so the window
   // is always valid (and cheap — the full history is one click away via `Max`).
@@ -171,6 +174,7 @@ export function MembershipOverTime({
               window={{ from: rangeFrom, to: rangeTo }}
               onPickDate={onPickDate}
               onOpenTicker={onOpenTicker}
+              markDate={markDate}
             />
           ) : showSectorComposition && rangeQuery.data.sector_counts ? (
             <SectorMembershipAreaChart

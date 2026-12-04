@@ -104,6 +104,12 @@ test("shows members over time, the sector summary and the query's rows", async (
   // #240: one chart: the first row's price, with members and sector mix in panes below.
   const engine = await screen.findByTestId("price-engine");
   expect(engine).toHaveTextContent("AAA · 2 candles · panes members,sector-mix");
+  // #255: one readout line for the latest date, and the sector colours folded away.
+  expect(screen.getByTestId("membership-readout")).toHaveTextContent(
+    "2026-11-27 · members 3 · Technology 67% · Energy 33%");
+  expect(screen.getByRole("button", { name: "Show sector colours (2)" })).toBeTruthy();
+  expect(screen.queryByLabelText("Sector colours")).toBeNull();
+  expect(screen.getByRole("link", { name: "Charts by TradingView" })).toBeTruthy();
   expect(screen.getByText(/points=2 of 251 sessions/)).toBeTruthy();
 
   // Sector summary over all members; no score columns for the v3 screener.
