@@ -196,3 +196,26 @@ def test_live_mode_never_takes_a_protective_stop_for_the_entry_order(harness):  
     assert context.last_orders["AAA"].order_id == 7 and context.last_orders["AAA"].status == "filled"
     assert [(o.order_id, o.symbol) for o in context.open_orders] == [(5, "SATS")]
     assert not context.has_pending_order("AAA")
+
+
+SET_STOP = {"id": "r_stop", "label": "Stop 10% under the entry",
+            "when": {"type": "all", "items": [
+                {"type": "ref", "ns": "pos", "field": "is_open"},
+                {"type": "not", "item": {"type": "is_known", "arg": {"type": "ref", "ns": "pos", "field": "stop"}}}]},
+            "then": [{"type": "set_stop", "price": {"type": "mul", "left": {"type": "ref", "ns": "pos", "field": "entry_price"},
+                                                     "right": {"type": "lit", "value": 0.9}}}]}
+
+
+def test_a_stop_that_sold_the_position_while_down_is_not_a_mismatch():
+    """#245 review round 3: the resting protective stop fills overnight; the restart closes the position."""
+    doc = _pyramid_doc(max_entries=1, max_exposure=0.95, risk=[SET_STOP])
+    rt, fills, _ = _run(doc, restart_after=2, broker_edit=lambda qty: 0)
+    # The entry filled at session 1; Risk set its stop at session 2; the stop sold it during the restart.
+    assert fills[0][0] == 1 and fills[0][1] > 0
+    assert rt.book.symbols["SPY"].exit_count == 1
+
+
+def test_with_a_stop_an_unexplained_increase_still_halts():
+    doc = _pyramid_doc(max_entries=1, max_exposure=0.95, risk=[SET_STOP])
+    with pytest.raises(ReconciliationError, match="SPY: the broker holds"):
+        _run(doc, restart_after=2, broker_edit=lambda qty: qty + 10)

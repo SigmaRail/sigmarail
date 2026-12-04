@@ -216,6 +216,11 @@ class StrategyRuntime:
             pending = order.pending_quantity if order is not None else 0
             if pending and delta * pending > 0 and abs(delta) <= abs(pending):
                 continue  # the recorded order filled, wholly or partly, while the deployment was down
+            held = self.book.positions.get(symbol)
+            if held is not None and held.stop is not None and delta < 0 and broker >= 0:
+                # The position's resting protective stop sold it, wholly or partly, while the
+                # deployment was down (ADR 0028 rule 3); the reconcile below records the sale.
+                continue
             problems.append(f"{symbol}: the broker holds {broker} shares, the stored state {stored}"
                             + (f" with {pending} pending" if pending else " and no pending order"))
         if problems:
