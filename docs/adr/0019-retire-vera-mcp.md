@@ -11,10 +11,10 @@ SigmaRail MCP is the only MCP for SigmaRail data and actions: `https://turnip.ta
 | Retired | Today |
 |---|---|
 | Vera ClickHouse MCP `vera.mcp_clickhouse` | launchd `com.mdiggory.vera-mcp-backend`, port 8004, running from the deleted VeraBase |
-| Vera OAuth gateway | launchd `com.mdiggory.vera-mcp-oauth-gateway`, port 8002, serving Funnel `/`, `/mcp` and `/deepvue/mcp` |
-| supergateway | launchd `com.mdiggory.supergateway`, port 8000, routing `/vera` and `/deepvue` |
+| Vera OAuth gateway | launchd `com.mdiggory.vera-mcp-oauth-gateway`, port 8002, serving Funnel `/`, `/mcp` and the legacy screener's MCP route |
+| supergateway | launchd `com.mdiggory.supergateway`, port 8000, routing `/vera` and the legacy screener |
 | `~/.vera` configuration, including `mcp.env` | its ClickHouse password is no longer accepted |
-| DeepVue MCP | launchd `com.mdiggory.deepvue-mcp-backend`, port 8765, reached through `/deepvue/mcp`; retired for now |
+| Legacy screener MCP | a launchd backend on port 8765, reached through the gateway; retired for now |
 | Vera broker sync | launchd `com.vera.broker-daily-sync`, stopped and archived on 2026-11-28 |
 
 Capabilities that only Vera had are ported into SigmaRail instead of kept alive:
@@ -30,11 +30,11 @@ Vera's source and virtual environment are deleted, so its services cannot restar
 
 Retirement order, each step checked before the next:
 
-1. `mcp-gateway`: answer `/mcp` and `/deepvue/mcp` with `410 Gone` and a pointer to `/sigmarail/mcp` instead of proxying them, and drop `LEGACY_MCP_GATEWAY`. Done in the PR that adds this record.
+1. `mcp-gateway`: answer `/mcp` and the legacy screener's route with `410 Gone` and a pointer to `/sigmarail/mcp` instead of proxying them, and drop `LEGACY_MCP_GATEWAY`. Done in the PR that adds this record.
 2. Tailscale Funnel: point `/` at `mcp-gateway` instead of port 8002.
 3. Unload and archive the launch agents for ports 8004, 8002, 8000 and 8765, then archive and remove `~/.vera`.
-4. Update any client still configured with `/mcp` or `/deepvue/mcp`.
+4. Update any client still configured with `/mcp` or the legacy screener's route.
 
-DeepVue is retired for now; bringing it back needs a new record and a direct `mcp-gateway` route.
+The legacy screener is retired for now; bringing it back needs a new record and a direct `mcp-gateway` route.
 
 The identity provider keeps its `vera-idp` host name and `vera-tsidp` container name for now; renaming it changes every client's OAuth issuer and is a separate change.
