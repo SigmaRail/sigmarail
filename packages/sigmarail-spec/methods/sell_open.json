@@ -1,0 +1,47 @@
+{
+  "kind": "sigmarail.method",
+  "version": 1,
+  "id": "sell_open",
+  "title": "Sells at the open",
+  "summary": "For a sell: a market order at the open (ADR 0050).",
+  "slots": [
+    "execution"
+  ],
+  "verification": "unverified",
+  "sources": [],
+  "differs_from_sources": null,
+  "requires": [],
+  "reads_fields": [],
+  "provides_fields": [],
+  "params": [],
+  "operations": [
+    {
+      "op": "add_rule",
+      "slot": "execution",
+      "rule": {
+        "id": "sell_open_sell",
+        "label": "Sell at the open",
+        "then": [
+          {
+            "order_type": "market",
+            "session": "open",
+            "type": "order"
+          }
+        ],
+        "when": {
+          "left": {
+            "field": "side",
+            "ns": "order",
+            "type": "ref"
+          },
+          "right": {
+            "type": "lit",
+            "value": "sell"
+          },
+          "type": "eq"
+        }
+      },
+      "after": null
+    }
+  ]
+}

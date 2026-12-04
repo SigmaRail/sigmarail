@@ -20,7 +20,7 @@ function group(logic: "all" | "any", rows: AppliedFilterRow[]): AppliedFilterGro
   return { id: `g_${logic}_${rows.length}_${Math.random()}`, logic, rows };
 }
 
-describe("group AST mapping (Deepvue ALL/ANY)", () => {
+describe("group AST mapping (ALL/ANY)", () => {
   it("lowers group 1 to top-level ALL and later groups to ANY", () => {
     const where = groupsToWhere([
       group("all", [cmp("a", "close", "gte", 10), cmp("b", "rs_rating", "gte", 70)]),
