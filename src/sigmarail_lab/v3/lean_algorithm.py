@@ -203,6 +203,15 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._package.strategy, self._package.params, capture, initial_cash=float(spec.cash)
         )
         self._decide = type(self).decide or self._runtime.decide
+        # ADR 0012 and #224: a live deployment keeps the runtime's state in LEAN's object
+        # store, per deployment, and continues from it after a restart. Backtests don't.
+        self._state_key = None
+        if getattr(self, "LiveMode", False) and type(self).decide is None:
+            deployment = self.GetParameter("deployment-id") or self._package.package_hash
+            self._state_key = f"sigmarail/v3-state/{deployment}.json"
+            if self.ObjectStore.ContainsKey(self._state_key):
+                self._runtime.restore(json.loads(self.ObjectStore.Read(self._state_key)))
+                self.Log(f"SigmaRail v3: restored the live state {self._state_key}")
         # Subscribe every symbol the run could hold: the captured members and others.
         tickers = sorted(
             {str(r["ticker"]) for rows in capture.members.values() for r in rows}
@@ -286,6 +295,21 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             for r in self._orders.values() if r["order_type"] != PROTECTIVE_STOP
         ]
 
+    def _broker_open_orders(self):
+        """Open broker orders this process didn't place or record, except protective stops."""
+        known = set(getattr(self, "_orders", {}))
+        out = []
+        for open_order in self.Transactions.GetOpenOrders():
+            order_id = int(open_order.Id)
+            tag = str(getattr(open_order, "Tag", "") or "")
+            if order_id in known or tag.startswith("v3:attach_stop:"):
+                continue
+            out.append(OrderState(
+                order_id=order_id, symbol=self._ticker_of(open_order.Symbol),
+                quantity=int(open_order.Quantity), order_type="moo", status="pending",
+                submitted_for=_as_date(open_order.Time)))
+        return out
+
     def _decide_session(self):
         session = _as_date(self.Time)
         if session in self._decided_sessions:
@@ -318,6 +342,11 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         last_orders = {}
         for state in orders:
             last_orders[state.symbol] = state
+        # After a restart this process knows none of the orders still open at the broker; the
+        # runtime needs them to tell an open order from one that ended (#224). They are only
+        # open orders: they never replace a known order in ``last_orders``, and a protective
+        # stop is position state, not an order the target waits on (ADR 0028 rule 3).
+        broker_open = self._broker_open_orders() if getattr(self, "LiveMode", False) else []
         positions = {}
         for ticker, symbol in self._symbols.items():
             holding = self.Portfolio[symbol]
@@ -333,12 +362,16 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             equity=float(self.Portfolio.TotalPortfolioValue),
             bars={t: b for t, b in self._last_bars.items() if b.session == previous},
             positions=positions,
-            open_orders=tuple(o for o in orders if o.is_pending),
+            open_orders=tuple(o for o in orders if o.is_pending) + tuple(broker_open),
             last_orders=last_orders,
             splits=dict(self._pending_splits),
         )
         self._pending_splits = {}
         intents = list(self._decide(context))
+        if getattr(self, "_state_key", None) is not None:
+            # The orders this decision records as pending are in the state: after a restart,
+            # their fills explain the broker's positions (ADR 0012).
+            self.ObjectStore.Save(self._state_key, json.dumps(self._runtime.snapshot(), sort_keys=True))
         record.update(
             {
                 "skipped": False,
@@ -368,6 +401,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 if _status_name(ticket.Status) == "rejected":
                     self._orders[order_id]["status"] = "rejected"
             record["order_ids"].append(order_id)
+        if getattr(self, "LiveMode", False) and not getattr(self, "_protection_restored", False):
+            self._restore_protection(intents)
+            self._protection_restored = True
         self._sync_protective_stops(intents)
         self._decisions.append(record)
         runtime = getattr(self, "_runtime", None)
@@ -508,6 +544,47 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._orders[order_id].update({k: early[k] for k in ("status", "fill_price", "fill_quantity", "fees", "events")})
         self._protective[ticker] = order_id
         self._count_record_bytes(self._orders[order_id])
+
+    def _restore_protection(self, intents):
+        """After a restart, give every held position whose state has a stop a resting
+        protective stop (#224, ADR 0028 rule 3): adopt one an earlier process left at the
+        broker, or place one when an entry filled while no process could place it."""
+        book = getattr(getattr(self, "_runtime", None), "book", None)
+        if book is None:
+            return
+        self._protective = getattr(self, "_protective", {})
+        resting = {}
+        for open_order in self.Transactions.GetOpenOrders():
+            tag = str(getattr(open_order, "Tag", "") or "")
+            if tag.startswith("v3:attach_stop:"):
+                resting[self._ticker_of(open_order.Symbol)] = open_order
+        selling = {i.symbol for i in intents if i.quantity < 0}
+        for ticker, position in sorted(book.positions.items()):
+            if position.stop is None or ticker in self._protective or ticker in selling:
+                continue
+            symbol = self._symbols.get(ticker)
+            held = int(self.Portfolio[symbol].Quantity) if symbol is not None else 0
+            if held <= 0:
+                continue
+            found = resting.get(ticker)
+            if found is not None:
+                order_id = int(found.Id)
+                quantity, stop = int(found.Quantity), float(getattr(found, "StopPrice", position.stop))
+            else:
+                ticket = self.StopMarketOrder(symbol, -held, float(position.stop), False, f"v3:attach_stop:restored-{ticker}")
+                order_id = int(ticket.OrderId)
+                if order_id <= 0:
+                    continue
+                quantity, stop = -held, float(position.stop)
+            self._orders[order_id] = {
+                "order_id": order_id, "symbol": ticker, "quantity": quantity, "order_type": PROTECTIVE_STOP,
+                "tag": str(getattr(found, "Tag", "") or f"v3:attach_stop:restored-{ticker}"), "setup": None,
+                "submitted_for": _as_date(self.Time).isoformat(), "status": "pending", "fill_price": None,
+                "fill_quantity": 0, "fees": 0.0, "events": [], "stop": stop, "entry_order_id": None,
+                "entry_session": None, "entry_bar_fill": None, "restored": "placed" if found is None else "adopted",
+            }
+            self._protective[ticker] = order_id
+            self._count_record_bytes(self._orders[order_id])
 
     def _sync_protective_stops(self, intents):
         """Keep each protective stop at the position's stop and remaining quantity after this
@@ -694,6 +771,13 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 "fees": 0.0,
                 "events": [],
             }
+            if record["quantity"] > 0:
+                # #224: an entry an earlier process placed. Its attached stop is in the
+                # restored state's pending order, so the fill below still places the stop.
+                book = getattr(getattr(self, "_runtime", None), "book", None)
+                pending = book.orders.get(record["symbol"]) if book is not None else None
+                if pending is not None and pending.attach_stop is not None and pending.pending_quantity > 0:
+                    record["attach_stop"] = float(pending.attach_stop)
             self._orders[order_id] = record
             self._count_record_bytes(record)
         status = _status_name(order_event.Status)
