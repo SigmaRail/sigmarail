@@ -4,6 +4,15 @@
 - **Date:** 2026-12-04
 - **Context doc:** [technical-facts.md](../architecture/technical-facts.md) sections 2–3. Extends [0057](0057-stored-ema50d.md) (one recursive transform, seeded refresh) to the `fold` class of [0059](0059-technical-fact-tables.md); keeps [0022](0022-structure-bands-and-extension.md)'s completed-week rule and [0047](0047-pit-classification.md)'s point-in-time rule. Issue #285.
 
+## Context
+
+About half the stored facts in 0059 are folds: values that depend on every earlier session (seeded averages, on/off states, open level lists, the base machine). Folds go wrong in three ways that tests don't easily catch:
+- **Silent disagreement:** two folds seeded differently give different values for their first few hundred sessions, and nothing errors.
+- **Memory:** recomputing every ticker's whole history on each refresh is what put `screener_vcp_pivot_daily` on hold.
+- **Look-ahead:** detectors that need later bars (swings, monthly lines, flags) can leak the future into a backtest if they are dated at the event rather than when it was known.
+
+0057 settled seeding for one EMA. This record extends one rule to every fold, so each fold issue doesn't have to settle these questions itself.
+
 ## Decision
 
 1. **Every fold uses 0057 rule 3.** That covers seeded averages, state machines, running extremes and lists of open levels.

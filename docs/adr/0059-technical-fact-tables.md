@@ -4,6 +4,17 @@
 - **Date:** 2026-12-04
 - **Context doc:** [technical-facts.md](../architecture/technical-facts.md) (the fact catalogue); [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md) section 4.3. Builds on [0021](0021-source-field-names.md), [0023](0023-breadth-by-universe.md), [0031](0031-ticker-scoped-refresh.md), [0032](0032-refresh-from-action-date.md), [0039](0039-history-functions.md), [0054](0054-slot-authoring-facts.md) rule 5. Issue #285.
 
+## Context
+
+The owner wants strategies and screens to use the chart facts growth traders rely on: volatility contraction, bases and buy points, flat-top pivots, open gaps, the RS line and highest-volume levels. We studied a third-party screener's public code to learn its definitions (#285) and wrote them up clean-room. About forty facts came out of it.
+
+Each fact becomes a data contract. Screens filter on it, strategies read it, and backtests replay it day by day, so it must exist for every ticker and every past session as it was known then. Where a fact lives decides three things that are hard to change later:
+- **Cost:** a table adds populate time, storage and a lock refresh. A recipe adds none.
+- **Correctness on refresh:** a split restatement, a SPY restatement or a new session must refresh the right rows (0031, 0032).
+- **Coupling:** a fact read from another mart moves whenever that mart's refresh does.
+
+The first plan (#286–#293) gave each family its own table, read from `screener_price_tech_daily`. That would have stored facts we can already compute, and mixed cheap and costly refreshes. This record sets the rule once, so the per-fact issues apply it instead of each deciding again.
+
 ## Decision
 
 1. **Recipe first.** A technical fact is a method-catalog recipe (0054 rule 5, #274), not a column, when it can be written with 0039's five history nodes over stored `split_adjusted` columns. That means within 504 sessions, without recursion and with the nodes' own functions. Recipes are screenable, because the nodes lower to SQL. A recipe that many strategies use is promoted under section 4.3, with a parity test against the recipe.
