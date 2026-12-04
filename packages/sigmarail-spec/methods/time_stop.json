@@ -1,0 +1,105 @@
+{
+  "kind": "sigmarail.method",
+  "version": 1,
+  "id": "time_stop",
+  "title": "Time stop",
+  "summary": "Exits a position still below time_stop_r R after time_stop_sessions sessions.",
+  "slots": [
+    "risk"
+  ],
+  "verification": "unverified",
+  "sources": [],
+  "differs_from_sources": null,
+  "requires": [],
+  "reads_fields": [],
+  "provides_fields": [],
+  "params": [
+    "time_stop_r",
+    "time_stop_sessions"
+  ],
+  "operations": [
+    {
+      "op": "set_risk_mode",
+      "mode": "rules"
+    },
+    {
+      "op": "set_param",
+      "name": "time_stop_r",
+      "value": {
+        "max": 2,
+        "min": 0.5,
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "op": "set_param",
+      "name": "time_stop_sessions",
+      "value": {
+        "max": 30,
+        "min": 10,
+        "type": "number",
+        "value": 15
+      }
+    },
+    {
+      "op": "add_rule",
+      "slot": "risk",
+      "rule": {
+        "id": "time_stop_exit",
+        "label": "Time stop: less than time_stop_r R after time_stop_sessions sessions",
+        "priority": 60,
+        "then": [
+          {
+            "fraction": {
+              "type": "lit",
+              "value": 1
+            },
+            "type": "exit_fraction"
+          }
+        ],
+        "when": {
+          "items": [
+            {
+              "left": {
+                "field": "sessions_since_entry",
+                "ns": "pos",
+                "type": "ref"
+              },
+              "right": {
+                "field": "time_stop_sessions",
+                "ns": "param",
+                "type": "ref"
+              },
+              "type": "gte"
+            },
+            {
+              "left": {
+                "args": [
+                  {
+                    "field": "r",
+                    "ns": "pos",
+                    "type": "ref"
+                  },
+                  {
+                    "type": "lit",
+                    "value": 0
+                  }
+                ],
+                "type": "coalesce"
+              },
+              "right": {
+                "field": "time_stop_r",
+                "ns": "param",
+                "type": "ref"
+              },
+              "type": "lt"
+            }
+          ],
+          "type": "all"
+        }
+      },
+      "after": null
+    }
+  ]
+}

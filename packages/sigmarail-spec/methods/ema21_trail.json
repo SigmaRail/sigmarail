@@ -1,0 +1,121 @@
+{
+  "kind": "sigmarail.method",
+  "version": 1,
+  "id": "ema21_trail",
+  "title": "21-day EMA trail",
+  "summary": "Exits on a close below the 21-day EMA after ema21_trail_min_sessions sessions, while the position is below ema21_trail_until_r R.",
+  "slots": [
+    "risk"
+  ],
+  "verification": "unverified",
+  "sources": [],
+  "differs_from_sources": "The companion 50-day trail for bigger winners isn't in the catalog: its usual form needs a 50-day EMA (#269).",
+  "requires": [],
+  "reads_fields": [
+    "close",
+    "ema21d"
+  ],
+  "provides_fields": [],
+  "params": [
+    "ema21_trail_min_sessions",
+    "ema21_trail_until_r"
+  ],
+  "operations": [
+    {
+      "op": "set_risk_mode",
+      "mode": "rules"
+    },
+    {
+      "op": "set_param",
+      "name": "ema21_trail_min_sessions",
+      "value": {
+        "max": 10,
+        "min": 0,
+        "type": "number",
+        "value": 0
+      }
+    },
+    {
+      "op": "set_param",
+      "name": "ema21_trail_until_r",
+      "value": {
+        "max": 8,
+        "min": 3,
+        "type": "number",
+        "value": 4
+      }
+    },
+    {
+      "op": "add_rule",
+      "slot": "risk",
+      "rule": {
+        "id": "ema21_trail_exit",
+        "label": "Exit on a close below the 21-day EMA",
+        "priority": 50,
+        "then": [
+          {
+            "fraction": {
+              "type": "lit",
+              "value": 1
+            },
+            "type": "exit_fraction"
+          }
+        ],
+        "when": {
+          "items": [
+            {
+              "left": {
+                "args": [
+                  {
+                    "field": "r",
+                    "ns": "pos",
+                    "type": "ref"
+                  },
+                  {
+                    "type": "lit",
+                    "value": 0
+                  }
+                ],
+                "type": "coalesce"
+              },
+              "right": {
+                "field": "ema21_trail_until_r",
+                "ns": "param",
+                "type": "ref"
+              },
+              "type": "lt"
+            },
+            {
+              "left": {
+                "field": "sessions_since_entry",
+                "ns": "pos",
+                "type": "ref"
+              },
+              "right": {
+                "field": "ema21_trail_min_sessions",
+                "ns": "param",
+                "type": "ref"
+              },
+              "type": "gte"
+            },
+            {
+              "left": {
+                "field": "close",
+                "ns": "row",
+                "type": "ref"
+              },
+              "right": {
+                "field": "ema21d",
+                "ns": "row",
+                "type": "ref"
+              },
+              "type": "lt"
+            }
+          ],
+          "type": "all"
+        }
+      },
+      "after": null
+    }
+  ]
+}

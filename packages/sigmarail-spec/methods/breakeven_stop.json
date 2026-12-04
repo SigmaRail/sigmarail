@@ -1,0 +1,111 @@
+{
+  "kind": "sigmarail.method",
+  "version": 1,
+  "id": "breakeven_stop",
+  "title": "Initial stop, raised to breakeven",
+  "summary": "Sets the initial stop and raises it to the entry price once the position reaches breakeven_stop_be_r R; it is never lowered.",
+  "slots": [
+    "risk"
+  ],
+  "verification": "unverified",
+  "sources": [],
+  "differs_from_sources": null,
+  "requires": [
+    "stop_distance"
+  ],
+  "reads_fields": [],
+  "provides_fields": [],
+  "params": [
+    "breakeven_stop_be_r"
+  ],
+  "operations": [
+    {
+      "op": "set_risk_mode",
+      "mode": "rules"
+    },
+    {
+      "op": "set_param",
+      "name": "breakeven_stop_be_r",
+      "value": {
+        "max": 3,
+        "min": 1,
+        "type": "number",
+        "value": 2
+      }
+    },
+    {
+      "op": "add_rule",
+      "slot": "risk",
+      "rule": {
+        "id": "breakeven_stop_set",
+        "label": "Stop: initial stop, raised to breakeven at +be_r R; never lowered",
+        "priority": 0,
+        "then": [
+          {
+            "price": {
+              "args": [
+                {
+                  "args": [
+                    {
+                      "field": "stop",
+                      "ns": "pos",
+                      "type": "ref"
+                    },
+                    {
+                      "field": "stop_distance_initial_stop",
+                      "ns": "def",
+                      "type": "ref"
+                    }
+                  ],
+                  "type": "coalesce"
+                },
+                {
+                  "otherwise": {
+                    "type": "lit",
+                    "value": 0
+                  },
+                  "then": {
+                    "field": "entry_price",
+                    "ns": "pos",
+                    "type": "ref"
+                  },
+                  "type": "if",
+                  "when": {
+                    "left": {
+                      "args": [
+                        {
+                          "field": "r",
+                          "ns": "pos",
+                          "type": "ref"
+                        },
+                        {
+                          "type": "lit",
+                          "value": 0
+                        }
+                      ],
+                      "type": "coalesce"
+                    },
+                    "right": {
+                      "field": "breakeven_stop_be_r",
+                      "ns": "param",
+                      "type": "ref"
+                    },
+                    "type": "gte"
+                  }
+                }
+              ],
+              "type": "max"
+            },
+            "type": "set_stop"
+          }
+        ],
+        "when": {
+          "field": "is_open",
+          "ns": "pos",
+          "type": "ref"
+        }
+      },
+      "after": null
+    }
+  ]
+}

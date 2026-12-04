@@ -1,0 +1,33 @@
+{
+  "kind": "sigmarail.method",
+  "version": 1,
+  "id": "regime_gate",
+  "title": "Market regime gate",
+  "summary": "Declares the confirmed market regime (ADR 0033): the weighted mean of the 200-day macro trend, 200-day breadth and 50-day breadth scores, on after 3 days at or above 0.5 and off after 1 day below; no market row counts as off. Rules read it as regime.on.",
+  "slots": [
+    "portfolio"
+  ],
+  "verification": "unverified",
+  "sources": [],
+  "differs_from_sources": null,
+  "requires": [],
+  "reads_fields": [],
+  "provides_fields": [],
+  "params": [],
+  "operations": [
+    {
+      "op": "set_regime",
+      "value": {
+        "confirm_off": 1,
+        "confirm_on": 3,
+        "missing": "block",
+        "threshold": 0.5,
+        "weights": {
+          "s_breadth200": 0.35,
+          "s_breadth50": 0.25,
+          "s_ma200_macro": 0.4
+        }
+      }
+    }
+  ]
+}

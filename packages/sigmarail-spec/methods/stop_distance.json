@@ -1,0 +1,95 @@
+{
+  "kind": "sigmarail.method",
+  "version": 1,
+  "id": "stop_distance",
+  "title": "Stop distance: the tighter of a percentage and an ATR multiple",
+  "summary": "Declares the stop distance that sizing and the stop share: stop_distance_pct below the price or stop_distance_atr_mult ATRs below it, whichever is tighter. The def stop_distance_initial_stop is that stop under a held position's entry price.",
+  "slots": [
+    "portfolio",
+    "risk"
+  ],
+  "verification": "unverified",
+  "sources": [],
+  "differs_from_sources": "The initial stop uses the ATR at the first decision after the fill, not the ATR on the entry day; a value frozen at entry needs #271.",
+  "requires": [],
+  "reads_fields": [
+    "atr_raw"
+  ],
+  "provides_fields": [],
+  "params": [
+    "stop_distance_pct",
+    "stop_distance_atr_mult"
+  ],
+  "operations": [
+    {
+      "op": "set_param",
+      "name": "stop_distance_pct",
+      "value": {
+        "max": 0.08,
+        "min": 0.05,
+        "type": "number",
+        "value": 0.08
+      }
+    },
+    {
+      "op": "set_param",
+      "name": "stop_distance_atr_mult",
+      "value": {
+        "max": 3,
+        "min": 1.5,
+        "type": "number",
+        "value": 2
+      }
+    },
+    {
+      "op": "set_def",
+      "name": "stop_distance_initial_stop",
+      "value": {
+        "args": [
+          {
+            "left": {
+              "field": "entry_price",
+              "ns": "pos",
+              "type": "ref"
+            },
+            "right": {
+              "left": {
+                "type": "lit",
+                "value": 1
+              },
+              "right": {
+                "field": "stop_distance_pct",
+                "ns": "param",
+                "type": "ref"
+              },
+              "type": "sub"
+            },
+            "type": "mul"
+          },
+          {
+            "left": {
+              "field": "entry_price",
+              "ns": "pos",
+              "type": "ref"
+            },
+            "right": {
+              "left": {
+                "field": "stop_distance_atr_mult",
+                "ns": "param",
+                "type": "ref"
+              },
+              "right": {
+                "field": "atr_raw",
+                "ns": "row",
+                "type": "ref"
+              },
+              "type": "mul"
+            },
+            "type": "sub"
+          }
+        ],
+        "type": "max"
+      }
+    }
+  ]
+}
