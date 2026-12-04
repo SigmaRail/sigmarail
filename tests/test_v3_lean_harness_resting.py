@@ -182,3 +182,55 @@ def test_a_resting_order_is_judged_only_on_a_bar_of_its_session(harness):
     asset = types.SimpleNamespace(GetLastData=lambda: bar)
     # The previous session's bar reached 102, but the order rests only for 06-04.
     assert algorithm._resting_fill(asset, order).FillQuantity == 0
+
+
+# --- after a live restart (#224 review, round 2) -----------------------------------------------
+
+
+def _restored(harness, broker_open=()):
+    algorithm = _algorithm(harness)
+    algorithm.LiveMode = True
+    algorithm.Time = datetime(2025, 6, 4, 9, 0)
+    algorithm.Transactions.GetOpenOrders = lambda: list(broker_open)
+    position = types.SimpleNamespace(stop=95.0)
+    algorithm._runtime = types.SimpleNamespace(book=types.SimpleNamespace(positions={"AAA": position}, orders={}))
+    return algorithm
+
+
+def test_a_position_that_filled_while_down_gets_its_stop_at_the_first_decision(harness):
+    """The entry filled while no process could place its stop: the first decision places it."""
+    algorithm = _restored(harness)
+    algorithm._restore_protection([])
+    assert algorithm.placed == [("StopMarketOrder", ("sym-AAA", -100, 95.0, False, "v3:attach_stop:restored-AAA"))]
+    order_id = algorithm._protective["AAA"]
+    assert algorithm._orders[order_id]["order_type"] == harness.PROTECTIVE_STOP
+    assert algorithm._orders[order_id]["restored"] == "placed"
+
+
+def test_a_stop_an_earlier_process_left_is_adopted_not_doubled(harness):
+    earlier = types.SimpleNamespace(Id=31, Symbol=types.SimpleNamespace(Value="AAA"), Quantity=-100,
+                                    StopPrice=92.0, Tag="v3:attach_stop:12")
+    algorithm = _restored(harness, broker_open=[earlier])
+    algorithm._restore_protection([])
+    assert algorithm.placed == [] and algorithm._protective == {"AAA": 31}
+    # The usual sync then moves it to the state's stop.
+    algorithm._sync_protective_stops([])
+    assert algorithm.Transactions.updates == [(31, -100, 95.0)]
+
+
+def test_a_fill_of_an_earlier_processs_entry_still_places_its_attached_stop(harness):
+    """The entry was placed before the restart; its fill event reaches a process with no record."""
+    algorithm = _restored(harness)
+    pending = types.SimpleNamespace(attach_stop=95.0, pending_quantity=100)
+    algorithm._runtime.book.orders = {"AAA": pending}
+    algorithm.Transactions.GetOrderById = lambda order_id: types.SimpleNamespace(Quantity=100, Tag="p_entry")
+    hours = types.SimpleNamespace(GetNextMarketOpen=lambda t, extended: datetime(2025, 6, 4, 9, 30))
+    algorithm.Securities = {"sym-AAA": types.SimpleNamespace(Exchange=types.SimpleNamespace(Hours=hours))}
+    protected = []
+    algorithm._protect = lambda ticker, record: protected.append((ticker, record["attach_stop"]))
+    event = types.SimpleNamespace(
+        OrderId=12, Symbol="sym-AAA", Status=harness.OrderStatus.Filled, FillQuantity=100, FillPrice=100.0,
+        OrderFee=types.SimpleNamespace(Value=types.SimpleNamespace(Amount=1.0)), Message="")
+    algorithm._ticker_of = lambda symbol: "AAA"
+    algorithm.OnOrderEvent(event)
+    assert protected == [("AAA", 95.0)]

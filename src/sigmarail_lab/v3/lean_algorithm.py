@@ -401,6 +401,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 if _status_name(ticket.Status) == "rejected":
                     self._orders[order_id]["status"] = "rejected"
             record["order_ids"].append(order_id)
+        if getattr(self, "LiveMode", False) and not getattr(self, "_protection_restored", False):
+            self._restore_protection(intents)
+            self._protection_restored = True
         self._sync_protective_stops(intents)
         self._decisions.append(record)
         runtime = getattr(self, "_runtime", None)
@@ -541,6 +544,47 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._orders[order_id].update({k: early[k] for k in ("status", "fill_price", "fill_quantity", "fees", "events")})
         self._protective[ticker] = order_id
         self._count_record_bytes(self._orders[order_id])
+
+    def _restore_protection(self, intents):
+        """After a restart, give every held position whose state has a stop a resting
+        protective stop (#224, ADR 0028 rule 3): adopt one an earlier process left at the
+        broker, or place one when an entry filled while no process could place it."""
+        book = getattr(getattr(self, "_runtime", None), "book", None)
+        if book is None:
+            return
+        self._protective = getattr(self, "_protective", {})
+        resting = {}
+        for open_order in self.Transactions.GetOpenOrders():
+            tag = str(getattr(open_order, "Tag", "") or "")
+            if tag.startswith("v3:attach_stop:"):
+                resting[self._ticker_of(open_order.Symbol)] = open_order
+        selling = {i.symbol for i in intents if i.quantity < 0}
+        for ticker, position in sorted(book.positions.items()):
+            if position.stop is None or ticker in self._protective or ticker in selling:
+                continue
+            symbol = self._symbols.get(ticker)
+            held = int(self.Portfolio[symbol].Quantity) if symbol is not None else 0
+            if held <= 0:
+                continue
+            found = resting.get(ticker)
+            if found is not None:
+                order_id = int(found.Id)
+                quantity, stop = int(found.Quantity), float(getattr(found, "StopPrice", position.stop))
+            else:
+                ticket = self.StopMarketOrder(symbol, -held, float(position.stop), False, f"v3:attach_stop:restored-{ticker}")
+                order_id = int(ticket.OrderId)
+                if order_id <= 0:
+                    continue
+                quantity, stop = -held, float(position.stop)
+            self._orders[order_id] = {
+                "order_id": order_id, "symbol": ticker, "quantity": quantity, "order_type": PROTECTIVE_STOP,
+                "tag": str(getattr(found, "Tag", "") or f"v3:attach_stop:restored-{ticker}"), "setup": None,
+                "submitted_for": _as_date(self.Time).isoformat(), "status": "pending", "fill_price": None,
+                "fill_quantity": 0, "fees": 0.0, "events": [], "stop": stop, "entry_order_id": None,
+                "entry_session": None, "entry_bar_fill": None, "restored": "placed" if found is None else "adopted",
+            }
+            self._protective[ticker] = order_id
+            self._count_record_bytes(self._orders[order_id])
 
     def _sync_protective_stops(self, intents):
         """Keep each protective stop at the position's stop and remaining quantity after this
@@ -727,6 +771,13 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 "fees": 0.0,
                 "events": [],
             }
+            if record["quantity"] > 0:
+                # #224: an entry an earlier process placed. Its attached stop is in the
+                # restored state's pending order, so the fill below still places the stop.
+                book = getattr(getattr(self, "_runtime", None), "book", None)
+                pending = book.orders.get(record["symbol"]) if book is not None else None
+                if pending is not None and pending.attach_stop is not None and pending.pending_quantity > 0:
+                    record["attach_stop"] = float(pending.attach_stop)
             self._orders[order_id] = record
             self._count_record_bytes(record)
         status = _status_name(order_event.Status)
