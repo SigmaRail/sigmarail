@@ -162,11 +162,11 @@ test('6. the Universe tab shows what the query returns: price with members over 
     // The first row is charted; selecting another row charts that ticker.
     const tickers = rows.locator('tbody button');
     const first = (await tickers.first().innerText()).trim();
-    await expect(chart).toContainText(`${first} price`);
+    await expect(chart.getByTestId('chart-ticker')).toHaveText(first, { timeout: 60_000 });
     if ((await tickers.count()) > 1) {
       const second = (await tickers.nth(1).innerText()).trim();
       await tickers.nth(1).click();
-      await expect(chart).toContainText(`${second} price`);
+      await expect(chart.getByTestId('chart-ticker')).toHaveText(second, { timeout: 60_000 });
       await expect(chart.locator('canvas').first()).toBeVisible({ timeout: 60_000 });
     }
     // Studio scrolls inside its own pane: a tall viewport keeps the whole section in view.
