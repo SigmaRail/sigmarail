@@ -135,6 +135,19 @@ class Query(graphene.ObjectType):
         tenant_id=graphene.ID(required=True),
         description="Summarize point-in-time universe membership by sector over a bounded date range.",
     )
+    sigmarail_universe_facts = GenericScalar(
+        document=GenericScalar(required=True),
+        start_date=graphene.String(required=True),
+        end_date=graphene.String(required=True),
+        bucket=graphene.String(),
+        tenant_id=graphene.ID(required=True),
+        description=(
+            "Stored facts of a version 3 document's Universe query (ADR 0051-0053): members, entries, exits, "
+            "the equal-weight return, sector shares and rs_rating quantiles per calendar bucket "
+            "(session, week, month, quarter or year; default: the finest with at most 260 points). "
+            "stored is false until the query's mask is registered and backfilled."
+        ),
+    )
     sigmarail_screen_presets = GenericScalar(
         tenant_id=graphene.ID(required=True),
         description="List supported named screen presets backed by the canonical SigmaRail universe templates.",
@@ -706,6 +719,29 @@ class Query(graphene.ObjectType):
                 "max_members_per_day": max(counts) if counts else 0,
             },
         }
+
+    @staticmethod
+    def resolve_sigmarail_universe_facts(root, info, document, start_date, end_date, tenant_id, bucket=None):
+        _authorize_tenant(info, tenant_id)
+        document_data = _json_object(document, "document")
+        try:
+            start = date.fromisoformat(str(start_date))
+            end = date.fromisoformat(str(end_date))
+        except (TypeError, ValueError) as exc:
+            raise ValidationError("startDate and endDate must be ISO dates (YYYY-MM-DD).") from exc
+        if start > end:
+            raise ValidationError("startDate must be on or before endDate.")
+        from sigmarail.screen_store import BUCKETS, screen_facts
+
+        if bucket is not None and bucket not in BUCKETS:
+            raise ValidationError(f"bucket must be one of {', '.join(BUCKETS)}.")
+        client = _clickhouse_client()
+        try:
+            return screen_facts(document_data, start, end, bucket=bucket, client=client)
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+        finally:
+            client.close()
 
     @staticmethod
     def resolve_sigmarail_screen_presets(root, info, tenant_id):

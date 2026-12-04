@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -288,6 +288,47 @@ CROSS JOIN (SELECT date AS d FROM daily_price_sequence) AS dd;
         assert client.query("SELECT count() FROM screen_metrics_daily FINAL WHERE screen_hash = {h:String}",
                             parameters={"h": h}).result_rows[0][0] == len(days), "one rollup row per session"
         assert store.refresh(None)[h] == "current", "nothing new, nothing rewritten"
+
+        # The stored facts equal the on-demand components, row for row (ADR 0052).
+        from sigmarail.screen_components import components_sql, sector_components_sql
+
+        lo, hi = days[1], days[-1]
+        cols = ("date, members, entries, exits, ew_return, ew_unpriced, rs_rating_p10, rs_rating_p25, rs_rating_p50, "
+                "rs_rating_p75, rs_rating_p90, rs_rating_known, classification_pit_members")
+        stored = client.query(f"SELECT {cols} FROM screen_metrics_daily FINAL WHERE screen_hash = {{h:String}} "
+                              "AND date BETWEEN {lo:Date} AND {hi:Date} ORDER BY date",
+                              parameters={"h": h, "lo": lo, "hi": hi}).result_rows
+        sql, values = components_sql(compiled, start=lo, end=hi)
+        assert [tuple(r) for r in stored] == [tuple(r) for r in client.query(sql, parameters=values).result_rows]
+        stored = client.query("SELECT date, sector, security_type, members, entries, exits FROM screen_metrics_sector_daily "
+                              "FINAL WHERE screen_hash = {h:String} AND date BETWEEN {lo:Date} AND {hi:Date} "
+                              "ORDER BY date, sector, security_type", parameters={"h": h, "lo": lo, "hi": hi}).result_rows
+        sql, values = sector_components_sql(compiled, start=lo, end=hi)
+        assert [tuple(r) for r in stored] == [tuple(r) for r in client.query(sql, parameters=values).result_rows]
+
+        # The Universe read path: exact daily shares, and returns compounded per calendar bucket (ADR 0053).
+        import json as _json
+        from pathlib import Path as _Path
+        doc = _json.loads((_Path(__file__).resolve().parents[1] / "packages" / "sigmarail-spec" / "examples" / "v3"
+                           / "liquid-rs-leaders.json").read_text())
+        # Keep the example's output fields (its rules read them); the mask is where, order_by and limit.
+        doc["universe"]["query"] = {**doc["universe"]["query"], **{k: query[k] for k in ("where", "order_by", "limit")}}
+        daily = ss.screen_facts(doc, lo, hi, bucket="session", client=client)
+        assert daily["stored"] and daily["screen_hash"] == h and daily["bucket"] == "session"
+        member_count = {p["bucket_start"]: p["members"] for p in daily["points"]}
+        for row in daily["sectors"]:
+            if member_count[row["bucket_start"]]:
+                assert row["share"] == pytest.approx(row["members_mean"] / member_count[row["bucket_start"]])
+        weekly = ss.screen_facts(doc, lo, hi, bucket="week", client=client)
+        by_week: dict = {}
+        for p in daily["points"]:
+            if p["ew_return"] is not None:
+                week = date.fromisoformat(p["bucket_start"]) - timedelta(days=date.fromisoformat(p["bucket_start"]).weekday())
+                by_week[week.isoformat()] = by_week.get(week.isoformat(), 1.0) * (1 + p["ew_return"])
+        for p in weekly["points"]:
+            assert p["ew_return"] == pytest.approx(by_week[p["bucket_start"]] - 1), "compounded, never one sampled day"
+            assert p["sessions"] >= 1
+        assert sum(p["sessions"] for p in weekly["points"]) == len(daily["points"]), "every session counts"
 
         # The screener rewrites one session: the mask follows it from that date.
         day = days[10]

@@ -503,3 +503,69 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+# --- the Universe view's read path ---------------------------------------------------------------
+
+UNKNOWN_SECTOR = "Unknown / unclassified"
+CONVENTIONS = {
+    "members": "mean over the bucket's sessions, with min and max",
+    "sector_share": "share = sector member-days / member-days",
+    "ew_return": "equal-weight, held from the prior session; compounded over the bucket's sessions",
+    "rs_rating_quantiles": "quantiles over all member-days",
+}
+
+
+def _json(value: Any) -> Any:
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    if isinstance(value, float) and value != value:  # NaN is unknown
+        return None
+    return value
+
+
+def screen_facts(
+    document: dict, start: date, end: date, *, bucket: Optional[str] = None, client: Any,
+) -> Dict[str, Any]:
+    """The stored facts of a strategy document's Universe query over ``[start, end]`` (ADR 0052, 0053).
+
+    The query's mask is rebuilt as the capture reads it (``universe_v3_results.document_query``)
+    and looked up by ``screen_hash``. A mask that is not registered or not backfilled yet
+    returns ``stored: false``; the caller then computes on demand. The range is clipped to the
+    stored sessions, and ``bucket`` defaults to the finest with at most 260 points.
+    """
+    from sigmarail.universe_v3_results import document_query
+
+    query, params = document_query(document)
+    h = screen_hash(screen_mask(query, params=params))
+    known = ScreenStore(client).get(h)
+    if known is None or known.first_session is None or known.last_session is None:
+        return {"stored": False, "screen_hash": h, "reason": "not registered" if known is None else "backfill pending"}
+    lo, hi = max(start, known.first_session), min(end, known.last_session)
+    out: Dict[str, Any] = {
+        "stored": True, "screen_hash": h, "first_session": known.first_session.isoformat(),
+        "last_session": known.last_session.isoformat(), "start_date": lo.isoformat(), "end_date": hi.isoformat(),
+        "conventions": CONVENTIONS,
+    }
+    if lo > hi:
+        return {**out, "bucket": bucket, "points": [], "sectors": [], "quantiles": []}
+    series = bucket_rows(client, h, lo, hi, bucket)
+    chosen = series["bucket"]
+    params_ = {"h": h, "lo": lo, "hi": hi}
+
+    def rows(sql: str) -> List[Dict[str, Any]]:
+        result = client.query(sql, parameters=params_)
+        return [{k: _json(v) for k, v in zip(result.column_names, r)} for r in result.result_rows]
+
+    sectors = rows(bucket_sectors_sql(chosen))
+    for row in sectors:
+        row["sector_label"] = row["sector"] or UNKNOWN_SECTOR  # ADR 0016 rule 5
+    quantiles = []
+    for row in rows(bucket_quantiles_sql(chosen)):
+        q = row.pop("rs_rating_q") or []
+        known_n = row["rs_rating_known"]
+        row.update({f"rs_rating_p{p}": (_json(q[i]) if known_n else None)
+                    for i, p in enumerate((10, 25, 50, 75, 90)) if i < len(q)})
+        quantiles.append(row)
+    points = [{k: _json(v) for k, v in p.items()} for p in series["points"]]
+    return {**out, "bucket": chosen, "points": points, "sectors": sectors, "quantiles": quantiles}
