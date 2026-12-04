@@ -19,6 +19,7 @@ from sigmarail_spec.lang import (
     NODE_TYPES,
     SQL_NAMESPACES,
     Abs,
+    Pow,
     Add,
     All,
     Any_,
@@ -217,6 +218,21 @@ def _extreme(name: str) -> Callable[[Any, _Lowering], exp.Expression]:
 
 def _abs(n: Abs, lo: _Lowering) -> exp.Expression:
     return exp.Abs(this=lo(n.arg))
+
+
+def _pow(n: Pow, lo: _Lowering) -> exp.Expression:
+    # ADR 0046 rule 3: UNKNOWN (NULL) where Python gives UNKNOWN: a negative base with a
+    # non-integer exponent, zero to a negative power, or a result that isn't finite.
+    base, exponent = lo(n.base), lo(n.exponent)
+    value = exp.Anonymous(this="pow", expressions=[base, exponent])
+    undefined = exp.or_(
+        exp.and_(exp.LT(this=base.copy(), expression=exp.Literal.number(0)),
+                 exp.NEQ(this=exponent.copy(), expression=exp.Anonymous(this="floor", expressions=[exponent.copy()]))),
+        exp.and_(exp.EQ(this=base.copy(), expression=exp.Literal.number(0)),
+                 exp.LT(this=exponent.copy(), expression=exp.Literal.number(0))),
+        exp.Not(this=exp.Anonymous(this="isFinite", expressions=[value.copy()])),
+    )
+    return exp.If(this=undefined, true=exp.Null(), false=value)
 
 
 def _as_raw(n: AsRaw, lo: _Lowering) -> exp.Expression:
@@ -456,7 +472,7 @@ LOWERINGS: dict[type[Node], Callable[[Any, _Lowering], exp.Expression]] = {
     Eq: _cmp(exp.EQ), Neq: _cmp(exp.NEQ), In: _in,
     All: _all, Any_: _any, Not: _not,
     Add: _arith(exp.Add), Sub: _arith(exp.Sub), Mul: _arith(exp.Mul), Div: _div,
-    Min: _extreme("least"), Max: _extreme("greatest"), Abs: _abs,
+    Min: _extreme("least"), Max: _extreme("greatest"), Abs: _abs, Pow: _pow,
     IsKnown: _is_known, Coalesce: _coalesce, If: _if, Rank: _rank, AsRaw: _as_raw,
     Lag: _lag, Window: _window, Count: _count, Since: _since, ValueAt: _value_at,
 }

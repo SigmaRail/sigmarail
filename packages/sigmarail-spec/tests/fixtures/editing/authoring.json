@@ -568,6 +568,22 @@
       ]
     },
     {
+      "type": "pow",
+      "returns": "number",
+      "fields": [
+        {
+          "name": "base",
+          "required": true,
+          "kind": "expr"
+        },
+        {
+          "name": "exponent",
+          "required": true,
+          "kind": "expr"
+        }
+      ]
+    },
+    {
       "type": "is_known",
       "returns": "bool",
       "fields": [

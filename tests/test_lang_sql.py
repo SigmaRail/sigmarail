@@ -69,3 +69,11 @@ def test_an_in_list_is_one_array_parameter_however_long():
     assert text == "CASE WHEN px.s IS NULL THEN NULL ELSE has({p0: Array(String)}, px.s) END"
     _, numbers = sql({"type": "in", "value": {"type": "ref", "ns": "row", "field": "a"}, "items": [0, 1, 2.5]})
     assert numbers == {"p0": [0.0, 1.0, 2.5]}
+
+
+def test_pow_is_unknown_where_python_is():
+    """ADR 0046 rule 3: NULL for a negative base with a non-integer exponent, zero to a negative
+    power, or a result that isn't finite."""
+    text, _ = sql({"type": "pow", "base": {"type": "ref", "ns": "row", "field": "a"}, "exponent": {"type": "lit", "value": 0.5}})
+    assert text.startswith("CASE WHEN") and "THEN NULL ELSE pow(px.a" in text and "isFinite(" in text and "floor(" in text
+    sqlglot.parse_one(f"SELECT {text}", read="clickhouse")

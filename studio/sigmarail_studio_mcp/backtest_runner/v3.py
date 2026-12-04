@@ -90,9 +90,14 @@ def build_v3_run_package(
     from sigmarail.v3_capture import build_capture
     from sigmarail_lab.v3.run_package import build_run_package, content_hash
 
+    from sigmarail_spec.run_costs import ExpressionCosts, parse_run_costs
+
     values = param_values(load_document(dict(strategy)), dict(params or {}))
+    # ADR 0046: the capture holds the row fields expression costs read.
+    costs = parse_run_costs(stated_run_spec["costs"]) if "costs" in stated_run_spec else None
+    cost_fields = costs.row_fields() if isinstance(costs, ExpressionCosts) else ()
     capture = build_capture(strategy, values, start=stated_run_spec["start"], end=stated_run_spec["end"],
-                            client=client, progress=progress)
+                            client=client, progress=progress, cost_fields=cost_fields)
     run_spec = {**dict(stated_run_spec), "data_snapshot": data_snapshot(source, content_hash(capture))}
     return build_run_package(strategy, values, run_spec, capture)
 
