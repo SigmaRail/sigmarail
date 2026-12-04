@@ -14,7 +14,7 @@ SigmaRail MCP is the only MCP for SigmaRail data and actions: `https://turnip.ta
 | Vera OAuth gateway | launchd `com.mdiggory.vera-mcp-oauth-gateway`, port 8002, serving Funnel `/`, `/mcp` and the legacy screener's MCP route |
 | supergateway | launchd `com.mdiggory.supergateway`, port 8000, routing `/vera` and the legacy screener |
 | `~/.vera` configuration, including `mcp.env` | its ClickHouse password is no longer accepted |
-| Legacy screener MCP | a launchd backend on port 8765, reached through the gateway; retired for now |
+| Legacy screener MCP | the launch agent serving port 8765 (find it with `launchctl list` on the Mac), reached through the gateway; retired for now |
 | Vera broker sync | launchd `com.vera.broker-daily-sync`, stopped and archived on 2026-11-28 |
 
 Capabilities that only Vera had are ported into SigmaRail instead of kept alive:
@@ -30,7 +30,7 @@ Vera's source and virtual environment are deleted, so its services cannot restar
 
 Retirement order, each step checked before the next:
 
-1. `mcp-gateway`: answer `/mcp` and the legacy screener's route with `410 Gone` and a pointer to `/sigmarail/mcp` instead of proxying them, and drop `LEGACY_MCP_GATEWAY`. Done in the PR that adds this record.
+1. `mcp-gateway`: answer `/mcp` and the legacy screener's route with `410 Gone` and a pointer to `/sigmarail/mcp` instead of proxying them, and drop `LEGACY_MCP_GATEWAY`. Done in the PR that adds this record. Since #281 the legacy screener's route is no longer listed, so it answers `404`; `/mcp` still answers `410`.
 2. Tailscale Funnel: point `/` at `mcp-gateway` instead of port 8002.
 3. Unload and archive the launch agents for ports 8004, 8002, 8000 and 8765, then archive and remove `~/.vera`.
 4. Update any client still configured with `/mcp` or the legacy screener's route.

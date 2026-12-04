@@ -908,7 +908,7 @@ export type AppliedFilterRow = {
 };
 
 /**
- * A ALL/ANY-style filter group. The first group is always `all` (every row must
+ * An ALL/ANY-style filter group. The first group is always `all` (every row must
  * match); each subsequent group is `any` (at least one row must match). The
  * screen as a whole is `all(group1…) AND any(group2…) AND any(group3…)…`.
  */
