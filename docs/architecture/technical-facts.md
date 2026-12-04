@@ -1,6 +1,6 @@
 # Technical facts: catalogue, storage and transforms
 
-- **Status:** Proposed (with ADR 0059 and 0060)
+- **Status:** Accepted (with ADR 0059 and 0060, #294)
 - **Revision:** `main` at db40cf9
 - **Records:** [0059](../adr/0059-technical-fact-tables.md) (recipe or table, refresh classes), [0060](../adr/0060-folds-and-confirmed-facts.md) (folds, seeded averages, confirmation dates). Plan issue #285.
 

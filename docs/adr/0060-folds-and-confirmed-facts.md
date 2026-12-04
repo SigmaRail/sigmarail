@@ -1,6 +1,6 @@
 # 0060. Stored technical folds share one seeding rule, and facts are dated when they are known
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-04, #294)
 - **Date:** 2026-12-04
 - **Context doc:** [technical-facts.md](../architecture/technical-facts.md) sections 2–3. Extends [0057](0057-stored-ema50d.md) (one recursive transform, seeded refresh) to the `fold` class of [0059](0059-technical-fact-tables.md); keeps [0022](0022-structure-bands-and-extension.md)'s completed-week rule and [0047](0047-pit-classification.md)'s point-in-time rule. Issue #285.
 

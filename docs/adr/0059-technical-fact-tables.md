@@ -1,6 +1,6 @@
 # 0059. Technical facts are recipes unless they need storage, and stored facts go in tables by refresh class
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-04, #294)
 - **Date:** 2026-12-04
 - **Context doc:** [technical-facts.md](../architecture/technical-facts.md) (the fact catalogue); [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md) section 4.3. Builds on [0021](0021-source-field-names.md), [0023](0023-breadth-by-universe.md), [0031](0031-ticker-scoped-refresh.md), [0032](0032-refresh-from-action-date.md), [0039](0039-history-functions.md), [0054](0054-slot-authoring-facts.md) rule 5. Issue #285.
 
