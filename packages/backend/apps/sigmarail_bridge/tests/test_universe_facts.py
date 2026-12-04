@@ -11,6 +11,9 @@ from apps.sigmarail_bridge.graphql import Query
 
 from .v3_examples import example
 
+# The backend's autouse fixtures (the free plan's price) write to the database.
+pytestmark = pytest.mark.django_db
+
 INFO = SimpleNamespace(context=SimpleNamespace(user=object()))
 
 
