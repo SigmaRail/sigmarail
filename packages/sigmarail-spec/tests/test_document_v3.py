@@ -199,3 +199,26 @@ def test_rules_read_the_entry_fields_and_last_entry_setup_names_a_setup():
     assert codes(doc) == []
     doc["alpha"]["rules"][1]["when"]["items"][-1]["right"] = {"type": "lit", "value": "pullback"}
     assert codes(doc) == ["unknown_setup"]
+
+
+def test_a_universe_limit_can_be_a_declared_whole_number_parameter():
+    """#273, ADR 0051 rule 1: the limit is part of the mask; a parameter may set it."""
+    doc = copy.deepcopy(SPY)
+    doc["params"]["max_names"] = {"type": "number", "value": 200, "min": 10, "max": 500}
+    doc["universe"]["query"]["limit"] = REF("param", "max_names")
+    assert codes(doc) == []
+    # An expression of the parameter is fine too; only literals and parameters may appear.
+    doc["universe"]["query"]["limit"] = {"type": "mul", "left": REF("param", "max_names"), "right": {"type": "lit", "value": 2}}
+    assert codes(doc) == []
+
+
+@pytest.mark.parametrize("spec", [
+    {"type": "number", "value": 20.5},
+    {"type": "number", "value": 20, "min": -1},
+    {"type": "number", "value": 20, "min": 0, "max": 99.5},
+])
+def test_a_limit_parameter_must_be_a_whole_row_count(spec):
+    doc = copy.deepcopy(SPY)
+    doc["params"]["max_names"] = spec
+    doc["universe"]["query"]["limit"] = REF("param", "max_names")
+    assert codes(doc) == ["limit_param_not_whole"]

@@ -367,3 +367,23 @@ def test_classification_counts_stay_under_the_form_field_limit_however_wide_and_
     assert all(len(p["keys"]) <= CLASSIFICATION_BATCH_KEYS for p in calls)
     assert max(len(",".join(f"'{k}'" for k in p["keys"]).encode()) for p in calls) < 128 * 1024
     assert all(c == {"rows": 1500, "not_pit": 500} for c in counts.values())
+
+
+def test_a_parameter_limit_caps_the_universe_and_an_override_changes_the_cap():
+    """#273: a v3 Universe ``limit`` set by a declared parameter compiles to the row limit."""
+    from sigmarail.v3_capture import build_capture
+
+    doc = liquidity_document()
+    doc["params"]["max_names"] = {"type": "number", "value": 2, "min": 1, "max": 10}
+    doc["universe"]["query"]["limit"] = ref("max_names", "param")
+
+    def members(params):
+        client = _FakeScreener(FAKE_ROWS)
+        capture = build_capture(doc, params, start="2032-03-02", end="2032-03-04", client=client)
+        limits = {p["row_limit"] for _, p in client.calls if "row_limit" in (p or {})}
+        return {d: [r["ticker"] for r in rows] for d, rows in capture["members"].items()}, limits
+
+    declared, limits = members({})
+    assert declared == {d: [r["ticker"] for r in rows] for d, rows in EXPECTED_MEMBERS.items()} and limits == {2}
+    capped, limits = members({"max_names": 1})
+    assert capped == {"2032-03-01": ["A"], "2032-03-02": ["A"], "2032-03-03": ["A"]} and limits == {1}

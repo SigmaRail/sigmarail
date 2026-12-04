@@ -455,6 +455,34 @@ def check_history_params(query: Query, params: dict[str, ParamSpec]) -> list[Dia
     return out
 
 
+def check_limit_params(query: Query, params: dict[str, ParamSpec]) -> list[Diagnostic]:
+    """A parameter used in the Universe ``limit`` is a row count (ADR 0051 rule 1): a number
+    whose value, and declared ``min`` and ``max``, are whole numbers of at least 0. Otherwise
+    the limit can't be compiled for some of the values the parameter may take."""
+    if query.limit is None:
+        return []
+    used = sorted({n.field for n in _walk(query.limit) if isinstance(n, Ref) and n.ns == "param"})
+    out: list[Diagnostic] = []
+    for name in used:
+        spec = params.get(name)
+        if spec is None or spec.type != "number":
+            continue  # check_query reports an unknown or non-number parameter
+        bounds = [b for b in (spec.value, spec.min, spec.max) if b is not None]
+        if not all(isinstance(b, (int, float)) and float(b).is_integer() and b >= 0 for b in bounds):
+            out.append(Diagnostic("limit_param_not_whole", f"params.{name}",
+                                  f"param.{name} sets the Universe limit, a row count, so its value, min and max "
+                                  "must be whole numbers of at least 0"))
+    return out
+
+
+def _walk(node: Node):
+    stack = [node]
+    while stack:
+        current = stack.pop()
+        yield current
+        stack.extend(child for _, child in current.children())
+
+
 def validate_document(doc: StrategyDocument, *, screener: FieldCatalog | None = None) -> list[Diagnostic]:
     """Every problem with a parsed document; an empty list means it can run."""
     screener = screener or screener_catalog()
@@ -467,6 +495,7 @@ def validate_document(doc: StrategyDocument, *, screener: FieldCatalog | None = 
     query = doc.universe.query
     out += prefixed("universe.query", check_query(query, FieldCatalog(list(screener) + params)))
     out += check_history_params(query, doc.params)
+    out += check_limit_params(query, doc.params)
     ticker = query.fields.get("ticker")
     if ticker is None or not (getattr(ticker, "type", None) == "ref" and ticker.ns == "row" and ticker.field == "ticker"):
         out.append(Diagnostic("missing_ticker", "universe.query.fields",
@@ -624,7 +653,7 @@ __all__ = [
     "DOCUMENT_KIND", "DOCUMENT_VERSION", "MARKET_FIELDS", "MARKET_TABLE", "MARKET_TICKER", "REGIME_FIELDS",
     "SETUP_FIELDS", "STATE_FIELDS", "GROUP_FIELD_SUFFIXES", "Allocation", "DocumentError", "GroupLimit", "NoRisk",
     "ParamSpec", "PortfolioSlot", "RegimeBlock", "RuleSlot", "Schedule", "StrategyDocument", "UniverseSlot",
-    "check_groups", "check_history_params", "document_hash", "document_setups", "group_fields", "inline_defs",
+    "check_groups", "check_history_params", "check_limit_params", "document_hash", "document_setups", "group_fields", "inline_defs",
     "load_document", "param_values", "side_diagnostics",
     "parse_document", "reads_market", "row_catalog", "setup_diagnostics",
     "validate_document",
