@@ -161,3 +161,38 @@ def test_live_mode_passes_the_brokers_open_orders_and_saves_the_state_after_a_de
     (context,) = algorithm.contexts
     assert [(o.order_id, o.symbol, o.quantity, o.status) for o in context.open_orders] == [(41, "AAA", 5, "pending")]
     assert json.loads(saved["sigmarail/v3-state/dep-1.json"])["kind"] == "sigmarail.v3_runtime_state"
+
+
+def test_live_mode_never_takes_a_protective_stop_for_the_entry_order(harness):  # noqa: F811
+    """#245 review: after an attach_stop entry fills, its live stop must not replace the entry."""
+    bars = {"AAA": Bar(date(2025, 6, 3), 50.0, 51.0, 49.0, 50.0, 1e5)}
+    algorithm = _algorithm(harness, bars)
+    algorithm.LiveMode = True
+
+    def record(order_id, quantity, order_type, status, tag):
+        return {"order_id": order_id, "symbol": "AAA", "quantity": quantity, "order_type": order_type,
+                "status": status, "submitted_for": "2025-06-02", "events": [], "tag": tag}
+
+    algorithm._orders = {
+        7: record(7, 10, "moo", "filled", "p_entry"),
+        8: record(8, -10, harness.PROTECTIVE_STOP, "pending", "v3:attach_stop:7"),
+    }
+    broker = [
+        # The stop this process placed, still resting at the broker.
+        SimpleNamespace(Id=8, Symbol=SimpleNamespace(Value="AAA"), Quantity=-10, Tag="v3:attach_stop:7",
+                        Time=datetime(2025, 6, 2, 9, 0)),
+        # A stop a previous process placed for an earlier entry.
+        SimpleNamespace(Id=3, Symbol=SimpleNamespace(Value="AAA"), Quantity=-10, Tag="v3:attach_stop:2",
+                        Time=datetime(2025, 6, 1, 9, 0)),
+        # A real order this process doesn't know: the only one the runtime should be told of.
+        SimpleNamespace(Id=5, Symbol=SimpleNamespace(Value="SATS"), Quantity=4, Tag="p_entry",
+                        Time=datetime(2025, 6, 2, 9, 0)),
+    ]
+    algorithm.Transactions = SimpleNamespace(GetOpenOrders=lambda: broker)
+
+    algorithm._decide_session()
+
+    (context,) = algorithm.contexts
+    assert context.last_orders["AAA"].order_id == 7 and context.last_orders["AAA"].status == "filled"
+    assert [(o.order_id, o.symbol) for o in context.open_orders] == [(5, "SATS")]
+    assert not context.has_pending_order("AAA")

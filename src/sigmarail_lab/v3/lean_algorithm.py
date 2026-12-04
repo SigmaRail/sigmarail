@@ -280,6 +280,21 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             for r in self._orders.values() if r["order_type"] != PROTECTIVE_STOP
         ]
 
+    def _broker_open_orders(self):
+        """Open broker orders this process didn't place or record, except protective stops."""
+        known = set(getattr(self, "_orders", {}))
+        out = []
+        for open_order in self.Transactions.GetOpenOrders():
+            order_id = int(open_order.Id)
+            tag = str(getattr(open_order, "Tag", "") or "")
+            if order_id in known or tag.startswith("v3:attach_stop:"):
+                continue
+            out.append(OrderState(
+                order_id=order_id, symbol=self._ticker_of(open_order.Symbol),
+                quantity=int(open_order.Quantity), order_type="moo", status="pending",
+                submitted_for=_as_date(open_order.Time)))
+        return out
+
     def _decide_session(self):
         session = _as_date(self.Time)
         if session in self._decided_sessions:
@@ -308,19 +323,14 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
         self._expire_day_orders(session)
         orders = self._order_states()
-        if getattr(self, "LiveMode", False):
-            # After a restart this process knows none of the orders still open at the broker;
-            # the runtime needs them to tell an open order from one that ended (#224).
-            known = {o.order_id for o in orders}
-            for open_order in self.Transactions.GetOpenOrders():
-                if int(open_order.Id) not in known:
-                    orders.append(OrderState(
-                        order_id=int(open_order.Id), symbol=self._ticker_of(open_order.Symbol),
-                        quantity=int(open_order.Quantity), order_type="moo", status="pending",
-                        submitted_for=_as_date(open_order.Time)))
         last_orders = {}
         for state in orders:
             last_orders[state.symbol] = state
+        # After a restart this process knows none of the orders still open at the broker; the
+        # runtime needs them to tell an open order from one that ended (#224). They are only
+        # open orders: they never replace a known order in ``last_orders``, and a protective
+        # stop is position state, not an order the target waits on (ADR 0028 rule 3).
+        broker_open = self._broker_open_orders() if getattr(self, "LiveMode", False) else []
         positions = {}
         for ticker, symbol in self._symbols.items():
             holding = self.Portfolio[symbol]
@@ -336,7 +346,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             equity=float(self.Portfolio.TotalPortfolioValue),
             bars={t: b for t, b in self._last_bars.items() if b.session == previous},
             positions=positions,
-            open_orders=tuple(o for o in orders if o.is_pending),
+            open_orders=tuple(o for o in orders if o.is_pending) + tuple(broker_open),
             last_orders=last_orders,
             splits=dict(self._pending_splits),
         )
