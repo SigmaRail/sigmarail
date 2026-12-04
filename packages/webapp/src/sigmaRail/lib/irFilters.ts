@@ -141,7 +141,7 @@ export function emptyFilterGroup(
 }
 
 /**
- * Parse a `universe_query_v1` where clause into Deepvue-style groups.
+ * Parse a `universe_query_v1` where clause into ALL/ANY-style groups.
  *
  * Group ordering: index 0 is the `all` group (top-level comparisons + any
  * nested `all` groups folded in); each top-level `any` node becomes its own
@@ -225,7 +225,7 @@ export function extractAppliedFilterGroups(
   return [{ id: nextId(), logic: "all", rows: [nodeToRow(where)] }];
 }
 
-/** Compile groups to a nested `all`/`any` where clause (Deepvue semantics). */
+/** Compile groups to a nested `all`/`any` where clause (ALL/ANY group semantics). */
 export function groupsToWhere(groups: AppliedFilterGroup[]): IrWhereNode {
   const unnamed = groups.filter((g) => !g.name || g.name === "membership");
   const named = groups.filter((g) => g.name && g.name !== "membership");

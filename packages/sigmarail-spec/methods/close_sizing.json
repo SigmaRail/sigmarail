@@ -1,0 +1,294 @@
+{
+  "kind": "sigmarail.method",
+  "version": 1,
+  "id": "close_sizing",
+  "title": "Risk-based size at the last close",
+  "summary": "As pivot_sizing, sized at the last traded close instead of the pivot: shares = close_sizing_risk_pct of equity / (close - stop), capped at close_sizing_max_weight of equity.",
+  "slots": [
+    "portfolio"
+  ],
+  "verification": "unverified",
+  "sources": [],
+  "differs_from_sources": null,
+  "requires": [
+    "stop_distance",
+    "regime_gate"
+  ],
+  "reads_fields": [
+    "atr_raw",
+    "closeunadj"
+  ],
+  "provides_fields": [],
+  "params": [
+    "close_sizing_risk_pct",
+    "close_sizing_max_weight",
+    "close_sizing_max_exposure",
+    "close_sizing_cash_buffer",
+    "close_sizing_max_positions"
+  ],
+  "operations": [
+    {
+      "op": "set_param",
+      "name": "close_sizing_risk_pct",
+      "value": {
+        "max": 0.015,
+        "min": 0.0025,
+        "type": "number",
+        "value": 0.01
+      }
+    },
+    {
+      "op": "set_param",
+      "name": "close_sizing_max_weight",
+      "value": {
+        "max": 0.25,
+        "min": 0.1,
+        "type": "number",
+        "value": 0.2
+      }
+    },
+    {
+      "op": "set_param",
+      "name": "close_sizing_max_exposure",
+      "value": {
+        "max": 1,
+        "min": 0.5,
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "op": "set_param",
+      "name": "close_sizing_cash_buffer",
+      "value": {
+        "max": 0.05,
+        "min": 0,
+        "type": "number",
+        "value": 0.01
+      }
+    },
+    {
+      "op": "set_param",
+      "name": "close_sizing_max_positions",
+      "value": {
+        "max": 12,
+        "min": 4,
+        "type": "number",
+        "value": 8
+      }
+    },
+    {
+      "op": "set_def",
+      "name": "close_sizing_entry_risk",
+      "value": {
+        "args": [
+          {
+            "left": {
+              "field": "closeunadj",
+              "ns": "row",
+              "type": "ref"
+            },
+            "right": {
+              "field": "stop_distance_pct",
+              "ns": "param",
+              "type": "ref"
+            },
+            "type": "mul"
+          },
+          {
+            "left": {
+              "field": "stop_distance_atr_mult",
+              "ns": "param",
+              "type": "ref"
+            },
+            "right": {
+              "field": "atr_raw",
+              "ns": "row",
+              "type": "ref"
+            },
+            "type": "mul"
+          }
+        ],
+        "type": "min"
+      }
+    },
+    {
+      "op": "set_allocation",
+      "field": "order_by",
+      "value": [
+        {
+          "direction": "desc",
+          "expr": {
+            "field": "rs_pct",
+            "ns": "row",
+            "type": "ref"
+          }
+        },
+        {
+          "direction": "asc",
+          "expr": {
+            "field": "ticker",
+            "ns": "row",
+            "type": "ref"
+          }
+        }
+      ]
+    },
+    {
+      "op": "set_allocation",
+      "field": "max_positions",
+      "value": {
+        "field": "close_sizing_max_positions",
+        "ns": "param",
+        "type": "ref"
+      }
+    },
+    {
+      "op": "set_allocation",
+      "field": "max_weight",
+      "value": {
+        "field": "close_sizing_max_weight",
+        "ns": "param",
+        "type": "ref"
+      }
+    },
+    {
+      "op": "set_allocation",
+      "field": "max_exposure",
+      "value": {
+        "field": "close_sizing_max_exposure",
+        "ns": "param",
+        "type": "ref"
+      }
+    },
+    {
+      "op": "set_allocation",
+      "field": "cash_buffer",
+      "value": {
+        "field": "close_sizing_cash_buffer",
+        "ns": "param",
+        "type": "ref"
+      }
+    },
+    {
+      "op": "set_allocation",
+      "field": "overflow",
+      "value": "skip"
+    },
+    {
+      "op": "add_rule",
+      "slot": "portfolio",
+      "rule": {
+        "id": "close_sizing_enter",
+        "label": "Enter a breakout: shares = risk_pct x equity / (entry - stop), capped at max_weight",
+        "then": [
+          {
+            "quantity": {
+              "args": [
+                {
+                  "left": {
+                    "left": {
+                      "field": "close_sizing_risk_pct",
+                      "ns": "param",
+                      "type": "ref"
+                    },
+                    "right": {
+                      "field": "equity",
+                      "ns": "acct",
+                      "type": "ref"
+                    },
+                    "type": "mul"
+                  },
+                  "right": {
+                    "field": "close_sizing_entry_risk",
+                    "ns": "def",
+                    "type": "ref"
+                  },
+                  "type": "div"
+                },
+                {
+                  "left": {
+                    "left": {
+                      "field": "close_sizing_max_weight",
+                      "ns": "param",
+                      "type": "ref"
+                    },
+                    "right": {
+                      "field": "equity",
+                      "ns": "acct",
+                      "type": "ref"
+                    },
+                    "type": "mul"
+                  },
+                  "right": {
+                    "field": "closeunadj",
+                    "ns": "row",
+                    "type": "ref"
+                  },
+                  "type": "div"
+                }
+              ],
+              "type": "min"
+            },
+            "type": "target_quantity"
+          }
+        ],
+        "when": {
+          "items": [
+            {
+              "left": {
+                "field": "setup",
+                "ns": "cand",
+                "type": "ref"
+              },
+              "right": {
+                "type": "lit",
+                "value": "breakout"
+              },
+              "type": "eq"
+            },
+            {
+              "item": {
+                "field": "is_open",
+                "ns": "pos",
+                "type": "ref"
+              },
+              "type": "not"
+            },
+            {
+              "item": {
+                "field": "is_pending",
+                "ns": "order",
+                "type": "ref"
+              },
+              "type": "not"
+            },
+            {
+              "item": {
+                "field": "cooldown_active",
+                "ns": "sym",
+                "type": "ref"
+              },
+              "type": "not"
+            },
+            {
+              "item": {
+                "field": "paused",
+                "ns": "acct",
+                "type": "ref"
+              },
+              "type": "not"
+            },
+            {
+              "field": "on",
+              "ns": "regime",
+              "type": "ref"
+            }
+          ],
+          "type": "all"
+        }
+      },
+      "after": null
+    }
+  ]
+}

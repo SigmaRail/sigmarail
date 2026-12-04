@@ -1,0 +1,110 @@
+{
+  "kind": "sigmarail.method",
+  "version": 1,
+  "id": "pivot_buy_stop_limit",
+  "title": "Buy stop-limit at the pivot",
+  "summary": "For a buy: a stop-limit order at the pivot for the day, at most pivot_buy_stop_limit_chase above it, with the initial stop attached (ADR 0028, 0050).",
+  "slots": [
+    "execution"
+  ],
+  "verification": "unverified",
+  "sources": [],
+  "differs_from_sources": null,
+  "requires": [
+    "pivot_sizing"
+  ],
+  "reads_fields": [
+    "pivot_raw"
+  ],
+  "provides_fields": [],
+  "params": [
+    "pivot_buy_stop_limit_chase"
+  ],
+  "operations": [
+    {
+      "op": "set_param",
+      "name": "pivot_buy_stop_limit_chase",
+      "value": {
+        "max": 0.05,
+        "min": 0,
+        "type": "number",
+        "value": 0.03
+      }
+    },
+    {
+      "op": "set_def",
+      "name": "pivot_buy_stop_limit_entry_stop",
+      "value": {
+        "left": {
+          "field": "pivot_raw",
+          "ns": "row",
+          "type": "ref"
+        },
+        "right": {
+          "field": "pivot_sizing_entry_risk",
+          "ns": "def",
+          "type": "ref"
+        },
+        "type": "sub"
+      }
+    },
+    {
+      "op": "add_rule",
+      "slot": "execution",
+      "rule": {
+        "id": "pivot_buy_stop_limit_buy",
+        "label": "Buy stop-limit at the pivot for the day, at most chase above it, with the initial stop attached",
+        "then": [
+          {
+            "attach_stop": {
+              "field": "pivot_buy_stop_limit_entry_stop",
+              "ns": "def",
+              "type": "ref"
+            },
+            "limit": {
+              "left": {
+                "field": "pivot_raw",
+                "ns": "row",
+                "type": "ref"
+              },
+              "right": {
+                "left": {
+                  "type": "lit",
+                  "value": 1
+                },
+                "right": {
+                  "field": "pivot_buy_stop_limit_chase",
+                  "ns": "param",
+                  "type": "ref"
+                },
+                "type": "add"
+              },
+              "type": "mul"
+            },
+            "order_type": "stop_limit",
+            "session": "day",
+            "stop": {
+              "field": "pivot_raw",
+              "ns": "row",
+              "type": "ref"
+            },
+            "type": "order"
+          }
+        ],
+        "when": {
+          "left": {
+            "field": "side",
+            "ns": "order",
+            "type": "ref"
+          },
+          "right": {
+            "type": "lit",
+            "value": "buy"
+          },
+          "type": "eq"
+        }
+      },
+      "after": null
+    }
+  ]
+}

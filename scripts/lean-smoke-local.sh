@@ -45,7 +45,7 @@ export SIGMARAIL_LEAN_PYTHON="$PY"
 export SIGMARAIL_LEAN_IMAGE="$IMAGE"
 BASETEMP=${TMPDIR:-/tmp}/sigmarail-lean-smoke-$$
 TESTS=""
-for t in tests/test_lean_smoke.py tests/test_v3_lean_spy_reference.py tests/test_v3_lean_corporate_actions.py tests/test_v3_lean_trend_breakout.py tests/test_v3_lean_resting_orders.py; do
+for t in tests/test_lean_smoke.py tests/test_v3_lean_spy_reference.py tests/test_v3_lean_corporate_actions.py tests/test_v3_lean_trend_breakout.py tests/test_v3_lean_resting_orders.py tests/test_v3_lean_expression_costs.py; do
   if [ -f "$t" ]; then TESTS="$TESTS $t"; fi
 done
 

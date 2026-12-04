@@ -432,6 +432,31 @@ def _metric_highlights(run: dict[str, Any], stats: dict[str, Any]) -> list[str]:
     return highlights
 
 
+def v3_cost_totals(v3_sessions: Any) -> dict[str, Any] | None:
+    """ADR 0046 rule 5: the dollars each cost term charged over the run, from the per-fill costs
+    the harness recorded with expression costs. ``None`` when no fill recorded them."""
+    orders = v3_sessions.get("orders") if isinstance(v3_sessions, dict) else None
+    totals = {"slippage": 0.0, "commission": 0.0, "fees": 0.0}
+    fills = capped = 0
+    for order in orders if isinstance(orders, list) else []:
+        if not isinstance(order, dict):
+            continue
+        filled = 0
+        for event in order.get("events") or []:
+            costs = event.get("costs") if isinstance(event, dict) else None
+            if isinstance(costs, dict):
+                fills += 1
+                for term in totals:
+                    totals[term] += float(costs.get(term) or 0.0)
+            if isinstance(event, dict):
+                filled += abs(int(event.get("fill_quantity") or 0))
+        if order.get("status") in ("canceled", "partially_filled") and 0 < filled < abs(int(order.get("quantity") or 0)):
+            capped += 1
+    if not fills:
+        return None
+    return {"fills": fills, **totals, "partial_orders": capped}
+
+
 def _run_costs(ledger: Any) -> dict[str, Any]:
     """Effective cost model recorded by the runtime, or an explicit 'not stated'."""
     costs = ledger.get("costs") if isinstance(ledger, dict) else None
@@ -1311,6 +1336,9 @@ def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
         "information_ratio": run.get("information_ratio") if benchmark["status"] == "available" else None,
     }
     costs = _run_costs(accounting_ledger)
+    totals = v3_cost_totals(v3_sessions)
+    if totals is not None and costs.get("stated") is True:
+        costs = {**costs, "totals": totals}  # ADR 0046 rule 5: each term echoed, with its totals
     price_gaps = v3_price_gaps(v3_sessions)
     assumed = v3_assumed_fills(v3_sessions)
     side_changed = v3_side_changed(v3_sessions)

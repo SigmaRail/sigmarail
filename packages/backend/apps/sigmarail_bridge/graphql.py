@@ -1684,10 +1684,15 @@ class Mutation(graphene.ObjectType):
         tenant_id=graphene.ID(required=True),
         description=(
             "Submit an asynchronous historical backtest for a saved, tenant-owned strategy. "
-            "Requires a stable idempotencyKey, explicit date bounds and explicit costAssumptions "
+            "Requires a stable idempotencyKey, explicit date bounds and explicit costAssumptions: either "
             "{commission_per_share, commission_minimum, slippage_bps} (all numbers >= 0; there are no "
-            "defaults; unknown keys are rejected). Costs are applied to the LEAN fee and slippage models "
-            "and reported as the run's effective cost model. outOfSamplePeriod is recorded as experiment "
+            "defaults; unknown keys are rejected), or, for a version 3 strategy, {schema_version: 2, "
+            "max_fill_quantity, slippage_bps, commission, fees}, four expressions evaluated per fill over "
+            "fill.* (side, opens, order_type, session, ordered_quantity; then quantity, price, notional; "
+            "then fill_price), row.* screener fields and literals (ADR 0046). Each must give a known "
+            "number >= 0 and slippage at most 1000 bps, or the run fails. A capped fill's rest expires "
+            "(order.last_status partial). Costs are reported as the run's effective cost model, with "
+            "per-term totals. outOfSamplePeriod is recorded as experiment "
             "metadata only and does not create a second run. A version 3 strategy also requires initialCash "
             "and benchmark (ADR 0007: no defaults). Inspect the resulting run before conclusions."
         ),
