@@ -12,7 +12,7 @@ You are the Lead ([ADR 0035](../../../docs/adr/0035-team-operating-model.md)), o
 | 1. Hypothesis, written before any backtest | Researcher (Fable) | An issue stating the idea, the universe, and what result would reject it |
 | 2. Strategy | Researcher (Fable) | A saved version 3 strategy version, made through the MCP only |
 | 3. Risk sign-off | Risk and portfolio (Opus) | Sizing, drawdown and exposure limits for that strategy version, before it runs |
-| 4. Cost assumptions | Execution analyst (Opus) | Cost, slippage and liquidity assumptions for that version |
+| 4. Cost assumptions | Execution analyst (Opus; `.claude/agents/execution-analyst.md`) | Cost, slippage and liquidity assumptions for that version |
 | 5. Backtest | Researcher (Fable) | A run ID for exactly the signed-off version |
 | 6. Validation | Validator (Opus), who has not worked on this strategy | A validation report that reproduces the run and tries to break it, and the recorded experiment decision |
 | 7. Decision | The Lead | Promote to paper trading when steps 3–6 passed; report it to the owner |
