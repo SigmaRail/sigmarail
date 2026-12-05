@@ -8,15 +8,29 @@ CREATE TABLE IF NOT EXISTS screen_registry
     `mask` String COMMENT 'The normalised mask: from, where, order_by (with the ticker tie-break) and limit, as canonical JSON',
     `sql_hash` String COMMENT 'sha256 of the range statement text that built the stored rows; a change means a rebuild (ADR 0051 rule 6)',
     `grain` LowCardinality(String) DEFAULT 'ticker' COMMENT 'Refresh grain for restatements: ticker (full history) or date (from the earliest action date) (ADR 0051 rule 6)',
-    `first_session` Nullable(Date) COMMENT 'First stored session; unknown until the backfill has run',
-    `last_session` Nullable(Date) COMMENT 'Last stored session',
-    `saved_refs` Array(String) COMMENT 'Saved screens and current strategy revisions that reference the mask',
-    `run_refs` Array(String) COMMENT 'Strategy revisions that have run with the mask; a mask a run references is never dropped',
-    `unreferenced_since` Nullable(DateTime('UTC')) COMMENT 'When the last saved reference stopped referencing it; dropped 30 days later unless a run references it',
+    `first_session` Nullable(Date) COMMENT 'First session of the span of valid stored rows; unknown until the backfill has run. Written only by populate',
+    `last_session` Nullable(Date) COMMENT 'Last session of the span of valid stored rows. Written only by populate',
+    `saved_refs` Array(String) COMMENT 'Unused: references are in screen_refs (ADR 0051 rule 3, #339)',
+    `run_refs` Array(String) COMMENT 'Unused: references are in screen_refs (ADR 0051 rule 3, #339)',
+    `unreferenced_since` Nullable(DateTime('UTC')) COMMENT 'Unused: references are in screen_refs (ADR 0051 rule 3, #339)',
     `updated_at` DateTime64(3, 'UTC') DEFAULT now64(3) COMMENT 'Version of this row'
 )
 ENGINE = ReplacingMergeTree(updated_at)
 ORDER BY (screen_hash);
+
+-- One row per reference to a mask (ADR 0051 rules 3 and 5). Only the backend writes these rows,
+-- so a reference never rewrites the registry row that holds the span of valid rows.
+CREATE TABLE IF NOT EXISTS screen_refs
+(
+    `screen_hash` String COMMENT 'The mask (screen_registry.screen_hash)',
+    `ref` String COMMENT 'screen:<id> for a saved screen; strategy:<ir_id>@<content_hash> for a strategy revision',
+    `run` Bool COMMENT 'A revision that has run: never released, so its mask is never dropped (ADR 0051 rule 5)',
+    `referenced` Bool COMMENT 'false once a saved screen or revision stopped referencing the mask',
+    `ended_at` Nullable(DateTime64(3, 'UTC')) COMMENT 'When the reference ended; the mask is dropped 30 days after its last reference ends (ADR 0051 rule 5)',
+    `updated_at` DateTime64(3, 'UTC') DEFAULT now64(3) COMMENT 'Version of this row'
+)
+ENGINE = ReplacingMergeTree(updated_at)
+ORDER BY (screen_hash, ref, run);
 
 CREATE TABLE IF NOT EXISTS screen_membership
 (

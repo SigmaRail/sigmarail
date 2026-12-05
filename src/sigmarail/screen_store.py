@@ -46,6 +46,7 @@ logger = logging.getLogger(__name__)
 
 SCREENER = "screener_price_tech_daily"
 REGISTRY = "screen_registry"
+REFS = "screen_refs"
 MEMBERSHIP = "screen_membership"
 METRICS = "screen_metrics_daily"
 SECTORS = "screen_metrics_sector_daily"
@@ -212,27 +213,59 @@ class ScreenStore:
     # --- registry (ADR 0051 rules 3 and 5) ---------------------------------------------------
 
     def registered(self) -> List[Registered]:
+        """Every registered mask, with its span from the registry and its references from
+        ``screen_refs`` (ADR 0051 rule 3)."""
         rows = self._query(
-            f"SELECT screen_hash, mask, sql_hash, first_session, last_session, saved_refs, run_refs, "
-            f"unreferenced_since FROM {REGISTRY} FINAL ORDER BY screen_hash"
+            f"SELECT screen_hash, mask, sql_hash, first_session, last_session "
+            f"FROM {REGISTRY} FINAL ORDER BY screen_hash"
         )
-        return [Registered(str(h), json.loads(m), str(s), _date(f), _date(l), tuple(sr), tuple(rr), u)
-                for h, m, s, f, l, sr, rr, u in rows]
+        refs = {str(h): (tuple(sorted(saved)), tuple(sorted(runs)), int(ended), last_end)
+                for h, saved, runs, ended, last_end in self._reference_rows()}
+        out = []
+        for h, m, s, f, l in rows:
+            saved, runs, ended, last_end = refs.get(str(h), ((), (), 0, None))
+            since = _naive(last_end) if ended and not saved and not runs else None
+            out.append(Registered(str(h), json.loads(m), str(s), _date(f), _date(l), saved, runs, since))
+        return out
+
+    def _reference_rows(self) -> List[Sequence[Any]]:
+        """Each mask's references, aggregated from ``screen_refs``.
+
+        Until the table is created (an Operator step before the first registration), there are
+        no references: no mask counts as unreferenced, so the nightly refresh drops nothing.
+        """
+        try:
+            return self._query(
+                f"SELECT screen_hash, groupArrayIf(ref, NOT run AND referenced), groupArrayIf(ref, run), "
+                f"countIf(NOT run AND NOT referenced), maxIf(ended_at, NOT run AND NOT referenced) "
+                f"FROM {REFS} FINAL GROUP BY screen_hash")
+        except Exception as exc:
+            if "UNKNOWN_TABLE" not in str(exc):
+                raise
+            logger.warning("%s does not exist yet; reading every mask as having no references", REFS)
+            return []
 
     def get(self, screen_hash_: str) -> Optional[Registered]:
         return next((r for r in self.registered() if r.screen_hash == screen_hash_), None)
 
-    def _write(self, r: Registered, *, grain: str = "ticker") -> None:
-        # The row's version must grow with every write, even two in one millisecond.
+    def _version(self) -> datetime:
+        """A row version that grows with every write, even two in one millisecond."""
         now = datetime.now(timezone.utc).replace(tzinfo=None)
         if self._stamp is not None and now <= self._stamp:
             now = self._stamp + timedelta(milliseconds=1)
         self._stamp = now
+        return now
+
+    def _write(self, r: Registered, *, grain: str = "ticker") -> None:
+        now = self._version()
+        # References live in screen_refs; the registry row holds the mask and its span.
         self.client.insert(REGISTRY, [[
-            r.screen_hash, canonical_mask(r.mask), r.sql_hash, grain, r.first_session, r.last_session,
-            list(r.saved_refs), list(r.run_refs), r.unreferenced_since, now,
-        ]], column_names=["screen_hash", "mask", "sql_hash", "grain", "first_session", "last_session",
-                          "saved_refs", "run_refs", "unreferenced_since", "updated_at"])
+            r.screen_hash, canonical_mask(r.mask), r.sql_hash, grain, r.first_session, r.last_session, now,
+        ]], column_names=["screen_hash", "mask", "sql_hash", "grain", "first_session", "last_session", "updated_at"])
+
+    def _write_ref(self, screen_hash_: str, ref: str, *, run: bool, ended_at: Optional[datetime] = None) -> None:
+        self.client.insert(REFS, [[screen_hash_, ref, run, ended_at is None, ended_at, self._version()]],
+                           column_names=["screen_hash", "ref", "run", "referenced", "ended_at", "updated_at"])
 
     def _span(self, r: Registered, first: Optional[date], last: Optional[date], *, sql: Optional[str] = None) -> Registered:
         """Write ``r`` with the valid span ``first``..``last`` (both None: nothing valid)."""
@@ -262,34 +295,28 @@ class ScreenStore:
     def register(
         self, query: dict, *, ref: str, run: bool = False, defs: Optional[dict] = None, params: Optional[dict] = None,
     ) -> str:
-        """Register the query's mask for ``ref`` (a saved screen, a revision, or a run's revision)."""
+        """Register the query's mask for ``ref`` (a saved screen, a revision, or a run's revision).
+
+        Writes only a ``screen_refs`` row, and the registry row of a mask seen for the first time
+        (with no span: queued for its backfill). It never rewrites a known registry row, whose
+        span only populate writes (ADR 0051 rule 3). A reference already registered is no write.
+        """
         mask = screen_mask(query, defs=defs, params=params)
         h = screen_hash(mask)
         known = self.get(h)
-        if known is not None and ref in (known.run_refs if run else known.saved_refs) and (
-                run or known.unreferenced_since is None):
-            return h  # already registered: no write, so registering again is a no-op
-        saved = set(known.saved_refs if known else ())
-        runs = set(known.run_refs if known else ())
-        (runs if run else saved).add(ref)
-        self._write(Registered(
-            h, mask, known.sql_hash if known else sql_hash(mask),
-            known.first_session if known else None, known.last_session if known else None,
-            tuple(sorted(saved)), tuple(sorted(runs)), None if saved else (known.unreferenced_since if known else None),
-        ))
+        if known is None:
+            self._write(Registered(h, mask, sql_hash(mask), None, None, (), (), None))
+        elif ref in (known.run_refs if run else known.saved_refs):
+            return h
+        self._write_ref(h, ref, run=run)
         return h
 
     def unreference(self, screen_hash_: str, ref: str, *, now: Optional[datetime] = None) -> None:
-        """A saved screen or current revision stops referencing the mask."""
+        """A saved screen or current revision stops referencing the mask (a run reference stays)."""
         known = self.get(screen_hash_)
         if known is None or ref not in known.saved_refs:
             return
-        saved = tuple(r for r in known.saved_refs if r != ref)
-        since = known.unreferenced_since
-        if not saved and since is None:
-            since = (now or datetime.now(timezone.utc)).replace(tzinfo=None)
-        self._write(Registered(known.screen_hash, known.mask, known.sql_hash, known.first_session,
-                               known.last_session, saved, known.run_refs, since))
+        self._write_ref(screen_hash_, ref, run=False, ended_at=(now or datetime.now(timezone.utc)).replace(tzinfo=None))
 
     def expired(self, *, now: Optional[datetime] = None) -> List[str]:
         """Masks no saved screen, current revision or run references for 30 days (ADR 0051 rule 5)."""
@@ -300,7 +327,7 @@ class ScreenStore:
 
     def drop(self, screen_hash_: str) -> None:
         """Remove an expired mask's rows and its registry row."""
-        for table in (SECTORS, METRICS, MEMBERSHIP, REGISTRY):
+        for table in (SECTORS, METRICS, MEMBERSHIP, REFS, REGISTRY):
             ch_deletes.delete_and_wait(
                 self.client, lambda sql, p: self._query(sql, p), table,
                 "screen_hash = {h:String}", {"h": screen_hash_},

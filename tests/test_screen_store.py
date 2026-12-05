@@ -117,21 +117,38 @@ def test_year_chunks_split_a_backfill_at_calendar_years():
 
 
 class _Registry:
-    """screen_registry as a dict, answering ScreenStore's reads and inserts."""
+    """screen_registry and screen_refs as dicts, answering ScreenStore's reads and inserts."""
 
     def __init__(self):
-        self.rows: dict[str, list] = {}
+        self.rows: dict[str, dict] = {}
+        self.refs: dict[tuple, dict] = {}
+        self.inserts: list[str] = []
 
     def insert(self, table, rows, column_names=None):
-        assert table == ss.REGISTRY
+        self.inserts.append(table)
         for row in rows:
-            self.rows[row[0]] = dict(zip(column_names, row))
+            record = dict(zip(column_names, row))
+            if table == ss.REGISTRY:
+                assert "saved_refs" not in record, "references are never written to the registry row"
+                self.rows[record["screen_hash"]] = record
+            else:
+                assert table == ss.REFS
+                self.refs[(record["screen_hash"], record["ref"], record["run"])] = record
 
     def query(self, sql, parameters=None, settings=None):
         from types import SimpleNamespace
+        if "FROM screen_refs" in sql:
+            out = []
+            for h in sorted({k[0] for k in self.refs}):
+                rows = [r for k, r in self.refs.items() if k[0] == h]
+                saved = [r["ref"] for r in rows if not r["run"] and r["referenced"]]
+                runs = [r["ref"] for r in rows if r["run"]]
+                ended = [r["ended_at"] for r in rows if not r["run"] and not r["referenced"]]
+                out.append((h, saved, runs, len(ended), max(ended) if ended else datetime(1970, 1, 1)))
+            return SimpleNamespace(result_rows=out)
         assert "FROM screen_registry" in sql
-        out = [(r["screen_hash"], r["mask"], r["sql_hash"], r["first_session"], r["last_session"],
-                r["saved_refs"], r["run_refs"], r["unreferenced_since"]) for _, r in sorted(self.rows.items())]
+        out = [(r["screen_hash"], r["mask"], r["sql_hash"], r["first_session"], r["last_session"])
+               for _, r in sorted(self.rows.items())]
         return SimpleNamespace(result_rows=out)
 
 
@@ -164,14 +181,26 @@ def test_registering_a_known_reference_again_writes_nothing():
     store = ss.ScreenStore(reg)
     h = store.register(QUERY, ref="screen:1", params={"min_rs": 80})
     store.register(QUERY, ref="strategy:7@3", run=True, params={"min_rs": 80})
-    writes = []
-    original = reg.insert
-    reg.insert = lambda *a, **k: writes.append(a) or original(*a, **k)
+    reg.inserts.clear()
     assert store.register(QUERY, ref="screen:1", params={"min_rs": 80}) == h
     assert store.register(QUERY, ref="strategy:7@3", run=True, params={"min_rs": 80}) == h
-    assert writes == [], "idempotent: the one-time command can run again"
+    assert reg.inserts == [], "idempotent: the one-time command can run again"
     store.register(QUERY, ref="strategy:7@3", params={"min_rs": 80})
-    assert len(writes) == 1, "the same ref as a saved reference is new"
+    assert reg.inserts == [ss.REFS], "the same ref as a saved reference is new, and only a ref row is written"
+
+
+def test_references_never_rewrite_a_known_registry_row_or_its_span():
+    reg = _Registry()
+    store = ss.ScreenStore(reg)
+    h = store.register(QUERY, ref="screen:1", params={"min_rs": 80})
+    assert reg.inserts == [ss.REGISTRY, ss.REFS], "a new mask: its queued registry row, then the ref"
+    store._span(store.get(h), date(2020, 1, 2), date(2024, 6, 28))
+    store.invalidate_from(date(2024, 3, 4))  # populate shrinks the span
+    reg.inserts.clear()
+    store.register(QUERY, ref="screen:2", params={"min_rs": 80})
+    store.unreference(h, "screen:1", now=datetime(2026, 1, 1))
+    assert reg.inserts == [ss.REFS, ss.REFS], "the backend writes only reference rows"
+    assert store.get(h).last_session == date(2024, 3, 3), "the shrunk span stands"
 
 
 def test_a_new_saved_reference_clears_the_unreferenced_clock():
@@ -181,6 +210,30 @@ def test_a_new_saved_reference_clears_the_unreferenced_clock():
     store.register(QUERY, ref="screen:2", params={"min_rs": 80})
     assert store.get(h).unreferenced_since is None
     assert store.expired(now=datetime(2027, 1, 1)) == []
+
+
+def test_masks_read_as_referenced_by_nothing_until_screen_refs_exists():
+    class _NoRefsTable(_Registry):
+        def query(self, sql, parameters=None, settings=None):
+            if "FROM screen_refs" in sql:
+                raise RuntimeError("Code: 60. DB::Exception: Unknown table expression identifier "
+                                   "'screen_refs'. (UNKNOWN_TABLE)")
+            return super().query(sql, parameters, settings)
+
+    reg = _NoRefsTable()
+    reg.insert(ss.REGISTRY, [["h", "{}", "s", "ticker", date(2020, 1, 2), date(2024, 6, 28), datetime(2026, 1, 1)]],
+               column_names=["screen_hash", "mask", "sql_hash", "grain", "first_session", "last_session", "updated_at"])
+    store = ss.ScreenStore(reg)
+    (only,) = store.registered()
+    assert (only.saved_refs, only.run_refs, only.unreferenced_since) == ((), (), None)
+    assert store.expired(now=datetime(2030, 1, 1)) == [], "nothing is dropped before the table exists"
+
+    class _Down(_Registry):
+        def query(self, sql, parameters=None, settings=None):
+            raise RuntimeError("Code: 210. Connection refused")
+
+    with pytest.raises(RuntimeError, match="Connection refused"):
+        ss.ScreenStore(_Down()).registered()
 
 
 def _bound(sql: str) -> str:
@@ -459,7 +512,7 @@ CROSS JOIN (SELECT date AS d FROM daily_price_sequence) AS dd;
         from datetime import datetime as dt
         store.unreference(h, "screen:1", now=dt(2026, 1, 1))
         assert store.refresh(now=dt(2026, 2, 1))[h] == "dropped"
-        for table in (ss.MEMBERSHIP, ss.METRICS, ss.SECTORS, ss.REGISTRY):
+        for table in (ss.MEMBERSHIP, ss.METRICS, ss.SECTORS, ss.REFS, ss.REGISTRY):
             assert client.query(f"SELECT count() FROM {table} WHERE screen_hash = {{h:String}}",
                                 parameters={"h": h}).result_rows[0][0] == 0, table
         client.close()
