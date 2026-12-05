@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-05
-- **Context doc:** `.claude/skills/cycle/SKILL.md`, step 1; refines [0048](0048-merge-on-green-and-lead-acceptance.md) rule 2
+- **Context doc:** `.claude/skills/cycle/SKILL.md`, plan step 4; refines [0048](0048-merge-on-green-and-lead-acceptance.md) rules 2 and 3
 - **Need:** product spec §7 and answers 9–10 (MVP first); the owner's request and approval in the Lead chat, 2026-12-05 (#343)
 - **Cost:** none in production; one read-only Sonnet agent run per briefed issue and per record
 
@@ -15,7 +15,7 @@
 3. **Owner-only records.** The Lead may not accept a record that adds a production table, a backfill, a new Studio surface or a new top-level strategy document field. It goes to the owner with the critic's verdict.
 4. **Fan-out.** One request becomes several issues only when each child cites its own Need. Otherwise the work stays as one tracker issue.
 
-Rules 1 and 3 of 0048 stand. Rule 2 of 0048 stands with rules 2 and 3 above added to it.
+Rule 1 of 0048 stands. Rule 2 of 0048 gains the critic's check (rule 2 above); rule 3 of 0048 gains the owner-only records (rule 3 above).
 
 ## Why
 
@@ -25,5 +25,6 @@ The scope review of 2026-12-05 found that 38 of the 43 open issues #284–#340, 
 
 - `docs/adr/template.md` gains Need and Cost lines; the `cycle` and `sigmarail-design-record` skills run the critic.
 - An issue or record without Need and Cost is sent back before any other check.
+- The scope critic joins 0035's Check row (Sonnet), beside the reviewers, spec checker and verifier.
 - `LATER` and `PARK` items stay open but are not briefed; the critic's reasons are posted on the issue or PR.
 - Records accepted before this one keep their status; #344 defers the parts no MVP gap needs.
