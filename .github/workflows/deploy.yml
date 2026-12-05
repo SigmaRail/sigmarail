@@ -1,0 +1,46 @@
+name: deploy
+
+# Deploys what merged to the live stack on the production machine (scripts/deploy-on-merge.sh).
+# Runs on every push to main (a merge), every 30 minutes to pick up services that were busy,
+# and by hand. Never on pull requests: unmerged code doesn't run on the production machine.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17,47 * * * *"
+  workflow_dispatch:
+    inputs:
+      services:
+        description: "Services to check (space-separated); empty for all"
+        required: false
+        default: ""
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, macOS, ARM64, lean]
+    timeout-minutes: 60
+    steps:
+      - name: Deploy changed services
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SERVICES: ${{ inputs.services }}
+        run: |
+          REPO="$HOME/FinanceProjects/sigmarail"
+          git -C "$REPO" fetch -q origin main
+          git -C "$REPO" merge --ff-only -q origin/main
+          set +e
+          # shellcheck disable=SC2086
+          "$REPO/scripts/deploy-on-merge.sh" $SERVICES
+          status=$?
+          # 3 means some services were busy and are deferred to the next run: not a failure.
+          if [ "$status" = 3 ]; then exit 0; fi
+          exit "$status"
