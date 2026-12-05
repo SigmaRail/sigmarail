@@ -1,6 +1,6 @@
 # 0055. Rules read a declared screen's daily components as of the data date
 
-- **Status:** Accepted (2026-12-02, #263), by the Lead (ADR 0048)
+- **Status:** Accepted (2026-12-02, #263), by the Lead (ADR 0048); deferred by 0064
 - **Date:** 2026-12-02
 - **Context doc:** [strategy-expression-architecture.md §4.2 and §4.4](../architecture/strategy-expression-architecture.md#42-expression-language). Builds on 0003, 0015, 0021, 0026, 0027, 0033, 0039 and 0045. Lifts 0052 rule 3's "no rule reads them" for 0052's stored components. Extends 0051 rule 7 and 0014 with screen components in the capture. Issue #260.
 

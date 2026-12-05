@@ -1,6 +1,6 @@
 # 0051. Screen membership is stored for every session, keyed by the query's mask hash
 
-- **Status:** Accepted (2026-12-02, #258), by the Lead (ADR 0048)
+- **Status:** Accepted (2026-12-02, #258), by the Lead (ADR 0048); partly deferred by 0064
 - **Date:** 2026-12-02
 - **Amended:** 2026-12-05 (#339), rule 3: references move from the registry row to `screen_refs`
 - **Context doc:** [strategy-expression-architecture.md §4.4 Queries](../architecture/strategy-expression-architecture.md#44-queries). Builds on 0002, 0003, 0014, 0018, 0031, 0032, 0034, 0039 and 0047. Issue #257.

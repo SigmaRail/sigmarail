@@ -1,6 +1,6 @@
 # 0054. Studio's slot authoring is built from Spec facts: slot jobs, condition trees, requirements and methods
 
-- **Status:** Accepted (2026-12-02, #261), by the Lead (ADR 0048)
+- **Status:** Accepted (2026-12-02, #261), by the Lead (ADR 0048); partly deferred by 0064
 - **Date:** 2026-12-02
 - **Context doc:** [slot-authoring.md](../architecture/slot-authoring.md) covers the UI and delivery. Builds on 0003, 0006, 0026, 0027 and 0040. Refines 0038 rule 1: Validate's result gains `requirements`. Refines [strategy-editing.md §3.3](../architecture/strategy-editing.md#33-rule-descriptions). Issue #259.
 

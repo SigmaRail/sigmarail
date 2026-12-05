@@ -1,6 +1,6 @@
 # 0061. A run's session record is projected into queryable run facts, and one reader serves Studio and MCP
 
-- **Status:** Accepted (2026-12-04, #325)
+- **Status:** Accepted (2026-12-04, #325); partly deferred by 0064
 - **Date:** 2026-12-04
 - **Context doc:** [system-architecture.md](../architecture/system-architecture.md) (layers and owners); [slot-authoring.md](../architecture/slot-authoring.md) §2 (pipeline line). Builds on [0014](0014-run-input-capture.md), [0015](0015-timing-price-basis-stops.md), [0025](0025-v3-only.md), [0029](0029-application-boundaries.md), [0036](0036-risk-sign-off.md), [0053](0053-bucket-aggregation.md). Issue #324.
 
