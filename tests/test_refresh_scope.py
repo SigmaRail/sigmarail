@@ -942,8 +942,18 @@ def test_a_long_all_ticker_range_runs_in_ticker_batches_over_long_chunks(monkeyp
     assert [len(b) for b in batches] == [250, 250, 100], "batches of SCOPED_TICKER_BATCH"
     assert sorted(t for b in batches for t in b) == tickers, "every ticker exactly once per chunk"
     spans = sorted({(c[0], c[1]) for c in pop.calls})
-    assert spans[0] == ("1998-05-01", "2008-04-27") and spans[-1][1] == "2026-12-02", "3650-day chunks"
+    assert spans[0] == ("1998-05-01", "2006-04-28") and spans[-1][1] == "2026-12-02", "2920-day chunks"
     assert len(pop.calls) == 3 * len(spans)
+
+
+def test_a_scoped_chunk_stays_under_the_default_partitions_per_insert_block():
+    """Monthly-partitioned targets get one partition per calendar month a chunk touches;
+    ClickHouse refuses more than 100 in one INSERT block by default (#363)."""
+    days = DataPopulator.SCOPED_CHUNK_DAYS
+    for offset in range(4 * 366):
+        start = date(1996, 1, 1) + timedelta(days=offset)
+        end = start + timedelta(days=days - 1)
+        assert (end.year - start.year) * 12 + end.month - start.month + 1 < 100, start
 
 
 def test_a_date_grain_transform_keeps_its_date_chunks_over_a_long_range(monkeypatch):
