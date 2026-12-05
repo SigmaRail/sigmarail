@@ -34,10 +34,10 @@
         "Algorithm/Portfolio"
       ],
       "path": "Lean",
-      "revision": "affc63475717f5c9906a37618f2032c5ec428400"
+      "revision": "a0583f367fda1622ef26590dffce219748e31fe2"
     },
     "sigmarail": {
-      "content_sha256": "52afb540180bbc3a7c16ef8ab1f8971d302492d696e89afb7c474f32fac3627b",
+      "content_sha256": "a64265f816e3222470089cb644b0b13f594856c6fcece5dc4b1d6adb4606af2f",
       "hashed_paths": [
         "tools/generate_lineage_manifest.py",
         "src/sigmarail/query.py",
