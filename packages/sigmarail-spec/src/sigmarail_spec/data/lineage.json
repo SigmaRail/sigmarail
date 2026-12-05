@@ -248,7 +248,8 @@
     "201-schema-screener_vcp_pivot_daily.sql",
     "202-schema-screener_forward_returns_daily.sql",
     "205-schema-ticker_classification_daily.sql",
-    "209-schema-group_strength_daily.sql"
+    "209-schema-group_strength_daily.sql",
+    "210-schema-screen_metrics.sql"
   ],
   "source_metadata_check": "Every included transform COMMENT source list matches physical SQL table references; unresolved relations block manifest generation.",
   "support_views": [

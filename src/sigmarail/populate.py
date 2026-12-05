@@ -58,6 +58,9 @@ from sigmarail.refresh_scope import (
 
 logger = logging.getLogger(__name__)
 
+# Stored screens are masks over this table (ADR 0051).
+SCREEN_SOURCE = "screener_price_tech_daily"
+
 
 def _read_tickers(values: Optional[List[str]]) -> Optional[List[str]]:
     """Tickers from ``--tickers``: names separated by spaces or commas, or ``@FILE``."""
@@ -142,6 +145,13 @@ class DataPopulator:
     # chunks of this many days (ADR 0031: full history, few tickers).
     SCOPED_TICKER_BATCH = 250
     SCOPED_CHUNK_DAYS = 3650
+    # An all-tickers range longer than this, for a per-ticker transform that takes a
+    # ticker scope, runs the same way: ticker batches over long date chunks (#238).
+    # Each statement reads its lookback (400 days for daily_metrics_derived) for every
+    # ticker in scope, so date chunks of every ticker cost the same however short.
+    BATCHED_RANGE_DAYS = 365
+    # Calendar days around a range whose SEP/SFP tickers make up its batches.
+    SOURCE_TICKER_MARGIN_DAYS = 31
     # Stale tickers whose keys are read and deleted together (ADR 0024).
     STALE_DELETE_BATCH = 50
 
@@ -699,6 +709,15 @@ class DataPopulator:
                 self._release_memory()
                 time.sleep(3)  # Allow cleanup to complete
 
+                if self._ticker_separable(sql_or_spec):
+                    scope = (list(self._chunk_scope) if self._chunk_scope is not None
+                             else self._source_tickers(chunk_start, chunk_end))
+                    if len(scope) > 1:
+                        return self._execute_transform_with_ticker_halves(
+                            sql_or_spec, chunk_start, chunk_end, original_chunk_size, scope,
+                            merge_table=merge_table, force_refresh=force_refresh,
+                        )
+
                 smaller_chunk_size = self._get_smaller_chunk_size(original_chunk_size)
 
                 if smaller_chunk_size:
@@ -768,6 +787,106 @@ class DataPopulator:
                     return False
 
         return False
+
+    def _ticker_separable(self, sql_or_spec) -> bool:
+        """A per-ticker transform that takes a ticker scope: its rows for a set of tickers
+        are the same whether they are written together or in parts (ADR 0031 grains)."""
+        return (
+            isinstance(sql_or_spec, TransformSpec)
+            and transform_grain(sql_or_spec.config) == 'ticker'
+            and 'scope_tickers' in sql_or_spec.param_names
+        )
+
+    def _source_tickers(self, start: str, end: str) -> List[str]:
+        """Every SEP/SFP ticker with a row within a margin of ``[start, end]``.
+
+        A superset of the tickers a per-ticker transform writes on those dates: its rows
+        come from the ticker's own sessions (a weekly row is dated by its Monday).
+        """
+        result = self.client.query(
+            "SELECT DISTINCT ticker FROM ("
+            " SELECT ticker FROM sep WHERE date BETWEEN {lo:Date} AND {hi:Date}"
+            " UNION ALL SELECT ticker FROM sfp WHERE date BETWEEN {lo:Date} AND {hi:Date}"
+            ") ORDER BY ticker",
+            parameters={
+                'lo': _to_date(start) - timedelta(days=self.SOURCE_TICKER_MARGIN_DAYS),
+                'hi': _to_date(end) + timedelta(days=self.SOURCE_TICKER_MARGIN_DAYS),
+            },
+        )
+        return [str(row[0]) for row in result.result_rows]
+
+    def _execute_transform_with_ticker_halves(
+        self,
+        sql_or_spec,
+        chunk_start: str,
+        chunk_end: str,
+        chunk_size: int,
+        scope: List[str],
+        merge_table: Optional[str] = None,
+        force_refresh: bool = False,
+    ) -> bool:
+        """After a memory error, run the same dates for each half of the tickers (#238).
+
+        Memory falls with the ticker count; a date split would leave every ticker's
+        lookback in each part. One ticker that still fails falls back to date splitting.
+        """
+        middle = len(scope) // 2
+        logger.info(
+            "    🔄 Splitting %s ticker(s) in two for chunk %s to %s", len(scope), chunk_start, chunk_end
+        )
+        outer = self._chunk_scope
+        try:
+            for half in (scope[:middle], scope[middle:]):
+                self._chunk_scope = half
+                if not self._execute_transform_for_chunk_with_recovery(
+                    sql_or_spec, chunk_start, chunk_end, chunk_size,
+                    merge_table=merge_table, force_refresh=force_refresh,
+                ):
+                    return False
+        finally:
+            self._chunk_scope = outer
+        return True
+
+    def _run_all_tickers(
+        self,
+        spec,
+        label: str,
+        start: str,
+        end: str,
+        chunk_size_days: int,
+        merge_table: Optional[str],
+        force_refresh: bool,
+    ) -> bool:
+        """Run ``[start, end]`` for every ticker in ticker batches over long chunks, if it pays.
+
+        Returns False (nothing run) unless the transform is ticker separable and the range
+        is longer than BATCHED_RANGE_DAYS; the caller then runs its date chunks.
+        """
+        if not self._ticker_separable(spec):
+            return False
+        if (_to_date(end) - _to_date(start)).days < self.BATCHED_RANGE_DAYS:
+            return False
+        tickers = self._source_tickers(start, end)
+        days = max(chunk_size_days, self.SCOPED_CHUNK_DAYS)
+        batches = [tickers[b:b + self.SCOPED_TICKER_BATCH] for b in range(0, len(tickers), self.SCOPED_TICKER_BATCH)]
+        logger.info(
+            "  %s: all %s ticker(s) %s to %s in %s batch(es), %s-day chunks",
+            label, len(tickers), start, end, len(batches), days,
+        )
+        for n, batch in enumerate(batches, 1):
+            self._chunk_scope = batch
+            try:
+                for chunk_start, chunk_end in self._determine_processing_chunks(start, end, days):
+                    logger.info("    Batch %s/%s (%s tickers), chunk %s to %s",
+                                n, len(batches), len(batch), chunk_start, chunk_end)
+                    if not self._execute_transform_for_chunk_with_recovery(
+                        spec, chunk_start, chunk_end, days,
+                        merge_table=merge_table, force_refresh=force_refresh,
+                    ):
+                        raise Exception(f"Failed to execute {label} for batch {n}, chunk {chunk_start} to {chunk_end}")
+            finally:
+                self._chunk_scope = None
+        return True
 
     def _execute_transform_with_smaller_chunks(
         self,
@@ -1180,6 +1299,7 @@ class DataPopulator:
             self._warn_on_empty_targets(sql_files)
             if any(spec.target == 'screener_price_tech_daily' for spec in sql_files):
                 self._verify_screener_price_tech_coverage(end_date)
+            self._refresh_screens()
 
             logger.info("Metrics population process finished.")
             return True
@@ -1211,6 +1331,7 @@ class DataPopulator:
             return
 
         merge_table = self._transform_target_table(spec)
+        self._note_screener_rewrite(merge_table, file_start)
         stale = self._stale_in_target(merge_table) if is_session_dated(merge_table) else {}
         stale = self._within_scope(merge_table, stale)
         chunk_size_days = self._get_chunk_size_for_transform(spec)
@@ -1239,6 +1360,14 @@ class DataPopulator:
                             raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
                 finally:
                     self._chunk_scope = None
+            self._remove_stale_keys(merge_table, stale)
+            print(f"✅ Completed: {label}", flush=True)
+            return
+
+        # A forced refresh rewrites every chunk, so long ranges can run in ticker batches.
+        if force_refresh and self._run_all_tickers(
+            spec, label, file_start, end_date, chunk_size_days, merge_table, force_refresh,
+        ):
             self._remove_stale_keys(merge_table, stale)
             print(f"✅ Completed: {label}", flush=True)
             return
@@ -1380,6 +1509,7 @@ class DataPopulator:
         print(f"🔄 Processing: {msg}", flush=True)
         if plan_only:
             return
+        self._note_screener_rewrite(merge_table, history_start if ticker_scope else date_start)
 
         if ticker_scope:
             # Rows from date_start on are rewritten for every ticker below.
@@ -1406,15 +1536,70 @@ class DataPopulator:
                 finally:
                     self._chunk_scope = None
 
-        for chunk_start, chunk_end in self._determine_processing_chunks(date_start, end_date, chunk_size_days):
-            logger.info("    Processing chunk: %s to %s", chunk_start, chunk_end)
-            if not self._execute_transform_for_chunk_with_recovery(
-                spec, chunk_start, chunk_end, chunk_size_days,
-                merge_table=merge_table, force_refresh=True,
-            ):
-                raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
+        if not self._run_all_tickers(spec, label, date_start, end_date, chunk_size_days, merge_table, True):
+            for chunk_start, chunk_end in self._determine_processing_chunks(date_start, end_date, chunk_size_days):
+                logger.info("    Processing chunk: %s to %s", chunk_start, chunk_end)
+                if not self._execute_transform_for_chunk_with_recovery(
+                    spec, chunk_start, chunk_end, chunk_size_days,
+                    merge_table=merge_table, force_refresh=True,
+                ):
+                    raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
         self._remove_stale_keys(merge_table, stale)
         print(f"✅ Completed: {label}", flush=True)
+
+    def _note_screener_rewrite(self, target: Optional[str], start: Optional[str]) -> None:
+        """Before the screener rewrites rows from ``start``, stored screens stop trusting them.
+
+        The date is written to the screen registry at once (each mask's valid span ends the
+        session before it), not kept in memory, so a populate that fails after the screener and
+        before :meth:`_refresh_screens` still leaves the next refresh to rebuild from it
+        (ADR 0051 rule 6). A failure here stops the run before the screener writes anything.
+        """
+        if target != SCREEN_SOURCE or not start:
+            return
+        store = self._screen_store()
+        if store is not None:
+            store.invalidate_from(_to_date(start))
+
+    def _screen_store(self):
+        """The stored-screen tables, or None until all of them exist (before their first deploy)."""
+        from sigmarail import screen_store as ss
+
+        tables = (ss.REGISTRY, ss.MEMBERSHIP, ss.METRICS, ss.SECTORS)
+        found = self.client.query(
+            "SELECT count() FROM system.tables WHERE database = currentDatabase() AND name IN {names:Array(String)}",
+            parameters={"names": list(tables)},
+        ).result_rows[0][0]
+        if int(found) < len(tables):
+            return None
+        return ss.ScreenStore(self.client, settings=self._populate_query_settings())
+
+    def _refresh_screens(self) -> None:
+        """Stored screens follow the screener (ADR 0051 rule 6, ADR 0052 rule 6).
+
+        After the transforms, every registered mask is rebuilt from the end of its valid span
+        (which :meth:`_note_screener_rewrite` shrank), new sessions are appended, queued masks
+        are backfilled and expired ones dropped. A failing mask is reported and the others still
+        run; stored screens never fail the nightly.
+        """
+        try:
+            store = self._screen_store()
+            if store is None:
+                return
+            outcome = store.refresh()
+        except Exception as exc:
+            logger.exception("Stored screens: refresh failed")
+            print(f"❌ STORED SCREENS FAILED: {type(exc).__name__}: {exc}", flush=True)
+            return
+        counts: Dict[str, int] = {}
+        for what in outcome.values():
+            kind = what.split(" ", 1)[0].rstrip(":")
+            counts[kind] = counts.get(kind, 0) + 1
+        summary = ", ".join(f"{n} {kind}" for kind, n in sorted(counts.items())) or "none registered"
+        print(f"🧮 Stored screens: {summary}", flush=True)
+        for h, what in sorted(outcome.items()):
+            if what.startswith("failed"):
+                print(f"❌ STORED SCREEN FAILED {h[:12]}: {what}", flush=True)
 
     def _within_scope(self, target: Optional[str], stale: Dict[str, Tuple[date, int]]) -> Dict[str, Tuple[date, int]]:
         """In a ``--tickers`` run, only the named tickers' stale keys are removed.
