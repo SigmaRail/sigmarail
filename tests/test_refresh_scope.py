@@ -279,6 +279,7 @@ def _populator(latest="2026-11-27"):
     pop._latest_target_start = lambda target: latest
     pop._get_freshness_start_date_for_source = lambda *a, **k: None
     pop._stale_in_target = lambda target: {}  # no client: nothing stale (see _target_populator)
+    pop._source_tickers = lambda start, end: ["AAA", "BBB", "SPY"]  # no client (see _Target)
     pop._screen_store = lambda: None  # stored screens are tested in tests/test_screen_store.py
 
     def run(spec, start, end, size, merge_table=None, force_refresh=False):
@@ -351,8 +352,9 @@ def test_restated_benchmark_split_refreshes_every_ticker():
     pop._run_planned_transform(
         _spec("relative_strength_base", "ticker", benchmarks=["SPY"]), plan, {"relative_strength_base"}, "2026-11-30"
     )
-    assert all(c[2] is None for c in pop.calls)
-    assert pop.calls[0][0] == "1998-01-02"
+    # Every ticker from 1998, in ticker batches over long chunks (#238).
+    assert pop.calls[0][0] == "1998-01-02" and pop.calls[-1][1] == "2026-11-30"
+    assert {t for c in pop.calls for t in c[2]} == {"AAA", "BBB", "SPY"}
 
 
 def test_price_derived_transform_without_grain_fails_loudly():
@@ -384,6 +386,9 @@ class _Target:
             rows = [(c,) for c in self.columns]
         elif "system.mutations" in sql:
             rows = []
+        elif "SELECT ticker FROM sep" in sql and "SELECT ticker FROM sfp" in sql:
+            lo, hi = p["lo"], p["hi"]
+            rows = [(t,) for t in sorted({t for t, d in self.source if lo <= d <= hi})]
         elif "SELECT DISTINCT ticker FROM tickers" in sql:
             rows = [(t,) for t in sorted({t for t, _ in self.source | self.rows})]
         elif "AS stale_rows" in sql:
@@ -442,6 +447,7 @@ def _stale_world(**kw):
 def _target_populator(target, *, fail_chunks=0, latest="2026-11-20"):
     pop = _populator(latest=latest)
     del pop._stale_in_target  # the real per-target check, against the simulated target
+    del pop._source_tickers  # the real SEP/SFP ticker read, against the simulated source
     pop.client = target
     pop._populate_query_settings = lambda *a, **k: {}
     failures = {"left": fail_chunks}
@@ -792,7 +798,9 @@ def test_a_forced_full_refresh_removes_stale_keys_from_session_dated_targets(fas
     pop = _target_populator(target)
     pop._run_freshness_transform(_spec("daily_prices", "ticker"), "1997-01-01", True, "2026-11-20")
     assert target.rows == target.source, "the old symbol's keys are gone; SEP/SFP keys stay"
-    assert pop.calls and pop.calls[0][0] == "1997-01-01" and all(c[2] is None for c in pop.calls)
+    # Every SEP/SFP ticker, in batches over long chunks (#238); the stale keys go after.
+    assert pop.calls and pop.calls[0][0] == "1997-01-01"
+    assert {t for c in pop.calls for t in c[2]} == {"AAA", "MIX"}
     assert "STALE ROWS REMOVED from daily_prices: 20 row(s) of 2 ticker(s)" in capsys.readouterr().out
 
 
@@ -919,3 +927,108 @@ def test_main_rejects_tickers_with_rebuild_and_a_bad_file_before_dropping_anythi
                                       "--tickers", f"@{tmp_path / 'missing.txt'}"])
     assert populate.main() == 2
     assert "--tickers:" in capsys.readouterr().out
+
+
+# --- #238: long all-ticker ranges and memory errors split tickers, not dates ---
+
+
+def test_a_long_all_ticker_range_runs_in_ticker_batches_over_long_chunks(monkeypatch):
+    pop = _populator()
+    tickers = [f"T{i:04d}" for i in range(600)]
+    pop._source_tickers = lambda start, end: tickers
+    pop._run_planned_transform(_spec("daily_metrics_derived", "ticker"), _plan_from("1998-05-01"),
+                               {"daily_metrics_derived"}, "2026-12-02")
+    batches = [c[2] for c in pop.calls if c[0] == "1998-05-01"]
+    assert [len(b) for b in batches] == [250, 250, 100], "batches of SCOPED_TICKER_BATCH"
+    assert sorted(t for b in batches for t in b) == tickers, "every ticker exactly once per chunk"
+    spans = sorted({(c[0], c[1]) for c in pop.calls})
+    assert spans[0] == ("1998-05-01", "2008-04-27") and spans[-1][1] == "2026-12-02", "3650-day chunks"
+    assert len(pop.calls) == 3 * len(spans)
+
+
+def test_a_date_grain_transform_keeps_its_date_chunks_over_a_long_range(monkeypatch):
+    monkeypatch.delenv("SIGMARAIL_POPULATE_CHUNK_SIZE", raising=False)  # CI's integration job sets 12m
+    pop = _populator()
+    pop._run_planned_transform(_spec("relative_strength_ranks", "date"), _plan_from("1998-05-01"),
+                               {"relative_strength_ranks"}, "2026-12-02")
+    assert all(c[2] is None for c in pop.calls) and pop.calls[0][:2] == ("1998-05-01", "1998-05-30")
+
+
+def _plan_from(day):
+    """A plan whose action date is ``day`` for an unrelated ticker (every ticker refreshes from it)."""
+    return RefreshPlan({"ZZZ": _ticker("ZZZ", day, day)})
+
+
+OOM = ("Code: 241. DB::Exception: (total) memory limit exceeded: would use 8.80 GiB, current RSS: 8.80 GiB, "
+       "maximum: 8.80 GiB. (MEMORY_LIMIT_EXCEEDED)")
+
+
+class _MemoryClient:
+    """Fails any chunk whose ticker scope holds more than ``fits`` tickers with a memory error."""
+
+    def __init__(self, fits, all_tickers):
+        self.fits = fits
+        self.all_tickers = all_tickers
+        self.done: List[tuple] = []
+
+    def command(self, params, parameters=None, settings=None):
+        scope = self.all_tickers if params.get("scope_all") else params["scope_tickers"]
+        if len(scope) > self.fits:
+            raise RuntimeError(OOM)
+        self.done.append((params["chunk_start_date"], params["chunk_end_date"], tuple(scope)))
+
+
+def _recovering_populator(client):
+    pop = DataPopulator.__new__(DataPopulator)
+    pop.client = client
+    pop._chunk_scope = None
+    pop._transform_run_sql = lambda spec, params: params
+    pop._populate_query_settings = lambda *a, **k: {}
+    pop._pause_between_chunks = lambda merge_table=None: None
+    pop._release_memory = lambda: None
+    pop._is_darwin = lambda: False
+    pop._source_tickers = lambda start, end: list(client.all_tickers)
+    return pop
+
+
+def test_a_memory_error_halves_the_tickers_and_keeps_the_dates(monkeypatch):
+    monkeypatch.setattr("sigmarail.populate.time.sleep", lambda s: None)
+    tickers = [f"T{i}" for i in range(8)]
+    client = _MemoryClient(fits=3, all_tickers=tickers)
+    pop = _recovering_populator(client)
+    assert pop._execute_transform_for_chunk_with_recovery(_spec("daily_metrics_derived", "ticker"), "2023-12-15", "2024-01-13", 30)
+    assert {(lo, hi) for lo, hi, _ in client.done} == {("2023-12-15", "2024-01-13")}, "the dates never split"
+    assert sorted(t for _, _, scope in client.done for t in scope) == tickers, "each ticker written once"
+    assert [len(scope) for _, _, scope in client.done] == [2, 2, 2, 2]
+    assert pop._chunk_scope is None, "the outer scope is restored"
+
+
+def test_a_single_ticker_that_still_fails_falls_back_to_date_halving(monkeypatch):
+    monkeypatch.setattr("sigmarail.populate.time.sleep", lambda s: None)
+
+    class _OneDay(_MemoryClient):
+        def command(self, params, parameters=None, settings=None):
+            if params["chunk_start_date"] != params["chunk_end_date"]:
+                raise RuntimeError(OOM)
+            super().command(params, parameters, settings)
+
+    client = _OneDay(fits=1, all_tickers=["AAA"])
+    pop = _recovering_populator(client)
+    assert pop._execute_transform_for_chunk_with_recovery(_spec("daily_metrics_derived", "ticker"), "2024-01-01", "2024-01-03", 3)
+    assert [c[0] for c in client.done] == ["2024-01-01", "2024-01-02", "2024-01-03"]
+
+
+def test_a_date_grain_memory_error_still_halves_the_dates(monkeypatch):
+    monkeypatch.setattr("sigmarail.populate.time.sleep", lambda s: None)
+
+    class _Week(_MemoryClient):
+        def command(self, params, parameters=None, settings=None):
+            if params["chunk_start_date"] < "2024-01-03" < params["chunk_end_date"]:
+                raise RuntimeError(OOM)
+            self.done.append((params["chunk_start_date"], params["chunk_end_date"]))
+
+    client = _Week(fits=0, all_tickers=[])
+    pop = _recovering_populator(client)
+    pop._source_tickers = lambda *a: pytest.fail("a date-grain transform is never split by ticker")
+    assert pop._execute_transform_for_chunk_with_recovery(_spec("relative_strength_ranks", "date"), "2024-01-01", "2024-01-07", 7)
+    assert client.done[0][0] == "2024-01-01" and client.done[-1][1] == "2024-01-07"
