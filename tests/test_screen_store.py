@@ -311,7 +311,7 @@ class _Tables:
 
     def query(self, sql, parameters=None, settings=None):
         from types import SimpleNamespace
-        assert "system.tables" in sql and set(parameters["names"]) == {ss.REGISTRY, ss.MEMBERSHIP, ss.METRICS, ss.SECTORS}
+        assert "system.tables" in sql and set(parameters["names"]) == {ss.REGISTRY, ss.REFS, ss.MEMBERSHIP, ss.METRICS, ss.SECTORS}
         return SimpleNamespace(result_rows=[(self.found,)])
 
 
@@ -335,12 +335,12 @@ def test_populate_writes_the_screener_rewrite_to_the_registry_before_the_screene
             calls.append(day)
 
     monkeypatch.setattr(ss, "ScreenStore", _Store)
-    pop = _populator(4)
+    pop = _populator(5)
     pop._note_screener_rewrite("daily_metrics", "1997-12-31")
     assert calls == [], "only the screener's rewrites count"
     pop._note_screener_rewrite("screener_price_tech_daily", "2024-03-01")
     assert calls == [date(2024, 3, 1)], "persisted at once, not held until the refresh"
-    _populator(3)._note_screener_rewrite("screener_price_tech_daily", "2024-03-01")
+    _populator(4)._note_screener_rewrite("screener_price_tech_daily", "2024-03-01")
     assert calls == [date(2024, 3, 1)], "skipped until all four screen tables exist"
 
 
@@ -355,9 +355,9 @@ def test_populate_reports_screen_failures_without_failing_the_nightly(monkeypatc
             return self.outcome
 
     monkeypatch.setattr(ss, "ScreenStore", _Store)
-    _populator(3)._refresh_screens()
-    assert capsys.readouterr().out == "", "skipped until the screen tables exist"
     _populator(4)._refresh_screens()
+    assert capsys.readouterr().out == "", "skipped until the screen tables exist"
+    _populator(5)._refresh_screens()
     out = capsys.readouterr().out
     assert "Stored screens: 1 current, 1 failed, 1 rebuilt" in out
     assert "STORED SCREEN FAILED aaaaaaaaaaaa: failed: MemoryError" in out
@@ -366,7 +366,7 @@ def test_populate_reports_screen_failures_without_failing_the_nightly(monkeypatc
         raise RuntimeError("registry unreadable")
 
     monkeypatch.setattr(_Store, "refresh", boom)
-    _populator(4)._refresh_screens()  # does not raise
+    _populator(5)._refresh_screens()  # does not raise
     assert "STORED SCREENS FAILED: RuntimeError: registry unreadable" in capsys.readouterr().out
 
 
@@ -519,3 +519,13 @@ CROSS JOIN (SELECT date AS d FROM daily_price_sequence) AS dd;
     finally:
         admin.command(f"DROP DATABASE IF EXISTS {database}")
         admin.close()
+
+
+def test_stored_screens_stay_off_while_screen_refs_is_missing(capsys):
+    """Four of the five tables: screen_refs not created yet (an Operator step, #339)."""
+    pop = _populator(4)
+    assert pop._screen_store() is None
+    pop._note_screener_rewrite("screener_price_tech_daily", "2024-03-01")  # nothing is invalidated
+    pop._refresh_screens()  # nothing is refreshed or dropped
+    assert capsys.readouterr().out == "", "no stored-screen table was read"
+    assert isinstance(_populator(5)._screen_store(), ss.ScreenStore)
