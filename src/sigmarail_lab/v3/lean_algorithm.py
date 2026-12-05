@@ -525,7 +525,12 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         bar = self._last_bar_of(self.Securities[symbol])
         entry_fill = None
         if bar is not None and record.get("fill_price") is not None:
-            entry_fill = daily_fills.attached_stop_in_entry_bar(stop, float(record["fill_price"]), bar[1])
+            # #248: the fill judgement says whether the entry filled at the open; its recorded
+            # price carries slippage and costs. A market-on-open entry always fills at the open.
+            at_open = record.get("entry_at_open")
+            if at_open is None:
+                at_open = record["order_type"] == "moo"
+            entry_fill = daily_fills.attached_stop_in_entry_bar(stop, bool(at_open), bar[1])
         ticket = self.StopMarketOrder(symbol, -held, stop, False, f"v3:attach_stop:{record['order_id']}")
         order_id = int(ticket.OrderId)
         if order_id <= 0:
@@ -640,6 +645,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         fill = self._judge(record, order, session, bar)
         if fill is None:
             return event
+        if record.get("attach_stop") is not None:
+            # Rule 4: the attached stop's entry-bar judgement needs this, not the slipped price (#248).
+            record["entry_at_open"] = fill.at_open
         slip = float(asset.SlippageModel.GetSlippageApproximation(asset, order))
         event.Status = OrderStatus.Filled
         event.FillQuantity = order.Quantity

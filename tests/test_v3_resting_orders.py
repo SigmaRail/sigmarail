@@ -139,6 +139,19 @@ def test_a_stop_order_on_a_sell_and_a_bad_stop_limit_are_not_runnable():
         runtime(bad).decide(context(1))
 
 
+def test_a_buy_only_order_without_a_buy_condition_is_a_diagnostic_that_admission_sees():
+    """#248 item 2: run admission refuses a document with any ``diagnose`` result (ADR 0027 rule 3,
+    ``v3_document_diagnostics``); ``diagnose`` reports ``buy_only_order`` (ADR 0050 rule 4)."""
+    from sigmarail_spec.edits import diagnose
+
+    guarded = doc_with(STOP_ENTRY)
+    assert diagnose(guarded) == []
+    unguarded = json.loads(json.dumps(guarded))
+    unguarded["execution"]["rules"] = [{"id": "e_any", "label": "Stop either way", "when": lit(True),
+                                        "then": [STOP_ENTRY]}]
+    assert [(d.code, d.rule_id) for d in diagnose(unguarded)] == [("buy_only_order", "e_any")]
+
+
 def test_an_exit_after_a_stop_entry_goes_through_the_sell_rule():
     doc = doc_with(STOP_ENTRY)
     doc["portfolio"]["rules"].insert(0, {"id": "p0", "label": "Exit", "when": ref("pos", "is_open"),
