@@ -6888,7 +6888,7 @@
     },
     {
       "column": "ema21d",
-      "description": "21-day Exponential Moving Average of split-adjusted close",
+      "description": "21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker's 21st price row; NULL before it",
       "id": "sigmarail.field.daily_metrics.ema21d.ema21d",
       "lineage_roots": [
         "sep",
@@ -6919,6 +6919,27 @@
       },
       "name": "ema30d",
       "sql": "daily_metrics.ema30d",
+      "table": "daily_metrics",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "ema50d",
+      "description": "50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker's 50th price row; NULL before it",
+      "id": "sigmarail.field.daily_metrics.ema50d.ema50d",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker's 50th price row; NULL before it",
+        "id": "sigmarail.mart.daily_metrics.ema50d",
+        "kind": "concept",
+        "title": "ema50d"
+      },
+      "name": "ema50d",
+      "sql": "daily_metrics.ema50d",
       "table": "daily_metrics",
       "type": "Nullable(Float64)"
     },

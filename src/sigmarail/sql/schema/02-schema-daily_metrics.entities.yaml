@@ -1,11 +1,12 @@
 version: 1
 source: 02-schema-daily_metrics.sql
 entities:
-- id: sigmarail.ema.21d.closeadj
+- id: sigmarail.ema.21d.close
   kind: concept
-  title: 21-day EMA (closeadj)
-  definition: 'Exponential moving average of split-and-dividend-adjusted close (closeadj), span 21 sessions.
-    This is the house default for "21 EMA" in SigmaRail derived tables.
+  title: 21-day EMA (close)
+  definition: 'Exponential moving average of split-adjusted close, 21 sessions (ADR 0022): alpha 2/22,
+    seeded with the 21-session SMA of close on the ticker''s 21st price row; NULL before it. Folded by
+    the same seeded EMA transform as ema50d (ADR 0057 rule 2).
 
     '
   binds:
@@ -15,9 +16,9 @@ entities:
   - ema21
   - 21_ema
   - ema_21d
-  narrative: 'Why closeadj (not close): dividend/split continuity so backtests and moving averages do
-    not jump on corporate actions. Why span 21: ~one trading month, the standard swing-trade trend reference
-    used across IBD/Minervini-style screening in this stack.
+  narrative: 'Why split-adjusted close (not closeadj): its basis is split_adjusted, so a stop set from
+    it converts to a traded price through closeunadj / close (ADR 0043). Why span 21: ~one trading month,
+    the standard swing-trade trend reference used across IBD/Minervini-style screening in this stack.
 
     '
   related:
@@ -159,6 +160,14 @@ entities:
   definition: 200-day Simple Moving Average of split-adjusted close
   binds:
     column: sma200d
+    table: daily_metrics
+  computability: sigmarail_native
+- id: sigmarail.mart.daily_metrics.ema50d
+  kind: concept
+  title: ema50d
+  definition: "50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker's 50th price row; NULL before it"
+  binds:
+    column: ema50d
     table: daily_metrics
   computability: sigmarail_native
 - id: sigmarail.mart.daily_metrics.ema30d

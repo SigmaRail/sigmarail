@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS daily_metrics
     `sma50d` Nullable(Float64) COMMENT '50-day Simple Moving Average of split-adjusted close',
     `sma150d` Nullable(Float64) COMMENT '150-day Simple Moving Average of split-adjusted close',
     `sma200d` Nullable(Float64) COMMENT '200-day Simple Moving Average of split-adjusted close',
-    `ema21d` Nullable(Float64) COMMENT '21-day Exponential Moving Average of split-adjusted close',
+    `ema21d` Nullable(Float64) COMMENT '21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker''s 21st price row; NULL before it',
+    `ema50d` Nullable(Float64) COMMENT '50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker''s 50th price row; NULL before it',
     `ema30d` Nullable(Float64) COMMENT '30-day Exponential Moving Average of split-adjusted close',
     `ema130d` Nullable(Float64) COMMENT '130-day Exponential Moving Average of split-adjusted close',
     `high_5d` Nullable(Float64) COMMENT 'Highest split-adjusted high (SEP/SFP high, not dividend-adjusted) over the last 5 price rows of the ticker',
@@ -91,6 +92,7 @@ CREATE VIEW IF NOT EXISTS xform_daily_metrics (
     sma150d,
     sma200d,
     ema21d,
+    ema50d,
     ema30d,
     ema130d,
     high_5d,
@@ -264,6 +266,120 @@ price_data_with_true_range AS (
         ) AS true_range
     FROM price_data_with_adjustments
 ),
+-- The stored EMAs (ADR 0057 rule 2: one transform serves every stored EMA):
+--   ema21d (ADR 0022): 21-session EMA of split-adjusted close, alpha = 2/22, seeded with the
+--     SMA of the ticker's first 21 price rows on its 21st row;
+--   ema50d (ADR 0057): 50-session EMA of split-adjusted close, alpha = 2/51, seeded with the
+--     SMA of the ticker's first 50 price rows on its 50th row.
+-- Each is NULL before its seed row (0003). Each is a recursive fold over the ticker's whole
+-- series (0022 forbids a fixed-window approximation), computed without iteration:
+--   E(m) = beta^(m-c) * (A * beta^c + alpha * sum over 0 < j <= m of x(j) * beta^(c-j)),
+-- beta = 1 - alpha, where m counts price rows after an anchor of value A and c is half the
+-- ticker's row count in this pass. c only rescales the sum (the newest term stays the largest,
+-- so the running sum keeps full precision); centring it keeps every power finite while
+-- |c - m| stays under about 7,300 rows for alpha = 2/22, i.e. for histories up to about
+-- 14,500 rows (35,000 for 2/51). SEP/SFP begin 1997-12-31.
+--
+-- Each ticker in this chunk takes one of two anchors (0057 rule 3):
+--   * Seeded: the ticker's stored EMAs on its last price row before the chunk, valid only
+--     when that row's stored close equals today's source close (no split restated it since)
+--     and both are not NULL. Only the chunk's rows fold.
+--   * Whole series: otherwise (a new or young ticker, a restated split, a missing or
+--     never-populated seed). The ticker's full history up to the chunk end is read and each
+--     EMA's anchor is the SMA on its seed row.
+-- Chunks run oldest first (populate.py), so each chunk seeds from the one before.
+-- A non-forced run can leave later stored rows on an old seed after a split;
+-- planned refreshes force them (ADR 0031), as for every other column here.
+ema_prev_row AS (
+    SELECT ticker, max(date) AS prev_date, argMax(`close`, date) AS prev_close
+    FROM price_data_with_adjustments
+    WHERE date < toDate({chunk_start_date:String}) AND `close` IS NOT NULL
+    GROUP BY ticker
+),
+ema_seed AS (
+    SELECT p.ticker AS ticker, assumeNotNull(dm.ema21d) AS seed21, assumeNotNull(dm.ema50d) AS seed50
+    FROM ema_prev_row AS p
+    INNER JOIN (
+        SELECT ticker, date, `close`, ema21d, ema50d
+        FROM daily_metrics FINAL
+        WHERE date >= (SELECT start_date FROM lookback_start_date)
+          AND date < toDate({chunk_start_date:String})
+          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
+    ) AS dm ON dm.ticker = p.ticker AND dm.date = p.prev_date
+    WHERE dm.ema21d IS NOT NULL AND dm.ema50d IS NOT NULL AND dm.`close` = p.prev_close
+),
+ema_whole_series_tickers AS (
+    SELECT DISTINCT ticker
+    FROM price_data_with_adjustments
+    WHERE date >= toDate({chunk_start_date:String})
+      AND ticker NOT IN (SELECT ticker FROM ema_seed)
+),
+ema_whole_series AS (
+    SELECT ticker, date, toFloat64(assumeNotNull(`close`)) AS x,
+           row_number() OVER (PARTITION BY ticker ORDER BY date) AS k
+    FROM (
+        SELECT p.ticker, p.date, p.`close`
+        FROM sep AS p FINAL
+        INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
+        WHERE p.date <= toDate({chunk_end_date:String}) AND p.`close` IS NOT NULL
+          AND p.ticker IN (SELECT ticker FROM ema_whole_series_tickers)
+        UNION ALL
+        SELECT p.ticker, p.date, p.`close`
+        FROM sfp AS p FINAL
+        INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
+        WHERE p.date <= toDate({chunk_end_date:String}) AND p.`close` IS NOT NULL
+          AND p.ticker IN (SELECT ticker FROM ema_whole_series_tickers)
+    ) AS h
+    -- The same price rows daily_metrics keeps (sessions of the global sequence).
+    WHERE h.date IN (SELECT date FROM daily_price_sequence FINAL)
+),
+ema_folded AS (
+    -- k counts the ticker's rows in this pass; m21/m50 count rows after each EMA's anchor
+    -- (from 1 when seeded; the seed row is m = 0 for a whole series).
+    SELECT ticker, date, x, a21, a50,
+           toInt64(k) - if(seeded = 1, 0, 21) AS m21,
+           toInt64(k) - if(seeded = 1, 0, 50) AS m50,
+           intDiv(toInt64(max(k) OVER (PARTITION BY ticker)), 2) AS c
+    FROM (
+        SELECT p.ticker AS ticker, p.date AS date, toFloat64(assumeNotNull(p.`close`)) AS x,
+               row_number() OVER (PARTITION BY p.ticker ORDER BY p.date) AS k,
+               toUInt8(1) AS seeded, s.seed21 AS a21, s.seed50 AS a50
+        FROM price_data_with_adjustments AS p
+        INNER JOIN ema_seed AS s ON s.ticker = p.ticker
+        WHERE p.date >= toDate({chunk_start_date:String}) AND p.`close` IS NOT NULL
+        UNION ALL
+        SELECT ticker, date, x, k, toUInt8(0) AS seeded,
+               maxIf(sma21, k = 21) OVER (PARTITION BY ticker) AS a21,
+               maxIf(sma50, k = 50) OVER (PARTITION BY ticker) AS a50
+        FROM (
+            SELECT ticker, date, x, k,
+                   avg(x) OVER (PARTITION BY ticker ORDER BY date ROWS BETWEEN 20 PRECEDING AND CURRENT ROW) AS sma21,
+                   avg(x) OVER (PARTITION BY ticker ORDER BY date ROWS BETWEEN 49 PRECEDING AND CURRENT ROW) AS sma50
+            FROM ema_whole_series
+        )
+    )
+),
+ema_by_row AS (
+    SELECT ticker, date,
+           if(m21 < 0, CAST(NULL AS Nullable(Float64)),
+              CAST(pow(1 - 2 / 22, m21 - c) * (a21 * pow(1 - 2 / 22, c)
+                   + 2 / 22 * sum(if(m21 > 0, x * pow(1 - 2 / 22, c - m21), 0)) OVER ema_rows)
+                   AS Nullable(Float64))) AS ema21d,
+           if(m50 < 0, CAST(NULL AS Nullable(Float64)),
+              CAST(pow(1 - 2 / 51, m50 - c) * (a50 * pow(1 - 2 / 51, c)
+                   + 2 / 51 * sum(if(m50 > 0, x * pow(1 - 2 / 51, c - m50), 0)) OVER ema_rows)
+                   AS Nullable(Float64))) AS ema50d
+    FROM ema_folded
+    WINDOW ema_rows AS (PARTITION BY ticker ORDER BY date ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+),
+price_data_with_ema AS (
+    SELECT p.*, e.ema21d AS ema21d, e.ema50d AS ema50d
+    FROM price_data_with_true_range AS p
+    LEFT JOIN (
+        SELECT ticker, date, ema21d, ema50d FROM ema_by_row
+        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+    ) AS e ON e.ticker = p.ticker AND e.date = p.date
+),
 -- IMPORTANT: This CTE calculates metrics over the entire lookback window.
 -- ClickHouse applies the 'WHERE' clause *before* calculating window functions.
 -- Therefore, to get an accurate rolling calculation, we must compute it over
@@ -295,11 +411,10 @@ metrics_calculated_for_all_dates AS (
         avg(`close`) OVER (PARTITION BY ticker ORDER BY date ROWS BETWEEN 149 PRECEDING AND CURRENT ROW) AS sma150d,
         avg(`close`) OVER (PARTITION BY ticker ORDER BY date ROWS BETWEEN 199 PRECEDING AND CURRENT ROW) AS sma200d,
 
-        -- Exponential Moving Averages
-        -- NOTE: This implements a financial "trade day" EMA by using a pre-calculated, stable
-        -- trade_day_num as the timeunit. This is the only way to ensure correctness
-        -- with our chunked data processing architecture.
-        CAST(NULL AS Nullable(Float64)) AS ema21d,
+        -- Exponential Moving Averages: ema21d and ema50d are the seeded folds above;
+        -- ema30d and ema130d are not built (ADR 0057 consequences).
+        ema21d,
+        ema50d,
         CAST(NULL AS Nullable(Float64)) AS ema30d,
         CAST(NULL AS Nullable(Float64)) AS ema130d,
 
@@ -328,7 +443,7 @@ metrics_calculated_for_all_dates AS (
         avg(true_range) OVER (PARTITION BY ticker ORDER BY date ROWS BETWEEN 13 PRECEDING AND CURRENT ROW) AS atr_14,
         avg(true_range) OVER (PARTITION BY ticker ORDER BY date ROWS BETWEEN 20 PRECEDING AND CURRENT ROW) AS atr_21,
         (avg(true_range) OVER (PARTITION BY ticker ORDER BY date ROWS BETWEEN 13 PRECEDING AND CURRENT ROW)) / nullIf(`close`, 0) * 100 AS atr_14_pct
-    FROM price_data_with_true_range
+    FROM price_data_with_ema
 )
 SELECT
     *

@@ -4853,7 +4853,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "21-day Exponential Moving Average of split-adjusted close",
+          "comment": "21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker's 21st price row; NULL before it",
           "id": "sigmarail.field.daily_metrics.ema21d.ema21d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -4862,6 +4862,19 @@
             "tickers"
           ],
           "name": "ema21d",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker's 50th price row; NULL before it",
+          "id": "sigmarail.field.daily_metrics.ema50d.ema50d",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "ema50d",
           "type": "Nullable(Float64)"
         },
         {
@@ -16085,7 +16098,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "21-day EMA",
+          "comment": "21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker's 21st price row; NULL before it (daily_metrics.ema21d)",
           "id": "sigmarail.field.screener_price_tech_daily.ema21d.ema21d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -16095,6 +16108,20 @@
             "tickers"
           ],
           "name": "ema21d",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker's 50th price row; NULL before it (daily_metrics.ema50d)",
+          "id": "sigmarail.field.screener_price_tech_daily.ema50d.ema50d",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "daily",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "ema50d",
           "type": "Nullable(Float64)"
         },
         {

@@ -160,6 +160,7 @@
         "sma150d",
         "sma200d",
         "ema21d",
+        "ema50d",
         "ema30d",
         "ema130d",
         "high_5d",
@@ -184,7 +185,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/02-schema-daily_metrics.sql",
-      "sql_sha256": "91b1106ce337b239d7de54d561a79d129c67289c28139ef84148e1bc93735e9a",
+      "sql_sha256": "103983619bc2e329b39878e01ff750881d96ce1b75dfaf498ef4dac942e911a7",
       "target": "daily_metrics",
       "view": "xform_daily_metrics"
     },
@@ -1861,6 +1862,7 @@
         "sma200d",
         "sma200_lag_30d",
         "ema21d",
+        "ema50d",
         "ema30d",
         "ema130d",
         "high_5d",
@@ -1958,7 +1960,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/176-schema-screener_price_tech_daily.sql",
-      "sql_sha256": "3a626b203a50774c9a4f9677359b7a497378d4bd782cfa97919bbfa159487d84",
+      "sql_sha256": "6816a6d5e2be104496daba147cb3c694c020de0a443fd15089226960978998d2",
       "target": "screener_price_tech_daily",
       "view": "xform_screener_price_tech_daily"
     },
