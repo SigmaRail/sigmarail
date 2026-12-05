@@ -28,4 +28,7 @@ def test_the_data_updater_carries_its_build_revision_in_its_environment():
 def test_the_data_updater_script_passes_the_checkout_revision():
     script = (ROOT / "scripts" / "data-updater.sh").read_text()
     export = script.index('export SIGMARAIL_BUILD_REVISION="${SIGMARAIL_BUILD_REVISION:-$(git -C "$REPO_ROOT" rev-parse HEAD')
-    assert export < script.index("compose up -d --build data-updater")
+    up = script.index("\n  up)\n")
+    build = script.index("compose build data-updater", up)
+    recreate = script.index("compose up -d --no-build data-updater", up)
+    assert export < build < recreate, "the revision is exported before up builds, and up recreates the image it built"

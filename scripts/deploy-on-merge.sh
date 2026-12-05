@@ -92,7 +92,8 @@ busy_reason() {
       [ "$holder" = live ] && echo "a live backtest holds the Docker slot"
       ;;
     data-updater)
-      local top procs
+      local top procs hold="${SIGMARAIL_DATA_UPDATER_HOLD:-/tmp/sigmarail-data-updater.hold}"
+      [ -f "$hold" ] && echo "a job holds the data updater: $(head -1 "$hold")"
       # docker top needs a pid column; anything besides the scheduler is a job in progress.
       if ! top="$(docker top "$(container_of data-updater)" -eo pid,args 2>/dev/null)"; then
         echo "can't list the data updater's processes"; return
@@ -208,7 +209,8 @@ for svc in $SERVICES; do
   else
     changed="(running revision '${old:-none}' unknown)"
   fi
-  reason="$(busy_reason "$svc")"
+  # One line, however many reasons there are.
+  reason="$(busy_reason "$svc" | sed '/^$/d' | paste -sd ';' - | sed 's/;/; /g')"
   if [ -n "$reason" ]; then
     defer "$svc: deferred, $reason"; continue
   fi
@@ -219,7 +221,8 @@ for svc in $SERVICES; do
   before="$(docker inspect "$(container_of "$svc")" --format '{{.Image}}' 2>/dev/null)"
 
   if [ "$svc" = data-updater ]; then
-    # data-updater.sh builds, recreates, and itself refuses (exit 3) when an update is running.
+    # data-updater.sh builds, then checks again right before it recreates the container, and
+    # refuses (exit 3) when an update runs or a job holds the updater.
     ( cd "$REPO" && SIGMARAIL_BUILD_REVISION="$NEW" scripts/data-updater.sh up )
     rc=$?
     if [ "$rc" = 3 ]; then
