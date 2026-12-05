@@ -50,7 +50,7 @@ The thread runs one `reviewer` subagent from the angle that matters most: correc
 
 The thread merges with `gh pr merge --match-head-commit <reviewed sha>` once `ci-ok` passes and no blocking finding remains. Never merge red. After a merge, the other open branch merges `origin/main` and re-runs CI.
 
-Design records: the thread opens them as Proposed. You accept a record when the `scope-critic` says `BUILD NOW` and the `spec-checker` finds no conflict. Pushback on the guidelines goes to the owner.
+Design records: the thread opens them as Proposed. You accept a record when the `scope-critic` says `BUILD NOW` and the `spec-checker` finds no conflict and no owner needed; a removal, rename or redefinition of a contract surface goes to the owner (ADR 0066). Pushback on the guidelines goes to the owner.
 
 ## 4. Deploy and verify
 

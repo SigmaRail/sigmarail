@@ -4,11 +4,13 @@ Living design documents. Each states its status and the revision it describes. D
 
 | Document | Status | Covers |
 |---|---|---|
+| [principles.md](principles.md) | Accepted, owner-owned | the design principles every record, issue and pull request is checked against (ADR 0066) |
+| [contracts.md](contracts.md) | Accepted | each contract surface, its source of truth and records, how it may change, and known gaps between records and code (ADR 0066) |
 | [product-spec.md](product-spec.md) | Accepted | purpose, users, the loop from idea to live, the owner's answers of 2026-12-03, daily routines, brokers, the first target (#266) |
 | [system-architecture.md](system-architecture.md) | Accepted | services, layers and owners, main flows, migration away from `studio/` (ADR 0029) |
-| [strategy-expression-architecture.md](strategy-expression-architecture.md) | Accepted | expressions, metrics, queries, rules, slots, runs, MCP surface |
+| [strategy-expression-architecture.md](strategy-expression-architecture.md) | Historical analysis | expressions, metrics, queries, rules, slots, runs, MCP surface |
 | [strategy-editing.md](strategy-editing.md) | Accepted | saving, edit operations, merging, save history, admission of incomplete strategies (ADR 0026, 0027) |
-| [slot-authoring.md](slot-authoring.md) | Accepted | slot jobs, structured conditions, funnels and ticker checks, requirements, method library, authoring help (ADR 0054) |
+| [slot-authoring.md](slot-authoring.md) | Accepted; partly deferred by 0064 | slot jobs, structured conditions, funnels and ticker checks, requirements, method library, authoring help (ADR 0054) |
 | [spy-buy-and-hold-trace.md](spy-buy-and-hold-trace.md) | Analysis | SPY buy-and-hold traced through the current code |
 | [reference/spy-buy-and-hold.md](reference/spy-buy-and-hold.md) | Accepted | SPY expected results; acceptance test for the slot framework |
 | [reference/liquid-universe.md](reference/liquid-universe.md) | Accepted | screening, price basis, missing history, incomplete-strategy rejection |
@@ -16,6 +18,6 @@ Living design documents. Each states its status and the revision it describes. D
 | [reference/example-strategies.md](reference/example-strategies.md) | Accepted | four example strategies beyond SPY, their capabilities, and what v3 can't express yet |
 | [reference/trend-template-breakout.md](reference/trend-template-breakout.md) | Reference | one stock through `trend-template-breakout`, slot by slot and session by session; what connects the slots |
 | [data-sources.md](data-sources.md) | Reference | Sharadar price bases, TICKERS rows per table, coverage dates, storage caveats |
-| [technical-facts.md](technical-facts.md) | Accepted | chart-derived technical facts: recipe or stored, `tech_*` tables and transforms, seeded averages, base machine (ADR 0059, 0060) |
+| [technical-facts.md](technical-facts.md) | Accepted; partly deferred by 0064 | chart-derived technical facts: recipe or stored, `tech_*` tables and transforms, seeded averages, base machine (ADR 0059, 0060) |
 
 Superseded documents carry a note at the top pointing to their replacement and should not be followed.

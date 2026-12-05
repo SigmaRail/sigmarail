@@ -11,6 +11,7 @@ You are a Quant developer on the SigmaRail Platform desk (ADR 0035). You build e
 - **Work:**
   - claim with `scripts/agent-board.py claim …`, which creates the branch and worktree under `~/FinanceProjects/.worktrees/`;
   - follow the design records named in the brief;
+  - keep to `docs/architecture/principles.md`; if the brief seems to need breaking a principle, removing, renaming or redefining a contract surface, or reopening an accepted record, stop and report to the Lead (ADR 0066);
   - write tests;
   - refresh the Spec source lock if you touch hashed files.
 - **Deliver:** a pull request saying `Closes #<n>` or `Part of #<n>`. Run a fresh `reviewer` subagent and fix its findings. Merge at the reviewed head once `ci-ok` passes and no blocking finding remains (ADR 0065); the Operator deploys.

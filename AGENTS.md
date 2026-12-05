@@ -26,6 +26,8 @@ as a second source of Spec behavior.
 ## Design records
 
 - Decisions are in `docs/adr/` and living design in `docs/architecture/`; each folder's `README.md` is the index.
+- Every contract change is checked against [`docs/architecture/principles.md`](docs/architecture/principles.md), which only the owner changes. [`docs/architecture/contracts.md`](docs/architecture/contracts.md) lists each contract surface and its records ([ADR 0066](docs/adr/0066-contract-changes-and-principles.md)).
+- Adding to a contract surface needs an accepted record with an M3-path Need. Removing, renaming or redefining an existing part needs the owner's yes. A build never reopens an accepted record: it stops and reports.
 - Before changing a strategy, expression, metric, query, rule, slot or run contract, read only the records the index lists for that area. Accepted records are binding.
 - A change that conflicts with an accepted record needs a new record first. Use the `$sigmarail-design-record` skill to propose or update decisions and to brief subagents with minimal context.
 

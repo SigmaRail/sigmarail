@@ -1,6 +1,6 @@
 # Strategy expression, metric and rule architecture
 
-**Status:** accepted design (2026-11-28). Not implemented; tracked in issue #33.
+**Status:** Historical analysis (ADR 0066). Its principles are now [principles.md](principles.md), and the current contract is [contracts.md](contracts.md) with the records it cites. Where this document and a record differ, the record wins. Originally accepted 2026-11-28 as the design tracked in #33.
 **Analyzed revision:** `7229471` (2026-11-28), preserved on branch `archive/codex-five-slot-2026-11`, read-only. Paths in this document refer to that branch; the five-slot catalog, readiness and canonical editor files exist only there, while the legacy runtime also exists on `main`. Evidence comes from source reading and in-memory probes; nothing was run in LEAN.
 **Companion:** [SPY buy-and-hold trace](spy-buy-and-hold-trace.md), a slot-by-slot walk through the current code.
 
