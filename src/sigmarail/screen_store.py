@@ -266,6 +266,9 @@ class ScreenStore:
         mask = screen_mask(query, defs=defs, params=params)
         h = screen_hash(mask)
         known = self.get(h)
+        if known is not None and ref in (known.run_refs if run else known.saved_refs) and (
+                run or known.unreferenced_since is None):
+            return h  # already registered: no write, so registering again is a no-op
         saved = set(known.saved_refs if known else ())
         runs = set(known.run_refs if known else ())
         (runs if run else saved).add(ref)

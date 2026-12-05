@@ -159,6 +159,21 @@ def test_a_mask_is_shared_and_dropped_30_days_after_its_last_saved_reference():
     assert store.expired(now=datetime(2027, 1, 1)) == []
 
 
+def test_registering_a_known_reference_again_writes_nothing():
+    reg = _Registry()
+    store = ss.ScreenStore(reg)
+    h = store.register(QUERY, ref="screen:1", params={"min_rs": 80})
+    store.register(QUERY, ref="strategy:7@3", run=True, params={"min_rs": 80})
+    writes = []
+    original = reg.insert
+    reg.insert = lambda *a, **k: writes.append(a) or original(*a, **k)
+    assert store.register(QUERY, ref="screen:1", params={"min_rs": 80}) == h
+    assert store.register(QUERY, ref="strategy:7@3", run=True, params={"min_rs": 80}) == h
+    assert writes == [], "idempotent: the one-time command can run again"
+    store.register(QUERY, ref="strategy:7@3", params={"min_rs": 80})
+    assert len(writes) == 1, "the same ref as a saved reference is new"
+
+
 def test_a_new_saved_reference_clears_the_unreferenced_clock():
     store = ss.ScreenStore(_Registry())
     h = store.register(QUERY, ref="screen:1", params={"min_rs": 80})
