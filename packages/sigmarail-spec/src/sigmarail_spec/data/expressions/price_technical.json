@@ -26,6 +26,7 @@
     "sigmarail.field.screener_price_tech_daily.ema130d.ema130d",
     "sigmarail.field.screener_price_tech_daily.ema21d.ema21d",
     "sigmarail.field.screener_price_tech_daily.ema30d.ema30d",
+    "sigmarail.field.screener_price_tech_daily.ema50d.ema50d",
     "sigmarail.field.screener_price_tech_daily.exchange.exchange",
     "sigmarail.field.screener_price_tech_daily.famaindustry.famaindustry",
     "sigmarail.field.screener_price_tech_daily.high.high",

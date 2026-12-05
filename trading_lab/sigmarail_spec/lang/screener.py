@@ -34,6 +34,7 @@ SCREENER_BASIS: dict[str, Basis] = {
     "sma200d": "split_adjusted",
     "sma200_lag_30d": "split_adjusted",
     "ema21d": "split_adjusted",
+    "ema50d": "split_adjusted",
     "ema30d": "split_adjusted",
     "ema130d": "split_adjusted",
     # max(high) / min(low) windows over split-adjusted high and low (02-schema-daily_metrics.sql).
