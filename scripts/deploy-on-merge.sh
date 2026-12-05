@@ -9,29 +9,40 @@
 # busy (a live backtest in the worker, any job besides the scheduler in the data updater, or
 # the nightly's start window) is deferred, not forced: the next run picks it up.
 #
-# The deploy workflow (.github/workflows/deploy.yml) runs this on every push to main and on a
-# schedule, on the self-hosted runner on the production machine. Run it by hand the same way;
-# the lock keeps two deploys from overlapping.
+# The launchd agent org.sigmarail.operator (deploy/launchd/, installed by
+# scripts/install-operator-agent.sh) runs this every two minutes on the production machine.
+# Run it by hand the same way; the lock keeps two deploys from overlapping. It prints only
+# when it does or defers something, unless given --verbose.
 #
 # Exit codes: 0 deployed or nothing to do, 1 a service failed verification, 2 usage or
 # checkout problem, 3 some services were deferred because they were busy.
 
 set -uo pipefail
 
+# Run from a private copy: the fast-forward below may rewrite this file while bash reads it.
+if [ -z "${SIGMARAIL_DEPLOY_COPY:-}" ]; then
+  copy="$(mktemp /tmp/sigmarail-deploy-on-merge.XXXXXX)" || exit 2
+  cp "$0" "$copy" && chmod +x "$copy" || exit 2
+  SIGMARAIL_DEPLOY_COPY="$copy" exec /bin/bash "$copy" "$@"
+fi
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+
 REPO="${SIGMARAIL_PRIMARY_CHECKOUT:-$HOME/FinanceProjects/sigmarail}"
 COMPOSE_FILE="$REPO/deploy/compose.primary.yml"
 OPERATOR_ISSUE="${SIGMARAIL_OPERATOR_ISSUE:-121}"
 GH_REPO="${SIGMARAIL_GH_REPO:-SigmaRail/sigmarail}"
-# /tmp, not $TMPDIR: the runner service and a login shell must see the same lock.
+# /tmp, not $TMPDIR: launchd and a login shell must see the same lock.
 LOCK_DIR="/tmp/sigmarail-deploy.lock"
 SLOT="$REPO/scripts/docker-slot.sh"
 ALL_SERVICES="backend backtest-worker frontend mcp-server mcp-gateway data-updater"
 
 DRY_RUN=0
+VERBOSE=0
 REQUESTED=""
 for arg in "$@"; do
   case "$arg" in
-    --dry-run) DRY_RUN=1 ;;
+    --dry-run) DRY_RUN=1; VERBOSE=1 ;;
+    --verbose) VERBOSE=1 ;;
     -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "unknown option: $arg" >&2; exit 2 ;;
     *) REQUESTED="$REQUESTED $arg" ;;
@@ -39,7 +50,12 @@ for arg in "$@"; do
 done
 SERVICES="${REQUESTED:-$ALL_SERVICES}"
 
-say() { echo "deploy: $*"; }
+say() { echo "$(date '+%Y-%m-%d %H:%M:%S') deploy: $*"; }
+DEFER_NOTES=""
+# A deferral is printed when it first happens, not again every run while it lasts.
+defer() { DEFER_NOTES="$DEFER_NOTES$*
+"; deferred=1; deferred_list="$deferred_list $svc"; }
+note() { [ "$VERBOSE" = 1 ] && say "$@"; return 0; }
 
 # The paths each image is built from: its Dockerfile's COPY sources, plus the Compose file.
 service_paths() {
@@ -153,13 +169,13 @@ log_issue() {
 if ! mkdir "$LOCK_DIR" 2>/dev/null; then
   holder="$(cat "$LOCK_DIR/pid" 2>/dev/null)"
   if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
-    say "another deploy (pid $holder) is running; leaving this to it"
+    note "another deploy (pid $holder) is running; leaving this to it"
     exit 3
   fi
   rm -rf "$LOCK_DIR" && mkdir "$LOCK_DIR" || exit 2
 fi
 echo $$ > "$LOCK_DIR/pid"
-trap 'give_slot; rm -rf "$LOCK_DIR"' EXIT
+trap 'give_slot; rm -rf "$LOCK_DIR"; rm -f "${SIGMARAIL_DEPLOY_COPY:-}"' EXIT
 
 # Bring the primary checkout to origin/main; never anything but a fast-forward.
 if [ "$(git -C "$REPO" rev-parse --abbrev-ref HEAD)" != main ]; then
@@ -170,23 +186,23 @@ if [ "$DRY_RUN" = 0 ]; then
   git -C "$REPO" merge --ff-only -q origin/main || { say "the primary checkout can't fast-forward to origin/main"; exit 2; }
 fi
 NEW="$(git -C "$REPO" rev-parse --short=7 origin/main)"
-say "origin/main is $NEW"
+note "origin/main is $NEW"
 
 failed=0; deferred=0; done_list=""; deferred_list=""; failed_list=""
 for svc in $SERVICES; do
   paths="$(service_paths "$svc")" || { say "unknown service: $svc"; exit 2; }
-  docker inspect "$(container_of "$svc")" >/dev/null 2>&1 || { say "$svc: not running here; skipped"; continue; }
+  docker inspect "$(container_of "$svc")" >/dev/null 2>&1 || { note "$svc: not running here; skipped"; continue; }
   old="$(running_revision "$svc")"
   if [ -n "$old" ] && git -C "$REPO" cat-file -e "$old^{commit}" 2>/dev/null; then
     # shellcheck disable=SC2086
     changed="$(git -C "$REPO" diff --name-only "$old" origin/main -- $paths deploy/compose.primary.yml | head -5)"
-    [ -z "$changed" ] && { say "$svc: up to date at $old"; continue; }
+    [ -z "$changed" ] && { note "$svc: up to date at $old"; continue; }
   else
     changed="(running revision '${old:-none}' unknown)"
   fi
   reason="$(busy_reason "$svc")"
   if [ -n "$reason" ]; then
-    say "$svc: deferred, $reason"; deferred=1; deferred_list="$deferred_list $svc"; continue
+    defer "$svc: deferred, $reason"; continue
   fi
   say "$svc: $old -> $NEW; changed: $(echo $changed)"
   [ "$DRY_RUN" = 1 ] && { done_list="$done_list $svc"; continue; }
@@ -199,7 +215,7 @@ for svc in $SERVICES; do
     ( cd "$REPO" && SIGMARAIL_BUILD_REVISION="$NEW" scripts/data-updater.sh up )
     rc=$?
     if [ "$rc" = 3 ]; then
-      say "$svc: deferred, an update started"; deferred=1; deferred_list="$deferred_list $svc"; continue
+      defer "$svc: deferred, an update started"; continue
     elif [ "$rc" != 0 ]; then
       failed=1; failed_list="$failed_list $svc"
       log_issue "Deploy $NEW: \`data-updater.sh up\` exited $rc; the updater still runs $old."
@@ -216,14 +232,12 @@ for svc in $SERVICES; do
       # Hold the slot so no LEAN container can start, then make sure no run is claimed:
       # a claimed run would be failed as an orphan when the worker restarts.
       if ! take_slot "$NEW"; then
-        say "$svc: deferred, the Docker slot is held ($("$SLOT" status 2>/dev/null))"
-        deferred=1; deferred_list="$deferred_list $svc"; continue
+        defer "$svc: deferred, the Docker slot is held"; continue
       fi
       claimed="$(claimed_runs)"
       if [ "$claimed" != 0 ]; then
         give_slot
-        say "$svc: deferred, ${claimed:-an unknown number of} backtest run(s) claimed"
-        deferred=1; deferred_list="$deferred_list $svc"; continue
+        defer "$svc: deferred, ${claimed:-an unknown number of} backtest run(s) claimed"; continue
       fi
     fi
     compose_up "$NEW" --no-build --no-deps "$svc"
@@ -255,7 +269,16 @@ if [ -n "$done_list" ]; then
   names=""; for s in $done_list; do names="$names \`$s\`"; done
   log_issue "Deployed $NEW to$names — verified running on the new revision. Recent merges: ${prs:-none}."
 fi
-[ -n "$deferred_list" ] && say "deferred:$deferred_list (the next run retries)"
+DEFER_STATE=/tmp/sigmarail-deploy.deferred
+if [ -n "$DEFER_NOTES" ]; then
+  if [ "$VERBOSE" = 1 ] || [ "$DEFER_NOTES" != "$(cat "$DEFER_STATE" 2>/dev/null)
+" ]; then
+    printf '%s' "$DEFER_NOTES" | while IFS= read -r line; do [ -n "$line" ] && say "$line (retrying every run)"; done
+  fi
+  [ "$DRY_RUN" = 0 ] && printf '%s' "$DEFER_NOTES" > "$DEFER_STATE"
+else
+  rm -f "$DEFER_STATE"
+fi
 [ "$failed" = 1 ] && exit 1
 [ "$deferred" = 1 ] && exit 3
 exit 0

@@ -124,6 +124,10 @@ containers must be recognisable and removable without touching the live stack.
   `docker exec sigmarail-data-updater-1 python -c "from sigmarail.database import get_client; ..."`.
   Never use stored credentials. Production also holds views defined in no source file; audit
   `system.tables` as well as the repository.
+- Deploys are automatic: the launchd agent `org.sigmarail.operator` runs
+  `scripts/deploy-on-merge.sh` every two minutes and redeploys what merged to `main`. Don't rebuild
+  live services by hand; run that script instead. See
+  [`docs/PRODUCTION_COORDINATOR.md`](docs/PRODUCTION_COORDINATOR.md).
 - Run the lean-smoke tests locally with `scripts/lean-smoke-local.sh [image]`. It uses CI's exact
   command and refuses to start while a test container or LEAN container is running.
 - The LEAN runtime is the fork `SigmaRail/Lean`. Its working branch is `SigmaRail/master`; `master`
