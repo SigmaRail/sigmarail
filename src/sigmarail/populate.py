@@ -58,6 +58,9 @@ from sigmarail.refresh_scope import (
 
 logger = logging.getLogger(__name__)
 
+# Stored screens are masks over this table (ADR 0051).
+SCREEN_SOURCE = "screener_price_tech_daily"
+
 
 def _read_tickers(values: Optional[List[str]]) -> Optional[List[str]]:
     """Tickers from ``--tickers``: names separated by spaces or commas, or ``@FILE``."""
@@ -1296,6 +1299,7 @@ class DataPopulator:
             self._warn_on_empty_targets(sql_files)
             if any(spec.target == 'screener_price_tech_daily' for spec in sql_files):
                 self._verify_screener_price_tech_coverage(end_date)
+            self._refresh_screens()
 
             logger.info("Metrics population process finished.")
             return True
@@ -1327,6 +1331,7 @@ class DataPopulator:
             return
 
         merge_table = self._transform_target_table(spec)
+        self._note_screener_rewrite(merge_table, file_start)
         stale = self._stale_in_target(merge_table) if is_session_dated(merge_table) else {}
         stale = self._within_scope(merge_table, stale)
         chunk_size_days = self._get_chunk_size_for_transform(spec)
@@ -1504,6 +1509,7 @@ class DataPopulator:
         print(f"🔄 Processing: {msg}", flush=True)
         if plan_only:
             return
+        self._note_screener_rewrite(merge_table, history_start if ticker_scope else date_start)
 
         if ticker_scope:
             # Rows from date_start on are rewritten for every ticker below.
@@ -1540,6 +1546,60 @@ class DataPopulator:
                     raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
         self._remove_stale_keys(merge_table, stale)
         print(f"✅ Completed: {label}", flush=True)
+
+    def _note_screener_rewrite(self, target: Optional[str], start: Optional[str]) -> None:
+        """Before the screener rewrites rows from ``start``, stored screens stop trusting them.
+
+        The date is written to the screen registry at once (each mask's valid span ends the
+        session before it), not kept in memory, so a populate that fails after the screener and
+        before :meth:`_refresh_screens` still leaves the next refresh to rebuild from it
+        (ADR 0051 rule 6). A failure here stops the run before the screener writes anything.
+        """
+        if target != SCREEN_SOURCE or not start:
+            return
+        store = self._screen_store()
+        if store is not None:
+            store.invalidate_from(_to_date(start))
+
+    def _screen_store(self):
+        """The stored-screen tables, or None until all of them exist (before their first deploy)."""
+        from sigmarail import screen_store as ss
+
+        tables = (ss.REGISTRY, ss.MEMBERSHIP, ss.METRICS, ss.SECTORS)
+        found = self.client.query(
+            "SELECT count() FROM system.tables WHERE database = currentDatabase() AND name IN {names:Array(String)}",
+            parameters={"names": list(tables)},
+        ).result_rows[0][0]
+        if int(found) < len(tables):
+            return None
+        return ss.ScreenStore(self.client, settings=self._populate_query_settings())
+
+    def _refresh_screens(self) -> None:
+        """Stored screens follow the screener (ADR 0051 rule 6, ADR 0052 rule 6).
+
+        After the transforms, every registered mask is rebuilt from the end of its valid span
+        (which :meth:`_note_screener_rewrite` shrank), new sessions are appended, queued masks
+        are backfilled and expired ones dropped. A failing mask is reported and the others still
+        run; stored screens never fail the nightly.
+        """
+        try:
+            store = self._screen_store()
+            if store is None:
+                return
+            outcome = store.refresh()
+        except Exception as exc:
+            logger.exception("Stored screens: refresh failed")
+            print(f"❌ STORED SCREENS FAILED: {type(exc).__name__}: {exc}", flush=True)
+            return
+        counts: Dict[str, int] = {}
+        for what in outcome.values():
+            kind = what.split(" ", 1)[0].rstrip(":")
+            counts[kind] = counts.get(kind, 0) + 1
+        summary = ", ".join(f"{n} {kind}" for kind, n in sorted(counts.items())) or "none registered"
+        print(f"🧮 Stored screens: {summary}", flush=True)
+        for h, what in sorted(outcome.items()):
+            if what.startswith("failed"):
+                print(f"❌ STORED SCREEN FAILED {h[:12]}: {what}", flush=True)
 
     def _within_scope(self, target: Optional[str], stale: Dict[str, Tuple[date, int]]) -> Dict[str, Tuple[date, int]]:
         """In a ``--tickers`` run, only the named tickers' stale keys are removed.

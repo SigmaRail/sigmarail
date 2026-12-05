@@ -280,6 +280,7 @@ def _populator(latest="2026-11-27"):
     pop._get_freshness_start_date_for_source = lambda *a, **k: None
     pop._stale_in_target = lambda target: {}  # no client: nothing stale (see _target_populator)
     pop._source_tickers = lambda start, end: ["AAA", "BBB", "SPY"]  # no client (see _Target)
+    pop._screen_store = lambda: None  # stored screens are tested in tests/test_screen_store.py
 
     def run(spec, start, end, size, merge_table=None, force_refresh=False):
         pop.calls.append((start, end, None if pop._chunk_scope is None else list(pop._chunk_scope), force_refresh))
@@ -840,6 +841,7 @@ def _scoped_populator(target, tickers):
     pop._get_transform_specs = lambda metrics: [_spec(m, "ticker") for m in metrics]
     pop._warn_on_empty_targets = lambda specs: None
     pop._verify_screener_price_tech_coverage = lambda end: None
+    pop._refresh_screens = lambda: None  # stored screens are tested in tests/test_screen_store.py
     return pop
 
 

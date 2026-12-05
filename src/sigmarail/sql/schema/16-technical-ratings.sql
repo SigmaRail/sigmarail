@@ -72,7 +72,7 @@ COMMENT 'Pre-calculated technical and setup quality ratings - ChartMill-style';
 --
 -- Processing: Date-based freshness checking (only update when source data changes)
 -- Chunk size: 3 months (optimized for performance and memory)
--- Rating Scale: 0-100 (IBD/Deepvue-aligned, not ChartMill 0-10)
+-- Rating Scale: 0-100 (IBD-aligned, not ChartMill 0-10)
 -- ============================================================================
 --
 DROP VIEW IF EXISTS xform_technical_ratings;
@@ -333,5 +333,5 @@ WHERE dm.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
 -- ============================================================================
 -- Simplified version: No CTEs, direct calculation
 -- This avoids CTE column scoping issues
--- Rating Scale: 0-100 (consistent with IBD/Deepvue, not ChartMill 0-10)
+-- Rating Scale: 0-100 (consistent with IBD, not ChartMill 0-10)
 -- ============================================================================;

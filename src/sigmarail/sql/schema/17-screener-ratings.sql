@@ -106,7 +106,7 @@ COMMENT 'Consolidated ratings table - fundamental ratings, methodology scores, a
 
 -- Managed transform view for target: screener_ratings
 -- Screener Ratings Transform - Fundamental ratings and methodology scores
--- Rating Scale: 0-100 (IBD/Deepvue-aligned)
+-- Rating Scale: 0-100 (IBD-aligned)
 --
 -- overall_score is Nullable(Float32): non-finite raw values become NULL.
 --
