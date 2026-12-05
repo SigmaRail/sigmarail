@@ -119,8 +119,8 @@ type Query {
   sigmarailBacktestRuns(irId: String, limit: Int, tenantId: ID!): GenericScalar
   "Read the analytical report for a backtest run owned by the active tenant."
   sigmarailBacktestReport(runId: String!, tenantId: ID!): GenericScalar
-  "Read a slice of a version 3 backtest's session record: decisions, slot records, sessions, orders, corporate actions and benchmark closes, at most 40 sessions per read."
-  sigmarailBacktestSessionRecord(fromSession: String, limit: Int, runId: String!, tenantId: ID!, toSession: String): GenericScalar
+  "Read one view of a version 3 backtest (ADR 0061 rule 4): view is overview, universe, alpha, portfolio, risk or execution; at most 260 sessions per read from the session from or the cursor through to, optionally only for tickers. Studio and SigmaRail MCP both read runs through it."
+  runFacts(cursor: String, from: String, run: String!, tenantId: ID!, tickers: [String!], to: String, view: String!): GenericScalar
   "Read the LEAN order events of a tenant-owned backtest run: submissions, fills and fees."
   sigmarailBacktestOrderEvents(limit: Int, runId: String!, tenantId: ID!): GenericScalar
   "Compare two tenant-owned backtest reports and their principal performance metrics."

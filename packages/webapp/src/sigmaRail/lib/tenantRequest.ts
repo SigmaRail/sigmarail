@@ -9,3 +9,7 @@ export function tenantRequestHeaders(headers?: HeadersInit): Headers {
   if (activeTenantId) result.set("X-Tenant-ID", activeTenantId);
   return result;
 }
+
+export function getActiveTenantId(): string | null {
+  return activeTenantId;
+}

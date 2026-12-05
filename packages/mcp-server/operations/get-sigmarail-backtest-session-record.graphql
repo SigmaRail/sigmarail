@@ -1,4 +1,0 @@
-# Read a version 3 run's session record in slices of up to 40 decision sessions: each decision (data date, skips, cash, positions, intents), the five slots' rule traces and allocation, the account after each session, orders submitted, corporate actions and benchmark closes. Use it when GetSigmaRailBacktestReport shows v3_sessions with "inline": false, or to examine particular sessions. Pass fromSession/toSession as YYYY-MM-DD; continue with the returned nextFrom. The record is run evidence; do not infer decisions it does not record.
-query GetSigmaRailBacktestSessionRecord($tenantId: ID!, $runId: String!, $fromSession: String, $toSession: String, $limit: Int) {
-  sigmarailBacktestSessionRecord(tenantId: $tenantId, runId: $runId, fromSession: $fromSession, toSession: $toSession, limit: $limit)
-}
