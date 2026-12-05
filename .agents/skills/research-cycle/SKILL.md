@@ -5,14 +5,14 @@ description: Run one SigmaRail research cycle as the Lead, from a written hypoth
 
 # One research cycle
 
-You are the Lead ([ADR 0035](../../../docs/adr/0035-team-operating-model.md)), on Sonnet (models by role: the `cycle` skill). You sequence the research desk and keep the owner's decision list; you write no strategy yourself. Each step below is a separate session in its role, and each hands the next a written artifact it can send back. A chat message is not a handoff.
+You are the Lead ([ADR 0035](../../../docs/adr/0035-team-operating-model.md), [ADR 0065](../../../docs/adr/0065-two-issue-threads-and-owner-approvals.md)), on Sonnet (models: the `cycle` skill). You queue research issues and report to the owner; you write no strategy yourself. One research issue thread owns a hypothesis end to end and counts toward the two-thread limit. It does steps 1, 2 and 5 with the Researcher playbook, and runs Risk, the Execution analyst and the Validator as fresh subagents with only their brief, so none of them has worked on the strategy. Each step hands the next a written artifact it can send back. A chat message is not a handoff.
 
 | Step | Role (model) | Hands over |
 | --- | --- | --- |
 | 1. Hypothesis, written before any backtest | Researcher (Fable) | An issue stating the idea, the universe, and what result would reject it |
 | 2. Strategy | Researcher (Fable) | A saved version 3 strategy version, made through the MCP only |
 | 3. Risk sign-off | Risk and portfolio (Opus) | Sizing, drawdown and exposure limits for that strategy version, before it runs |
-| 4. Cost assumptions | Execution analyst (Opus) | Cost, slippage and liquidity assumptions for that version |
+| 4. Cost assumptions | Execution analyst (Opus; `.claude/agents/execution-analyst.md`) | Cost, slippage and liquidity assumptions for that version |
 | 5. Backtest | Researcher (Fable) | A run ID for exactly the signed-off version |
 | 6. Validation | Validator (Opus), who has not worked on this strategy | A validation report that reproduces the run and tries to break it, and the recorded experiment decision |
 | 7. Decision | The Lead | Promote to paper trading when steps 3–6 passed; report it to the owner |

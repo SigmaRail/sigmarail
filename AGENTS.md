@@ -61,26 +61,31 @@ The root `spec/` contains SigmaRail implementation manifests. The package's
 
 ## Development cycle
 
-Several agent sessions work here at once, each in one role ([ADR 0035](docs/adr/0035-team-operating-model.md),
-[ADR 0048](docs/adr/0048-merge-on-green-and-lead-acceptance.md)). The Lead coordinates and runs the
-`cycle` and `research-cycle` skills; those skills hold the Lead's procedure. Every other session
-follows these rules:
+The Lead holds the only queue and runs the `cycle` and `research-cycle` skills
+([ADR 0065](docs/adr/0065-two-issue-threads-and-owner-approvals.md), refining
+[ADR 0035](docs/adr/0035-team-operating-model.md)). At most two issue threads work at once, plus one
+Operator. Every issue thread follows these rules:
 
-- **No one waits on the owner.** Agents decide, act, and report what they did; the owner
-  redirects when they disagree. Never end a turn waiting for an answer: finish what you can,
+- **One issue, end to end.** Its done criteria are the contract. Anything found outside them
+  becomes a new issue for the Lead to queue, not extra work. Don't start work or open a design
+  record the Lead didn't queue.
+- **Role files are playbooks.** Follow the `.claude/agents/` file for the step you are on
+  (architect, quant-developer, data-engineer, researcher). Run checks (scope-critic,
+  spec-checker, reviewer, verifier, risk, execution-analyst, validator) as fresh subagents given
+  only their brief; never check your own work in your own context.
+- **No one waits on the owner.** Decide, act, and report what you did. Never end a turn waiting:
   record what is held and why, and carry on.
-- **Follow the Lead.** Carry out your brief and the Lead's later instructions. Report on GitHub:
-  post the status block from your brief as a comment on your pull request, with links, never
-  retold content. If the brief looks wrong, say so once with evidence and follow the answer.
 - **Claim before you start.** Run `scripts/agent-board.py claim <issue> <type>/<issue>-<slug>
-  --session "<chat title>" --area <area>`. It creates the branch and worktree and fails if the
-  issue is taken. Stay in your brief's file area. Session names stay out of issues, pull requests
-  and commits, because the repository is public.
+  --session "<thread title>" --area <area>`. It creates the branch and fails if the issue is
+  taken. Session names stay out of issues, pull requests and commits, because the repository is
+  public.
 - **Deliver a pull request**, not a draft, that says `Closes #<n>` or `Part of #<n>`, once
-  focused tests pass locally. Fix reviewer findings and CI failures in it until `ci-ok` passes.
-  The Lead merges on green and deploys.
-- **Production writes:** snapshot the tables a write rewrites first, and log every production
-  action as one line on the Operator issue (#121).
+  focused tests pass locally. Fix CI and reviewer findings until `ci-ok` passes, then merge it at
+  the reviewed head when the reviewer left no blocking finding. Post the status block from the
+  `cycle` skill on the pull request, with links, never retold content.
+- **Hard stop** at 3 attempts on one failure or 2 hours: stop and report with the status block.
+- **Production** belongs to the one Operator thread. It snapshots the tables a write rewrites
+  first, and logs every production action as one line on the Operator issue (#121).
 - **Done means verified live**: merged, deployed, and the behaviour observed on the running stack.
 
 ## Test containers
