@@ -48,13 +48,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import asdict, dataclass, field
 from datetime import date
 from decimal import ROUND_FLOOR, Decimal
 from typing import Any, Mapping
 
 from sigmarail_spec.document import MARKET_FIELDS, StrategyDocument, load_document, param_values, reads_market
-from sigmarail_spec.lang import is_unknown
+from sigmarail_spec.lang import Ref, is_unknown
 from sigmarail_spec.rules import OnceState, RuleContext, RuleSet, RuleTrace
 from sigmarail_spec.rules import effects as fx
 
@@ -152,6 +153,8 @@ class StrategyRuntime:
         self.insights: dict[str, _Insight] = {}
         self.records: list[dict[str, Any]] = []
         self._seen_orders: set[int] = set()
+        #: The state paths each rule's condition reads, by (slot, rule id).
+        self._reads: dict[tuple[str, str], tuple[tuple[str, str], ...]] = {}
         #: What restored state must belong to: this document with these parameters (#224).
         self._identity = hashlib.sha256(json.dumps(
             {"document": dict(document), "params": dict(self.params)}, sort_keys=True, default=str,
@@ -278,7 +281,7 @@ class StrategyRuntime:
             else:
                 # A row the Universe rules leave out is not a member, like one the filter dropped.
                 row_values[symbol] = self._row_ns(row, in_universe=False)
-            record["universe"].append(_trace_json(trace, included=included))
+            record["universe"].append(self._trace_json("universe", trace, values, included=included))
         for symbol in self.book.positions:
             if symbol not in row_values:
                 other = self.capture.other(context.data_through, symbol)
@@ -301,7 +304,7 @@ class StrategyRuntime:
             shadowed = self._shadowed("alpha", trace, values)
             if shadowed:
                 alpha_extra["also_true"] = shadowed
-            record["alpha"].append(_trace_json(trace, **alpha_extra))
+            record["alpha"].append(self._trace_json("alpha", trace, values, **alpha_extra))
         live = {s: i for s, i in self.insights.items() if i.expires_after_session >= self.book.session}
         self.insights = live
 
@@ -335,7 +338,7 @@ class StrategyRuntime:
                         desired[symbol] = Desired(weight=0.0, unweighed=True)
                     else:
                         desired[symbol] = Desired(weight=(e.quantity * price / equity) if equity > 0 else 0.0)
-            record["portfolio"].append(_trace_json(trace))
+            record["portfolio"].append(self._trace_json("portfolio", trace, values))
         holdings = {s: self.book.namespaces(s, max_positions=None)[("pos", "weight")] or 0.0 for s in held}
         if self.book.paused:
             self._drop_entries_desired(desired, quantity_targets, holdings)
@@ -358,7 +361,7 @@ class StrategyRuntime:
         if "risk" in self.slots:
             record["risk"] = []
             for symbol in held:
-                effects, traces = self._run_risk(symbol, {**row_values[symbol], **group_facts(symbol)},
+                effects, passes = self._run_risk(symbol, {**row_values[symbol], **group_facts(symbol)},
                                                  max_positions, common)
                 for e in effects:
                     if isinstance(e, fx.ExitFraction):
@@ -383,7 +386,7 @@ class StrategyRuntime:
                             targets.setdefault(symbol, holdings[symbol])
                     # set_stop, cooldown and pause_entries are state: _run_risk applies them
                     # after each pass, so a later pass reads them.
-                record["risk"].append(_risk_trace_json(traces))
+                record["risk"].append(_risk_trace_json([self._trace_json("risk", t, v) for t, v in passes]))
             if self.book.paused:
                 # A pause started this decision also stops this decision's entries.
                 self._drop_entries_targets(targets, quantity_targets, holdings)
@@ -427,7 +430,7 @@ class StrategyRuntime:
                       ("order", "side"): side}  # ADR 0050: the side of this target's order
             trace = self._run("execution", symbol, values)
             orders = [e for e in trace.effects if isinstance(e, fx.Order)]
-            record["execution"].append(_trace_json(trace, quantity=delta))
+            record["execution"].append(self._trace_json("execution", trace, values, quantity=delta))
             if not orders and trace.matched:
                 # ADR 0042: a matched rule whose order price is unknown can't be placed.
                 unsized.append({"symbol": symbol, "target_quantity": want,
@@ -462,12 +465,17 @@ class StrategyRuntime:
             # ADR 0044: a buy records the setup of the insight behind it, an add's included.
             buy_setup = (live[symbol].setup if symbol in live else None) if position is not None else setup
             self.book.order_submitted(symbol, int(delta), entry_setup=buy_setup if delta > 0 else None,
-                                      attach_stop=order.attach_stop)
+                                      attach_stop=order.attach_stop,
+                                      attach_stop_rule=rule_id if order.attach_stop is not None else None)
         if unsized:
             record["unsized"] = unsized
         if side_changed:
             record["side_changed"] = side_changed
         record["orders"] = [i.to_dict() for i in intents]
+        # ADR 0061 rule 1: each open position's stop in force after this decision, and the rule
+        # that set it. A buy's attached stop joins when the buy fills.
+        record["stops"] = [{"symbol": s, "stop": p.stop, "rule": p.stop_rule}
+                           for s, p in sorted(self.book.positions.items())]
         record["state"] = {"cash": self.book.cash, "equity": self.book.equity(),
                            "positions": {s: p.quantity for s, p in self.book.positions.items()},
                            "entry_setups": {s: p.entry_setup for s, p in self.book.positions.items()},
@@ -528,28 +536,55 @@ class StrategyRuntime:
         once = self.once["risk"]
         matched: set[str] = set()
         effects: list[Any] = []
-        traces = []
+        passes: list[tuple[RuleTrace, dict[tuple[str, str], Any]]] = []
         for _ in range(self._risk_pass_limit):
             ruleset = RuleSet(slot="risk", rules=[r for r in rules if r.id not in matched])
             values = {**row, **self._state_ns(symbol, max_positions), **common}
             trace = ruleset.evaluate(symbol, values, once)
             once = trace.once_state
-            traces.append(trace)
+            passes.append((trace, values))
             matched |= {r.rule_id for r in trace.rules if r.status == "matched"}
             effects.extend(trace.effects)
             stops = [float(e.price) for e in trace.effects if isinstance(e, fx.SetStop)]
             changed = bool(stops) and stops[-1] != self.book.positions[symbol].stop
-            for e in trace.effects:
-                if isinstance(e, fx.SetStop):
-                    self.book.set_stop(symbol, float(e.price))
-                elif isinstance(e, fx.Cooldown):
-                    self.book.cooldown(symbol, int(e.sessions))
-                elif isinstance(e, fx.PauseEntries):
-                    self.book.pause_entries(int(e.days))
+            for result in trace.rules:
+                for e in result.effects:
+                    if isinstance(e, fx.SetStop):
+                        self.book.set_stop(symbol, float(e.price), rule=result.rule_id)
+                    elif isinstance(e, fx.Cooldown):
+                        self.book.cooldown(symbol, int(e.sessions))
+                    elif isinstance(e, fx.PauseEntries):
+                        self.book.pause_entries(int(e.days))
             if not changed or trace.stopped_by is not None:
                 self.once["risk"] = once
-                return effects, traces
+                return effects, passes
         raise NotRunnable(f"{symbol}: Risk stops did not settle after {self._risk_pass_limit} passes")
+
+    def _trace_json(self, slot: str, trace: RuleTrace, values: Mapping[tuple[str, str], Any],
+                    **extra: Any) -> dict[str, Any]:
+        """A rule trace as JSON, with the state values each evaluated condition read (ADR 0061 rule 1).
+
+        ``read`` maps each state path (``pos``, ``acct``, ``cand``, ``sym``, ``grp``, ``order``)
+        that a rule's condition references to the value it saw; ``null`` is unknown. Skipped
+        rules evaluated nothing and carry none. Row, market, regime and parameter values are
+        not copied: the capture and the session record hold them.
+        """
+        out = _trace_json(trace, **extra)
+        for rule in out["rules"]:
+            if rule["status"] == "skipped":
+                continue
+            paths = self._state_reads(slot, rule["id"])
+            if paths:
+                rule["read"] = {f"{ns}.{name}": _json_value(values.get((ns, name))) for ns, name in paths}
+        return out
+
+    def _state_reads(self, slot: str, rule_id: str) -> tuple[tuple[str, str], ...]:
+        key = (slot, rule_id)
+        paths = self._reads.get(key)
+        if paths is None:
+            rule = next(r for r in self.slots[slot].rules if r.id == rule_id)
+            paths = self._reads[key] = _state_refs(rule.when)
+        return paths
 
     def _shadowed(self, slot: str, trace: RuleTrace, values: dict[tuple[str, str], Any]) -> list[str]:
         """Rules a terminal effect stopped whose condition was also true (ADR 0040).
@@ -740,14 +775,49 @@ def _order_result(order) -> dict[str, Any]:
 _OPTIONAL_DECISION_KEYS = ("held", "requested", "limit", "group")
 
 
-def _risk_trace_json(traces) -> dict[str, Any]:
-    """One Risk record across passes: each rule as it matched, or as it last evaluated."""
-    passes = [_trace_json(t) for t in traces]
+#: Namespaces built in-run whose values a rule trace records (ADR 0061 rule 1).
+_STATE_NAMESPACES = frozenset({"pos", "acct", "cand", "sym", "grp", "order"})
+
+
+def _state_refs(expr) -> tuple[tuple[str, str], ...]:
+    """The state paths ``expr`` references, in first-seen order."""
+    found: dict[tuple[str, str], None] = {}
+
+    def walk(node) -> None:
+        if isinstance(node, Ref):
+            if node.ns in _STATE_NAMESPACES:
+                found.setdefault((node.ns, node.field), None)
+            return
+        for _, child in node.children():
+            walk(child)
+
+    walk(expr)
+    return tuple(found)
+
+
+def _json_value(value: Any) -> Any:
+    if value is None or is_unknown(value):
+        return None
+    if isinstance(value, Decimal):
+        value = float(value)
+    if isinstance(value, float) and not math.isfinite(value):
+        return None  # not valid JSON; an unknown to the rule as well
+    if isinstance(value, (bool, int, float, str)):
+        return value
+    return str(value)
+
+
+def _risk_trace_json(passes: list[dict[str, Any]]) -> dict[str, Any]:
+    """One Risk record across passes: each rule as it matched, or as it last evaluated, with
+    the pass that produced it and the values it read there (ADR 0061 rule 1). A rule skipped
+    after an evaluation keeps that evaluation; one never evaluated shows its last skip."""
     rules: dict[str, dict[str, Any]] = {}
     for index, trace in enumerate(passes):
         for rule in trace["rules"]:
-            if rules.get(rule["id"], {}).get("status") != "matched":
-                rules[rule["id"]] = {**rule, "pass": index + 1} if len(passes) > 1 else rule
+            kept = rules.get(rule["id"], {}).get("status")
+            if kept == "matched" or (rule["status"] == "skipped" and kept not in (None, "skipped")):
+                continue
+            rules[rule["id"]] = {**rule, "pass": index + 1}
     record = {"symbol": passes[0]["symbol"], "rules": list(rules.values()),
               "stopped_by": next((t["stopped_by"] for t in reversed(passes) if t["stopped_by"]), None)}
     if len(passes) > 1:

@@ -554,3 +554,59 @@ def test_the_position_remembers_its_entry_setup_for_risk_rules():
     pos = rt.book.positions["SPY"]
     assert (pos.entry_setup, pos.stop) == ("breakout", 482.0)
     assert rt.records[1]["state"]["entry_setups"] == {"SPY": "breakout"}
+
+
+def _trail(offset):
+    """Raise the stop to ``offset`` below the last close when that is above the stop."""
+    level = {"type": "sub", "left": _ref("pos", "last_price"), "right": _lit(offset)}
+    return {
+        "id": "r2", "label": "Trail", "priority": 20,
+        "when": {"type": "gt", "left": level, "right": _ref("pos", "stop")},
+        "then": [{"type": "set_stop", "price": level}],
+    }
+
+
+def test_the_record_shows_the_stop_in_force_and_the_state_each_rule_read():
+    # ADR 0061 rule 1. r1 sets the initial stop at entry - 5 = 497 in pass 1; r2 then trails it
+    # to the last close - 3 in pass 2, and again when the close rises.
+    rt, broker, _ = _buy_then_decide(_with_risk(_initial_stop(-5.0), _trail(3.0)))
+    rt.decide(broker.context(DAYS[3], DAYS[2], {"target": 0.95}))
+    rt.decide(broker.context(date(2024, 12, 6), DAYS[3], {"target": 0.95}))
+
+    stops = [r["stops"] for r in rt.records]
+    assert stops == [
+        [],  # nothing held yet
+        [{"symbol": "SPY", "stop": 502.0, "rule": "r2"}],  # D1 close 505
+        [{"symbol": "SPY", "stop": 502.0, "rule": "r2"}],  # D2 close 504: unchanged
+        [{"symbol": "SPY", "stop": 505.0, "rule": "r2"}],  # D3 close 508
+    ]
+
+    first = {r["id"]: r for r in rt.records[1]["risk"][0]["rules"]}
+    # Each rule lists the state paths its condition read, as that pass saw them.
+    assert (first["r1"]["status"], first["r1"]["pass"], first["r1"]["read"]) == ("matched", 1, {"pos.stop": None})
+    assert (first["r2"]["status"], first["r2"]["pass"]) == ("matched", 2)
+    assert first["r2"]["read"] == {"pos.last_price": 505.0, "pos.stop": 497.0}
+
+    held = {r["id"]: r for r in rt.records[2]["risk"][0]["rules"]}
+    assert (held["r1"]["status"], held["r1"]["pass"], held["r1"]["read"]) == ("false", 1, {"pos.stop": 502.0})
+    assert held["r2"]["read"] == {"pos.last_price": 504.0, "pos.stop": 502.0}
+
+
+def test_traces_record_only_state_paths():
+    # The SPY reference's Portfolio rule reads pos.is_open and order.is_pending; its Universe
+    # rule reads no state, and row, market and parameter values are not copied.
+    rt, _ = run(reject_first=False)
+    assert "read" not in rt.records[0]["universe"][0]["rules"][0]
+    assert rt.records[0]["portfolio"][0]["rules"][0]["read"] == {"pos.is_open": False, "order.is_pending": False}
+    assert rt.records[1]["portfolio"][0]["rules"][0]["read"] == {"pos.is_open": True, "order.is_pending": False}
+
+
+def test_a_rule_skipped_after_it_was_evaluated_keeps_its_evaluation():
+    held_long = {"id": "r3", "label": "Held long", "priority": 10,
+                 "when": {"type": "gt", "left": _ref("pos", "days_held"), "right": _lit(100)},
+                 "then": [{"type": "exit_fraction", "fraction": _lit(1)}]}
+    rt, _, _ = _buy_then_decide(_with_risk(STOP_EXIT, _initial_stop(5.0), held_long))
+    rules = {r["id"]: r for r in rt.records[1]["risk"][0]["rules"]}
+    # r0's full exit in pass 2 stopped r3; the record keeps r3's pass 1 evaluation.
+    assert (rules["r3"]["status"], rules["r3"]["pass"], rules["r3"]["read"]) == ("false", 1, {"pos.days_held": 0})
+    assert rules["r0"]["read"] == {"pos.stop": 507.0, "pos.last_price": 505.0}

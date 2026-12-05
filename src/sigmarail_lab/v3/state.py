@@ -56,6 +56,10 @@ class Position:
     lowest_price: float
     initial_stop: float | None = None
     stop: float | None = None
+    #: ADR 0061 rule 1: the rule whose effect set ``stop``: a Risk ``set_stop`` rule, or the
+    #: Execution rule whose order attached the stop. ``None`` when no rule is known (a stop
+    #: restored from state written before this field).
+    stop_rule: str | None = None
     #: ADR 0040: the setup of the candidate whose entry opened the position. Adds keep it;
     #: a full close removes the position and with it the setup.
     entry_setup: str | None = None
@@ -86,6 +90,8 @@ class OrderState:
     #: ADR 0028 rule 3: the protective sell stop (raw) a buy carries; it becomes the
     #: position's stop when the buy fills.
     attach_stop: float | None = None
+    #: The Execution rule whose order carries ``attach_stop`` (ADR 0061 rule 1).
+    attach_stop_rule: str | None = None
     #: Shares this order has filled, so an order that expires after a partial fill is
     #: recorded ``partial`` (ADR 0028 rule 6).
     filled: int = 0
@@ -218,7 +224,7 @@ class StateBook:
         return self.orders.setdefault(symbol, OrderState())
 
     def order_submitted(self, symbol: str, quantity: int, entry_setup: str | None = None,
-                        attach_stop: float | None = None) -> None:
+                        attach_stop: float | None = None, attach_stop_rule: str | None = None) -> None:
         """Record a submitted order. ``entry_setup`` names the setup of a buy order: the fill
         that opens a position takes it (ADR 0040), and an add records it (ADR 0044).
         ``attach_stop`` is a buy's protective stop (ADR 0028 rule 3)."""
@@ -232,6 +238,7 @@ class StateBook:
         order.last_status = "submitted"
         order.entry_setup = entry_setup if quantity > 0 else None
         order.attach_stop = attach_stop
+        order.attach_stop_rule = attach_stop_rule if attach_stop is not None else None
         order.filled = 0
 
     def order_rejected(self, symbol: str) -> None:
@@ -249,6 +256,7 @@ class StateBook:
         order.last_status = "partial" if order.filled else "canceled"
         order.end_entry()
         order.attach_stop = None
+        order.attach_stop_rule = None
 
     def fill(self, symbol: str, quantity: int, price: float, fee: float = 0.0) -> None:
         """Apply a fill of ``quantity`` shares (negative sells) at a raw ``price``."""
@@ -286,10 +294,11 @@ class StateBook:
         if quantity > 0 and order.attach_stop is not None and symbol in self.positions:
             # ADR 0028 rule 3: the attached stop becomes the position's stop, and its
             # initial_stop when it has none (ADR 0044 rule 3).
-            self.set_stop(symbol, order.attach_stop)
+            self.set_stop(symbol, order.attach_stop, rule=order.attach_stop_rule)
         if not order.pending_quantity:
             order.end_entry()  # the order is done; the next buy is a new entry
             order.attach_stop = None
+            order.attach_stop_rule = None
 
     def _record_entry(self, pos: Position, order: OrderState, quantity: int, price: float) -> None:
         """ADR 0044: count the order once as an entry; its fills set the entry's average price.
@@ -324,13 +333,15 @@ class StateBook:
 
     # ----- slot effects ---------------------------------------------------------------
 
-    def set_stop(self, symbol: str, price: float) -> None:
+    def set_stop(self, symbol: str, price: float, rule: str | None = None) -> None:
+        """Set the position's stop; ``rule`` names the rule that set it (ADR 0061 rule 1)."""
         pos = self.positions.get(symbol)
         if pos is None:
             raise StateError(f"{symbol}: set_stop needs an open position")
         if pos.initial_stop is None:
             pos.initial_stop = price
         pos.stop = price
+        pos.stop_rule = rule
 
     def cooldown(self, symbol: str, sessions: int) -> None:
         sym = self.symbols.setdefault(symbol, SymbolState())
