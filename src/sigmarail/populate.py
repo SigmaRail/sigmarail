@@ -142,9 +142,11 @@ class DataPopulator:
     # (--plan, which must not register views).
     use_file_specs = False
     # Restated tickers refresh in batches of this many tickers, over date
-    # chunks of this many days (ADR 0031: full history, few tickers).
+    # chunks of this many days (ADR 0031: full history, few tickers). A chunk spans at most
+    # 97 calendar months, under ClickHouse's default of 100 partitions per INSERT block for
+    # the monthly-partitioned targets (toYYYYMM); 3650 days wrote ~121 and failed (#363).
     SCOPED_TICKER_BATCH = 250
-    SCOPED_CHUNK_DAYS = 3650
+    SCOPED_CHUNK_DAYS = 2920
     # An all-tickers range longer than this, for a per-ticker transform that takes a
     # ticker scope, runs the same way: ticker batches over long date chunks (#238).
     # Each statement reads its lookback (400 days for daily_metrics_derived) for every
