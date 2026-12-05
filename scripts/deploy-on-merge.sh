@@ -22,7 +22,9 @@ REPO="${SIGMARAIL_PRIMARY_CHECKOUT:-$HOME/FinanceProjects/sigmarail}"
 COMPOSE_FILE="$REPO/deploy/compose.primary.yml"
 OPERATOR_ISSUE="${SIGMARAIL_OPERATOR_ISSUE:-121}"
 GH_REPO="${SIGMARAIL_GH_REPO:-SigmaRail/sigmarail}"
-LOCK_DIR="${TMPDIR:-/tmp}/sigmarail-deploy.lock"
+# /tmp, not $TMPDIR: the runner service and a login shell must see the same lock.
+LOCK_DIR="/tmp/sigmarail-deploy.lock"
+SLOT="$REPO/scripts/docker-slot.sh"
 ALL_SERVICES="backend backtest-worker frontend mcp-server mcp-gateway data-updater"
 
 DRY_RUN=0
@@ -62,9 +64,10 @@ running_revision() {
 busy_reason() {
   case "$1" in
     backtest-worker)
-      local slot holder
-      slot="$("$REPO/scripts/docker-slot.sh" status 2>/dev/null)"
-      holder="$(printf '%s' "$slot" | sed -n 's/^held: [^|]*|\([^|]*\)|.*/\1/p')"
+      # Checked for real when the deploy takes the Docker slot (see take_slot); this only
+      # reports a running backtest early.
+      local holder
+      holder="$("$SLOT" status 2>/dev/null | sed -n 's/^held: [^|]*|\([^|]*\)|.*/\1/p')"
       [ "$holder" = live ] && echo "a live backtest holds the Docker slot"
       ;;
     data-updater)
@@ -112,6 +115,15 @@ verify() {
   return 1
 }
 
+# The worker starts a LEAN container only while it holds the Docker slot (#197), so holding
+# the slot while the worker is recreated means no backtest can start or be cut off mid-deploy.
+SLOT_OWNER=""
+take_slot() {
+  SLOT_OWNER="deploy-$1"
+  "$SLOT" acquire "$SLOT_OWNER" 0 1800 2>/dev/null || { SLOT_OWNER=""; return 1; }
+}
+give_slot() { [ -n "$SLOT_OWNER" ] && "$SLOT" release "$SLOT_OWNER" >/dev/null 2>&1; SLOT_OWNER=""; }
+
 compose_up() {
   local rev="$1"; shift
   ( cd "$REPO" && env -u SIGMARAIL_LEAN_IMAGE SIGMARAIL_BUILD_REVISION="$rev" \
@@ -134,7 +146,7 @@ if ! mkdir "$LOCK_DIR" 2>/dev/null; then
   rm -rf "$LOCK_DIR" && mkdir "$LOCK_DIR" || exit 2
 fi
 echo $$ > "$LOCK_DIR/pid"
-trap 'rm -rf "$LOCK_DIR"' EXIT
+trap 'give_slot; rm -rf "$LOCK_DIR"' EXIT
 
 # Bring the primary checkout to origin/main; never anything but a fast-forward.
 if [ "$(git -C "$REPO" rev-parse --abbrev-ref HEAD)" != main ]; then
@@ -166,6 +178,10 @@ for svc in $SERVICES; do
   say "$svc: $old -> $NEW; changed: $(echo $changed)"
   [ "$DRY_RUN" = 1 ] && { done_list="$done_list $svc"; continue; }
 
+  if [ "$svc" = backtest-worker ] && ! take_slot "$NEW"; then
+    say "$svc: deferred, the Docker slot is held ($("$SLOT" status 2>/dev/null))"
+    deferred=1; deferred_list="$deferred_list $svc"; continue
+  fi
   image="$(image_of "$svc")"
   docker image tag "$image" "${image%:main}:previous" 2>/dev/null
   if [ "$svc" = data-updater ]; then
@@ -186,6 +202,7 @@ for svc in $SERVICES; do
       log_issue "Deploy $NEW: \`$svc\` failed verification ($detail); not rolled back automatically."
     fi
   fi
+  [ "$svc" = backtest-worker ] && give_slot
 done
 
 if [ -n "$done_list" ]; then

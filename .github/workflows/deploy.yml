@@ -16,8 +16,10 @@ on:
         required: false
         default: ""
 
+# One group for everything that changes the production machine (deploys now; data jobs
+# and the nightly as they move to workflows), so they never overlap.
 concurrency:
-  group: deploy
+  group: production
   cancel-in-progress: false
 
 permissions:
