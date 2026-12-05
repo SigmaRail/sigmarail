@@ -7,7 +7,7 @@ This is the current contract: each surface other code, documents or agents depen
 
 ## Change rules (ADR 0066)
 
-- **Add** to a surface: an accepted record whose Need is on the path to #33's next open milestone ([0063](../adr/0063-scope-gate.md)).
+- **Add** to a surface: an accepted record whose Need is on the `mvp-path` toward #33 M3, the current target ([0063](../adr/0063-scope-gate.md)).
 - **Remove, rename or redefine** an existing part of a surface: the owner's yes, quoted with its link in the record. Redefining means an existing field, node, operation or column changes meaning, for example [0042](../adr/0042-unpriced-symbols.md) moving an unpriced holding from a runtime skip to the author's rule.
 - **Carry out a removal an accepted record already decided** (for example [0038](../adr/0038-v3-validate-in-mcp.md)'s schema 2 tools): no further approval.
 - A build never reopens an accepted record. It stops and reports.
@@ -39,6 +39,8 @@ Accepted decisions the code does not yet follow. Each is an issue for the Lead's
 |---|---|---|
 | [0025](../adr/0025-v3-only.md), [0038](../adr/0038-v3-validate-in-mcp.md) | The schema 2 MCP tools and `sigmarail_spec/strategy/` pipeline code are still served; there is no version 3 validate tool. The MCP's own instructions still point agents to the pipeline and portfolio schemas. | [#123](https://github.com/SigmaRail/sigmarail/issues/123) |
 | [0036](../adr/0036-risk-sign-off.md), [0037](../adr/0037-validator-gate.md) | No sign-off or Validator decision is recorded anywhere, and runs carry no evidence status. Promotion to paper (0065 rule 8) depends on both. | none yet |
-| [0061](../adr/0061-run-facts-and-tab-readers.md) | Rules 1 and 4 (kept by 0064) are not built. | [#327](https://github.com/SigmaRail/sigmarail/issues/327), [#329](https://github.com/SigmaRail/sigmarail/issues/329), [#330](https://github.com/SigmaRail/sigmarail/issues/330) |
+| [0061](../adr/0061-run-facts-and-tab-readers.md) | Rules 1, 4 and 6 (kept by 0064) are not built. | [#327](https://github.com/SigmaRail/sigmarail/issues/327), [#329](https://github.com/SigmaRail/sigmarail/issues/329), [#330](https://github.com/SigmaRail/sigmarail/issues/330), [#331](https://github.com/SigmaRail/sigmarail/issues/331) |
 | [0022](../adr/0022-structure-bands-and-extension.md), [0023](../adr/0023-breadth-by-universe.md) | Partly built: `ema21d` is computed in code (#337), production fill pending; the bands, extension metrics and per-universe breadth are not. | [#77](https://github.com/SigmaRail/sigmarail/issues/77) |
 | [0058](../adr/0058-entry-values.md) | Not built. | [#271](https://github.com/SigmaRail/sigmarail/issues/271) |
+| [0017](../adr/0017-rs-rating-pool.md) | `rs_rating` is still one percentile over stocks and funds together (`49-schema-relative_strength_ranks.sql`); the per-pool ranking is not built, and `pool` is only on `relative_strength_base`. | none yet |
+| [0045](../adr/0045-group-limits.md) | Studio has no allocation editor for group limits. | [#230](https://github.com/SigmaRail/sigmarail/issues/230) |
