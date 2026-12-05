@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The production machine's coordinator: every two minutes it runs scripts/deploy-on-merge.sh
+     from the primary checkout. Installed by scripts/install-operator-agent.sh, which replaces
+     __HOME__; don't load this file directly. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>org.sigmarail.operator</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__HOME__/FinanceProjects/sigmarail/scripts/deploy-on-merge.sh</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>StartInterval</key>
+  <integer>120</integer>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/sigmarail-operator.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/sigmarail-operator.log</string>
+</dict>
+</plist>
