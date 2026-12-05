@@ -105,6 +105,9 @@ def test_a_filled_entry_takes_its_attached_stop():
     rt.decide(context(2, cash=100_000.0 - 490 * 102.0, qty=490, avg=102.0, last=filled))
     pos = rt.book.positions["SPY"]
     assert (pos.stop, pos.initial_stop) == (pytest.approx(92.0), pytest.approx(92.0))
+    # ADR 0061 rule 1: the session record names the stop in force and the rule that set it.
+    assert rt.records[0]["stops"] == []
+    assert rt.records[-1]["stops"] == [{"symbol": "SPY", "stop": pytest.approx(92.0), "rule": "e_buy"}]
 
 
 def test_order_prices_from_before_a_split_at_the_open_are_rescaled():
