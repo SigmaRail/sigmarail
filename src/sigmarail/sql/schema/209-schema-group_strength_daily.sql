@@ -34,7 +34,7 @@ SETTINGS index_granularity = 8192;
 -- broad_market_constituents liquidity bar; ADR 0020 and 0032) and PIT-classified via
 -- ASOF-joined ticker_classification_daily (#164) — no lookahead.
 -- Score = mean of method-1 (mean member component pct) and method-2
--- (breadth: share of members at pct >= 0.80), mirroring Deepvue's two
+-- (breadth: share of members at pct >= 0.80), mirroring common screeners' two
 -- methodologies. group_rank percentiles score across groups within
 -- (date, level, horizon); rank_change_1d diffs the prior session.
 --

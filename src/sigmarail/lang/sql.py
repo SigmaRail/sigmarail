@@ -139,6 +139,9 @@ class _Lowering:
     series: HistorySeries | None = None
     #: The price basis of a checked node, for ``as_raw`` (ADR 0043); the query compiler supplies it.
     basis: Callable[[Node], str] | None = None
+    #: Expressions every ``rank`` is also partitioned by, such as the session date in a statement
+    #: over a date range (ADR 0051 rule 4); empty in a one-session statement.
+    rank_partition: tuple[exp.Expression, ...] = ()
 
     def __call__(self, node: Node) -> exp.Expression:
         if self.series is not None and isinstance(node, HISTORY_TYPES):
@@ -284,7 +287,9 @@ def _rank(n: Rank, lo: _Lowering) -> exp.Expression:
     descending_is_top = n.direction == "desc"
 
     def window(func: exp.Expression, *, ordered: bool, frame: str | None = None) -> exp.Expression:
-        partition = [lo(n.within)] if n.within is not None else []
+        partition = [p.copy() for p in lo.rank_partition]
+        if n.within is not None:
+            partition.append(lo(n.within))
         partition.append(exp.Is(this=_paren(value.copy()), expression=exp.Null()))
         order = (exp.Order(expressions=[exp.Ordered(this=value.copy(), desc=not descending_is_top)])
                  if ordered else None)
@@ -484,7 +489,7 @@ assert set(LOWERINGS) == set(NODE_TYPES), "every expression node needs a SQL low
 def lower(
     node: Node, *, column: ColumnResolver, params: SqlParams | None = None,
     population: exp.Expression | None = None, series: HistorySeries | None = None,
-    basis: Callable[[Node], str] | None = None,
+    basis: Callable[[Node], str] | None = None, rank_partition: tuple[exp.Expression, ...] = (),
 ) -> tuple[exp.Expression, SqlParams]:
     """Lower ``node`` to a sqlglot expression and the parameters it uses.
 
@@ -493,7 +498,8 @@ def lower(
     History nodes need ``series`` and ``as_raw`` needs ``basis`` (see :mod:`sigmarail.lang.query_sql`).
     """
     params = params or SqlParams()
-    return _Lowering(column, params, population=population, series=series, basis=basis)(node), params
+    return _Lowering(column, params, population=population, series=series, basis=basis,
+                     rank_partition=tuple(rank_partition))(node), params
 
 
 def to_sql(node: Node, *, column: ColumnResolver, params: SqlParams | None = None) -> tuple[str, dict[str, Any]]:
