@@ -51,6 +51,7 @@ service failed, 2 a usage or checkout problem, 3 something was deferred.
 ```bash
 scripts/deploy-on-merge.sh --dry-run            # what it would do now, changing nothing
 scripts/deploy-on-merge.sh backend frontend     # check only these services
+scripts/deploy-on-merge.sh --force backend      # redeploy even if unchanged (busy checks still apply)
 scripts/install-operator-agent.sh status        # is the agent loaded, and its last exit code
 tail -f ~/Library/Logs/sigmarail-operator.log
 ```

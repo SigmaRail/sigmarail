@@ -2,7 +2,10 @@
 # Deploy what merged: rebuild only the live services whose source changed since the revision
 # they run, verify each one, roll back a failed one, and log the result on the Operator issue.
 #
-#   scripts/deploy-on-merge.sh [--dry-run] [service ...]
+#   scripts/deploy-on-merge.sh [--dry-run] [--verbose] [--force] [service ...]
+#
+# --force redeploys the named services even when their source hasn't changed; the busy
+# checks still apply.
 #
 # Runs from the primary checkout (~/FinanceProjects/sigmarail), which it fast-forwards to
 # origin/main first. With no services named, it checks every live service. A service that is
@@ -38,12 +41,14 @@ ALL_SERVICES="backend backtest-worker frontend mcp-server mcp-gateway data-updat
 
 DRY_RUN=0
 VERBOSE=0
+FORCE=0
 REQUESTED=""
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=1; VERBOSE=1 ;;
     --verbose) VERBOSE=1 ;;
-    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --force) FORCE=1 ;;
+    -h|--help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "unknown option: $arg" >&2; exit 2 ;;
     *) REQUESTED="$REQUESTED $arg" ;;
   esac
@@ -196,7 +201,10 @@ for svc in $SERVICES; do
   if [ -n "$old" ] && git -C "$REPO" cat-file -e "$old^{commit}" 2>/dev/null; then
     # shellcheck disable=SC2086
     changed="$(git -C "$REPO" diff --name-only "$old" origin/main -- $paths deploy/compose.primary.yml | head -5)"
-    [ -z "$changed" ] && { note "$svc: up to date at $old"; continue; }
+    if [ -z "$changed" ]; then
+      [ "$FORCE" = 1 ] || { note "$svc: up to date at $old"; continue; }
+      changed="(forced)"
+    fi
   else
     changed="(running revision '${old:-none}' unknown)"
   fi
