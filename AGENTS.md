@@ -53,8 +53,8 @@ The root `spec/` contains SigmaRail implementation manifests. The package's
   stacks run from one, and no absolute paths into one are committed.
 - Worktrees share the stash. Do not use bare `git stash`; set work aside with a temporary commit.
 - Preserve existing changes and inspect status before editing or committing.
-- Follow the nearest component guidance and existing focused validation commands. Use synthetic
-  data for tests; do not write to production ClickHouse or perform live broker actions.
+- Follow the nearest component guidance and existing focused validation commands. Tests use
+  synthetic data and never touch production ClickHouse. No live broker actions.
 - Regenerate Spec artifacts with `packages/sigmarail-spec/tools/build.py` and the LEAN subset with
   `packages/sigmarail-spec/tools/sync_lean_vendor.py`; review generated diffs.
 - Do not commit credentials, local runtime output, or user data.
@@ -66,26 +66,21 @@ Several agent sessions work here at once, each in one role ([ADR 0035](docs/adr/
 `cycle` and `research-cycle` skills; those skills hold the Lead's procedure. Every other session
 follows these rules:
 
-- **Follow the Lead.** Carry out your brief and the Lead's later instructions as written. Report on
-  GitHub: post the status block from your brief as a comment on your pull request (or the issue),
-  with links to artifacts, never retold content. Message the Lead only for a blocker that needs an
-  answer, and never other sessions. If the brief looks wrong, report once with evidence, then
-  follow the answer. Don't poll CI; the Lead comments on the pull request if `ci-ok` fails.
+- **No one waits on the owner.** Agents decide, act, and report what they did; the owner
+  redirects when they disagree. Never end a turn waiting for an answer: finish what you can,
+  record what is held and why, and carry on.
+- **Follow the Lead.** Carry out your brief and the Lead's later instructions. Report on GitHub:
+  post the status block from your brief as a comment on your pull request, with links, never
+  retold content. If the brief looks wrong, say so once with evidence and follow the answer.
 - **Claim before you start.** Run `scripts/agent-board.py claim <issue> <type>/<issue>-<slug>
   --session "<chat title>" --area <area>`. It creates the branch and worktree and fails if the
   issue is taken. Stay in your brief's file area. Session names stay out of issues, pull requests
   and commits, because the repository is public.
-- **Deliver a pull request** that says `Closes #<n>` or `Part of #<n>`. Reviewer agents review
-  it; fix their findings in it. The Lead merges on green `ci-ok` and deploys.
-- **Limits.** Stop and report when you reach your brief's step limit (default 3 review rounds or
-  attempts at one failure) or elapsed limit (default 2 h).
-- **Read before you commit.** Read every pending message before a push marked ready, a run, or
-  any production action.
-- **Don't end another session's work** (redeploy, cancel, reset) without the Lead.
-- **No claims about others without a source.** Link where the owner, the Lead or a session said it.
-- **Production writes need the owner's yes**, given through the Lead. Before a write that
-  rewrites existing data, snapshot the tables it rewrites and record the names on the Operator
-  issue. Log every production action there in one line.
+- **Deliver a pull request**, not a draft, that says `Closes #<n>` or `Part of #<n>`, once
+  focused tests pass locally. Fix reviewer findings and CI failures in it until `ci-ok` passes.
+  The Lead merges on green and deploys.
+- **Production writes:** snapshot the tables a write rewrites first, and log every production
+  action as one line on the Operator issue (#121).
 - **Done means verified live**: merged, deployed, and the behaviour observed on the running stack.
 
 ## Test containers
@@ -120,9 +115,8 @@ containers must be recognisable and removable without touching the live stack.
 
 - Read production ClickHouse only through the data-updater container's own connection:
   `docker exec sigmarail-data-updater-1 python -c "from sigmarail.database import get_client; ..."`.
-  Never use stored credentials. Any write, load, populate or `schema --apply` needs the owner's
-  explicit approval for that action. Production also holds views defined in no source file;
-  audit `system.tables` as well as the repository.
+  Never use stored credentials. Production also holds views defined in no source file; audit
+  `system.tables` as well as the repository.
 - Run the lean-smoke tests locally with `scripts/lean-smoke-local.sh [image]`. It uses CI's exact
   command and refuses to start while a test container or LEAN container is running.
 - The LEAN runtime is the fork `SigmaRail/Lean`. Its working branch is `SigmaRail/master`; `master`
