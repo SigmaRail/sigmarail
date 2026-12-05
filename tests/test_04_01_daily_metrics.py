@@ -5,7 +5,7 @@ source-level validation against pandas calculations.
 
 import logging
 import os
-from datetime import date, timedelta
+from datetime import date
 import calendar
 import pandas as pd
 import pytest
@@ -209,123 +209,59 @@ class TestHighLowCalculations:
 
 
 class TestEMACalculations:
-    """Validates Exponential Moving Average calculations."""
+    """Validates the stored EMAs against their definition (ADR 0022, ADR 0057).
+
+    ``emaNd`` is the N-session EMA of split-adjusted ``close``: alpha 2/(N+1), seeded with the SMA
+    of the ticker's first N price rows on its N-th row. It is a fold over the ticker's whole
+    series, so the reference reads every price row the transform reads (SEP/SFP rows with a close,
+    on sessions of ``daily_price_sequence``), not a lookback window. ClickHouse's
+    ``exponentialMovingAverage`` decays by half-life and has no SMA seed, so it is not a reference.
+    """
 
     ticker = "AAPL"
     end_date_of_interest = date(2024, 12, 31)
 
-    @pytest.mark.parametrize("window", [21, 30, 130])
+    @staticmethod
+    def _fold(closes: list[float], n: int) -> float | None:
+        if len(closes) < n:
+            return None
+        alpha, ema = 2 / (n + 1), sum(closes[:n]) / n
+        for x in closes[n:]:
+            ema = alpha * x + (1 - alpha) * ema
+        return ema
+
+    @pytest.mark.parametrize("window", [21, 50])
     def test_ema_calculation(
         self, db_client, daily_metrics_for_validation: pd.DataFrame, window: int
     ):
-        """
-        Validates the chunked EMA calculation against two independent sources:
-        1. A definitive, non-chunked ClickHouse query that mirrors the production transform.
-        2. An independent pandas calculation using the `halflife` parameter to match
-           ClickHouse's documented algorithm.
-        """
-        logger.info(
-            f"--- Test: Validating ema{window}d for {self.ticker} on {self.end_date_of_interest} ---"
-        )
         col_name = f"ema{window}d"
-
-        # 1. Get the pre-calculated EMA value from the production (chunked) process
         metric_row = daily_metrics_for_validation[
             (daily_metrics_for_validation["ticker"] == self.ticker)
             & (daily_metrics_for_validation["date"] == self.end_date_of_interest)
         ]
         assert not metric_row.empty
         db_value = metric_row[col_name].iloc[0]
-        if pd.isna(db_value):
-            pytest.skip(
-                f"No ema{window}d in daily_metrics for {self.ticker} on {self.end_date_of_interest} "
-                "(insufficient history in test fixture for chunked EMA)."
-            )
 
-        # 2. Define queries to get the definitive value from ClickHouse and the
-        #    source data for manual validation. It is critical that both queries
-        #    operate on the exact same underlying data source.
-
-        # To perfectly replicate the production transform, we must first determine the
-        # exact chunk boundaries that would be used for our date of interest.
-        # The production lookback is based on the chunk_start_date.
-        chunk_start_date = self.end_date_of_interest.replace(day=1)
-        # Get the end of the month without external dependencies
-        next_month_start = (chunk_start_date.replace(day=28) + timedelta(days=4)).replace(day=1)
-        chunk_end_date = next_month_start - timedelta(days=1)
-    
-        chunk_start_date_str = chunk_start_date.strftime('%Y-%m-%d')
-        chunk_end_date_str = chunk_end_date.strftime('%Y-%m-%d')
-    
-        # This is the single source of truth query, perfectly replicating the new production transform.
-        base_query = f"""
-            WITH lookback_window AS (
-                SELECT greatest(
-                    toInt64(1),
-                    (SELECT trade_day_num FROM daily_price_sequence WHERE date >= toDate('{chunk_start_date_str}') ORDER BY date ASC LIMIT 1) - 350
-                ) AS start_trade_day_num
-            ),
-            lookback_start_date AS (
-                SELECT date AS start_date FROM daily_price_sequence WHERE trade_day_num = (SELECT start_trade_day_num FROM lookback_window)
-            ),
-            price_data_with_adjustments AS (
-                SELECT 
-                    p.ticker, p.date, s.trade_day_num, p.open, p.high, p.low, p.close, p.volume, p.closeadj, p.closeunadj,
-                    CASE WHEN p.close IS NOT NULL AND p.close != 0 THEN p.closeadj / p.close ELSE 1.0 END AS adj_factor
-                FROM (
-                    SELECT p.ticker, p.date, p.open, p.high, p.low, p.close, p.volume, p.closeadj, p.closeunadj
-                    FROM sep AS p FINAL
-                    INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` = 'SEP'
-                    WHERE p.date BETWEEN (SELECT start_date FROM lookback_start_date) AND toDate('{chunk_end_date_str}')
-                    UNION ALL
-                    SELECT p.ticker, p.date, p.open, p.high, p.low, p.close, p.volume, p.closeadj, p.closeunadj
-                    FROM sfp AS p FINAL
-                    INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` = 'SFP'
-                    WHERE p.date BETWEEN (SELECT start_date FROM lookback_start_date) AND toDate('{chunk_end_date_str}')
-                ) p
-                JOIN daily_price_sequence s ON p.date = s.date
-            ),
-            price_data_with_true_range AS (
-                SELECT *,
-                    `open` * adj_factor AS openadj, high * adj_factor AS highadj, low * adj_factor AS lowadj,
-                    greatest(
-                        high * adj_factor - low * adj_factor,
-                        abs(high * adj_factor - lagInFrame(closeadj, 1) OVER (PARTITION BY ticker ORDER BY date)),
-                        abs(low * adj_factor - lagInFrame(closeadj, 1) OVER (PARTITION BY ticker ORDER BY date))
-                    ) AS true_range
-                FROM price_data_with_adjustments
-            )
-        """
-    
-        # Get the definitive ClickHouse value by applying the final EMA calculation
-        # to our source-of-truth query.
-        definitive_ema_query = f"""
-            {base_query}
-            , metrics AS (
-                SELECT
-                    ticker,
-                    date,
-                    exponentialMovingAverage(2 / ({window} + 1))(closeadj, trade_day_num) OVER (PARTITION BY ticker ORDER BY date ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS live_ema
-                FROM price_data_with_true_range
-            )
-            SELECT live_ema
-            FROM metrics
-            WHERE date = toDate('{self.end_date_of_interest.strftime('%Y-%m-%d')}') AND ticker = '{self.ticker}'
-        """
-        definitive_value = db_client.command(definitive_ema_query)
-        if definitive_value is None or (isinstance(definitive_value, float) and np.isnan(definitive_value)):
-            pytest.skip("Definitive EMA query returned no value for this fixture window.")
-
-        # This is the most critical assertion. It proves our test query, which is a
-        # replica of the production transform, produces the same result as the
-        # production transform itself.
-        logger.info(f"Production (chunked) ema{window}d: {db_value}")
-        logger.info(f"Definitive (non-chunked) ema{window}d: {definitive_value}")
-        assert db_value == pytest.approx(np.float64(definitive_value), rel=1e-5)
-
-                # 3. The definitive query above is sufficient validation.
-        #    The manual calculation was removed as it was not accurately replicating
-        #    ClickHouse's internal EMA implementation with the standard alpha formula.
+        rows = db_client.query(f"""
+            SELECT p.date, p.close
+            FROM (
+                SELECT p.ticker, p.date, p.close FROM sep AS p FINAL
+                INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
+                UNION ALL
+                SELECT p.ticker, p.date, p.close FROM sfp AS p FINAL
+                INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
+            ) AS p
+            WHERE p.ticker = '{self.ticker}' AND p.close IS NOT NULL
+              AND p.date <= toDate('{self.end_date_of_interest}')
+              AND p.date IN (SELECT date FROM daily_price_sequence FINAL)
+            ORDER BY p.date
+        """).result_rows
+        reference = self._fold([float(close) for _, close in rows], window)
+        logger.info(f"Stored ema{window}d: {db_value}; reference over {len(rows)} rows: {reference}")
+        if reference is None:
+            assert pd.isna(db_value), f"{col_name} is set before the ticker's {window}th price row"
+        else:
+            assert db_value == pytest.approx(reference, rel=1e-9)
 
 
 class TestATRCalculations:
