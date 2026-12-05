@@ -248,6 +248,15 @@ class ScreenStore:
     def get(self, screen_hash_: str) -> Optional[Registered]:
         return next((r for r in self.registered() if r.screen_hash == screen_hash_), None)
 
+    def span(self, screen_hash_: str) -> Optional[Tuple[Optional[date], Optional[date]]]:
+        """One mask's valid span from the registry alone, or None when it is not registered.
+        Readers of stored facts need no references."""
+        rows = self._query(
+            f"SELECT first_session, last_session FROM {REGISTRY} FINAL WHERE screen_hash = {{h:String}}",
+            {"h": screen_hash_},
+        )
+        return (_date(rows[0][0]), _date(rows[0][1])) if rows else None
+
     def _version(self) -> datetime:
         """A row version that grows with every write, even two in one millisecond."""
         now = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -653,13 +662,14 @@ def screen_facts(
 
     query, params = document_query(document)
     h = screen_hash(screen_mask(query, params=params))
-    known = ScreenStore(client).get(h)
-    if known is None or known.first_session is None or known.last_session is None:
+    known = ScreenStore(client).span(h)
+    if known is None or known[0] is None or known[1] is None:
         return {"stored": False, "screen_hash": h, "reason": "not registered" if known is None else "backfill pending"}
-    lo, hi = max(start, known.first_session), min(end, known.last_session)
+    first, last = known
+    lo, hi = max(start, first), min(end, last)
     out: Dict[str, Any] = {
-        "stored": True, "screen_hash": h, "first_session": known.first_session.isoformat(),
-        "last_session": known.last_session.isoformat(), "start_date": lo.isoformat(), "end_date": hi.isoformat(),
+        "stored": True, "screen_hash": h, "first_session": first.isoformat(),
+        "last_session": last.isoformat(), "start_date": lo.isoformat(), "end_date": hi.isoformat(),
         "conventions": CONVENTIONS,
     }
     if lo > hi:
