@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (2026-12-02, #258), by the Lead (ADR 0048)
 - **Date:** 2026-12-02
+- **Amended:** 2026-12-05 (#339), rule 3: references move from the registry row to `screen_refs`
 - **Context doc:** [strategy-expression-architecture.md §4.4 Queries](../architecture/strategy-expression-architecture.md#44-queries). Builds on 0002, 0003, 0014, 0018, 0031, 0032, 0034, 0039 and 0047. Issue #257.
 
 ## Decision
@@ -16,8 +17,9 @@
    - the normalised mask;
    - the `sql_hash` of the range statement that built it;
    - its refresh grain (rule 6);
-   - its first and last stored session;
-   - the saved screens and strategy revisions that use it.
+   - its first and last stored session, the span of valid rows.
+
+   `screen_refs (screen_hash, ref, run, referenced)` holds one row per reference: each saved screen, strategy revision and run that uses the mask (rule 5). Only the backend writes reference rows, and it writes nothing else. Only populate writes the registry's spans. A writer that rewrote the whole registry row could otherwise put back a span that populate had just shrunk before a screener rewrite, or drop a reference added meanwhile.
 
    Feature values are not copied. Readers join the screener row of the same date and ticker.
 4. **One statement per range, defined by the per-date statement.** SigmaRail core lowers the mask over a date range (0018). On every date, its result must equal what `query_to_sql` returns for that `as_of`:
