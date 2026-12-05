@@ -1565,7 +1565,7 @@ class DataPopulator:
         """The stored-screen tables, or None until all of them exist (before their first deploy)."""
         from sigmarail import screen_store as ss
 
-        tables = (ss.REGISTRY, ss.MEMBERSHIP, ss.METRICS, ss.SECTORS)
+        tables = (ss.REGISTRY, ss.REFS, ss.MEMBERSHIP, ss.METRICS, ss.SECTORS)
         found = self.client.query(
             "SELECT count() FROM system.tables WHERE database = currentDatabase() AND name IN {names:Array(String)}",
             parameters={"names": list(tables)},

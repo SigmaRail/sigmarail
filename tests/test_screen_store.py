@@ -117,21 +117,38 @@ def test_year_chunks_split_a_backfill_at_calendar_years():
 
 
 class _Registry:
-    """screen_registry as a dict, answering ScreenStore's reads and inserts."""
+    """screen_registry and screen_refs as dicts, answering ScreenStore's reads and inserts."""
 
     def __init__(self):
-        self.rows: dict[str, list] = {}
+        self.rows: dict[str, dict] = {}
+        self.refs: dict[tuple, dict] = {}
+        self.inserts: list[str] = []
 
     def insert(self, table, rows, column_names=None):
-        assert table == ss.REGISTRY
+        self.inserts.append(table)
         for row in rows:
-            self.rows[row[0]] = dict(zip(column_names, row))
+            record = dict(zip(column_names, row))
+            if table == ss.REGISTRY:
+                assert "saved_refs" not in record, "references are never written to the registry row"
+                self.rows[record["screen_hash"]] = record
+            else:
+                assert table == ss.REFS
+                self.refs[(record["screen_hash"], record["ref"], record["run"])] = record
 
     def query(self, sql, parameters=None, settings=None):
         from types import SimpleNamespace
+        if "FROM screen_refs" in sql:
+            out = []
+            for h in sorted({k[0] for k in self.refs}):
+                rows = [r for k, r in self.refs.items() if k[0] == h]
+                saved = [r["ref"] for r in rows if not r["run"] and r["referenced"]]
+                runs = [r["ref"] for r in rows if r["run"]]
+                ended = [r["ended_at"] for r in rows if not r["run"] and not r["referenced"]]
+                out.append((h, saved, runs, len(ended), max(ended) if ended else datetime(1970, 1, 1)))
+            return SimpleNamespace(result_rows=out)
         assert "FROM screen_registry" in sql
-        out = [(r["screen_hash"], r["mask"], r["sql_hash"], r["first_session"], r["last_session"],
-                r["saved_refs"], r["run_refs"], r["unreferenced_since"]) for _, r in sorted(self.rows.items())]
+        out = [(r["screen_hash"], r["mask"], r["sql_hash"], r["first_session"], r["last_session"])
+               for _, r in sorted(self.rows.items())]
         return SimpleNamespace(result_rows=out)
 
 
@@ -159,6 +176,33 @@ def test_a_mask_is_shared_and_dropped_30_days_after_its_last_saved_reference():
     assert store.expired(now=datetime(2027, 1, 1)) == []
 
 
+def test_registering_a_known_reference_again_writes_nothing():
+    reg = _Registry()
+    store = ss.ScreenStore(reg)
+    h = store.register(QUERY, ref="screen:1", params={"min_rs": 80})
+    store.register(QUERY, ref="strategy:7@3", run=True, params={"min_rs": 80})
+    reg.inserts.clear()
+    assert store.register(QUERY, ref="screen:1", params={"min_rs": 80}) == h
+    assert store.register(QUERY, ref="strategy:7@3", run=True, params={"min_rs": 80}) == h
+    assert reg.inserts == [], "idempotent: the one-time command can run again"
+    store.register(QUERY, ref="strategy:7@3", params={"min_rs": 80})
+    assert reg.inserts == [ss.REFS], "the same ref as a saved reference is new, and only a ref row is written"
+
+
+def test_references_never_rewrite_a_known_registry_row_or_its_span():
+    reg = _Registry()
+    store = ss.ScreenStore(reg)
+    h = store.register(QUERY, ref="screen:1", params={"min_rs": 80})
+    assert reg.inserts == [ss.REGISTRY, ss.REFS], "a new mask: its queued registry row, then the ref"
+    store._span(store.get(h), date(2020, 1, 2), date(2024, 6, 28))
+    store.invalidate_from(date(2024, 3, 4))  # populate shrinks the span
+    reg.inserts.clear()
+    store.register(QUERY, ref="screen:2", params={"min_rs": 80})
+    store.unreference(h, "screen:1", now=datetime(2026, 1, 1))
+    assert reg.inserts == [ss.REFS, ss.REFS], "the backend writes only reference rows"
+    assert store.get(h).last_session == date(2024, 3, 3), "the shrunk span stands"
+
+
 def test_a_new_saved_reference_clears_the_unreferenced_clock():
     store = ss.ScreenStore(_Registry())
     h = store.register(QUERY, ref="screen:1", params={"min_rs": 80})
@@ -166,6 +210,30 @@ def test_a_new_saved_reference_clears_the_unreferenced_clock():
     store.register(QUERY, ref="screen:2", params={"min_rs": 80})
     assert store.get(h).unreferenced_since is None
     assert store.expired(now=datetime(2027, 1, 1)) == []
+
+
+def test_masks_read_as_referenced_by_nothing_until_screen_refs_exists():
+    class _NoRefsTable(_Registry):
+        def query(self, sql, parameters=None, settings=None):
+            if "FROM screen_refs" in sql:
+                raise RuntimeError("Code: 60. DB::Exception: Unknown table expression identifier "
+                                   "'screen_refs'. (UNKNOWN_TABLE)")
+            return super().query(sql, parameters, settings)
+
+    reg = _NoRefsTable()
+    reg.insert(ss.REGISTRY, [["h", "{}", "s", "ticker", date(2020, 1, 2), date(2024, 6, 28), datetime(2026, 1, 1)]],
+               column_names=["screen_hash", "mask", "sql_hash", "grain", "first_session", "last_session", "updated_at"])
+    store = ss.ScreenStore(reg)
+    (only,) = store.registered()
+    assert (only.saved_refs, only.run_refs, only.unreferenced_since) == ((), (), None)
+    assert store.expired(now=datetime(2030, 1, 1)) == [], "nothing is dropped before the table exists"
+
+    class _Down(_Registry):
+        def query(self, sql, parameters=None, settings=None):
+            raise RuntimeError("Code: 210. Connection refused")
+
+    with pytest.raises(RuntimeError, match="Connection refused"):
+        ss.ScreenStore(_Down()).registered()
 
 
 def _bound(sql: str) -> str:
@@ -243,7 +311,7 @@ class _Tables:
 
     def query(self, sql, parameters=None, settings=None):
         from types import SimpleNamespace
-        assert "system.tables" in sql and set(parameters["names"]) == {ss.REGISTRY, ss.MEMBERSHIP, ss.METRICS, ss.SECTORS}
+        assert "system.tables" in sql and set(parameters["names"]) == {ss.REGISTRY, ss.REFS, ss.MEMBERSHIP, ss.METRICS, ss.SECTORS}
         return SimpleNamespace(result_rows=[(self.found,)])
 
 
@@ -267,12 +335,12 @@ def test_populate_writes_the_screener_rewrite_to_the_registry_before_the_screene
             calls.append(day)
 
     monkeypatch.setattr(ss, "ScreenStore", _Store)
-    pop = _populator(4)
+    pop = _populator(5)
     pop._note_screener_rewrite("daily_metrics", "1997-12-31")
     assert calls == [], "only the screener's rewrites count"
     pop._note_screener_rewrite("screener_price_tech_daily", "2024-03-01")
     assert calls == [date(2024, 3, 1)], "persisted at once, not held until the refresh"
-    _populator(3)._note_screener_rewrite("screener_price_tech_daily", "2024-03-01")
+    _populator(4)._note_screener_rewrite("screener_price_tech_daily", "2024-03-01")
     assert calls == [date(2024, 3, 1)], "skipped until all four screen tables exist"
 
 
@@ -287,9 +355,9 @@ def test_populate_reports_screen_failures_without_failing_the_nightly(monkeypatc
             return self.outcome
 
     monkeypatch.setattr(ss, "ScreenStore", _Store)
-    _populator(3)._refresh_screens()
-    assert capsys.readouterr().out == "", "skipped until the screen tables exist"
     _populator(4)._refresh_screens()
+    assert capsys.readouterr().out == "", "skipped until the screen tables exist"
+    _populator(5)._refresh_screens()
     out = capsys.readouterr().out
     assert "Stored screens: 1 current, 1 failed, 1 rebuilt" in out
     assert "STORED SCREEN FAILED aaaaaaaaaaaa: failed: MemoryError" in out
@@ -298,7 +366,7 @@ def test_populate_reports_screen_failures_without_failing_the_nightly(monkeypatc
         raise RuntimeError("registry unreadable")
 
     monkeypatch.setattr(_Store, "refresh", boom)
-    _populator(4)._refresh_screens()  # does not raise
+    _populator(5)._refresh_screens()  # does not raise
     assert "STORED SCREENS FAILED: RuntimeError: registry unreadable" in capsys.readouterr().out
 
 
@@ -444,10 +512,20 @@ CROSS JOIN (SELECT date AS d FROM daily_price_sequence) AS dd;
         from datetime import datetime as dt
         store.unreference(h, "screen:1", now=dt(2026, 1, 1))
         assert store.refresh(now=dt(2026, 2, 1))[h] == "dropped"
-        for table in (ss.MEMBERSHIP, ss.METRICS, ss.SECTORS, ss.REGISTRY):
+        for table in (ss.MEMBERSHIP, ss.METRICS, ss.SECTORS, ss.REFS, ss.REGISTRY):
             assert client.query(f"SELECT count() FROM {table} WHERE screen_hash = {{h:String}}",
                                 parameters={"h": h}).result_rows[0][0] == 0, table
         client.close()
     finally:
         admin.command(f"DROP DATABASE IF EXISTS {database}")
         admin.close()
+
+
+def test_stored_screens_stay_off_while_screen_refs_is_missing(capsys):
+    """Four of the five tables: screen_refs not created yet (an Operator step, #339)."""
+    pop = _populator(4)
+    assert pop._screen_store() is None
+    pop._note_screener_rewrite("screener_price_tech_daily", "2024-03-01")  # nothing is invalidated
+    pop._refresh_screens()  # nothing is refreshed or dropped
+    assert capsys.readouterr().out == "", "no stored-screen table was read"
+    assert isinstance(_populator(5)._screen_store(), ss.ScreenStore)

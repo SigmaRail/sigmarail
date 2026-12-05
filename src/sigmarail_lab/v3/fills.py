@@ -22,7 +22,8 @@ Sell orders:
 Two orders whose order the bar can't tell:
 
 * **An attached stop in its entry bar.** When the entry fills at the open, or the bar closes
-  below the stop, the stop fills. When the entry fills during the session and the low reaches
+  below the stop, the stop fills. Whether the entry filled at the open is the entry's own
+  judgement (``Fill.at_open``), not a comparison of its cost-adjusted price with the open (#248). When the entry fills during the session and the low reaches
   the stop but the close doesn't, the order is unknown and the stop is assumed to fill.
 * **A sell stop and a sell limit in one bar.** When both are reached, the stop is assumed to
   fill first, unless the open already decides it: an open at or below the stop fills the stop,
@@ -50,6 +51,8 @@ class Fill:
     assumed: bool = False
     #: Why, for the trace.
     reason: str = ""
+    #: The fill is at the bar's open: the open already met the order (before any slippage or costs).
+    at_open: bool = False
 
 
 Side = Literal["buy", "sell"]
@@ -57,7 +60,7 @@ Side = Literal["buy", "sell"]
 
 def buy_stop(stop: float, bar: DailyBar) -> Fill | None:
     if bar.high >= stop:
-        return Fill(max(bar.open, stop), reason="the high reached the stop")
+        return Fill(max(bar.open, stop), reason="the high reached the stop", at_open=bar.open >= stop)
     return None
 
 
@@ -71,23 +74,27 @@ def buy_stop_limit(stop: float, limit: float, bar: DailyBar) -> Fill | None:
 
 def limit_day(side: Side, limit: float, bar: DailyBar) -> Fill | None:
     if side == "buy" and bar.low <= limit:
-        return Fill(min(bar.open, limit), reason="the low reached the limit")
+        return Fill(min(bar.open, limit), reason="the low reached the limit", at_open=bar.open <= limit)
     if side == "sell" and bar.high >= limit:
-        return Fill(max(bar.open, limit), reason="the high reached the limit")
+        return Fill(max(bar.open, limit), reason="the high reached the limit", at_open=bar.open >= limit)
     return None
 
 
 def sell_stop(stop: float, bar: DailyBar) -> Fill | None:
     if bar.low <= stop:
-        return Fill(min(bar.open, stop), reason="the low reached the stop")
+        return Fill(min(bar.open, stop), reason="the low reached the stop", at_open=bar.open <= stop)
     return None
 
 
-def attached_stop_in_entry_bar(stop: float, entry_price: float, bar: DailyBar) -> Fill | None:
-    """The protective stop attached to an entry, judged on the bar the entry filled in."""
+def attached_stop_in_entry_bar(stop: float, entry_at_open: bool, bar: DailyBar) -> Fill | None:
+    """The protective stop attached to an entry, judged on the bar the entry filled in.
+
+    ``entry_at_open`` comes from the entry's fill judgement (``Fill.at_open``, or a market-on-open
+    order): the recorded fill price includes slippage, so it can't be compared with the open.
+    """
     if bar.low > stop:
         return None
-    if entry_price == bar.open:
+    if entry_at_open:
         # The entry filled first, at the open; the rest of the bar came after it.
         return Fill(min(bar.open, stop), reason="the entry filled at the open and the low reached the stop")
     if bar.close < stop:
