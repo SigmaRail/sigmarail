@@ -33,7 +33,7 @@ from .models import (
     WorkspaceStrategyReference,
 )
 from .in_process_api import InProcessDispatchError, dispatch_api_request
-from . import strategy_store
+from . import stored_screens, strategy_store
 
 logger = logging.getLogger(__name__)
 
@@ -549,6 +549,7 @@ class WorkspaceSavedScreensView(APIView):
                 {"detail": f"A screen named {name!r} already exists in this workspace."},
                 status=status.HTTP_409_CONFLICT,
             )
+        stored_screens.screen_saved(screen.id, screen.spec)
         return Response(_serialize_workspace_screen(screen), status=status.HTTP_201_CREATED)
 
 
@@ -574,6 +575,7 @@ class WorkspaceSavedScreenDetailView(APIView):
             screen = WorkspaceScreen.objects.get(id=screen_id, tenant=workspace, owner_user=request.user)
         except (WorkspaceScreen.DoesNotExist, ValueError, ValidationError):
             return Response({"detail": "Saved screen not found."}, status=status.HTTP_404_NOT_FOUND)
+        previous_spec = screen.spec
         screen.name = name
         screen.spec = spec
         screen.description = str(body.get("description") or screen.description).strip()
@@ -585,6 +587,7 @@ class WorkspaceSavedScreenDetailView(APIView):
                 {"detail": f"A screen named {name!r} already exists in this workspace."},
                 status=status.HTTP_409_CONFLICT,
             )
+        stored_screens.screen_saved(screen.id, screen.spec, previous_spec)
         return Response(_serialize_workspace_screen(screen))
 
     def delete(self, request: Request, screen_id: str) -> Response:
@@ -597,7 +600,9 @@ class WorkspaceSavedScreenDetailView(APIView):
             screen = WorkspaceScreen.objects.get(id=screen_id, tenant=workspace, owner_user=request.user)
         except (WorkspaceScreen.DoesNotExist, ValueError, ValidationError):
             return Response({"detail": "Saved screen not found."}, status=status.HTTP_404_NOT_FOUND)
+        screen_id_, spec_ = screen.id, screen.spec
         screen.delete()
+        stored_screens.screen_deleted(screen_id_, spec_)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -1142,6 +1147,9 @@ class DomainAPIRouteView(APIView):
                         {"detail": "This backtest job ID is already registered."},
                         status=status.HTTP_409_CONFLICT,
                     )
+                if v3_run_spec is not None:
+                    # ADR 0051 rule 5: a revision that has run keeps its mask for good.
+                    stored_screens.run_admitted(ir_id, strategy.spec, strategy_hash)
                 # PostgreSQL is the shared control plane for the API, MCP,
                 # and Linux worker. Queue here and let the worker claim the
                 # pinned strategy; do not fall through to Studio's legacy

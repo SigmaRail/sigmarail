@@ -240,6 +240,7 @@ def save_document(workspace, user, ir_id: str, title: str, document: Any, expect
             else:
                 _check_access(reference, workspace, user)
                 _check_hash(reference, expected_hash)
+            previous = (None, "") if created else (reference.spec, current_hash(reference))
             written, reference = _write(reference, created=created, workspace=workspace, user=user, title=title,
                                         document=document, source=source, operations=operations, metadata=clean)
     except IntegrityError as exc:
@@ -250,6 +251,8 @@ def save_document(workspace, user, ir_id: str, title: str, document: Any, expect
         same_workspace = existing.tenant_id == workspace.id
         raise StoreError("conflict", "A strategy with this ID was just created; re-read it and save again.", 409,
                          current_hash=current_hash(existing) if same_workspace else None) from exc
+    if written:
+        _register_revision(reference, *previous)
     return StoreResult(reference, created, written, document_diagnostics(document), describe_rules(document))
 
 
@@ -273,8 +276,19 @@ def edit_document(workspace, user, ir_id: str, expected_hash: str | None, operat
             result = apply(reference.spec, operations)
         except EditError as exc:
             raise StoreError("invalid_edit", exc.message, 400, index=exc.index, reason=exc.code) from exc
+        previous = (reference.spec, current_hash(reference))
         written, reference = _write(reference, created=False, workspace=workspace, user=user, title=reference.title,
                                     document=result.document, source=source, operations=operations, metadata={})
+    if written:
+        _register_revision(reference, *previous)
     document = reference.spec
     return StoreResult(reference, False, written, document_diagnostics(document), describe_rules(document),
                        touched=tuple(sorted(result.touched)))
+
+
+def _register_revision(reference: WorkspaceStrategyReference, previous_document: Any, previous_hash: str) -> None:
+    """After the save commits: the new current revision's mask is registered and the previous
+    revision's reference released (ADR 0051 rule 5). Never fails the save."""
+    from .stored_screens import revision_saved
+
+    revision_saved(reference.ir_id, reference.spec, reference.content_hash, previous_document, previous_hash)
