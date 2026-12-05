@@ -1,4 +1,7 @@
-"""OAuth front door for SigmaRail MCP."""
+"""OAuth front door for SigmaRail MCP.
+
+Deployed by the production coordinator (docs/PRODUCTION_COORDINATOR.md) when this file changes.
+"""
 
 from __future__ import annotations
 
