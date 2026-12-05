@@ -10,6 +10,7 @@
 
 1. **Need and Cost.** Every build issue and every design record states both.
    - *Need:* a #267 gap, a #33 milestone, a product-spec answer, or a quoted owner request with its link.
+     An owner request counts only when the owner asked for the capability; an owner's yes to an agent's proposal ("Accept and merge") is not a Need by itself.
    - *Cost:* tables, rows or bytes, populate time and maintenance added; or `none`.
 2. **Scope critic.** The `scope-critic` agent checks Need and Cost before an issue is briefed to a builder and before a record is accepted. Its verdict is `BUILD NOW`, `LATER` or `PARK`, with reasons. Only `BUILD NOW` goes on. The `spec-checker` still checks consistency, after the critic.
 3. **Owner-only records.** The Lead may not accept a record that adds a production table, a backfill, a new Studio surface or a new top-level strategy document field. It goes to the owner with the critic's verdict.
