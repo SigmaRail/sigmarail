@@ -309,10 +309,12 @@ ema_seed AS (
     WHERE dm.ema21d IS NOT NULL AND dm.ema50d IS NOT NULL AND dm.`close` = p.prev_close
 ),
 ema_whole_series_tickers AS (
-    SELECT DISTINCT ticker
-    FROM price_data_with_adjustments
-    WHERE date >= toDate({chunk_start_date:String})
-      AND ticker NOT IN (SELECT ticker FROM ema_seed)
+    SELECT DISTINCT p.ticker AS ticker
+    -- An anti join, not NOT IN (SELECT ...): the nested IN chain made the INSERT through the
+    -- parameterized view exceed the production server's 512 KiB thread stack (#363).
+    FROM price_data_with_adjustments AS p
+    LEFT ANTI JOIN ema_seed AS s ON s.ticker = p.ticker
+    WHERE p.date >= toDate({chunk_start_date:String})
 ),
 ema_whole_series AS (
     SELECT ticker, date, toFloat64(assumeNotNull(`close`)) AS x,

@@ -185,7 +185,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/02-schema-daily_metrics.sql",
-      "sql_sha256": "103983619bc2e329b39878e01ff750881d96ce1b75dfaf498ef4dac942e911a7",
+      "sql_sha256": "42b3858be56f1ff63db5813d57c716f1b543cfdc487477a509531351baec3936",
       "target": "daily_metrics",
       "view": "xform_daily_metrics"
     },
