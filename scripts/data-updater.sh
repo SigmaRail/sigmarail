@@ -12,6 +12,9 @@ PYTHON_BIN="${SIGMARAIL_CREDENTIALS_PYTHON:-$REPO_ROOT/.venv/bin/python}"
 # Optional five-minute bar inputs: the MarketParquet archive folder and the saved Alpaca profile.
 ALPACA_PROFILE_FILE="${SIGMARAIL_ALPACA_PROFILE_FILE:-$HOME/Library/Application Support/sigmarail/alpaca-profile-id}"
 EMPTY_JSON='{}'
+# A production job of several steps holds the updater between them (hold/release): while this
+# file exists, up, stop and run refuse, and deploy-on-merge defers the updater.
+HOLD_FILE="${SIGMARAIL_DATA_UPDATER_HOLD:-/tmp/sigmarail-data-updater.hold}"
 export SIGMARAIL_MARKETPARQUET_DIR="${SIGMARAIL_MARKETPARQUET_DIR:-$WORKSPACE_ROOT/data/marketparquet}"
 export SIGMARAIL_DATA_UPDATER_ALPACA_CREDENTIALS="${SIGMARAIL_DATA_UPDATER_ALPACA_CREDENTIALS:-$EMPTY_JSON}"
 # The container's revision label and environment (#202): this checkout's commit unless the caller set one.
@@ -21,13 +24,15 @@ usage() {
   cat <<EOF
 SigmaRail Docker data updater
 
-Usage: $0 {up|stop|status|logs|run|build}
+Usage: $0 {up|stop|status|logs|run|build|hold <reason>|release}
 
 up      Start the single scheduled Docker updater (weekday 20:00 America/New_York).
 stop    Stop and remove only the updater container; preserve its data volume.
 status  Show the updater container state.
 logs    Follow the updater's Docker logs.
 run     Run one immediate production update (requires acknowledgement).
+hold    Keep the updater from being recreated, stopped or run until release (for a multi-step job).
+release Remove the hold.
 build   Build the updater image without starting it.
 
 The updater reads ClickHouse and Sharadar credentials from the macOS Keychain
@@ -47,6 +52,21 @@ if [[ ! -f "$COMPOSE_FILE" ]]; then
   echo "SigmaRail Compose file not found: $COMPOSE_FILE" >&2
   exit 1
 fi
+
+# hold and release need neither Docker nor credentials.
+case "${1:-}" in
+  hold)
+    [[ -n "${2:-}" ]] || { echo "hold needs a reason, e.g. hold \"#337 backfill, Operator\"" >&2; exit 2; }
+    printf '%s %s\n' "$(date -u +%FT%TZ)" "$2" > "$HOLD_FILE"
+    echo "Held: $(cat "$HOLD_FILE")"
+    exit 0
+    ;;
+  release)
+    rm -f "$HOLD_FILE"
+    echo "Released."
+    exit 0
+    ;;
+esac
 
 if [[ ! -x "$PYTHON_BIN" ]]; then
   echo "Python environment not found at $PYTHON_BIN. Set SIGMARAIL_CREDENTIALS_PYTHON." >&2
@@ -96,6 +116,7 @@ compose() {
 # a one-off `run`), including ones started with `docker exec`. Prints one line per process.
 updates_in_progress() {
   local id
+  [[ -f "$HOLD_FILE" ]] && echo "held ($HOLD_FILE): $(head -1 "$HOLD_FILE")"
   for id in $(docker ps -q \
       --filter label=com.docker.compose.project=sigmarail \
       --filter label=com.docker.compose.service=data-updater); do
@@ -129,8 +150,12 @@ refuse_if_busy() {
 case "${1:-}" in
   up)
     refuse_if_busy "recreate the updater container"
+    # Build while the old container keeps working, then check again: a job can start during
+    # the build, and recreating the container would kill it.
+    SIGMARAIL_DATA_UPDATER_CLICKHOUSE_PASSWORD=build-only SIGMARAIL_DATA_UPDATER_SHARADAR_API_KEY=build-only compose build data-updater
     load_keychain_secrets
-    compose up -d --build data-updater
+    refuse_if_busy "recreate the updater container"
+    compose up -d --no-build data-updater
     ;;
   stop)
     refuse_if_busy "stop the updater"

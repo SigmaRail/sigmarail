@@ -35,8 +35,14 @@ effect on the next run; a change to the plist takes effect after
      claimed runs. It recreates the worker only when none is claimed.
    - `data-updater`: deferred while it runs anything besides its scheduler (a load, populate
      or refresh), and from 19:45 to 20:15 America/New_York on weekdays, when the nightly
-     starts. It is redeployed through `scripts/data-updater.sh up`, which also refuses while an
-     update runs.
+     starts. It is redeployed through `scripts/data-updater.sh up`, which builds the image first
+     and checks again just before it recreates the container, so a job that started during the
+     build is not killed.
+   - A production job of several steps (a backfill in windows, a load then a populate) holds
+     the updater for its whole length, so a deploy can't land between two steps:
+     `scripts/data-updater.sh hold "<issue>, <who>"` before the first step and
+     `scripts/data-updater.sh release` after the last. While held, the coordinator defers the
+     updater, and `up`, `stop` and `run` refuse.
 5. Verifies each recreated service: running, no restarts, the new revision, and an HTTP answer
    where it publishes a port (backend 5001, frontend 4300, MCP gateway 8003). A service that
    fails is rolled back to its previous image and verified again.
