@@ -249,6 +249,15 @@ class Query(graphene.ObjectType):
             "expression nodes, and fields with their types and descriptions."
         ),
     )
+    sigmarail_strategy_validate = GenericScalar(
+        document=GenericScalar(required=True),
+        tenant_id=graphene.ID(required=True),
+        description=(
+            "Validate a version 3 strategy document without saving it. Returns the diagnostics Save would "
+            "return, runnable (no diagnostics), and each rule's and expression's description. Needs no irId "
+            "or hash. A broken outline comes back as invalid_outline diagnostics; schema 2 as unsupported_version."
+        ),
+    )
     sigmarail_strategy_diff = GenericScalar(
         spec_a=GenericScalar(required=True),
         spec_b=GenericScalar(required=True),
@@ -979,6 +988,13 @@ class Query(graphene.ObjectType):
         from sigmarail_spec.authoring_v3 import v3_authoring
 
         return v3_authoring()
+
+    @staticmethod
+    def resolve_sigmarail_strategy_validate(root, info, tenant_id, document):
+        _authorize_tenant(info, tenant_id)
+        from . import strategy_store
+
+        return strategy_store.validate_document(document)
 
     @staticmethod
     def resolve_sigmarail_strategy_position_fields(root, info, tenant_id):

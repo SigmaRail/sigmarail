@@ -38,15 +38,11 @@ class StrategyV3ValidateView(APIView):
         body = request.data if isinstance(request.data, dict) else {}
         if "document" not in body:
             return Response({"detail": "document is required"}, status=status.HTTP_400_BAD_REQUEST)
-        document = body["document"]
-        diagnostics = strategy_store.document_diagnostics(document)
-        v3 = strategy_store.is_v3_document(document)
-        rules = strategy_store.describe_rules(document) if v3 else {}
-        expressions = strategy_store.describe_expressions(document) if v3 else {}
+        result = strategy_store.validate_document(body["document"])
         # Design section 4.3: every problem located by rule ID, each rule's description, and
         # each expression's description by editor path (section 3.3), shown when collapsed.
-        return Response({"valid": not diagnostics, "diagnostics": diagnostics, "rules": rules,
-                         "expressions": expressions})
+        return Response({"valid": result["runnable"], "diagnostics": result["diagnostics"],
+                         "rules": result["rules"], "expressions": result["expressions"]})
 
 
 def _iso_date(body: dict, key: str) -> str | None:
