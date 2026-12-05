@@ -1,6 +1,6 @@
 # Technical facts: catalogue, storage and transforms
 
-- **Status:** Accepted (with ADR 0059 and 0060, #294)
+- **Status:** Accepted (with ADR 0059 and 0060, #294); partly deferred by [ADR 0064](../adr/0064-defer-unneeded-scope.md): the `tech_*` tables, `monthly_metrics`, the exchange universes and the per-fact issues built from them wait until #33 M3 or a named owner need
 - **Revision:** `main` at db40cf9
 - **Records:** [0059](../adr/0059-technical-fact-tables.md) (recipe or table, refresh classes), [0060](../adr/0060-folds-and-confirmed-facts.md) (folds, seeded averages, confirmation dates). Plan issue #285.
 

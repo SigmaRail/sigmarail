@@ -9,7 +9,7 @@ Decisions live in `docs/adr/`; living design lives in `docs/architecture/`. Both
 
 ## Load only what the task needs
 
-- Read `docs/adr/README.md` and only the records its index lists for the area you are changing.
+- Read `docs/architecture/principles.md`, the rows of `docs/architecture/contracts.md` for your area, `docs/adr/README.md`, and only the records its index lists for that area.
 - Read only the cited section of an architecture document, not the whole document.
 - Treat `Proposed` records as direction under review, and `Accepted` records as binding. If code conflicts with an accepted record, report it rather than silently following either.
 
@@ -19,7 +19,9 @@ Decisions live in `docs/adr/`; living design lives in `docs/architecture/`. Both
 2. Add the record to the index in `docs/adr/README.md` with its "read when changing" area.
 3. Update the affected architecture section only if the design itself changed.
 4. Commit on a branch and open or update a PR. Decisions are not final until they are in the repository.
-5. When the `scope-critic` says `BUILD NOW` and the `spec-checker` finds no conflict, set the status to `Accepted` with the date and PR number, and merge the PR once `ci-ok` passes. Don't wait for the owner. This covers PRs that change only design records, architecture docs and this skill.
+5. When the `scope-critic` says `BUILD NOW` and the `spec-checker` finds no conflict and no owner needed (ADR 0066), set the status to `Accepted` with the date and PR number, and merge the PR once `ci-ok` passes. Don't wait for the owner. This covers PRs that change only design records, architecture docs and this skill.
+
+A record that removes, renames or redefines part of a contract surface quotes the owner's yes with its link; the Lead cannot accept it without one (ADR 0066). A record that breaks a principle goes to the owner as one question. When the PR that builds a record merges, update its **Built** cell in the index.
 
 Keep each record to one decision and under about 40 lines. Fill in its **Need** and **Cost** lines (ADR 0063); a record without them is sent back. Before handing it over, run the `scope-critic` agent, then the `spec-checker`, and put the critic's verdict in the PR body.
 

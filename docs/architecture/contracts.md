@@ -1,0 +1,44 @@
+# SigmaRail contract map
+
+- **Status:** Accepted ([ADR 0066](../adr/0066-contract-changes-and-principles.md))
+- **Describes:** `main` at `a0e220e`, 2026-12-05
+
+This is the current contract: each surface other code, documents or agents depend on, where its source of truth lives, the records that govern it, and how it may change. The source of truth wins over any document, this one included. Principles are in [principles.md](principles.md). Whether each record is built is in the **Built** column of the [ADR index](../adr/README.md).
+
+## Change rules (ADR 0066)
+
+- **Add** to a surface: an accepted record whose Need is on the path to #33's next open milestone ([0063](../adr/0063-scope-gate.md)).
+- **Remove, rename or redefine** an existing part of a surface: the owner's yes, quoted with its link in the record. Redefining means an existing field, node, operation or column changes meaning, for example [0042](../adr/0042-unpriced-symbols.md) moving an unpriced holding from a runtime skip to the author's rule.
+- **Carry out a removal an accepted record already decided** (for example [0038](../adr/0038-v3-validate-in-mcp.md)'s schema 2 tools): no further approval.
+- A build never reopens an accepted record. It stops and reports.
+
+## Surfaces
+
+| Surface | Source of truth | Records |
+|---|---|---|
+| Strategy document version 3: top-level fields, params, schedule, regime block | `packages/sigmarail-spec/src/sigmarail_spec/document.py` | [0009](../adr/0009-strategy-document-v3.md), [0025](../adr/0025-v3-only.md), [0033](../adr/0033-market-regime-and-drawdown-pause.md) |
+| The five slots and what no match means | `sigmarail_spec/rules/slots.py`, `document.py` | [0006](../adr/0006-slot-no-match.md), [0009](../adr/0009-strategy-document-v3.md) |
+| Rules, actions and effects | `sigmarail_spec/rules/` | [0005](../adr/0005-rules-return-effects.md), [0040](../adr/0040-named-setups.md) |
+| Expression nodes and evaluation | `sigmarail_spec/expr.py`, `evaluate.py` | [0003](../adr/0003-three-valued-logic.md), [0004](../adr/0004-one-expression-grammar.md), [0034](../adr/0034-factor-sizing-and-rank.md), [0043](../adr/0043-as-raw-conversion.md) |
+| Universe queries and history nodes | `sigmarail_spec/universe_query.py`; SQL lowering in `src/sigmarail/` | [0010](../adr/0010-sql-lowering-with-sqlglot.md), [0018](../adr/0018-sql-lowering-location.md), [0039](../adr/0039-history-functions.md), [0041](../adr/0041-holding-ranks.md), [0049](../adr/0049-raw-history-inputs.md) |
+| Rule namespaces and state fields (`pos`, `cand`, `acct`, `order`, `mkt`, `regime`, `grp`) | Spec field catalogs, `document.py` | [0012](../adr/0012-strategy-state.md), [0042](../adr/0042-unpriced-symbols.md), [0044](../adr/0044-pyramid-fields.md), [0045](../adr/0045-group-limits.md), [0050](../adr/0050-order-side.md), [0058](../adr/0058-entry-values.md) |
+| Portfolio allocation | `document.py` (`Allocation`, `GroupLimit`) | [0013](../adr/0013-portfolio-allocation.md), [0034](../adr/0034-factor-sizing-and-rank.md), [0045](../adr/0045-group-limits.md) |
+| Timing, price basis, stops and order types | Spec, `src/sigmarail_lab/` runtime | [0015](../adr/0015-timing-price-basis-stops.md), [0028](../adr/0028-resting-session-orders.md), [0042](../adr/0042-unpriced-symbols.md), [0043](../adr/0043-as-raw-conversion.md) |
+| Run settings, costs and input capture | `sigmarail_spec/run_costs.py`, `src/sigmarail/v3_capture.py` | [0007](../adr/0007-explicit-run-settings.md), [0014](../adr/0014-run-input-capture.md), [0046](../adr/0046-cost-expressions.md) |
+| Strategy saving, editing and run admission | `sigmarail_spec/edits.py`, `apps/sigmarail_bridge/strategy_store.py` | [0026](../adr/0026-shared-strategy-editing.md), [0027](../adr/0027-save-incomplete-run-valid.md), [0036](../adr/0036-risk-sign-off.md), [0037](../adr/0037-validator-gate.md) |
+| GraphQL operations and SigmaRail MCP tools | `apps/sigmarail_bridge/graphql.py`, `packages/mcp-server/operations/` | [0019](../adr/0019-retire-vera-mcp.md), [0029](../adr/0029-application-boundaries.md), [0038](../adr/0038-v3-validate-in-mcp.md), [0061](../adr/0061-run-facts-and-tab-readers.md) |
+| ClickHouse tables and transforms | `src/sigmarail/schema.py`, `src/sigmarail/sql/` | [0002](../adr/0002-sql-first-metrics.md), [0024](../adr/0024-price-history-renames.md), [0031](../adr/0031-ticker-scoped-refresh.md), [0032](../adr/0032-refresh-from-action-date.md), [0051](../adr/0051-stored-screen-membership.md)–[0053](../adr/0053-bucket-aggregation.md), [0059](../adr/0059-technical-fact-tables.md), [0060](../adr/0060-folds-and-confirmed-facts.md) |
+| Screener and catalog fields | `src/sigmarail/universe.py`, Spec field registry | [0016](../adr/0016-security-type-universe.md), [0017](../adr/0017-rs-rating-pool.md), [0020](../adr/0020-membership-floors.md), [0021](../adr/0021-source-field-names.md), [0022](../adr/0022-structure-bands-and-extension.md), [0023](../adr/0023-breadth-by-universe.md), [0047](../adr/0047-pit-classification.md), [0057](../adr/0057-stored-ema50d.md) |
+| Version 1 scope | — | [0011](../adr/0011-version-1-scope.md); [0056](../adr/0056-v1-scope-intraday-timing-and-snaptrade.md) proposed |
+
+## Known gaps between records and code
+
+Accepted decisions the code does not yet follow. Each is an issue for the Lead's queue, not a reason to redesign.
+
+| Record | Gap | Issue |
+|---|---|---|
+| [0025](../adr/0025-v3-only.md), [0038](../adr/0038-v3-validate-in-mcp.md) | The schema 2 MCP tools and `sigmarail_spec/strategy/` pipeline code are still served; there is no version 3 validate tool. The MCP's own instructions still point agents to the pipeline and portfolio schemas. | [#123](https://github.com/SigmaRail/sigmarail/issues/123) |
+| [0036](../adr/0036-risk-sign-off.md), [0037](../adr/0037-validator-gate.md) | No sign-off or Validator decision is recorded anywhere, and runs carry no evidence status. Promotion to paper (0065 rule 8) depends on both. | none yet |
+| [0061](../adr/0061-run-facts-and-tab-readers.md) | Rules 1 and 4 (kept by 0064) are not built. | [#327](https://github.com/SigmaRail/sigmarail/issues/327), [#329](https://github.com/SigmaRail/sigmarail/issues/329), [#330](https://github.com/SigmaRail/sigmarail/issues/330) |
+| [0022](../adr/0022-structure-bands-and-extension.md), [0023](../adr/0023-breadth-by-universe.md) | Partly built: `ema21d` is computed in code (#337), production fill pending; the bands, extension metrics and per-universe breadth are not. | [#77](https://github.com/SigmaRail/sigmarail/issues/77) |
+| [0058](../adr/0058-entry-values.md) | Not built. | [#271](https://github.com/SigmaRail/sigmarail/issues/271) |

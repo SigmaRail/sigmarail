@@ -13,7 +13,7 @@ Read the change with `gh pr view <n>` and `gh pr diff <n>`, the issue with `gh i
 Angles:
 
 - **correctness**: bugs, wrong edge cases, broken error handling, data loss, behaviour that differs from what the issue asks for.
-- **contract**: conflicts with `packages/sigmarail-spec`, an accepted design record, the five fixed strategy slots, or the ownership rules in `AGENTS.md`. Check that an edit to a path listed in `SOURCES` in `packages/sigmarail-spec/tools/build.py` comes with a refreshed lock.
+- **contract**: conflicts with `docs/architecture/principles.md`, `packages/sigmarail-spec`, an accepted design record, a removal, rename or redefinition of a surface in `docs/architecture/contracts.md` that the owner did not approve (ADR 0066), the five fixed strategy slots, or the ownership rules in `AGENTS.md`. Check that an edit to a path listed in `SOURCES` in `packages/sigmarail-spec/tools/build.py` comes with a refreshed lock.
 - **tests**: behaviour the change adds or alters that no test exercises, tests that cannot fail, tests using production data, and what `gh pr checks <n>` actually reports.
 - **challenge**: argue that the change should not merge as written. Look for a simpler design, a missing piece of the issue, or a step the pull request claims but does not do.
 
