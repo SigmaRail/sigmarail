@@ -21,6 +21,15 @@ from .core_data import _clickhouse_client, _preview_json_value
 logger = logging.getLogger(__name__)
 
 
+#: A run's evidence status (ADR 0036 rule 3). No Risk sign-off is recorded yet (the gap is
+#: listed in docs/architecture/contracts.md), so by 0036's consequences every run is exploratory.
+RUN_EVIDENCE_NOT_RECORDED = {
+    "status": "exploratory",
+    "sign_off_id": None,
+    "note": "Risk sign-off (ADR 0036) is not recorded yet, so no run is admitted as evidence.",
+}
+
+
 def _authorize_tenant(info, tenant_id):
     """Require an authenticated user with accepted membership in tenant_id."""
     user = getattr(info.context, "user", None)
@@ -302,15 +311,18 @@ class Query(graphene.ObjectType):
         tenant_id=graphene.ID(required=True),
         description="Read the analytical report for a backtest run owned by the active tenant.",
     )
-    sigmarail_backtest_session_record = GenericScalar(
-        run_id=graphene.String(required=True),
+    run_facts = GenericScalar(
         tenant_id=graphene.ID(required=True),
-        from_session=graphene.String(),
-        to_session=graphene.String(),
-        limit=graphene.Int(),
+        run=graphene.String(required=True),
+        view=graphene.String(required=True),
+        from_=graphene.String(name="from"),
+        to=graphene.String(),
+        tickers=graphene.List(graphene.NonNull(graphene.String)),
+        cursor=graphene.String(),
         description=(
-            "Read a slice of a version 3 backtest's session record: decisions, slot records, sessions, "
-            "orders, corporate actions and benchmark closes, at most 40 sessions per read."
+            "Read one view of a version 3 backtest (ADR 0061 rule 4): view is overview, universe, alpha, "
+            "portfolio, risk or execution; at most 260 sessions per read from the session from or the cursor "
+            "through to, optionally only for tickers. Studio and SigmaRail MCP both read runs through it."
         ),
     )
     sigmarail_backtest_order_events = GenericScalar(
@@ -1217,15 +1229,15 @@ class Query(graphene.ObjectType):
         return _clickhouse_client()
 
     @staticmethod
-    def resolve_sigmarail_backtest_session_record(root, info, run_id, tenant_id, from_session=None,
-                                                  to_session=None, limit=None):
-        from sigmarail.features.backtest_report import get_backtest_session_record
+    def resolve_run_facts(root, info, tenant_id, run, view, from_=None, to=None, tickers=None, cursor=None):
+        from sigmarail.features.run_facts import get_run_facts
 
-        client = Query._owned_run_client(info, tenant_id, run_id)
+        client = Query._owned_run_client(info, tenant_id, run)
         if client is None:
             return {"error": "Backtest run not found.", "code": "not_found"}
         try:
-            return get_backtest_session_record(client, str(run_id).strip(), from_session, to_session, limit)
+            return get_run_facts(client, str(run).strip(), view, from_, to, tickers, cursor,
+                                 evidence=RUN_EVIDENCE_NOT_RECORDED)
         finally:
             client.close()
 

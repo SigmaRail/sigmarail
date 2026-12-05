@@ -16,7 +16,8 @@ from datetime import date, timedelta
 import pytest
 
 from sigmarail.artifact_codec import MAX_JSON_BYTES, encode, is_compressed
-from sigmarail.features.backtest_report import get_backtest_report, get_backtest_session_record
+from sigmarail.features.backtest_report import get_backtest_report
+from sigmarail.features.run_facts import get_run_facts
 from sigmarail_lab.v3.limits import (
     REPORT_MEMORY_BUDGET_BYTES,
     REPORT_MEMORY_PER_RECORD_BYTE,
@@ -160,11 +161,13 @@ def test_its_report_is_complete_and_states_the_largest_supported_record(stored):
 
 
 def test_its_session_record_reads_in_pages(stored):
-    page = get_backtest_session_record(_Client(stored[1]), RUN_ID, from_session=DAYS[400])
+    page = get_run_facts(_Client(stored[1]), RUN_ID, "risk", from_session=DAYS[100])
 
-    assert (page["from"], page["to"], page["next_from"]) == (DAYS[400], DAYS[439], DAYS[440])
-    assert len(page["slot_records"]) == 40
-    assert len(page["sessions"][0]["positions"]) == 100
+    assert (page["from"], page["to"], page["next_cursor"]) == (DAYS[100], DAYS[359], DAYS[360])
+    assert len(page["rows"]) == 260
+    assert len(page["rows"][0]["positions"]) == 100
+    rest = get_run_facts(_Client(stored[1]), RUN_ID, "risk", from_session=DAYS[100], cursor=page["next_cursor"])
+    assert (rest["from"], rest["to"], rest["next_cursor"]) == (DAYS[360], DAYS[-1], None)
 
 
 def test_a_report_takes_at_most_the_stated_memory_per_record_byte():

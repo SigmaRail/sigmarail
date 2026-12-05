@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from .accounting import reconcile_accounting
 from ..artifact_codec import ArtifactCodecError, loads as load_artifact
-from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_JSON_BYTES
+from sigmarail_lab.v3.limits import RUN_FACTS_PAGE, SESSION_RECORD_MAX_JSON_BYTES
 from .artifact_redaction import safe_artifact_output, sanitize_artifact
 
 import json
@@ -986,10 +986,8 @@ def _read_accounting_artifacts(client: Any, run_id: str, artifact_types: list[st
 
 #: A report inlines a run's session record up to this many bytes of JSON; past it, the report
 #: gives an index, which states the largest supported record (#206), and the record is read
-#: in slices (#187).
+#: in slices with runFacts (ADR 0061 rule 4).
 REPORT_INLINE_SESSION_BYTES = 2_000_000
-#: Largest number of decision sessions one session-record read returns.
-SESSION_RECORD_PAGE = 40
 #: Largest number of LEAN order events one read returns.
 ORDER_EVENTS_LIMIT = 10_000
 
@@ -1011,7 +1009,7 @@ def _v3_sessions_for_report(v3_sessions: dict[str, Any]) -> dict[str, Any]:
         "orders": len(v3_sessions.get("orders") or []),
         "run_spec": v3_sessions.get("run_spec"),
         **({"failure": v3_sessions["failure"]} if v3_sessions.get("failure") else {}),
-        "read_with": f"GetSigmaRailBacktestSessionRecord, up to {SESSION_RECORD_PAGE} sessions per read",
+        "read_with": f"GetSigmaRailRunFacts, up to {RUN_FACTS_PAGE} sessions per read",
     }
 
 
@@ -1020,52 +1018,6 @@ def _record_sessions(v3_sessions: dict[str, Any]) -> list[str]:
     days = {str(item.get("session")) for key in ("decisions", "sessions", "slot_records")
             for item in v3_sessions.get(key) or [] if isinstance(item, dict) and item.get("session")}
     return sorted(days)
-
-
-@safe_artifact_output
-def get_backtest_session_record(
-    client: Any, run_id: str, from_session: str | None = None, to_session: str | None = None,
-    limit: int | None = None,
-) -> dict[str, Any]:
-    """A slice of a version 3 run's session record (#187): decisions, slot records, sessions,
-    orders submitted, corporate actions and benchmark closes for ``[from_session, to_session]``,
-    at most :data:`SESSION_RECORD_PAGE` sessions. ``next_from`` continues the read."""
-    run_id = (run_id or "").strip()
-    if not run_id:
-        return {"error": "run_id is required", "code": "invalid_argument"}
-    v3_sessions = _read_v3_sessions(client, run_id, ["v3_sessions"])
-    if v3_sessions is None:
-        return {"error": f"no version 3 session record for run {run_id}", "code": "not_found"}
-    days = _record_sessions(v3_sessions)
-    page = max(1, min(int(limit or SESSION_RECORD_PAGE), SESSION_RECORD_PAGE))
-    chosen = [d for d in days if (not from_session or d >= from_session) and (not to_session or d <= to_session)]
-    remaining = chosen[page:]
-    chosen = chosen[:page]
-    wanted = set(chosen)
-
-    def within(items: Any, key: str = "session") -> list[Any]:
-        return [i for i in items or [] if isinstance(i, dict) and str(i.get(key)) in wanted]
-
-    benchmark = v3_sessions.get("benchmark") if isinstance(v3_sessions.get("benchmark"), dict) else None
-    return {
-        "run_id": run_id,
-        "decision_sessions_total": len(days),
-        "first_session": days[0] if days else None,
-        "last_session": days[-1] if days else None,
-        "from": chosen[0] if chosen else None,
-        "to": chosen[-1] if chosen else None,
-        "next_from": remaining[0] if remaining else None,
-        "run_spec": v3_sessions.get("run_spec"),
-        "decisions": within(v3_sessions.get("decisions")),
-        "slot_records": within(v3_sessions.get("slot_records")),
-        "sessions": within(v3_sessions.get("sessions")),
-        "orders": within(v3_sessions.get("orders"), "submitted_for"),
-        "corporate_actions": within(v3_sessions.get("corporate_actions")),
-        **({"benchmark": {**{k: v for k, v in benchmark.items() if k not in ("closes", "corporate_actions")},
-                          "closes": within(benchmark.get("closes")),
-                          "corporate_actions": within(benchmark.get("corporate_actions"))}} if benchmark else {}),
-        **({"failure": v3_sessions["failure"]} if v3_sessions.get("failure") else {}),
-    }
 
 
 @safe_artifact_output

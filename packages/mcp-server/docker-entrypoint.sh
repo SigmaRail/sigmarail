@@ -72,7 +72,7 @@ instructions: |
 
   Strategies are version 3 documents (kind sigmarail.strategy, version 3) with five fixed slots. Read GetSigmaRailStrategyAuthoring for the slots, actions, expression nodes and fields before writing rules, then check a draft with ValidateSigmaRailStrategy, which returns the same diagnostics as a save without saving. Schema 2 pipeline and portfolio documents cannot be saved or run.
 
-  For backtests, list tenant-owned runs or jobs before requesting a report. Reports are read only after ownership is checked. Use the regime tools for date-scoped market context and candidate analysis.
+  For backtests, list tenant-owned runs or jobs before requesting a report. Reports are read only after ownership is checked. Read what a version 3 run decided, session by session and slot by slot, with GetSigmaRailRunFacts, the same reader Studio uses. Use the regime tools for date-scoped market context and candidate analysis.
 
   For deeper implementation and AST semantics, consult the public contracts: https://github.com/SigmaRail/sigmarail/blob/main/docs/QUERY_API.md, https://github.com/SigmaRail/sigmarail/blob/main/packages/sigmarail-spec/README.md, https://github.com/SigmaRail/sigmarail/blob/main/packages/sigmarail-spec/docs/EXPRESSIONS.md, and https://github.com/SigmaRail/sigmarail/blob/main/docs/DECISION_EVIDENCE.md. These links explain the design; the schemas and tool results returned by this running MCP are authoritative. The public main branch can be newer than the deployed revision.
 

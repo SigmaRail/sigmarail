@@ -1,0 +1,142 @@
+"""runFacts and order events for a run the tenant owns (ADR 0061 rule 4, #187, #329)."""
+
+import json
+import re
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+from graphql_relay import to_global_id
+from rest_framework.test import APIClient
+
+from apps.sigmarail_bridge.graphql import RUN_EVIDENCE_NOT_RECORDED, Query
+from apps.sigmarail_bridge.models import WorkspaceBacktestReference
+
+pytestmark = pytest.mark.django_db
+
+PACKAGES = Path(__file__).resolve().parents[4]
+MCP_OPERATION = PACKAGES / "mcp-server" / "operations" / "get-sigmarail-run-facts.graphql"
+STUDIO_CLIENT = PACKAGES / "webapp" / "src" / "sigmaRail" / "api" / "runFacts.ts"
+DAYS = ["2025-01-02", "2025-01-03", "2025-01-06"]
+RECORD = {
+    "kind": "sigmarail.v3.sessions", "version": 0, "run_spec": {"start": DAYS[0], "end": DAYS[-1]},
+    "decisions": [{"session": d, "data_through": d, "skipped": False} for d in DAYS],
+    "slot_records": [{"session": d, "data_through": d,
+                      "alpha": [{"symbol": s, "rules": [{"id": "a1", "status": "matched", "unknown": [],
+                                                          "skipped": None, "effects": []}],
+                                 "stopped_by": None} for s in ("AAA", "BBB")]} for d in DAYS],
+    "sessions": [{"session": d, "cash": 10.0, "equity": 20.0, "total_fees": 0.0, "positions": {}, "orders": []}
+                 for d in DAYS],
+    "orders": [],
+}
+
+
+class _Rows:
+    def __init__(self, rows):
+        self.column_names, self.result_rows = ["artifact_json"], rows
+
+
+class _Client:
+    closed = False
+
+    def query(self, sql, parameters=None):
+        return _Rows([(json.dumps(RECORD),)])
+
+    def close(self):
+        self.closed = True
+
+
+def _info(user):
+    return SimpleNamespace(context=SimpleNamespace(user=user))
+
+
+def _run(user, tenant, run_id="run-329"):
+    return WorkspaceBacktestReference.objects.create(
+        tenant=tenant, created_by=user, ir_id="spy-v3", job_id=run_id, run_id=run_id, status="done",
+        configuration={"start_date": DAYS[0], "end_date": DAYS[-1], "strategy_schema_version": 3},
+    )
+
+
+def _studio_query() -> str:
+    """The query document Studio sends (packages/webapp/src/sigmaRail/api/runFacts.ts)."""
+    match = re.search(r"export const RUN_FACTS_QUERY = `([^`]*)`", STUDIO_CLIENT.read_text())
+    assert match, "Studio's runFacts client must export RUN_FACTS_QUERY"
+    return match.group(1)
+
+
+def _mcp_query() -> str:
+    return "\n".join(line for line in MCP_OPERATION.read_text().splitlines() if not line.startswith("#"))
+
+
+def _post(client, query, variables):
+    response = client.post("/api/graphql/", {"query": query, "variables": variables}, format="json")
+    body = response.json()
+    assert response.status_code == 200 and "errors" not in body, body
+    return body["data"]["runFacts"]
+
+
+def test_studio_and_the_mcp_tool_send_one_query_and_get_identical_results(user, tenant, tenant_membership_factory):
+    """#329 done criterion: same run, view and range, identical results from both clients."""
+    if not STUDIO_CLIENT.is_file() or not MCP_OPERATION.is_file():
+        pytest.skip("the Studio and MCP packages are not in this checkout")
+    assert " ".join(_studio_query().split()) == " ".join(_mcp_query().split())
+
+    _run(user, tenant)
+    tenant_membership_factory(user=user, tenant=tenant)
+    client = APIClient()
+    client.force_authenticate(user=user)
+    variables = {"tenantId": to_global_id("TenantType", tenant.id), "run": "run-329", "view": "alpha",
+                 "from": DAYS[1], "to": DAYS[2], "tickers": ["AAA"]}
+    with patch("apps.sigmarail_bridge.graphql._clickhouse_client", side_effect=lambda: _Client()):
+        studio = _post(client, _studio_query(), variables)
+        mcp = _post(client, _mcp_query(), variables)
+        overview = _post(client, _mcp_query(), {**variables, "view": "overview", "tickers": None})
+
+    assert studio == mcp
+    assert [r["session"] for r in mcp["rows"]] == DAYS[1:]
+    assert [t["symbol"] for t in mcp["rows"][0]["traces"]] == ["AAA"]
+    assert overview["evidence"] == RUN_EVIDENCE_NOT_RECORDED
+
+
+def test_run_facts_and_order_events_read_an_owned_run(user, tenant):
+    _run(user, tenant, "run-187")
+    client = _Client()
+    with patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=tenant), \
+            patch("apps.sigmarail_bridge.graphql._clickhouse_client", return_value=client), \
+            patch("sigmarail.features.run_facts.get_run_facts",
+                  return_value={"run_id": "run-187", "from": DAYS[0]}) as facts, \
+            patch("sigmarail.features.backtest_report.get_backtest_order_events",
+                  return_value={"run_id": "run-187", "count": 3}) as events:
+        result = Query.resolve_run_facts(None, _info(user), "tenant", "run-187", "risk", from_=DAYS[0],
+                                         tickers=["AAA"])
+        orders = Query.resolve_sigmarail_backtest_order_events(None, _info(user), "run-187", "tenant")
+
+    assert result == {"run_id": "run-187", "from": DAYS[0]}
+    assert facts.call_args.args[1:] == ("run-187", "risk", DAYS[0], None, ["AAA"], None)
+    assert facts.call_args.kwargs == {"evidence": RUN_EVIDENCE_NOT_RECORDED}
+    assert orders["count"] == 3 and events.call_args.args[1] == "run-187"
+    assert client.closed
+
+
+def test_a_run_the_tenant_does_not_own_is_not_found(user, tenant):
+    with patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=tenant), \
+            patch("apps.sigmarail_bridge.graphql._clickhouse_client") as connect:
+        facts = Query.resolve_run_facts(None, _info(user), "tenant", "someone-elses", "overview")
+        orders = Query.resolve_sigmarail_backtest_order_events(None, _info(user), "someone-elses", "tenant")
+
+    assert facts["code"] == orders["code"] == "not_found"
+    connect.assert_not_called()
+
+
+def test_the_mcp_serves_run_facts_in_place_of_the_session_record_tool():
+    """ADR 0061 rule 4: one tool replaces the 40-session record tool."""
+    operations = PACKAGES / "mcp-server" / "operations"
+    if not operations.is_dir():
+        pytest.skip("the MCP server package is not in this checkout")
+    assert not (operations / "get-sigmarail-backtest-session-record.graphql").exists()
+    assert "query GetSigmaRailRunFacts(" in MCP_OPERATION.read_text()
+    schema = (PACKAGES / "webapp-libs" / "webapp-api-client" / "graphql" / "schema" / "api.graphql").read_text()
+    assert ("runFacts(cursor: String, from: String, run: String!, tenantId: ID!, tickers: [String!], to: String, "
+            "view: String!): GenericScalar") in schema
+    assert "sigmarailBacktestSessionRecord" not in schema

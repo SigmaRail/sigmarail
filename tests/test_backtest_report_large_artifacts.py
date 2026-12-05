@@ -1,4 +1,4 @@
-"""A long run's session record is stored compressed and read through the report in slices (#187)."""
+"""A long run's session record is stored compressed, indexed by the report and read with runFacts (#187, ADR 0061)."""
 
 from __future__ import annotations
 
@@ -7,11 +7,8 @@ from datetime import date, timedelta
 
 from sigmarail.artifact_codec import encode
 from sigmarail.features import backtest_report
-from sigmarail.features.backtest_report import (
-    get_backtest_order_events,
-    get_backtest_report,
-    get_backtest_session_record,
-)
+from sigmarail.features.backtest_report import get_backtest_order_events, get_backtest_report
+from sigmarail.features.run_facts import get_run_facts
 
 RUN_ID = "00000000-0000-0000-0000-000000000187"
 DAYS = [(date(2025, 1, 2) + timedelta(days=i)).isoformat() for i in range(100)]
@@ -68,7 +65,7 @@ def test_a_large_session_record_reads_back_and_the_report_gives_an_index(monkeyp
     index = report["v3_sessions"]
     assert index["inline"] is False
     assert (index["decision_sessions"], index["first_session"], index["last_session"]) == (100, DAYS[0], DAYS[-1])
-    assert index["read_with"].startswith("GetSigmaRailBacktestSessionRecord")
+    assert index["read_with"].startswith("GetSigmaRailRunFacts")
     # The report still uses the whole record: the stated costs come from it.
     assert report["costs"]["stated"] is True
 
@@ -80,17 +77,17 @@ def test_a_small_session_record_stays_inline():
     assert len(report["v3_sessions"]["decisions"]) == 100
 
 
-def test_the_session_record_is_read_in_pages():
-    first = get_backtest_session_record(_Client(), RUN_ID)
+def test_the_compressed_record_is_read_in_windows():
+    whole = get_run_facts(_Client(), RUN_ID, "overview")
 
-    assert (first["decision_sessions_total"], first["from"], first["to"]) == (100, DAYS[0], DAYS[39])
-    assert len(first["decisions"]) == len(first["slot_records"]) == len(first["sessions"]) == 40
-    assert first["next_from"] == DAYS[40]
-    window = get_backtest_session_record(_Client(), RUN_ID, from_session=DAYS[50], to_session=DAYS[60])
-    assert (window["from"], window["to"], window["next_from"]) == (DAYS[50], DAYS[60], None)
-    assert [o["order_id"] for o in window["orders"]] == [1]
-    assert [a["type"] for a in window["corporate_actions"]] == ["dividend"]
-    assert len(window["benchmark"]["closes"]) == 11
+    assert (whole["sessions_total"], whole["from"], whole["to"], whole["next_cursor"]) == (100, DAYS[0], DAYS[-1], None)
+    window = get_run_facts(_Client(), RUN_ID, "overview", from_session=DAYS[50], to_session=DAYS[60])
+    assert (window["from"], window["to"], len(window["rows"])) == (DAYS[50], DAYS[60], 11)
+    assert window["rows"][0]["counts"]["orders_submitted"] == 1
+    assert [a["type"] for a in window["rows"][10]["corporate_actions"]] == ["dividend"]
+    assert window["rows"][3]["benchmark"]["close"]["close"] == 553.0
+    execution = get_run_facts(_Client(), RUN_ID, "execution", from_session=DAYS[50], to_session=DAYS[50])
+    assert [o["order_id"] for o in execution["rows"][0]["orders"]] == [1]
 
 
 def test_order_events_are_readable():
@@ -104,4 +101,4 @@ def test_a_run_without_a_session_record_is_not_found():
     client = _Client()
     client.stored.pop("v3_sessions")
 
-    assert get_backtest_session_record(client, RUN_ID)["code"] == "not_found"
+    assert get_run_facts(client, RUN_ID, "overview")["code"] == "not_found"
