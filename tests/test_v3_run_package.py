@@ -134,3 +134,11 @@ def test_reference_rule_waits_while_pending_and_retries_after_rejection():
     rejected = OrderState(1, "SPY", 190, "moo", "rejected", date(2024, 12, 3))
     ctx = _context(session=date(2024, 12, 4), close=505.0, equity=100000.0, orders=(rejected,))
     assert [i.quantity for i in spy_reference_decide(ctx)] == [188]
+
+
+def test_a_different_limit_parameter_is_a_different_run():
+    """#273: the parameter values are part of the package, so two limits never share an identity."""
+    small = build_run_package(STRATEGY, {"max_names": 100}, RUN_SPEC, CAPTURE)
+    large = build_run_package(STRATEGY, {"max_names": 200}, RUN_SPEC, CAPTURE)
+    assert small["hashes"]["params"] != large["hashes"]["params"]
+    assert small["hashes"]["package"] != large["hashes"]["package"]
