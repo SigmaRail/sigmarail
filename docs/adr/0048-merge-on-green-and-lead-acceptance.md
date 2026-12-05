@@ -1,6 +1,6 @@
 # 0048. Merge on green; the Lead accepts records within the guidelines
 
-- **Status:** Accepted (2026-12-01, by the owner in the Lead session); rule 3 superseded by [0065](0065-agents-act-without-owner-approval.md)
+- **Status:** Accepted (2026-12-01, by the owner in the Lead session); rule 3 superseded by [0065](0065-two-issue-threads-and-owner-approvals.md)
 - **Date:** 2026-12-01
 - **Context doc:** `AGENTS.md`, "Development cycle"; refines [0035](0035-team-operating-model.md) rule 5
 
