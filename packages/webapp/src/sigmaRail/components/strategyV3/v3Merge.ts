@@ -2,12 +2,14 @@
  * Items and the three-way merge for version 3 documents (strategy-editing design, sections 2
  * and 6.4).
  *
+ * Like the Spec, the optional top-level `regime` (ADR 0033) is one item, `regime`.
+ *
  * This is the TypeScript twin of `sigmarail_spec.edits.items` and `merge_documents`. The jest
  * tests run it against the Spec package's fixtures (`tests/fixtures/editing/`), so the two
  * must give the same results. Nothing here defines strategy semantics.
  */
 
-import { V3_SLOTS, type V3Document, type V3Rule, type V3SlotKey } from "./v3Document";
+import { V3_SLOTS, type V3Document, type V3Regime, type V3Rule, type V3SlotKey } from "./v3Document";
 
 export const ALLOCATION_FIELDS = [
   "order_by",
@@ -42,6 +44,7 @@ function rulesOf(doc: V3Document, slot: V3SlotKey): V3Rule[] {
 /** The document as items, the smallest parts that change independently. */
 export function items(doc: V3Document): V3Items {
   const out: V3Items = { name: doc.name, schedule: doc.schedule, "universe.query": doc.universe.query };
+  if (doc.regime != null) out.regime = doc.regime;
   for (const [name, spec] of Object.entries(doc.params)) out[`params.${name}`] = spec;
   for (const [name, expr] of Object.entries(doc.defs)) out[`defs.${name}`] = expr;
   const riskRules = "rules" in doc.risk;
@@ -77,7 +80,7 @@ export function fromItems(values: V3Items, paramOrder: string[] = [], defOrder: 
     ((values[`${slot}.order`] as string[] | undefined) ?? [])
       .filter((id) => `${slot}.rule.${id}` in values)
       .map((id) => values[`${slot}.rule.${id}`] as V3Rule);
-  return {
+  const doc = {
     kind: "sigmarail.strategy",
     version: 3,
     name: values.name as string,
@@ -90,6 +93,8 @@ export function fromItems(values: V3Items, paramOrder: string[] = [], defOrder: 
     risk: values["risk.mode"] === "rules" ? { rules: slotRules("risk") } : { mode: "none" },
     execution: { rules: slotRules("execution") },
   } as V3Document;
+  if (values.regime != null) doc.regime = values.regime as V3Regime;
+  return doc;
 }
 
 /** Item keys whose value differs, or that exist on one side only. */
