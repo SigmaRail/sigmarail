@@ -142,6 +142,13 @@ class DataPopulator:
     # chunks of this many days (ADR 0031: full history, few tickers).
     SCOPED_TICKER_BATCH = 250
     SCOPED_CHUNK_DAYS = 3650
+    # An all-tickers range longer than this, for a per-ticker transform that takes a
+    # ticker scope, runs the same way: ticker batches over long date chunks (#238).
+    # Each statement reads its lookback (400 days for daily_metrics_derived) for every
+    # ticker in scope, so date chunks of every ticker cost the same however short.
+    BATCHED_RANGE_DAYS = 365
+    # Calendar days around a range whose SEP/SFP tickers make up its batches.
+    SOURCE_TICKER_MARGIN_DAYS = 31
     # Stale tickers whose keys are read and deleted together (ADR 0024).
     STALE_DELETE_BATCH = 50
 
@@ -699,6 +706,15 @@ class DataPopulator:
                 self._release_memory()
                 time.sleep(3)  # Allow cleanup to complete
 
+                if self._ticker_separable(sql_or_spec):
+                    scope = (list(self._chunk_scope) if self._chunk_scope is not None
+                             else self._source_tickers(chunk_start, chunk_end))
+                    if len(scope) > 1:
+                        return self._execute_transform_with_ticker_halves(
+                            sql_or_spec, chunk_start, chunk_end, original_chunk_size, scope,
+                            merge_table=merge_table, force_refresh=force_refresh,
+                        )
+
                 smaller_chunk_size = self._get_smaller_chunk_size(original_chunk_size)
 
                 if smaller_chunk_size:
@@ -768,6 +784,106 @@ class DataPopulator:
                     return False
 
         return False
+
+    def _ticker_separable(self, sql_or_spec) -> bool:
+        """A per-ticker transform that takes a ticker scope: its rows for a set of tickers
+        are the same whether they are written together or in parts (ADR 0031 grains)."""
+        return (
+            isinstance(sql_or_spec, TransformSpec)
+            and transform_grain(sql_or_spec.config) == 'ticker'
+            and 'scope_tickers' in sql_or_spec.param_names
+        )
+
+    def _source_tickers(self, start: str, end: str) -> List[str]:
+        """Every SEP/SFP ticker with a row within a margin of ``[start, end]``.
+
+        A superset of the tickers a per-ticker transform writes on those dates: its rows
+        come from the ticker's own sessions (a weekly row is dated by its Monday).
+        """
+        result = self.client.query(
+            "SELECT DISTINCT ticker FROM ("
+            " SELECT ticker FROM sep WHERE date BETWEEN {lo:Date} AND {hi:Date}"
+            " UNION ALL SELECT ticker FROM sfp WHERE date BETWEEN {lo:Date} AND {hi:Date}"
+            ") ORDER BY ticker",
+            parameters={
+                'lo': _to_date(start) - timedelta(days=self.SOURCE_TICKER_MARGIN_DAYS),
+                'hi': _to_date(end) + timedelta(days=self.SOURCE_TICKER_MARGIN_DAYS),
+            },
+        )
+        return [str(row[0]) for row in result.result_rows]
+
+    def _execute_transform_with_ticker_halves(
+        self,
+        sql_or_spec,
+        chunk_start: str,
+        chunk_end: str,
+        chunk_size: int,
+        scope: List[str],
+        merge_table: Optional[str] = None,
+        force_refresh: bool = False,
+    ) -> bool:
+        """After a memory error, run the same dates for each half of the tickers (#238).
+
+        Memory falls with the ticker count; a date split would leave every ticker's
+        lookback in each part. One ticker that still fails falls back to date splitting.
+        """
+        middle = len(scope) // 2
+        logger.info(
+            "    🔄 Splitting %s ticker(s) in two for chunk %s to %s", len(scope), chunk_start, chunk_end
+        )
+        outer = self._chunk_scope
+        try:
+            for half in (scope[:middle], scope[middle:]):
+                self._chunk_scope = half
+                if not self._execute_transform_for_chunk_with_recovery(
+                    sql_or_spec, chunk_start, chunk_end, chunk_size,
+                    merge_table=merge_table, force_refresh=force_refresh,
+                ):
+                    return False
+        finally:
+            self._chunk_scope = outer
+        return True
+
+    def _run_all_tickers(
+        self,
+        spec,
+        label: str,
+        start: str,
+        end: str,
+        chunk_size_days: int,
+        merge_table: Optional[str],
+        force_refresh: bool,
+    ) -> bool:
+        """Run ``[start, end]`` for every ticker in ticker batches over long chunks, if it pays.
+
+        Returns False (nothing run) unless the transform is ticker separable and the range
+        is longer than BATCHED_RANGE_DAYS; the caller then runs its date chunks.
+        """
+        if not self._ticker_separable(spec):
+            return False
+        if (_to_date(end) - _to_date(start)).days < self.BATCHED_RANGE_DAYS:
+            return False
+        tickers = self._source_tickers(start, end)
+        days = max(chunk_size_days, self.SCOPED_CHUNK_DAYS)
+        batches = [tickers[b:b + self.SCOPED_TICKER_BATCH] for b in range(0, len(tickers), self.SCOPED_TICKER_BATCH)]
+        logger.info(
+            "  %s: all %s ticker(s) %s to %s in %s batch(es), %s-day chunks",
+            label, len(tickers), start, end, len(batches), days,
+        )
+        for n, batch in enumerate(batches, 1):
+            self._chunk_scope = batch
+            try:
+                for chunk_start, chunk_end in self._determine_processing_chunks(start, end, days):
+                    logger.info("    Batch %s/%s (%s tickers), chunk %s to %s",
+                                n, len(batches), len(batch), chunk_start, chunk_end)
+                    if not self._execute_transform_for_chunk_with_recovery(
+                        spec, chunk_start, chunk_end, days,
+                        merge_table=merge_table, force_refresh=force_refresh,
+                    ):
+                        raise Exception(f"Failed to execute {label} for batch {n}, chunk {chunk_start} to {chunk_end}")
+            finally:
+                self._chunk_scope = None
+        return True
 
     def _execute_transform_with_smaller_chunks(
         self,
@@ -1243,6 +1359,14 @@ class DataPopulator:
             print(f"✅ Completed: {label}", flush=True)
             return
 
+        # A forced refresh rewrites every chunk, so long ranges can run in ticker batches.
+        if force_refresh and self._run_all_tickers(
+            spec, label, file_start, end_date, chunk_size_days, merge_table, force_refresh,
+        ):
+            self._remove_stale_keys(merge_table, stale)
+            print(f"✅ Completed: {label}", flush=True)
+            return
+
         chunks = self._determine_processing_chunks(file_start, end_date, chunk_size_days)
         logger.info(f"  Processing {label} in {len(chunks)} chunks of {chunk_size_days} days")
         for chunk_start, chunk_end in chunks:
@@ -1406,13 +1530,14 @@ class DataPopulator:
                 finally:
                     self._chunk_scope = None
 
-        for chunk_start, chunk_end in self._determine_processing_chunks(date_start, end_date, chunk_size_days):
-            logger.info("    Processing chunk: %s to %s", chunk_start, chunk_end)
-            if not self._execute_transform_for_chunk_with_recovery(
-                spec, chunk_start, chunk_end, chunk_size_days,
-                merge_table=merge_table, force_refresh=True,
-            ):
-                raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
+        if not self._run_all_tickers(spec, label, date_start, end_date, chunk_size_days, merge_table, True):
+            for chunk_start, chunk_end in self._determine_processing_chunks(date_start, end_date, chunk_size_days):
+                logger.info("    Processing chunk: %s to %s", chunk_start, chunk_end)
+                if not self._execute_transform_for_chunk_with_recovery(
+                    spec, chunk_start, chunk_end, chunk_size_days,
+                    merge_table=merge_table, force_refresh=True,
+                ):
+                    raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
         self._remove_stale_keys(merge_table, stale)
         print(f"✅ Completed: {label}", flush=True)
 
