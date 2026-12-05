@@ -14,9 +14,10 @@ The cycle runs: issue, design (when a contract or the authoring experience chang
 1. Run `scripts/agent-board.py`, and list the other sessions on this machine.
 2. Finish before starting. Ask every other open session for its status in the format below **before picking anything**, whether or not it holds a claim: a session may hold work that has no branch yet, or know that an issue's code is already merged. Check each candidate issue for a merged pull request that names it. Take over a claim only if its session has ended. Do not start new work while a pull request that fixes `main` or CI is open: that one merges first.
 3. Pick 2–4 issues for this cycle. Each must be unblocked, and no two may touch the same file area: give each builder an area, not just an issue. At most 3 builders, and 5 working sessions in all, run at once. Treat every path listed in `SOURCES` in `packages/sigmarail-spec/tools/build.py` as one shared file: only one builder per cycle may touch them.
-4. For an issue that changes a strategy, expression, metric, query, rule, slot or run contract, run the `spec-checker` agent first. If it reports that a record is needed, the issue goes to a design session (the `sigmarail-design-record` skill), not a builder.
-5. Name the cycle by its start date, for example `2026-12-01`.
-6. Make sure the scheduled Lead sweep is enabled (see "Sweep and Lead state"). Do not run a sweep loop inside a chat.
+4. Run the `scope-critic` agent on every candidate issue ([ADR 0063](../../../docs/adr/0063-scope-gate.md)). Only `BUILD NOW` is briefed; post its reasons on `LATER` and `PARK` issues and leave them open. Split a request into several issues only when each cites its own Need.
+5. For an issue that changes a strategy, expression, metric, query, rule, slot or run contract, then run the `spec-checker` agent. If it reports that a record is needed, the issue goes to a design session (the `sigmarail-design-record` skill), not a builder.
+6. Name the cycle by its start date, for example `2026-12-01`.
+7. Make sure the scheduled Lead sweep is enabled (see "Sweep and Lead state"). Do not run a sweep loop inside a chat.
 
 ## 2. Brief each builder
 
@@ -68,8 +69,9 @@ When a pull request reports `ready for review`, run one `reviewer` agent (Sonnet
 
 Merge each pull request as soon as its review has no blocking finding left and `ci-ok` passes. Never merge red or use auto-merge. Comment the owner's merge-on-green rule on the pull request. Order: fixes for `main` or CI first, then pull requests that other work depends on, then the rest. After each merge, the remaining branches merge `origin/main` and re-run CI.
 
-Accept design records yourself when they pass the agents' checks and keep to the guidelines in `AGENTS.md`. Ask the owner only about:
+Accept design records yourself when the `scope-critic` says `BUILD NOW`, the `spec-checker` finds no conflict, and they keep to the guidelines in `AGENTS.md`. Ask the owner only about:
 
+- a record that adds a production table, a backfill, a new Studio surface or a new top-level strategy document field, with the critic's verdict (ADR 0063);
 - production data writes, loads, populates, migrations, backfills or schema changes;
 - promoting a strategy to paper;
 - pushback on the guidelines themselves, or the project's direction.
@@ -84,7 +86,7 @@ The role sets the model and the effort; neither changes mid-brief, and no sessio
 |---|---|
 | Lead (sweeps and the owner's chat) | Sonnet |
 | Builders (Quant developer, Data engineer) | Opus |
-| Reviewer, spec-checker, verifier | Sonnet |
+| Reviewer, spec-checker, scope-critic, verifier | Sonnet |
 | Architect, Validator | Opus |
 | Operator | Sonnet |
 
@@ -135,7 +137,7 @@ Report to the owner in a few plain lines: what changed in the product, and anyth
 ## Rules the Lead keeps (moved from AGENTS.md)
 
 - **Merge on green** after the review has no blocking finding left; never merge red or use auto-merge. Findings on an already merged PR become new issues.
-- **Accept design records** that keep to the guidelines: rules are defined in the Spec and built from expressions, not hard-coded, and author rules choose behaviour. Pushback on the guidelines themselves goes to the owner.
+- **Accept design records** that the scope critic passes and that keep to the guidelines: rules are defined in the Spec and built from expressions, not hard-coded, and author rules choose behaviour. Records adding a production table, a backfill, a new Studio surface or a top-level document field go to the owner. Pushback on the guidelines themselves goes to the owner.
 - **Ask the owner only about** production data writes, promotion to paper, and the guidelines or direction. Ask in plain words, one question at a time. Never ask the owner to choose a strategy behaviour.
 - **Coordination guards:**
   - give builders file areas, not just issues;
