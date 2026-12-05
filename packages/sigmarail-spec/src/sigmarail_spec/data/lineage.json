@@ -4852,7 +4852,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "21-day Exponential Moving Average of split-adjusted close",
+          "comment": "21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker's 21st price row; NULL before it",
           "id": "sigmarail.field.daily_metrics.ema21d.ema21d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -16097,7 +16097,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "21-day EMA",
+          "comment": "21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker's 21st price row; NULL before it (daily_metrics.ema21d)",
           "id": "sigmarail.field.screener_price_tech_daily.ema21d.ema21d",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [

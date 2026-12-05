@@ -481,7 +481,7 @@
     },
     {
       "column": "ema21d",
-      "description": "21-day EMA",
+      "description": "21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker's 21st price row; NULL before it (daily_metrics.ema21d)",
       "id": "sigmarail.field.screener_price_tech_daily.ema21d.ema21d",
       "lineage_roots": [
         "daily",
@@ -491,7 +491,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "21-day EMA",
+        "definition": "21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker's 21st price row; NULL before it (daily_metrics.ema21d)",
         "id": "sigmarail.mart.screener_price_tech_daily.ema21d",
         "kind": "concept",
         "title": "ema21d"

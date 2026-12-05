@@ -921,7 +921,7 @@
       "name": "ema21d",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "21-day EMA"
+      "description": "21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker's 21st price row; NULL before it (daily_metrics.ema21d)"
     },
     {
       "ns": "row",

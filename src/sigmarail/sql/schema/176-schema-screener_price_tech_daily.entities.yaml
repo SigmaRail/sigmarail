@@ -228,7 +228,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.ema21d
   kind: concept
   title: ema21d
-  definition: 21-day EMA
+  definition: "21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker's 21st price row; NULL before it (daily_metrics.ema21d)"
   binds:
     column: ema21d
     table: screener_price_tech_daily

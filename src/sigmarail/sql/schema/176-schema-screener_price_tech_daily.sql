@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS screener_price_tech_daily
     `sma150d` Nullable(Float64) COMMENT '150-day SMA',
     `sma200d` Nullable(Float64) COMMENT '200-day SMA',
     `sma200_lag_30d` Nullable(Float64) COMMENT '200-day SMA lagged 30 sessions (soft TT rising)',
-    `ema21d` Nullable(Float64) COMMENT '21-day EMA',
+    `ema21d` Nullable(Float64) COMMENT '21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker''s 21st price row; NULL before it (daily_metrics.ema21d)',
     `ema50d` Nullable(Float64) COMMENT '50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker''s 50th price row; NULL before it (daily_metrics.ema50d)',
     `ema30d` Nullable(Float64) COMMENT '30-day EMA',
     `ema130d` Nullable(Float64) COMMENT '130-day EMA',

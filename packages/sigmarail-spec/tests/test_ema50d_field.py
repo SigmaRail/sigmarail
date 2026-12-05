@@ -55,6 +55,11 @@ def test_ema50d_is_a_split_adjusted_field_of_daily_metrics_and_the_screener():
         assert "50-session EMA of split-adjusted close" in f["description"]
         assert "alpha 2/51" in f["description"]
     assert SCREENER_BASIS["ema50d"] == "split_adjusted"
+    # The same transform populates ema21d (0057 rule 2; 0022's definition).
+    ema21d = {f["table"]: f for f in fields if f["name"] == "ema21d"}
+    for f in (ema21d["daily_metrics"], ema21d["screener_price_tech_daily"]):
+        assert "21-session EMA of split-adjusted close" in f["description"] and "alpha 2/22" in f["description"]
+    assert SCREENER_BASIS["ema21d"] == "split_adjusted"
     lineage = (DATA / "lineage.json").read_text()
     assert "screener_price_tech_daily.ema50d" in lineage
 

@@ -1,7 +1,7 @@
 {
   "files": {
     "__init__.py": "eab0ba2f67d178ac0f85e151ec33d33a6deac60ad0e3a246621594c359b04107",
-    "data/fields.json": "aa3693e623f906d903355a2826d3af1604be2265610dd6d6b378d341e783862f",
+    "data/fields.json": "67867ef9b1b38374a6f7d93a2be6a1264c586301c340284c331394dde271209f",
     "document.py": "8d4c7942879e893163aaeb9aa7a801410ed6ca79f2385f03347b8ffc65f603fa",
     "entry_trigger_ast.py": "da882fb54acfefe3accf18f4a7b173bec8d41930dbc661d4d2006b56fbe76e6e",
     "evaluate.py": "96239f111e7d79d164f77d9f944e3be5cd66c3bd5118912bc253c2e1eb76fb7f",
