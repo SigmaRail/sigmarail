@@ -1,6 +1,6 @@
 # 0066. Contracts change only by the principles and the change rules; removals need the owner
 
-- **Status:** Accepted (2026-12-05), by the owner
+- **Status:** Accepted (2026-12-05, #355), by the owner
 - **Date:** 2026-12-05
 - **Context doc:** [principles.md](../architecture/principles.md), [contracts.md](../architecture/contracts.md). Supersedes rule 2's guideline list in [0048](0048-merge-on-green-and-lead-acceptance.md); refines [0063](0063-scope-gate.md) and [0065](0065-two-issue-threads-and-owner-approvals.md) rule 8
 - **Need:** owner request, 2026-12-05: "We need to circle back and look at the architecture rules and improving the overarching architecture guidance", after interfaces were redesigned and stripped down without converging on the product spec; the owner approved this proposal the same day

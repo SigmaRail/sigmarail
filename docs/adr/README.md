@@ -28,7 +28,7 @@ Built: `yes`, `partly` or `no`, with the pull requests that built it and the iss
 | [0063](0063-scope-gate.md) | Need and cost are checked before a build or an acceptance | Accepted (2026-12-05, #345); rule 3 superseded by 0065 | process | issue and record scope, Need and Cost lines, the scope critic, what the Lead may accept, splitting a request into issues |
 | [0064](0064-defer-unneeded-scope.md) | Parts of 0051, 0054, 0055 and 0059–0062 that no MVP gap needs are deferred | Accepted (2026-12-05, #347) | process | resuming deferred parts of those records, issues built from them, `tech_*` tables, run-fact tables, `condition_results`, `screens`/`scr` |
 | [0065](0065-two-issue-threads-and-owner-approvals.md) | At most two issue threads, each owning one issue end to end; agents don't wait on the owner | Accepted (2026-12-05, #352) | process | agent sessions and their number, who owns an issue, checks as subagents, the Operator, production writes without per-write approval, promotion, what still needs the owner |
-| [0066](0066-contract-changes-and-principles.md) | Contracts change only by the principles and the change rules; removals need the owner | Accepted (2026-12-05) | process | the principles, the contract map, adding, removing, renaming or redefining any contract surface |
+| [0066](0066-contract-changes-and-principles.md) | Contracts change only by the principles and the change rules; removals need the owner | Accepted (2026-12-05, #355) | process | the principles, the contract map, adding, removing, renaming or redefining any contract surface |
 
 ### Strategy document, slots and rules
 
