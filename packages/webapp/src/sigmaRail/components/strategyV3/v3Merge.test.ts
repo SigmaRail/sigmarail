@@ -49,6 +49,9 @@ describe("mergeDocuments (design section 6.4)", () => {
         "merge-different-rules.json",
         "merge-edit-delete.json",
         "merge-params-both.json",
+        "merge-regime-added.json",
+        "merge-regime-both.json",
+        "merge-regime-removed.json",
         "merge-reorder-both.json",
         "merge-same-rule.json",
       ]),
@@ -59,6 +62,13 @@ describe("mergeDocuments (design section 6.4)", () => {
     const result = mergeDocuments(fixture.base, fixture.mine, fixture.theirs);
     expect(result.conflicts.map((c) => c.key)).toEqual(fixture.expected.conflicts);
     expect(result.document).toEqual(fixture.expected.document);
+  });
+
+  it("sees a regime edit as the regime item (ADR 0033)", () => {
+    const f = read<MergeFixture>(join(FIXTURES, "merge-regime-both.json"));
+    expect(changedItems(f.base, f.mine)).toEqual(new Set(["regime"]));
+    const removed = read<MergeFixture>(join(FIXTURES, "merge-regime-removed.json"));
+    expect(changedItems(removed.base, removed.theirs)).toEqual(new Set(["regime"]));
   });
 
   it("keeps unchanged documents unchanged", () => {

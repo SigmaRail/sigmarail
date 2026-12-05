@@ -75,6 +75,10 @@ def merge_cases() -> dict[str, dict[str, Any]]:
     groups = [{"by": "sector", "max_positions": {"type": "lit", "value": 2},
                "max_weight": {"type": "lit", "value": 0.3}, "overflow": "clip"}]
     grouped = edits.apply(sectors, [{"op": "set_allocation", "field": "groups", "value": groups}]).document
+    # ADR 0033: the optional top-level regime block, one item, added, removed or edited on both sides.
+    regime = {"weights": {"s_ma200_macro": 0.4, "s_breadth200": 0.35, "s_breadth50": 0.25},
+              "threshold": 0.5, "confirm_on": 3, "confirm_off": 1, "missing": "block"}
+    with_regime = edits.apply(leaders, [{"op": "set_regime", "value": regime}]).document
     cases = {
         "groups-added": ("Group limits added on one side merge with an edit on the other.", sectors,
                          [{"op": "set_allocation", "field": "groups", "value": groups}],
@@ -82,6 +86,15 @@ def merge_cases() -> dict[str, dict[str, Any]]:
         "groups-removed": ("Group limits removed on one side merge with an edit on the other.", grouped,
                            [label("alpha", "a1", "Mine")],
                            [{"op": "set_allocation", "field": "groups", "value": None}]),
+        "regime-added": ("A regime added on one side merges with an edit on the other.", leaders,
+                         [{"op": "set_regime", "value": regime}],
+                         [label("portfolio", "p2", "Theirs: equal weight")]),
+        "regime-removed": ("A regime removed on one side merges with an edit on the other.", with_regime,
+                           [label("alpha", "a1", "Mine")],
+                           [{"op": "set_regime", "value": None}]),
+        "regime-both": ("Different regime edits on both sides conflict.", with_regime,
+                        [{"op": "set_regime", "value": {**regime, "threshold": 0.6}}],
+                        [{"op": "set_regime", "value": {**regime, "confirm_on": 2}}]),
         "different-rules": ("Edits to different rules merge.", leaders,
                             [label("alpha", "a1", "Mine: long above the 200-day average")],
                             [label("portfolio", "p2", "Theirs: equal weight")]),

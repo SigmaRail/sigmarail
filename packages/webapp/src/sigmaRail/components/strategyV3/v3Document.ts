@@ -51,6 +51,15 @@ export type V3GroupLimit = {
 
 export type V3Param = { type: "number" | "bool" | "string"; value: number | boolean | string; min?: number; max?: number };
 
+/** ADR 0033: a confirmed market regime state that rules read as `regime.score` and `regime.on`. */
+export type V3Regime = {
+  weights: Record<string, number>;
+  threshold: number;
+  confirm_on: number;
+  confirm_off: number;
+  missing: "block" | "allow";
+};
+
 export type V3Document = {
   kind: "sigmarail.strategy";
   version: 3;
@@ -58,6 +67,8 @@ export type V3Document = {
   params: Record<string, V3Param>;
   defs: Record<string, V3Expr>;
   schedule: { decide: "before_open"; minutes: number };
+  /** ADR 0033: optional; absent means the document declares no regime. */
+  regime?: V3Regime;
   /** `null` until set: a blank document from SigmaRail MCP saves without a query (ADR 0027). */
   universe: { query: V3Query | null; rules: V3Rule[] };
   alpha: { rules: V3Rule[] };
