@@ -101,6 +101,8 @@ type Query {
   sigmarailStrategyPositionFields(tenantId: ID!): GenericScalar
   "Everything a version 3 strategy document can contain: the five slots and the actions each allows, expression nodes, and fields with their types and descriptions."
   sigmarailStrategyAuthoring(tenantId: ID!): GenericScalar
+  "Validate a version 3 strategy document without saving it. Returns the diagnostics Save would return, runnable (no diagnostics), and each rule's and expression's description. Needs no irId or hash. A broken outline comes back as invalid_outline diagnostics; schema 2 as unsupported_version."
+  sigmarailStrategyValidate(document: GenericScalar!, tenantId: ID!): GenericScalar
   "Return a semantic slot-level diff between two canonical pipeline or compiled strategy specs."
   sigmarailStrategyDiff(specA: GenericScalar!, specB: GenericScalar!, tenantId: ID!): GenericScalar
   "Validate a PipelineDocument and report runtime-contract errors and warnings."

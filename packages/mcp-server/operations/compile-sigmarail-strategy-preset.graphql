@@ -1,4 +1,4 @@
-# Compile one built-in SigmaRail strategy preset to its LEAN-compatible spec.
+# Legacy schema 2, not for new strategies: what it produces cannot be saved or run. Use GetSigmaRailStrategyAuthoring and ValidateSigmaRailStrategy instead. Compile one built-in SigmaRail strategy preset to its LEAN-compatible spec.
 query CompileSigmaRailStrategyPreset($tenantId: ID!, $presetId: String!) {
   sigmarailStrategyCompilePreset(tenantId: $tenantId, presetId: $presetId)
 }

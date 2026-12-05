@@ -1,4 +1,4 @@
-# Validate a tenant-scoped PipelineDocument with the canonical SigmaRail Spec validator. Retrieve GetSigmaRailStrategyPipelineSchema before composing an AST; use factor and setup-recipe discovery for supported semantic references. Review returned errors and warnings, then compile only after validation. This does not save, launch, or execute the strategy.
+# Legacy schema 2, not for new strategies: what it produces cannot be saved or run. Use GetSigmaRailStrategyAuthoring and ValidateSigmaRailStrategy instead. Validate a tenant-scoped PipelineDocument with the canonical SigmaRail Spec validator. Retrieve GetSigmaRailStrategyPipelineSchema before composing an AST; use factor and setup-recipe discovery for supported semantic references. Review returned errors and warnings, then compile only after validation. This does not save, launch, or execute the strategy.
 query ValidateSigmaRailStrategyPipeline(
   $tenantId: ID!
   $pipeline: GenericScalar!
