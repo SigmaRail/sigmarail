@@ -601,13 +601,12 @@ def test_traces_record_only_state_paths():
     assert rt.records[1]["portfolio"][0]["rules"][0]["read"] == {"pos.is_open": True, "order.is_pending": False}
 
 
-def test_a_rule_a_terminal_effect_skipped_records_no_values():
+def test_a_rule_skipped_after_it_was_evaluated_keeps_its_evaluation():
     held_long = {"id": "r3", "label": "Held long", "priority": 10,
                  "when": {"type": "gt", "left": _ref("pos", "days_held"), "right": _lit(100)},
                  "then": [{"type": "exit_fraction", "fraction": _lit(1)}]}
     rt, _, _ = _buy_then_decide(_with_risk(STOP_EXIT, _initial_stop(5.0), held_long))
     rules = {r["id"]: r for r in rt.records[1]["risk"][0]["rules"]}
-    # r0's full exit in pass 2 stopped r3, which pass 1 had evaluated.
-    assert (rules["r3"]["status"], rules["r3"]["pass"]) == ("skipped", 2)
-    assert "read" not in rules["r3"]
+    # r0's full exit in pass 2 stopped r3; the record keeps r3's pass 1 evaluation.
+    assert (rules["r3"]["status"], rules["r3"]["pass"], rules["r3"]["read"]) == ("false", 1, {"pos.days_held": 0})
     assert rules["r0"]["read"] == {"pos.stop": 507.0, "pos.last_price": 505.0}

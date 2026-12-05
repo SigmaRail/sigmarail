@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import asdict, dataclass, field
 from datetime import date
 from decimal import ROUND_FLOOR, Decimal
@@ -797,21 +798,26 @@ def _state_refs(expr) -> tuple[tuple[str, str], ...]:
 def _json_value(value: Any) -> Any:
     if value is None or is_unknown(value):
         return None
+    if isinstance(value, Decimal):
+        value = float(value)
+    if isinstance(value, float) and not math.isfinite(value):
+        return None  # not valid JSON; an unknown to the rule as well
     if isinstance(value, (bool, int, float, str)):
         return value
-    if isinstance(value, Decimal):
-        return float(value)
     return str(value)
 
 
 def _risk_trace_json(passes: list[dict[str, Any]]) -> dict[str, Any]:
     """One Risk record across passes: each rule as it matched, or as it last evaluated, with
-    the pass that produced it (ADR 0061 rule 1)."""
+    the pass that produced it and the values it read there (ADR 0061 rule 1). A rule skipped
+    after an evaluation keeps that evaluation; one never evaluated shows its last skip."""
     rules: dict[str, dict[str, Any]] = {}
     for index, trace in enumerate(passes):
         for rule in trace["rules"]:
-            if rules.get(rule["id"], {}).get("status") != "matched":
-                rules[rule["id"]] = {**rule, "pass": index + 1}
+            kept = rules.get(rule["id"], {}).get("status")
+            if kept == "matched" or (rule["status"] == "skipped" and kept not in (None, "skipped")):
+                continue
+            rules[rule["id"]] = {**rule, "pass": index + 1}
     record = {"symbol": passes[0]["symbol"], "rules": list(rules.values()),
               "stopped_by": next((t["stopped_by"] for t in reversed(passes) if t["stopped_by"]), None)}
     if len(passes) > 1:
