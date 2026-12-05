@@ -184,6 +184,60 @@ def test_a_resting_order_is_judged_only_on_a_bar_of_its_session(harness):
     assert algorithm._resting_fill(asset, order).FillQuantity == 0
 
 
+def _filled_entry(harness, algorithm, order_type, slippage, bar, **prices):
+    """Run the fill model on an entry carrying ``attach_stop``, then the fill event's protection."""
+    algorithm._orders = {1: _record(1, order_type, 100, attach_stop=96.0, **prices)}
+    algorithm.UtcTime = "now"
+    harness.OrderEvent = lambda order, time, fee: types.SimpleNamespace(
+        Status=None, FillQuantity=0, FillPrice=0.0, Message="")
+    harness.OrderFee = types.SimpleNamespace(Zero=0)
+    order = types.SimpleNamespace(Id=1, Status=1, Quantity=100, StopPrice=prices.get("stop"),
+                                  LimitPrice=prices.get("limit"))
+    lean_bar = types.SimpleNamespace(EndTime=datetime(2025, 6, 3, 16), Open=bar.open, High=bar.high,
+                                     Low=bar.low, Close=bar.close)
+    slip = types.SimpleNamespace(GetSlippageApproximation=lambda asset, order: slippage)
+    asset = types.SimpleNamespace(GetLastData=lambda: lean_bar, SlippageModel=slip)
+    algorithm.Securities = {"sym-AAA": asset}
+    algorithm._count_record_bytes = lambda *items: None
+    event = algorithm._resting_fill(asset, order)
+    record = algorithm._orders[1]
+    record["fill_price"], record["fill_quantity"] = event.FillPrice, event.FillQuantity
+    algorithm._protect("AAA", record)
+    return event, algorithm._orders[algorithm._protective["AAA"]]["entry_bar_fill"]
+
+
+@pytest.mark.parametrize("slippage", [0.0, 0.25])
+def test_an_entry_filled_at_the_open_judges_its_stop_at_the_open_whatever_the_slippage(harness, slippage):
+    """#248: the slipped fill price isn't the open, but the entry still filled at the open (rule 4)."""
+    algorithm = _algorithm(harness)
+    # A stop-limit at 100/103 opens at 101, above the stop: it fills at the open. The bar then
+    # falls through the 96 stop and closes above it.
+    event, stop_fill = _filled_entry(harness, algorithm, "stop_limit_day", slippage, DailyBar(101, 102, 95, 97),
+                                     stop=100.0, limit=103.0)
+    assert event.FillPrice == 101.0 + slippage
+    assert stop_fill == {"price": 96.0, "assumed": False,
+                         "reason": "the entry filled at the open and the low reached the stop"}
+
+
+def test_a_market_on_open_entry_judges_its_stop_at_the_open(harness):
+    algorithm = _algorithm(harness)
+    algorithm.Securities = {"sym-AAA": types.SimpleNamespace(GetLastData=lambda: types.SimpleNamespace(
+        EndTime=datetime(2025, 6, 3, 16), Open=95.0, High=99.0, Low=94.0, Close=98.0))}
+    algorithm._count_record_bytes = lambda *items: None
+    # LEAN's market-on-open fill at the 95 open, slipped to 95.25; the 96 stop is above the open.
+    record = _record(1, "moo", 100, attach_stop=96.0, fill_price=95.25, fill_quantity=100)
+    algorithm._orders = {1: record}
+    algorithm._protect("AAA", record)
+    stop_fill = algorithm._orders[algorithm._protective["AAA"]]["entry_bar_fill"]
+    assert (stop_fill["price"], stop_fill["assumed"]) == (95.0, False)
+
+
+def test_an_entry_during_the_session_still_assumes_its_stop(harness):
+    algorithm = _algorithm(harness)
+    _, stop_fill = _filled_entry(harness, algorithm, "stop_day", 0.25, DailyBar(98, 102, 95, 97), stop=100.0)
+    assert (stop_fill["price"], stop_fill["assumed"]) == (96.0, True)
+
+
 # --- after a live restart (#224 review, round 2) -----------------------------------------------
 
 
