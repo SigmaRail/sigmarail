@@ -1,8 +1,8 @@
 # 0064. Parts of 0051, 0054, 0055 and 0059–0062 that no MVP gap needs are deferred
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-05, #347), by the owner
 - **Date:** 2026-12-05
-- **Context doc:** none; applies 0063 (Proposed, #343) to records accepted before it. Issue #344.
+- **Context doc:** none; applies 0063 (Accepted, #345) to records accepted before it. Issue #344.
 - **Need:** product spec §7 and answers 9–10 (MVP first); the owner's yes on 2026-12-05 ("Yes, apply it") to the plan that included this record (#344)
 - **Cost:** none; it removes planned tables and backfills
 
