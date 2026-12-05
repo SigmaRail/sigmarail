@@ -1,6 +1,6 @@
 # 0063. Need and cost are checked before a build or an acceptance
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-05, #345), by the owner
 - **Date:** 2026-12-05
 - **Context doc:** `.claude/skills/cycle/SKILL.md`, plan step 4; refines [0048](0048-merge-on-green-and-lead-acceptance.md) rules 2 and 3
 - **Need:** product spec §7 and answers 9–10 (MVP first); the owner's request and approval in the Lead chat, 2026-12-05 (#343)
