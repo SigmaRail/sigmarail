@@ -151,9 +151,11 @@ def test_slot_views_keep_only_the_requested_tickers():
 @pytest.mark.parametrize("kwargs, message", [
     ({"view": "trades"}, "view must be one of"),
     ({"view": "alpha", "from_session": "2024/01/01"}, "from must be a session date"),
+    ({"view": "alpha", "to_session": "2024-13-45"}, "to must be a session date"),
     ({"view": "alpha", "from_session": DAYS[5], "to_session": DAYS[1]}, "from is after to"),
     ({"view": "overview", "tickers": ["AAA"]}, "tickers apply to slot views"),
     ({"view": "alpha", "tickers": ["not a ticker"]}, "tickers must be"),
+    ({"view": "alpha", "tickers": [f"T{i}" for i in range(201)]}, "tickers must be"),
 ])
 def test_bad_arguments_are_refused_before_reading(kwargs, message):
     client = _Client()
@@ -161,6 +163,31 @@ def test_bad_arguments_are_refused_before_reading(kwargs, message):
 
     assert facts["code"] == "invalid_argument" and facts["error"].startswith(message)
     assert client.queries == 0
+
+
+def test_an_empty_ticker_list_is_no_filter():
+    every = get_run_facts(_Client(), RUN_ID, "alpha", from_session=DAYS[3], to_session=DAYS[3])
+    empty = get_run_facts(_Client(), RUN_ID, "alpha", from_session=DAYS[3], to_session=DAYS[3], tickers=[])
+
+    assert empty == every and empty["tickers"] is None
+
+
+def test_refused_and_unpriced_rows_follow_the_ticker_filter():
+    record = json.loads(json.dumps(RECORD))
+    day = record["slot_records"][3]
+    day["no_price"] = {"holdings": ["AAA", "BBB"], "candidates": ["CCC"]}
+    day["unsized"] = [{"symbol": "AAA", "reason": "no price"}, {"symbol": "BBB", "reason": "no price"}]
+    day["side_changed"] = [{"symbol": "BBB", "rule": "x1"}]
+    client = _Client(record)
+
+    portfolio = get_run_facts(client, RUN_ID, "portfolio", from_session=DAYS[3], to_session=DAYS[3], tickers=["BBB"])
+    assert portfolio["rows"][0]["no_price"] == {"holdings": ["BBB"], "candidates": []}
+    execution = get_run_facts(client, RUN_ID, "execution", from_session=DAYS[3], to_session=DAYS[3], tickers=["AAA"])
+    row = execution["rows"][0]
+    assert row["unsized"] == [{"symbol": "AAA", "reason": "no price"}] and row["side_changed"] == []
+    overview = get_run_facts(client, RUN_ID, "overview", from_session=DAYS[3], to_session=DAYS[3])
+    assert (overview["rows"][0]["counts"]["unsized"], overview["rows"][0]["counts"]["side_changed"]) == (2, 1)
+    assert get_run_facts(client, RUN_ID, "portfolio", from_session=DAYS[4], to_session=DAYS[4])["rows"][0]["no_price"] is None
 
 
 def test_a_run_without_a_session_record_is_not_found():

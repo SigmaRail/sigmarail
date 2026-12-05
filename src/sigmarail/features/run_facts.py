@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
+from datetime import date
 from typing import Any, Iterable, Mapping
 
 from sigmarail_lab.v3.limits import RUN_FACTS_PAGE
@@ -34,15 +35,24 @@ _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _TICKER = re.compile(r"^[A-Z0-9][A-Z0-9.\-]{0,15}$")
 
 
+def _is_date(value: str) -> bool:
+    if not _DATE.match(value):
+        return False
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
 def _invalid(message: str) -> dict[str, Any]:
     return {"error": message, "code": "invalid_argument"}
 
 
 def _tickers(values: Iterable[Any] | None) -> list[str] | None:
-    if values is None:
-        return None
-    out = sorted({str(v).strip().upper() for v in values if str(v).strip()})
-    return out
+    """The tickers to keep, or None for every ticker; an empty list is no filter, as Studio sends it."""
+    out = sorted({str(v).strip().upper() for v in values or [] if str(v).strip()})
+    return out or None
 
 
 def _by_session(items: Any, key: str = "session") -> dict[str, list[dict[str, Any]]]:
@@ -167,7 +177,7 @@ def get_run_facts(
     if view not in VIEWS:
         return _invalid(f"view must be one of {', '.join(VIEWS)}")
     for name, value in (("from", from_session), ("to", to_session), ("cursor", cursor)):
-        if value is not None and not _DATE.match(str(value)):
+        if value is not None and not _is_date(str(value)):
             return _invalid(f"{name} must be a session date, YYYY-MM-DD")
     if from_session and to_session and from_session > to_session:
         return _invalid("from is after to")
@@ -175,7 +185,7 @@ def get_run_facts(
     if wanted is not None:
         if view == "overview":
             return _invalid("tickers apply to slot views; overview describes the whole run")
-        if not wanted or len(wanted) > MAX_TICKERS or not all(_TICKER.match(t) for t in wanted):
+        if len(wanted) > MAX_TICKERS or not all(_TICKER.match(t) for t in wanted):
             return _invalid(f"tickers must be 1 to {MAX_TICKERS} ticker symbols")
     # Argument errors above are the caller's to read; what the record holds is sanitized.
     return _read(client, run_id, view, from_session, to_session, wanted, cursor, evidence)
