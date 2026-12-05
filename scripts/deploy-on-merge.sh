@@ -124,6 +124,19 @@ take_slot() {
 }
 give_slot() { [ -n "$SLOT_OWNER" ] && "$SLOT" release "$SLOT_OWNER" >/dev/null 2>&1; SLOT_OWNER=""; }
 
+# Backtest runs the worker has claimed in Postgres; anything but a number counts as busy.
+claimed_runs() {
+  docker exec "$(container_of backend)" python manage.py shell -c \
+    "from apps.sigmarail_bridge.models import WorkspaceBacktestReference as W; print(W.objects.filter(status='running').count())" \
+    2>/dev/null | tail -1 | grep -E '^[0-9]+$' || echo unknown
+}
+
+compose_build() {
+  local rev="$1"; shift
+  ( cd "$REPO" && env -u SIGMARAIL_LEAN_IMAGE SIGMARAIL_BUILD_REVISION="$rev" \
+      docker compose -p sigmarail -f "$COMPOSE_FILE" build "$@" )
+}
+
 compose_up() {
   local rev="$1"; shift
   ( cd "$REPO" && env -u SIGMARAIL_LEAN_IMAGE SIGMARAIL_BUILD_REVISION="$rev" \
@@ -178,26 +191,58 @@ for svc in $SERVICES; do
   say "$svc: $old -> $NEW; changed: $(echo $changed)"
   [ "$DRY_RUN" = 1 ] && { done_list="$done_list $svc"; continue; }
 
-  if [ "$svc" = backtest-worker ] && ! take_slot "$NEW"; then
-    say "$svc: deferred, the Docker slot is held ($("$SLOT" status 2>/dev/null))"
-    deferred=1; deferred_list="$deferred_list $svc"; continue
-  fi
   image="$(image_of "$svc")"
-  docker image tag "$image" "${image%:main}:previous" 2>/dev/null
+  before="$(docker inspect "$(container_of "$svc")" --format '{{.Image}}' 2>/dev/null)"
+
   if [ "$svc" = data-updater ]; then
+    # data-updater.sh builds, recreates, and itself refuses (exit 3) when an update is running.
     ( cd "$REPO" && SIGMARAIL_BUILD_REVISION="$NEW" scripts/data-updater.sh up )
+    rc=$?
+    if [ "$rc" = 3 ]; then
+      say "$svc: deferred, an update started"; deferred=1; deferred_list="$deferred_list $svc"; continue
+    elif [ "$rc" != 0 ]; then
+      failed=1; failed_list="$failed_list $svc"
+      log_issue "Deploy $NEW: \`data-updater.sh up\` exited $rc; the updater still runs $old."
+      continue
+    fi
   else
-    compose_up "$NEW" --build --no-deps "$svc"
+    # Build first, while the old container keeps serving; a failed build changes nothing.
+    if ! compose_build "$NEW" "$svc"; then
+      failed=1; failed_list="$failed_list $svc"
+      log_issue "Deploy $NEW: building \`$svc\` failed; it still runs $old."
+      continue
+    fi
+    if [ "$svc" = backtest-worker ]; then
+      # Hold the slot so no LEAN container can start, then make sure no run is claimed:
+      # a claimed run would be failed as an orphan when the worker restarts.
+      if ! take_slot "$NEW"; then
+        say "$svc: deferred, the Docker slot is held ($("$SLOT" status 2>/dev/null))"
+        deferred=1; deferred_list="$deferred_list $svc"; continue
+      fi
+      claimed="$(claimed_runs)"
+      if [ "$claimed" != 0 ]; then
+        give_slot
+        say "$svc: deferred, ${claimed:-an unknown number of} backtest run(s) claimed"
+        deferred=1; deferred_list="$deferred_list $svc"; continue
+      fi
+    fi
+    compose_up "$NEW" --no-build --no-deps "$svc"
   fi
+
   if detail="$(verify "$svc" "$NEW")"; then
     done_list="$done_list $svc"
   else
     failed=1; failed_list="$failed_list $svc"
     say "$svc: failed verification ($detail)"
-    if [ "$svc" != data-updater ] && docker image inspect "${image%:main}:previous" >/dev/null 2>&1; then
-      docker image tag "${image%:main}:previous" "$image"
+    after="$(docker inspect "$(container_of "$svc")" --format '{{.Image}}' 2>/dev/null)"
+    if [ "$svc" != data-updater ] && [ -n "$old" ] && [ -n "$before" ] && [ "$after" != "$before" ]; then
+      docker image tag "$before" "$image"
       compose_up "$old" --no-build --no-deps "$svc"
-      log_issue "Deploy $NEW: \`$svc\` failed verification ($detail) and was rolled back to $old."
+      if verify "$svc" "$old" >/dev/null; then
+        log_issue "Deploy $NEW: \`$svc\` failed verification ($detail) and was rolled back to $old, which verifies."
+      else
+        log_issue "Deploy $NEW: \`$svc\` failed verification ($detail); the rollback to $old also failed. Needs a person."
+      fi
     else
       log_issue "Deploy $NEW: \`$svc\` failed verification ($detail); not rolled back automatically."
     fi

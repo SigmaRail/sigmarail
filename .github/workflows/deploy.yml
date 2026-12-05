@@ -28,6 +28,8 @@ permissions:
 
 jobs:
   deploy:
+    # Only main's workflow and script ever run on the production machine.
+    if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, macOS, ARM64, lean]
     timeout-minutes: 60
     steps:
@@ -37,11 +39,14 @@ jobs:
           SERVICES: ${{ inputs.services }}
         run: |
           REPO="$HOME/FinanceProjects/sigmarail"
+          # The script fast-forwards the checkout itself, inside its lock; this only makes sure
+          # the copy of the script that runs is main's.
           git -C "$REPO" fetch -q origin main
-          git -C "$REPO" merge --ff-only -q origin/main
+          git -C "$REPO" show origin/main:scripts/deploy-on-merge.sh > "$RUNNER_TEMP/deploy-on-merge.sh"
+          chmod +x "$RUNNER_TEMP/deploy-on-merge.sh"
           set +e
           # shellcheck disable=SC2086
-          "$REPO/scripts/deploy-on-merge.sh" $SERVICES
+          "$RUNNER_TEMP/deploy-on-merge.sh" $SERVICES
           status=$?
           # 3 means some services were busy and are deferred to the next run: not a failure.
           if [ "$status" = 3 ]; then exit 0; fi
