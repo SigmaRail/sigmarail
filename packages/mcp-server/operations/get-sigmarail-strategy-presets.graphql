@@ -1,4 +1,4 @@
-# List canonical built-in SigmaRail strategy presets.
+# Legacy schema 2, not for new strategies: what it produces cannot be saved or run. Use GetSigmaRailStrategyAuthoring and ValidateSigmaRailStrategy instead. List canonical built-in SigmaRail strategy presets.
 query GetSigmaRailStrategyPresets($tenantId: ID!) {
   sigmarailStrategyPresets(tenantId: $tenantId)
 }

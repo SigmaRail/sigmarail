@@ -1,4 +1,4 @@
-# Compile a validated tenant-scoped SigmaRail PipelineDocument AST into its LEAN-compatible runtime spec. This is a pure preview: it does not save, launch, or trade.
+# Legacy schema 2, not for new strategies: what it produces cannot be saved or run. Use GetSigmaRailStrategyAuthoring and ValidateSigmaRailStrategy instead. Compile a validated tenant-scoped SigmaRail PipelineDocument AST into its LEAN-compatible runtime spec. This is a pure preview: it does not save, launch, or trade.
 query CompileSigmaRailStrategyPipeline(
   $tenantId: ID!
   $pipeline: GenericScalar!

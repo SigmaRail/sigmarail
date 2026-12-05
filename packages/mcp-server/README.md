@@ -78,15 +78,14 @@ canonical preset already exists.
 
 #### Strategy and backtest-review workflow
 
-Discover factors, setup recipes, position fields, presets, or saved documents as needed.
-Fetch the canonical `PipelineDocument` or `PortfolioDocument` schema before authoring;
-validate or lint before compile/decompile/diff. To persist a screen or strategy, call
-`SaveSigmaRailScreen` or `SaveSigmaRailStrategy` only after the user asks to save it. These
-write only tenant-owned AppTension PostgreSQL records. Strategies are version 3 documents
-(`GetSigmaRailStrategyAuthoring` lists what they can contain). To change a saved strategy, read it
-with `GetSigmaRailSavedStrategy`, then send `EditSigmaRailStrategy` operations addressed by rule ID
-with its `ir_content_hash` as `expectedHash`; on `conflict`, read it again and retry. Saves and edits
-return the strategy's diagnostics and whether it is runnable. For backtests, use
+Strategies are version 3 documents. Read `GetSigmaRailStrategyAuthoring` for the five slots, the
+actions each allows, expression nodes and fields, then check a draft with `ValidateSigmaRailStrategy`:
+it returns the same diagnostics as a save and whether the document is runnable, without saving. To
+persist a screen or strategy, call `SaveSigmaRailScreen` or `SaveSigmaRailStrategy` only after the
+user asks to save it. These write only tenant-owned AppTension PostgreSQL records. To change a saved
+strategy, read it with `GetSigmaRailSavedStrategy`, then send `EditSigmaRailStrategy` operations
+addressed by rule ID with its `ir_content_hash` as `expectedHash`; on `conflict`, read it again and
+retry. Saves and edits return the strategy's diagnostics and whether it is runnable. For backtests, use
 `SubmitSigmaRailBacktest` with an explicit date range and stable idempotency key; the strategy
 content hash is pinned at queue time, and retries with the same key/request return the same job.
 Every backtest states its costs in `costAssumptions` as
@@ -306,7 +305,7 @@ Example response when user lacks access:
 3. Restart the MCP server after adding new operations
 4. Send `initialize` and `tools/list` through the configured gateway. Confirm named tools such
    as `GetSigmaRailCoreDatasets`, `GetSigmaRailCoreQuerySchema`, `GetSigmaRailScreenSchema`, and
-   `GetSigmaRailStrategyPipelineSchema` are present. If the client only shows a generic GraphQL
+   `ValidateSigmaRailStrategy` are present. If the client only shows a generic GraphQL
    executor or an older AppTension tool set, check the configured server URL and refresh/recreate
    the client's cached tool catalog; do not assume a successful OAuth login means tool discovery
    succeeded.

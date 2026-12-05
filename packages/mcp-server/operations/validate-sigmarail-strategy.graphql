@@ -1,0 +1,6 @@
+# Validate a version 3 strategy document (kind sigmarail.strategy, version 3) without saving it. Returns the same
+# diagnostics SaveSigmaRailStrategy would, runnable (true when there are none), and each rule's and expression's
+# description. Needs no irId or hash and works on incomplete documents. Read GetSigmaRailStrategyAuthoring first.
+query ValidateSigmaRailStrategy($tenantId: ID!, $document: GenericScalar!) {
+  sigmarailStrategyValidate(tenantId: $tenantId, document: $document)
+}

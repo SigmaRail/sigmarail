@@ -1,4 +1,4 @@
-# List canonical position-field bindings available to strategy expressions.
+# Legacy schema 2, not for new strategies: what it produces cannot be saved or run. Use GetSigmaRailStrategyAuthoring and ValidateSigmaRailStrategy instead. List canonical position-field bindings available to strategy expressions.
 query GetSigmaRailStrategyPositionFields($tenantId: ID!) {
   sigmarailStrategyPositionFields(tenantId: $tenantId)
 }

@@ -1,4 +1,4 @@
-# Convert an existing LEAN-compatible strategy spec into its editable PipelineDocument AST.
+# Legacy schema 2, not for new strategies: what it produces cannot be saved or run. Use GetSigmaRailStrategyAuthoring and ValidateSigmaRailStrategy instead. Convert an existing LEAN-compatible strategy spec into its editable PipelineDocument AST.
 query DecompileSigmaRailStrategyPipeline($tenantId: ID!, $spec: GenericScalar!) {
   sigmarailStrategyDecompilePipeline(tenantId: $tenantId, spec: $spec)
 }

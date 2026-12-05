@@ -96,6 +96,19 @@ def document_diagnostics(document: Any) -> list[dict[str, Any]]:
     return _diagnostic_dicts(diagnose(document))
 
 
+def validate_document(document: Any) -> dict[str, Any]:
+    """Validate without saving (ADR 0038): Save's diagnostics, ``runnable``, and rule and expression
+    descriptions. Shared by Studio's validate endpoint and the MCP's validate query."""
+    diagnostics = document_diagnostics(document)
+    describable = is_v3_document(document) and not any(d["code"] == "invalid_outline" for d in diagnostics)
+    return {
+        "diagnostics": diagnostics,
+        "runnable": not diagnostics,
+        "rules": describe_rules(document) if describable else {},
+        "expressions": describe_expressions(document) if describable else {},
+    }
+
+
 def describe_rules(document: dict[str, Any]) -> dict[str, str]:
     from sigmarail_spec.edits import describe_rules as describe
 
