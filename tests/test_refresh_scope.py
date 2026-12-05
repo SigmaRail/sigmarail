@@ -944,7 +944,8 @@ def test_a_long_all_ticker_range_runs_in_ticker_batches_over_long_chunks(monkeyp
     assert len(pop.calls) == 3 * len(spans)
 
 
-def test_a_date_grain_transform_keeps_its_date_chunks_over_a_long_range():
+def test_a_date_grain_transform_keeps_its_date_chunks_over_a_long_range(monkeypatch):
+    monkeypatch.delenv("SIGMARAIL_POPULATE_CHUNK_SIZE", raising=False)  # CI's integration job sets 12m
     pop = _populator()
     pop._run_planned_transform(_spec("relative_strength_ranks", "date"), _plan_from("1998-05-01"),
                                {"relative_strength_ranks"}, "2026-12-02")
