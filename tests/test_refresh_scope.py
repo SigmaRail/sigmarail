@@ -996,7 +996,7 @@ def _recovering_populator(client):
     pop._populate_query_settings = lambda *a, **k: {}
     pop._pause_between_chunks = lambda merge_table=None: None
     pop._release_memory = lambda: None
-    pop._is_darwin = lambda: False
+    pop._server_is_darwin = lambda: False
     pop._source_tickers = lambda start, end: list(client.all_tickers)
     return pop
 
