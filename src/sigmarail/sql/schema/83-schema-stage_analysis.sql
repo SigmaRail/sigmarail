@@ -95,7 +95,7 @@ SETTINGS index_granularity = 8192;
 DROP VIEW IF EXISTS xform_stage_analysis;
 
 CREATE VIEW IF NOT EXISTS xform_stage_analysis
-COMMENT '{"order":64,"target":"stage_analysis","sources":["daily_metrics","weekly_metrics_derived","weekly_metrics","daily_metrics_derived","relative_strength","ticker_classification_daily"],"chunk_size":"3m","do_not_merge_across_partitions_select_final":1,"grain":"ticker"}'
+COMMENT '{"order":64,"target":"stage_analysis","sources":["daily_metrics","weekly_metrics_derived","weekly_metrics","daily_metrics_derived","relative_strength","ticker_classification_daily"],"chunk_size":"3m","do_not_merge_across_partitions_select_final":1,"grain":"ticker","scoped_chunk_size":"12m"}'
 AS
 WITH
 chunk_stock_first AS (

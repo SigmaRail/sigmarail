@@ -38,7 +38,7 @@ SETTINGS index_granularity = 8192;
 DROP VIEW IF EXISTS xform_symbol_technical_features_daily;
 
 CREATE VIEW IF NOT EXISTS xform_symbol_technical_features_daily
-COMMENT '{"order":84,"target":"symbol_technical_features_daily","sources":["daily_metrics","market_regime_signals_daily"],"chunk_size":"1w","grain":"ticker"}'
+COMMENT '{"order":84,"target":"symbol_technical_features_daily","sources":["daily_metrics","market_regime_signals_daily"],"chunk_size":"1w","grain":"ticker","scoped_chunk_size":"12m"}'
 AS
 SELECT
     ticker,
