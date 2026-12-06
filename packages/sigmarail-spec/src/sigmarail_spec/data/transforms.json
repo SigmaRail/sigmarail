@@ -441,7 +441,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/03-schema-daily_metrics_derived.sql",
-      "sql_sha256": "f0af9f0e3ee73e1043e5ee6a9de806d99a8e0a29ac92a0fe52ecbf2901b4f82f",
+      "sql_sha256": "5f00ce3c782895b01044ace1d762673d92d524de603dc3a490268fd639220c09",
       "target": "daily_metrics_derived",
       "view": "xform_daily_metrics_derived"
     },
@@ -1960,7 +1960,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/176-schema-screener_price_tech_daily.sql",
-      "sql_sha256": "6816a6d5e2be104496daba147cb3c694c020de0a443fd15089226960978998d2",
+      "sql_sha256": "597899820fd90271ae7d64e27e5815d238159845d7887d6f3db085e67c83f525",
       "target": "screener_price_tech_daily",
       "view": "xform_screener_price_tech_daily"
     },

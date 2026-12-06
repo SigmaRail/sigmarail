@@ -179,7 +179,7 @@ CREATE VIEW IF NOT EXISTS xform_daily_metrics_derived (
     fundamental_risk_pct,
     independent_risk_score
 )
-COMMENT '{"order":5,"target":"daily_metrics_derived","sources":["daily_metrics"],"chunk_size":"1m","grain":"ticker"}'
+COMMENT '{"order":5,"target":"daily_metrics_derived","sources":["daily_metrics"],"chunk_size":"1m","grain":"ticker","scoped_chunk_size":"6m"}'
 AS
 WITH
 -- BEGIN DETAILED STAGE MACHINE

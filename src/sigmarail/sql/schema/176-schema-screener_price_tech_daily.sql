@@ -269,7 +269,7 @@ CREATE VIEW IF NOT EXISTS xform_screener_price_tech_daily (
     `sicindustry`,
     `classification_pit`
 )
-COMMENT '{"order":120,"target":"screener_price_tech_daily","sources":["daily_metrics","daily_metrics_derived","daily_prices","daily","tickers","ticker_classification_daily","relative_strength","industry_group_strength","minervini_trend_template"],"chunk_size":"1w","grain":"ticker"}'
+COMMENT '{"order":120,"target":"screener_price_tech_daily","sources":["daily_metrics","daily_metrics_derived","daily_prices","daily","tickers","ticker_classification_daily","relative_strength","industry_group_strength","minervini_trend_template"],"chunk_size":"1w","grain":"ticker","scoped_chunk_size":"12m"}'
 AS
 SELECT
     dm.ticker AS ticker,

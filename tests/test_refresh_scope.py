@@ -956,6 +956,47 @@ def test_a_scoped_chunk_stays_under_the_default_partitions_per_insert_block():
         assert (end.year - start.year) * 12 + end.month - start.month + 1 < 100, start
 
 
+def test_a_transform_can_set_a_shorter_scoped_chunk(monkeypatch):
+    """A transform whose memory grows with the months in a chunk sets its own (#375)."""
+    monkeypatch.delenv("SIGMARAIL_POPULATE_CHUNK_SIZE", raising=False)  # CI's integration job sets 12m
+    pop = _populator()
+    pop.chunk_size_mappings = dict(pop.chunk_size_mappings, **{"6m": 180})
+    tickers = [f"T{i:04d}" for i in range(300)]
+    pop._source_tickers = lambda start, end: tickers
+    pop._run_planned_transform(_spec("daily_metrics_derived", "ticker", scoped_chunk_size="6m"),
+                               _plan_from("1998-05-01"), {"daily_metrics_derived"}, "2026-12-02")
+    spans = sorted({(c[0], c[1]) for c in pop.calls})
+    assert spans[0] == ("1998-05-01", "1998-10-27"), "180-day chunks"
+    assert spans[-1][1] == "2026-12-02"
+    assert {len(c[2]) for c in pop.calls} == {250, 50}, "ticker batches are unchanged"
+
+
+def test_a_scoped_chunk_size_must_be_a_chunk_size():
+    pop = _populator()
+    with pytest.raises(ValueError, match="scoped_chunk_size"):
+        pop._scoped_chunk_days(_spec("daily_metrics_derived", "ticker", scoped_chunk_size="5y"), 30)
+
+
+def test_a_scoped_chunk_is_never_shorter_than_the_transform_chunk():
+    pop = _populator()
+    assert pop._scoped_chunk_days(_spec("t", "ticker", scoped_chunk_size="1w"), 30) == 30
+    assert pop._scoped_chunk_days(_spec("t", "ticker"), 30) == DataPopulator.SCOPED_CHUNK_DAYS
+
+
+def test_the_measured_transforms_set_their_scoped_chunk():
+    """Sizes measured on production for 250 tickers, under 1.5 GiB a chunk (#375)."""
+    specs = {s.target: s for s in discover_transform_specs() if s.target}
+    expected = {
+        "daily_metrics_derived": "6m",
+        "stage_analysis": "12m",
+        "symbol_technical_features_daily": "12m",
+        "screener_price_tech_daily": "12m",
+    }
+    for target, size in expected.items():
+        assert specs[target].config.get("scoped_chunk_size") == size, target
+    assert "scoped_chunk_size" not in specs["relative_strength_base"].config, "420 MiB at 2920 days"
+
+
 def test_a_date_grain_transform_keeps_its_date_chunks_over_a_long_range(monkeypatch):
     monkeypatch.delenv("SIGMARAIL_POPULATE_CHUNK_SIZE", raising=False)  # CI's integration job sets 12m
     pop = _populator()

@@ -145,6 +145,8 @@ class DataPopulator:
     # chunks of this many days (ADR 0031: full history, few tickers). A chunk spans at most
     # 97 calendar months, under ClickHouse's default of 100 partitions per INSERT block for
     # the monthly-partitioned targets (toYYYYMM); 3650 days wrote ~121 and failed (#363).
+    # A transform whose chunks cost more per month sets a shorter one with
+    # "scoped_chunk_size" in its view COMMENT (#375).
     SCOPED_TICKER_BATCH = 250
     SCOPED_CHUNK_DAYS = 2920
     # An all-tickers range longer than this, for a per-ticker transform that takes a
@@ -488,6 +490,29 @@ class DataPopulator:
                 spec.name,
             )
         return [spec for spec in selected if not self._spec_on_hold(spec)]
+
+    def _scoped_chunk_days(self, sql_or_spec, chunk_size_days: int) -> int:
+        """Days per date chunk when ticker batches run over long ranges.
+
+        SCOPED_CHUNK_DAYS by default. A transform whose memory grows with the months in a
+        chunk sets "scoped_chunk_size" (a chunk_size value such as "6m") in its view COMMENT:
+        each monthly part costs every ticker in the batch at least one granule, so a long
+        chunk can pass the memory cap however few tickers it holds (#375).
+        """
+        if isinstance(sql_or_spec, TransformSpec):
+            config = sql_or_spec.config or {}
+        else:
+            config = self._parse_transform_config(sql_or_spec) or {}
+        if 'scoped_chunk_size' in config:
+            key = str(config['scoped_chunk_size']).strip().lower()
+            days = self.chunk_size_mappings.get(key)
+            if days is None:
+                allowed = sorted(k for k, v in self.chunk_size_mappings.items() if v is not None)
+                raise ValueError(
+                    f"{self._transform_label(sql_or_spec)}: scoped_chunk_size must be one of {allowed}, got {key!r}"
+                )
+            return max(chunk_size_days, days)
+        return max(chunk_size_days, self.SCOPED_CHUNK_DAYS)
 
     def _get_chunk_size_for_transform(self, sql_or_spec) -> Optional[int]:
         """Get chunk size (days) for a transform from its config chunk_size key."""
@@ -906,7 +931,7 @@ class DataPopulator:
         if (_to_date(end) - _to_date(start)).days < self.BATCHED_RANGE_DAYS:
             return False
         tickers = self._source_tickers(start, end)
-        days = max(chunk_size_days, self.SCOPED_CHUNK_DAYS)
+        days = self._scoped_chunk_days(spec, chunk_size_days)
         batches = [tickers[b:b + self.SCOPED_TICKER_BATCH] for b in range(0, len(tickers), self.SCOPED_TICKER_BATCH)]
         logger.info(
             "  %s: all %s ticker(s) %s to %s in %s batch(es), %s-day chunks",
@@ -1385,7 +1410,7 @@ class DataPopulator:
         scope = getattr(self, "_manual_scope", None)
         if scope:
             # A ticker-scoped repair: few tickers, so long date chunks.
-            scoped_days = max(chunk_size_days, self.SCOPED_CHUNK_DAYS)
+            scoped_days = self._scoped_chunk_days(spec, chunk_size_days)
             for b in range(0, len(scope), self.SCOPED_TICKER_BATCH):
                 self._chunk_scope = scope[b:b + self.SCOPED_TICKER_BATCH]
                 try:
@@ -1553,7 +1578,7 @@ class DataPopulator:
         if ticker_scope:
             # Rows from date_start on are rewritten for every ticker below.
             scoped_end = (datetime.strptime(date_start, '%Y-%m-%d') - timedelta(days=1)).strftime('%Y-%m-%d')
-            scoped_chunk_days = max(chunk_size_days, self.SCOPED_CHUNK_DAYS)
+            scoped_chunk_days = self._scoped_chunk_days(spec, chunk_size_days)
             for b in range(0, len(ticker_scope), self.SCOPED_TICKER_BATCH):
                 batch = ticker_scope[b:b + self.SCOPED_TICKER_BATCH]
                 self._chunk_scope = batch
