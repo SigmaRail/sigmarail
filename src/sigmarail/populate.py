@@ -3,6 +3,7 @@ Command to populate ClickHouse metrics tables (daily_metrics, weekly_metrics, et
 """
 import argparse
 import logging
+import math
 import os
 import re
 import time
@@ -119,6 +120,19 @@ def _rewrite_metric_sql_database_qualifier(sql_content: str) -> str:
     if not db or db == "sigmarail":
         return sql_content
     return sql_content.replace("sigmarail.", f"{db}.")
+
+
+def _env_number(name: str, default: float) -> float:
+    """A numeric environment setting; a malformed value falls back to the default."""
+    try:
+        value = float(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        value = float('nan')
+    if not math.isfinite(value) or value < 0:
+        logger.warning(f"{name}={os.environ.get(name)!r} is not a usable number; using {default}")
+        return default
+    return value
+
 
 class DataPopulator:
     """A class to populate metrics tables in ClickHouse."""
@@ -290,13 +304,14 @@ class DataPopulator:
 
     def _refresh_client(self) -> None:
         """New HTTP session per chunk — avoids crashes seen reusing sessions on macOS."""
+        fresh = get_client()
+        if not fresh:
+            raise RuntimeError('Failed to refresh ClickHouse client')
         try:
             self.client.close()
         except Exception:
             pass
-        self.client = get_client()
-        if not self.client:
-            raise RuntimeError('Failed to refresh ClickHouse client')
+        self.client = fresh
 
     def _transform_target_table(self, sql_or_spec) -> Optional[str]:
         if isinstance(sql_or_spec, TransformSpec):
@@ -633,13 +648,40 @@ class DataPopulator:
                 'connectionreseterror' in error_str)
 
     def _is_server_down_error(self, error: Exception) -> bool:
-        """ClickHouse process exited (crash/OOM/kill) — connection refused on localhost."""
+        """ClickHouse went away: refused while it restarts, or the query's connection dropped
+        when the process aborted (crash/OOM/kill)."""
         error_str = str(error).lower()
+        if 'db::exception' in error_str:
+            return False  # the server answered: e.g. a remote() source refused, not this server
         return (
             'connection refused' in error_str
             or 'errno 61' in error_str
+            or 'errno 111' in error_str
             or 'failed to establish a new connection' in error_str
+            or 'remotedisconnected' in error_str
+            or 'remote end closed connection' in error_str
+            or 'incompleteread' in error_str
+            or 'broken pipe' in error_str
+            or 'failed to refresh clickhouse client' in error_str
         )
+
+    def _wait_for_server(self) -> bool:
+        """Wait for a restarted ClickHouse to answer, with a fresh client (#379).
+
+        The watchdog restarts the server within seconds of an abort (#378). Waits up to
+        SIGMARAIL_POPULATE_SERVER_WAIT_SEC (default 600) and returns whether it answered.
+        """
+        deadline = time.monotonic() + _env_number('SIGMARAIL_POPULATE_SERVER_WAIT_SEC', 600.0)
+        while True:
+            try:
+                self._refresh_client()
+                self.client.query('SELECT 1')
+                return True
+            except Exception as e:
+                if time.monotonic() >= deadline:
+                    logger.error(f"    ❌ ClickHouse did not come back: {e}")
+                    return False
+                time.sleep(5)
 
     def _is_memory_limit_error(self, error: Exception) -> bool:
         """Check if the error is a memory limit exceeded error."""
@@ -726,10 +768,12 @@ class DataPopulator:
         original_chunk_size: int,
         merge_table: Optional[str] = None,
         force_refresh: bool = False,
+        _server_restarts: int = 0,
     ) -> bool:
         """Execute a SQL transform for a specific chunk with error recovery.
 
         Strategy: On memory error, immediately reduce chunk size rather than retrying.
+        If the server goes away, wait for it and run the chunk again from the top (#379).
         """
         label = self._transform_label(sql_or_spec)
         params = self._chunk_sql_params(
@@ -757,12 +801,26 @@ class DataPopulator:
             is_server_down = self._is_server_down_error(e)
 
             if is_server_down:
-                logger.error(
-                    f"    ❌ ClickHouse is not responding after chunk {chunk_start} to {chunk_end}. "
-                    "The server process likely crashed (check ~/Library/Logs/DiagnosticReports/clickhouse-*.ips). "
-                    "Restart with: Start ClickHouse with your local service manager."
+                # The server aborted or is restarting (#378). Wait for it, then run this chunk
+                # again from the top: settings are rebuilt and a memory error on the rerun still
+                # splits the chunk. Chunked targets replace rows by key (ReplacingMergeTree), so
+                # running a chunk twice is safe; the one plain-MergeTree target,
+                # broad_market_constituents, takes no chunk and never comes here (#379).
+                retries = min(int(_env_number('SIGMARAIL_POPULATE_SERVER_RETRIES', 3)), 10)
+                if _server_restarts >= retries:
+                    logger.error(f"    ❌ ClickHouse went away {retries + 1} times on chunk {chunk_start} to {chunk_end}")
+                    return False
+                logger.warning(
+                    f"    ⚠️  ClickHouse went away during chunk {chunk_start} to {chunk_end} ({e}); "
+                    f"waiting for it (retry {_server_restarts + 1}/{retries})"
                 )
-                return False
+                if not self._wait_for_server():
+                    return False
+                return self._execute_transform_for_chunk_with_recovery(
+                    sql_or_spec, chunk_start, chunk_end, original_chunk_size,
+                    merge_table=merge_table, force_refresh=force_refresh,
+                    _server_restarts=_server_restarts + 1,
+                )
 
             if is_memory_error:
                 # Memory error: immediately reduce chunk size instead of retrying
