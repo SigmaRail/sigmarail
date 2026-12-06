@@ -159,3 +159,10 @@ def test_a_malformed_retry_setting_falls_back(monkeypatch):
 
     assert not pop._execute_transform_for_chunk_with_recovery(object(), "2024-01-01", "2024-06-28", 180)
     assert client.commands == 4, "the default of 3 retries"
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-1"])
+def test_a_non_finite_wait_falls_back(monkeypatch, value):
+    from sigmarail.populate import _env_number
+    monkeypatch.setenv("SIGMARAIL_POPULATE_SERVER_WAIT_SEC", value)
+    assert _env_number("SIGMARAIL_POPULATE_SERVER_WAIT_SEC", 600.0) == 600.0

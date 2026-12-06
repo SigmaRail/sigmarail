@@ -3,6 +3,7 @@ Command to populate ClickHouse metrics tables (daily_metrics, weekly_metrics, et
 """
 import argparse
 import logging
+import math
 import os
 import re
 import time
@@ -124,10 +125,13 @@ def _rewrite_metric_sql_database_qualifier(sql_content: str) -> str:
 def _env_number(name: str, default: float) -> float:
     """A numeric environment setting; a malformed value falls back to the default."""
     try:
-        return float(os.environ.get(name, default))
+        value = float(os.environ.get(name, default))
     except (TypeError, ValueError):
-        logger.warning(f"{name}={os.environ.get(name)!r} is not a number; using {default}")
+        value = float('nan')
+    if not math.isfinite(value) or value < 0:
+        logger.warning(f"{name}={os.environ.get(name)!r} is not a usable number; using {default}")
         return default
+    return value
 
 
 class DataPopulator:
@@ -802,7 +806,7 @@ class DataPopulator:
                 # splits the chunk. Chunked targets replace rows by key (ReplacingMergeTree), so
                 # running a chunk twice is safe; the one plain-MergeTree target,
                 # broad_market_constituents, takes no chunk and never comes here (#379).
-                retries = int(_env_number('SIGMARAIL_POPULATE_SERVER_RETRIES', 3))
+                retries = min(int(_env_number('SIGMARAIL_POPULATE_SERVER_RETRIES', 3)), 10)
                 if _server_restarts >= retries:
                     logger.error(f"    ❌ ClickHouse went away {retries + 1} times on chunk {chunk_start} to {chunk_end}")
                     return False
