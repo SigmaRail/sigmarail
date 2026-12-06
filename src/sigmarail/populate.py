@@ -1420,7 +1420,9 @@ class DataPopulator:
                 return True
             self._warn_on_empty_targets(sql_files)
             if any(spec.target == 'screener_price_tech_daily' for spec in sql_files):
-                self._verify_screener_price_tech_coverage(end_date)
+                self._verify_screener_price_tech_coverage(
+                    end_date, tickers=getattr(self, '_manual_scope', None)
+                )
             self._refresh_screens()
 
             logger.info("Metrics population process finished.")
@@ -1802,43 +1804,53 @@ class DataPopulator:
         logger.warning(line)
         print(f"🧹 {line}", flush=True)
 
-    def _verify_screener_price_tech_coverage(self, end_date: str) -> None:
+    def _verify_screener_price_tech_coverage(
+        self, end_date: str, tickers: Optional[List[str]] = None
+    ) -> None:
         """Fail if the latest processed price-spine date is missing or partial.
 
         The screener price/tech projection is a left-join enrichment of
         ``daily_metrics`` and must retain its full ticker/date key set. Date-only
         chunk checks cannot catch a partially inserted latest session.
+
+        A ``--tickers`` run passes its tickers: it can only answer for those, so the
+        ticker counts cover that scope, and the table's latest date stays a
+        whole-table check (#382).
         """
+        scope = "AND has({tickers:Array(String)}, ticker)" if tickers else ""
+        parameters: Dict[str, Any] = {"end_date": end_date}
+        if tickers:
+            parameters["tickers"] = list(tickers)
         result = self.client.query(
-            """
+            f"""
             WITH (
                 SELECT max(date)
                 FROM daily_price_sequence FINAL
-                WHERE date <= {end_date:Date}
+                WHERE date <= {{end_date:Date}}
             ) AS expected_date
             SELECT
                 toString(expected_date) AS source_latest_date,
                 (SELECT toString(max(date))
                  FROM screener_price_tech_daily FINAL
-                 WHERE date <= {end_date:Date}) AS target_date,
+                 WHERE date <= {{end_date:Date}}) AS target_date,
                 (SELECT countDistinct(ticker)
                  FROM daily_metrics FINAL
-                 WHERE date = expected_date) AS expected_tickers,
+                 WHERE date = expected_date {scope}) AS expected_tickers,
                 (SELECT countDistinct(ticker)
                  FROM screener_price_tech_daily FINAL
-                 WHERE date = expected_date) AS actual_tickers,
+                 WHERE date = expected_date {scope}) AS actual_tickers,
                 (SELECT count()
-                 FROM (SELECT DISTINCT ticker FROM daily_metrics FINAL WHERE date = expected_date) AS s
+                 FROM (SELECT DISTINCT ticker FROM daily_metrics FINAL WHERE date = expected_date {scope}) AS s
                  LEFT ANTI JOIN
-                      (SELECT DISTINCT ticker FROM screener_price_tech_daily FINAL WHERE date = expected_date) AS t
+                      (SELECT DISTINCT ticker FROM screener_price_tech_daily FINAL WHERE date = expected_date {scope}) AS t
                  USING (ticker)) AS missing_tickers,
                 (SELECT count()
-                 FROM (SELECT DISTINCT ticker FROM screener_price_tech_daily FINAL WHERE date = expected_date) AS t
+                 FROM (SELECT DISTINCT ticker FROM screener_price_tech_daily FINAL WHERE date = expected_date {scope}) AS t
                  LEFT ANTI JOIN
-                      (SELECT DISTINCT ticker FROM daily_metrics FINAL WHERE date = expected_date) AS s
+                      (SELECT DISTINCT ticker FROM daily_metrics FINAL WHERE date = expected_date {scope}) AS s
                  USING (ticker)) AS extra_tickers
             """,
-            parameters={"end_date": end_date},
+            parameters=parameters,
         )
         if not result.result_rows:
             raise RuntimeError("Could not verify screener_price_tech_daily coverage")

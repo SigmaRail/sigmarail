@@ -150,3 +150,43 @@ def test_screener_price_tech_coverage_guard_rejects_no_source_session():
 
     with pytest.raises(RuntimeError, match="No daily_price_sequence session"):
         pop._verify_screener_price_tech_coverage("2026-11-23")
+
+
+def test_a_ticker_scoped_run_checks_coverage_for_its_own_tickers():
+    """A --tickers run over a subset can't cover the whole table; it answers for its scope (#382)."""
+    pop = DataPopulator.__new__(DataPopulator)
+    pop.client = MagicMock()
+    pop.client.query.return_value.result_rows = [
+        ("2026-11-20", "2026-11-20", 2, 2, 0, 0)
+    ]
+
+    pop._verify_screener_price_tech_coverage("2026-11-23", tickers=["AAA", "BBB"])
+
+    call = pop.client.query.call_args
+    assert call.kwargs["parameters"] == {"end_date": "2026-11-23", "tickers": ["AAA", "BBB"]}
+    sql = call.args[0]
+    assert sql.count("has({tickers:Array(String)}, ticker)") == 6, "every ticker subquery is scoped"
+    assert "{end_date:Date}" in sql
+
+
+def test_a_whole_table_run_keeps_the_full_coverage_check():
+    pop = DataPopulator.__new__(DataPopulator)
+    pop.client = MagicMock()
+    pop.client.query.return_value.result_rows = [
+        ("2026-11-20", "2026-11-20", 12000, 12000, 0, 0)
+    ]
+
+    pop._verify_screener_price_tech_coverage("2026-11-23")
+
+    assert "has(" not in pop.client.query.call_args.args[0]
+
+
+def test_a_scoped_run_missing_its_own_tickers_still_fails():
+    pop = DataPopulator.__new__(DataPopulator)
+    pop.client = MagicMock()
+    pop.client.query.return_value.result_rows = [
+        ("2026-11-20", "2026-11-20", 1000, 990, 10, 0)
+    ]
+
+    with pytest.raises(RuntimeError, match="missing_tickers=10"):
+        pop._verify_screener_price_tech_coverage("2026-11-23", tickers=[f"T{i}" for i in range(1000)])
