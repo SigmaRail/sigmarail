@@ -529,3 +529,25 @@ def test_stored_screens_stay_off_while_screen_refs_is_missing(capsys):
     pop._refresh_screens()  # nothing is refreshed or dropped
     assert capsys.readouterr().out == "", "no stored-screen table was read"
     assert isinstance(_populator(5)._screen_store(), ss.ScreenStore)
+
+
+def test_a_scoped_run_defers_the_stored_screen_refresh(monkeypatch, capsys):
+    refreshed = []
+
+    class _Store:
+        def __init__(self, client, settings=None):
+            pass
+
+        def refresh(self):
+            refreshed.append(True)
+            return {}
+
+    monkeypatch.setattr(ss, "ScreenStore", _Store)
+    pop = _populator(5)
+    pop._manual_scope = ["AAPL", "MSFT"]
+    pop._refresh_screens()
+    assert refreshed == [], "a --tickers run leaves the rebuild to the next unscoped refresh (#388)"
+    assert "Stored screens: deferred" in capsys.readouterr().out
+    pop._manual_scope = None
+    pop._refresh_screens()
+    assert refreshed == [True], "an unscoped run still refreshes"
