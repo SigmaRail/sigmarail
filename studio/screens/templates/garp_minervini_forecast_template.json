@@ -1,40 +1,6 @@
 {
   "version": 2,
   "spine": "screener_price_tech_daily",
-  "joins": [
-    {
-      "table": "screener_fundamentals_daily",
-      "type": "left_any",
-      "on": [
-        "ticker",
-        "date"
-      ]
-    },
-    {
-      "table": "screener_ratings_daily",
-      "type": "left_any",
-      "on": [
-        "ticker",
-        "date"
-      ]
-    },
-    {
-      "table": "screener_stage_weekly_daily",
-      "type": "left_any",
-      "on": [
-        "ticker",
-        "date"
-      ]
-    },
-    {
-      "table": "screener_forecast_models_daily",
-      "type": "left_any",
-      "on": [
-        "ticker",
-        "date"
-      ]
-    }
-  ],
   "select": [
     "ticker",
     "close",
