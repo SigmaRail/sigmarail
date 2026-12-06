@@ -80,3 +80,43 @@ def test_an_unanswered_query_falls_back_to_the_client_platform(monkeypatch):
     pop = _populator(_Client(fail=True))
 
     assert pop._server_is_darwin() is True
+
+
+def test_a_failed_lookup_is_not_cached(monkeypatch):
+    monkeypatch.delenv("SIGMARAIL_CLICKHOUSE_SERVER_OS", raising=False)
+    monkeypatch.setattr(sys, "platform", "linux")
+    client = _Client("Darwin", fail=True)
+    pop = _populator(client)
+
+    assert pop._server_is_darwin() is False
+    client.fail = False
+    assert pop._server_is_darwin() is True
+    assert client.queries == 2
+
+
+def test_an_empty_answer_is_treated_as_unanswered(monkeypatch):
+    monkeypatch.delenv("SIGMARAIL_CLICKHOUSE_SERVER_OS", raising=False)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    client = _Client(None)
+    pop = _populator(client)
+
+    assert pop._server_is_darwin() is True
+    assert pop._server_is_darwin() is True
+    assert client.queries == 2
+
+
+def test_an_unknown_override_asks_the_server(monkeypatch):
+    monkeypatch.setenv("SIGMARAIL_CLICKHOUSE_SERVER_OS", "macos")
+    client = _Client("Darwin")
+    pop = _populator(client)
+
+    assert pop._server_is_darwin() is True
+    assert client.queries == 1
+
+
+def test_a_populator_without_a_client_falls_back(monkeypatch):
+    monkeypatch.delenv("SIGMARAIL_CLICKHOUSE_SERVER_OS", raising=False)
+    monkeypatch.setattr(sys, "platform", "linux")
+    pop = DataPopulator.__new__(DataPopulator)
+
+    assert pop._server_is_darwin() is False

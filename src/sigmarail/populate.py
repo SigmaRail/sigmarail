@@ -186,26 +186,41 @@ class DataPopulator:
 
         populate runs in the Linux data-updater container against a macOS-hosted server, so
         the client's own platform says nothing about the server (#373). Ask the server once;
-        SIGMARAIL_CLICKHOUSE_SERVER_OS (darwin/linux) overrides, and an unanswered query
-        falls back to the client's platform.
+        SIGMARAIL_CLICKHOUSE_SERVER_OS (darwin/linux) overrides. An unanswered query falls back
+        to the client's platform for that call only, and the next call asks again.
         """
         cached = getattr(self, '_server_darwin', None)
         if cached is not None:
             return cached
         override = os.environ.get('SIGMARAIL_CLICKHOUSE_SERVER_OS', '').strip().lower()
+        if override in ('darwin', 'linux'):
+            self._server_darwin = override == 'darwin'
+            return self._server_darwin
         if override:
-            result = override == 'darwin'
+            logger.warning(
+                f"SIGMARAIL_CLICKHOUSE_SERVER_OS={override!r} is not darwin or linux; asking the server"
+            )
+        try:
+            rows = self.client.query(
+                "SELECT value FROM system.build_options WHERE name = 'SYSTEM'"
+            ).result_rows
+            system = str(rows[0][0]).strip().lower() if rows else ''
+        except Exception as e:
+            system = ''
+            reason = str(e)
         else:
-            try:
-                rows = self.client.query(
-                    "SELECT value FROM system.build_options WHERE name = 'SYSTEM'"
-                ).result_rows
-                result = bool(rows) and str(rows[0][0]).strip().lower() == 'darwin'
-            except Exception as e:
-                logger.warning(f"Could not read the ClickHouse server's OS ({e}); using the client's")
-                result = sys.platform == 'darwin'
-        self._server_darwin = result
-        return result
+            reason = f'unexpected answer {system!r}'
+        if system in ('darwin', 'linux'):
+            # Only a real answer is cached: a failed lookup (often right after a server
+            # restart) is retried on the next call instead of fixing the settings for the run.
+            self._server_darwin = system == 'darwin'
+            return self._server_darwin
+        fallback = sys.platform == 'darwin'
+        logger.error(
+            f"Could not read the ClickHouse server's OS ({reason}); "
+            f"using the client's ({sys.platform}) for this call"
+        )
+        return fallback
 
     def _populate_query_settings(self, sql_or_spec=None) -> Dict:
         """Conservative per-query limits to avoid macOS-server SIGILL crashes under memory pressure.
