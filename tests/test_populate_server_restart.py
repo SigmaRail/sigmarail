@@ -99,3 +99,63 @@ def test_a_memory_error_is_not_a_server_restart():
     assert not DataPopulator.__new__(DataPopulator)._is_server_down_error(
         RuntimeError("Code: 241. DB::Exception: Query memory limit exceeded")
     )
+
+
+def test_a_memory_error_after_the_restart_still_splits_the_chunk(monkeypatch):
+    client = _RestartingClient(drops=1, then="Code: 241. DB::Exception: Query memory limit exceeded")
+    pop = _populator(client, monkeypatch)
+    pop._ticker_separable = lambda spec: True
+    pop._chunk_scope = ["AAA", "BBB"]
+    halves = []
+
+    def split(spec, start, end, size, scope, merge_table=None, force_refresh=False):
+        halves.append(scope)
+        return True
+
+    pop._execute_transform_with_ticker_halves = split
+    assert pop._execute_transform_for_chunk_with_recovery(object(), "2024-01-01", "2024-06-28", 180)
+    assert halves == [["AAA", "BBB"]], "the rerun went through the memory recovery"
+
+
+def test_settings_are_rebuilt_after_the_restart(monkeypatch):
+    client = _RestartingClient(drops=1)
+    pop = _populator(client, monkeypatch)
+    built = []
+    pop._populate_query_settings = lambda *a, **k: built.append(1) or {}
+
+    assert pop._execute_transform_for_chunk_with_recovery(object(), "2024-01-01", "2024-06-28", 180)
+    assert len(built) == 2
+
+
+def test_no_client_while_the_server_restarts_is_waited_out(monkeypatch):
+    client = _RestartingClient(drops=1)
+    pop = _populator(client, monkeypatch)
+    answers = iter([None, None, client])
+    monkeypatch.setattr("sigmarail.populate.get_client", lambda: next(answers))
+
+    assert pop._execute_transform_for_chunk_with_recovery(object(), "2024-01-01", "2024-06-28", 180)
+    assert pop.client is client
+
+
+def test_a_failed_refresh_keeps_the_old_client(monkeypatch):
+    client = _RestartingClient(drops=0)
+    pop = _populator(client, monkeypatch)
+    monkeypatch.setattr("sigmarail.populate.get_client", lambda: None)
+
+    with pytest.raises(RuntimeError):
+        pop._refresh_client()
+    assert pop.client is client
+
+
+def test_a_server_side_refusal_is_not_a_restart():
+    err = RuntimeError("Code: 279. DB::Exception: All connection tries failed. Connection refused (remote())")
+    assert not DataPopulator.__new__(DataPopulator)._is_server_down_error(err)
+
+
+def test_a_malformed_retry_setting_falls_back(monkeypatch):
+    monkeypatch.setenv("SIGMARAIL_POPULATE_SERVER_RETRIES", "three")
+    client = _RestartingClient(drops=10)
+    pop = _populator(client, monkeypatch)
+
+    assert not pop._execute_transform_for_chunk_with_recovery(object(), "2024-01-01", "2024-06-28", 180)
+    assert client.commands == 4, "the default of 3 retries"

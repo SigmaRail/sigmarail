@@ -120,6 +120,16 @@ def _rewrite_metric_sql_database_qualifier(sql_content: str) -> str:
         return sql_content
     return sql_content.replace("sigmarail.", f"{db}.")
 
+
+def _env_number(name: str, default: float) -> float:
+    """A numeric environment setting; a malformed value falls back to the default."""
+    try:
+        return float(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        logger.warning(f"{name}={os.environ.get(name)!r} is not a number; using {default}")
+        return default
+
+
 class DataPopulator:
     """A class to populate metrics tables in ClickHouse."""
 
@@ -290,13 +300,14 @@ class DataPopulator:
 
     def _refresh_client(self) -> None:
         """New HTTP session per chunk — avoids crashes seen reusing sessions on macOS."""
+        fresh = get_client()
+        if not fresh:
+            raise RuntimeError('Failed to refresh ClickHouse client')
         try:
             self.client.close()
         except Exception:
             pass
-        self.client = get_client()
-        if not self.client:
-            raise RuntimeError('Failed to refresh ClickHouse client')
+        self.client = fresh
 
     def _transform_target_table(self, sql_or_spec) -> Optional[str]:
         if isinstance(sql_or_spec, TransformSpec):
@@ -636,6 +647,8 @@ class DataPopulator:
         """ClickHouse went away: refused while it restarts, or the query's connection dropped
         when the process aborted (crash/OOM/kill)."""
         error_str = str(error).lower()
+        if 'db::exception' in error_str:
+            return False  # the server answered: e.g. a remote() source refused, not this server
         return (
             'connection refused' in error_str
             or 'errno 61' in error_str
@@ -654,7 +667,7 @@ class DataPopulator:
         The watchdog restarts the server within seconds of an abort (#378). Waits up to
         SIGMARAIL_POPULATE_SERVER_WAIT_SEC (default 600) and returns whether it answered.
         """
-        deadline = time.monotonic() + float(os.environ.get('SIGMARAIL_POPULATE_SERVER_WAIT_SEC', '600'))
+        deadline = time.monotonic() + _env_number('SIGMARAIL_POPULATE_SERVER_WAIT_SEC', 600.0)
         while True:
             try:
                 self._refresh_client()
@@ -751,10 +764,12 @@ class DataPopulator:
         original_chunk_size: int,
         merge_table: Optional[str] = None,
         force_refresh: bool = False,
+        _server_restarts: int = 0,
     ) -> bool:
         """Execute a SQL transform for a specific chunk with error recovery.
 
         Strategy: On memory error, immediately reduce chunk size rather than retrying.
+        If the server goes away, wait for it and run the chunk again from the top (#379).
         """
         label = self._transform_label(sql_or_spec)
         params = self._chunk_sql_params(
@@ -782,28 +797,26 @@ class DataPopulator:
             is_server_down = self._is_server_down_error(e)
 
             if is_server_down:
-                # The server aborted or is restarting (#378): wait for it, then run this chunk
-                # again. A chunk replaces rows by key, so running it twice is safe (#379).
-                retries = int(os.environ.get('SIGMARAIL_POPULATE_SERVER_RETRIES', '3'))
-                for attempt in range(1, retries + 1):
-                    logger.warning(
-                        f"    ⚠️  ClickHouse went away during chunk {chunk_start} to {chunk_end} ({e}); "
-                        f"waiting for it (retry {attempt}/{retries})"
-                    )
-                    if not self._wait_for_server():
-                        return False
-                    try:
-                        self.client.command(sql_content, parameters=cmd_params, settings=settings)
-                        logger.info(f"    ✅ Successfully populated metric after the server came back: {label} for chunk {chunk_start} to {chunk_end}.")
-                        self._pause_between_chunks(merge_table=merge_table)
-                        return True
-                    except Exception as retry_error:
-                        if not self._is_server_down_error(retry_error):
-                            logger.error(f"    ❌ Failed after the server came back for chunk {chunk_start} to {chunk_end}: {retry_error}")
-                            return False
-                        e = retry_error
-                logger.error(f"    ❌ ClickHouse went away {retries + 1} times on chunk {chunk_start} to {chunk_end}")
-                return False
+                # The server aborted or is restarting (#378). Wait for it, then run this chunk
+                # again from the top: settings are rebuilt and a memory error on the rerun still
+                # splits the chunk. Chunked targets replace rows by key (ReplacingMergeTree), so
+                # running a chunk twice is safe; the one plain-MergeTree target,
+                # broad_market_constituents, takes no chunk and never comes here (#379).
+                retries = int(_env_number('SIGMARAIL_POPULATE_SERVER_RETRIES', 3))
+                if _server_restarts >= retries:
+                    logger.error(f"    ❌ ClickHouse went away {retries + 1} times on chunk {chunk_start} to {chunk_end}")
+                    return False
+                logger.warning(
+                    f"    ⚠️  ClickHouse went away during chunk {chunk_start} to {chunk_end} ({e}); "
+                    f"waiting for it (retry {_server_restarts + 1}/{retries})"
+                )
+                if not self._wait_for_server():
+                    return False
+                return self._execute_transform_for_chunk_with_recovery(
+                    sql_or_spec, chunk_start, chunk_end, original_chunk_size,
+                    merge_table=merge_table, force_refresh=force_refresh,
+                    _server_restarts=_server_restarts + 1,
+                )
 
             if is_memory_error:
                 # Memory error: immediately reduce chunk size instead of retrying
