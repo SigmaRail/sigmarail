@@ -1,6 +1,9 @@
 # Canonical laptop runtime for the SigmaRail main checkout.
 # The UI, Django API, Apollo MCP, Postgres, and Redis run as separate services.
-# ClickHouse remains native on the Mac and is reached through host.docker.internal.
+# ClickHouse runs on the dedicated database laptop (#389), reached over the Thunderbolt
+# Bridge at 10.77.0.2. SIGMARAIL_CLICKHOUSE_ADDR overrides it: the laptop's tailnet node
+# sigmarail-clickhouse (100.119.55.109) when the cable is out, or host.docker.internal to
+# fall back to the native server on this Mac.
 name: sigmarail
 
 services:
@@ -54,7 +57,7 @@ services:
       AWS_EC2_METADATA_DISABLED: "true"
       DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,backend,turnip.tail850cb1.ts.net
       CSRF_TRUSTED_ORIGINS: http://localhost:4300,http://127.0.0.1:4300,https://turnip.tail850cb1.ts.net:8445
-      SIGMARAIL_CLICKHOUSE_HOST: host.docker.internal
+      SIGMARAIL_CLICKHOUSE_HOST: ${SIGMARAIL_CLICKHOUSE_ADDR:-10.77.0.2}
       SIGMARAIL_RUNTIME_API_CONTAINER_PORT: "80"
       SIGMARAIL_RUNTIME_API_HOST_PORT: "5001"
       SIGMARAIL_RUNTIME_TAILSCALE_HOST: turnip.tail850cb1.ts.net
@@ -117,7 +120,7 @@ services:
       SIGMARAIL_LEAN_WORKSPACE_ROOT: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}/.sigmarail/lean
       SIGMARAIL_REPO_ROOT: /workspace
       SIGMARAIL_TRADING_LAB_SOURCE: /workspace/trading_lab
-      SIGMARAIL_CLICKHOUSE_HOST: host.docker.internal
+      SIGMARAIL_CLICKHOUSE_HOST: ${SIGMARAIL_CLICKHOUSE_ADDR:-10.77.0.2}
       # The LEAN engine image, pinned by digest to the image CI's lean-smoke tests
       # (SigmaRail/Lean 5c0e550: raw daily_prices bars with Sharadar factor and map
       # files, #67). Without it the runner falls back to the mutable lean-local:latest.
@@ -127,6 +130,9 @@ services:
       # the host-published API port is intentionally loopback-only.
       SIGMARAIL_API_URL: http://backend:80
       SIGMARAIL_BACKTEST_DOCKER_NETWORK: sigmarail_default
+      # LEAN backtest containers reach the same ClickHouse address (the runner otherwise
+      # resolves host.docker.internal, the native server on this Mac).
+      CLICKHOUSE_DOCKER_HOST: ${SIGMARAIL_CLICKHOUSE_ADDR:-10.77.0.2}
       # #197: a backtest waits up to 2 hours for the Docker slot, so no LEAN or end-to-end
       # test run shares Docker's memory with it (scripts/docker-slot.sh). The e2e stack's
       # worker leaves this unset: its test run already holds the slot.
@@ -203,7 +209,7 @@ services:
       SIGMARAIL_HOME: /var/lib/sigmarail
       SIGMARAIL_LOG_DIR: /var/lib/sigmarail/logs
       SIGMARAIL_DATA_ROOT: /var/lib/sigmarail/data/prod
-      SIGMARAIL_DATABASE_HOST: host.docker.internal
+      SIGMARAIL_DATABASE_HOST: ${SIGMARAIL_CLICKHOUSE_ADDR:-10.77.0.2}
       SIGMARAIL_DATABASE_PORT: "9000"
       SIGMARAIL_DATABASE_HTTP_PORT: "8123"
       SIGMARAIL_DATABASE_NAME: sigmarail
