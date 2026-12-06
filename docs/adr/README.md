@@ -62,6 +62,7 @@ Built: `yes`, `partly` or `no`, with the pull requests that built it and the iss
 | [0010](0010-sql-lowering-with-sqlglot.md) | Lower expressions to SQL through sqlglot (refined by 0018) | Accepted | yes (#35) | SQL compilation or query execution |
 | [0018](0018-sql-lowering-location.md) | SQL lowering lives in SigmaRail core, keyed by node type | Accepted | yes (#35) | SQL lowering, adding expression nodes |
 | [0039](0039-history-functions.md) | History functions are Universe query nodes over each ticker's sessions | Accepted | yes (#176) | `lag`, rolling windows, crossovers, streaks, setup-then-trigger conditions, history in queries |
+| [0067](0067-expression-text-form.md) | Expressions have one canonical text form, parsed and formatted in the Spec | Proposed | no | expression text, parsing or formatting, diagnostics with spans, node help, the Studio expression editor |
 | [0041](0041-holding-ranks.md) | A holding outside the universe is ranked against the universe's population | Accepted | yes (#170) | `rank` for held symbols, hold buffers, the capture's held rows |
 | [0043](0043-as-raw-conversion.md) | `as_raw` converts an adjusted price to the data date's traded price | Accepted | yes (#221) | price bases, order prices from history or adjusted fields, pivots |
 | [0049](0049-raw-history-inputs.md) | A history input may read raw prices when its result carries no price basis | Accepted | yes (#219) | `raw` fields inside `lag`, `window`, `count`, `since` or `value_at`; price-level history |
