@@ -181,18 +181,40 @@ class DataPopulator:
             '12m': 365     # 12 months
         }
 
-    @staticmethod
-    def _is_darwin() -> bool:
-        return sys.platform == 'darwin'
+    def _server_is_darwin(self) -> bool:
+        """Whether the ClickHouse *server* runs on macOS, where the conservative settings apply.
+
+        populate runs in the Linux data-updater container against a macOS-hosted server, so
+        the client's own platform says nothing about the server (#373). Ask the server once;
+        SIGMARAIL_CLICKHOUSE_SERVER_OS (darwin/linux) overrides, and an unanswered query
+        falls back to the client's platform.
+        """
+        cached = getattr(self, '_server_darwin', None)
+        if cached is not None:
+            return cached
+        override = os.environ.get('SIGMARAIL_CLICKHOUSE_SERVER_OS', '').strip().lower()
+        if override:
+            result = override == 'darwin'
+        else:
+            try:
+                rows = self.client.query(
+                    "SELECT value FROM system.build_options WHERE name = 'SYSTEM'"
+                ).result_rows
+                result = bool(rows) and str(rows[0][0]).strip().lower() == 'darwin'
+            except Exception as e:
+                logger.warning(f"Could not read the ClickHouse server's OS ({e}); using the client's")
+                result = sys.platform == 'darwin'
+        self._server_darwin = result
+        return result
 
     def _populate_query_settings(self, sql_or_spec=None) -> Dict:
-        """Conservative per-query limits to avoid macOS SIGILL crashes under memory pressure.
+        """Conservative per-query limits to avoid macOS-server SIGILL crashes under memory pressure.
 
         Override via env: SIGMARAIL_POPULATE_MAX_MEMORY_BYTES, SIGMARAIL_POPULATE_MAX_THREADS, etc.
         A transform can override selected limits through its view COMMENT config.
         """
-        default_mem = '4000000000' if self._is_darwin() else '6000000000'
-        default_threads = '4' if self._is_darwin() else '6'
+        default_mem = '4000000000' if self._server_is_darwin() else '6000000000'
+        default_threads = '4' if self._server_is_darwin() else '6'
         max_memory = int(os.environ.get('SIGMARAIL_POPULATE_MAX_MEMORY_BYTES', default_mem))
         max_memory_user = int(os.environ.get(
             'SIGMARAIL_POPULATE_MAX_MEMORY_USER_BYTES',
@@ -205,11 +227,11 @@ class DataPopulator:
             'max_bytes_before_external_group_by': 1_000_000_000,
             'max_bytes_before_external_sort': 1_000_000_000,
             'max_threads': max_threads,
-            'max_block_size': 32768 if self._is_darwin() else 65536,
+            'max_block_size': 32768 if self._server_is_darwin() else 65536,
         }
         # macOS native 26.x SIGILL in LLVM JIT (clickhouse-*.ips: JITCompiler::compile via
         # compile_aggregate_expressions and/or compile_expressions). Same SQL/results.
-        if self._is_darwin() and os.environ.get('SIGMARAIL_POPULATE_COMPILE_AGGREGATES', '0') != '1':
+        if self._server_is_darwin() and os.environ.get('SIGMARAIL_POPULATE_COMPILE_AGGREGATES', '0') != '1':
             settings['compile_aggregate_expressions'] = 0
             settings['compile_expressions'] = 0
             settings['compile_sort_description'] = 0
@@ -242,11 +264,11 @@ class DataPopulator:
         return settings
 
     def _inter_chunk_sleep_seconds(self) -> float:
-        default = '0' if self._is_darwin() else '3'
+        default = '0' if self._server_is_darwin() else '3'
         return float(os.environ.get('SIGMARAIL_POPULATE_INTER_CHUNK_SLEEP_SEC', default))
 
     def _merge_wait_timeout_seconds(self) -> int:
-        default = '300' if self._is_darwin() else '180'
+        default = '300' if self._server_is_darwin() else '180'
         return int(os.environ.get('SIGMARAIL_POPULATE_MERGE_WAIT_SEC', default))
 
     def _refresh_client(self) -> None:
@@ -589,7 +611,7 @@ class DataPopulator:
 
     def _release_memory(self) -> None:
         """Best-effort cache release between chunks (off by default on macOS — correlates with SIGILL)."""
-        if self._is_darwin() and os.environ.get(
+        if self._server_is_darwin() and os.environ.get(
             'SIGMARAIL_POPULATE_ENABLE_MEMORY_COMMANDS', ''
         ).strip().lower() not in ('1', 'true', 'yes'):
             return
@@ -599,7 +621,7 @@ class DataPopulator:
             'SYSTEM DROP MARK CACHE',
             'SYSTEM DROP UNCOMPRESSED CACHE',
         ]
-        if not self._is_darwin():
+        if not self._server_is_darwin():
             commands.append('SYSTEM JEMALLOC PURGE')
         for command in commands:
             try:
@@ -680,7 +702,7 @@ class DataPopulator:
         settings = self._populate_query_settings(sql_or_spec)
 
         try:
-            if self._is_darwin():
+            if self._server_is_darwin():
                 self._refresh_client()
             logger.debug(f"    Executing SQL: {label} for chunk {chunk_start} to {chunk_end}")
             self.client.command(sql_content, parameters=cmd_params, settings=settings)
