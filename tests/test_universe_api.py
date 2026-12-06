@@ -453,7 +453,7 @@ def test_universe_sector_summary_aggregates_all_members_without_limits() -> None
     assert client.parameters["end_date"] == "2024-12-31"
 
 
-@pytest.mark.parametrize("offset", [-1, 1])
+@pytest.mark.parametrize("offset", [-1, 1, False])
 def test_universe_adapter_rejects_field_offsets_and_points_to_lag(offset: int) -> None:
     from sigmarail.universe import UniverseRequestError, _adapt_universe_request
 

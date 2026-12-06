@@ -183,6 +183,10 @@ export function parseArithmeticTokens(tokens: Token[]): {
     return { operand: null, error: "Empty operand expression" };
   }
 
+  if (tokens.some((token) => token.barOffset)) {
+    return { operand: null, error: BAR_OFFSET_REMOVED };
+  }
+
   // Check for trailing or leading operators
   if (tokens[tokens.length - 1].type === "OP") {
     return {
@@ -195,10 +199,6 @@ export function parseArithmeticTokens(tokens: Token[]): {
       operand: null,
       error: `Expression cannot start with operator '${tokens[0].value}'`,
     };
-  }
-
-  if (tokens.some((token) => token.barOffset)) {
-    return { operand: null, error: BAR_OFFSET_REMOVED };
   }
 
   // Check for consecutive operators or consecutive operands

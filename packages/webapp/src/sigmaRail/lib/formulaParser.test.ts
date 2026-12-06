@@ -15,7 +15,7 @@ describe("removed bar-offset syntax (#369)", () => {
     { name: "high", prefixed_name: "px.high" },
   ];
 
-  it.each(["px.close[-1] > px.high", "px.close > px.high[1]", "px.close[0] > 5", "px.close[-1 > 5"])(
+  it.each(["px.close[-1] > px.high", "px.close > px.high[1]", "px.close[0] > 5", "px.close[-1 > 5", "px.close[-1] + > 5"])(
     "rejects %s and points to lag",
     (expr) => {
       const { row, error } = parseExpressionToFilterRow(expr);

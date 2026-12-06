@@ -13,7 +13,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from sigmarail_spec.expr import LAG_HINT
+from sigmarail_spec.expr import drop_legacy_offset
 from sigmarail_spec.data_query import (
     DataQueryV1,
     QueryAliasExpression,
@@ -146,8 +146,10 @@ def _expression(raw: Any, field_ids: dict[str, str], aliases: set[str]) -> Any:
     kind = raw.get("type")
     if kind == "col":
         name = str(raw.get("name", ""))
-        if raw.get("offset") not in (None, 0):
-            raise UniverseRequestError(f"field offsets were removed; {LAG_HINT}")
+        try:
+            raw = drop_legacy_offset(raw)
+        except ValueError as exc:
+            raise UniverseRequestError(str(exc)) from exc
         if name in aliases:
             return QueryAliasExpression(alias=name)
         try:
