@@ -22,7 +22,7 @@
    - `param.x` and `def.x`;
    - string literals in double quotes.
 7. **Field names keep their source prefix** (owner, 2026-12-05). A field is written with the prefix of its source table, such as `px.close` or `rt.rs_rating`. There is no generic `row.` and no bare name. How a prefix maps to the tree is **open**. In this record, `px.` names version 1's one query source, `ref{ns:"row"}`. If the tree should name each source by its own prefix, that redefines 0004's namespaces and needs its own record and the owner's yes.
-8. **Open:** whether unary minus is stored as `mul(-1, x)` or `sub(0, x)`.
+8. **Unary minus** adds no node. A minus sign directly before a number literal is part of the literal: `-5` is the constant `-5`. Before anything else, `-x` is stored as `sub(0, x)`, and the formatter writes `sub(0, x)` back as `-x`. When `x` is a number literal it writes `0 - 5` instead, so that `-5` keeps meaning the constant and every tree still has one text. `mul(-1, x)` was rejected because it gives `-0.0` when `x` is 0, which would then format as `-0`.
 
 ## Why
 
