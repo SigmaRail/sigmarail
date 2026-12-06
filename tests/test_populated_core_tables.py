@@ -50,3 +50,20 @@ def test_screener_price_tech_has_complete_latest_session(global_client) -> None:
     populator.client = global_client
 
     populator._verify_screener_price_tech_coverage(str(latest)[:10])
+
+
+def test_a_ticker_scoped_coverage_check_runs_on_clickhouse(global_client) -> None:
+    """The scoped form of the check is valid SQL and passes for a subset (#382)."""
+    from sigmarail.populate import DataPopulator
+
+    latest = global_client.query(
+        "SELECT max(date) FROM daily_price_sequence FINAL"
+    ).result_rows[0][0]
+    tickers = [r[0] for r in global_client.query(
+        "SELECT DISTINCT ticker FROM daily_metrics FINAL WHERE date = {d:Date} ORDER BY ticker LIMIT 3",
+        parameters={"d": str(latest)[:10]},
+    ).result_rows]
+    populator = DataPopulator.__new__(DataPopulator)
+    populator.client = global_client
+
+    populator._verify_screener_price_tech_coverage(str(latest)[:10], tickers=tickers)

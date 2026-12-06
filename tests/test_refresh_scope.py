@@ -840,7 +840,8 @@ def _scoped_populator(target, tickers):
     pop = _target_populator(target)
     pop._get_transform_specs = lambda metrics: [_spec(m, "ticker") for m in metrics]
     pop._warn_on_empty_targets = lambda specs: None
-    pop._verify_screener_price_tech_coverage = lambda end: None
+    pop.coverage_checks = []
+    pop._verify_screener_price_tech_coverage = lambda end, tickers=None: pop.coverage_checks.append((end, tickers))
     pop._refresh_screens = lambda: None  # stored screens are tested in tests/test_screen_store.py
     return pop
 
@@ -855,6 +856,16 @@ def test_a_scoped_forced_run_writes_only_the_named_tickers_and_removes_stale_key
     assert all(c[2] == ["MIX", "NEW", "OLD"] for c in pop.calls), "every chunk is scoped to the named tickers"
     assert target.rows == target.source, "NEW's rows filled, the stale keys removed"
     assert "Tickers: 3 (scoped manual run)" in capsys.readouterr().out
+
+
+def test_a_scoped_screener_run_checks_coverage_for_its_tickers(fast_deletes):
+    """#382: a --tickers run of screener_price_tech_daily answers for its own tickers."""
+    target = _stale_world(fail_deletes=10**6)  # every delete succeeds
+    pop = _scoped_populator(target, ["NEW", "OLD"])
+    assert pop.populate_metrics(start_date="1997-01-01", end_date="2026-11-20",
+                                metrics_to_process=["screener_price_tech_daily"],
+                                force_refresh=True, tickers=["OLD", "NEW"])
+    assert pop.coverage_checks == [("2026-11-20", ["NEW", "OLD"])]
 
 
 def test_tickers_needs_a_manual_run_and_per_ticker_transforms():
