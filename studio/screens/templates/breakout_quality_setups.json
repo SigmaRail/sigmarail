@@ -30,8 +30,7 @@
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "technical_rating",
-          "offset": 0
+          "name": "technical_rating"
         },
         "right": {
           "type": "lit",
@@ -42,8 +41,7 @@
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "setup_quality_rating",
-          "offset": 0
+          "name": "setup_quality_rating"
         },
         "right": {
           "type": "lit",
@@ -54,8 +52,7 @@
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "close",
-          "offset": 0
+          "name": "close"
         },
         "right": {
           "type": "lit",
@@ -66,8 +63,7 @@
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "avg_vol_50d",
-          "offset": 0
+          "name": "avg_vol_50d"
         },
         "right": {
           "type": "lit",

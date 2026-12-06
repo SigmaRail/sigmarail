@@ -33,37 +33,10 @@
     "type": "all",
     "items": [
       {
-        "type": "gt",
-        "left": {
-          "type": "col",
-          "name": "close",
-          "offset": -1
-        },
-        "right": {
-          "type": "col",
-          "name": "high",
-          "offset": -1
-        }
-      },
-      {
-        "type": "gt",
-        "left": {
-          "type": "col",
-          "name": "close",
-          "offset": 0
-        },
-        "right": {
-          "type": "col",
-          "name": "high",
-          "offset": -1
-        }
-      },
-      {
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "rs_rating",
-          "offset": 0
+          "name": "rs_rating"
         },
         "right": {
           "type": "lit",
@@ -74,8 +47,7 @@
         "type": "gt",
         "left": {
           "type": "col",
-          "name": "volume",
-          "offset": 0
+          "name": "volume"
         },
         "right": {
           "type": "formula",
@@ -83,8 +55,7 @@
           "args": [
             {
               "type": "col",
-              "name": "avg_vol_20d",
-              "offset": 0
+              "name": "avg_vol_20d"
             },
             {
               "type": "lit",
@@ -97,26 +68,22 @@
         "type": "gt",
         "left": {
           "type": "col",
-          "name": "close",
-          "offset": 0
+          "name": "close"
         },
         "right": {
           "type": "col",
-          "name": "sma20d",
-          "offset": 0
+          "name": "sma20d"
         }
       },
       {
         "type": "gt",
         "left": {
           "type": "col",
-          "name": "sma50d",
-          "offset": 0
+          "name": "sma50d"
         },
         "right": {
           "type": "col",
-          "name": "sma200d",
-          "offset": 0
+          "name": "sma200d"
         }
       }
     ]

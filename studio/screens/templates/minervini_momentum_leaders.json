@@ -33,8 +33,7 @@
         "type": "eq",
         "left": {
           "type": "col",
-          "name": "minervini_tt_all_conditions_light",
-          "offset": 0
+          "name": "minervini_tt_all_conditions_light"
         },
         "right": {
           "type": "lit",
@@ -45,8 +44,7 @@
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "rs_rating",
-          "offset": 0
+          "name": "rs_rating"
         },
         "right": {
           "type": "lit",
@@ -57,8 +55,7 @@
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "high",
-          "offset": 0
+          "name": "high"
         },
         "right": {
           "type": "formula",
@@ -66,8 +63,7 @@
           "args": [
             {
               "type": "col",
-              "name": "high_52w",
-              "offset": 0
+              "name": "high_52w"
             },
             {
               "type": "lit",
@@ -80,8 +76,7 @@
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "avg_vol_50d",
-          "offset": 0
+          "name": "avg_vol_50d"
         },
         "right": {
           "type": "lit",

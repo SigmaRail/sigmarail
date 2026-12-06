@@ -57,73 +57,62 @@
         "type": "gt",
         "left": {
           "type": "col",
-          "name": "close",
-          "offset": 0
+          "name": "close"
         },
         "right": {
           "type": "col",
-          "name": "sma50d",
-          "offset": 0
+          "name": "sma50d"
         }
       },
       {
         "type": "gt",
         "left": {
           "type": "col",
-          "name": "close",
-          "offset": 0
+          "name": "close"
         },
         "right": {
           "type": "col",
-          "name": "sma150d",
-          "offset": 0
+          "name": "sma150d"
         }
       },
       {
         "type": "gt",
         "left": {
           "type": "col",
-          "name": "close",
-          "offset": 0
+          "name": "close"
         },
         "right": {
           "type": "col",
-          "name": "sma200d",
-          "offset": 0
+          "name": "sma200d"
         }
       },
       {
         "type": "gt",
         "left": {
           "type": "col",
-          "name": "sma50d",
-          "offset": 0
+          "name": "sma50d"
         },
         "right": {
           "type": "col",
-          "name": "sma150d",
-          "offset": 0
+          "name": "sma150d"
         }
       },
       {
         "type": "gt",
         "left": {
           "type": "col",
-          "name": "sma150d",
-          "offset": 0
+          "name": "sma150d"
         },
         "right": {
           "type": "col",
-          "name": "sma200d",
-          "offset": 0
+          "name": "sma200d"
         }
       },
       {
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "price_vs_52w_low",
-          "offset": 0
+          "name": "price_vs_52w_low"
         },
         "right": {
           "type": "lit",
@@ -134,8 +123,7 @@
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "price_vs_52w_high",
-          "offset": 0
+          "name": "price_vs_52w_high"
         },
         "right": {
           "type": "lit",
@@ -146,8 +134,7 @@
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "rs_rating",
-          "offset": 0
+          "name": "rs_rating"
         },
         "right": {
           "type": "lit",
@@ -158,8 +145,7 @@
         "type": "gt",
         "left": {
           "type": "col",
-          "name": "mrt_epsdil",
-          "offset": 0
+          "name": "mrt_epsdil"
         },
         "right": {
           "type": "lit",
@@ -170,8 +156,7 @@
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "growth_rate_pct",
-          "offset": 0
+          "name": "growth_rate_pct"
         },
         "right": {
           "type": "lit",
@@ -182,8 +167,7 @@
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "fwd_cagr_2y_normal_pe",
-          "offset": 0
+          "name": "fwd_cagr_2y_normal_pe"
         },
         "right": {
           "type": "lit",
@@ -194,8 +178,7 @@
         "type": "lte",
         "left": {
           "type": "col",
-          "name": "fwd_peg_ratio",
-          "offset": 0
+          "name": "fwd_peg_ratio"
         },
         "right": {
           "type": "lit",

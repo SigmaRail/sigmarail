@@ -108,9 +108,7 @@ function nodeToRow(node: IrWhereNode): AppliedFilterRow {
 
 export function cloneOperand(op: IrOperand): IrOperand {
   if (op.type === "col") {
-    return op.offset != null
-      ? { type: "col", name: op.name, offset: op.offset }
-      : { type: "col", name: op.name };
+    return { type: "col", name: op.name };
   }
   if (op.type === "lit") return { type: "lit", value: op.value };
   return {

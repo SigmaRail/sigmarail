@@ -1,8 +1,7 @@
 """Operands: `col`, `lit`, `formula` — and when the root itself is an operand.
 
-* `col` may carry `offset`, but be careful: the **row evaluators ignore it** — they look
-  the column up in the row as-is, so `offset=5` and `offset=0` give the same value. It is
-  honoured by the SQL compiler in SigmaRail. Do not rely on it in a row-evaluated slot.
+* `col` reads a field on the row's own date. It has no prior-bar form; look back with
+  `lag(field, n)` in the unified grammar (ADR 0039).
 * `lit` holds a number or a string; a bare Python number/string also works in an operand slot.
 * `formula` is strictly binary (`+ - * /`) and nests through `args`. Division by zero yields
   `None` rather than infinity, so the comparison fails closed.
@@ -51,7 +50,7 @@ def main() -> None:
         print("operand root, BoolExprItem  : refused — use SpecExpr for operand-rooted fields")
 
     print()
-    print("ColRef can reference a prior bar:", ColRef(name="close", offset=1).model_dump())
+    print("ColRef reads the row's own date :", ColRef(name="close").model_dump())
     print("LitVal accepts strings as well  :", LitVal(value="breakout").model_dump())
 
 

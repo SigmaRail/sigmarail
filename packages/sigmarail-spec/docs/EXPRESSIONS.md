@@ -59,7 +59,7 @@ case-sensitive respectively.
 
 | `type` | Class | Fields |
 |---|---|---|
-| `col` | `ColRef` | `name: str`, `offset: int = 0` |
+| `col` | `ColRef` | `name: str` |
 | `pos` | `PosRef` | `field: str` — a **runtime position binding** (see below); deprecated spelling of `ref{ns:"pos"}` |
 | `ref` | `BindingRef` | `ns: str`, `field: str` — a **namespaced runtime binding** (see below) |
 | `lit` | `LitVal` | `value: float \| int \| str \| bool` |
@@ -78,12 +78,10 @@ fallback branch by design (`cond(atr > 0, max(entry − 2·atr, 0.95·entry), 0.
 The name is `otherwise`, not `else`, because `else` is a Python keyword and a field
 alias would leak into every serializer.
 
-`offset` is a prior-bar reference (`0` = current row, `1` = the previous one). **The row
-evaluators ignore it**: they look the column up in the row dict as-is, so `offset: 5` and
-`offset: 0` return the same value. It is honoured by the **SQL compiler**
-(`compile_bool_expr_sql` in SigmaRail emits a correlated subquery for a non-zero offset).
-So a prior-bar reference only takes effect on the warehouse/query path, not in the LEAN
-runtime — do not rely on it in a row-evaluated slot expression.
+A `col` reads the field on the row's own date. There is no prior-bar form: the field
+`offset` was removed (#369). A stored `"offset": 0` is still read and dropped; any other
+value is an error. To look back, use `lag(field, n)` in the unified grammar, which counts
+the ticker's trading sessions ([ADR 0039](../../../docs/adr/0039-history-functions.md)).
 
 `formula` nests through `args`, so `(a + b) / 2` is a `formula` whose division `args` are
 another `formula` and a `lit`. A third argument is rejected. Division by zero yields `None`

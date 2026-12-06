@@ -36,8 +36,7 @@
         "type": "eq",
         "left": {
           "type": "col",
-          "name": "minervini_tt_all_conditions_light",
-          "offset": 0
+          "name": "minervini_tt_all_conditions_light"
         },
         "right": {
           "type": "lit",
@@ -48,8 +47,7 @@
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "growth_rate_pct",
-          "offset": 0
+          "name": "growth_rate_pct"
         },
         "right": {
           "type": "lit",
@@ -60,8 +58,7 @@
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "rs_rating",
-          "offset": 0
+          "name": "rs_rating"
         },
         "right": {
           "type": "lit",
@@ -72,8 +69,7 @@
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "avg_vol_50d",
-          "offset": 0
+          "name": "avg_vol_50d"
         },
         "right": {
           "type": "lit",

@@ -30,12 +30,34 @@ MAX_BOOL_DEPTH = 24
 MAX_FORMULA_DEPTH = 8
 
 
+LAG_HINT = "use lag(field, n), which counts the ticker's trading sessions (ADR 0039)"
+
+
+def drop_legacy_offset(data: Any, *, hint: str = LAG_HINT) -> Any:
+    """Remove a stored ``offset`` of 0 from a field reference; refuse any other value.
+
+    The field offset was removed (#369). Documents saved before then still carry
+    ``"offset": 0``, which meant "this row", so it is read and dropped. A non-zero
+    offset is an error, never a silent re-reading.
+    """
+    if isinstance(data, dict) and "offset" in data:
+        offset = data["offset"]
+        if offset not in (0, None) or isinstance(offset, bool):
+            raise ValueError(f"field offsets were removed; {hint}")
+        data = {key: value for key, value in data.items() if key != "offset"}
+    return data
+
+
 class ColRef(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["col"] = "col"
     name: str
-    offset: int = 0
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_offset(cls, data: Any) -> Any:
+        return drop_legacy_offset(data)
 
 
 class PosRef(BaseModel):

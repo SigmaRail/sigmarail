@@ -18,7 +18,7 @@
 export type AstFormulaOp = "+" | "-" | "*" | "/";
 
 export type AstOperand =
-  | { type: "col"; name: string; offset?: number }
+  | { type: "col"; name: string }
   | { type: "lit"; value: number | string | boolean }
   | { type: "formula"; op: AstFormulaOp; args: AstOperand[] };
 
@@ -112,8 +112,9 @@ export function normalizeOperand(value: unknown): AstOperand | null {
   if (op.type === "col") {
     const name = String(op.name ?? "").trim();
     if (!name) return null;
-    const offset = Number(op.offset ?? 0);
-    return { type: "col", name, ...(Number.isFinite(offset) && offset !== 0 ? { offset } : {}) };
+    // Field offsets were removed (#369): a stored 0 means "this row"; anything else can't be shown.
+    if (op.offset !== undefined && op.offset !== null && op.offset !== 0) return null;
+    return { type: "col", name };
   }
   if (op.type === "lit") {
     const v = op.value;
@@ -243,7 +244,7 @@ export const OP_LABEL: Record<string, string> = {
 };
 
 export function operandLabel(op: AstOperand): string {
-  if (op.type === "col") return op.offset ? `${op.name}[${op.offset}]` : op.name;
+  if (op.type === "col") return op.name;
   if (op.type === "lit") return typeof op.value === "string" ? op.value : String(op.value);
   return `(${op.args.map(operandLabel).join(` ${op.op} `)})`;
 }

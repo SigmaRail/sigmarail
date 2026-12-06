@@ -6,70 +6,31 @@ import {
   validateFilterExpression,
   valueCompletionContext,
   expressionNeedsJoin,
+  BAR_OFFSET_REMOVED,
 } from "./formulaParser";
 
-describe("bar offset tokenizer", () => {
-  it("parses [-1] suffix on column", () => {
-    const tokens = tokenize("px.close[-1]");
-    expect(tokens).toHaveLength(1);
-    expect(tokens[0].type).toBe("IDENT");
-    expect(tokens[0].value).toBe("px.close");
-    expect(tokens[0].offset).toBe(-1);
-  });
-
-  it("parses [+3] suffix on column", () => {
-    const tokens = tokenize("px.high[+3]");
-    expect(tokens[0].offset).toBe(3);
-  });
-
-  it("parses offset within arithmetic expression", () => {
-    const tokens = tokenize("px.close[-1] > px.high[-1]");
-    expect(tokens).toHaveLength(3);
-    expect(tokens[0].offset).toBe(-1);
-    expect(tokens[2].offset).toBe(-1);
-  });
-
-  it("parses offset with multiplication", () => {
-    const tokens = tokenize("px.close >= px.high_52w * 0.90");
-    expect(tokens[0].offset).toBeUndefined();
-  });
-
-  it("no offset when brackets absent", () => {
-    const tokens = tokenize("px.close > px.sma50d");
-    expect(tokens[0].offset).toBeUndefined();
-    expect(tokens[2].offset).toBeUndefined();
-  });
-
-  it("round-trips expression with offset", () => {
-    const expr = "px.close[-1] < px.lower_bb[-1]";
-    const { row, error } = parseExpressionToFilterRow(expr);
-    expect(error).toBeNull();
-    expect(row).not.toBeNull();
-    expect(row!.left.type).toBe("col");
-    expect((row!.left as any).offset).toBe(-1);
-    expect(row!.right.type).toBe("col");
-    expect((row!.right as any).offset).toBe(-1);
-    // formatOperandToString strips the px. prefix (AST stores bare column name)
-    const formatted = formatFilterRowToExpression(row!);
-    expect(formatted).toBe("close[-1] < lower_bb[-1]");
-  });
-});
-
-describe("validateFilterExpression with offset", () => {
+describe("removed bar-offset syntax (#369)", () => {
   const fields: any[] = [
     { name: "close", prefixed_name: "px.close" },
     { name: "high", prefixed_name: "px.high" },
-    { name: "high_52w", prefixed_name: "px.high_52w" },
   ];
 
-  it("accepts valid offset expression", () => {
-    const result = validateFilterExpression("px.close[-1] > px.high[-1]", fields);
-    expect(result.valid).toBe(true);
-  });
+  it.each(["px.close[-1] > px.high", "px.close > px.high[1]", "px.close[0] > 5", "px.close[-1 > 5", "px.close[-1] + > 5"])(
+    "rejects %s and points to lag",
+    (expr) => {
+      const { row, error } = parseExpressionToFilterRow(expr);
+      expect(row).toBeNull();
+      expect(error).toBe(BAR_OFFSET_REMOVED);
+      expect(error).toContain("lag(field, n)");
+      expect(validateFilterExpression(expr, fields).valid).toBe(false);
+    },
+  );
 
-  it("rejects unknown column with offset", () => {
-    const result = validateFilterExpression("px.foo[-1] > 0", fields);
-    expect(result.valid).toBe(false);
+  it("emits no offset on plain columns", () => {
+    const { row, error } = parseExpressionToFilterRow("px.close > px.high");
+    expect(error).toBeNull();
+    expect(row!.left).toEqual({ type: "col", name: "close" });
+    expect(formatFilterRowToExpression(row!)).toBe("close > high");
   });
 });
 

@@ -5,7 +5,7 @@
     "document.py": "8d4c7942879e893163aaeb9aa7a801410ed6ca79f2385f03347b8ffc65f603fa",
     "entry_trigger_ast.py": "da882fb54acfefe3accf18f4a7b173bec8d41930dbc661d4d2006b56fbe76e6e",
     "evaluate.py": "96239f111e7d79d164f77d9f944e3be5cd66c3bd5118912bc253c2e1eb76fb7f",
-    "expr.py": "3863d82a07899588ff10c0a3de89c0cc6cd7f54aed2e8dde91e426ca94a29563",
+    "expr.py": "2ee30682ffeb0ce1b623133bb38ff772f390aabd635d6a9625179705b0f8e896",
     "lang/__init__.py": "3b4da3b01c007efc0b29e172e20a56a5c5ce28f6791651b62f67ab39b412b84f",
     "lang/nodes.py": "e2c1e1e1580acd4c8edb29d3722c71e0585cf1e0e09e06c34facbd5c9300c2d1",
     "lang/query.py": "b1240222bbc776bd4ca13f03eee7b77540fb28a4d12fa925dac2acb985107df4",
@@ -33,7 +33,7 @@
     "strategy/regime_gate.py": "8ec5ded044f20c04e66c235be21bba510f36a416ecf94c1b9e07d221f30c7919",
     "strategy/risk_ladder.py": "3b1ddb69226fde592051d4118f19578691d824ec915bd46e014b7a17832600e5",
     "strategy/setup_recipes.py": "ea523e30e22b4a4173c492319b1e85e1d00331c30d7bbdda0e93659d9e9aaea2",
-    "universe_query.py": "3c48585c94a4262c83cc96ab0170bfdd120c0563f53cc2a127fca3a99d29e9d3"
+    "universe_query.py": "76680570bca0ecf142eb5731c0e3a976aa012511388f154dda1dfaee9641bfe4"
   },
   "generated_by": "packages/sigmarail-spec/tools/sync_lean_vendor.py",
   "note": "generated artifact; edit packages/sigmarail-spec runtime, then sync this copy",

@@ -13,6 +13,8 @@ from typing import Annotated, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .expr import drop_legacy_offset
+
 
 MAX_QUERY_EXPR_DEPTH = 8
 MAX_QUERY_EXPR_NODES = 63
@@ -31,7 +33,11 @@ class QueryFieldExpression(BaseModel):
 
     type: Literal["field"] = "field"
     field_id: str = Field(min_length=1)
-    offset: int = Field(default=0, ge=-3650, le=3650)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_offset(cls, data: object) -> object:
+        return drop_legacy_offset(data, hint="a core query reads each field on the row's own date")
 
 
 class QueryLiteralExpression(BaseModel):

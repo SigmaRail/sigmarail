@@ -29,8 +29,7 @@
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "rs_rating",
-          "offset": 0
+          "name": "rs_rating"
         },
         "right": {
           "type": "lit",
@@ -41,8 +40,7 @@
         "type": "eq",
         "left": {
           "type": "col",
-          "name": "screen_eps_quarterly",
-          "offset": 0
+          "name": "screen_eps_quarterly"
         },
         "right": {
           "type": "lit",
@@ -53,8 +51,7 @@
         "type": "eq",
         "left": {
           "type": "col",
-          "name": "screen_eps_yearly",
-          "offset": 0
+          "name": "screen_eps_yearly"
         },
         "right": {
           "type": "lit",
@@ -65,8 +62,7 @@
         "type": "eq",
         "left": {
           "type": "col",
-          "name": "screen_revenue_quarterly",
-          "offset": 0
+          "name": "screen_revenue_quarterly"
         },
         "right": {
           "type": "lit",

@@ -39,13 +39,9 @@ const DEFAULT_PRESETS: FormulaPreset[] = [
   // Minervini Trend Template — individual conditions (AST, not pre-calc)
   { id: "builtin-10", label: "MTT 1: Price above SMA150 & SMA200", expr: "close > sma150d AND close > sma200d", description: "Price trades above both intermediate and long-term trend baselines", category: "Minervini TT", is_active: 1 },
   { id: "builtin-11", label: "MTT 2: SMA150 above SMA200", expr: "sma150d > sma200d", description: "Intermediate trend baseline is above the primary long-term baseline", category: "Minervini TT", is_active: 1 },
-  { id: "builtin-12", label: "MTT 3: SMA200 rising (30d)", expr: "sma200d > sma200d[-30]", description: "200-day SMA is higher today than it was 30 trading days ago (uptrending)", category: "Minervini TT", is_active: 1 },
+  { id: "builtin-12", label: "MTT 3: SMA200 rising (30d)", expr: "sma200d_rising_30d == 1", description: "200-day SMA is higher today than it was 30 trading days ago (uptrending)", category: "Minervini TT", is_active: 1 },
   { id: "builtin-13", label: "MTT 4: SMA50 above long SMAs", expr: "sma50d > sma150d AND sma50d > sma200d", description: "Short-term trend leads both intermediate and long-term baselines", category: "Minervini TT", is_active: 1 },
   { id: "builtin-14", label: "MTT 5: Price above SMA50", expr: "close > sma50d", description: "Price trades above the 50-day institutional support level", category: "Minervini TT", is_active: 1 },
-  // Multi-bar patterns (bar offset)
-  { id: "builtin-15", label: "Close above previous high", expr: "close > high[-1]", description: "Today's close exceeds yesterday's high — three-bar breakout confirmation", category: "Multi-bar", is_active: 1 },
-  { id: "builtin-16", label: "Outside day reversal", expr: "low < low[-1] AND close > close[-1]", description: "Lower low with higher close — capitulation reversal", category: "Multi-bar", is_active: 1 },
-  { id: "builtin-17", label: "Two-day downtrend reversal", expr: "close[-1] < close[-2] AND close > close[-1]", description: "Price declined yesterday then reversed higher today", category: "Multi-bar", is_active: 1 },
 ];
 
 export function TextFormulaInput({
