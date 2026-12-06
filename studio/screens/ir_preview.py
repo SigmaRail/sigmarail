@@ -613,17 +613,14 @@ def load_template(name: str) -> dict[str, Any]:
 
 
 def _normalize_core_template(raw: dict[str, Any]) -> dict[str, Any]:
-    """Resolve declared joins through SigmaRail's registry and reject non-core fields."""
-    from sigmarail.universe import compile_universe_spec, field_catalog
+    """Reject a template that the SigmaRail universe path would refuse as stored.
+
+    SigmaRail resolves joins from the fields a spec names, so templates carry no
+    ``joins``; one that does is refused like any other caller's spec.
+    """
+    from sigmarail.universe import compile_universe_spec
 
     spec = json.loads(json.dumps(raw))
-    allowed_tables = {item["table"] for item in field_catalog()}
-    for join in spec.get("joins") or []:
-        if not isinstance(join, dict) or join.get("table") not in allowed_tables:
-            raise ValueError("template declares a join outside SigmaRail core datasets")
-    # SigmaRail infers the approved join path from registered fields; client join
-    # declarations are not passed to the query compiler.
-    spec.pop("joins", None)
     compile_universe_spec(spec)
     return spec
 

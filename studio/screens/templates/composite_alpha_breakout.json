@@ -1,16 +1,6 @@
 {
   "version": 2,
   "spine": "screener_price_tech_daily",
-  "joins": [
-    {
-      "table": "screener_ownership_daily",
-      "type": "left_any",
-      "on": [
-        "ticker",
-        "date"
-      ]
-    }
-  ],
   "select": [
     "ticker",
     "date",
