@@ -5,6 +5,7 @@ import {
   findNode,
   mapNode,
   maxDepth,
+  normalizeOperand,
   stripIds,
   whereToAst,
   withIds,
@@ -45,7 +46,7 @@ const AST = {
           type: "any",
           items: [
             { type: "gte", left: { type: "col", name: "rs_rating" }, right: { type: "lit", value: 85 } },
-            { type: "eq", left: { type: "col", name: "minervini_score", offset: 1 }, right: { type: "lit", value: true } },
+            { type: "eq", left: { type: "col", name: "minervini_score" }, right: { type: "lit", value: true } },
           ],
         },
       ],
@@ -103,5 +104,15 @@ describe("screenAst — the AST's own terms", () => {
     expect(whereToAst({ type: "all", items: [AST.items[0]] })).toEqual({ type: "all", items: [AST.items[0]] });
     expect(whereToAst({ type: "all", name: "hygiene", items: [AST.items[0]] })).toMatchObject({ name: "hygiene" });
     expect(whereToAst({ type: "all", items: [] })).toEqual({ type: "all", items: [] });
+  });
+});
+
+describe("removed field offset (#369)", () => {
+  it("reads a stored offset of 0 as the plain column", () => {
+    expect(normalizeOperand({ type: "col", name: "close", offset: 0 })).toEqual({ type: "col", name: "close" });
+  });
+
+  it("does not turn a non-zero offset into today's value", () => {
+    expect(normalizeOperand({ type: "col", name: "close", offset: -1 })).toBeNull();
   });
 });

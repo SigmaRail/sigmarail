@@ -37,8 +37,7 @@
         "type": "gt",
         "left": {
           "type": "col",
-          "name": "fwd_eps_1y",
-          "offset": 0
+          "name": "fwd_eps_1y"
         },
         "right": {
           "type": "lit",
@@ -49,21 +48,18 @@
         "type": "gt",
         "left": {
           "type": "col",
-          "name": "fwd_eps_2y",
-          "offset": 0
+          "name": "fwd_eps_2y"
         },
         "right": {
           "type": "col",
-          "name": "fwd_eps_1y",
-          "offset": 0
+          "name": "fwd_eps_1y"
         }
       },
       {
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "growth_rate_pct",
-          "offset": 0
+          "name": "growth_rate_pct"
         },
         "right": {
           "type": "lit",
@@ -74,8 +70,7 @@
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "fwd_cagr_2y_normal_pe",
-          "offset": 0
+          "name": "fwd_cagr_2y_normal_pe"
         },
         "right": {
           "type": "lit",
@@ -86,21 +81,18 @@
         "type": "gt",
         "left": {
           "type": "col",
-          "name": "close",
-          "offset": 0
+          "name": "close"
         },
         "right": {
           "type": "col",
-          "name": "sma200d",
-          "offset": 0
+          "name": "sma200d"
         }
       },
       {
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "avg_vol_50d",
-          "offset": 0
+          "name": "avg_vol_50d"
         },
         "right": {
           "type": "lit",

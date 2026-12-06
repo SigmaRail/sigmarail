@@ -378,11 +378,6 @@
           "title": "Name",
           "type": "string"
         },
-        "offset": {
-          "default": 0,
-          "title": "Offset",
-          "type": "integer"
-        },
         "type": {
           "const": "col",
           "default": "col",

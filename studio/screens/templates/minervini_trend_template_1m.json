@@ -35,86 +35,73 @@
         "type": "gt",
         "left": {
           "type": "col",
-          "name": "close",
-          "offset": 0
+          "name": "close"
         },
         "right": {
           "type": "col",
-          "name": "sma50d",
-          "offset": 0
+          "name": "sma50d"
         }
       },
       {
         "type": "gt",
         "left": {
           "type": "col",
-          "name": "close",
-          "offset": 0
+          "name": "close"
         },
         "right": {
           "type": "col",
-          "name": "sma150d",
-          "offset": 0
+          "name": "sma150d"
         }
       },
       {
         "type": "gt",
         "left": {
           "type": "col",
-          "name": "close",
-          "offset": 0
+          "name": "close"
         },
         "right": {
           "type": "col",
-          "name": "sma200d",
-          "offset": 0
+          "name": "sma200d"
         }
       },
       {
         "type": "gt",
         "left": {
           "type": "col",
-          "name": "sma50d",
-          "offset": 0
+          "name": "sma50d"
         },
         "right": {
           "type": "col",
-          "name": "sma150d",
-          "offset": 0
+          "name": "sma150d"
         }
       },
       {
         "type": "gt",
         "left": {
           "type": "col",
-          "name": "sma50d",
-          "offset": 0
+          "name": "sma50d"
         },
         "right": {
           "type": "col",
-          "name": "sma200d",
-          "offset": 0
+          "name": "sma200d"
         }
       },
       {
         "type": "gt",
         "left": {
           "type": "col",
-          "name": "sma150d",
-          "offset": 0
+          "name": "sma150d"
         },
         "right": {
           "type": "col",
-          "name": "sma200d",
-          "offset": 0
+          "name": "sma200d"
         }
       },
       {
         "type": "eq",
         "left": {
           "type": "col",
-          "name": "sma200d_rising_30d",
-          "offset": 0
+          "name": "sma200d_rising_30d"
         },
         "right": {
           "type": "lit",
@@ -125,8 +112,7 @@
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "high",
-          "offset": 0
+          "name": "high"
         },
         "right": {
           "type": "formula",
@@ -134,8 +120,7 @@
           "args": [
             {
               "type": "col",
-              "name": "high_52w",
-              "offset": 0
+              "name": "high_52w"
             },
             {
               "type": "lit",
@@ -148,8 +133,7 @@
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "close",
-          "offset": 0
+          "name": "close"
         },
         "right": {
           "type": "formula",
@@ -157,8 +141,7 @@
           "args": [
             {
               "type": "col",
-              "name": "low_52w",
-              "offset": 0
+              "name": "low_52w"
             },
             {
               "type": "lit",
@@ -171,8 +154,7 @@
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "rs_rating",
-          "offset": 0
+          "name": "rs_rating"
         },
         "right": {
           "type": "lit",
@@ -183,8 +165,7 @@
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "avg_vol_50d",
-          "offset": 0
+          "name": "avg_vol_50d"
         },
         "right": {
           "type": "lit",

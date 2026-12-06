@@ -219,8 +219,6 @@ def _compile_expression(
     field_outputs: dict[str, str] | None = None,
 ) -> str:
     if isinstance(expression, QueryFieldExpression):
-        if expression.offset:
-            raise ValueError("non-zero field offsets are not yet supported by SigmaRail core queries")
         if field_outputs is not None:
             output = field_outputs.get(expression.field_id)
             if output is None:

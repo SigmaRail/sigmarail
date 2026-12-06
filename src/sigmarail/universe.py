@@ -13,6 +13,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from sigmarail_spec.expr import LAG_HINT
 from sigmarail_spec.data_query import (
     DataQueryV1,
     QueryAliasExpression,
@@ -145,16 +146,15 @@ def _expression(raw: Any, field_ids: dict[str, str], aliases: set[str]) -> Any:
     kind = raw.get("type")
     if kind == "col":
         name = str(raw.get("name", ""))
-        offset = int(raw.get("offset", 0))
+        if raw.get("offset") not in (None, 0):
+            raise UniverseRequestError(f"field offsets were removed; {LAG_HINT}")
         if name in aliases:
-            if offset:
-                raise UniverseRequestError("offsets on computed aliases are not supported")
             return QueryAliasExpression(alias=name)
         try:
             field_id = field_ids[name]
         except KeyError as exc:
             raise UniverseRequestError(f"column {name!r} was not resolved in the core field catalog") from exc
-        return QueryFieldExpression(field_id=field_id, offset=offset)
+        return QueryFieldExpression(field_id=field_id)
     if kind == "lit":
         return QueryLiteralExpression(value=raw.get("value"))
     if kind == "formula":

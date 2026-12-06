@@ -7,7 +7,6 @@ from pydantic import ValidationError
 
 from sigmarail_spec import (
     DataQueryV1,
-    QueryFieldExpression,
     QueryLiteralExpression,
     QueryPredicate,
 )
@@ -114,8 +113,6 @@ def test_expression_limits_and_alias_collisions_are_enforced():
     deep = {"type": "field", "field_id": "a"}
     for _ in range(9):
         deep = {"type": "arithmetic", "op": "+", "args": [deep, {"type": "literal", "value": 1}]}
-    with pytest.raises(ValidationError, match="less than or equal to 3650"):
-        QueryFieldExpression.model_validate({"field_id": "x", "offset": 3651})
     with pytest.raises(ValidationError, match="maximum depth"):
         DataQueryV1.model_validate(_query(computed=[{"alias": "deep", "kind": "number", "expr": deep}]))
     with pytest.raises(ValidationError, match="collides"):

@@ -451,3 +451,26 @@ def test_universe_sector_summary_aggregates_all_members_without_limits() -> None
     assert "quantilesExactIf(0.25, 0.5, 0.75)" in client.sql
     assert client.parameters["start_date"] == "2024-12-31"
     assert client.parameters["end_date"] == "2024-12-31"
+
+
+@pytest.mark.parametrize("offset", [-1, 1])
+def test_universe_adapter_rejects_field_offsets_and_points_to_lag(offset: int) -> None:
+    from sigmarail.universe import UniverseRequestError, _adapt_universe_request
+
+    request = _request()
+    request["spec"]["where"]["left"] = {"type": "col", "name": "close", "offset": offset}
+    request["spec"]["where"]["right"] = {"type": "lit", "value": 50}
+    with pytest.raises((UniverseRequestError, ValueError), match=r"offsets were removed; use lag\(field, n\)"):
+        _adapt_universe_request(request)
+
+
+def test_universe_adapter_reads_a_stored_zero_offset_as_the_plain_field() -> None:
+    from sigmarail.universe import universe_run
+
+    request = _request()
+    request["spec"]["computed"][0]["where"]["left"]["offset"] = 0
+    with_zero = _FakeClient()
+    plain = _FakeClient()
+    assert "error" not in universe_run(request, client=with_zero)
+    assert "error" not in universe_run(_request(), client=plain)
+    assert with_zero.sql == plain.sql

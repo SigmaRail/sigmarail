@@ -1351,11 +1351,6 @@
             "title": "Name",
             "type": "string"
           },
-          "offset": {
-            "default": 0,
-            "title": "Offset",
-            "type": "integer"
-          },
           "type": {
             "const": "col",
             "default": "col",
@@ -2375,8 +2370,7 @@
     {
       "fields": [
         "type",
-        "name",
-        "offset"
+        "name"
       ],
       "id": "expression.node.col",
       "summary": "",
@@ -3966,11 +3960,6 @@
           "name": {
             "title": "Name",
             "type": "string"
-          },
-          "offset": {
-            "default": 0,
-            "title": "Offset",
-            "type": "integer"
           },
           "type": {
             "const": "col",

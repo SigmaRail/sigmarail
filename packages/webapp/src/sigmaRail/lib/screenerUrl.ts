@@ -83,7 +83,7 @@ function operandText(op: Parameters<typeof operandLabel>[0]): string {
     if (typeof op.value === "string") return `'${op.value.replace(/'/g, "\\'")}'`;
     return String(op.value);
   }
-  return op.offset ? `${op.name}[${op.offset}]` : op.name;
+  return op.name;
 }
 
 /** `not(eq(a,b))` is written `not(a=b)`; a `not` over a group has no readable form. */
@@ -143,8 +143,6 @@ function parseOperand(raw: string): Parameters<typeof operandLabel>[0] | null {
   }
   if (text === "true" || text === "false") return { type: "lit", value: text === "true" };
   if (/^-?\d+(\.\d+)?$/.test(text)) return { type: "lit", value: Number(text) };
-  const offset = text.match(/^([A-Za-z_][\w.]*)\[(-?\d+)\]$/);
-  if (offset) return { type: "col", name: offset[1]!, offset: Number(offset[2]) };
   if (/^[A-Za-z_][\w.]*$/.test(text)) return { type: "col", name: text };
   return null;
 }

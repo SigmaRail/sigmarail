@@ -30,8 +30,7 @@
             "type": "eq",
             "left": {
               "type": "col",
-              "name": "stage_code",
-              "offset": 0
+              "name": "stage_code"
             },
             "right": {
               "type": "lit",
@@ -42,8 +41,7 @@
             "type": "eq",
             "left": {
               "type": "col",
-              "name": "stage_code",
-              "offset": 0
+              "name": "stage_code"
             },
             "right": {
               "type": "lit",
@@ -56,8 +54,7 @@
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "setup_quality_rating",
-          "offset": 0
+          "name": "setup_quality_rating"
         },
         "right": {
           "type": "lit",
@@ -68,8 +65,7 @@
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "rs_rating",
-          "offset": 0
+          "name": "rs_rating"
         },
         "right": {
           "type": "lit",
@@ -80,34 +76,29 @@
         "type": "gt",
         "left": {
           "type": "col",
-          "name": "close",
-          "offset": 0
+          "name": "close"
         },
         "right": {
           "type": "col",
-          "name": "sma50d",
-          "offset": 0
+          "name": "sma50d"
         }
       },
       {
         "type": "gt",
         "left": {
           "type": "col",
-          "name": "close",
-          "offset": 0
+          "name": "close"
         },
         "right": {
           "type": "col",
-          "name": "sma200d",
-          "offset": 0
+          "name": "sma200d"
         }
       },
       {
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "avg_vol_50d",
-          "offset": 0
+          "name": "avg_vol_50d"
         },
         "right": {
           "type": "lit",

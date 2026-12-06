@@ -39,7 +39,7 @@ const AST: AstNode = {
           type: "any",
           items: [
             { type: "gte", left: { type: "col", name: "rs_rating" }, right: { type: "lit", value: 85 } },
-            { type: "eq", left: { type: "col", name: "minervini_score", offset: 1 }, right: { type: "lit", value: true } },
+            { type: "eq", left: { type: "col", name: "minervini_score" }, right: { type: "lit", value: true } },
           ],
         },
       ],
@@ -58,7 +58,7 @@ describe("screener address — the AST itself", () => {
     expect(q).toContain("f.2.0=exchange='NYSE'");
     expect(q).toContain("g.3=all:membership");
     expect(q).toContain("f.3.1=atr_pct>=(atr_14/close)");
-    expect(q).toContain("f.3.2.1=minervini_score[1]=true");
+    expect(q).toContain("f.3.2.1=minervini_score=true");
     expect(q).not.toContain("%20");
     expect(q).not.toMatch(/id\d|v1\.|eyJ/);
   });

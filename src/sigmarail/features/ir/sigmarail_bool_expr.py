@@ -46,9 +46,7 @@ def _emit_operand(
 ) -> str:
     if isinstance(op, ColRef):
         sql_expr, _alias = _col_sql(op.name)
-        if op.offset == 0:
-            return sql_expr
-        return _emit_offset_column(sql_expr, op.offset, params, key_pfx)
+        return sql_expr
     if isinstance(op, LitVal):
         v = op.value
         key = f"{key_pfx}lit"
@@ -78,48 +76,6 @@ def _emit_operand(
         right_sql = _emit_operand(op.args[1], params, f"{key_pfx}fR", depth=depth + 1)
         return f"({left_sql} {op.op} {right_sql})"
     raise TypeError(type(op))
-
-
-_PREFIX_TO_TABLE: dict[str, str] = {
-    "px": "screener_price_tech_daily",
-    "rt": "screener_ratings_daily",
-    "ow": "screener_ownership_daily",
-    "fd": "screener_fundamentals_daily",
-    "st": "screener_stage_weekly_daily",
-    "fa": "screener_factor_daily",
-    "fc": "screener_forecast_models_daily",
-    "es": "ext_analyst_estimates_screener_estimates_daily",
-    "kb": "screener_kb_daily",
-    "mx": "market_context_daily",
-    "tf": "symbol_technical_features_daily",
-    "rv": "ticker_rvab_daily",
-}
-
-
-def _emit_offset_column(
-    sql_expr: str, offset: int, params: dict[str, object], key_pfx: str
-) -> str:
-    """Compile a column reference with a non-zero bar offset to a correlated subquery.
-
-    For offset -1 (previous bar), generates:
-        (SELECT col FROM <table> AS <prefix>2
-         WHERE <prefix>2.ticker = <prefix>.ticker
-           AND <prefix>2.date = toDate({day:String}) - INTERVAL 1 DAY)
-    """
-    if "." in sql_expr:
-        prefix, col_name = sql_expr.split(".", 1)
-    else:
-        prefix, col_name = "px", sql_expr
-    tbl = _PREFIX_TO_TABLE.get(prefix, "screener_price_tech_daily")
-    sign = "-" if offset < 0 else "+"
-    abs_off = abs(offset)
-    k = f"{key_pfx}off"
-    params[k] = abs_off
-    return (
-        f"(SELECT {col_name} FROM {tbl} AS {prefix}2 "
-        f"WHERE {prefix}2.ticker = {prefix}.ticker "
-        f"AND {prefix}2.date = toDate({{day:String}}) {sign} INTERVAL {k}:Int64 DAY)"
-    )
 
 
 def _compile_cmp_col_lit(

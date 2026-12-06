@@ -151,7 +151,7 @@ export type ScreenTemplateDetail = {
 };
 
 export type IrOperand =
-  | { type: "col"; name: string; offset?: number }
+  | { type: "col"; name: string }
   | { type: "lit"; value: string | number | boolean }
   | {
       type: "formula";

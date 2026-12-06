@@ -14,8 +14,12 @@ export type TokenType = "IDENT" | "STRING" | "NUM" | "OP" | "CMP" | "AND" | "OR"
 export interface Token {
   type: TokenType;
   value: string;
-  offset?: number;
+  /** Set when the identifier was followed by `[...]`, the removed bar-offset syntax. */
+  barOffset?: boolean;
 }
+
+export const BAR_OFFSET_REMOVED =
+  "Looking back with field[-N] was removed. Use lag(field, n) in a version 3 strategy, which counts the ticker's trading sessions.";
 
 const COMPARISON_OPS: Record<string, ComparisonOp> = {
   ">=": "gte",
@@ -150,17 +154,11 @@ export function tokenize(input: string): Token[] {
         continue;
       }
       const token: Token = { type: "IDENT", value: identStr };
-      // Optional bar offset suffix: [-N] for previous bars, [+N] for future bars
+      // The bar-offset suffix `[N]` was removed (#369); flag it so the parser can say so.
       if (i < str.length && str[i] === "[") {
         const bracketEnd = str.indexOf("]", i);
-        if (bracketEnd !== -1) {
-          const raw = str.slice(i + 1, bracketEnd).trim();
-          const parsed = parseInt(raw, 10);
-          if (!isNaN(parsed)) {
-            token.offset = parsed;
-            i = bracketEnd + 1;
-          }
-        }
+        token.barOffset = true;
+        i = bracketEnd === -1 ? str.length : bracketEnd + 1;
       }
       tokens.push(token);
       continue;
@@ -199,6 +197,10 @@ export function parseArithmeticTokens(tokens: Token[]): {
     };
   }
 
+  if (tokens.some((token) => token.barOffset)) {
+    return { operand: null, error: BAR_OFFSET_REMOVED };
+  }
+
   // Check for consecutive operators or consecutive operands
   for (let i = 0; i < tokens.length - 1; i++) {
     const cur = tokens[i];
@@ -229,7 +231,7 @@ export function parseArithmeticTokens(tokens: Token[]): {
         outputQueue.push({ type: "lit", value: false });
       } else {
         const colName = token.value.includes(".") ? token.value.split(".").slice(1).join(".") : token.value;
-        outputQueue.push({ type: "col", name: colName, offset: token.offset });
+        outputQueue.push({ type: "col", name: colName });
       }
     } else if (token.type === "OP") {
       const prec = OP_PRECEDENCE[token.value] || 0;
@@ -435,7 +437,7 @@ export function parseExpressionToFilterRow(
  */
 export function formatOperandToString(op: IrOperand, parentPrec: number = 0): string {
   if (!op) return "";
-  if (op.type === "col") return op.offset != null ? `${op.name}[${op.offset}]` : op.name;
+  if (op.type === "col") return op.name;
   if (op.type === "lit") {
     return typeof op.value === "string" ? JSON.stringify(op.value) : String(op.value);
   }

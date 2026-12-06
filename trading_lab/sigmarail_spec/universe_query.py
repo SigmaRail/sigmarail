@@ -17,6 +17,8 @@ from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .expr import drop_legacy_offset
+
 # --- AST -----------------------------------------------------------------
 
 _MAX_WHERE_DEPTH = 24
@@ -28,7 +30,11 @@ class ColRef(BaseModel):
 
     type: Literal["col"] = "col"
     name: str
-    offset: int = 0
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_offset(cls, data: Any) -> Any:
+        return drop_legacy_offset(data)
 
 
 class LitVal(BaseModel):

@@ -3150,7 +3150,7 @@ class ScreenIrSchemaView(APIView):
 
     This endpoint exposes the Pydantic-generated JSON schema for the
     UniverseQueryV1 specification, including the full `where` expression
-    tree structure with support for bar offsets (`offset` on column operands).
+    tree structure.
     """
     authentication_classes: list[Any] = []
     permission_classes: list[Any] = []

@@ -278,13 +278,6 @@
                     "title": "Field Id",
                     "type": "string"
                   },
-                  "offset": {
-                    "default": 0,
-                    "maximum": 3650,
-                    "minimum": -3650,
-                    "title": "Offset",
-                    "type": "integer"
-                  },
                   "type": {
                     "const": "field",
                     "default": "field",

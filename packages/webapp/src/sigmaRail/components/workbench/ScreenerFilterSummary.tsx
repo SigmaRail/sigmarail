@@ -13,9 +13,7 @@ function operandText(value: unknown, labels: Map<string, string>): string {
   if (!item) return "?";
   if (item.type === "col") {
     const name = String(item.name ?? "?");
-    const label = labels.get(name) ?? name.replaceAll("_", " ");
-    const offset = Number(item.offset ?? 0);
-    return offset ? `${label} (${offset > 0 ? "+" : ""}${offset}d)` : label;
+    return labels.get(name) ?? name.replaceAll("_", " ");
   }
   if (item.type === "lit") {
     const literal = item.value;

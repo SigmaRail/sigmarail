@@ -3,7 +3,6 @@ import {
   extractAppliedFilterGroups,
   applyGroupsToSpec,
   emptyFilterGroup,
-  cloneOperand,
 } from "./irFilters";
 import type { AppliedFilterGroup, AppliedFilterRow, UniverseQueryV1 } from "../types";
 
@@ -136,13 +135,5 @@ describe("group AST mapping (ALL/ANY)", () => {
     const g = emptyFilterGroup();
     expect(g.logic).toBe("all");
     expect(g.rows).toEqual([]);
-  });
-
-  it("cloneOperand preserves bar offsets on columns", () => {
-    expect(cloneOperand({ type: "col", name: "close", offset: -1 })).toEqual({
-      type: "col",
-      name: "close",
-      offset: -1,
-    });
   });
 });

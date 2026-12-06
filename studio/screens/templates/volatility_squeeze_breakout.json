@@ -28,8 +28,7 @@
         "type": "lte",
         "left": {
           "type": "col",
-          "name": "atr_14_pct",
-          "offset": 0
+          "name": "atr_14_pct"
         },
         "right": {
           "type": "lit",
@@ -40,8 +39,7 @@
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "setup_quality_rating",
-          "offset": 0
+          "name": "setup_quality_rating"
         },
         "right": {
           "type": "lit",
@@ -52,34 +50,29 @@
         "type": "gt",
         "left": {
           "type": "col",
-          "name": "close",
-          "offset": 0
+          "name": "close"
         },
         "right": {
           "type": "col",
-          "name": "sma50d",
-          "offset": 0
+          "name": "sma50d"
         }
       },
       {
         "type": "gt",
         "left": {
           "type": "col",
-          "name": "sma50d",
-          "offset": 0
+          "name": "sma50d"
         },
         "right": {
           "type": "col",
-          "name": "sma200d",
-          "offset": 0
+          "name": "sma200d"
         }
       },
       {
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "rs_rating",
-          "offset": 0
+          "name": "rs_rating"
         },
         "right": {
           "type": "lit",
@@ -90,8 +83,7 @@
         "type": "gte",
         "left": {
           "type": "col",
-          "name": "avg_vol_50d",
-          "offset": 0
+          "name": "avg_vol_50d"
         },
         "right": {
           "type": "lit",

@@ -29,12 +29,12 @@ describe("describeScreenerFilters", () => {
     expect(describeScreenerFilters({ type: "all", items: [] }, fields)).toBe("All stocks match");
   });
 
-  it("formats arithmetic expressions and prior-period offsets", () => {
+  it("formats arithmetic expressions", () => {
     const where = {
       type: "gte",
-      left: { type: "formula", op: "/", args: [{ type: "col", name: "sales", offset: -1 }, { type: "lit", value: 100 }] },
+      left: { type: "formula", op: "/", args: [{ type: "col", name: "sales" }, { type: "lit", value: 100 }] },
       right: { type: "lit", value: 1.2 },
     };
-    expect(describeScreenerFilters(where, fields)).toBe("sales (-1d) / 100 ≥ 1.2");
+    expect(describeScreenerFilters(where, fields)).toBe("sales / 100 ≥ 1.2");
   });
 });
