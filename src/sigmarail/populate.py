@@ -633,13 +633,38 @@ class DataPopulator:
                 'connectionreseterror' in error_str)
 
     def _is_server_down_error(self, error: Exception) -> bool:
-        """ClickHouse process exited (crash/OOM/kill) — connection refused on localhost."""
+        """ClickHouse went away: refused while it restarts, or the query's connection dropped
+        when the process aborted (crash/OOM/kill)."""
         error_str = str(error).lower()
         return (
             'connection refused' in error_str
             or 'errno 61' in error_str
+            or 'errno 111' in error_str
             or 'failed to establish a new connection' in error_str
+            or 'remotedisconnected' in error_str
+            or 'remote end closed connection' in error_str
+            or 'incompleteread' in error_str
+            or 'broken pipe' in error_str
+            or 'failed to refresh clickhouse client' in error_str
         )
+
+    def _wait_for_server(self) -> bool:
+        """Wait for a restarted ClickHouse to answer, with a fresh client (#379).
+
+        The watchdog restarts the server within seconds of an abort (#378). Waits up to
+        SIGMARAIL_POPULATE_SERVER_WAIT_SEC (default 600) and returns whether it answered.
+        """
+        deadline = time.monotonic() + float(os.environ.get('SIGMARAIL_POPULATE_SERVER_WAIT_SEC', '600'))
+        while True:
+            try:
+                self._refresh_client()
+                self.client.query('SELECT 1')
+                return True
+            except Exception as e:
+                if time.monotonic() >= deadline:
+                    logger.error(f"    ❌ ClickHouse did not come back: {e}")
+                    return False
+                time.sleep(5)
 
     def _is_memory_limit_error(self, error: Exception) -> bool:
         """Check if the error is a memory limit exceeded error."""
@@ -757,11 +782,27 @@ class DataPopulator:
             is_server_down = self._is_server_down_error(e)
 
             if is_server_down:
-                logger.error(
-                    f"    ❌ ClickHouse is not responding after chunk {chunk_start} to {chunk_end}. "
-                    "The server process likely crashed (check ~/Library/Logs/DiagnosticReports/clickhouse-*.ips). "
-                    "Restart with: Start ClickHouse with your local service manager."
-                )
+                # The server aborted or is restarting (#378): wait for it, then run this chunk
+                # again. A chunk replaces rows by key, so running it twice is safe (#379).
+                retries = int(os.environ.get('SIGMARAIL_POPULATE_SERVER_RETRIES', '3'))
+                for attempt in range(1, retries + 1):
+                    logger.warning(
+                        f"    ⚠️  ClickHouse went away during chunk {chunk_start} to {chunk_end} ({e}); "
+                        f"waiting for it (retry {attempt}/{retries})"
+                    )
+                    if not self._wait_for_server():
+                        return False
+                    try:
+                        self.client.command(sql_content, parameters=cmd_params, settings=settings)
+                        logger.info(f"    ✅ Successfully populated metric after the server came back: {label} for chunk {chunk_start} to {chunk_end}.")
+                        self._pause_between_chunks(merge_table=merge_table)
+                        return True
+                    except Exception as retry_error:
+                        if not self._is_server_down_error(retry_error):
+                            logger.error(f"    ❌ Failed after the server came back for chunk {chunk_start} to {chunk_end}: {retry_error}")
+                            return False
+                        e = retry_error
+                logger.error(f"    ❌ ClickHouse went away {retries + 1} times on chunk {chunk_start} to {chunk_end}")
                 return False
 
             if is_memory_error:
