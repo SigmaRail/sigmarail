@@ -1705,7 +1705,15 @@ class DataPopulator:
         (which :meth:`_note_screener_rewrite` shrank), new sessions are appended, queued masks
         are backfilled and expired ones dropped. A failing mask is reported and the others still
         run; stored screens never fail the nightly.
+
+        A ``--tickers`` run rewrites part of the screener, so a rebuild after it would be
+        repeated after the next scoped run (#388). It leaves the refresh to the next unscoped
+        populate or ``python -m sigmarail.screen_store refresh``; the rewrite it made is
+        already in the registry (:meth:`_note_screener_rewrite`), so nothing is lost.
         """
+        if getattr(self, "_manual_scope", None):
+            print("🧮 Stored screens: deferred (scoped run; the next unscoped refresh rebuilds them)", flush=True)
+            return
         try:
             store = self._screen_store()
             if store is None:
