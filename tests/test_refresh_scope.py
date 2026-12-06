@@ -958,6 +958,7 @@ def test_a_scoped_chunk_stays_under_the_default_partitions_per_insert_block():
 
 def test_a_transform_can_set_a_shorter_scoped_chunk(monkeypatch):
     """A transform whose memory grows with the months in a chunk sets its own (#375)."""
+    monkeypatch.delenv("SIGMARAIL_POPULATE_CHUNK_SIZE", raising=False)  # CI's integration job sets 12m
     pop = _populator()
     pop.chunk_size_mappings = dict(pop.chunk_size_mappings, **{"6m": 180})
     tickers = [f"T{i:04d}" for i in range(300)]
