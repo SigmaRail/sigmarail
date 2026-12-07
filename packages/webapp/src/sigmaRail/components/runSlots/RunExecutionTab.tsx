@@ -1,0 +1,158 @@
+import { useMemo, useState } from "react";
+
+import { NotRecorded } from "./RunFactsProgress";
+import { cell, RunSlotShell, SessionCell, SessionDetail } from "./RunSlotShell";
+import {
+  executionSessionSummary,
+  executionTotals,
+  intentFor,
+  notPlaced,
+  orderOrigin,
+  type OrderRecord,
+  type SlotRow,
+} from "./runSlotModel";
+import { useRunFactsPages } from "./useRunFactsPages";
+
+const money = (v: number) => v.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2 });
+const price = (v: number | null | undefined) => (v == null ? "—" : v.toFixed(2));
+const STATUS_WORDS: Record<string, string> = {
+  filled: "Filled",
+  partially_filled: "Partly filled",
+  canceled: "Canceled",
+  rejected: "Rejected",
+  pending: "Pending",
+};
+
+function orderPrice(o: OrderRecord): string {
+  const parts = [];
+  if (o.limit != null) parts.push(`limit ${price(o.limit)}`);
+  if (o.stop != null) parts.push(`stop ${price(o.stop)}`);
+  if (o.attach_stop != null) parts.push(`protective stop ${price(o.attach_stop)}`);
+  return parts.join(", ");
+}
+
+function ExecutionSession({ row }: { row: SlotRow }) {
+  const orders = (row.orders ?? []) as OrderRecord[];
+  const unplaced = notPlaced(row);
+  return (
+    <SessionDetail testId="execution-session" slot="Execution" row={row}>
+      {!orders.length && !unplaced.length ? <p className="text-ink-muted">No orders were placed for this session.</p> : null}
+      {orders.length ? (
+        <table className="w-full text-[11px]">
+          <thead className="text-[10px] uppercase text-ink-muted">
+            <tr>
+              <th className="px-2 py-1 text-left font-medium">Ticker</th>
+              <th className={`${cell} font-medium`}>Shares</th>
+              <th className="px-2 py-1 text-left font-medium">Type</th>
+              <th className="px-2 py-1 text-left font-medium">Status</th>
+              <th className={`${cell} font-medium`}>Filled</th>
+              <th className={`${cell} font-medium`}>Fees</th>
+              <th className="px-2 py-1 text-left font-medium">From</th>
+            </tr>
+          </thead>
+          <tbody>
+            {orders.map((o) => {
+              const intent = intentFor(row, o);
+              const target = intent?.reason?.target_weight;
+              const prices = orderPrice(o);
+              return (
+                <tr key={o.order_id} data-order={o.order_id} className="border-t border-line/60 align-top">
+                  <td className="px-2 py-1 font-mono">{o.symbol}</td>
+                  <td className={cell}>{o.quantity > 0 ? `+${o.quantity}` : o.quantity}</td>
+                  <td className="px-2 py-1">
+                    {o.order_type}
+                    {prices ? <span className="text-ink-muted"> · {prices}</span> : null}
+                  </td>
+                  <td className="px-2 py-1">
+                    {STATUS_WORDS[o.status] ?? o.status}
+                    {o.expired ? <span className="text-ink-muted"> (expired at the close)</span> : null}
+                  </td>
+                  <td className={cell}>{o.fill_quantity ? `${o.fill_quantity} @ ${price(o.fill_price)}` : "—"}</td>
+                  <td className={cell}>{money(o.fees ?? 0)}</td>
+                  <td className="px-2 py-1">
+                    {orderOrigin(o) ?? "—"}
+                    {target != null ? <span className="text-ink-muted"> · target {(target * 100).toFixed(1)}%</span> : null}
+                    {o.setup ? <span className="text-ink-muted"> · setup {o.setup}</span> : null}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      ) : null}
+      {unplaced.length ? (
+        <div data-testid="execution-not-placed">
+          <p className="font-medium">Not placed:</p>
+          <ul className="list-disc pl-5">
+            {unplaced.map((u, i) => (
+              <li key={`${u.symbol}-${i}`}>
+                <span className="font-mono">{u.symbol}</span>: {u.why}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </SessionDetail>
+  );
+}
+
+/**
+ * The run's Execution tab (#330): the orders placed for each session with their status, fill,
+ * shares and fees, the intent and rule behind each, what could not be placed, and cost totals.
+ */
+export function RunExecutionTab({ runId }: { runId: string }) {
+  const facts = useRunFactsPages(runId, "execution");
+  const { rows } = facts;
+  const [picked, setPicked] = useState<string | null>(null);
+  const summaries = useMemo(() => rows.map(executionSessionSummary), [rows]);
+  const totals = useMemo(() => executionTotals(summaries), [summaries]);
+  const pickedRow = rows.find((r) => r.session === picked) ?? null;
+  const anyActivity = summaries.some((s) => s.orders > 0 || s.intents > 0 || s.notPlaced > 0);
+
+  return (
+    <RunSlotShell facts={facts} slot="Execution" testId="run-execution">
+      {rows.length && !anyActivity ? <p className="text-ink-muted">No orders were placed in these sessions.</p> : null}
+      {anyActivity ? (
+        <>
+          <p data-testid="run-execution-totals">
+            Loaded sessions: {totals.orders} orders, {totals.filled} filled, {totals.rejected} rejected, {totals.canceled}{" "}
+            canceled; fees {money(totals.fees)}.
+          </p>
+          <div className="overflow-x-auto">
+            <table data-testid="run-execution-sessions" className="w-full min-w-[560px] text-[11px]">
+              <caption className="pb-1 text-left text-ink-muted">Orders placed for each session and how they ended. Pick a session for its orders.</caption>
+              <thead className="text-[10px] uppercase text-ink-muted">
+                <tr>
+                  <th className="px-2 py-1 text-left font-medium">Session</th>
+                  <th className={`${cell} font-medium`}>Orders</th>
+                  <th className={`${cell} font-medium`}>Filled</th>
+                  <th className={`${cell} font-medium`}>Partly</th>
+                  <th className={`${cell} font-medium`}>Canceled</th>
+                  <th className={`${cell} font-medium`}>Rejected</th>
+                  <th className={`${cell} font-medium`}>Not placed</th>
+                  <th className={`${cell} font-medium`}>Fees</th>
+                </tr>
+              </thead>
+              <tbody>
+                {summaries.map((s) => (
+                  <tr key={s.session} className={`border-t border-line/60 ${s.session === picked ? "bg-accent-soft" : ""}`}>
+                    <SessionCell session={s.session} skipped={s.skipped} onPick={setPicked} />
+                    <td className={cell}>{s.orders}</td>
+                    <td className={cell}>{s.filled}</td>
+                    <td className={cell}>{s.partly}</td>
+                    <td className={cell}>{s.canceled}</td>
+                    <td className={cell}>{s.rejected}</td>
+                    <td className={cell}>{s.notPlaced}</td>
+                    <td className={cell}>{money(s.fees)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      ) : null}
+      {pickedRow ? <ExecutionSession row={pickedRow} /> : null}
+      <NotRecorded>Slippage is not recorded for this run: orders carry their fill price and fees only.</NotRecorded>
+    </RunSlotShell>
+  );
+}
