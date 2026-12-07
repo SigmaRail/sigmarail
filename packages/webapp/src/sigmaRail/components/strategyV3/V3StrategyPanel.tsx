@@ -432,7 +432,7 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
             <Badge variant={dirty || conflictCount ? "warning" : "muted"} className="px-2 py-0.5 text-[11px]">
               {isLegacy ? "Legacy" : isNew ? "Draft" : conflictCount ? "Conflicts" : dirty ? "Unsaved changes" : "Saved"}
             </Badge>
-            {loaded?.ir_id && showBody ? <CopyIdBadge id={loaded.ir_id} label="ID" head={10} tail={4} /> : null}
+            {loaded?.ir_id && showBody ? <CopyIdBadge id={loaded.ir_id} label="ID" truncate={false} /> : null}
             {status && showBody ? (
               <span data-testid="strategy-status" className={problems || validateError ? "text-[11px] text-warn" : "text-[11px] text-ink-muted"}>
                 {status}
