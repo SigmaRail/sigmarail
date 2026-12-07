@@ -39,7 +39,7 @@ const LIQUIDITY: SavedScreen = {
   } as unknown as UniverseQueryV1,
 } as unknown as SavedScreen;
 
-function renderScreens(loadedScreen: SavedScreen | null, onSendToStrategy = jest.fn()) {
+function renderScreens(loadedScreen: SavedScreen | null, onSendToStrategy = jest.fn(), initialWhere: never | null = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -49,6 +49,7 @@ function renderScreens(loadedScreen: SavedScreen | null, onSendToStrategy = jest
           onNavigateToChart={jest.fn()}
           onSendToStrategy={onSendToStrategy}
           loadedScreen={loadedScreen}
+          initialWhere={initialWhere}
         />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -80,6 +81,28 @@ describe("Use in strategy sends the loaded screen (#515)", () => {
     expect(screenToV3Query(spec, known).ok).toBe(true);
     const filledIn = { ...LIQUIDITY.spec, order_by: [{ field: "overall_score", direction: "desc" }], limit_per_day: 50 } as UniverseQueryV1;
     expect(screenToV3Query(filledIn, known)).toMatchObject({ ok: false, reason: expect.stringContaining("overall_score") });
+  });
+
+  it("sends a saved screen with no limit as all its matches, not the screener's 50-row page", async () => {
+    // The screener shows the top 50 by its default ranking (overall_score) for display. Neither the
+    // ranking nor the cap is part of the saved screen, and a cap without that ranking would be an
+    // alphabetical cut-off that is neither the screen nor what the screener shows.
+    const send = renderScreens(LIQUIDITY);
+    await useInStrategy();
+    const [spec] = send.mock.calls[0]!;
+    expect((spec as UniverseQueryV1).limit_per_day).toBeUndefined();
+    const converted = screenToV3Query(spec, new Set(["ticker", "dollar_volume"]));
+    expect(converted).toMatchObject({ ok: true, query: { limit: null } });
+  });
+
+  it("names an edited saved screen as edited, and sends what the screener runs", async () => {
+    // The address carries an altered tree: the screener shows the screen with that edit.
+    const edited = astToWhere({ type: "all", items: [{ type: "gte", left: { type: "col", name: "dollar_volume" }, right: { type: "lit", value: 2e7 } }] });
+    const send = renderScreens(LIQUIDITY, jest.fn(), edited as never);
+    await useInStrategy();
+    const [spec, name] = send.mock.calls[0]!;
+    expect(name).toBe("Liquidity (edited)");
+    expect(JSON.stringify((spec as UniverseQueryV1).where)).toContain("20000000");
   });
 
   it("sends the template, named as edited, when no saved screen is loaded", async () => {

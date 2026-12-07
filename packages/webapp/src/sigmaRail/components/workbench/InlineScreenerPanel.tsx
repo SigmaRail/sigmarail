@@ -173,7 +173,12 @@ interface InlineScreenerPanelProps {
   /** Called when user wants to save current spec; receives the exact live spec */
   onSaveTemplate?: (spec: UniverseQueryV1) => void;
   /** Called when user wants to send current screen AST into strategy pipeline */
-  onSendToStrategy?: (spec: UniverseQueryV1) => void;
+  /**
+   * Send the screen to Strategies. An unedited saved screen goes as it is stored (`edited`
+   * false): what the screener filled in for display (a default ranking and its 50-row cap) is
+   * not part of the screen, and the ranking has no version 3 field (#515).
+   */
+  onSendToStrategy?: (spec: UniverseQueryV1, edited: boolean) => void;
   /** Open a result row's ticker in the dedicated chart view, naming the link's origin. */
   onOpenTicker?: (ticker: string, from: ChartOrigin | null) => void;
   /** The loaded saved screen; ticker links name it as their origin while it is unedited (#473). */
@@ -629,7 +634,9 @@ export function InlineScreenerPanel({
               {onSendToStrategy && (
                 <DropdownMenuItem
                   // An unedited saved screen goes as it is stored, not in the panel's filled-in form (#515).
-                  onSelect={() => onSendToStrategy(chartOrigin && originScreen ? originScreen.spec : querySpec)}
+                  onSelect={() =>
+                    chartOrigin && originScreen ? onSendToStrategy(originScreen.spec, false) : onSendToStrategy(querySpec, true)
+                  }
                 >
                   Use in strategy
                 </DropdownMenuItem>
