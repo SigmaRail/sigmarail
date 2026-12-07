@@ -3,6 +3,8 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { useCurrentTenant } from "@sb/webapp-tenants/providers/currentTenantProvider/currentTenantProvider.hook";
 import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { useLocation, useNavigate } from "react-router-dom";
+import { ErrorBanner, errorText } from "./components/RequestState";
+import { retryOnceUnlessUnavailable, SERVER_UNREADABLE } from "./api/httpErrors";
 import {
   createSavedScreen,
   deleteSavedScreen,
@@ -87,10 +89,15 @@ const ScreensView = lazy(() => import("./components/workbench/ScreensView").then
 const ChartsView = lazy(() => import("./components/workbench/ChartsView").then(({ ChartsView }) => ({ default: ChartsView })));
 const WatchlistsView = lazy(() => import("./components/workbench/WatchlistsView").then(({ WatchlistsView }) => ({ default: WatchlistsView })));
 
+/** "a", "a and b", "a, b and c". */
+function joinWords(words: string[]): string {
+  return words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      retry: 1,
+      retry: retryOnceUnlessUnavailable,
       refetchOnWindowFocus: false,
       staleTime: 30_000,
     },
@@ -524,11 +531,19 @@ function SigmaRailAppContent() {
     setGridVisibleCount(RESULTS_GRID_CHUNK);
   }, [asOf, preset, templateId, savedScreenId, source, debouncedSpecKey]);
 
-  const bootError =
-    presetsQuery.error?.message ||
-    rangeQuery.error?.message ||
-    templatesQuery.error?.message ||
-    null;
+  // What the screener couldn't load, said plainly, with a Retry and a way to close it (issue #470).
+  const bootFailures = [
+    { what: "screen presets", query: presetsQuery },
+    { what: "trading dates", query: rangeQuery },
+    { what: "screen templates", query: templatesQuery },
+  ].filter(({ query }) => query.error);
+  const bootError = bootFailures.length
+    ? `Couldn't load ${joinWords(bootFailures.map(({ what }) => what))}. ${errorText(bootFailures[0]!.query.error, SERVER_UNREADABLE)}`
+    : null;
+  const bootRetrying = bootFailures.some(({ query }) => query.isFetching);
+  const retryBoot = () => {
+    for (const { query } of bootFailures) void query.refetch();
+  };
 
   const selectPreset = (id: string) => {
     setScreenEdited(false);
@@ -972,9 +987,7 @@ function SigmaRailAppContent() {
       ) : null}
 
       {bootError ? (
-        <div className="border-b border-danger/30 bg-danger-soft px-4 py-2 text-[12px] text-danger">
-          API bootstrap failed: {bootError}. Is Django running on :8001?
-        </div>
+        <ErrorBanner message={bootError} onRetry={retryBoot} retrying={bootRetrying} testId="boot-error" />
       ) : null}
 
       <Suspense key={BACKTEST_VIEW_TABS.has(activeTab) ? "backtest" : activeTab} fallback={<ViewLoading tab={activeTab} />}>

@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { retryOnceUnlessUnavailable } from "../api/httpErrors";
 import {
   fetchTablePreferences,
   saveTablePreferences,
@@ -139,7 +140,7 @@ export function useTableViewPreferences(viewId: string) {
     queryKey: TABLE_PREFERENCES_QUERY_KEY,
     queryFn: loadProfileTablePreferences,
     staleTime: Infinity,
-    retry: 1,
+    retry: retryOnceUnlessUnavailable,
   });
 
   const save = useCallback((update: TableViewPreferences) => {

@@ -1,5 +1,6 @@
-import { authenticatedFetch } from "./authenticatedFetch";
 import type { ChartSettingsV2 } from "../lib/chartSettings";
+import { authenticatedFetch } from "./authenticatedFetch";
+import { failedResponse } from "./httpErrors";
 
 type GraphQLResponse<T> = {
   data?: T;
@@ -16,7 +17,7 @@ async function executeGraphQL<T>(query: string, variables?: Record<string, unkno
     body: JSON.stringify({ query, variables }),
   });
   const payload = await response.json().catch(() => null) as GraphQLResponse<T> | null;
-  if (!response.ok) throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+  if (!response.ok) throw failedResponse(response, payload);
   if (payload?.errors?.length) {
     throw new Error(payload.errors.map((error) => error.message || "GraphQL request failed").join("; "));
   }

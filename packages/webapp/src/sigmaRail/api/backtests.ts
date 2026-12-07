@@ -32,16 +32,9 @@ import type {
   TradeAnalyticsResponse,
 } from "../types";
 import { authenticatedFetch } from "./authenticatedFetch";
+import { readResponse } from "./httpErrors";
 
-async function parseJson(res: Response): Promise<unknown> {
-  const text = await res.text();
-  if (!text) return null;
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    throw new Error(`Invalid JSON from ${res.url}`);
-  }
-}
+export { ApiError } from "./httpErrors";
 
 function unwrapData(payload: unknown): unknown {
   if (payload && typeof payload === "object") {
@@ -50,24 +43,6 @@ function unwrapData(payload: unknown): unknown {
     if ("result" in obj && obj.result !== undefined) return obj.result;
   }
   return payload;
-}
-
-/** A failed API call. `body` is the parsed error response, e.g. `{code, detail, current_hash}`. */
-export class ApiError extends Error {
-  readonly status: number;
-  readonly body: Record<string, unknown> | null;
-
-  constructor(message: string, status: number, body: Record<string, unknown> | null) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.body = body;
-  }
-
-  get code(): string | undefined {
-    const code = this.body?.code;
-    return typeof code === "string" ? code : undefined;
-  }
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -80,16 +55,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers,
   });
-  const raw = await parseJson(res);
-  if (!res.ok) {
-    const detail =
-      raw && typeof raw === "object" && "detail" in raw
-        ? String((raw as { detail: unknown }).detail)
-        : res.statusText;
-    const body = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
-    throw new ApiError(detail || `HTTP ${res.status}`, res.status, body);
-  }
-  return unwrapData(raw) as T;
+  return unwrapData(await readResponse(res)) as T;
 }
 
 export type FetchBacktestRunsOptions = {

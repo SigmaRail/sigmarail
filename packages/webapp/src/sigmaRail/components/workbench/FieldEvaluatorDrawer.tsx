@@ -4,6 +4,8 @@ import type { FieldEvaluationResult } from "../../types";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Input } from "@sb/webapp-core/components/ui/input";
 import { authenticatedFetch } from "../../api/authenticatedFetch";
+import { readResponse } from "../../api/httpErrors";
+import { errorText } from "../RequestState";
 
 export interface FieldEvaluatorDrawerProps {
   fieldName: string;
@@ -34,13 +36,10 @@ export function FieldEvaluatorDrawer({
       const response = await authenticatedFetch(
         `/api/screens/fields/${encodeURIComponent(fieldName)}/evaluate?${q.toString()}`
       );
-      if (!response.ok) {
-        throw new Error(`Failed to evaluate: HTTP ${response.status}`);
-      }
-      const json: FieldEvaluationResult = await response.json();
+      const json = (await readResponse(response)) as FieldEvaluationResult;
       setData(json);
-    } catch (err: any) {
-      setError(err.message || "Failed to fetch evaluation");
+    } catch (err: unknown) {
+      setError(`Couldn't evaluate this field. ${errorText(err, "")}`.trim());
     } finally {
       setLoading(false);
     }
