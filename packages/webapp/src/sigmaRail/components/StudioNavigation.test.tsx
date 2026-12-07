@@ -28,9 +28,9 @@ const PAGE_NAMES = [
   'Profile',
 ];
 
-const apolloMocks = [fillCommonQueryWithUser(currentUserFactory({ roles: [Role.USER] }))];
+const userMocks = (role: Role = Role.USER) => [fillCommonQueryWithUser(currentUserFactory({ roles: [role] }))];
 
-const renderSidebar = ({ collapsed, route = '/' }: { collapsed: boolean; route?: string }) =>
+const renderSidebar = ({ collapsed, route = '/', role }: { collapsed: boolean; route?: string; role?: Role }) =>
   render(
     <LayoutContext.Provider
       value={{
@@ -48,7 +48,7 @@ const renderSidebar = ({ collapsed, route = '/' }: { collapsed: boolean; route?:
         <Sidebar />
       </MemoryRouter>
     </LayoutContext.Provider>,
-    { apolloMocks, routerProps: { initialEntries: [route] } }
+    { apolloMocks: userMocks(role), routerProps: { initialEntries: [route] } }
   );
 
 const mainNavigation = async () => within(await screen.findByRole('navigation', { name: 'Main navigation' }));
@@ -80,6 +80,26 @@ describe('Sidebar: navigation names', () => {
       expect(caption).not.toBe('');
       expect(link.getAttribute('aria-label')?.toLowerCase()).toContain(caption.toLowerCase());
     }
+  });
+
+  it('captions a long page name with a word of it on the rail', async () => {
+    const { waitForApolloMocks } = renderSidebar({ collapsed: true, role: Role.ADMIN });
+    await waitForApolloMocks();
+
+    const nav = await mainNavigation();
+    const admin = await nav.findByRole('link', { name: 'Admin panel' });
+    expect(admin).toHaveTextContent(/^Admin$/);
+  });
+
+  it('shows the page name in a tooltip when a rail icon is focused', async () => {
+    const { waitForApolloMocks } = renderSidebar({ collapsed: true });
+    await waitForApolloMocks();
+
+    const nav = await mainNavigation();
+    const link = await nav.findByRole('link', { name: 'Charts' });
+    link.focus();
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Charts');
   });
 
   it('shows the page name in a tooltip when a rail icon is hovered', async () => {
