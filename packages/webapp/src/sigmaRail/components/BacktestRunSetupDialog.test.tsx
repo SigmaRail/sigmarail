@@ -10,7 +10,7 @@ jest.mock("./workbench/EvaluationSettingsPanel", () => ({
   EvaluationSettingsPanel: () => <div data-testid="evaluation-settings" />,
 }));
 
-// 150 characters, like the frozen copies' names, with an id that has no break opportunities.
+// A 150-character name, like the frozen copies' names; the id itself has no spaces.
 const LONG_TITLE = `Minervini composite (v3 port) — frozen copy of signed hash deb672b4 ${"x".repeat(150)}`.slice(0, 150);
 const IR_ID = "v3-swing-minervini-composite-deb672b4";
 
