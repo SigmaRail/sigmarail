@@ -18,7 +18,7 @@ A period is a calendar month in the current and previous year and a calendar yea
 Measured in production on 2026-12-07, with `max_threads` = 2:
 
 - `sep` has 47.7M rows and 22,877 tickers. It makes 157,344 month pieces (from 2025) and 197,984 year pieces. `sfp` makes 192,356 pieces.
-- Fingerprinting all of `sep` takes 1.4 s and `sfp` 0.4 s. One year of `daily_metrics_derived` (2.27M rows, all columns) takes under a second.
+- Fingerprinting every source a transform reads, with floats rounded to 9 significant digits, took 109 s on 2026-12-07 (#409, 2 threads). `sep` (with its date pieces and two column sets) took 33 s, `sf1` 26 s, `daily` 18 s, `sf2` 14 s, `sfp` 10 s, and the rest under 6 s each. Without the rounding, `sep` alone hashed in 1.4 s and `sfp` in 0.4 s. One year of `daily_metrics_derived` (2.27M rows, all columns) takes under a second.
 - `daily_metrics` holds 125M rows before merges, against 47.7M in `sep`, so `FINAL` is required.
 - There are 70 registered `xform_*` views, and 43 of them declare `grain`.
 
