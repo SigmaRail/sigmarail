@@ -154,6 +154,10 @@ test('6. the Universe tab shows what the query returns: price with members over 
     const chart = results.getByTestId('membership-price-chart');
     await expect(chart.locator('canvas').first()).toBeVisible({ timeout: 60_000 });
     await expect(results.getByTestId('universe-sector-mix')).toContainText(/Share of \d+ members/);
+    // #506: the funnel for the shown date, counted by PreviewSigmaRailScreen's live reader.
+    const funnel = results.getByTestId('v3-universe-funnel');
+    await expect(funnel).toContainText(/[\d,]+ tickers scanned/, { timeout: 60_000 });
+    await expect(funnel.getByTestId('v3-universe-funnel-matched')).toContainText(/[\d,]+ matched/);
     const rows = results.getByTestId('v3-universe-rows');
     // The query's own fields are the columns.
     await expect(rows.getByRole('columnheader').first()).toHaveText(/ticker/);

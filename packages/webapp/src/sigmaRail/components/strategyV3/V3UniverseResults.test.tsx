@@ -6,6 +6,7 @@ import { fetchTickerCandles } from "../../api/backtests";
 import { fetchAsOfRange } from "../../api/screens";
 import { fetchV3UniverseHistory, fetchV3UniverseMembers, type V3UniverseMembers } from "../../api/strategyV3";
 import { ApiError } from "../../api/httpErrors";
+import { fetchUniverseFunnel, type UniverseFunnel } from "../../api/universeFunnel";
 import type { ChartOrigin } from "../../routes";
 import { V3UniverseResults } from "./V3UniverseResults";
 import type { V3Document } from "./v3Document";
@@ -21,6 +22,10 @@ jest.mock("../../api/strategyV3", () => ({
   fetchV3UniverseHistory: jest.fn(),
 }));
 jest.mock("../../api/backtests", () => ({ fetchTickerCandles: jest.fn() }));
+jest.mock("../../api/universeFunnel", () => ({
+  fetchUniverseFunnel: jest.fn(),
+  UniverseFunnelError: class UniverseFunnelError extends Error {},
+}));
 // lightweight-charts needs a canvas; the stub shows what the engine was given (#240).
 const engineProps: Array<Record<string, any>> = [];
 jest.mock("../workbench/StockChartEngine", () => ({
@@ -64,13 +69,27 @@ const MEMBERS: V3UniverseMembers = {
   },
 };
 
-function renderResults(chartOrigin: ChartOrigin | null = null) {
+const FUNNEL: UniverseFunnel = {
+  as_of: "2026-11-27",
+  rows_scanned: 5210,
+  lines: [
+    { path: "universe.query.where.items[0]", text: "rs_rating >= 80", after: 980, removes_alone: 300, redundant: false, true: 980, false: 4100, unknown: 130 },
+    { path: "universe.query.where.items[1]", text: "close > 5", after: 412, removes_alone: 0, redundant: true, true: 4900, false: 310, unknown: 0 },
+  ],
+  matched: 412,
+  limit: 50,
+  members: 50,
+};
+
+function renderResults(chartOrigin: ChartOrigin | null = null, document: V3Document = doc) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const tree = (d: V3Document) => (
     <QueryClientProvider client={client}>
-      <V3UniverseResults doc={doc} chartOrigin={chartOrigin} />
-    </QueryClientProvider>,
+      <V3UniverseResults doc={d} chartOrigin={chartOrigin} />
+    </QueryClientProvider>
   );
+  const result = render(tree(document));
+  return { ...result, rerenderDoc: (d: V3Document) => result.rerender(tree(d)) };
 }
 
 beforeEach(() => {
@@ -84,6 +103,8 @@ beforeEach(() => {
   }) as any);
   jest.mocked(fetchAsOfRange).mockResolvedValue(["2026-11-27", "2026-11-26"]);
   jest.mocked(fetchV3UniverseMembers).mockResolvedValue(MEMBERS);
+  jest.mocked(fetchUniverseFunnel).mockReset();
+  jest.mocked(fetchUniverseFunnel).mockResolvedValue(FUNNEL);
   jest.mocked(fetchV3UniverseHistory).mockResolvedValue({
     start_date: "2025-11-27",
     end_date: "2026-11-27",
@@ -204,4 +225,115 @@ test("a ticker click opens the quick look over the results; Down steps, Esc clos
   await waitFor(() => expect(screen.queryByTestId("v3-quick-look")).toBeNull());
   // The results are still there underneath, as they were.
   expect(screen.getByTestId("v3-universe-rows")).toBeTruthy();
+});
+
+describe("the Universe funnel (issue #506)", () => {
+  test("shows tickers scanned, each condition with what remains and what it alone removes, and the limit", async () => {
+    renderResults();
+    const funnel = await screen.findByTestId("v3-universe-funnel");
+    await within(funnel).findByText(/tickers scanned/);
+    expect(fetchUniverseFunnel).toHaveBeenCalledWith(doc, "2026-11-27", expect.anything());
+    expect(funnel).toHaveTextContent("Funnel on 2026-11-27");
+    expect(funnel).toHaveTextContent("5,210 tickers scanned");
+    const first = funnel.querySelector('[data-funnel-line="universe.query.where.items[0]"]')!;
+    expect(first).toHaveTextContent("rs_rating >= 80");
+    expect(first).toHaveTextContent("980 remain");
+    expect(first).toHaveTextContent("removes 300 alone");
+    expect(first).toHaveTextContent("130 unknown (no data)");
+    const second = funnel.querySelector('[data-funnel-line="universe.query.where.items[1]"]')!;
+    expect(second).toHaveTextContent("removes no tickers");
+    expect(second).not.toHaveTextContent("unknown");
+    expect(within(funnel).getByTestId("v3-universe-funnel-matched")).toHaveTextContent("412 matched, limit keeps 50");
+  });
+
+  test("says only how many matched when the limit cuts nothing", async () => {
+    jest.mocked(fetchUniverseFunnel).mockResolvedValue({ ...FUNNEL, limit: null, members: 412 });
+    renderResults();
+    expect(await screen.findByTestId("v3-universe-funnel-matched")).toHaveTextContent(/^412 matched$/);
+  });
+
+  test("a date picked for the results counts the funnel and the rows for that date", async () => {
+    jest
+      .mocked(fetchV3UniverseMembers)
+      .mockImplementation(async (_doc, asOf) => ({ ...MEMBERS, as_of: asOf, requested_as_of: asOf }));
+    renderResults();
+    await screen.findByTestId("v3-universe-funnel-matched");
+    fireEvent.change(screen.getByLabelText("Results date"), { target: { value: "2026-11-26" } });
+    await waitFor(() => expect(fetchV3UniverseMembers).toHaveBeenLastCalledWith(doc, "2026-11-26"));
+    await waitFor(() => expect(fetchUniverseFunnel).toHaveBeenLastCalledWith(doc, "2026-11-26", expect.anything()));
+  });
+
+  test("a date with no session counts the session the rows show, not the empty date", async () => {
+    jest
+      .mocked(fetchV3UniverseMembers)
+      .mockImplementation(async (_doc, asOf) => ({ ...MEMBERS, as_of: "2026-11-27", requested_as_of: asOf }));
+    renderResults();
+    await screen.findByTestId("v3-universe-funnel-matched");
+    fireEvent.change(screen.getByLabelText("Results date"), { target: { value: "2026-11-29" } });
+    await waitFor(() => expect(fetchV3UniverseMembers).toHaveBeenLastCalledWith(doc, "2026-11-29"));
+    await screen.findByText("No session on 2026-11-29; showing 2026-11-27.");
+    expect(jest.mocked(fetchUniverseFunnel).mock.calls.every(([, date]) => date === "2026-11-27")).toBe(true);
+  });
+
+  test("keeps the last funnel shown while the rows for a new date load", async () => {
+    let release: (value: V3UniverseMembers) => void = () => {};
+    renderResults();
+    await screen.findByTestId("v3-universe-funnel-matched");
+    jest.mocked(fetchV3UniverseMembers).mockReturnValue(new Promise((resolve) => (release = resolve)));
+    fireEvent.change(screen.getByLabelText("Results date"), { target: { value: "2026-11-26" } });
+    await waitFor(() => expect(fetchV3UniverseMembers).toHaveBeenLastCalledWith(doc, "2026-11-26"));
+    expect(screen.getByTestId("v3-universe-funnel-matched")).toHaveTextContent("412 matched");
+    expect(screen.queryByTestId("v3-universe-funnel-pending")).toBeNull();
+    release({ ...MEMBERS, as_of: "2026-11-26", requested_as_of: "2026-11-26" });
+    await waitFor(() => expect(fetchUniverseFunnel).toHaveBeenLastCalledWith(doc, "2026-11-26", expect.anything()));
+  });
+
+  test("says there is nothing to count before the first session", async () => {
+    jest
+      .mocked(fetchV3UniverseMembers)
+      .mockImplementation(async (_doc, asOf) =>
+        asOf === "1990-01-02" ? { ...MEMBERS, as_of: null, requested_as_of: asOf, rows: [], count: 0, sectors: null } : MEMBERS,
+      );
+    renderResults();
+    await screen.findByTestId("v3-universe-funnel-matched");
+    fireEvent.change(screen.getByLabelText("Results date"), { target: { value: "1990-01-02" } });
+    expect(await screen.findByTestId("v3-universe-funnel-no-session")).toHaveTextContent(
+      "No screener session on or before 1990-01-02",
+    );
+    expect(screen.queryByTestId("v3-universe-funnel")).toBeNull();
+  });
+
+  test("counts the picked date when the rows fail", async () => {
+    jest.mocked(fetchV3UniverseMembers).mockRejectedValue(new Error("Preview failed"));
+    renderResults();
+    await waitFor(() => expect(fetchUniverseFunnel).toHaveBeenCalledWith(doc, "2026-11-27", expect.anything()));
+  });
+
+  test("editing a definition the query uses recounts the funnel", async () => {
+    const { rerenderDoc } = renderResults();
+    await screen.findByTestId("v3-universe-funnel-matched");
+    const before = jest.mocked(fetchUniverseFunnel).mock.calls.length;
+    rerenderDoc({ ...doc, defs: { ...doc.defs, added_def: { lit: 1 } } } as unknown as V3Document);
+    await waitFor(() => expect(jest.mocked(fetchUniverseFunnel).mock.calls.length).toBeGreaterThan(before), { timeout: 2_000 });
+  });
+
+  test("editing the query recounts the funnel, without a backtest", async () => {
+    const { rerenderDoc } = renderResults();
+    await screen.findByTestId("v3-universe-funnel-matched");
+    const before = jest.mocked(fetchUniverseFunnel).mock.calls.length;
+    const edited = { ...doc, params: { ...doc.params, edited_param: { type: "number", value: 1 } } } as V3Document;
+    rerenderDoc(edited);
+    await waitFor(() => expect(jest.mocked(fetchUniverseFunnel).mock.calls.length).toBeGreaterThan(before), { timeout: 2_000 });
+    expect(jest.mocked(fetchUniverseFunnel).mock.calls.at(-1)![0]).toEqual(edited);
+  });
+
+  test("a failed count says so, with Retry", async () => {
+    jest.mocked(fetchUniverseFunnel).mockRejectedValueOnce(new Error("The funnel scan ran past its 30-second limit and was stopped."));
+    renderResults();
+    const error = await screen.findByTestId("v3-universe-funnel-error");
+    expect(error).toHaveTextContent("Could not count the funnel");
+    expect(error).toHaveTextContent("30-second limit");
+    fireEvent.click(within(error).getByRole("button", { name: /Retry/ }));
+    expect(await screen.findByTestId("v3-universe-funnel-matched")).toHaveTextContent("412 matched");
+  });
 });

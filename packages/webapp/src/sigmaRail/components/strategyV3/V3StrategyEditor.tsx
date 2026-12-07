@@ -52,6 +52,8 @@ export type V3StrategyEditorProps = {
   highlighted?: ReadonlySet<string>;
   /** Shown under the Universe query: what the query returns (issue #193). */
   universeResults?: ReactNode;
+  /** Shown at the top of the Alpha, Portfolio, Risk and Execution slots (#506). */
+  runNote?: (slot: Exclude<V3SlotKey, "universe">) => ReactNode;
 };
 
 /** Version 3 document editor: five rule slots plus document settings (ADR 0009, 0025). */
@@ -66,6 +68,7 @@ export function V3StrategyEditor({
   expressionDescriptions = NO_DESCRIPTIONS,
   highlighted = new Set<string>(),
   universeResults,
+  runNote,
 }: V3StrategyEditorProps) {
   const countFor = (tab: string) =>
     tab === "settings"
@@ -114,11 +117,15 @@ export function V3StrategyEditor({
       </TabsContent>
 
       <TabsContent value="alpha">
-        <Card className="space-y-3 p-3.5 shadow-sm">{rulesEditor("alpha")}</Card>
+        <Card className="space-y-3 p-3.5 shadow-sm">
+          {runNote?.("alpha")}
+          {rulesEditor("alpha")}
+        </Card>
       </TabsContent>
 
       <TabsContent value="portfolio">
         <Card className="space-y-4 p-3.5 shadow-sm">
+          {runNote?.("portfolio")}
           {rulesEditor("portfolio")}
           <AllocationEditor
             allocation={doc.portfolio.allocation}
@@ -132,6 +139,7 @@ export function V3StrategyEditor({
 
       <TabsContent value="risk">
         <Card className="space-y-3 p-3.5 shadow-sm">
+          {runNote?.("risk")}
           <fieldset className="flex flex-wrap items-center gap-3 text-[12px]">
             <legend className="sr-only">Risk mode</legend>
             <label className="inline-flex items-center gap-1.5">
@@ -168,7 +176,10 @@ export function V3StrategyEditor({
       </TabsContent>
 
       <TabsContent value="execution">
-        <Card className="space-y-3 p-3.5 shadow-sm">{rulesEditor("execution")}</Card>
+        <Card className="space-y-3 p-3.5 shadow-sm">
+          {runNote?.("execution")}
+          {rulesEditor("execution")}
+        </Card>
       </TabsContent>
 
       <TabsContent value="settings">

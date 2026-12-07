@@ -8,7 +8,7 @@
  */
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import type { ChartOrigin } from "../../routes";
 import { fetchAsOfRange } from "../../api/screens";
@@ -26,6 +26,7 @@ import {
 import { errorText as plainErrorText } from "../RequestState";
 import { formatValue } from "./v3Format";
 import { V3TickerQuickLook } from "./V3TickerQuickLook";
+import { V3UniverseFunnel } from "./V3UniverseFunnel";
 import type { V3Document } from "./v3Document";
 
 const PAGE = 25;
@@ -52,7 +53,7 @@ export function V3UniverseResults({
   chartOrigin?: ChartOrigin | null;
 }) {
   // Only the query and the parameters change the results; edits elsewhere don't refetch.
-  const queryKey = useDebouncedValue(JSON.stringify({ query: doc.universe.query, params: doc.params }), 500);
+  const queryKey = useDebouncedValue(JSON.stringify({ query: doc.universe.query, params: doc.params, defs: doc.defs }), 500);
   // The document as of the debounced key, so a request always matches its key.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const requestDoc = useMemo(() => doc, [queryKey]);
@@ -85,6 +86,17 @@ export function V3UniverseResults({
     retry: false,
   });
   const members = membersQuery.data;
+
+  // The funnel counts the session the rows are for: a picked date with no session (a weekend,
+  // say) shows the last session before it, as the rows do. Until the rows for this date arrive,
+  // the funnel waits; if they fail, it counts the picked date.
+  const membersForDate = members && members.requested_as_of === asOf ? members : null;
+  const funnelDate = membersForDate?.as_of ? membersForDate.as_of : membersQuery.isError ? asOf : null;
+  // While the rows for a new date load, the funnel keeps showing the last date it counted.
+  const lastFunnelDate = useRef<string | null>(null);
+  if (funnelDate) lastFunnelDate.current = funnelDate;
+  const shownFunnelDate = funnelDate ?? lastFunnelDate.current;
+  const noSession = Boolean(membersForDate && !membersForDate.as_of);
 
   const rows = useMemo(() => {
     const all = members?.rows ?? [];
@@ -138,6 +150,27 @@ export function V3UniverseResults({
         )}
       </ScreenerMembershipHistory>
 
+      <label className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+        Date
+        <input
+          type="date"
+          aria-label="Results date"
+          className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground"
+          value={asOf}
+          max={latest || undefined}
+          onChange={(event) => setPinnedDate(event.target.value || null)}
+        />
+        <span>Funnel and results are for this date; pick one here or on the chart.</span>
+      </label>
+
+      {noSession ? (
+        <p data-testid="v3-universe-funnel-no-session" className="text-[11px] text-muted-foreground">
+          No screener session on or before {asOf}, so there is no funnel to count.
+        </p>
+      ) : shownFunnelDate ? (
+        <V3UniverseFunnel doc={requestDoc} docKey={queryKey} asOf={shownFunnelDate} />
+      ) : null}
+
       {membersQuery.error ? (
         <p role="alert" className="rounded border border-danger/30 bg-danger-soft px-3 py-2 text-[11px] text-danger">
           {errorText(membersQuery.error)}
@@ -163,7 +196,7 @@ export function V3UniverseResults({
               ? "Loading…"
               : `${(members?.count ?? 0).toLocaleString()} matches`}
             {members?.as_of ? ` · ${members.as_of}` : ""}
-            {pinnedDate ? " (picked on the chart)" : ""}
+            {pinnedDate ? " (picked)" : ""}
             {membersQuery.isFetching && !membersQuery.isLoading ? " · updating…" : ""}
           </span>
           {pinnedDate ? (
