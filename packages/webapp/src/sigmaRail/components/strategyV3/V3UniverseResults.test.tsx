@@ -131,7 +131,7 @@ test("sorting by a field reorders the rows", async () => {
   const rows = await screen.findByTestId("v3-universe-rows");
   await within(rows).findByText("AAA");
   fireEvent.click(within(rows).getByRole("button", { name: /close/ }));
-  const tickers = () => within(rows).getAllByRole("button", { name: /^(AAA|BBB|CCC)$/ }).map((b) => b.textContent);
+  const tickers = () => within(rows).getAllByRole("link", { name: /^(AAA|BBB|CCC)$/ }).map((b) => b.textContent);
   expect(tickers()).toEqual(["BBB", "CCC", "AAA"]);
 });
 
@@ -149,7 +149,7 @@ test("selecting a row charts that ticker; the range controls drive the visible d
   const rows = await screen.findByTestId("v3-universe-rows");
   expect(await screen.findByTestId("price-engine")).toHaveTextContent(/^AAA/);
 
-  fireEvent.click(within(rows).getByRole("button", { name: "BBB" }));
+  fireEvent.click(within(rows).getByRole("link", { name: "BBB" }));
   await waitFor(() => expect(screen.getByTestId("price-engine")).toHaveTextContent(/^BBB/));
   expect(fetchTickerCandles).toHaveBeenLastCalledWith("BBB", expect.any(String), expect.any(String));
   const last = engineProps[engineProps.length - 1]!;
@@ -173,7 +173,7 @@ test("switching ticker keeps the chart mounted while the new prices load (#240 r
   expect(await screen.findByTestId("price-engine")).toHaveTextContent(/^AAA/);
   jest.mocked(fetchTickerCandles).mockImplementationOnce(() => new Promise((r) => { resolve = r; }) as any);
 
-  fireEvent.click(within(rows).getByRole("button", { name: "BBB" }));
+  fireEvent.click(within(rows).getByRole("link", { name: "BBB" }));
   // Still the same chart (AAA's prices) while BBB loads: no "Loading" placeholder in its place.
   expect(await screen.findByText(/loading BBB/)).toBeTruthy();
   expect(screen.getByTestId("price-engine")).toHaveTextContent(/^AAA/);

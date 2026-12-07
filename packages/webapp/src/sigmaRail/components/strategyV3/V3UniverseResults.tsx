@@ -7,6 +7,7 @@
  * table and ticker table are reused unchanged.
  */
 
+import type { ChartOrigin } from "../../routes";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
@@ -51,7 +52,14 @@ function compareValues(left: unknown, right: unknown): number {
   return String(left).localeCompare(String(right));
 }
 
-export function V3UniverseResults({ doc }: { doc: V3Document }) {
+export function V3UniverseResults({
+  doc,
+  chartOrigin = null,
+}: {
+  doc: V3Document;
+  /** The saved strategy each ticker's chart link names as its origin (issue #473). */
+  chartOrigin?: ChartOrigin | null;
+}) {
   // Only the query and the parameters change the results; edits elsewhere don't refetch.
   const queryKey = useDebouncedValue(JSON.stringify({ query: doc.universe.query, params: doc.params }), 500);
   // The document as of the debounced key, so a request always matches its key.
@@ -201,6 +209,7 @@ export function V3UniverseResults({ doc }: { doc: V3Document }) {
             density="compact"
             scrollMode="page"
             hint="Select a ticker to chart it above. Rows are in the query's order until you sort."
+            tickerLink={{ asOf: members?.as_of ?? asOf, from: chartOrigin }}
           />
         </div>
         {visible < rows.length ? (

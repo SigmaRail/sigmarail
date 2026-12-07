@@ -22,7 +22,7 @@ import {
 import { NameDialog } from "./components/NameDialog";
 import { HistoryNavigation } from "./components/HistoryNavigation";
 import { FieldPickerProvider } from "./components/workbench/FieldPickerProvider";
-import { stockFromPath, stockPath, strategyIrIdFromPath, strategyPath, tabForPath, TAB_PATHS } from "./routes";
+import { stockChartPath, stockFromPath, stockPath, strategyIrIdFromPath, strategyPath, tabForPath, TAB_PATHS } from "./routes";
 import { buildScreenerSearch, readScreenerState } from "./lib/screenerUrl";
 import { whereToAst } from "./lib/screenAst";
 import {
@@ -995,11 +995,11 @@ function SigmaRailAppContent() {
         <ScreensView
           initialTemplateId={templateId || (source === "preset" ? preset : undefined)}
           initialAsOfDate={asOf || todayIso}
-          onNavigateToChart={(t, d) => {
+          onNavigateToChart={(t, d, from) => {
             // Push so back/forward walks screener -> chart -> screener.
             setSelectedChartTicker(t);
             setAsOf(d);
-            navigate(withLocalePath(generateLocalePath, `${stockPath(t)}?as_of=${d}`));
+            navigate(withLocalePath(generateLocalePath, stockChartPath(t, { asOf: d, from })));
           }}
           initialViewMode={urlState.view}
           onViewModeChange={setScreenerView}

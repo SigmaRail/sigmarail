@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { strategyRevision } from "../../routes";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Badge } from "@sb/webapp-core/components/ui/badge";
@@ -758,7 +759,16 @@ export function V3StrategyPanel({
             ruleDescriptions={ruleDescriptions}
             expressionDescriptions={expressionDescriptions}
             highlighted={changed}
-            universeResults={<V3UniverseResults doc={doc} />}
+            universeResults={
+              <V3UniverseResults
+                doc={doc}
+                chartOrigin={
+                  loaded?.ir_id
+                    ? { kind: "strategy", id: loaded.ir_id, revision: strategyRevision(base?.hash) }
+                    : null
+                }
+              />
+            }
           />
         ) : null}
         {doc && editable && authoringQuery.isError && !authoringQuery.data ? (

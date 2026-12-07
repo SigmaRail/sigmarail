@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
+import type { ChartOrigin } from "../../routes";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import {
   fetchTemplates,
@@ -25,7 +26,7 @@ const todayIso = () => {
 interface ScreensViewProps {
   initialTemplateId?: string;
   initialAsOfDate?: string;
-  onNavigateToChart: (ticker: string, asOfDate: string) => void;
+  onNavigateToChart: (ticker: string, asOfDate: string, from?: ChartOrigin | null) => void;
   onSendToStrategy?: (spec: UniverseQueryV1, name?: string) => void;
   /** Results layout from the URL (`?view=`). */
   initialViewMode?: "list" | "grid" | null;
@@ -108,6 +109,7 @@ export function ScreensView({
   const [inlineSpec, setInlineSpec] = useState<UniverseQueryV1 | null>(baseSpec);
   // Which custom saved screen (if any) is loaded → Save overwrites it instead of creating new.
   const [activeSaved, setActiveSaved] = useState<SavedScreen | null>(null);
+  const screenOrigin: ChartOrigin | null = activeSaved ? { kind: "screen", id: String(activeSaved.id) } : null;
 
   useEffect(() => {
     if (baseSpec) {
@@ -243,7 +245,8 @@ export function ScreensView({
               ? (sp) => onSendToStrategy(sp, activeSaved?.name ?? defaultSaveName)
               : undefined
           }
-          onOpenTicker={(ticker) => onNavigateToChart(ticker, asOfDate)}
+          onOpenTicker={(ticker) => onNavigateToChart(ticker, asOfDate, screenOrigin)}
+          chartOrigin={screenOrigin}
           initialViewMode={initialViewMode}
           onViewModeChange={onViewModeChange}
           initialWhere={initialWhere}
