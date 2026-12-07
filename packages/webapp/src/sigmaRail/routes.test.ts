@@ -1,4 +1,8 @@
 import {
+  formatChartOrigin,
+  parseChartOrigin,
+  stockChartPath,
+  strategyRevision,
   stockFromPath,
   stockPath,
   strategyIrIdFromPath,
@@ -50,5 +54,27 @@ describe("stockPath / stockFromPath", () => {
     expect(tabForPath("/stock/NVDA/chart")).toBe("charts");
     expect(tabForPath("/stock/NVDA")).toBe("charts");
     expect(tabForPath("/charts")).toBe("charts");
+  });
+});
+
+describe("chart origins (issue #473)", () => {
+  it("writes and reads from= for a strategy at one revision and for a screen", () => {
+    const strategy = { kind: "strategy" as const, id: "rs-leaders", revision: "3f2a91c0b7aa" };
+    expect(formatChartOrigin(strategy)).toBe("strategy:rs-leaders@3f2a91c0b7aa");
+    expect(parseChartOrigin("strategy:rs-leaders@3f2a91c0b7aa")).toEqual(strategy);
+    expect(parseChartOrigin("strategy:rs-leaders")).toEqual({ kind: "strategy", id: "rs-leaders", revision: null });
+    expect(parseChartOrigin("screen:42")).toEqual({ kind: "screen", id: "42" });
+    expect(parseChartOrigin("bogus:1")).toBeNull();
+    expect(parseChartOrigin("")).toBeNull();
+    expect(parseChartOrigin(null)).toBeNull();
+  });
+
+  it("builds the chart address with the date and origin", () => {
+    expect(stockChartPath("nvda", { asOf: "2026-12-04", from: { kind: "strategy", id: "s1", revision: "abc" } })).toBe(
+      "/stock/NVDA/chart?as_of=2026-12-04&from=strategy%3As1%40abc",
+    );
+    expect(stockChartPath("NVDA")).toBe("/stock/NVDA/chart");
+    expect(strategyRevision("0123456789abcdef")).toBe("0123456789ab");
+    expect(strategyRevision(null)).toBeNull();
   });
 });

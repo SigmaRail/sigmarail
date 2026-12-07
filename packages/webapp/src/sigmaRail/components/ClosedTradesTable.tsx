@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import type { ClosedTradeItem } from "../types";
 import { Badge } from "@sb/webapp-core/components/ui/badge";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
@@ -14,6 +13,9 @@ import {
   TableHeader as WorkspaceTableHeader,
   TableRow as WorkspaceTableRow,
 } from "@sb/webapp-core/components/ui/table";
+import type { ClosedTradeItem } from "../types";
+import type { ChartOrigin } from "../routes";
+import { TickerLink } from "./TickerLink";
 
 type ViewTab = "closed" | "open";
 type SortKey = "time" | "symbol" | "profit_loss" | "return_pct" | "duration";
@@ -27,6 +29,7 @@ export function ClosedTradesTable({
   openTotal,
   isLoading,
   onSelectTrade,
+  chartOrigin = null,
 }: {
   trades: ClosedTradeItem[];
   openTrades?: ClosedTradeItem[];
@@ -34,6 +37,8 @@ export function ClosedTradesTable({
   openTotal?: number;
   isLoading?: boolean;
   onSelectTrade?: (trade: ClosedTradeItem) => void;
+  /** The run's strategy, named by each ticker's chart link (issue #473). */
+  chartOrigin?: ChartOrigin | null;
 }) {
   const [activeTab, setActiveTab] = useState<ViewTab>("closed");
   const [search, setSearch] = useState("");
@@ -266,7 +271,13 @@ export function ClosedTradesTable({
             <Card key={trade.id || index} data-testid={`trade-card-${trade.id || index}`} className="space-y-3 p-3 shadow-none">
               <div className="flex min-w-0 items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="truncate font-mono text-sm font-semibold text-ink">{trade.symbol}</div>
+                  <TickerLink
+                    ticker={trade.symbol}
+                    asOf={displayDate === "—" ? null : displayDate}
+                    from={chartOrigin}
+                    onOpen={onSelectTrade ? () => onSelectTrade(trade) : undefined}
+                    className="block truncate text-sm font-semibold"
+                  />
                   <div className="text-xs text-muted-foreground">{displayDate}</div>
                 </div>
                 <Badge variant={isLong ? "info" : "secondary"} className="shrink-0">{side}</Badge>
@@ -385,7 +396,12 @@ export function ClosedTradesTable({
                     {displayDate}
                   </WorkspaceTableCell>
                   <WorkspaceTableCell className="px-2 py-1 font-mono font-bold text-ink">
-                    {t.symbol}
+                    <TickerLink
+                      ticker={t.symbol}
+                      asOf={displayDate === "—" ? null : displayDate}
+                      from={chartOrigin}
+                      onOpen={onSelectTrade ? () => onSelectTrade(t) : undefined}
+                    />
                   </WorkspaceTableCell>
                   <WorkspaceTableCell className="px-2 py-1">
                     <span

@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { Badge } from "@sb/webapp-core/components/ui/badge";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
+import { strategyRevision } from "../../routes";
 import { ApiError, fetchBacktestSpecDetail, fetchBacktestSpecHead, saveBacktestSpec } from "../../api/backtests";
 import { fetchV3Authoring, validateV3Document } from "../../api/strategyV3";
 import { screenToV3Query } from "../../lib/screenToV3Query";
@@ -758,7 +759,17 @@ export function V3StrategyPanel({
             ruleDescriptions={ruleDescriptions}
             expressionDescriptions={expressionDescriptions}
             highlighted={changed}
-            universeResults={<V3UniverseResults doc={doc} />}
+            universeResults={
+              <V3UniverseResults
+                doc={doc}
+                chartOrigin={
+                  // Only a saved, unedited strategy is an origin: edited results aren't any save's.
+                  loaded?.ir_id && !dirty
+                    ? { kind: "strategy", id: loaded.ir_id, revision: strategyRevision(base?.hash) }
+                    : null
+                }
+              />
+            }
           />
         ) : null}
         {doc && editable && authoringQuery.isError && !authoringQuery.data ? (

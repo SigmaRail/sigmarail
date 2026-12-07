@@ -1,0 +1,65 @@
+import type { MouseEvent, ReactNode } from "react";
+import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
+import { stockChartPath, type ChartOrigin } from "../routes";
+
+/** Prefix a Studio path (with its query) with the current locale. */
+export function useLocaleHref(): (path: string) => string {
+  const generateLocalePath = useGenerateLocalePath();
+  return (path: string) => {
+    const queryIndex = path.indexOf("?");
+    const pathname = queryIndex >= 0 ? path.slice(0, queryIndex) : path;
+    const search = queryIndex >= 0 ? path.slice(queryIndex) : "";
+    return `${generateLocalePath(pathname.replace(/^\/+/, ""))}${search}`;
+  };
+}
+
+/** True for a click the browser should handle itself: a new tab or window, or not the main button. */
+export function isNewTabClick(event: MouseEvent): boolean {
+  return event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+}
+
+/**
+ * A ticker as a real link to its chart (issue #473). A plain click runs `onOpen`, so each
+ * view keeps what it did before; command-click, middle-click and the context menu's "Open
+ * link in new tab" follow the address, which carries the date and where it came from.
+ */
+export function TickerLink({
+  ticker,
+  asOf,
+  from,
+  onOpen,
+  className = "",
+  title,
+  children,
+  "data-testid": testId,
+}: {
+  ticker: string;
+  asOf?: string | null;
+  from?: ChartOrigin | null;
+  /** What a plain click does; without it a plain click follows the address too. */
+  onOpen?: (ticker: string) => void;
+  className?: string;
+  title?: string;
+  children?: ReactNode;
+  "data-testid"?: string;
+}) {
+  const localeHref = useLocaleHref();
+  const href = localeHref(stockChartPath(ticker, { asOf, from }));
+  return (
+    <a
+      href={href}
+      data-testid={testId}
+      title={title ?? `Open the ${ticker} chart`}
+      className={`font-mono font-bold text-accent hover:underline ${className}`}
+      onClick={(event) => {
+        // Rows and cards that react to a click of their own don't also get this one.
+        event.stopPropagation();
+        if (!onOpen || isNewTabClick(event)) return;
+        event.preventDefault();
+        onOpen(ticker);
+      }}
+    >
+      {children ?? ticker}
+    </a>
+  );
+}

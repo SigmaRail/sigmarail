@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
+import type { ChartOrigin } from "../../routes";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import {
   fetchTemplates,
@@ -25,7 +26,7 @@ const todayIso = () => {
 interface ScreensViewProps {
   initialTemplateId?: string;
   initialAsOfDate?: string;
-  onNavigateToChart: (ticker: string, asOfDate: string) => void;
+  onNavigateToChart: (ticker: string, asOfDate: string, from?: ChartOrigin | null) => void;
   onSendToStrategy?: (spec: UniverseQueryV1, name?: string) => void;
   /** Results layout from the URL (`?view=`). */
   initialViewMode?: "list" | "grid" | null;
@@ -41,6 +42,8 @@ interface ScreensViewProps {
   onAsOfChange?: (date: string) => void;
   /** Applied filter chips from the address, if the screen was altered. */
   initialWhere?: IrWhereNode | null;
+  /** The saved screen ticker links name as their origin: set only while it is unedited (issue #473). */
+  chartOrigin?: ChartOrigin | null;
 }
 
 export function ScreensView({
@@ -55,6 +58,7 @@ export function ScreensView({
   onSpecChange,
   onAsOfChange,
   initialWhere,
+  chartOrigin: screenOrigin = null,
 }: ScreensViewProps) {
   const [selectedTemplateId, setSelectedTemplateId] = useState(initialTemplateId);
   const [asOfDate, setAsOfDate] = useState(initialAsOfDate);
@@ -243,7 +247,8 @@ export function ScreensView({
               ? (sp) => onSendToStrategy(sp, activeSaved?.name ?? defaultSaveName)
               : undefined
           }
-          onOpenTicker={(ticker) => onNavigateToChart(ticker, asOfDate)}
+          onOpenTicker={(ticker) => onNavigateToChart(ticker, asOfDate, screenOrigin)}
+          chartOrigin={screenOrigin}
           initialViewMode={initialViewMode}
           onViewModeChange={onViewModeChange}
           initialWhere={initialWhere}

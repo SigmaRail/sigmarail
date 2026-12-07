@@ -4,6 +4,8 @@
  * Renders the batched weekly-close history alongside the screener row.
  * All KPI data comes from the parent RankedRow (no extra API calls).
  */
+import type { ChartOrigin } from "../../routes";
+import { TickerLink } from "../TickerLink";
 import { useMemo } from "react";
 import type { ScreenSparklinePoint } from "../../api/screens";
 import { BookmarkButton } from "./BookmarkButton";
@@ -17,6 +19,8 @@ interface MiniSparklineCardProps {
   sparklineLoading?: boolean;
   sparklineError?: string | null;
   onClick: () => void;
+  /** Show the ticker as a chart link carrying this date and origin (issue #473). */
+  tickerLink?: { asOf?: string | null; from?: ChartOrigin | null };
 }
 
 /**
@@ -45,6 +49,7 @@ export function MiniSparklineCard({
   sparklineLoading = false,
   sparklineError = null,
   onClick,
+  tickerLink,
 }: MiniSparklineCardProps) {
   const ticker = String(row.ticker ?? "");
 
@@ -83,7 +88,17 @@ export function MiniSparklineCard({
           <span className="text-[10px] text-ink-muted font-mono tabular-nums w-4 shrink-0">{rank}</span>
           <div className="min-w-0">
             <div className="flex items-center gap-1">
-              <span className="font-bold text-sm text-accent group-hover:underline font-mono">{ticker}</span>
+              {tickerLink ? (
+                <TickerLink
+                  ticker={ticker}
+                  asOf={tickerLink.asOf}
+                  from={tickerLink.from}
+                  onOpen={() => onClick()}
+                  className="text-sm group-hover:underline"
+                />
+              ) : (
+                <span className="font-bold text-sm text-accent group-hover:underline font-mono">{ticker}</span>
+              )}
               {rs !== null && (
                 <span
                   className={cn(
