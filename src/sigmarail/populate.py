@@ -2057,6 +2057,33 @@ class DataPopulator:
             logger.error(f"Error during table rebuild: {e}")
             return False
 
+def _run_audit(populator: 'DataPopulator', *, apply: bool) -> int:
+    """``--audit``: audit every transform target of the selected modules (ADR 0068 rule 10)."""
+    from sigmarail.lineage_audit import audit
+
+    targets = sorted({
+        spec.target
+        for spec in discover_transform_specs(modules=populator.modules)
+        if spec.target and not populator._spec_deprecated(spec)
+    })
+    started = time.monotonic()
+    report = audit(populator.client, targets, apply=apply)
+    elapsed = time.monotonic() - started
+    checked = sum(report.checked.values())
+    print(
+        f"Lineage audit: {checked} pieces in {len(report.checked)} targets checked, "
+        f"{len(report.findings)} failed, {len(report.skipped)} targets skipped, {elapsed:.0f}s",
+        flush=True,
+    )
+    for finding in report.findings:
+        print(f"  ✗ {finding}", flush=True)
+    if report.findings:
+        if apply:
+            print(f"Deleted {report.deleted} state rows; the next populate rebuilds those pieces.", flush=True)
+        return 3
+    return 0
+
+
 def main():
     """Main function for the populate command."""
     parser = argparse.ArgumentParser(
@@ -2087,6 +2114,20 @@ def main():
             'or @FILE with one or more tickers per line). Only chunked per-ticker transforms that take a '
             'ticker scope can run this way.'
         ),
+    )
+    parser.add_argument(
+        '--audit',
+        action='store_true',
+        help=(
+            'Weekly lineage audit (ADR 0068 rule 10): recompute each built piece\'s fingerprint and check '
+            'its rows carry the build_id in build_state; delete the state row of each piece that fails, '
+            'so the next run rebuilds it, and exit 3. Writes nothing else.'
+        ),
+    )
+    parser.add_argument(
+        '--audit-dry-run',
+        action='store_true',
+        help='With --audit: report failing pieces without deleting their state rows.',
     )
     args = parser.parse_args()
 
@@ -2133,6 +2174,9 @@ def main():
             for name, err in reg_errors:
                 print(f"  ⚠️ {name}: {err}", flush=True)
             return 1 if reg_errors else 0
+
+        if args.audit or args.audit_dry_run:
+            return _run_audit(populator, apply=not args.audit_dry_run)
 
         # Exit if --metrics is not specified at all and no other operations
         if args.metrics is None and not args.rebuild:

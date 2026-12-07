@@ -80,7 +80,7 @@ SCREENER_FLAGS = frozenset({
 SCREENER_STRINGS_AS_TEXT = frozenset({"date"})
 """Columns without a language type, exposed as text. ``date`` is an ISO-8601 session date."""
 
-SCREENER_EXCLUDED = frozenset({"lastupdated"})
+SCREENER_EXCLUDED = frozenset({"lastupdated", "build_id"})
 """Storage columns that are not queryable."""
 
 PRICED_NAME = re.compile(r"(close|open|high|low|sma\d|ema\d|atr|true_range|price)")

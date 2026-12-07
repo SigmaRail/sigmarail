@@ -97,7 +97,7 @@ def _world(sessions: int = 300, aaa_from: int = 0) -> str:
     sql = _tables_ddl()
     sql += ("INSERT INTO tickers (`table`,permaticker,ticker,lastupdated) VALUES "
             "('SEP','1','AAA',now()),('SEP','2','BBB',now()),('SFP','3','FND',now());\n")
-    sql += "INSERT INTO daily_price_sequence VALUES " + ",".join(
+    sql += "INSERT INTO daily_price_sequence (date, trade_day_num) VALUES " + ",".join(
         f"('{d}',{i + 1})" for i, d in enumerate(SESSIONS[:sessions])) + ";\n"
     sql += _prices("AAA", "sep", [(SESSIONS[i], _close("AAA", i)) for i in range(aaa_from, sessions)])
     sql += _prices("BBB", "sep", [(SESSIONS[i], _close("BBB", i)) for i in range(sessions)])
@@ -237,7 +237,7 @@ def check_split_restatement_refolds_from_the_restated_series(run):
     restated = [(SESSIONS[i], round(_close("AAA", i) / 2, 4)) for i in range(250)]
     after = [(SESSIONS[i], round(_close("AAA", i) / 2, 4)) for i in range(250, 300)]
     script = (_world(sessions=250) + _chunks(0, 249, 30)
-              + "INSERT INTO daily_price_sequence VALUES " + ",".join(
+              + "INSERT INTO daily_price_sequence (date, trade_day_num) VALUES " + ",".join(
                   f"('{SESSIONS[i]}',{i + 1})" for i in range(250, 300)) + ";\n"
               + _prices("AAA", "sep", restated + after)
               + _prices("BBB", "sep", [(SESSIONS[i], _close("BBB", i)) for i in range(250, 300)])
@@ -294,7 +294,7 @@ def check_a_long_high_priced_history_stays_finite(run):
     closes = [round(600_000 + 40_000 * math.sin(i / 37) + 9 * i, 2) for i in range(LONG + 60)]
     sql = _tables_ddl() + "SET max_partitions_per_insert_block = 0;\n"  # 46 years of monthly partitions
     sql += "INSERT INTO tickers (`table`,permaticker,ticker,lastupdated) VALUES ('SEP','9','BIG',now());\n"
-    sql += "INSERT INTO daily_price_sequence VALUES " + ",".join(f"('{d}',{i + 1})" for i, d in enumerate(days)) + ";\n"
+    sql += "INSERT INTO daily_price_sequence (date, trade_day_num) VALUES " + ",".join(f"('{d}',{i + 1})" for i, d in enumerate(days)) + ";\n"
     sql += _prices("BIG", "sep", list(zip(days, closes)))
     got = run(sql + _chunk(days[LONG - 30], days[LONG - 1]) + _chunk(days[LONG], days[-1]))
     for column, n in LENGTHS.items():
