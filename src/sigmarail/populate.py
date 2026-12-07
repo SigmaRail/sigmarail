@@ -46,6 +46,7 @@ from sigmarail.transform_sql import (
     view_name_for,
 )
 from sigmarail import ch_deletes
+from sigmarail import fingerprints
 from sigmarail.refresh_scope import (
     PRICE_SOURCES,
     PendingPlan,
@@ -1446,6 +1447,28 @@ class DataPopulator:
         scoped = getattr(self, '_date_scoped', None)
         return scoped is None or spec.target in scoped
 
+    def fingerprint_sources(self, today: Optional[date] = None) -> List[fingerprints.SourceStats]:
+        """Fingerprint every loaded source the transforms read (ADR 0068 rule 8, #409).
+
+        The first step of every populate run, and all of ``--fingerprint-sources``. It reads
+        the sources' rows, so it sees a change whoever made it: the load, the splice, renames
+        or a repair. A missing ``build_state`` and any error stop the run before a transform
+        runs: transforms must not run on sources whose state is unknown. ``--plan`` does not
+        call it.
+        """
+        if not fingerprints.table_exists(self.client, "build_state"):
+            raise RuntimeError(
+                "build_state does not exist: load the schema before populating (ADR 0068 rule 8)"
+            )
+        specs = self._get_transform_specs(None)
+        return fingerprints.fingerprint_sources(
+            self.client,
+            specs,
+            today or date.today(),
+            settings=self._populate_query_settings(),
+            log=lambda line: (logger.info(line), print(line, flush=True)),
+        )
+
     def populate_metrics(
         self,
         start_date: str = None,
@@ -1511,6 +1534,9 @@ class DataPopulator:
                 logger.warning("No SQL files found to process")
                 print("⚠️ No SQL files found to process", flush=True)
                 return True
+
+            if not plan_only:
+                self.fingerprint_sources()
 
             price_derived = set() if manual else self._price_derived_targets()
             self._date_scoped = None if manual else self._date_scoped_targets()
@@ -2138,6 +2164,11 @@ def main():
         help='Log the refresh plan and the range each transform would run, then exit without writing.',
     )
     parser.add_argument(
+        '--fingerprint-sources',
+        action='store_true',
+        help='Fingerprint every loaded source a transform reads into build_state (ADR 0068 rule 8), then exit.',
+    )
+    parser.add_argument(
         '--tickers',
         nargs='+',
         metavar='TICKER',
@@ -2169,6 +2200,16 @@ def main():
     # --tickers is read before anything is dropped or written, so a bad
     # @FILE fails first. It is a repair of a few tickers: --rebuild would
     # drop whole tables and refill only those tickers (#246 review).
+    if args.fingerprint_sources and (
+        args.metrics is not None or args.rebuild or args.plan or args.tickers
+        or args.register_views or args.force_refresh or args.start_date
+    ):
+        print(
+            "❌ --fingerprint-sources runs alone, without --metrics, --rebuild, --plan, --tickers, "
+            "--register-views, --force-refresh or --start-date",
+            flush=True,
+        )
+        return 2
     if args.tickers and args.rebuild:
         print("❌ --tickers repairs a few tickers and cannot be combined with --rebuild", flush=True)
         return 2
@@ -2209,6 +2250,14 @@ def main():
 
         if args.audit or args.audit_dry_run:
             return _run_audit(populator, apply=not args.audit_dry_run)
+
+        if args.fingerprint_sources:
+            if os.getenv("SIGMARAIL_SKIP_SCHEMA") != "1" and not load_schema(modules=args.module):
+                print("❌ Schema loading failed", flush=True)
+                return 1
+            populator.fingerprint_sources()
+            print("✅ Source fingerprints written", flush=True)
+            return 0
 
         # Exit if --metrics is not specified at all and no other operations
         if args.metrics is None and not args.rebuild:
