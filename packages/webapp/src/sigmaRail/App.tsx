@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useCurrentTenant } from "@sb/webapp-tenants/providers/currentTenantProvider/currentTenantProvider.hook";
 import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -47,7 +47,38 @@ import type {
   WorkbenchTab,
 } from "./types";
 
-const BacktestView = lazy(() => import("./components/BacktestView").then(({ BacktestView }) => ({ default: BacktestView })));
+const loadBacktestView = () => import("./components/BacktestView");
+const BacktestView = lazy(() => loadBacktestView().then(({ BacktestView }) => ({ default: BacktestView })));
+
+/** Views that share one lazy component; switching between them keeps its state. */
+const BACKTEST_VIEW_TABS = new Set<WorkbenchTab>(["compose", "runs", "optimize", "deploy"]);
+
+const VIEW_LOADING_LABEL: Partial<Record<WorkbenchTab, string>> = {
+  compose: "Opening Strategies…",
+  runs: "Opening Backtests…",
+  screens: "Opening Screens…",
+  charts: "Opening Charts…",
+};
+
+/**
+ * Shown the moment a rail click changes the view (issue #418). Each view group gets its own
+ * Suspense boundary (keyed below): a new boundary shows its fallback at once, where the
+ * application-wide one would keep the previous view on screen during the route transition.
+ */
+function ViewLoading({ tab }: { tab: WorkbenchTab }) {
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      data-testid="view-loading"
+      className="flex min-h-0 flex-1 flex-col gap-3 bg-surface-raised p-4 sm:p-6"
+    >
+      <p className="text-[12px] text-ink-muted">{VIEW_LOADING_LABEL[tab] ?? "Opening…"}</p>
+      <div className="h-10 w-full animate-pulse rounded bg-surface-sunk" />
+      <div className="h-64 w-full animate-pulse rounded bg-surface-sunk" />
+    </div>
+  );
+}
 const MarketView = lazy(() => import("./components/workbench/MarketView").then(({ MarketView }) => ({ default: MarketView })));
 const MonitorView = lazy(() => import("./components/MonitorView").then(({ MonitorView }) => ({ default: MonitorView })));
 const ScreenerStudioModal = lazy(() => import("./components/workbench/ScreenerStudioModal").then(({ ScreenerStudioModal }) => ({ default: ScreenerStudioModal })));
@@ -144,6 +175,11 @@ function SigmaRailAppContent() {
   const navigate = useNavigate();
   const generateLocalePath = useGenerateLocalePath();
   const activeTab = tabForPath(location.pathname);
+  // Fetch the Strategies/Backtests code soon after start, so a rail click does not wait on it.
+  useEffect(() => {
+    const timer = window.setTimeout(() => void loadBacktestView().catch(() => undefined), 2_000);
+    return () => window.clearTimeout(timer);
+  }, []);
   const routeStrategyIrId = strategyIrIdFromPath(location.pathname);
   // The ticker lives in the path (/stock/NVDA/chart); ?ticker= stays readable for old links.
   const stock = stockFromPath(location.pathname);
@@ -933,6 +969,7 @@ function SigmaRailAppContent() {
         </div>
       ) : null}
 
+      <Suspense key={BACKTEST_VIEW_TABS.has(activeTab) ? "backtest" : activeTab} fallback={<ViewLoading tab={activeTab} />}>
       {activeTab === "screens" ? (
         <ScreensView
           initialTemplateId={templateId || (source === "preset" ? preset : undefined)}
@@ -1000,6 +1037,7 @@ function SigmaRailAppContent() {
           routeStrategyIrId={routeStrategyIrId}
         />
       )}
+      </Suspense>
 
       {/* Screener Studio Modal (Slot 1 Universe Laboratory) */}
       {isScreenerModalOpen ? (

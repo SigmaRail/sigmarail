@@ -1,0 +1,62 @@
+/**
+ * Unsaved version 3 edits kept in the browser, so a reload or a sign-in does not lose them
+ * (issue #419). One draft per strategy id; a strategy that has never been saved uses `new`.
+ *
+ * A draft stores the local document and the saved document it was edited from. Restoring it
+ * merges those edits into whatever the server holds now with the same item-by-item merge
+ * used for saves made elsewhere (ADR 0026), so a draft never silently overwrites a newer save.
+ */
+import type { V3Document } from "./v3Document";
+
+const PREFIX = "sigmarail.strategy-draft.v1:";
+
+export type V3Draft = {
+  /** The local edits, in save form. */
+  doc: V3Document;
+  /** The saved document the edits started from, in save form; null for a never-saved strategy. */
+  base: V3Document | null;
+  /** The content hash of `base`. */
+  baseHash: string | null;
+  /** When the draft was last written (ISO time). */
+  savedAt: string;
+};
+
+export function draftKey(irId: string | null | undefined): string {
+  return `${PREFIX}${irId || "new"}`;
+}
+
+function storage(): Storage | null {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function readDraft(irId: string | null | undefined): V3Draft | null {
+  const raw = storage()?.getItem(draftKey(irId));
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as V3Draft;
+    if (!parsed || typeof parsed !== "object" || !parsed.doc || typeof parsed.savedAt !== "string") return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function writeDraft(irId: string | null | undefined, draft: V3Draft): void {
+  try {
+    storage()?.setItem(draftKey(irId), JSON.stringify(draft));
+  } catch {
+    // Storage full or blocked: the draft simply isn't kept.
+  }
+}
+
+export function clearDraft(irId: string | null | undefined): void {
+  try {
+    storage()?.removeItem(draftKey(irId));
+  } catch {
+    // Nothing to clear.
+  }
+}

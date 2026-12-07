@@ -6,6 +6,7 @@ import { fetchBacktestSpecDetail, fetchBacktestSpecs } from "../../api/backtests
 import { fetchCatalogTemplates } from "../../api/strategy";
 import type { BacktestSpecSummary } from "../../types";
 import { CopyIdBadge } from "../CopyIdBadge";
+import { RequestError, RequestPending } from "../RequestState";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Input } from "@sb/webapp-core/components/ui/input";
 import {
@@ -34,6 +35,17 @@ const STUDIO_STRATEGY_TEMPLATE_IDS = [
   "minervini_sepa_weighted",
 ] as const;
 
+/** The library opens on version 3 only: it is the one authoring schema (ADR 0025, issue #419). */
+const DEFAULT_SCHEMA_FILTERS: Array<"v3" | "legacy"> = ["v3"];
+
+/** Why a row can't be opened or copied, or null when it can. */
+export function legacyBlockReason(spec: BacktestSpecSummary): string | null {
+  if (spec.schema_status === "v3") return null;
+  return spec.catalog_template_id
+    ? "Schema 2 template: read-only. Write a new version 3 strategy instead."
+    : "Saved before version 3: read-only history. It can't be opened or copied.";
+}
+
 interface SpecLibraryModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -57,7 +69,7 @@ export function SpecLibraryModal({
     "templates",
     "catalog",
   ]);
-  const [schemaFilters, setSchemaFilters] = useState<Array<"v3" | "legacy">>(["v3", "legacy"]);
+  const [schemaFilters, setSchemaFilters] = useState<Array<"v3" | "legacy">>(DEFAULT_SCHEMA_FILTERS);
   const [alphaFilters, setAlphaFilters] = useState<string[] | null>(null);
   const [inspectingJsonSpec, setInspectingJsonSpec] = useState<BacktestSpecSummary | null>(null);
 
@@ -83,7 +95,7 @@ export function SpecLibraryModal({
   const resetFilters = () => {
     setSearchTerm("");
     setCategoryFilters(["strategies", "templates", "catalog"]);
-    setSchemaFilters(["v3", "legacy"]);
+    setSchemaFilters(DEFAULT_SCHEMA_FILTERS);
     setAlphaFilters(null);
   };
 
@@ -211,7 +223,7 @@ export function SpecLibraryModal({
 
   const activeFilterCount =
     (categoryFilters.length < 3 ? 1 : 0) +
-    (schemaFilters.length < 2 ? 1 : 0) +
+    (schemaFilters.join() !== DEFAULT_SCHEMA_FILTERS.join() ? 1 : 0) +
     (alphaFilters !== null ? 1 : 0);
   const categoryFilterSummary = categoryFilters.length === 3
     ? "All types"
@@ -235,13 +247,13 @@ export function SpecLibraryModal({
             </div>
             <div className="min-w-0">
               <DialogTitle className="flex flex-wrap items-center gap-2 text-base font-bold text-ink">
-                Strategy Spec & Template Library
+                Strategies
                 <span className="rounded-full bg-surface-sunk border border-line px-2 py-0.5 text-[10px] font-mono text-ink-muted">
                   {filteredSpecs.length} / {allSpecs.length}
                 </span>
               </DialogTitle>
               <DialogDescription className="mt-1 text-[11.5px] text-ink-muted">
-                Open a Strategy or Template in compose, or Clone a copy. Template is a filter tag.
+                Open a strategy to edit it, or copy it to start a new one. Older schema 2 items are hidden; turn on Legacy under Filters to see them.
               </DialogDescription>
             </div>
           </div>
@@ -266,8 +278,8 @@ export function SpecLibraryModal({
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                aria-label="Search strategy specs"
-                placeholder="Search title, ir_id, models, symbols…"
+                aria-label="Search strategies"
+                placeholder="Search by name, ticker or model"
                 className="h-10 w-full pl-8 font-mono text-xs"
               />
               <span aria-hidden="true" className="pointer-events-none absolute left-2.5 top-3 text-xs text-muted-foreground">🔍</span>
@@ -277,7 +289,7 @@ export function SpecLibraryModal({
                   variant="ghost"
                   size="icon"
                   onClick={() => setSearchTerm("")}
-                  aria-label="Clear spec search"
+                  aria-label="Clear search"
                   className="absolute right-1 top-1 h-8 w-8"
                 >
                   ✕
@@ -328,7 +340,7 @@ export function SpecLibraryModal({
               </DropdownMenuContent>
             </DropdownMenu>
             <span className="hidden min-w-0 text-[10px] text-ink-muted lg:inline" aria-live="polite">
-              {categoryFilterSummary} · {schemaFilters.length === 2 ? "Any schema" : schemaFilters.join(", ")} · {alphaFilters === null ? "All alpha models" : `${alphaFilters.length} alpha models`}
+              {categoryFilterSummary} · {schemaFilters.length === 2 ? "Any schema" : schemaFilters.length === 0 ? "No schema" : schemaFilters.map((f) => (f === "v3" ? "Version 3" : "Legacy")).join(", ")} · {alphaFilters === null ? "All alpha models" : `${alphaFilters.length} alpha models`}
             </span>
           </div>
         </div>
@@ -339,19 +351,45 @@ export function SpecLibraryModal({
           className="min-h-0 flex-1 touch-pan-y overflow-x-hidden overflow-y-auto overscroll-y-contain bg-surface/50 p-3 sm:p-6"
           style={{ WebkitOverflowScrolling: "touch" }}
         >
-          {catalogQuery.isLoading || chSpecsQuery.isLoading ? (
-            <div className="flex h-64 flex-col items-center justify-center gap-2 text-ink-muted">
-              <div className="h-6 w-6 animate-spin rounded-full border-2 border-accent border-t-transparent" />
-              <p className="text-xs">Loading strategy specifications & templates…</p>
+          {catalogQuery.isError && schemaFilters.includes("legacy") ? (
+            <div className="mb-3">
+              <RequestError
+                testId="library-catalog-error"
+                what="Could not load the schema 2 templates"
+                error={catalogQuery.error}
+                retrying={catalogQuery.isFetching}
+                onRetry={() => void catalogQuery.refetch()}
+              />
+            </div>
+          ) : null}
+          {chSpecsQuery.isError && !chSpecsQuery.data ? (
+            <RequestError
+              testId="library-error"
+              what="Could not load strategies"
+              error={chSpecsQuery.error}
+              retrying={chSpecsQuery.isFetching}
+              onRetry={() => void chSpecsQuery.refetch()}
+            />
+          ) : chSpecsQuery.isPending ? (
+            <div className="flex h-64 items-center justify-center">
+              <RequestPending
+                testId="library-pending"
+                label="Loading strategies…"
+                slowLabel="Still waiting for the server to list the saved strategies."
+              />
             </div>
           ) : filteredSpecs.length === 0 ? (
             <div className="flex h-64 flex-col items-center justify-center gap-3 text-center border border-dashed border-line rounded-xl bg-surface-raised/40 p-8">
               <span className="text-3xl">🔍</span>
-              <p className="text-sm font-semibold text-ink">No matching strategy specs found</p>
-              <p className="text-xs text-ink-muted max-w-md">
-                Try adjusting your search query or switching categories. You can save any current 5-slot composition as a template anytime.
+              <p className="text-sm font-semibold text-ink">
+                {allSpecs.length === 0 ? "No strategies yet" : "No strategies match"}
               </p>
-              {searchTerm || categoryFilters.length !== 3 || schemaFilters.length !== 2 || alphaFilters !== null ? (
+              <p className="text-xs text-ink-muted max-w-md">
+                {allSpecs.length === 0
+                  ? "Close the library and start a new strategy."
+                  : "Try another search, or change the filters."}
+              </p>
+              {searchTerm || categoryFilters.length !== 3 || schemaFilters.join() !== DEFAULT_SCHEMA_FILTERS.join() || alphaFilters !== null ? (
                 <Button
                   type="button"
                   onClick={resetFilters}
@@ -365,10 +403,13 @@ export function SpecLibraryModal({
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
               {filteredSpecs.map((spec) => {
+                const blocked = legacyBlockReason(spec);
                 return (
                   <div
                     key={spec.ir_id}
-                    className="flex flex-col justify-between rounded-xl border border-line bg-surface-raised/80 p-3 transition-all hover:border-accent/50 hover:shadow-lg sm:p-4 group"
+                    data-testid="library-row"
+                    aria-label={spec.title}
+                    className={`flex flex-col justify-between rounded-xl border border-line p-3 transition-all sm:p-4 group ${blocked ? "bg-surface-sunk/60" : "bg-surface-raised/80 hover:border-accent/50 hover:shadow-lg"}`}
                   >
                     <div>
                       {/* Top Badges & Title */}
@@ -455,8 +496,13 @@ export function SpecLibraryModal({
 
                       {/* Notes / Description */}
                       <p className="text-[11.5px] text-ink-muted line-clamp-2 mb-3 min-h-[32px]">
-                        {spec.notes || "Standard 5-slot QuantConnect algorithmic specification."}
+                        {spec.notes || "No description."}
                       </p>
+                      {blocked ? (
+                        <p data-testid="legacy-reason" className="mb-3 rounded border border-amber-500/25 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-400">
+                          {blocked}
+                        </p>
+                      ) : null}
 
                       {/* 5-Slot Pipeline Mini-Tags */}
                       <div className="space-y-1.5 rounded-lg border border-line/60 bg-surface-sunk/60 p-2.5 text-[11px] mb-3">
@@ -520,14 +566,16 @@ export function SpecLibraryModal({
                         <Button
                           type="button"
                           onClick={() => {
+                            if (blocked) return;
                             onDuplicateSpec(spec);
                             onClose();
                           }}
+                          disabled={Boolean(blocked)}
                           variant="outline"
                           className="rounded border border-line bg-surface-sunk px-2 py-1 text-[11px] font-medium text-ink hover:bg-surface hover:border-accent/40 transition-colors"
-                          title="Clone a copy and open it"
+                          title={blocked ?? "Copy it to a new strategy and open the copy"}
                         >
-                          Clone
+                          Copy
                         </Button>
 
                         {!spec.catalog_template_id && (
@@ -549,9 +597,12 @@ export function SpecLibraryModal({
                       <Button
                         type="button"
                         onClick={() => {
+                          if (blocked) return;
                           onSelectSpec(spec);
                           onClose();
                         }}
+                        disabled={Boolean(blocked)}
+                        title={blocked ?? undefined}
                         variant="default"
                         className="rounded-lg bg-accent text-accent-foreground px-3.5 py-1.5 text-xs font-semibold hover:opacity-90 shadow-sm transition-all"
                       >
@@ -595,7 +646,10 @@ export function SpecLibraryModal({
               />
               <Button
                 type="button"
+                disabled={Boolean(legacyBlockReason(inspectingJsonSpec))}
+                title={legacyBlockReason(inspectingJsonSpec) ?? undefined}
                 onClick={() => {
+                  if (legacyBlockReason(inspectingJsonSpec)) return;
                   onSelectSpec(inspectingJsonSpec);
                   setInspectingJsonSpec(null);
                   onClose();
@@ -603,7 +657,7 @@ export function SpecLibraryModal({
                 variant="default"
                 className="rounded-lg bg-accent text-accent-foreground px-4 py-1.5 text-xs font-semibold hover:opacity-90"
               >
-                📥 Load This Spec into Composer
+                Open this strategy
               </Button>
             </DialogFooter>
           </DialogContent>
