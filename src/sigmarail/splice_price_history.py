@@ -4,12 +4,20 @@ When the subscription only delivers ~5 years of restated prices, older ClickHous
 rows stay on the previous share basis. Before loading a new CSV batch, compare
 close/closeadj on the oldest date in the batch (overlap) and INSERT scaled copies
 of all prior bars (ReplacingMergeTree). Leave closeunadj unchanged.
+
+sep and sfp are partitioned by month, and ClickHouse refuses an INSERT whose
+block touches more than ``max_partitions_per_insert_block`` partitions (100 by
+default, Code 252 TOO_MANY_PARTS). Scaled bars are therefore written one
+window of at most MONTHS_PER_INSERT months at a time (#394).
 """
 
 from __future__ import annotations
 
+import json
 import logging
-from dataclasses import dataclass
+import shutil
+from dataclasses import asdict, dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -19,6 +27,54 @@ logger = logging.getLogger(__name__)
 
 PRICE_TABLES = frozenset({"sep", "sfp"})
 _EPS = 1e-9
+# Months written per INSERT. Each monthly partition is one part per block, so a
+# window of this many months stays well under the server's default limit of 100.
+MONTHS_PER_INSERT = 48
+
+
+class SpliceStepError(RuntimeError):
+    """The splice of one download failed after others had completed.
+
+    ``spliced`` lists ``(table, csv_path)`` for every download whose older
+    bars were fully scaled. Their windows must be loaded before the step
+    stops: their overlap rows are still on the old basis, so a later run
+    would compute the same factor again and scale those bars twice.
+    """
+
+    def __init__(self, message: str, *, spliced: Sequence[Tuple[str, Path]]):
+        super().__init__(message)
+        self.spliced = list(spliced)
+
+
+# A splice that stopped part-way is held here, below the data root, where the
+# nightly's non-recursive glob never reads: the download it came from and a
+# marker naming its factors and the windows already written. While a marker
+# exists every splice is refused, so no run can scale those windows again.
+HOLD_DIR = "splice-held"
+RESUME_COMMAND = "python -m sigmarail.repair_price_splice --resume-held --apply --mode <mode>"
+
+
+class SpliceError(RuntimeError):
+    """A splice INSERT failed. ``windows_written`` were already applied."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        table: str,
+        windows_written: Sequence[Tuple[date, date]],
+        windows: Sequence[Tuple[date, date]] = (),
+        factors: Sequence["SpliceFactor"] = (),
+    ):
+        super().__init__(message)
+        self.table = table
+        self.windows_written = list(windows_written)
+        self.windows = list(windows)
+        self.factors = list(factors)
+
+
+class SpliceHeldError(RuntimeError):
+    """A partly applied splice is held; no splice runs until it is resumed."""
 
 
 @dataclass(frozen=True)
@@ -116,18 +172,50 @@ def _escape_str(value: str) -> str:
     return value.replace("\\", "\\\\").replace("'", "\\'")
 
 
+def _month_start(day: date) -> date:
+    return date(day.year, day.month, 1)
+
+
+def _add_months(day: date, months: int) -> date:
+    index = day.year * 12 + (day.month - 1) + months
+    return date(index // 12, index % 12 + 1, 1)
+
+
+def month_windows(first: date, last: date, months: int = MONTHS_PER_INSERT) -> List[Tuple[date, date]]:
+    """Half-open ``[start, end)`` windows of at most ``months`` calendar months covering first..last."""
+    if months < 1:
+        raise ValueError("months must be positive")
+    if last < first:
+        return []
+    out: List[Tuple[date, date]] = []
+    start = _month_start(first)
+    stop = _add_months(_month_start(last), 1)
+    while start < stop:
+        end = min(_add_months(start, months), stop)
+        out.append((start, end))
+        start = end
+    return out
+
+
 def build_splice_insert_sql(
     table: str,
     factors: Sequence[SpliceFactor],
+    *,
+    window: Optional[Tuple[date, date]] = None,
+    target: Optional[str] = None,
 ) -> Optional[str]:
     """
     INSERT scaled older bars. closeunadj unchanged; lastupdated = now().
 
     OHLC *= px_factor; volume /= px_factor; closeadj *= tr_factor.
+    ``window`` limits the rows to ``[start, end)`` so one INSERT touches only
+    that window's monthly partitions. ``target`` is the physical table name
+    (default: ``table``), for tests that work on a copy.
     """
     table = table.lower().strip()
     if table not in PRICE_TABLES or not factors:
         return None
+    target = target or table
 
     selects: List[str] = []
     for f in factors:
@@ -144,8 +232,17 @@ def build_splice_insert_sql(
         return None
 
     factors_sql = "\n    UNION ALL\n    ".join(selects)
+    tickers_sql = ", ".join(
+        f"'{_escape_str(f.ticker)}'" for f in factors if f.needs_splice
+    )
+    window_sql = ""
+    if window is not None:
+        window_sql = (
+            f"\n  AND p.date >= toDate('{window[0].isoformat()}')"
+            f"\n  AND p.date < toDate('{window[1].isoformat()}')"
+        )
     return f"""
-INSERT INTO {table} (
+INSERT INTO {target} (
     ticker, date, open, high, low, close, volume, closeadj, closeunadj, lastupdated
 )
 WITH factors AS (
@@ -162,11 +259,173 @@ SELECT
     p.closeadj * f.tr_factor,
     p.closeunadj,
     now('America/New_York') AS lastupdated
-FROM {table} AS p FINAL
+FROM {target} AS p FINAL
 INNER JOIN factors AS f ON f.ticker = p.ticker
 WHERE p.date < f.splice_date
+  AND p.ticker IN ({tickers_sql}){window_sql}
 SETTINGS max_threads = 4
 """.strip()
+
+
+def _as_date(value: Any) -> date:
+    if isinstance(value, date):
+        return value
+    return date.fromisoformat(str(value)[:10])
+
+
+def apply_splice_factors(
+    client: Any,
+    table: str,
+    factors: Sequence[SpliceFactor],
+    *,
+    target: Optional[str] = None,
+    months_per_insert: int = MONTHS_PER_INSERT,
+    windows: Optional[Sequence[Tuple[date, date]]] = None,
+    skip: Sequence[Tuple[date, date]] = (),
+) -> int:
+    """Write the scaled older bars for ``factors``, one month window per INSERT.
+
+    Returns the number of INSERT statements run. Raises SpliceError naming the
+    windows already written when one fails: those rows are on the new basis,
+    so re-running the same factors would scale them twice. ``windows`` and
+    ``skip`` let a held splice finish exactly the windows it had not written.
+    """
+    table = table.lower().strip()
+    active = [f for f in factors if f.needs_splice]
+    if table not in PRICE_TABLES or not active:
+        return 0
+    target = target or table
+    if windows is None:
+        tickers_sql = ", ".join(f"'{_escape_str(f.ticker)}'" for f in active)
+        result = client.query(f"SELECT min(date) FROM {target} WHERE ticker IN ({tickers_sql})")
+        rows = list(result.result_rows or [])
+        if not rows or rows[0][0] is None:
+            return 0
+        first = _as_date(rows[0][0])
+        # Rows strictly before each ticker's splice date are scaled.
+        last = max(_as_date(f.splice_date) for f in active)
+        windows = month_windows(first, last, months_per_insert)
+    windows = list(windows)
+    skipped = {tuple(w) for w in skip}
+    written: List[Tuple[date, date]] = [w for w in windows if tuple(w) in skipped]
+    for window in windows:
+        if tuple(window) in skipped:
+            continue
+        sql = build_splice_insert_sql(table, active, window=window, target=target)
+        if not sql:
+            continue
+        try:
+            client.command(sql)
+        except Exception as exc:
+            done = (
+                f"{written[0][0]}..{written[-1][1]} ({len(written)} window(s))" if written else "none"
+            )
+            raise SpliceError(
+                f"splice INSERT into {target} failed for window {window[0]}..{window[1]} "
+                f"({len(active)} ticker factor(s)); windows already written: {done}. Cause: {exc}",
+                table=table,
+                windows_written=written,
+                windows=windows,
+                factors=active,
+            ) from exc
+        written.append(window)
+    logger.info(
+        "splice: wrote %s window(s) of up to %s months into %s for %s ticker(s)",
+        len(written), months_per_insert, target, len(active),
+    )
+    return len(written)
+
+
+def held_splices(hold_dir: Path) -> List[Path]:
+    """Markers of splices that stopped part-way, oldest first."""
+    hold = Path(hold_dir)
+    return sorted(hold.glob("*.json")) if hold.is_dir() else []
+
+
+def refuse_if_held(hold_dir: Path) -> None:
+    """Raise SpliceHeldError while any partly applied splice is held."""
+    markers = held_splices(hold_dir)
+    if markers:
+        raise SpliceHeldError(
+            f"{len(markers)} partly applied splice(s) held in {Path(hold_dir)} "
+            f"({', '.join(m.name for m in markers)}); every splice is refused until they are finished. "
+            f"Finish them with: {RESUME_COMMAND}"
+        )
+
+
+def hold_partial_splice(error: SpliceError, csv_path: Optional[Path], hold_dir: Path, *, target: str) -> Path:
+    """Move the download aside and write a marker so the windows written are never scaled again."""
+    hold = Path(hold_dir)
+    hold.mkdir(parents=True, exist_ok=True)
+    stamp = date.today().strftime("%Y%m%d")
+    held_csv: Optional[Path] = None
+    if csv_path is not None and Path(csv_path).is_file():
+        held_csv = hold / Path(csv_path).name
+        shutil.move(str(csv_path), held_csv)
+    name = Path(csv_path).stem if csv_path is not None else f"{target}-{stamp}"
+    marker = hold / f"{error.table}-{name}.json"
+    marker.write_text(
+        json.dumps(
+            {
+                "table": error.table,
+                "target": target,
+                "csv": str(held_csv) if held_csv else None,
+                "factors": [asdict(f) for f in error.factors],
+                "windows": [[a.isoformat(), b.isoformat()] for a, b in error.windows],
+                "windows_written": [[a.isoformat(), b.isoformat()] for a, b in error.windows_written],
+                "error": str(error),
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    return marker
+
+
+def hold_spliced_download(table: str, csv_path: Path, hold_dir: Path) -> Path:
+    """Hold a download whose splice finished but whose load failed: it must be loaded, never spliced again."""
+    error = SpliceError("spliced but not loaded", table=table, windows_written=[])
+    return hold_partial_splice(error, csv_path, hold_dir, target=table)
+
+
+def read_held_splice(marker: Path) -> Dict[str, Any]:
+    data = json.loads(Path(marker).read_text(encoding="utf-8"))
+    data["factors"] = [SpliceFactor(**f) for f in data["factors"]]
+    data["windows"] = [(date.fromisoformat(a), date.fromisoformat(b)) for a, b in data["windows"]]
+    data["windows_written"] = [(date.fromisoformat(a), date.fromisoformat(b)) for a, b in data["windows_written"]]
+    return data
+
+
+def apply_factors_with_hold(
+    client: Any,
+    table: str,
+    factors: Sequence[SpliceFactor],
+    *,
+    csv_path: Optional[Path],
+    hold_dir: Path,
+    target: Optional[str] = None,
+) -> int:
+    """apply_splice_factors, holding the download if it stops after writing a window.
+
+    A failure before any window is written changes nothing and is raised as is:
+    the download stays where it is and a rerun is safe.
+    """
+    refuse_if_held(hold_dir)
+    try:
+        return apply_splice_factors(client, table, factors, target=target)
+    except SpliceError as exc:
+        if not exc.windows_written:
+            raise
+        marker = hold_partial_splice(exc, csv_path, hold_dir, target=target or table)
+        raise SpliceError(
+            f"{exc} The splice stopped after {len(exc.windows_written)} of {len(exc.windows)} window(s). "
+            f"Its download and a marker are held in {marker.parent}, and every splice is refused until "
+            f"it is finished. Finish the remaining windows and load the held download with: {RESUME_COMMAND}",
+            table=exc.table,
+            windows_written=exc.windows_written,
+            windows=exc.windows,
+            factors=exc.factors,
+        ) from exc
 
 
 def fetch_ch_overlap_rows(
@@ -205,16 +464,22 @@ def splice_older_bars_from_csv(
     csv_path: Path,
     *,
     dry_run: bool = False,
+    hold_dir: Optional[Path] = None,
 ) -> int:
     """
     Compare download CSV to CH on per-ticker min(date); INSERT scaled older bars.
 
-    Returns number of tickers spliced (factors applied). Does not modify the CSV.
+    Returns number of tickers spliced (factors applied). Does not modify the
+    CSV, except that a splice which stops part-way moves it to ``hold_dir``
+    (default: ``HOLD_DIR`` beside the CSV) with a marker.
     """
     table = table.lower().strip()
     if table not in PRICE_TABLES:
         return 0
     path = Path(csv_path)
+    hold = Path(hold_dir) if hold_dir is not None else path.parent / HOLD_DIR
+    if not dry_run:
+        refuse_if_held(hold)
     if not path.is_file() or path.stat().st_size == 0:
         return 0
 
@@ -254,7 +519,7 @@ def splice_older_bars_from_csv(
     if dry_run:
         return len(factors)
 
-    client.command(sql)
+    apply_factors_with_hold(client, table, factors, csv_path=path, hold_dir=hold)
     return len(factors)
 
 
@@ -269,6 +534,7 @@ def splice_downloaded_price_csvs(
     wanted = {t.lower() for t in tables} if tables else {"sep", "sfp"}
     wanted &= PRICE_TABLES
     counts: Dict[str, int] = {}
+    spliced: List[Tuple[str, Path]] = []
     for table in sorted(wanted):
         pattern = f"SHARADAR_{table.upper()}_*.csv*"
         files = sorted(Path(data_dir).glob(pattern))
@@ -276,6 +542,14 @@ def splice_downloaded_price_csvs(
         for fp in files:
             if fp.suffix == ".gz":
                 continue  # rare; skip compressed for splice compare
-            total += splice_older_bars_from_csv(client, table, fp, dry_run=dry_run)
+            try:
+                n = splice_older_bars_from_csv(client, table, fp, dry_run=dry_run)
+            except Exception as exc:
+                raise SpliceStepError(
+                    f"splice of {fp.name} into {table} failed: {exc}", spliced=spliced
+                ) from exc
+            if n and not dry_run:
+                spliced.append((table, fp))
+            total += n
         counts[table] = total
     return counts

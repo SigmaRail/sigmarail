@@ -29,7 +29,13 @@ from sigmarail.sharadar_client import (
     TICKERS_QUERY_TABLE,
     download_table_with_pagination,
 )
-from sigmarail.splice_price_history import splice_downloaded_price_csvs, splice_older_bars_from_csv
+from sigmarail.splice_price_history import (
+    HOLD_DIR,
+    RESUME_COMMAND,
+    hold_spliced_download,
+    splice_downloaded_price_csvs,
+    splice_older_bars_from_csv,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -749,6 +755,7 @@ def apply_new_renames(
                     continue
                 fetched += count
                 if splice:
+                    inserted = True  # a splice writes scaled bars
                     splice_older_bars_from_csv(loader.client, table.lower(), path)
                 inserted = True
                 if not load_single_csv(str(path.relative_to(loader.data_dir)), table.lower()):
@@ -1066,7 +1073,27 @@ def main() -> int:
                     )
                     logger.info("Pre-load price splice: %s", splice_counts)
                 except Exception as e:
-                    logger.warning("Pre-load price splice failed (continuing with load): %s", e)
+                    # #394: loading the restated window without the splice
+                    # leaves older bars on the previous basis, so stop here.
+                    print(f"PRE-LOAD PRICE SPLICE FAILED: {_redact_sensitive_text(e)}", flush=True)
+                    logger.error(
+                        "Pre-load price splice failed; the load stops before inserting the restated window: %s",
+                        _redact_sensitive_text(e),
+                    )
+                    # Downloads already spliced must be loaded now, or the next
+                    # run would scale their older bars a second time.
+                    for table, path in getattr(e, "spliced", []):
+                        rel = str(Path(path).relative_to(loader.data_dir))
+                        if load_single_csv(rel, table):
+                            logger.info("Loaded already-spliced %s into %s before stopping", rel, table)
+                        else:
+                            marker = hold_spliced_download(table, Path(path), loader.data_dir / HOLD_DIR)
+                            logger.error(
+                                "Already-spliced %s did not load into %s; it is held with %s and every splice "
+                                "is refused until it is loaded with: %s",
+                                rel, table, marker, RESUME_COMMAND,
+                            )
+                    return 1
 
         # Load CSV files
         logger.info("Starting CSV file loading...")

@@ -623,7 +623,19 @@ def _infile_path_for_csv_load(host_absolute_path: str) -> str:
         base = os.environ.get(
             "SIGMARAIL_TEST_CLICKHOUSE_USER_FILES", "/var/lib/clickhouse/user_files"
         ).rstrip("/")
-        return f"{base}/{os.path.basename(os.path.normpath(host_absolute_path))}"
+        # The data root is mounted at user_files: keep a file's path below it.
+        data_root = Path(get_data_config().root or "data").expanduser()
+        if not data_root.is_absolute():
+            data_root = get_project_root() / data_root
+        host = Path(os.path.normpath(host_absolute_path))
+        rel = Path(host.name)
+        for path, root in ((host, data_root), (host.resolve(), data_root.resolve())):
+            try:
+                rel = path.relative_to(root)
+                break
+            except ValueError:
+                continue
+        return f"{base}/{rel.as_posix()}"
     return host_absolute_path
 
 
