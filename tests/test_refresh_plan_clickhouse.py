@@ -7,13 +7,15 @@ transforms behind every session-dated target (``SESSION_DATED_TARGETS``):
 1. a baseline up to the session before the last;
 2. one ticker restated by a 2:1 split over its older history, and every ticker
    gaining the last session;
-3. a planned run that stops part way through ``daily_metrics`` (a partial
-   insert), then a planned rerun.
+3. planned runs that stop: part way through ``daily_metrics`` (a partial
+   insert), after ``daily_metrics`` completes (#404), and part way through a
+   later downstream target (``relative_strength_base``); then a planned rerun.
 
-The rerun's plan holds no ticker the first plan lacked, and after it every
-session-dated target has ``daily_metrics``'s latest date for each ticker, the
-restated ticker's rows equal a fresh recomputation, and other tickers' older
-rows were not rewritten.
+No rerun's plan holds a ticker the first plan lacked. After the last one,
+every session-dated target has ``daily_metrics``'s latest date for each
+ticker, the restated ticker's rows equal a fresh recomputation, no unfinished
+plan is left, and other tickers' older rows in each own-price per-ticker
+target were not rewritten.
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from sigmarail.refresh_scope import SESSION_DATED_TARGETS, detect_restatements
+from sigmarail.refresh_scope import SESSION_DATED_TARGETS, date_scoped_targets, detect_restatements
 
 pytestmark = pytest.mark.integration
 
@@ -35,7 +37,13 @@ TARGETS = (
     "ticker_classification_daily", "daily_metrics_derived", "relative_strength_base",
     "relative_strength_ranks", "relative_strength", "industry_group_strength",
     "minervini_trend_template", "screener_price_tech_daily",
+    "weekly_metrics", "weekly_metrics_derived", "stage_analysis",
 )
+# Per-ticker targets built from each ticker's own prices (refresh_scope.date_scoped_targets).
+OWN_PRICE_TARGETS = ("daily_prices", "daily_metrics", "daily_metrics_derived", "weekly_metrics",
+                     "relative_strength_base")
+# Per-ticker targets recomputed for the restated ticker by a scoped forced run.
+RECOMPUTED = ("daily_metrics", "daily_metrics_derived", "weekly_metrics")
 PRICE_COLUMNS = ("open", "high", "low", "close", "volume", "closeadj")
 
 
@@ -101,8 +109,33 @@ def _rows(client, table, ticker, columns):
     ).result_rows
 
 
-def test_a_planned_run_that_stops_part_way_is_completed_by_the_rerun(isolated):
+def _stopping(client, restated, target, *, part_days=None):
+    """A populator that stops in ``target``: in its first chunk of the restated
+    ticker after ``part_days`` days of it are written, or (``part_days`` None)
+    before writing anything to it."""
+    pop = _populator(client)
+    real = pop._execute_transform_for_chunk_with_recovery
+    seen = {"stopped": False}
+
+    def run(spec, start, end, size, merge_table=None, force_refresh=False):
+        if merge_table == target and not seen["stopped"] and (part_days is None or pop._chunk_scope == [restated]):
+            seen["stopped"] = True
+            if part_days is not None:
+                part = (datetime.strptime(start, "%Y-%m-%d") + timedelta(days=part_days)).strftime("%Y-%m-%d")
+                real(spec, start, part, size, merge_table=merge_table, force_refresh=force_refresh)
+            raise RuntimeError(f"stopped in {target} (test)")
+        return real(spec, start, end, size, merge_table=merge_table, force_refresh=force_refresh)
+
+    pop._execute_transform_for_chunk_with_recovery = run
+    return pop, seen
+
+
+def test_planned_runs_that_stop_are_completed_by_the_rerun(isolated, tmp_path, monkeypatch):
     client, specs = isolated
+    monkeypatch.setenv("SIGMARAIL_REFRESH_STATE_DIR", str(tmp_path))
+    unfinished_file = tmp_path / f"refresh-plan-unfinished-{DB}.json"
+    scoped = date_scoped_targets({t: s.config for t, s in specs.items()})
+    assert not scoped & set(OWN_PRICE_TARGETS) and "stage_analysis" in scoped
     names = list(TARGETS)
     last = _one(client, f"SELECT max(date) FROM {SOURCE_DB}.sep")
     prev = _one(client, f"SELECT max(date) FROM {SOURCE_DB}.sep WHERE date < {{d:Date}}", d=last)
@@ -126,6 +159,7 @@ def test_a_planned_run_that_stops_part_way_is_completed_by_the_rerun(isolated):
         start_date=str(first), end_date=str(prev), metrics_to_process=names, force_refresh=True,
     )
     assert detect_restatements(client).restated == {}, "the baseline is consistent"
+    latest_before = {t: _one(client, f"SELECT max(date) FROM {t}") for t in OWN_PRICE_TARGETS}
     before = int(_one(client, "SELECT toUnixTimestamp(now())"))
 
     # 2. A 2:1 split rescales the restated ticker's older history; every ticker gains the last session.
@@ -143,34 +177,36 @@ def test_a_planned_run_that_stops_part_way_is_completed_by_the_rerun(isolated):
     assert plan.tickers == [restated]
     assert plan.causes.get("price_diff") == {restated}
 
-    # 3. A planned run stops part way through daily_metrics: the restated
-    #    ticker's first chunk is written for one month, then it fails. (A stop
-    #    after daily_metrics completes is #404.)
-    stopping = _populator(client)
-    real = stopping._execute_transform_for_chunk_with_recovery
-    seen = {"stopped": False}
-
-    def stop_part_way(spec, start, end, size, merge_table=None, force_refresh=False):
-        scope = stopping._chunk_scope
-        if merge_table == "daily_metrics" and scope == [restated] and not seen["stopped"]:
-            seen["stopped"] = True
-            # Its first month only: the split's rescaled rows run for two years.
-            part = (datetime.strptime(start, "%Y-%m-%d") + timedelta(days=30)).strftime("%Y-%m-%d")
-            real(spec, start, part, size, merge_table=merge_table, force_refresh=force_refresh)
-            raise RuntimeError("stopped part way (test)")
-        return real(spec, start, end, size, merge_table=merge_table, force_refresh=force_refresh)
-
-    stopping._execute_transform_for_chunk_with_recovery = stop_part_way
-    with pytest.raises(RuntimeError, match="stopped part way"):
-        stopping.populate_metrics(end_date=str(last), metrics_to_process=names)
+    # 3a. A stop part way through daily_metrics: one month of the restated ticker is written.
+    pop, seen = _stopping(client, restated, "daily_metrics", part_days=30)
+    with pytest.raises(RuntimeError, match="stopped in daily_metrics"):
+        pop.populate_metrics(end_date=str(last), metrics_to_process=names)
     assert seen["stopped"]
+    assert detect_restatements(client).tickers == [restated], "daily_metrics still differs: detected again"
 
-    rerun_plan = detect_restatements(client)
-    assert set(rerun_plan.tickers) <= {restated}, "a stopped run adds no ticker to the next plan"
-    assert rerun_plan.tickers == [restated], "the unfinished ticker is still planned"
+    # 3b. A stop after daily_metrics completes, before daily_metrics_derived writes (#404).
+    pop, seen = _stopping(client, restated, "daily_metrics_derived")
+    with pytest.raises(RuntimeError, match="stopped in daily_metrics_derived"):
+        pop.populate_metrics(end_date=str(last), metrics_to_process=names)
+    assert seen["stopped"]
+    assert detect_restatements(client).restated == {}, "daily_metrics matches SEP: detection alone forgets it"
+    assert unfinished_file.exists(), "the unfinished plan is recorded"
 
+    # 3c. A stop part way through a later downstream target (relative_strength_base).
+    pop, seen = _stopping(client, restated, "relative_strength_base", part_days=30)
+    with pytest.raises(RuntimeError, match="stopped in relative_strength_base"):
+        pop.populate_metrics(end_date=str(last), metrics_to_process=names)
+    assert seen["stopped"]
+    carried = _populator(client)._read_pending_plans()
+    assert {t for e in carried for t in e.plan.restated} == {restated}, "no stop adds a ticker"
+    remaining = set().union(*(e.targets for e in carried))
+    assert "relative_strength_base" in remaining and "stage_analysis" in remaining
+    assert not remaining & {"daily_metrics", "daily_metrics_derived", "weekly_metrics"}, "completed targets are done"
+
+    # 4. The rerun completes everything.
     assert _populator(client).populate_metrics(end_date=str(last), metrics_to_process=names)
-    assert detect_restatements(client).restated == {}, "the rerun completed the restated ticker"
+    assert not unfinished_file.exists(), "a completed run leaves nothing unfinished"
+    assert detect_restatements(client).restated == {}
 
     # Every session-dated target reaches daily_metrics's latest date for each ticker.
     expected = _latest_by_ticker(client, "daily_metrics")
@@ -186,10 +222,7 @@ def test_a_planned_run_that_stops_part_way_is_completed_by_the_rerun(isolated):
     assert [r[0] for r in stored] == [r[0] for r in sep_rows]
     for s_row, t_row in zip(sep_rows, stored):
         assert list(t_row[1:]) == pytest.approx(list(s_row[1:]), rel=1e-9), t_row[0]
-    columns = {
-        t: [c for c in specs[t].columns if c not in ("lastupdated",)]
-        for t in ("daily_metrics", "daily_metrics_derived")
-    }
+    columns = {t: [c for c in specs[t].columns if c != "lastupdated"] for t in RECOMPUTED}
     planned = {t: _rows(client, t, restated, cols) for t, cols in columns.items()}
     assert _populator(client).populate_metrics(
         start_date=str(first), end_date=str(last), force_refresh=True, tickers=[restated],
@@ -197,18 +230,19 @@ def test_a_planned_run_that_stops_part_way_is_completed_by_the_rerun(isolated):
     )
     for target, cols in columns.items():
         fresh = _rows(client, target, restated, cols)
-        assert len(fresh) == len(planned[target]) > 0
+        assert len(fresh) == len(planned[target]) > 0, target
         for p_row, f_row in zip(planned[target], fresh):
             for col, p, f in zip(cols, p_row, f_row):
                 if isinstance(p, float) and isinstance(f, float):
-                    assert p == pytest.approx(f, rel=1e-9, abs=1e-12, nan_ok=True), (target, col, p_row[1])
+                    assert p == pytest.approx(f, rel=1e-9, abs=1e-12, nan_ok=True), (target, col, p_row[:2])
                 else:
-                    assert p == f, (target, col, p_row[1])
+                    assert p == f, (target, col, p_row[:2])
 
-    # Other tickers' older rows were not rewritten: only the new session.
-    rewritten = client.query(
-        "SELECT ticker, min(date) FROM daily_metrics_derived FINAL WHERE ticker != {t:String} "
-        "AND toUnixTimestamp(lastupdated) >= {b:UInt32} GROUP BY ticker HAVING min(date) < {d:Date}",
-        parameters={"t": restated, "b": before, "d": prev},
-    ).result_rows
-    assert rewritten == [], "unrestated tickers start at the target's latest stored date"
+    # Other tickers' older rows were not rewritten, in any own-price per-ticker target.
+    for target in OWN_PRICE_TARGETS:
+        rewritten = client.query(
+            f"SELECT ticker, min(date) FROM {target} FINAL WHERE ticker != {{t:String}} "
+            "AND toUnixTimestamp(lastupdated) >= {b:UInt32} GROUP BY ticker HAVING min(date) < {d:Date}",
+            parameters={"t": restated, "b": before, "d": latest_before[target]},
+        ).result_rows
+        assert rewritten == [], f"{target}: unrestated tickers start at its latest stored date"
