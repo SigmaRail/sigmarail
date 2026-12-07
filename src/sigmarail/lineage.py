@@ -790,11 +790,17 @@ class Driver:
             # build_id is not fingerprinted; a stop here leaves this chunk stale, and the
             # rerun stamps the piece again.
             early = Chunk(written.start, chunk.start - timedelta(days=1), chunk.tickers)
-            self.client.command(
-                f"ALTER TABLE {quote_identifier(node.target)} UPDATE {BUILD_ID_COLUMN} = {int(self.build_id)} "
-                f"WHERE {chunk_rows(node, early)} AND {BUILD_ID_COLUMN} != {int(self.build_id)}",
-                settings={"mutations_sync": 2},
-            )
+            others = f"{chunk_rows(node, early)} AND {BUILD_ID_COLUMN} != {int(self.build_id)}"
+            # Usually the previous chunk of this run wrote the piece: then there is nothing to stamp.
+            count = self.client.query(
+                f"SELECT count() FROM {quote_identifier(node.target)} WHERE {others}", settings=dict(self.settings)
+            ).result_rows[0][0]
+            if count:
+                self.client.command(
+                    f"ALTER TABLE {quote_identifier(node.target)} UPDATE {BUILD_ID_COLUMN} = {int(self.build_id)} "
+                    f"WHERE {others}",
+                    settings={"mutations_sync": 2},
+                )
         stored = self._fingerprint(node, chunk_rows(node, written))
         extra = [key for key in stored if key not in recorded_inputs]
         if extra:
