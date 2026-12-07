@@ -15,7 +15,10 @@ Two kinds of change are planned separately:
   refreshes. Restated tickers are refreshed over
   their full history in per-ticker transforms. Date-scoped transforms refresh
   every ticker from the earliest *action date*, the date from which a restated
-  ticker's scale-invariant inputs (returns, ratios, ranks) changed.
+  ticker's scale-invariant inputs (returns, ratios, ranks) changed, and so do
+  per-ticker transforms that read a date-scoped output (``date_scoped_targets``).
+  A per-ticker transform that reads none refreshes the other tickers from its
+  latest stored date only (#402).
 
 Detection compares values rather than ``lastupdated``. Sharadar restamps many
 rows each night without changing them, and such a restamp refreshes nothing.
@@ -64,6 +67,16 @@ SESSION_DATED_TARGETS = frozenset({
     "daily_metrics_derived",  # daily_metrics rows (03-schema-daily_metrics_derived.sql)
     "screener_price_tech_daily",  # daily_metrics rows (176-schema-screener_price_tech_daily.sql)
     "broad_market_constituents",  # SEP rows (20-schema-broad_market_constituents.sql)
+})
+
+
+# Date-grain targets that hold the session calendar, not prices: which dates
+# are sessions and their sequence numbers (daily_price_sequence is
+# ``SELECT DISTINCT date`` over SEP and SFP). A restatement rescales prices,
+# so it changes no row here, and a per-ticker transform that reads one for its
+# lookback window is not fed date-scoped outputs (ADR 0032 rule 5).
+SESSION_SPINE_TARGETS = frozenset({
+    "daily_price_sequence",  # (date, trade_day_num) (06-schema-daily_price-sequence.sql)
 })
 
 
@@ -227,6 +240,36 @@ def price_derived_targets(sources_by_target: Mapping[str, Iterable[str]]) -> Set
                 derived.add(target)
                 changed = True
     return derived
+
+
+def date_scoped_targets(configs: Mapping[str, Optional[Mapping[str, Any]]]) -> Set[str]:
+    """Price-derived targets a restatement changes for every ticker from the action date.
+
+    ``configs`` maps each target to its view COMMENT (``sources``, ``grain``).
+    A date-grain target is refreshed for every ticker from the earliest action
+    date (ADR 0032 rule 3), and a target that reads one, directly or through
+    other targets, changes for every ticker from that date too: ADR 0032
+    rule 5's reason (``rs_rating`` feeds per-ticker transforms).
+
+    A per-ticker target that reads none of them depends only on each ticker's
+    own prices, so only the restated tickers' rows change; the others need
+    only their new sessions (#402). The session spine
+    (``SESSION_SPINE_TARGETS``) holds no prices and feeds nothing here.
+    """
+    sources = {t: list((c or {}).get("sources") or []) for t, c in configs.items()}
+    derived = price_derived_targets(sources)
+    scoped = {
+        t for t in derived
+        if t not in SESSION_SPINE_TARGETS and transform_grain(configs[t]) != "ticker"
+    }
+    changed = True
+    while changed:
+        changed = False
+        for target in derived:
+            if target not in scoped and any(s in scoped for s in sources[target]):
+                scoped.add(target)
+                changed = True
+    return scoped
 
 
 # --- detection -----------------------------------------------------------------

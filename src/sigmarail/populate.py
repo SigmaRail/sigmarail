@@ -51,6 +51,7 @@ from sigmarail.refresh_scope import (
     is_session_dated,
     latest_target_date,
     target_stale_dates_query,
+    date_scoped_targets,
     price_derived_targets,
     transform_benchmarks,
     transform_grain,
@@ -1332,6 +1333,27 @@ class DataPopulator:
             {s.target: (s.config or {}).get('sources', []) for s in specs if s.target}
         )
 
+    def _date_scoped_targets(self) -> Optional[set]:
+        """Targets a restatement changes for every ticker from the action date (ADR 0032 rule 5).
+
+        None when the schedule cannot be read: every transform then counts as date-scoped.
+        """
+        try:
+            specs = self._get_transform_specs(['all'])
+        except Exception as e:
+            logger.warning("Could not read transform schedule for lineage: %s", e)
+            return None
+        return date_scoped_targets({s.target: (s.config or {}) for s in specs if s.target})
+
+    def _reads_date_scoped(self, spec) -> bool:
+        """Whether a planned transform reads a date-scoped output, so every ticker moves from the action date.
+
+        Unknown lineage (``_date_scoped`` unset or unreadable) counts as yes:
+        rewriting more than needed is slow but never wrong.
+        """
+        scoped = getattr(self, '_date_scoped', None)
+        return scoped is None or spec.target in scoped
+
     def populate_metrics(
         self,
         start_date: str = None,
@@ -1399,6 +1421,7 @@ class DataPopulator:
                 return True
 
             price_derived = set() if manual else self._price_derived_targets()
+            self._date_scoped = None if manual else self._date_scoped_targets()
             plan: Optional[RefreshPlan] = None
             if any(spec.target in price_derived for spec in sql_files):
                 # Also finds SEP/SFP rows missing from daily_prices, which
@@ -1533,9 +1556,18 @@ class DataPopulator:
         The minimum of: the target's latest stored date (new sessions), the
         plan's action date less any forward window, and the freshness of
         sources outside the price pipeline.
+
+        The action date applies to date-grain transforms and to per-ticker
+        transforms that read a date-scoped output (ADR 0032 rules 3 and 5).
+        Any other per-ticker transform depends only on each ticker's own
+        prices: its restated tickers are refreshed over their history
+        (``_run_planned_transform``) and every other ticker needs only its new
+        sessions (#402).
         """
         config = spec.config or {}
         starts = [self._latest_target_start(spec.target)]
+        if transform_grain(config) == 'ticker' and not self._reads_date_scoped(spec):
+            plan = None
         if plan is not None and plan.action_date:
             lookahead = transform_lookahead_sessions(config)
             # Calendar days covering the forward window, with holiday margin.
