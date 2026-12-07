@@ -274,7 +274,7 @@ function StandaloneTabs({ render }: { render: () => ReactNode }) {
     } else {
       setSwitchTo(null);
       const other = state.tabs.find((t) => t.id !== state.activeId && t.path === current);
-      if (!switchTo && navigationType === NavigationType.Pop && other) {
+      if (!switchTo && navigationType === NavigationType.Pop && other && active?.path !== current) {
         // Back or forward to an address another tab shows: go to that tab, don't overwrite this one.
         const root = scrollRoot();
         if (root && state.activeId) scrolls.current.set(state.activeId, root.scrollTop);
