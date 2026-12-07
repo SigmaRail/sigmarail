@@ -19,7 +19,15 @@ export type V3Draft = {
   baseHash: string | null;
   /** When the draft was last written (ISO time). */
   savedAt: string;
+  /** The browser tab that wrote it (issue #476); absent from drafts kept before tabs were told apart. */
+  tab?: string;
 };
+
+/** This tab's id: drafts it writes carry it, so another tab's edits can be told from its own. */
+export const TAB_ID: string =
+  typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `tab-${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`;
 
 export function draftKey(irId: string | null | undefined): string {
   return `${PREFIX}${irId || "new"}`;
@@ -34,7 +42,11 @@ function storage(): Storage | null {
 }
 
 export function readDraft(irId: string | null | undefined): V3Draft | null {
-  const raw = storage()?.getItem(draftKey(irId));
+  return parseDraft(storage()?.getItem(draftKey(irId)) ?? null);
+}
+
+/** A stored draft from its raw text, as read from storage or a `storage` event; null if unreadable. */
+export function parseDraft(raw: string | null): V3Draft | null {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as V3Draft;
@@ -47,7 +59,7 @@ export function readDraft(irId: string | null | undefined): V3Draft | null {
 
 export function writeDraft(irId: string | null | undefined, draft: V3Draft): void {
   try {
-    storage()?.setItem(draftKey(irId), JSON.stringify(draft));
+    storage()?.setItem(draftKey(irId), JSON.stringify({ ...draft, tab: TAB_ID }));
   } catch {
     // Storage full or blocked: the draft simply isn't kept.
   }

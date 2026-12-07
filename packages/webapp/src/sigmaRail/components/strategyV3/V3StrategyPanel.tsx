@@ -29,13 +29,16 @@ import {
 import type { V3ExprDescriptions } from "./V3ExprView";
 import {
   canonical,
+  changedItems,
   describeItemKey,
+  mergeDocuments,
   reconcileRemote,
   resolveConflicts,
   type V3MergeConflict,
   type V3Resolution,
 } from "./v3Merge";
-import { clearDraft, readDraft, writeDraft, type V3Draft } from "./v3Draft";
+import { clearDraft, draftKey, parseDraft, readDraft, TAB_ID, writeDraft, type V3Draft } from "./v3Draft";
+import { describeTabChanges } from "./v3Tabs";
 
 function newStrategyIrId(): string {
   return `strat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -145,6 +148,8 @@ export function V3StrategyPanel({
   const [validating, setValidating] = useState(false);
   /** A draft kept from an earlier visit, offered back until the author restores or discards it. */
   const [draftOffer, setDraftOffer] = useState<V3Draft | null>(null);
+  /** Edits to this strategy made in another tab, offered until the author loads or declines them (#476). */
+  const [otherTab, setOtherTab] = useState<V3Draft | null>(null);
 
   // Async callbacks read the latest state through refs, never a stale closure.
   const baseRef = useRef(base);
@@ -387,7 +392,8 @@ export function V3StrategyPanel({
   const draftId = loaded?.ir_id ?? null;
   useEffect(() => {
     cancelDraftWrite();
-    if (draftOffer || !savedDoc || !base) return;
+    // While another tab's edits are on offer, this tab writes nothing over them (issue #476).
+    if (draftOffer || otherTab || !savedDoc || !base) return;
     if (!dirty) {
       clearDraft(draftId);
       return;
@@ -400,7 +406,7 @@ export function V3StrategyPanel({
     };
     const timer = window.setTimeout(flushDraftWrite, DRAFT_WRITE_MS);
     pendingDraft.current = { id: draftId, draft, timer };
-  }, [draftOffer, savedDoc, base, dirty, draftId, cancelDraftWrite, flushDraftWrite]);
+  }, [draftOffer, otherTab, savedDoc, base, dirty, draftId, cancelDraftWrite, flushDraftWrite]);
 
   const restoreDraft = useCallback(() => {
     const draft = draftOffer;
@@ -422,6 +428,77 @@ export function V3StrategyPanel({
         (result.conflicts.length ? "resolve the conflicts below before saving." : "your changes are merged into it."),
     );
   }, [draftOffer]);
+
+  // The same strategy open in another tab (issue #476). Its unsaved edits arrive as a draft
+  // written under this strategy's key; a save there clears that draft and moves the stored
+  // head, which is checked at once rather than at the next poll.
+  useEffect(() => {
+    if (!draftId) return;
+    const key = draftKey(draftId);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== key) return;
+      const draft = parseDraft(event.newValue);
+      if (!draft) {
+        void queryClient.invalidateQueries({ queryKey: ["strategy-head", draftId] });
+        return;
+      }
+      if (!draft.tab || draft.tab === TAB_ID) return;
+      const current = docRef.current;
+      if (current && canonical(documentForSave(current)) === canonical(draft.doc)) {
+        setOtherTab(null);
+        return;
+      }
+      setOtherTab(draft);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [draftId, queryClient]);
+  useEffect(() => setOtherTab(null), [draftId]);
+
+  /** Merge the other tab's edits into this tab's, item by item (ADR 0026). */
+  const loadOtherTab = useCallback(() => {
+    const theirs = otherTab;
+    const currentBase = baseRef.current;
+    const currentDoc = docRef.current;
+    setOtherTab(null);
+    if (!theirs || !currentBase || !currentDoc) return;
+    // Their edits are measured from the save they started from, which is this tab's base
+    // unless one of the tabs has since taken in a newer save.
+    const theirBase = theirs.base ?? currentBase.doc;
+    const mine = documentForSave(currentDoc);
+    const result = mergeDocuments(theirBase, mine, theirs.doc);
+    setDoc(documentForEditing(result.document));
+    setChanged((prev) => new Set([...prev, ...changedItems(theirBase, theirs.doc)]));
+    if (result.conflicts.length) {
+      const earlier = pendingRef.current;
+      const kept = earlier?.conflicts.filter((c) => !result.conflicts.some((n) => n.key === c.key)) ?? [];
+      setPending({ conflicts: [...kept, ...result.conflicts], mine: earlier?.mine ?? mine });
+    }
+    setRemoteNotice(
+      result.conflicts.length
+        ? "Loaded the other tab's edits. Resolve the conflicts below before saving."
+        : "Loaded the other tab's edits into yours.",
+    );
+  }, [otherTab]);
+
+  const otherTabChanges = useMemo(
+    () => (otherTab && base ? describeTabChanges(otherTab.base ?? base.doc, otherTab.doc) : ""),
+    [otherTab, base],
+  );
+
+  /** Keep this tab's edits: they are written now, and the other tab is told in turn. */
+  const keepThisTab = useCallback(() => {
+    setOtherTab(null);
+    const currentBase = baseRef.current;
+    const current = docRef.current;
+    if (!draftId || !currentBase || !current) return;
+    writeDraft(draftId, {
+      doc: documentForSave(current),
+      base: currentBase.doc,
+      baseHash: currentBase.hash,
+      savedAt: new Date().toISOString(),
+    });
+  }, [draftId]);
 
   const discardDraft = useCallback(() => {
     clearDraft(draftId);
@@ -695,6 +772,26 @@ export function V3StrategyPanel({
               </Button>
               <Button type="button" size="sm" variant="ghost" onClick={discardDraft}>
                 Discard
+              </Button>
+            </span>
+          </div>
+        ) : null}
+        {otherTab && doc && showBody ? (
+          <div
+            role="status"
+            data-testid="other-tab"
+            className="flex flex-wrap items-center justify-between gap-2 rounded border border-accent/40 bg-accent-soft px-3 py-2 text-[12px] text-ink"
+          >
+            <span>
+              {doc.name ? `“${doc.name}”` : "This strategy"} was edited in another tab
+              {otherTabChanges ? ` (${otherTabChanges})` : ""}. Nothing changes here until you choose.
+            </span>
+            <span className="flex gap-2">
+              <Button type="button" size="sm" onClick={loadOtherTab}>
+                Load their edits
+              </Button>
+              <Button type="button" size="sm" variant="ghost" onClick={keepThisTab}>
+                Keep mine
               </Button>
             </span>
           </div>
