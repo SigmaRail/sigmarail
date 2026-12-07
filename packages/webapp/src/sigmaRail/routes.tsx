@@ -44,7 +44,7 @@ export function tabForPath(pathname: string): WorkbenchTab {
   return SEGMENT_TO_TAB[seg] ?? "screens";
 }
 
-export const BACKTEST_SECTIONS = ["overview", "trades", "attribution", "scrubber", "alpha", "portfolio"] as const;
+export const BACKTEST_SECTIONS = ["overview", "trades", "attribution", "scrubber", "universe", "alpha", "portfolio", "risk", "execution"] as const;
 export type BacktestSection = (typeof BACKTEST_SECTIONS)[number];
 
 /** Parse /backtests/:runId/:section into its parts (section defaults to overview). */

@@ -197,3 +197,252 @@ export function accountRow(row: Record<string, unknown>): AccountRow {
     drawdown: num(decision?.drawdown),
   };
 }
+
+// -- Universe -----------------------------------------------------------------------------
+
+/** A Universe trace adds whether the row ended up a member (include matched, no exclude). */
+export type UniverseTrace = RuleTrace & { included?: boolean };
+
+export type UniverseSessionSummary = {
+  session: string;
+  skipped: string | null;
+  rows: number;
+  members: string[];
+  /** Members not in the previous loaded session; null for the first loaded session. */
+  entered: string[] | null;
+  /** Previous members no longer in; null for the first loaded session. */
+  left: string[] | null;
+  /** (entries + exits) / (previous members + members), or null without a previous session. */
+  turnover: number | null;
+};
+
+/**
+ * Members per session, and what changed from the session before, derived here from the
+ * recorded `included` flags (#330): the record holds each session's members, not the changes.
+ */
+export function universeSummaries(rows: SlotRow[]): UniverseSessionSummary[] {
+  let previous: Set<string> | null = null;
+  return rows.map((row) => {
+    const traces = asTraces(row) as UniverseTrace[];
+    const members = traces.filter((t) => t.included).map((t) => t.symbol);
+    const now = new Set(members);
+    let entered: string[] | null = null;
+    let left: string[] | null = null;
+    let turnover: number | null = null;
+    // A skipped session decided nothing: it has no members to compare.
+    if (previous && !row.skipped) {
+      const prev: Set<string> = previous;
+      entered = members.filter((s) => !prev.has(s));
+      left = [...prev].filter((s) => !now.has(s)).sort();
+      const base = prev.size + now.size;
+      turnover = base ? (entered.length + left.length) / base : 0;
+    }
+    if (!row.skipped) previous = now;
+    return { session: row.session, skipped: row.skipped ?? null, rows: traces.length, members, entered, left, turnover };
+  });
+}
+
+/** The Universe rule that left a row out: the matched rule with an exclude effect, else null (no include matched). */
+export function universeExcludedBy(trace: UniverseTrace): string | null {
+  const rule = trace.rules?.find((r) => r.status === "matched" && (r.effects ?? []).some((e) => e.kind === "exclude"));
+  return rule?.id ?? null;
+}
+
+// -- Risk -----------------------------------------------------------------------------------
+
+export type StopInForce = { symbol: string; stop: number | null; rule: string | null };
+
+export type RiskAction =
+  | { kind: "exit"; rule: string; fraction: number | null }
+  | { kind: "set_stop"; rule: string; price: number | null }
+  | { kind: "cooldown"; rule: string; sessions: number | null }
+  | { kind: "pause_entries"; rule: string; days: number | null };
+
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+/** What each matched Risk rule did for a held position, from its recorded effects. */
+export function riskActions(trace: RuleTrace): RiskAction[] {
+  const out: RiskAction[] = [];
+  for (const rule of trace.rules ?? []) {
+    if (rule.status !== "matched") continue;
+    for (const e of rule.effects ?? []) {
+      if (e.kind === "exit") out.push({ kind: "exit", rule: rule.id, fraction: null });
+      else if (e.kind === "exit_fraction") out.push({ kind: "exit", rule: rule.id, fraction: num(e.fraction) });
+      else if (e.kind === "set_stop") out.push({ kind: "set_stop", rule: rule.id, price: num(e.price) });
+      else if (e.kind === "cooldown") out.push({ kind: "cooldown", rule: rule.id, sessions: num(e.sessions) });
+      else if (e.kind === "pause_entries") out.push({ kind: "pause_entries", rule: rule.id, days: num(e.days) });
+    }
+  }
+  return out;
+}
+
+export type RiskSessionSummary = {
+  session: string;
+  skipped: string | null;
+  held: number;
+  traced: number;
+  stops: number;
+  exits: number;
+  stopChanges: number;
+};
+
+const heldOf = (row: SlotRow) =>
+  row.positions && typeof row.positions === "object" ? Object.keys(row.positions as Record<string, unknown>) : [];
+
+export function riskSessionSummary(row: SlotRow): RiskSessionSummary {
+  const traces = asTraces(row);
+  const actions = traces.flatMap(riskActions);
+  const stops = (Array.isArray(row.stops) ? row.stops : []) as StopInForce[];
+  return {
+    session: row.session,
+    skipped: row.skipped ?? null,
+    held: heldOf(row).length,
+    traced: traces.length,
+    stops: stops.filter((s) => s.stop != null).length,
+    exits: actions.filter((a) => a.kind === "exit").length,
+    stopChanges: actions.filter((a) => a.kind === "set_stop").length,
+  };
+}
+
+export type RiskRuleTotals = { rule: string; exits: number; stopChanges: number; other: number };
+
+/** Exits and stop changes per Risk rule across the loaded sessions, in rule order. */
+export function riskRuleTotals(rows: SlotRow[]): RiskRuleTotals[] {
+  const totals = new Map<string, RiskRuleTotals>(ruleIds(rows).map((id) => [id, { rule: id, exits: 0, stopChanges: 0, other: 0 }]));
+  for (const row of rows) {
+    for (const action of asTraces(row).flatMap(riskActions)) {
+      const t = totals.get(action.rule) ?? { rule: action.rule, exits: 0, stopChanges: 0, other: 0 };
+      if (action.kind === "exit") t.exits += 1;
+      else if (action.kind === "set_stop") t.stopChanges += 1;
+      else t.other += 1;
+      totals.set(action.rule, t);
+    }
+  }
+  return [...totals.values()];
+}
+
+/**
+ * Whether these sessions show a strategy without Risk rules. With rules, every position held
+ * when a session's decision starts is traced; a row's `positions` are those held after it
+ * closed, so the previous row's say what the next decision started with. Positions held into a
+ * decision with no trace anywhere mean there are none.
+ */
+export function noRiskRules(rows: SlotRow[]): boolean {
+  const heldIntoDecision = rows.some((r, i) => i > 0 && !r.skipped && heldOf(rows[i - 1]!).length > 0);
+  const anyTrace = rows.some((r) => asTraces(r).length > 0);
+  return heldIntoDecision && !anyTrace;
+}
+
+// -- Execution --------------------------------------------------------------------------------
+
+/** An order as the run recorded it (sigmarail_lab.v3.lean_algorithm). */
+export type OrderRecord = {
+  order_id: number;
+  symbol: string;
+  quantity: number;
+  order_type: string;
+  tag?: string;
+  setup?: string | null;
+  status: string;
+  fill_price?: number | null;
+  fill_quantity?: number | null;
+  fees?: number | null;
+  limit?: number;
+  stop?: number;
+  attach_stop?: number;
+  expired?: boolean;
+  entry_order_id?: number | null;
+};
+
+/** An order Execution decided to place (OrderIntent). */
+export type OrderIntentRecord = {
+  symbol: string;
+  quantity: number;
+  order_type: string;
+  tag?: string;
+  reason?: { target_weight?: number | null; target_quantity?: number | null; setup?: string | null };
+  limit?: number;
+  stop?: number;
+  attach_stop?: number;
+};
+
+export type NotPlaced = { symbol: string; why: string };
+
+export type ExecutionSessionSummary = {
+  session: string;
+  skipped: string | null;
+  intents: number;
+  orders: number;
+  filled: number;
+  partly: number;
+  canceled: number;
+  rejected: number;
+  pending: number;
+  fees: number;
+  notPlaced: number;
+};
+
+const ordersOf = (row: SlotRow) => (Array.isArray(row.orders) ? row.orders : []) as OrderRecord[];
+const intentsOf = (row: SlotRow) => (Array.isArray(row.intents) ? row.intents : []) as OrderIntentRecord[];
+
+export function executionSessionSummary(row: SlotRow): ExecutionSessionSummary {
+  const orders = ordersOf(row);
+  const count = (status: string) => orders.filter((o) => o.status === status).length;
+  return {
+    session: row.session,
+    skipped: row.skipped ?? null,
+    intents: intentsOf(row).length,
+    orders: orders.length,
+    filled: count("filled"),
+    partly: count("partially_filled"),
+    canceled: count("canceled"),
+    rejected: count("rejected"),
+    pending: count("pending"),
+    fees: orders.reduce((sum, o) => sum + (num(o.fees) ?? 0), 0),
+    notPlaced: notPlaced(row).length,
+  };
+}
+
+/** Targets Execution could not place, with the recorded reason or the recorded figures. */
+export function notPlaced(row: SlotRow): NotPlaced[] {
+  const out: NotPlaced[] = [];
+  for (const u of (Array.isArray(row.unsized) ? row.unsized : []) as Array<Record<string, unknown>>) {
+    out.push({ symbol: String(u.symbol), why: String(u.reason ?? "not sized") });
+  }
+  for (const s of (Array.isArray(row.side_changed) ? row.side_changed : []) as Array<Record<string, unknown>>) {
+    out.push({
+      symbol: String(s.symbol),
+      why: `rule ${String(s.rule)}: a ${String(s.side)} decided, but at ${String(s.price)} the target gives ${String(s.shares)} shares, so none was placed`,
+    });
+  }
+  return out;
+}
+
+/** The rule an order came from, read from its recorded tag (`v3:<rule>`, `v3:attach_stop:<order>`). */
+export function orderOrigin(order: Pick<OrderRecord, "tag" | "entry_order_id">): string | null {
+  const tag = order.tag ?? "";
+  const stop = /^v3:attach_stop:(.+)$/.exec(tag);
+  if (stop) return stop[1]!.startsWith("restored-") ? "protective stop, restored after a restart" : `protective stop for order ${stop[1]}`;
+  const rule = /^v3:(.+)$/.exec(tag);
+  return rule ? `rule ${rule[1]}` : null;
+}
+
+/** The intent behind an order: the same symbol and tag in the session's intents. */
+export function intentFor(row: SlotRow, order: OrderRecord): OrderIntentRecord | null {
+  return intentsOf(row).find((i) => i.symbol === order.symbol && (i.tag ?? "") === (order.tag ?? "")) ?? null;
+}
+
+export type ExecutionTotals = { orders: number; filled: number; rejected: number; canceled: number; fees: number };
+
+export function executionTotals(summaries: ExecutionSessionSummary[]): ExecutionTotals {
+  return summaries.reduce(
+    (t, s) => ({
+      orders: t.orders + s.orders,
+      filled: t.filled + s.filled,
+      rejected: t.rejected + s.rejected,
+      canceled: t.canceled + s.canceled,
+      fees: t.fees + s.fees,
+    }),
+    { orders: 0, filled: 0, rejected: 0, canceled: 0, fees: 0 },
+  );
+}

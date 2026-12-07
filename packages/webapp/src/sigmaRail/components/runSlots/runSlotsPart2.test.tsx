@@ -1,0 +1,214 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+
+import { fetchRunFacts, type RunFacts } from "../../api/runFacts";
+import { RunExecutionTab } from "./RunExecutionTab";
+import { RunRiskTab } from "./RunRiskTab";
+import { RunUniverseTab } from "./RunUniverseTab";
+import { noRiskRules, orderOrigin, riskRuleTotals, universeExcludedBy, universeSummaries } from "./runSlotModel";
+
+jest.mock("../../api/runFacts", () => ({ fetchRunFacts: jest.fn() }));
+const facts = jest.mocked(fetchRunFacts);
+
+const page = (view: RunFacts["view"], rows: RunFacts["rows"]): RunFacts => ({
+  run_id: "run-1",
+  view,
+  source: "v3_sessions",
+  sessions_total: rows.length,
+  first_session: (rows[0]?.session as string) ?? null,
+  last_session: (rows[rows.length - 1]?.session as string) ?? null,
+  from: (rows[0]?.session as string) ?? null,
+  to: (rows[rows.length - 1]?.session as string) ?? null,
+  next_cursor: null,
+  page_limit: 260,
+  tickers: null,
+  rows,
+});
+
+function wrap(ui: React.ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+}
+
+const cells = (row: Element) => [...row.querySelectorAll("td")].map((td) => td.textContent);
+
+beforeEach(() => facts.mockReset());
+
+// -- Universe ----------------------------------------------------------------------------------
+
+const include = (id = "u1") => ({ id, status: "matched", unknown: [], skipped: null, effects: [{ kind: "include" }] });
+const exclude = (id: string) => ({ id, status: "matched", unknown: [], skipped: null, effects: [{ kind: "exclude" }] });
+const missed = (id = "u1") => ({ id, status: "false", unknown: [], skipped: null, effects: [] });
+const urow = (symbol: string, included: boolean, rules = [included ? include() : missed()]) => ({ symbol, rules, stopped_by: null, included });
+
+const UNIVERSE_ROWS = [
+  { session: "2026-11-02", skipped: null, traces: [urow("AAA", true), urow("BBB", true), urow("CCC", false)] },
+  { session: "2026-11-03", skipped: "no data for the session" , traces: [] },
+  {
+    session: "2026-11-04",
+    skipped: null,
+    traces: [urow("AAA", true), urow("BBB", false, [include(), exclude("u2")]), urow("CCC", true), urow("DDD", false)],
+  },
+];
+
+describe("Universe (#330)", () => {
+  it("derives entries, exits and turnover from consecutive sessions, past a skipped one", () => {
+    const [first, skipped, third] = universeSummaries(UNIVERSE_ROWS);
+    expect(first).toMatchObject({ members: ["AAA", "BBB"], entered: null, left: null, turnover: null });
+    expect(skipped).toMatchObject({ skipped: "no data for the session", entered: null });
+    expect(third).toMatchObject({ members: ["AAA", "CCC"], entered: ["CCC"], left: ["BBB"], turnover: 0.5 });
+    expect(universeExcludedBy(UNIVERSE_ROWS[2]!.traces[1] as never)).toBe("u2");
+    expect(universeExcludedBy(UNIVERSE_ROWS[2]!.traces[3] as never)).toBeNull();
+  });
+
+  it("shows members per session and a session's tickers", async () => {
+    facts.mockResolvedValue(page("universe", UNIVERSE_ROWS));
+    wrap(<RunUniverseTab runId="run-1" />);
+    const table = await screen.findByTestId("run-universe-sessions");
+    expect(cells(within(table).getByRole("button", { name: "2026-11-02" }).closest("tr")!)).toEqual(["3", "2", "—", "—", "—"]);
+    expect(cells(within(table).getByRole("button", { name: "2026-11-04" }).closest("tr")!)).toEqual(["4", "2", "1", "1", "50.0%"]);
+    fireEvent.click(within(table).getByRole("button", { name: "2026-11-04" }));
+    const session = screen.getByTestId("universe-session");
+    expect(session).toHaveTextContent("Members (2): AAA, CCC");
+    expect(session.querySelector('[data-universe="entered"]')).toHaveTextContent("Entered: CCC");
+    expect(session.querySelector('[data-universe="left"]')).toHaveTextContent("Left: BBB");
+    expect(session.querySelector('[data-universe-excluded="u2"]')).toHaveTextContent("Left out by rule u2: BBB");
+    expect(session.querySelector('[data-universe-excluded="no-include"]')).toHaveTextContent("No include rule matched: DDD");
+    fireEvent.click(within(table).getByRole("button", { name: "2026-11-03" }));
+    expect(screen.getByTestId("universe-session")).toHaveTextContent("The session decided nothing: no data for the session.");
+    expect(screen.getByText(/how many rows each query condition removed, are not recorded/)).toBeTruthy();
+  });
+
+  it("says when no Universe rows are recorded", async () => {
+    facts.mockResolvedValue(page("universe", [{ session: "2026-11-02", traces: [] }]));
+    wrap(<RunUniverseTab runId="run-1" />);
+    expect(await screen.findByText("No Universe rows are recorded for these sessions.")).toBeTruthy();
+  });
+});
+
+// -- Risk ---------------------------------------------------------------------------------------
+
+const RISK_ROWS = [
+  {
+    session: "2026-11-02",
+    skipped: null,
+    traces: [
+      {
+        symbol: "AAA",
+        rules: [
+          { id: "r1", status: "matched", unknown: [], skipped: null, effects: [{ kind: "set_stop", price: 38.5, basis: "raw" }] },
+          { id: "r2", status: "false", unknown: [], skipped: null, effects: [] },
+        ],
+        stopped_by: null,
+      },
+      {
+        symbol: "BBB",
+        rules: [
+          { id: "r1", status: "false", unknown: [], skipped: null, effects: [] },
+          { id: "r2", status: "matched", unknown: [], skipped: null, effects: [{ kind: "exit" }] },
+        ],
+        stopped_by: "r2",
+      },
+    ],
+    stops: [
+      { symbol: "AAA", stop: 38.5, rule: "r1" },
+      { symbol: "BBB", stop: null, rule: null },
+    ],
+    positions: { AAA: { quantity: 100, close: 41.2 }, BBB: { quantity: 50, close: 12 } },
+  },
+];
+
+describe("Risk (#330)", () => {
+  it("groups exits and stop changes by rule", () => {
+    expect(riskRuleTotals(RISK_ROWS)).toEqual([
+      { rule: "r1", exits: 0, stopChanges: 1, other: 0 },
+      { rule: "r2", exits: 1, stopChanges: 0, other: 0 },
+    ]);
+    expect(noRiskRules(RISK_ROWS)).toBe(false);
+  });
+
+  it("shows the stop in force and its rule, and what Risk did, per position", async () => {
+    facts.mockResolvedValue(page("risk", RISK_ROWS));
+    wrap(<RunRiskTab runId="run-1" />);
+    const rules = await screen.findByTestId("run-risk-rules");
+    expect(cells(rules.querySelector('[data-risk-rule="r2"]')!)).toEqual(["r2", "1", "0", "0"]);
+    const table = screen.getByTestId("run-risk-sessions");
+    expect(cells(within(table).getByRole("button", { name: "2026-11-02" }).closest("tr")!)).toEqual(["2", "1", "1", "1"]);
+    fireEvent.click(within(table).getByRole("button", { name: "2026-11-02" }));
+    const session = screen.getByTestId("risk-session");
+    expect(session.querySelector('[data-risk-ticker="AAA"]')).toHaveTextContent("AAA10041.2038.50 (r1)stop set to 38.50 by rule r1");
+    expect(session.querySelector('[data-risk-ticker="BBB"]')).toHaveTextContent("BBB5012.00noneexit by rule r2");
+  });
+
+  it("says when the strategy has no Risk rules", async () => {
+    const held = { session: "2026-11-02", skipped: null, traces: [], stops: [{ symbol: "AAA", stop: null, rule: null }], positions: { AAA: { quantity: 10 } } };
+    // Bought in the only loaded session: Risk never decided on it, so nothing can be said yet.
+    expect(noRiskRules([held])).toBe(false);
+    const rows = [held, { ...held, session: "2026-11-03" }];
+    expect(noRiskRules(rows)).toBe(true);
+    facts.mockResolvedValue(page("risk", rows));
+    wrap(<RunRiskTab runId="run-1" />);
+    expect((await screen.findByTestId("no-risk-rules")).textContent).toMatch(/There are no Risk rules in this strategy/);
+  });
+
+  it("says when nothing was held", async () => {
+    facts.mockResolvedValue(page("risk", [{ session: "2026-11-02", skipped: null, traces: [], stops: [], positions: {} }]));
+    wrap(<RunRiskTab runId="run-1" />);
+    expect(await screen.findByText(/No positions were held in these sessions/)).toBeTruthy();
+    expect(screen.queryByTestId("no-risk-rules")).toBeNull();
+  });
+});
+
+// -- Execution ------------------------------------------------------------------------------------
+
+const EXECUTION_ROWS = [
+  {
+    session: "2026-11-02",
+    skipped: null,
+    traces: [],
+    intents: [
+      { symbol: "AAA", quantity: 100, order_type: "moo", tag: "v3:e1", reason: { target_weight: 0.2, target_quantity: 100, setup: "breakout" } },
+      { symbol: "BBB", quantity: 40, order_type: "limit_day", tag: "v3:e2", reason: { target_weight: 0.1 }, limit: 25 },
+    ],
+    unsized: [{ symbol: "CCC", target_weight: 0.1, reason: "no price for the data date to convert a weight to shares" }],
+    side_changed: [{ symbol: "DDD", rule: "e2", side: "buy", price: 80, target_weight: 0.05, shares: 0 }],
+    orders: [
+      { order_id: 1, symbol: "AAA", quantity: 100, order_type: "moo", tag: "v3:e1", setup: "breakout", status: "filled", fill_price: 41.25, fill_quantity: 100, fees: 1 },
+      { order_id: 2, symbol: "BBB", quantity: 40, order_type: "limit_day", tag: "v3:e2", status: "canceled", fill_quantity: 0, fees: 0, limit: 25, expired: true },
+      { order_id: 3, symbol: "EEE", quantity: -10, order_type: "moo", tag: "v3:e1", status: "rejected", fill_quantity: 0, fees: 0 },
+    ],
+  },
+];
+
+describe("Execution (#330)", () => {
+  it("reads an order's origin from its recorded tag", () => {
+    expect(orderOrigin({ tag: "v3:e1" })).toBe("rule e1");
+    expect(orderOrigin({ tag: "v3:attach_stop:7" })).toBe("protective stop for order 7");
+    expect(orderOrigin({ tag: "" })).toBeNull();
+  });
+
+  it("shows orders per session with status counts, not-placed targets and cost totals", async () => {
+    facts.mockResolvedValue(page("execution", EXECUTION_ROWS));
+    wrap(<RunExecutionTab runId="run-1" />);
+    expect((await screen.findByTestId("run-execution-totals")).textContent).toBe(
+      "Loaded sessions: 3 orders, 1 filled, 1 rejected, 1 canceled; fees $1.00.",
+    );
+    const table = screen.getByTestId("run-execution-sessions");
+    expect(cells(within(table).getByRole("button", { name: "2026-11-02" }).closest("tr")!)).toEqual(["3", "1", "0", "1", "1", "2", "$1.00"]);
+    fireEvent.click(within(table).getByRole("button", { name: "2026-11-02" }));
+    const session = screen.getByTestId("execution-session");
+    expect(session.querySelector('[data-order="1"]')).toHaveTextContent("AAA+100mooFilled100 @ 41.25$1.00rule e1 · target 20.0% · setup breakout");
+    expect(session.querySelector('[data-order="2"]')).toHaveTextContent("limit_day · limit 25.00Canceled (expired at the close)");
+    expect(session.querySelector('[data-order="3"]')).toHaveTextContent("EEE-10mooRejected");
+    const unplaced = screen.getByTestId("execution-not-placed");
+    expect(unplaced).toHaveTextContent("CCC: no price for the data date to convert a weight to shares");
+    expect(unplaced).toHaveTextContent("DDD: rule e2: a buy decided, but at 80 the target gives 0 shares, so none was placed");
+    expect(screen.getByText(/Slippage is not recorded for this run/)).toBeTruthy();
+  });
+
+  it("says when no orders were placed", async () => {
+    facts.mockResolvedValue(page("execution", [{ session: "2026-11-02", skipped: null, traces: [], intents: [], orders: [] }]));
+    wrap(<RunExecutionTab runId="run-1" />);
+    expect(await screen.findByText("No orders were placed in these sessions.")).toBeTruthy();
+  });
+});
