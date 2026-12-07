@@ -102,6 +102,19 @@ def test_floats_round_and_mark_null_and_nan():
     assert "arrayMap" in fpm.value_hash_args(fpm.Column("a", "Array(Float32)"))[0]
 
 
+def test_floats_inside_containers_are_rounded():
+    tuple_args = fpm.value_hash_args(fpm.Column("s", "Tuple(UInt32, UInt32, Float64)"))
+    assert tuple_args == [
+        "tuple(tupleElement(`s`, 1), tupleElement(`s`, 2), "
+        "if(isNaN(tupleElement(`s`, 3)), 'nan', printf('%.8e', tupleElement(`s`, 3) + 0.)))"
+    ]
+    nested = fpm.value_hash_args(fpm.Column("s", "Tuple(a UInt8, b Array(UInt32), c Map(String, Nullable(Float64)))"))[0]
+    assert "mapValues" in nested and "'null'" in nested and "printf" in nested
+    assert fpm.value_hash_args(fpm.Column("a", "Array(String)")) == ["`a`"]
+    with pytest.raises(ValueError, match="key columns"):
+        fpm.fingerprint_query("prices", "table", COLUMNS, [])
+
+
 def test_build_state_is_in_the_schema_manifest():
     names = [path.name for path in get_schema_files()]
     assert "211-schema-build_state.sql" in names
@@ -242,6 +255,15 @@ def test_noise_below_the_rounding_keeps_the_fingerprint(ch, baseline):
     assert _fps(ch, "noisy") == baseline
 
 
+def test_a_change_in_the_ninth_significant_digit_changes_the_fingerprint(ch, baseline):
+    rows = _rows()
+    target = next(i for i, r in enumerate(rows) if r[0] == "AAA" and r[1] == max(x[1] for x in rows))
+    rows[target][2] = rows[target][2] * (1 + 2e-8)  # about 3 in the 9th significant digit
+    _make(ch, "ninth_digit", [rows])
+    day = rows[target][1]
+    assert _changed_pieces(_fps(ch, "ninth_digit"), baseline) == {("AAA",) + fpm.piece_period(day, TODAY)}
+
+
 def _changed_pieces(after, before):
     assert set(after) == set(before)
     return {key for key in before if after[key][0] != before[key][0]}
@@ -268,6 +290,19 @@ def test_an_added_or_removed_row_changes_its_piece(ch, baseline):
     assert all(not (r[0] == "AAA" and r[1] == extra[1]) for r in rows)
     _make(ch, "added", [rows + [extra]])
     assert _changed_pieces(_fps(ch, "added"), baseline) == {piece}
+
+
+def test_containers_round_their_floats_and_no_sets_gives_an_empty_map(ch):
+    ddl = "CREATE TABLE {name} (k UInt32, s Tuple(UInt32, Float64), a Array(Nullable(Float32))) ENGINE = MergeTree ORDER BY k"
+    for name, value in (("tup_a", 0.1 + 0.2), ("tup_b", 0.3)):
+        ch.command(f"DROP TABLE IF EXISTS {name}")
+        ch.command(ddl.format(name=name))
+        ch.insert(name, [[1, (7, value), [value, None]]], column_names=["k", "s", "a"])
+    fps = [fpm.piece_fingerprints(ch, fpm.table_fingerprint_query(ch, name, "table")) for name in ("tup_a", "tup_b")]
+    (fp_a, cols_a), = fps[0].values()
+    (fp_b, _), = fps[1].values()
+    assert fp_a == fp_b
+    assert cols_a == {}
 
 
 def test_null_and_nan_are_distinct(ch):
@@ -304,7 +339,7 @@ def test_date_ticker_and_table_pieces(ch, baseline):
     assert _fps(ch, "reordered_all", kind="date") == by_date
 
 
-def test_fingerprint_rows_insert_into_build_state(ch):
+def test_fingerprint_rows_insert_into_build_state(ch, baseline):
     schema = next(path for path in get_schema_files() if path.name == "211-schema-build_state.sql")
     ch.command("DROP TABLE IF EXISTS build_state")
     for statement in split_sql_statements(schema.read_text(encoding="utf-8")):

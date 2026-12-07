@@ -133,28 +133,76 @@ def _float_text(expr: str) -> str:
 def value_hash_args(column: Column) -> list[str]:
     """Arguments for ``cityHash64`` that encode one column of a row.
 
-    Floats (and arrays of floats) are rounded to 9 significant digits, with NULL and NaN as
-    distinct markers. Every other type hashes its exact value, with a separate null flag when
-    it is nullable.
+    Floats are rounded to 9 significant digits, with NULL and NaN as distinct markers, also
+    inside arrays, tuples and maps. Every other type hashes its exact value, with a separate
+    null flag when it is nullable.
     """
     ident = quote_identifier(column.name)
     inner, nullable = _unwrap(column.type)
-    if _FLOAT.match(inner):
-        if nullable:
-            return [f"if(isNull({ident}), '{_NULL_MARKER}', {_float_text(f'assumeNotNull({ident})')})"]
-        return [_float_text(ident)]
-    array = re.match(r"^Array\((.*)\)$", inner)
-    if array and not nullable:  # ClickHouse has no Nullable(Array).
-        element, element_nullable = _unwrap(array.group(1))
-        if _FLOAT.match(element):
-            if element_nullable:
-                encoded = f"if(isNull(v), '{_NULL_MARKER}', {_float_text('assumeNotNull(v)')})"
-            else:
-                encoded = _float_text("v")
-            return [f"arrayMap(v -> {encoded}, {ident})"]
-    if nullable:
+    if nullable and not _FLOAT.match(inner):
         return [f"isNull({ident})", f"assumeNotNull({ident})"]
-    return [ident]
+    return [_encode(ident, column.type, 0)]
+
+
+def _encode(expr: str, ch_type: str, depth: int) -> str:
+    """One expression that encodes ``expr`` of ``ch_type``; floats anywhere inside are rounded."""
+    inner, nullable = _unwrap(ch_type)
+    if nullable:
+        value = _encode(f"assumeNotNull({expr})", inner, depth)
+        if _FLOAT.match(inner):
+            return f"if(isNull({expr}), '{_NULL_MARKER}', {value})"
+        return f"tuple(isNull({expr}), {value})"
+    if _FLOAT.match(inner):
+        return _float_text(expr)
+    if not _HAS_FLOAT.search(inner):
+        return expr
+    var = f"_v{depth}"
+    container = re.match(r"^(Array|Tuple|Map)\((.*)\)$", inner, re.S)
+    if not container:
+        raise ValueError(f"cannot fingerprint the floats inside type {ch_type!r}")
+    name, args = container.group(1), _split_type_args(container.group(2))
+    if name == "Array":
+        return f"arrayMap({var} -> {_encode(var, args[0], depth + 1)}, {expr})"
+    if name == "Map":
+        keys = f"arrayMap({var} -> {_encode(var, args[0], depth + 1)}, mapKeys({expr}))"
+        values = f"arrayMap({var} -> {_encode(var, args[1], depth + 1)}, mapValues({expr}))"
+        return f"tuple({keys}, {values})"
+    elements = [
+        _encode(f"tupleElement({expr}, {index})", _strip_element_name(arg), depth + 1)
+        for index, arg in enumerate(args, start=1)
+    ]
+    return f"tuple({', '.join(elements)})"
+
+
+_HAS_FLOAT = re.compile(r"\b(Float32|Float64|BFloat16)\b")
+
+
+def _split_type_args(text: str) -> list[str]:
+    """Split a type's arguments at top-level commas."""
+    parts: list[str] = []
+    depth = 0
+    current: list[str] = []
+    quoted = False
+    for char in text:
+        if char == "'":
+            quoted = not quoted
+        elif not quoted and char == "(":
+            depth += 1
+        elif not quoted and char == ")":
+            depth -= 1
+        elif not quoted and char == "," and depth == 0:
+            parts.append("".join(current).strip())
+            current = []
+            continue
+        current.append(char)
+    parts.append("".join(current).strip())
+    return parts
+
+
+def _strip_element_name(arg: str) -> str:
+    """``name Type`` in a named tuple becomes ``Type``."""
+    match = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\s+(.+)$", arg, re.S)
+    return match.group(2) if match else arg
 
 
 def row_hash_sql(key_columns: Sequence[Column], value_columns: Sequence[Column]) -> str:
@@ -202,6 +250,8 @@ def fingerprint_query(
         raise ValueError(f"unknown piece kind {kind!r}; expected one of {PIECE_KINDS}")
     stored = [column for column in columns if column.name not in EXCLUDED_COLUMNS]
     by_name = {column.name: column for column in stored}
+    if not key_columns:
+        raise ValueError(f"{table}: a fingerprint needs the table's key columns; rows would hash without their key")
     missing_keys = [name for name in key_columns if name not in by_name]
     if missing_keys:
         raise ValueError(f"{table}: key columns {missing_keys} are not stored columns")
