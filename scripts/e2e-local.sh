@@ -39,6 +39,10 @@ case "${1:-}" in
   --lean) LEAN=1; shift ;;
   --serve) SERVE=1; shift ;;
 esac
+if [ "$SERVE" = 1 ] && [ "$#" -gt 0 ]; then
+  echo "--serve takes no other arguments" >&2
+  exit 2
+fi
 
 # Every run uses the one Compose project sigmarail-test-e2e, so a second run would tear
 # down the first one's stack. Refuse while any test container runs, e2e ones included;
@@ -80,6 +84,7 @@ SLOT_OWNER="${GITHUB_RUN_ID:+ci-$GITHUB_RUN_ID-}e2e-$$"
 "$ROOT/scripts/docker-slot.sh" acquire "$SLOT_OWNER" $((WAIT > WAITED ? WAIT - WAITED : 0))
 
 down() {
+  [ -n "${SLEEP_PID:-}" ] && kill "$SLEEP_PID" 2>/dev/null || true
   "$ROOT/scripts/docker-slot.sh" release "$SLOT_OWNER" || true
   if [ "${SIGMARAIL_E2E_KEEP:-0}" != 1 ]; then
     COMPOSE_PROFILES=lean $COMPOSE down -v --remove-orphans >/dev/null 2>&1 || true
@@ -87,7 +92,10 @@ down() {
     [ -n "${SIGMARAIL_E2E_LEAN_DIR:-}" ] && rm -rf "$SIGMARAIL_E2E_LEAN_DIR" 2>/dev/null || true
   fi
 }
-trap down EXIT INT TERM
+# Tear down on exit; a signal exits (running the EXIT trap) instead of resuming the script.
+trap down EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # Python for the ClickHouse seed: this checkout first, ahead of any editable installs.
 PY=${SIGMARAIL_E2E_PYTHON:-$(command -v python3.11)}
@@ -153,10 +161,13 @@ export SIGMARAIL_E2E_URL="http://127.0.0.1:${SIGMARAIL_E2E_PORT:-4310}"
 if [ "$SERVE" = 1 ]; then
   echo "Studio test stack is up: $SIGMARAIL_E2E_URL"
   echo "Sign in as ${SIGMARAIL_E2E_EMAIL:-e2e@example.com} / ${SIGMARAIL_E2E_PASSWORD:-e2e-Password-1} (local test user, synthetic data)."
-  echo "For a hot-reloading dev build against it, in another terminal:"
-  echo "  SIGMARAIL_DEV_API_TARGET=$SIGMARAIL_E2E_URL pnpm --filter webapp exec vite"
   echo "Ctrl-C stops and removes the stack."
-  while :; do sleep 3600; done
+  # Wait in the background so a signal to this shell alone (kill <pid>) runs the trap at once.
+  while :; do
+    sleep 3600 &
+    SLEEP_PID=$!
+    wait "$SLEEP_PID" || true
+  done
 fi
 cd packages/webapp
 status=0
