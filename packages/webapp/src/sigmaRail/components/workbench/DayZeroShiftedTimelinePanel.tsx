@@ -9,6 +9,7 @@ import {
 import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchRunEquityCurve, fetchRunOrders } from "../../api/backtests";
+import { fetchAsOfRange } from "../../api/screens";
 import { Button } from "@sb/webapp-core/components/ui/button";
 
 export interface ShiftedTimelineDay {
@@ -21,7 +22,28 @@ export interface ShiftedTimelineDay {
   isInitial?: boolean;
 }
 
-export function DayZeroShiftedTimelinePanel({ runId }: { runId: string }) {
+/**
+ * The dates of a run's equity curve that were trading sessions. The curve can carry flat
+ * weekend and holiday points; counting those as days misnumbers the timeline (issue #444).
+ * `sessions` is the screener's session calendar; until it is known, weekends are dropped.
+ */
+export function sessionDates(dates: string[], sessions?: Set<string> | null): string[] {
+  if (sessions && sessions.size > 0) return dates.filter((d) => sessions.has(d));
+  return dates.filter((d) => {
+    const day = new Date(`${d}T00:00:00Z`).getUTCDay();
+    return day !== 0 && day !== 6;
+  });
+}
+
+export function DayZeroShiftedTimelinePanel({
+  runId,
+  schemaVersion = null,
+}: {
+  runId: string;
+  /** The run's strategy schema. Version 3 runs count sessions and mark only their own events. */
+  schemaVersion?: number | string | null;
+}) {
+  const isV3 = Number(schemaVersion) === 3;
   const [horizonDays, setHorizonDays] = useState<number>(30);
   const [hoverDay, setHoverDay] = useState<ShiftedTimelineDay | null>(null);
 
@@ -30,6 +52,17 @@ export function DayZeroShiftedTimelinePanel({ runId }: { runId: string }) {
     queryFn: () => fetchRunEquityCurve(runId),
     enabled: Boolean(runId),
   });
+
+  const sessionsQuery = useQuery({
+    queryKey: ["as-of-range-compose"],
+    queryFn: () => fetchAsOfRange(10000),
+    staleTime: 5 * 60_000,
+    enabled: Boolean(runId) && isV3,
+  });
+  const sessions = useMemo(
+    () => (sessionsQuery.data?.length ? new Set(sessionsQuery.data) : null),
+    [sessionsQuery.data],
+  );
 
   const ordersQuery = useQuery({
     queryKey: ["run-orders", runId, "day0"],
@@ -69,7 +102,9 @@ export function DayZeroShiftedTimelinePanel({ runId }: { runId: string }) {
       byDate.set(dStr, pt.equity);
     }
 
-    const sortedDates = Array.from(byDate.keys()).sort();
+    const allDates = Array.from(byDate.keys()).sort();
+    // Schema 2 runs keep their calendar-day count (issue #444 leaves their panels as they are).
+    const sortedDates = isV3 ? sessionDates(allDates, sessions) : allDates;
     if (sortedDates.length === 0) return null;
 
     let day0DateStr = sortedDates[0];
@@ -161,7 +196,7 @@ export function DayZeroShiftedTimelinePanel({ runId }: { runId: string }) {
       linePoints,
       areaPoints,
     };
-  }, [equityQuery.data, ordersQuery.data, horizonDays]);
+  }, [equityQuery.data, ordersQuery.data, horizonDays, isV3, sessions]);
 
   const isLoading = equityQuery.isLoading || ordersQuery.isLoading;
 
@@ -337,7 +372,9 @@ export function DayZeroShiftedTimelinePanel({ runId }: { runId: string }) {
               })}
 
               {/* Day 10 Time-Stop Reference Guide */}
-              {timelineData.days.length > 10 && (
+              {/* A fixed 10-day time stop belongs to schema 2 presets; a version 3 run's exits
+                  come from its own rules, so nothing is marked here for it. */}
+              {!isV3 && timelineData.days.length > 10 && (
                 <g>
                   <line
                     x1={timelineData.scaleX(10)}
@@ -501,7 +538,7 @@ export function DayZeroShiftedTimelinePanel({ runId }: { runId: string }) {
                           <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-400 border border-emerald-500/40">
                             Strategy Peak
                           </span>
-                        ) : d.dayIndex === 10 ? (
+                        ) : !isV3 && d.dayIndex === 10 ? (
                           <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-300 border border-amber-500/40">
                             Time-Stop Window
                           </span>

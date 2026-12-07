@@ -18,6 +18,11 @@ export interface StrategyRecommendation {
   action: string;
 }
 
+/** A run of a version 3 strategy (`strategy_runs.ir_schema_version = 3`). */
+export function isVersion3Run(report: Pick<BacktestReport, "provenance">): boolean {
+  return Number(report.provenance?.ir_schema_version) === 3;
+}
+
 export type RecommendationSource = Pick<
   BacktestReport,
   "metrics" | "warnings" | "highlights"

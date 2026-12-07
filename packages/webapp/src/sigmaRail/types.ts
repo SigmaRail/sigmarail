@@ -339,7 +339,7 @@ export type BacktestReport = {
     git_commit?: string | null;
     git_branch?: string | null;
     image?: string | null;
-    ir_schema_version?: string | null;
+    ir_schema_version?: number | string | null;
     ir_content_hash?: string | null;
   };
 };
