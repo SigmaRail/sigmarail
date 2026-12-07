@@ -1,0 +1,121 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor } from "@testing-library/react";
+import { fetchRunEquityCurve, fetchRunOrders } from "../../api/backtests";
+import { fetchAsOfRange } from "../../api/screens";
+import { DayZeroShiftedTimelinePanel, sessionDates } from "./DayZeroShiftedTimelinePanel";
+
+jest.mock("../../api/backtests", () => ({ fetchRunEquityCurve: jest.fn(), fetchRunOrders: jest.fn() }));
+jest.mock("../../api/screens", () => ({ fetchAsOfRange: jest.fn() }));
+
+/** Every calendar date from `from` to `to`, inclusive. */
+function calendar(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let t = Date.parse(`${from}T00:00:00Z`); t <= Date.parse(`${to}T00:00:00Z`); t += 86_400_000) {
+    out.push(new Date(t).toISOString().slice(0, 10));
+  }
+  return out;
+}
+const weekday = (d: string) => ![0, 6].includes(new Date(`${d}T00:00:00Z`).getUTCDay());
+
+// The curve has a point for every calendar day, weekends and Presidents' Day (2025-02-17) included.
+const CURVE = calendar("2025-02-07", "2025-02-25");
+const HOLIDAY = "2025-02-17";
+const SESSIONS = CURVE.filter((d) => weekday(d) && d !== HOLIDAY);
+
+function renderPanel({
+  isV3,
+  buyAt = "2025-02-07T15:00:00Z",
+  sessions = SESSIONS,
+}: {
+  isV3: boolean;
+  buyAt?: string;
+  sessions?: string[] | Promise<string[]>;
+}) {
+  (fetchRunEquityCurve as jest.Mock).mockResolvedValue({
+    points: CURVE.map((d, i) => ({ t: Date.parse(`${d}T21:00:00Z`) / 1000, equity: 100_000 + i * 100 })),
+  });
+  (fetchRunOrders as jest.Mock).mockResolvedValue({
+    orders: [{ status: "filled", direction: "buy", time: Date.parse(buyAt) / 1000 }],
+  });
+  (fetchAsOfRange as jest.Mock).mockImplementation(() =>
+    sessions instanceof Promise ? sessions : Promise.resolve([...sessions].reverse()),
+  );
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <DayZeroShiftedTimelinePanel runId="run-1" isV3={isV3} />
+    </QueryClientProvider>,
+  );
+}
+
+/** The table's "Day N" for each date it shows, in order. */
+function dayRows(): Array<[string, string]> {
+  return screen
+    .getAllByRole("row")
+    .slice(1)
+    .map((row) => {
+      const cells = row.querySelectorAll("td");
+      return [cells[0]!.textContent!.trim(), cells[1]!.textContent!.trim()] as [string, string];
+    });
+}
+
+describe("sessionDates (issue #444)", () => {
+  it("drops weekends while the calendar is unknown", () => {
+    expect(sessionDates(["2025-01-24", "2025-01-25", "2025-01-26", "2025-01-27"])).toEqual(["2025-01-24", "2025-01-27"]);
+  });
+
+  it("uses the calendar where it reaches, and weekdays beyond it", () => {
+    const sessions = new Set(["2025-02-13", "2025-02-14", "2025-02-18"]);
+    expect(
+      sessionDates(["2025-02-12", "2025-02-13", "2025-02-14", "2025-02-15", "2025-02-17", "2025-02-18", "2025-02-19", "2025-02-22"], sessions),
+    ).toEqual(["2025-02-12", "2025-02-13", "2025-02-14", "2025-02-18", "2025-02-19"]);
+  });
+});
+
+describe("DayZeroShiftedTimelinePanel (issue #444)", () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it("numbers a version 3 run's sessions, skipping weekends and holidays, with no time stop", async () => {
+    renderPanel({ isV3: true });
+    await waitFor(() => expect(dayRows().length).toBeGreaterThan(0));
+    const rows = dayRows();
+    expect(rows.map(([, date]) => date)).toEqual(SESSIONS);
+    expect(rows.slice(0, 7)).toEqual([
+      ["Day 0", "2025-02-07"],
+      ["Day 1", "2025-02-10"],
+      ["Day 2", "2025-02-11"],
+      ["Day 3", "2025-02-12"],
+      ["Day 4", "2025-02-13"],
+      ["Day 5", "2025-02-14"],
+      ["Day 6", "2025-02-18"],
+    ]);
+    expect(screen.queryByText(/Time-Stop/)).toBeNull();
+  });
+
+  it("starts Day 0 at the next session when the first buy's date isn't one", async () => {
+    renderPanel({ isV3: true, buyAt: "2025-02-15T01:00:00Z" });
+    await waitFor(() => expect(dayRows().length).toBeGreaterThan(0));
+    expect(dayRows()[0]).toEqual(["Day 0", "2025-02-18"]);
+  });
+
+  it("keeps sessions after the calendar's newest date", async () => {
+    renderPanel({ isV3: true, sessions: SESSIONS.filter((d) => d <= "2025-02-20") });
+    await waitFor(() => expect(dayRows().length).toBeGreaterThan(0));
+    expect(dayRows().map(([, date]) => date).slice(-3)).toEqual(["2025-02-21", "2025-02-24", "2025-02-25"]);
+  });
+
+  it("waits for the calendar before numbering a version 3 run", async () => {
+    renderPanel({ isV3: true, sessions: new Promise<string[]>(() => undefined) });
+    await waitFor(() => expect(fetchRunEquityCurve).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryAllByRole("row")).toHaveLength(0);
+  });
+
+  it("keeps the schema 2 panel as it was", async () => {
+    renderPanel({ isV3: false });
+    await waitFor(() => expect(dayRows().length).toBeGreaterThan(0));
+    expect(dayRows()[1]).toEqual(["Day 1", "2025-02-08"]);
+    expect(screen.getAllByText(/Time-Stop/).length).toBeGreaterThan(0);
+    expect(fetchAsOfRange).not.toHaveBeenCalled();
+  });
+});

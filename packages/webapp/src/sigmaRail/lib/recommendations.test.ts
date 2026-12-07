@@ -1,4 +1,4 @@
-import { buildBacktestRecommendations } from "./recommendations";
+import { buildBacktestRecommendations, isVersion3Run } from "./recommendations";
 import type { BacktestReport } from "../types";
 
 function report(metrics: BacktestReport["metrics"]): BacktestReport {
@@ -99,5 +99,16 @@ describe("buildBacktestRecommendations", () => {
       const order = { action: 0, watch: 1, info: 2 };
       return order[a] - order[b];
     }));
+  });
+});
+describe("isVersion3Run (issue #444)", () => {
+  it("tells version 3 runs, whose recommendations are hidden, from schema 2 runs", () => {
+    expect(isVersion3Run({ provenance: { ir_schema_version: 3 } })).toBe(true);
+    expect(isVersion3Run({ provenance: { ir_schema_version: "3" } })).toBe(true);
+    expect(isVersion3Run({ provenance: { ir_schema_version: 2 } })).toBe(false);
+    expect(isVersion3Run({ provenance: { ir_schema_version: null } })).toBe(false);
+    expect(isVersion3Run({})).toBe(false);
+    // Some version 3 runs were written without the schema version; their session record says so.
+    expect(isVersion3Run({ provenance: { ir_schema_version: null }, v3_sessions: { kind: "sessions" } })).toBe(true);
   });
 });

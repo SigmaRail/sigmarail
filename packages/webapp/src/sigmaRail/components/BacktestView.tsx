@@ -44,6 +44,7 @@ import { UniversalCandidateExplorer, type CandidateItem } from "./workbench/Univ
 import { BenchmarkComparisonPanel } from "./workbench/BenchmarkComparisonPanel";
 import { DayZeroShiftedTimelinePanel } from "./workbench/DayZeroShiftedTimelinePanel";
 import { RecommendationsPanel } from "./RecommendationsPanel";
+import { isVersion3Run } from "../lib/recommendations";
 import { UnderwaterDrawdownPanel } from "./workbench/UnderwaterDrawdownPanel";
 import { AssetAllocationTreemap } from "./workbench/AssetAllocationTreemap";
 import { PortfolioExposurePanel } from "./workbench/PortfolioExposurePanel";
@@ -536,8 +537,11 @@ function ReportPanel({
       {/* OVERVIEW SUBTAB */}
       {runSubTab === "overview" ? (
         <>
-          {/* 0. Actionable Recommendations */}
-          <RecommendationsPanel report={report} />
+          {/* 0. Actionable Recommendations. They speak in schema 2 settings (alpha model type,
+              trailing stops, breakeven ratchet, tranche targets), which a version 3 strategy
+              doesn't have, so they are hidden for version 3 runs until they can name the run's
+              own rules (issue #444). */}
+          {isVersion3Run(report) ? null : <RecommendationsPanel report={report} />}
 
           {/* 1. Benchmark Comparison & Active Risk Card */}
           <section className="mb-4">
@@ -546,7 +550,7 @@ function ReportPanel({
 
           {/* 1b. Shifted Timeline Matrix (Day 0 Baseline) */}
           <section className="mb-4">
-            <DayZeroShiftedTimelinePanel runId={report.run_id} />
+            <DayZeroShiftedTimelinePanel runId={report.run_id} isV3={isVersion3Run(report)} />
           </section>
 
           {/* 2. Underwater Drawdown & Recovery Analysis */}

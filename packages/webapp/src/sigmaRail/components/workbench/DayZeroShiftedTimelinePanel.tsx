@@ -9,6 +9,7 @@ import {
 import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchRunEquityCurve, fetchRunOrders } from "../../api/backtests";
+import { fetchAsOfRange } from "../../api/screens";
 import { Button } from "@sb/webapp-core/components/ui/button";
 
 export interface ShiftedTimelineDay {
@@ -21,7 +22,37 @@ export interface ShiftedTimelineDay {
   isInitial?: boolean;
 }
 
-export function DayZeroShiftedTimelinePanel({ runId }: { runId: string }) {
+function isWeekday(date: string): boolean {
+  const day = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return day !== 0 && day !== 6;
+}
+
+/**
+ * The dates of a run's equity curve that were trading sessions. The curve can carry flat
+ * weekend and holiday points; counting those as days misnumbers the timeline (issue #444).
+ * `sessions` is the screener's session calendar. It decides only the dates it covers; dates
+ * outside it (a run newer than the screener's last load, or older than its first) and every
+ * date while it is unknown fall back to dropping weekends, so no real session is lost.
+ */
+export function sessionDates(dates: string[], sessions?: Set<string> | null): string[] {
+  if (!sessions || sessions.size === 0) return dates.filter(isWeekday);
+  let first = "";
+  let last = "";
+  for (const d of sessions) {
+    if (!first || d < first) first = d;
+    if (!last || d > last) last = d;
+  }
+  return dates.filter((d) => (d >= first && d <= last ? sessions.has(d) : isWeekday(d)));
+}
+
+export function DayZeroShiftedTimelinePanel({
+  runId,
+  isV3 = false,
+}: {
+  runId: string;
+  /** A version 3 run: count sessions and mark only the run's own events (issue #444). */
+  isV3?: boolean;
+}) {
   const [horizonDays, setHorizonDays] = useState<number>(30);
   const [hoverDay, setHoverDay] = useState<ShiftedTimelineDay | null>(null);
 
@@ -30,6 +61,17 @@ export function DayZeroShiftedTimelinePanel({ runId }: { runId: string }) {
     queryFn: () => fetchRunEquityCurve(runId),
     enabled: Boolean(runId),
   });
+
+  const sessionsQuery = useQuery({
+    queryKey: ["as-of-range-compose"],
+    queryFn: () => fetchAsOfRange(10000),
+    staleTime: 5 * 60_000,
+    enabled: Boolean(runId) && isV3,
+  });
+  const sessions = useMemo(
+    () => (sessionsQuery.data?.length ? new Set(sessionsQuery.data) : null),
+    [sessionsQuery.data],
+  );
 
   const ordersQuery = useQuery({
     queryKey: ["run-orders", runId, "day0"],
@@ -69,18 +111,17 @@ export function DayZeroShiftedTimelinePanel({ runId }: { runId: string }) {
       byDate.set(dStr, pt.equity);
     }
 
-    const sortedDates = Array.from(byDate.keys()).sort();
+    const allDates = Array.from(byDate.keys()).sort();
+    // Schema 2 runs keep their calendar-day count (issue #444 leaves their panels as they are).
+    const sortedDates = isV3 ? sessionDates(allDates, sessions) : allDates;
     if (sortedDates.length === 0) return null;
 
     let day0DateStr = sortedDates[0];
     if (firstBuyTs !== null) {
+      // Day 0 is the first counted date on or after the first buy, never a dropped date.
       const buyDStr = new Date(firstBuyTs * 1000).toISOString().slice(0, 10);
-      if (byDate.has(buyDStr)) {
-        day0DateStr = buyDStr;
-      } else {
-        const found = sortedDates.find((d) => d >= buyDStr);
-        if (found) day0DateStr = found;
-      }
+      const found = sortedDates.find((d) => d >= buyDStr);
+      if (found) day0DateStr = found;
     }
 
     const day0Idx = sortedDates.indexOf(day0DateStr);
@@ -161,9 +202,11 @@ export function DayZeroShiftedTimelinePanel({ runId }: { runId: string }) {
       linePoints,
       areaPoints,
     };
-  }, [equityQuery.data, ordersQuery.data, horizonDays]);
+  }, [equityQuery.data, ordersQuery.data, horizonDays, isV3, sessions]);
 
-  const isLoading = equityQuery.isLoading || ordersQuery.isLoading;
+  // A version 3 run waits for the calendar, so day numbers don't shift once it arrives;
+  // if the calendar fails, weekends are still dropped.
+  const isLoading = equityQuery.isLoading || ordersQuery.isLoading || (isV3 && sessionsQuery.isLoading);
 
   return (
     <div className="flex flex-col rounded-lg border border-line bg-surface shadow-sm overflow-hidden">
@@ -337,7 +380,9 @@ export function DayZeroShiftedTimelinePanel({ runId }: { runId: string }) {
               })}
 
               {/* Day 10 Time-Stop Reference Guide */}
-              {timelineData.days.length > 10 && (
+              {/* A fixed 10-day time stop belongs to schema 2 presets; a version 3 run's exits
+                  come from its own rules, so nothing is marked here for it. */}
+              {!isV3 && timelineData.days.length > 10 && (
                 <g>
                   <line
                     x1={timelineData.scaleX(10)}
@@ -501,7 +546,7 @@ export function DayZeroShiftedTimelinePanel({ runId }: { runId: string }) {
                           <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-400 border border-emerald-500/40">
                             Strategy Peak
                           </span>
-                        ) : d.dayIndex === 10 ? (
+                        ) : !isV3 && d.dayIndex === 10 ? (
                           <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-300 border border-amber-500/40">
                             Time-Stop Window
                           </span>
