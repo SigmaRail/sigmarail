@@ -14,6 +14,7 @@ jest.mock("../../api/screens", () => ({
   fetchAsOfRange: jest.fn(),
   fetchUniverseRangeSummary: jest.fn(),
   fetchUniverseSectorRangeSummary: jest.fn(),
+  fetchStockIntrospection: jest.fn(() => new Promise(() => {})),
 }));
 jest.mock("../../api/strategyV3", () => ({
   fetchV3UniverseMembers: jest.fn(),
@@ -161,9 +162,9 @@ test("selecting a row charts that ticker; the range controls drive the visible d
   await waitFor(() => expect(engineProps[engineProps.length - 1]!.visibleRange.from).toBe("2026-08-27"));
   expect(screen.getByTestId("price-engine")).toHaveTextContent(/^BBB/);
 
-  // The stock review opens from the chart, for the charted ticker.
+  // The stock review opens from the chart, as the summary panel for the charted ticker.
   fireEvent.click(screen.getByRole("button", { name: "Stock review" }));
-  expect(await screen.findByText("review BBB")).toBeTruthy();
+  expect((await screen.findByTestId("v3-quick-look")).getAttribute("aria-label")).toBe("BBB quick look");
 });
 
 

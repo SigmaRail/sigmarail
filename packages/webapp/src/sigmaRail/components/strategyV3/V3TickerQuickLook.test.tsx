@@ -1,48 +1,97 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { V3TickerQuickLook } from "./V3TickerQuickLook";
+
+import { fetchStockIntrospection } from "../../api/screens";
+import { V3TickerQuickLook, closesUpTo, periodReturn } from "./V3TickerQuickLook";
 
 jest.mock("@sb/webapp-core/hooks", () => ({ useGenerateLocalePath: () => (path: string) => `/en/${path}` }));
-jest.mock("../workbench/StockIntrospectionPanel", () => ({
-  StockIntrospectionPanel: ({ ticker, asOfDate }: { ticker: string; asOfDate: string }) => (
-    <div data-testid="full-chart">{`${ticker} ${asOfDate}`}</div>
-  ),
-}));
+jest.mock("../../api/screens", () => ({ fetchStockIntrospection: jest.fn() }));
+jest.mock("../workbench/BookmarkButton", () => ({ BookmarkButton: () => null }));
+
+const overview = fetchStockIntrospection as jest.Mock;
+
+/** 300 sessions rising by 1 a day to 2026-12-04, then two sessions after it. */
+function series() {
+  const out = [];
+  const start = Date.UTC(2025, 9, 1);
+  for (let i = 0; i < 300; i++) {
+    const time = new Date(start + i * 86_400_000).toISOString().slice(0, 10);
+    out.push({ time, open: 100 + i, high: 100 + i, low: 100 + i, close: 100 + i, volume: 1 });
+  }
+  out[out.length - 1]!.time = "2026-12-04";
+  out.push({ time: "2026-12-05", open: 1, high: 1, low: 1, close: 1, volume: 1 });
+  return out;
+}
+
+beforeEach(() => {
+  overview.mockReset();
+  overview.mockResolvedValue({
+    ticker: "BBB",
+    as_of: "2026-12-04",
+    company_name: "Bravo Corp",
+    sector: "Technology",
+    industry: "Software",
+    as_of_kpis: { close: 399, rs_rating: 92, mrt_roe: 0.21 },
+    chart_series: series(),
+  });
+});
 
 const TICKERS = ["AAA", "BBB", "CCC"];
+
+function Providers({ children }: { children: React.ReactNode }) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+}
+const renderWithClient = (ui: React.ReactElement) => render(ui, { wrapper: Providers });
 
 function renderQuickLook(ticker = "BBB") {
   const onStep = jest.fn();
   const onClose = jest.fn();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <V3TickerQuickLook
-      ticker={ticker}
-      asOf="2026-12-04"
-      tickers={TICKERS}
-      row={{ ticker, rs_rating: 92, price_above_sma200d: true }}
-      fields={["ticker", "rs_rating", "price_above_sma200d"]}
-      chartOrigin={{ kind: "strategy", id: "rs-leaders", revision: "3f2a91c0b7aa" }}
-      onStep={onStep}
-      onClose={onClose}
-    />,
+    <QueryClientProvider client={client}>
+      <V3TickerQuickLook
+        ticker={ticker}
+        asOf="2026-12-04"
+        tickers={TICKERS}
+        row={{ ticker, rs_rating: 92, price_above_sma200d: true }}
+        fields={["ticker", "rs_rating", "price_above_sma200d"]}
+        chartOrigin={{ kind: "strategy", id: "rs-leaders", revision: "3f2a91c0b7aa" }}
+        onStep={onStep}
+        onClose={onClose}
+      />
+    </QueryClientProvider>
   );
   return { onStep, onClose };
 }
 
 describe("V3TickerQuickLook (issue #474)", () => {
-  it("shows the full chart for the ticker on the results' date, and why it is in", () => {
+  it("summarises the ticker on the results' date: why it is in, sparkline, returns, technicals and fundamentals", async () => {
     renderQuickLook();
-    expect(screen.getByTestId("full-chart").textContent).toBe("BBB 2026-12-04");
+    expect(await screen.findByText("Bravo Corp · Technology · Software")).toBeTruthy();
+    expect(overview).toHaveBeenCalledWith("BBB", "2026-12-04", expect.any(Number), 0, false);
+    expect(screen.getByTestId("v3-quick-look-sparkline")).toBeTruthy();
+    const returns = screen.getByTestId("v3-quick-look-returns").textContent ?? "";
+    // 399 now; 394 five sessions back. Sessions after the results' date are left out.
+    expect(returns).toContain(`1 week+${((399 / 394 - 1) * 100).toFixed(1)}%`);
+    expect(returns).toContain(`1 year+${((399 / 147 - 1) * 100).toFixed(1)}%`);
+    expect(screen.getByText("RS").nextSibling?.textContent).toBe("92");
+    expect(screen.getByText("ROE").nextSibling?.textContent).toBe("+21.0%");
+    // The full chart is the advanced chart, not part of this panel.
+    expect(screen.queryByRole("heading", { name: "Yearly earnings" })).toBeNull();
     const why = screen.getByTestId("v3-quick-look-why");
     expect(why.textContent).toMatch(/In the query's results on 2026-12-04, row 2 of 3\./);
     expect(why.textContent).toMatch(/rs_rating92/);
     expect(why.textContent).not.toMatch(/ticker/);
   });
 
-  it("opens the same chart in a new tab, carrying where it came from", () => {
+  it("opens the advanced chart in a new tab, carrying where it came from", () => {
     renderQuickLook();
-    const link = screen.getByRole("link", { name: "Open in new tab" });
+    const link = screen.getByRole("link", { name: "Open advanced chart" });
     expect(link.getAttribute("target")).toBe("_blank");
-    expect(link.getAttribute("href")).toBe("/en/stock/BBB/chart?as_of=2026-12-04&from=strategy%3Ars-leaders%403f2a91c0b7aa");
+    expect(link.getAttribute("href")).toBe(
+      "/en/stock/BBB/chart?as_of=2026-12-04&from=strategy%3Ars-leaders%403f2a91c0b7aa"
+    );
   });
 
   it("steps with Up and Down, and closes with Esc", () => {
@@ -73,11 +122,18 @@ describe("V3TickerQuickLook (issue #474)", () => {
 
   it("says plainly when the ticker isn't in the results", () => {
     const onStep = jest.fn();
-    render(
-      <V3TickerQuickLook ticker="ZZZ" asOf="2026-12-04" tickers={TICKERS} row={null} fields={["ticker", "rs_rating"]}
-        onStep={onStep} onClose={jest.fn()} />,
+    renderWithClient(
+      <V3TickerQuickLook
+        ticker="ZZZ"
+        asOf="2026-12-04"
+        tickers={TICKERS}
+        row={null}
+        fields={["ticker", "rs_rating"]}
+        onStep={onStep}
+        onClose={jest.fn()}
+      />
     );
-    expect(screen.getByTestId("v3-quick-look-why").textContent).toBe("Not in the query's results on 2026-12-04.");
+    expect(screen.getByTestId("v3-quick-look-why").textContent).toBe("Why it is inNot in the query's results on 2026-12-04.");
     fireEvent.keyDown(window, { key: "ArrowDown" });
     expect(onStep).not.toHaveBeenCalled();
   });
@@ -86,8 +142,16 @@ describe("V3TickerQuickLook (issue #474)", () => {
     const opener = document.createElement("button");
     document.body.appendChild(opener);
     opener.focus();
-    const { unmount } = render(
-      <V3TickerQuickLook ticker="BBB" asOf="2026-12-04" tickers={TICKERS} row={null} fields={[]} onStep={jest.fn()} onClose={jest.fn()} />,
+    const { unmount } = renderWithClient(
+      <V3TickerQuickLook
+        ticker="BBB"
+        asOf="2026-12-04"
+        tickers={TICKERS}
+        row={null}
+        fields={[]}
+        onStep={jest.fn()}
+        onClose={jest.fn()}
+      />
     );
     const dialog = screen.getByRole("dialog", { name: "BBB quick look" });
     expect(document.activeElement).toBe(dialog);
@@ -106,11 +170,42 @@ describe("V3TickerQuickLook (issue #474)", () => {
 
   it("stops listening for keys once closed", () => {
     const onStep = jest.fn();
-    const { unmount } = render(
-      <V3TickerQuickLook ticker="BBB" asOf="2026-12-04" tickers={TICKERS} row={null} fields={[]} onStep={onStep} onClose={jest.fn()} />,
+    const { unmount } = renderWithClient(
+      <V3TickerQuickLook
+        ticker="BBB"
+        asOf="2026-12-04"
+        tickers={TICKERS}
+        row={null}
+        fields={[]}
+        onStep={onStep}
+        onClose={jest.fn()}
+      />
     );
     unmount();
     fireEvent.keyDown(window, { key: "ArrowDown" });
     expect(onStep).not.toHaveBeenCalled();
+  });
+
+  it("says when the summary can't load, with Retry", async () => {
+    overview.mockRejectedValue(new Error("Server unavailable"));
+    renderQuickLook();
+    expect((await screen.findByTestId("v3-quick-look-error")).textContent).toMatch(/Could not load BBB's summary/);
+    expect(screen.getByRole("button", { name: /Retry/ })).toBeTruthy();
+  });
+});
+
+describe("quick look returns", () => {
+  it("uses closes up to the date and needs enough history", () => {
+    const closes = closesUpTo(
+      [
+        { time: "2026-12-03", open: 0, high: 0, low: 0, close: 10, volume: 0 },
+        { time: "2026-12-01", open: 0, high: 0, low: 0, close: 8, volume: 0 },
+        { time: "2026-12-05", open: 0, high: 0, low: 0, close: 99, volume: 0 },
+      ],
+      "2026-12-04"
+    );
+    expect(closes).toEqual([8, 10]);
+    expect(periodReturn(closes, 1)).toBeCloseTo(25);
+    expect(periodReturn(closes, 2)).toBeNull();
   });
 });
