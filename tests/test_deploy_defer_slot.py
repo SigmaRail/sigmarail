@@ -18,34 +18,62 @@ def _function(name: str) -> str:
     return match.group(0)
 
 
-def _busy_reason(tmp_path: Path, slot_status: str) -> str:
-    # A stub docker-slot.sh that prints the given `status` line; no Docker is touched.
+def _busy_reason(tmp_path: Path, acquire_rc: int, status: str) -> tuple[str, list[str]]:
+    """Run busy_reason against a stub docker-slot.sh; no Docker is touched.
+
+    The stub's acquire exits with acquire_rc (0 free, or a stale holder it cleared; 3 a real
+    holder), status prints the given line, and every call is logged.
+    """
+    log = tmp_path / "calls.log"
     slot = tmp_path / "docker-slot.sh"
-    slot.write_text(f"#!/bin/sh\n[ \"$1\" = status ] && printf '%s\\n' '{slot_status}'\n")
+    slot.write_text(
+        "#!/bin/sh\n"
+        f'echo "$*" >> "{log}"\n'
+        'case "$1" in\n'
+        f"  acquire) exit {acquire_rc} ;;\n"
+        f"  status) printf '%s\\n' '{status}' ;;\n"
+        "esac\n"
+    )
     slot.chmod(0o755)
     program = f'SLOT="{slot}"\n{_function("busy_reason")}busy_reason backtest-worker\n'
-    result = subprocess.run(["/bin/bash", "-c", program], capture_output=True, text=True, check=False)  # the script reads only stdout
-    return result.stdout.strip()
+    # The deploy script reads only the reason it prints, never the exit status.
+    result = subprocess.run(["/bin/bash", "-c", program], capture_output=True, text=True, check=False)
+    calls = log.read_text().splitlines() if log.exists() else []
+    return result.stdout.strip(), calls
 
 
 @pytest.mark.parametrize(
     ("status", "reason"),
     [
-        ("held: 1|test|ci-123-lean-smoke|2026-12-07T17:10:00|-|1800|-", "a test run holds the Docker slot"),
-        ("held: 2|live|worker|2026-12-07T17:10:00|lean_cli_1|1800|-", "a live backtest holds the Docker slot"),
-        ("held: 3||someone|2026-12-07T17:10:00|-|1800|-", "the Docker slot is held"),
-        ("free", ""),
+        ("held: 1|test|ci-123-lean-smoke|1765127400|-|1765129200|end", "a test run holds the Docker slot"),
+        ("held: 2|live|worker|1765127400|lean_cli_1||end", "a live backtest holds the Docker slot"),
+        ("held: 3||someone|1765127400|||end", "the Docker slot is held"),
     ],
 )
-def test_any_slot_holder_is_a_reason_to_defer_the_worker(tmp_path: Path, status: str, reason: str) -> None:
-    assert _busy_reason(tmp_path, status) == reason
+def test_a_held_slot_defers_the_worker_whoever_holds_it(tmp_path: Path, status: str, reason: str) -> None:
+    got, calls = _busy_reason(tmp_path, 3, status)
+    assert got == reason
+    assert not any(call.startswith("release") for call in calls), "the probe took nothing to give back"
+
+
+def test_a_free_or_stale_slot_is_given_straight_back_and_defers_nothing(tmp_path: Path) -> None:
+    # acquire clears a stale holder itself, so a crashed run's slot never defers forever.
+    got, calls = _busy_reason(tmp_path, 0, "free")
+    assert got == ""
+    assert calls == ["acquire deploy-probe 0 60", "release deploy-probe"]
+
+
+def test_a_slot_error_leaves_the_decision_to_take_slot(tmp_path: Path) -> None:
+    got, calls = _busy_reason(tmp_path, 2, "free")
+    assert got == ""
+    assert not any(call.startswith("release") for call in calls)
 
 
 def test_the_reason_reads_the_same_whoever_owns_a_test_run(tmp_path: Path) -> None:
-    # The deferral is printed only when its text changes, so it must not carry the owner.
-    first = _busy_reason(tmp_path, "held: 1|test|ci-111-e2e-lean|2026-12-07T17:10:00|-|1800|-")
-    second = _busy_reason(tmp_path, "held: 9|test|e2e-4242|2026-12-07T17:20:00|-|1800|-")
-    assert first == second
+    # A deferral is printed only when its text changes, so it must not carry the owner.
+    first, _ = _busy_reason(tmp_path, 3, "held: 1|test|ci-111-e2e-lean|1765127400|-|1765129200|end")
+    second, _ = _busy_reason(tmp_path, 3, "held: 9|test|e2e-4242|1765128000|-|1765135200|end")
+    assert first == second != ""
 
 
 def test_a_busy_service_is_deferred_before_any_build_or_recreate() -> None:
