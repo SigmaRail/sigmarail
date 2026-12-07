@@ -29,14 +29,11 @@ from sigmarail.fingerprints import (
     EXCLUDED_COLUMNS,
     NO_PERIOD,
     Column,
-    month_pieces_from,
-    period_end_sql,
-    period_start_sql,
+    _unwrap,
     quote_identifier,
     quote_string,
     row_hash_sql,
     table_columns,
-    table_shape,
 )
 
 logger = logging.getLogger(__name__)
@@ -52,7 +49,8 @@ DELETE_PIECES_PER_STATEMENT = 500
 
 CAUSES = ("fingerprint", "build_id", "missing")
 
-_DATE_TYPE = re.compile(r"^(?:Nullable\()?(?:LowCardinality\()?(Date|Date32)\)*$")
+_DATE_TYPES = re.compile(r"^(Date|Date32)$")
+_PLAIN_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 PieceKey = Tuple[str, date, date]  # (ticker, period_start, period_end)
 
@@ -86,20 +84,62 @@ class AuditReport:
     checked: Dict[str, int] = field(default_factory=dict)  # table -> state pieces checked
     findings: List[Finding] = field(default_factory=list)
     skipped: Dict[str, str] = field(default_factory=dict)  # table -> reason
+    errors: Dict[str, str] = field(default_factory=dict)  # table -> error; the table was not audited
     deleted: int = 0
 
     @property
     def passed(self) -> bool:
-        return not self.findings
+        return not self.findings and not self.errors
 
 
 # --- reading a target ------------------------------------------------------------------------
 
 
 def date_key_column(columns: Sequence[Column], keys: Sequence[str]) -> Optional[str]:
-    """The first ``Date`` or ``Date32`` column of the table's key: the column pieces are dated by."""
-    types = {column.name: column.type for column in columns}
-    return next((key for key in keys if _DATE_TYPE.match(types.get(key, ""))), None)
+    """The column a table's pieces are dated by: the first ``Date`` or ``Date32`` column of its key.
+
+    This is the rule the fingerprint writer uses to choose ``fingerprint_query``'s ``date_column``
+    (#409), so the audit groups rows into the same pieces.
+    """
+    types = {column.name: _unwrap(column.type)[0] for column in columns}
+    return next((key for key in keys if _DATE_TYPES.match(types.get(key, ""))), None)
+
+
+def target_shape(client, table: str) -> Tuple[List[str], bool]:
+    """``table``'s key columns and whether reading it needs ``FINAL``.
+
+    As :func:`sigmarail.fingerprints.table_shape`, but a key written ``ORDER BY (date)``, which
+    ``system.tables`` can report with its parentheses, reads as ``date``.
+    """
+    rows = client.query(
+        "SELECT sorting_key, engine FROM system.tables "
+        f"WHERE database = currentDatabase() AND name = {quote_string(table)}"
+    ).result_rows
+    if not rows:
+        raise ValueError(f"table {table!r} does not exist")
+    sorting_key, engine = rows[0]
+    text = sorting_key.strip()
+    if text.startswith("(") and text.endswith(")") and text.count("(") == 1:
+        text = text[1:-1]
+    keys = [part.strip().strip("`") for part in text.split(",") if part.strip()]
+    expressions = [key for key in keys if not _PLAIN_NAME.match(key)]
+    if expressions:
+        raise ValueError(f"{table}: sorting key has expressions {expressions}")
+    final = engine.endswith("MergeTree") and engine not in ("MergeTree", "ReplicatedMergeTree")
+    return keys, final
+
+
+def _periods_sql(periods: Sequence[Tuple[date, date]]) -> Tuple[str, str]:
+    """Array literals of the recorded periods' first and last days, sorted, after checking they don't overlap."""
+    ordered = sorted(set(periods))
+    for (first, last), (next_first, _) in zip(ordered, ordered[1:]):
+        if next_first <= last:
+            raise ValueError(f"recorded periods overlap: {first}..{last} and {next_first}")
+    if any(last < first for first, last in ordered):
+        raise ValueError("a recorded period ends before it starts")
+    starts = ", ".join(f"toDate('{first.isoformat()}')" for first, _ in ordered)
+    ends = ", ".join(f"toDate('{last.isoformat()}')" for _, last in ordered)
+    return f"[{starts}]", f"[{ends}]"
 
 
 def audit_query(
@@ -108,59 +148,72 @@ def audit_query(
     columns: Sequence[Column],
     key_columns: Sequence[str],
     *,
-    today: date,
     date_column: Optional[str],
+    periods: Sequence[Tuple[date, date]] = (),
     final: bool = True,
     where: Optional[str] = None,
 ) -> str:
     """One row per piece of ``table``: its key, ``fp`` and the distinct ``build_id``s of its rows.
 
-    ``fp`` is computed exactly as :func:`sigmarail.fingerprints.fingerprint_query` computes it
-    (same row hash, same grouping), so it compares with ``build_state.fp``.
+    A ``ticker_period`` row belongs to the recorded period that holds its date: ``periods`` are
+    the (first, last) days ``build_state`` records for the table, so the pieces are the ones that
+    were built, whatever today's month/year boundary is (ADR 0068 rule 11). Rows outside every
+    recorded period belong to pieces that were never built; they are left out.
+
+    ``fp`` is computed as :func:`sigmarail.fingerprints.fingerprint_query` computes it (same row
+    hash over the same rows), so it compares with ``build_state.fp``.
     """
     stored = [column for column in columns if column.name not in EXCLUDED_COLUMNS]
     by_name = {column.name: column for column in stored}
     keys = [by_name[name] for name in key_columns]
     if BUILD_ID_COLUMN not in {column.name for column in columns}:
         raise ValueError(f"{table} has no {BUILD_ID_COLUMN} column")
-    no_period = f"toDate('{NO_PERIOD.isoformat()}')"
-    if kind == "ticker_period":
-        ticker_expr, start_expr, end_expr = "toString(`ticker`)", period_start_sql(quote_identifier(date_column), today), period_end_sql("_period_start", today)
-    elif kind == "date":
-        ticker_expr, start_expr, end_expr = "''", f"toDate({quote_identifier(date_column)})", "_period_start"
-    elif kind == "ticker":
-        ticker_expr, start_expr, end_expr = "toString(`ticker`)", no_period, no_period
-    elif kind == "table":
-        ticker_expr, start_expr, end_expr = "''", no_period, no_period
-    else:
-        raise ValueError(f"unknown piece kind {kind!r}")
     if kind in ("ticker_period", "date") and not date_column:
         raise ValueError(f"{table}: a {kind} piece needs a date column in the table's key")
+    no_period = f"toDate('{NO_PERIOD.isoformat()}')"
+    day = f"toDate({quote_identifier(date_column)})" if date_column else ""
+    conditions = [where] if where else []
+    if kind == "ticker_period":
+        if not periods:
+            raise ValueError(f"{table}: a ticker_period audit needs the recorded periods")
+        starts, ends = _periods_sql(periods)
+        index = f"arrayLastIndex(x -> x <= {day}, {starts})"
+        ticker_expr = "toString(`ticker`)"
+        start_expr = f"{starts}[_period_index]"
+        end_expr = f"{ends}[_period_index]"
+        extra = f"{index} AS _period_index, "
+        conditions.append(f"_period_index > 0 AND {day} <= {ends}[_period_index]")
+    elif kind == "date":
+        ticker_expr, start_expr, end_expr, extra = "''", day, day, ""
+    elif kind == "ticker":
+        ticker_expr, start_expr, end_expr, extra = "toString(`ticker`)", no_period, no_period, ""
+    elif kind == "table":
+        ticker_expr, start_expr, end_expr, extra = "''", no_period, no_period, ""
+    else:
+        raise ValueError(f"unknown piece kind {kind!r}")
     inner = (
-        f"SELECT {ticker_expr} AS _ticker, {start_expr} AS _period_start, "
+        f"SELECT {extra}{ticker_expr} AS _ticker, {start_expr} AS _period_start, {end_expr} AS _period_end, "
         f"{row_hash_sql(keys, stored)} AS _row_hash, {quote_identifier(BUILD_ID_COLUMN)} AS _build_id "
         f"FROM {quote_identifier(table)}{' FINAL' if final else ''}"
-        + (f" WHERE {where}" if where else "")
+        + (f" WHERE {' AND '.join(f'({c})' for c in conditions)}" if conditions else "")
     )
     return (
-        f"SELECT _ticker AS ticker, _period_start AS period_start, {end_expr} AS period_end, "
+        "SELECT _ticker AS ticker, _period_start AS period_start, _period_end AS period_end, "
         "cityHash64(arraySort(groupUniqArray(_row_hash))) AS fp, "
         "arraySort(groupUniqArray(_build_id)) AS build_ids "
-        f"FROM ({inner}) GROUP BY _ticker, _period_start"
+        f"FROM ({inner}) GROUP BY _ticker, _period_start, _period_end"
     )
 
 
-def year_chunks(first: date, last: date, today: date, years_per_query: int) -> List[Tuple[date, date]]:
-    """Date ranges covering [first, last] that never split a piece.
+def year_chunks(first: date, last: date, years_per_query: int) -> List[Tuple[date, date]]:
+    """Calendar-year ranges of ``years_per_query`` years covering [first, last].
 
-    Year pieces are grouped ``years_per_query`` at a time; the month-piece years are one range
-    each, since a year of months is a whole number of pieces.
+    Month and year pieces never cross a calendar year, so these ranges never split a piece.
     """
-    cutoff = month_pieces_from(today)
     chunks: List[Tuple[date, date]] = []
     year = first.year
     while year <= last.year:
-        end_year = year if year >= cutoff.year else min(year + years_per_query - 1, cutoff.year - 1, last.year)
+        end_year = min(year + years_per_query - 1, last.year)
         chunks.append((date(year, 1, 1), date(end_year, 12, 31)))
         year = end_year + 1
     return chunks
@@ -191,24 +244,27 @@ def _data_pieces(
     columns: Sequence[Column],
     keys: Sequence[str],
     final: bool,
-    today: date,
     date_column: Optional[str],
-    span: Optional[Tuple[date, date]],
+    periods: Sequence[Tuple[date, date]],
     settings: Mapping[str, object],
 ) -> Dict[PieceKey, Tuple[int, List[int]]]:
-    """Fingerprint and build ids of every piece of ``kind`` in ``span``, splitting on memory errors."""
+    """Fingerprint and build ids of the pieces in ``periods``' years, splitting on memory errors."""
 
     def run(where: Optional[str]) -> Dict[PieceKey, Tuple[int, List[int]]]:
-        sql = audit_query(table, kind, columns, keys, today=today, date_column=date_column, final=final, where=where)
+        sql = audit_query(
+            table, kind, columns, keys, date_column=date_column, periods=periods, final=final, where=where
+        )
         return {
             (ticker, start, end): (fp, list(build_ids))
             for ticker, start, end, fp, build_ids in client.query(sql, settings=dict(settings)).result_rows
         }
 
-    if span is None or not date_column:
+    if not periods or not date_column:
         return run(None)
     result: Dict[PieceKey, Tuple[int, List[int]]] = {}
-    pending = year_chunks(span[0], span[1], today, YEARS_PER_QUERY)
+    first = min(start for start, _ in periods)
+    last = max(end for _, end in periods)
+    pending = year_chunks(first, last, YEARS_PER_QUERY)
     ident = quote_identifier(date_column)
     while pending:
         lo, hi = pending.pop(0)
@@ -288,17 +344,20 @@ def audit_table(
     client,
     table: str,
     *,
-    today: date,
     settings: Optional[Mapping[str, object]] = None,
 ) -> Tuple[int, List[Finding], Optional[str]]:
-    """Audit one target. Returns (pieces checked, findings, reason skipped)."""
+    """Audit one target. Returns (pieces checked, findings, reason skipped).
+
+    Piece bounds come from the target's ``build_state`` rows, never from today's date, so month
+    pieces of a year that has since aged out are still audited as the months they were built as.
+    """
     state = _state_pieces(client, table)
     if not state:
         return 0, [], "no built pieces in build_state"
     columns = table_columns(client, table)
     if BUILD_ID_COLUMN not in {column.name for column in columns}:
-        return 0, [], f"no {BUILD_ID_COLUMN} column"
-    keys, final = table_shape(client, table)
+        raise ValueError(f"{table} has built pieces but no {BUILD_ID_COLUMN} column")
+    keys, final = target_shape(client, table)
     date_column = date_key_column(columns, keys)
     query_settings = {**AUDIT_SETTINGS, **(settings or {})}
     if final:
@@ -307,10 +366,10 @@ def audit_table(
     checked = 0
     for kind, pieces in sorted(state.items()):
         checked += len(pieces)
-        span = None
+        periods: List[Tuple[date, date]] = []
         if kind in ("ticker_period", "date"):
-            span = (min(key[1] for key in pieces), max(key[2] for key in pieces))
-        data = _data_pieces(client, table, kind, columns, keys, final, today, date_column, span, query_settings)
+            periods = sorted({(start, end) for _, start, end in pieces})
+        data = _data_pieces(client, table, kind, columns, keys, final, date_column, periods, query_settings)
         findings.extend(compare(table, kind, pieces, data))
     return checked, findings, None
 
@@ -319,15 +378,22 @@ def audit(
     client,
     targets: Iterable[str],
     *,
-    today: Optional[date] = None,
     apply: bool = True,
     settings: Optional[Mapping[str, object]] = None,
 ) -> AuditReport:
-    """Audit each target; with ``apply``, delete the state rows of the pieces that fail."""
-    today = today or date.today()
+    """Audit each target; with ``apply``, delete the state rows of the pieces that fail.
+
+    A target that cannot be audited (a query error, a key the audit cannot read) is recorded in
+    ``errors`` and the audit carries on with the next one; nothing of it is deleted.
+    """
     report = AuditReport()
     for table in targets:
-        checked, findings, skipped = audit_table(client, table, today=today, settings=settings)
+        try:
+            checked, findings, skipped = audit_table(client, table, settings=settings)
+        except Exception as error:  # noqa: BLE001 - one table's failure must not stop the audit
+            report.errors[table] = str(error).splitlines()[0][:500]
+            logger.error("audit %s: not audited: %s", table, report.errors[table])
+            continue
         if skipped:
             report.skipped[table] = skipped
             logger.info("audit %s: skipped (%s)", table, skipped)

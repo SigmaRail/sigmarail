@@ -136,10 +136,12 @@ def test_a_piece_with_rows_but_no_state_is_left_to_the_populate():
 
 
 def test_year_chunks_never_split_a_piece():
-    chunks = la.year_chunks(date(2015, 3, 1), date(2026, 12, 31), TODAY, 4)
-    assert chunks[0] == (date(2015, 1, 1), date(2018, 12, 31))
-    assert (date(2023, 1, 1), date(2024, 12, 31)) in chunks
-    assert chunks[-2:] == [(date(2025, 1, 1), date(2025, 12, 31)), (date(2026, 1, 1), date(2026, 12, 31))]
+    chunks = la.year_chunks(date(2015, 3, 1), date(2026, 12, 31), 4)
+    assert chunks == [
+        (date(2015, 1, 1), date(2018, 12, 31)),
+        (date(2019, 1, 1), date(2022, 12, 31)),
+        (date(2023, 1, 1), date(2026, 12, 31)),
+    ]
     covered = sorted(chunks)
     assert all(a[1].toordinal() + 1 == b[0].toordinal() for a, b in zip(covered, covered[1:]))
 
@@ -148,11 +150,37 @@ def test_audit_query_hashes_rows_like_the_fingerprint_query():
     columns = [fpm.Column("ticker", "String"), fpm.Column("date", "Date"), fpm.Column("doubled", "Float64"),
                fpm.Column("lastupdated", "DateTime"), fpm.Column("build_id", "UInt64")]
     keys = ["ticker", "date"]
-    audit_sql = la.audit_query("t", "ticker_period", columns, keys, today=TODAY, date_column="date")
+    periods = [(date(2024, 1, 1), date(2024, 12, 31)), (date(2025, 1, 1), date(2025, 1, 31))]
+    audit_sql = la.audit_query("t", "ticker_period", columns, keys, date_column="date", periods=periods)
     fp_sql = fpm.fingerprint_query("t", "ticker_period", columns, keys, today=TODAY)
     row_hash = fpm.row_hash_sql([columns[0], columns[1]], [columns[2]])
     assert row_hash in audit_sql and row_hash in fp_sql
     assert "lastupdated" not in row_hash and "build_id" not in row_hash
+    # Pieces are the recorded periods, not today's month/year split.
+    assert "toDate('2025-01-31')" in audit_sql and "toStartOfMonth" not in audit_sql
+
+
+def test_overlapping_recorded_periods_are_refused():
+    columns = [fpm.Column("ticker", "String"), fpm.Column("date", "Date"), fpm.Column("build_id", "UInt64")]
+    with pytest.raises(ValueError, match="overlap"):
+        la.audit_query(
+            "t", "ticker_period", columns, ["ticker", "date"], date_column="date",
+            periods=[(date(2025, 1, 1), date(2025, 12, 31)), (date(2025, 3, 1), date(2025, 3, 31))],
+        )
+
+
+@pytest.mark.parametrize(
+    "types, keys, expected",
+    [
+        ({"ticker": "String", "date": "Date"}, ["ticker", "date"], "date"),
+        ({"ticker": "String", "member_start_date": "Date", "date": "Date"}, ["ticker", "member_start_date"], "member_start_date"),
+        ({"etf": "LowCardinality(String)", "window": "UInt16", "date": "Nullable(Date32)"}, ["etf", "window", "date"], "date"),
+        ({"ticker": "String", "date": "DateTime"}, ["ticker", "date"], None),
+    ],
+)
+def test_the_date_column_is_the_first_date_in_the_key(types, keys, expected):
+    columns = [fpm.Column(name, ch_type) for name, ch_type in types.items()]
+    assert la.date_key_column(columns, keys) == expected
 
 
 # --- ClickHouse ------------------------------------------------------------------------------
@@ -213,6 +241,7 @@ def ch(sigmarail_clickhouse_service):
     client.insert(
         "audit_src",
         [[ticker, date(2024, 6, 3), 10.0 + i] for i, ticker in enumerate(("AAA", "BBB"))]
+        + [[ticker, date(2025, 3, 4), 15.0 + i] for i, ticker in enumerate(("AAA", "BBB"))]
         + [[ticker, date(2026, month, 2), 20.0 + month] for ticker in ("AAA", "BBB") for month in (1, 2)],
         column_names=["ticker", "date", "close"],
     )
@@ -232,7 +261,7 @@ def _spec():
     return SPEC
 
 
-def _populate(ch, tickers=("AAA", "BBB")):
+def _populate(ch, tickers=("AAA", "BBB"), today=TODAY):
     """A populate run over ``tickers``, in ADR 0068 rule 7's order: the rows, then their state.
 
     The rows go through the populate's own chunk INSERT with a new build_id. The rebuilt pieces'
@@ -242,7 +271,7 @@ def _populate(ch, tickers=("AAA", "BBB")):
     names = ", ".join(fpm.quote_string(t) for t in tickers)
     ch.command(f"DELETE FROM audit_target WHERE ticker IN ({names})")
     ch.command(chunk_insert_sql(_spec(), _params(tickers=tickers, scope_all=0) | {"chunk_start_date": "2000-01-01"}, build_id=build_id))
-    sql = fpm.table_fingerprint_query(ch, "audit_target", "ticker_period", today=TODAY, where=f"ticker IN ({names})")
+    sql = fpm.table_fingerprint_query(ch, "audit_target", "ticker_period", today=today, where=f"ticker IN ({names})")
     ch.command(
         "INSERT INTO build_state (`table`, kind, ticker, period_start, period_end, fp, fp_cols, build_id) "
         f"SELECT *, {fpm.quote_string(build_id_text(build_id))} FROM ({sql})"
@@ -262,12 +291,12 @@ def _state(ch):
 def test_a_clean_database_passes(ch):
     build_id = _populate(ch)
     state = _state(ch)
-    assert len(state) == 6  # AAA and BBB: the 2024 year piece and two 2026 months each
+    assert len(state) == 8  # AAA and BBB: the 2024 year and the 2025-03, 2026-01 and 2026-02 months
     assert set(state.values()) == {str(build_id)}
     stored = {row[0] for row in ch.query("SELECT DISTINCT build_id FROM audit_target").result_rows}
     assert stored == {build_id}
-    report = la.audit(ch, ["audit_target"], today=TODAY)
-    assert report.passed and report.checked == {"audit_target": 6} and report.deleted == 0
+    report = la.audit(ch, ["audit_target"])
+    assert report.passed and report.checked == {"audit_target": 8} and report.deleted == 0
     assert _state(ch) == state
 
 
@@ -275,16 +304,16 @@ def test_a_row_inserted_outside_the_populate_fails_and_is_rebuilt(ch):
     _populate(ch)
     # A manual INSERT of a row the view would also produce: same values, so only build_id shows it.
     ch.command("INSERT INTO audit_target (ticker, date, doubled) VALUES ('AAA', '2026-02-09', 44)")
-    report = la.audit(ch, ["audit_target"], today=TODAY)
+    report = la.audit(ch, ["audit_target"])
     assert [(f.ticker, f.period_start, f.cause) for f in report.findings] == [("AAA", date(2026, 2, 1), "build_id")]
     assert "outside the populate" in report.findings[0].detail
     assert report.deleted == 1
     # Without its state row the piece is `new`, so it is stale; the other pieces stay current.
     state = _state(ch)
-    assert ("AAA", date(2026, 2, 1), date(2026, 2, 28)) not in state and len(state) == 5
+    assert ("AAA", date(2026, 2, 1), date(2026, 2, 28)) not in state and len(state) == 7
     # The next run rebuilds the stale piece, and the audit passes again.
     _populate(ch, tickers=("AAA",))
-    assert la.audit(ch, ["audit_target"], today=TODAY).passed
+    assert la.audit(ch, ["audit_target"]).passed
     assert ch.query("SELECT count() FROM audit_target WHERE build_id = 0").result_rows[0][0] == 0
 
 
@@ -294,7 +323,7 @@ def test_a_piece_edited_in_place_fails_on_its_fingerprint(ch):
         "ALTER TABLE audit_target UPDATE doubled = doubled + 1 WHERE ticker = 'BBB' AND date = '2024-06-03'",
         settings={"mutations_sync": 2},
     )
-    report = la.audit(ch, ["audit_target"], today=TODAY)
+    report = la.audit(ch, ["audit_target"])
     assert [(f.ticker, f.period_start, f.cause) for f in report.findings] == [("BBB", date(2024, 1, 1), "fingerprint")]
     assert ("BBB", date(2024, 1, 1), date(2024, 12, 31)) not in _state(ch)
 
@@ -303,7 +332,7 @@ def test_a_dry_run_deletes_nothing(ch):
     _populate(ch)
     ch.command("DELETE FROM audit_target WHERE ticker = 'AAA' AND date = '2026-01-02'")
     before = _state(ch)
-    report = la.audit(ch, ["audit_target"], today=TODAY, apply=False)
+    report = la.audit(ch, ["audit_target"], apply=False)
     assert [(f.ticker, f.cause) for f in report.findings] == [("AAA", "missing")]
     assert report.deleted == 0 and _state(ch) == before
 
@@ -312,7 +341,8 @@ def test_the_audit_fingerprint_equals_the_recorded_one(ch):
     _populate(ch)
     columns = fpm.table_columns(ch, "audit_target")
     keys, final = fpm.table_shape(ch, "audit_target")
-    sql = la.audit_query("audit_target", "ticker_period", columns, keys, today=TODAY, date_column="date", final=final)
+    periods = sorted({key[1:] for key in _state(ch)})
+    sql = la.audit_query("audit_target", "ticker_period", columns, keys, date_column="date", periods=periods, final=final)
     audited = {tuple(row[:3]): row[3] for row in ch.query(sql).result_rows}
     recorded = {
         tuple(row[:3]): row[3]
@@ -324,7 +354,7 @@ def test_the_audit_fingerprint_equals_the_recorded_one(ch):
 
 
 def test_targets_without_state_are_skipped(ch):
-    report = la.audit(ch, ["audit_target"], today=TODAY)
+    report = la.audit(ch, ["audit_target"])
     assert report.passed and report.skipped == {"audit_target": "no built pieces in build_state"}
 
 
@@ -375,6 +405,41 @@ def test_a_positional_insert_needs_build_id_last():
     assert "(ticker, date, doubled, lastupdated, build_id) SELECT *, toUInt64(1234)" in named
 
 
+def test_a_target_in_no_schema_file_is_written_without_build_id(caplog):
+    pop = _populator(["ticker", "date", "doubled", "lastupdated"])
+    pop.allowed_transform_targets = {"daily_metrics"}
+    sql = pop._transform_run_sql(parse_transform(VIEW_DDL), _params())
+    assert "build_id" not in sql and "audit_target is defined in no schema file" in caplog.text
+
+
+def test_a_schema_target_without_build_id_fails_even_with_the_allow_list():
+    pop = _populator(["ticker", "date", "doubled", "lastupdated"])
+    pop.allowed_transform_targets = {"audit_target"}
+    with pytest.raises(RuntimeError, match="no build_id column"):
+        pop._transform_run_sql(parse_transform(VIEW_DDL), _params())
+
+
+def test_a_legacy_insert_transform_is_refused():
+    from pathlib import Path
+
+    pop = _populator(["build_id"])
+    legacy = parse_transform("-- @transform-config {\"target\": \"audit_target\"}\nINSERT INTO audit_target SELECT 1")
+    for item in (legacy, Path("01-daily-metrics.sql")):
+        with pytest.raises(RuntimeError, match="legacy INSERT transform"):
+            pop._transform_run_sql(item, _params())
+
+
+def test_the_audit_command_fails_when_a_table_was_not_audited(monkeypatch):
+    from sigmarail import populate
+
+    monkeypatch.setattr(
+        la, "audit", lambda client, targets, *, apply: la.AuditReport(checked={"t": 1}, errors={"u": "boom"})
+    )
+    pop = _populator([])
+    pop.modules = []
+    assert populate._run_audit(pop, apply=True) == 1
+
+
 @pytest.mark.parametrize("apply", [True, False])
 def test_the_audit_command_exits_3_when_pieces_fail(monkeypatch, apply):
     from sigmarail import populate
@@ -403,3 +468,42 @@ def test_a_clean_audit_exits_0(monkeypatch):
     pop = _populator([])
     pop.modules = []
     assert populate._run_audit(pop, apply=True) == 0
+
+
+def test_month_pieces_of_a_year_that_aged_out_still_pass(ch):
+    """State written in December keeps 2025 as months; in January 2027 2025 is a year piece for
+    new fingerprints, until the rollover merges them (ADR 0068 rule 11). The audit takes piece
+    bounds from build_state, so it does not see the recorded months as missing."""
+    _populate(ch, today=date(2026, 12, 7))
+    assert ("AAA", date(2025, 3, 1), date(2025, 3, 31)) in _state(ch)
+    # Pieces derived from a January 2027 date would make 2025 one year piece, and the months missing.
+    assert fpm.piece_period(date(2025, 3, 4), date(2027, 1, 5)) == (date(2025, 1, 1), date(2025, 12, 31))
+    report = la.audit(ch, ["audit_target"])
+    assert report.passed and report.checked == {"audit_target": 8}
+
+
+def test_state_written_after_the_rollover_passes(ch):
+    _populate(ch, today=date(2027, 1, 5))
+    state = _state(ch)
+    assert ("AAA", date(2025, 1, 1), date(2025, 12, 31)) in state and len(state) == 8
+    assert la.audit(ch, ["audit_target"]).passed
+
+
+def test_one_table_failing_does_not_stop_the_audit(ch):
+    _populate(ch)
+    ch.command(
+        "INSERT INTO build_state (`table`, kind, ticker, period_start, period_end, fp, fp_cols, build_id) "
+        "VALUES ('gone_table', 'date', '', '2026-01-02', '2026-01-02', 1, map(), '5')"
+    )
+    report = la.audit(ch, ["gone_table", "audit_target"])
+    assert list(report.errors) == ["gone_table"]
+    assert report.checked == {"audit_target": 8} and not report.findings
+    assert not report.passed
+
+
+def test_a_parenthesised_sort_key_reads_as_its_columns(ch):
+    ch.command(
+        "CREATE TABLE paren_key (date Date, v Float64, build_id UInt64 DEFAULT 0) "
+        "ENGINE = ReplacingMergeTree ORDER BY (date)"
+    )
+    assert la.target_shape(ch, "paren_key") == (["date"], True)
