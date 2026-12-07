@@ -1010,9 +1010,9 @@ class Query(graphene.ObjectType):
     @staticmethod
     def resolve_sigmarail_strategy_authoring(root, info, tenant_id):
         _authorize_tenant(info, tenant_id)
-        from sigmarail_spec.authoring_v3 import v3_authoring
+        from .authoring_guide import strategy_authoring
 
-        return v3_authoring()
+        return strategy_authoring()
 
     @staticmethod
     def resolve_sigmarail_strategy_validate(root, info, tenant_id, document):
@@ -1699,7 +1699,9 @@ class Mutation(graphene.ObjectType):
             "pipelineDocument, in the active tenant. Saving an existing strategy requires expectedHash, the "
             "irContentHash you read; a new irId needs none. An incomplete document is saved and returned with "
             "its diagnostics and runnable: false; only a broken outline is refused. Writes AppTension "
-            "PostgreSQL; never launches a backtest or trades. Prefer sigmarailEditStrategy for changes."
+            "PostgreSQL; never launches a backtest or trades. Prefer sigmarailEditStrategy for changes. irId is "
+            "your choice: 1 to 255 characters after trimming, no slash, naming one strategy across all tenants; "
+            "keep it for every revision."
         ),
     )
     sigmarail_edit_strategy = GenericScalar(

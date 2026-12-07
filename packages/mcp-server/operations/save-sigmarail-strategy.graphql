@@ -1,6 +1,8 @@
 # Save a whole version 3 strategy document (kind sigmarail.strategy, version 3), passed as pipelineDocument.
 # An existing strategy needs expectedHash, the ir_content_hash you read; a new irId needs none. An incomplete
 # document is saved and returned with diagnostics and runnable: false. Prefer EditSigmaRailStrategy for changes.
+# irId is your choice: 1 to 255 characters after trimming, no slash; it names one strategy across all tenants.
+# Keep the same irId for every revision: the first save creates it, later saves need expectedHash. title is required.
 mutation SaveSigmaRailStrategy(
   $tenantId: ID!
   $irId: String!

@@ -10,9 +10,8 @@ from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from sigmarail_spec.authoring_v3 import v3_authoring
-
 from . import strategy_store
+from .authoring_guide import strategy_authoring
 from .views import _workspace_for_request
 
 logger = logging.getLogger(__name__)
@@ -25,7 +24,7 @@ class StrategyV3AuthoringView(APIView):
         _, error = _workspace_for_request(request)
         if error:
             return error
-        return Response(v3_authoring())
+        return Response(strategy_authoring())
 
 
 class StrategyV3ValidateView(APIView):
