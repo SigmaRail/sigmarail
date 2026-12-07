@@ -82,18 +82,33 @@ export function BacktestRunSetupDialog({
     },
   });
 
+  const selected = (specsQuery.data ?? []).find((spec) => spec.ir_id === irId);
+  const selectedLabel = selected ? `${selected.title} · ${selected.ir_id}` : irId || undefined;
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="md" className="max-h-[90dvh] overflow-y-auto">
+      {/* The single grid track is minmax(0, 1fr), so a long strategy name can never widen the
+          dialog past its frame and push the cost fields out of view (issue #443). */}
+      <DialogContent size="md" className="max-h-[90dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto">
         <DialogHeader><DialogTitle>New backtest</DialogTitle></DialogHeader>
-        <div className="space-y-4">
-          <label className="block space-y-1 text-xs font-medium">
+        <div data-testid="backtest-setup-body" className="min-w-0 space-y-4">
+          <label className="block min-w-0 space-y-1 text-xs font-medium">
             <span>Strategy</span>
             <Select value={irId} onValueChange={setIrId}>
-              <SelectTrigger><SelectValue placeholder={specsQuery.isLoading ? "Loading strategies…" : "Choose a saved strategy"} /></SelectTrigger>
-              <SelectContent>
+              <SelectTrigger aria-label="Strategy" title={selectedLabel} className="w-full min-w-0">
+                <SelectValue placeholder={specsQuery.isLoading ? "Loading strategies…" : "Choose a saved strategy"}>
+                  {selectedLabel ? (
+                    <span data-testid="backtest-setup-strategy" className="block min-w-0 truncate">
+                      {selectedLabel}
+                    </span>
+                  ) : undefined}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent className="max-w-[min(36rem,calc(100vw-2rem))]">
                 {(specsQuery.data ?? []).map((spec) => (
-                  <SelectItem key={spec.ir_id} value={spec.ir_id}>{spec.title} · {spec.ir_id}</SelectItem>
+                  <SelectItem key={spec.ir_id} value={spec.ir_id} title={`${spec.title} · ${spec.ir_id}`} className="[overflow-wrap:anywhere]">
+                    {spec.title} · {spec.ir_id}
+                  </SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -105,7 +120,7 @@ export function BacktestRunSetupDialog({
             <legend className="text-[11px] font-bold uppercase text-ink-muted">Trading costs (required; 0 for none)</legend>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               {RUN_COST_FIELDS.map(({ key, label, max, step }) => (
-                <label key={key} className="block space-y-1 text-xs font-medium">
+                <label key={key} className="block min-w-0 space-y-1 text-xs font-medium">
                   <span>{label}</span>
                   <Input
                     type="number"
@@ -113,7 +128,7 @@ export function BacktestRunSetupDialog({
                     min={0}
                     max={max}
                     step={step}
-                    className="h-9 px-2.5 py-1.5 text-xs font-mono"
+                    className="h-9 w-full min-w-0 px-2.5 py-1.5 text-xs font-mono"
                     value={costs[key]}
                     onChange={(e) => setCosts((current) => ({ ...current, [key]: e.target.value }))}
                   />
