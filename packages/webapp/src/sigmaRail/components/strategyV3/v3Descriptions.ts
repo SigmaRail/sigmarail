@@ -5,7 +5,7 @@
  * Anything else falls back to what the editor can say from the value itself.
  */
 import { changedItems } from "./v3Merge";
-import type { V3Document } from "./v3Document";
+import type { V3Diagnostic, V3Document } from "./v3Document";
 
 /** The merge item an editor or description path belongs to; null when it maps to none. */
 export function itemOfPath(path: string): string | null {
@@ -34,4 +34,22 @@ export function currentDescriptions<T>(
     if (item !== null && !stale.has(item)) out[path] = text;
   }
   return out;
+}
+
+/**
+ * The check's diagnostics that still hold for `current`: those on an item changed since the
+ * check wait for the next one. A diagnostic on no single item (a slot with no rules, say) stays.
+ */
+export function currentDiagnostics(
+  diagnostics: V3Diagnostic[],
+  checked: V3Document | null,
+  current: V3Document | null,
+): V3Diagnostic[] {
+  if (!checked || !current || checked === current) return diagnostics;
+  const stale = changedItems(checked, current);
+  if (!stale.size) return diagnostics;
+  return diagnostics.filter((d) => {
+    const item = itemOfPath(d.path);
+    return item === null || !stale.has(item);
+  });
 }

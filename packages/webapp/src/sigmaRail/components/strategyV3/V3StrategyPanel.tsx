@@ -38,9 +38,10 @@ import {
 } from "./v3Merge";
 import { clearDraft, clearOwnDraft, draftKey, parseDraft, readDraft, TAB_ID, writeDraft, type V3Draft } from "./v3Draft";
 import { describeTabChanges, mergeOtherTab, otherTabEdits } from "./v3Tabs";
-import { currentDescriptions } from "./v3Descriptions";
+import { currentDescriptions, currentDiagnostics } from "./v3Descriptions";
 
 const LOADED_NOTICE = "Loaded the other tab's edits";
+const LOADED_INTO_YOURS = `${LOADED_NOTICE} into yours.`;
 
 function newStrategyIrId(): string {
   return `strat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -235,6 +236,10 @@ export function V3StrategyPanel({
   const shownRuleDescriptions = useMemo(
     () => currentDescriptions(ruleDescriptions, describedDoc, savedDoc),
     [ruleDescriptions, describedDoc, savedDoc],
+  );
+  const shownDiagnostics = useMemo(
+    () => currentDiagnostics(diagnostics ?? [], describedDoc, savedDoc),
+    [diagnostics, describedDoc, savedDoc],
   );
   const shownExpressionDescriptions = useMemo(
     () => currentDescriptions(expressionDescriptions, describedDoc, savedDoc),
@@ -480,7 +485,8 @@ export function V3StrategyPanel({
       }
       if (draft.baseHash !== (baseRef.current?.hash ?? null)) checkHead();
       // A newer edit there: an earlier "Loaded" no longer says where this tab stands (issue #513).
-      setRemoteNotice((notice) => (notice?.startsWith(LOADED_NOTICE) ? null : notice));
+      // The conflicts hint stays while the conflicts are open.
+      setRemoteNotice((notice) => (notice === LOADED_INTO_YOURS ? null : notice));
       setOtherTab(draft);
     };
     window.addEventListener("storage", onStorage);
@@ -507,7 +513,7 @@ export function V3StrategyPanel({
     setRemoteNotice(
       result.conflicts.length
         ? `${LOADED_NOTICE}. Resolve the conflicts below before saving.`
-        : `${LOADED_NOTICE} into yours.`,
+        : LOADED_INTO_YOURS,
     );
   }, [otherTab]);
 
@@ -892,7 +898,7 @@ export function V3StrategyPanel({
             doc={doc}
             onChange={setDoc}
             authoring={authoringQuery.data}
-            diagnostics={diagnostics ?? []}
+            diagnostics={shownDiagnostics}
             activeTab={activeTab}
             onTabChange={setActiveTab}
             ruleDescriptions={shownRuleDescriptions}

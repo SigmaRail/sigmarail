@@ -1,7 +1,7 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import type { V3Document } from "./v3Document";
-import { currentDescriptions, itemOfPath } from "./v3Descriptions";
+import { currentDescriptions, currentDiagnostics, itemOfPath } from "./v3Descriptions";
 
 const SPEC = join(__dirname, "../../../../../sigmarail-spec");
 const example = JSON.parse(readFileSync(join(SPEC, "examples/v3/liquid-rs-leaders.json"), "utf-8")) as V3Document;
@@ -33,5 +33,17 @@ describe("currentDescriptions (issue #513)", () => {
 
   it("drops descriptions of items changed since the check, and those it cannot place", () => {
     expect(currentDescriptions(described, example, withLimit(example, 40))).toEqual({ "alpha.rules[id=a1].when": "rs above 80" });
+  });
+});
+
+describe("currentDiagnostics (issue #513)", () => {
+  it("holds back diagnostics on changed items until the next check, and keeps the rest", () => {
+    const diagnostics = [
+      { code: "x", path: "universe.query.limit", message: "limit must be positive" },
+      { code: "y", path: "alpha.rules[id=a1].when", message: "unknown field" },
+      { code: "z", path: "execution", message: "no Execution rules" },
+    ];
+    expect(currentDiagnostics(diagnostics, example, example)).toBe(diagnostics);
+    expect(currentDiagnostics(diagnostics, example, withLimit(example, 40)).map((d) => d.code)).toEqual(["y", "z"]);
   });
 });
