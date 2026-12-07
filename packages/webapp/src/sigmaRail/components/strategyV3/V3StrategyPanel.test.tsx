@@ -397,6 +397,99 @@ describe("V3StrategyPanel: slots that need a run (issue #506)", () => {
   });
 });
 
+describe("V3StrategyPanel: loading another tab's edit to the Universe query (issue #513)", () => {
+  const withLimit = (doc: V3Document, value: number): V3Document =>
+    ({ ...doc, universe: { ...doc.universe, query: { ...doc.universe.query, limit: { type: "lit", value } } } }) as V3Document;
+  const limitOf = (doc: V3Document) => (doc.universe.query.limit as { value: number }).value;
+
+  function otherTabWrites(doc: V3Document, savedAt = "2026-12-07T11:00:00Z") {
+    const key = draftKey("strat-1");
+    const newValue = JSON.stringify({ doc, base: example, baseHash: "h1", savedAt, tab: "the-other-tab" });
+    window.localStorage.setItem(key, newValue);
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
+    });
+  }
+
+  /** The limit as the editor shows it, collapsed or open. */
+  const shownLimit = () => {
+    const collapsed = document.querySelector('[data-path="universe.query.limit:open"]');
+    if (collapsed) return collapsed.textContent;
+    const input = document.querySelector('[data-path="universe.query.limit"]')?.closest("span")?.querySelector("input");
+    return (input as HTMLInputElement | null)?.value ?? null;
+  };
+
+  beforeEach(() => {
+    // Like the server: each check describes the expressions of the document it checked.
+    validate.mockImplementation(async (doc: V3Document) => ({
+      valid: true,
+      diagnostics: [],
+      expressions: { "universe.query.limit": String(limitOf(doc)) },
+    }));
+  });
+
+  it("names the change, loads it into the editor and the stored draft, and Revert goes back to the save", async () => {
+    renderPanel("strat-1");
+    await nameInput();
+    await waitFor(() => expect(shownLimit()).toBe("100"));
+    otherTabWrites(withLimit(example, 40));
+    const banner = await screen.findByTestId("other-tab");
+    expect(banner.textContent).toContain("limit 100 → 40");
+    fireEvent.click(within(banner).getByRole("button", { name: "Load their edits" }));
+    expect(screen.getByTestId("remote-notice").textContent).toMatch(/Loaded the other tab's edits into yours/);
+    await waitFor(() => expect(shownLimit()).toBe("40"));
+    expect(screen.getByText("Unsaved changes")).toBeTruthy();
+    await waitFor(() => expect(readDraft("strat-1")).toMatchObject({ tab: TAB_ID }), { timeout: DRAFT_WRITE_MS + 1_000 });
+    expect(limitOf(readDraft("strat-1")!.doc)).toBe(40);
+
+    fireEvent.click(screen.getByRole("button", { name: "Revert" }));
+    expect(screen.getByText("Saved")).toBeTruthy();
+    // Never the merged value under a Saved badge, not even before the next check answers.
+    expect(shownLimit()).toBe("100");
+    await waitFor(() => expect(validate).toHaveBeenLastCalledWith(expect.objectContaining({ name: example.name })));
+    expect(shownLimit()).toBe("100");
+    expect(screen.queryByTestId("remote-notice")).toBeNull();
+  });
+
+  it("shows the loaded value at once, before the next check answers", async () => {
+    renderPanel("strat-1");
+    await nameInput();
+    // The first check has answered: the editor shows the server's description of the limit.
+    await waitFor(() => expect(validate).toHaveBeenCalled());
+    await act(async () => undefined);
+    expect(shownLimit()).toBe("100");
+    let answer: (value: unknown) => void = () => undefined;
+    validate.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    otherTabWrites(withLimit(example, 40));
+    fireEvent.click(within(await screen.findByTestId("other-tab")).getByRole("button", { name: "Load their edits" }));
+    expect(shownLimit()).toBe("40");
+    answer({ valid: true, diagnostics: [], expressions: { "universe.query.limit": "40" } });
+  });
+
+  it("takes the other tab's latest edit when it edits again before this tab loads", async () => {
+    renderPanel("strat-1");
+    await nameInput();
+    otherTabWrites(withLimit(example, 4), "2026-12-07T11:00:00Z");
+    await screen.findByTestId("other-tab");
+    otherTabWrites(withLimit(example, 40), "2026-12-07T11:00:02Z");
+    const banner = screen.getByTestId("other-tab");
+    await waitFor(() => expect(banner.textContent).toContain("limit 100 → 40"));
+    fireEvent.click(within(banner).getByRole("button", { name: "Load their edits" }));
+    await waitFor(() => expect(shownLimit()).toBe("40"));
+  });
+
+  it("clears the Loaded notice when a newer edit from the other tab arrives", async () => {
+    renderPanel("strat-1");
+    await nameInput();
+    otherTabWrites(withLimit(example, 40));
+    fireEvent.click(within(await screen.findByTestId("other-tab")).getByRole("button", { name: "Load their edits" }));
+    expect(screen.getByTestId("remote-notice").textContent).toMatch(/Loaded/);
+    otherTabWrites(withLimit(example, 30), "2026-12-07T11:01:00Z");
+    await screen.findByTestId("other-tab");
+    expect(screen.queryByTestId("remote-notice")).toBeNull();
+  });
+});
+
 describe("V3StrategyPanel request states (issue #418)", () => {
   it("says the editor is loading while the authoring metadata is pending", async () => {
     loadAuthoring.mockReturnValue(new Promise(() => undefined));
