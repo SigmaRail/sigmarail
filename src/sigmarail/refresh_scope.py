@@ -462,9 +462,9 @@ def _parse_read(source: str, value: Any, grain: str) -> SourceRead:
             raise ValueError(f"reads.{source} has unknown keys {sorted(unknown)}")
         columns = value.get("columns")
         by = value.get("by")
-        if by != "date":
-            raise ValueError(f"reads.{source}.by must be 'date', got {by!r}")
-        if grain != "ticker":
+        if by not in (None, "date"):
+            raise ValueError(f"reads.{source}.by is optional and can only be 'date', got {by!r}")
+        if by and grain != "ticker":
             raise ValueError(f"reads.{source} is 'by: date' but the transform's grain is {grain!r}")
     if not isinstance(columns, list) or not all(isinstance(c, str) and c for c in columns):
         raise ValueError(f"reads.{source} must list column names")
@@ -483,6 +483,10 @@ def transform_lineage(config: Optional[Mapping[str, Any]], target: Optional[str]
     sources = config["sources"]
     if not isinstance(sources, list) or not all(isinstance(s, str) and s for s in sources):
         raise ValueError("sources must list table names")
+    if len(set(sources)) != len(sources):
+        raise ValueError("sources lists a table twice")
+    if target and target in sources:
+        raise ValueError(f"sources lists the view's own target {target}; declare its earlier rows in reads only")
     grain = transform_grain(config)
     if grain is None:
         raise ValueError(f"grain must be one of {GRAINS}, got None")

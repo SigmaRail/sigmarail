@@ -36,7 +36,7 @@ CREATE VIEW IF NOT EXISTS xform_mrq_derived (
     ebitdamargin_sector_rank,
     lastupdated
 )
-COMMENT '{"order":18,"target":"mrq_derived","sources":["mrq","tickers"],"chunk_size":"6m","grain":"date","lookback":"400d","lookahead_sessions":0,"benchmarks":[],"reads":{"mrq":["grossmargin","netmargin","ebitdamargin"],"tickers":["ticker","sector","industry"],"mrq_derived":["lastupdated"]}}'
+COMMENT '{"order":18,"target":"mrq_derived","sources":["mrq","tickers"],"chunk_size":"6m","grain":"date","lookback":"400d","lookahead_sessions":0,"benchmarks":[],"reads":{"mrq":["grossmargin","netmargin","ebitdamargin","lastupdated"],"tickers":["ticker","sector","industry"],"mrq_derived":["lastupdated"]}}'
 AS
 WITH
 ticker_freshness_check AS (

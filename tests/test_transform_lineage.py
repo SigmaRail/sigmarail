@@ -5,20 +5,32 @@ Each ``xform_*`` view's COMMENT declares ``sources``, ``grain``, ``lookback``,
 piece's inputs from them (docs/architecture/populate-lineage.md §3), so a read
 the COMMENT leaves out would leave a piece current when its input changed.
 
-The ClickHouse check builds each view's sources with only the declared columns
-plus each table's sorting key, then runs ``EXPLAIN`` on the view. A read of an
-undeclared column or table fails to resolve.
+The ClickHouse checks are two:
+
+* each view's sources are built with only the declared columns plus each
+  table's sorting key, and ``EXPLAIN`` on the view must resolve;
+* the view runs (``LIMIT 0``) against the full, empty schema, and every column
+  ``system.query_log`` records for it must be declared. This catches a read that
+  the first check cannot: a column missing from a subquery resolves to an outer
+  alias of the same name (most views end with ``now() AS lastupdated``).
+
+Static tests check that windows (``ROWS n PRECEDING``, ``lagInFrame``,
+``- INTERVAL n DAY``) fit inside the declared ``lookback`` and that quoted
+tickers match ``benchmarks``.
 """
 
 from __future__ import annotations
 
 import copy
+import math
+import re
+import uuid
 from typing import Callable, Dict, List, Optional, Tuple
 
 import pytest
 
 from sigmarail.refresh_scope import LINEAGE_KEYS, Lookback, transform_lineage
-from sigmarail.transform_sql import TransformSpec, _param_literal, discover_transform_specs
+from sigmarail.transform_sql import TransformSpec, _param_literal, _strip_sql_comments, discover_transform_specs
 
 MODULES = ["analyst_estimates"]
 
@@ -97,13 +109,21 @@ def test_a_view_without_a_lineage_key_fails(key):
         ),
         (
             {"reads": {"relative_strength_ranks": {"columns": ["rs_rating"], "by": "ticker"}, "relative_strength_base": []}},
-            "by must be 'date'",
+            "can only be 'date'",
         ),
+        ({"sources": ["relative_strength_ranks", "relative_strength_ranks"]}, "twice"),
+        ({"sources": ["relative_strength_ranks", "relative_strength_base", "relative_strength"]}, "own target"),
     ],
 )
 def test_malformed_lineage_fails(changes, message):
     with pytest.raises(ValueError, match=message):
         transform_lineage(_config(**changes))
+
+
+def test_by_is_optional():
+    config = _config()
+    config["reads"]["relative_strength_ranks"] = {"columns": ["rs_rating"]}
+    assert not transform_lineage(config).reads["relative_strength_ranks"].by_date
 
 
 def test_lineage_values():
@@ -133,6 +153,124 @@ def test_by_date_reads_are_the_cross_sectional_ones():
         ("xform_stage_analysis", "daily_metrics"),  # relative_strength_vs_sector
         ("xform_screener_forward_returns_daily", "screener_price_tech_daily"),  # ew_universe_ret_*
     }
+
+
+# --- windows and benchmarks (static) ---------------------------------------------
+
+_ROWS = re.compile(r"ROWS\s+BETWEEN\s+(\d+|UNBOUNDED|\w+\s*-\s*1)\s+PRECEDING", re.I)
+_LAG = re.compile(r"lagInFrame\s*\(\s*[^,()]+(?:\([^()]*\))?\s*(?:,\s*(\d+))?", re.I)
+_BACK = re.compile(
+    r"-\s*INTERVAL\s+(\d+)\s+DAY|-\s*toIntervalDay\(\s*(\d+)\s*\)|addDays\([^,]+,\s*-\s*(\d+)\s*\)", re.I
+)
+
+#: Calendar days one window row spans, for views whose rows are not sessions.
+DAYS_PER_ROW = {
+    **dict.fromkeys(["xform_arq_derived", "xform_mrq_derived", "xform_mrt_derived", "xform_art_derived"], 92),
+    **dict.fromkeys(["xform_ary_derived", "xform_mry_derived"], 366),
+}
+SESSION_DAYS = 7 / 5  # calendar days a session spans at least
+
+#: Windows the scan cannot size, with the reason the declared lookback covers them.
+REVIEWED_WINDOWS = {
+    "xform_regime_signals_canonical": "z-score windows are named constants of at most "
+    "max_lookback_trade_days = 520 sessions; it reads 800 days back",
+    "xform_screener_forward_returns_daily": "the UNBOUNDED frame serves leadInFrame only (forward, "
+    "declared in lookahead_sessions)",
+}
+
+
+def _window_days(spec: TransformSpec) -> Tuple[float, bool, bool]:
+    """(calendar days the view's windows reach back, has an UNBOUNDED frame, has an unsized frame)."""
+    body = _strip_sql_comments(spec.body)
+    frames = [m.group(1) for m in _ROWS.finditer(body)]
+    rows = [int(f) for f in frames if f.isdigit()]
+    rows += [int(m.group(1) or 1) for m in _LAG.finditer(body)]
+    back = [int(next(g for g in m.groups() if g)) for m in _BACK.finditer(body)]
+    per_row = DAYS_PER_ROW.get(spec.view_name, SESSION_DAYS)
+    reach = max([r * per_row for r in rows] + back + [0])
+    unbounded = any(f.upper() == "UNBOUNDED" for f in frames)
+    unsized = any(not f.isdigit() and f.upper() != "UNBOUNDED" for f in frames)
+    return reach, unbounded, unsized
+
+
+def _lookback_days(lookback: Lookback) -> float:
+    if lookback.unbounded:
+        return math.inf
+    return lookback.count * (SESSION_DAYS if lookback.unit == "sessions" else 1)
+
+
+def test_declared_lookback_covers_every_window():
+    short = []
+    for spec in _specs():
+        reach, unbounded, unsized = _window_days(spec)
+        lookback = spec.lineage.lookback
+        if spec.view_name in REVIEWED_WINDOWS:
+            continue
+        if unbounded and not lookback.unbounded:
+            short.append(f"{spec.view_name}: UNBOUNDED PRECEDING window, lookback {lookback}")
+        elif unsized:
+            short.append(f"{spec.view_name}: a window the scan cannot size; review it and list it in REVIEWED_WINDOWS")
+        elif _lookback_days(lookback) + 1e-9 < reach:
+            short.append(f"{spec.view_name}: windows reach {reach:.0f} days back, lookback {lookback}")
+    assert not short, "\n".join(short)
+
+
+def test_a_lookback_shorter_than_a_window_fails():
+    reach, _, _ = _window_days(_by_view("xform_relative_strength"))  # sma200d_rs_rating: 199 PRECEDING
+    assert _lookback_days(Lookback("sessions", 199)) >= reach
+    assert _lookback_days(Lookback("sessions", 0)) < reach
+    assert _lookback_days(Lookback("days", 200)) < reach
+
+
+#: Quoted tickers that are not reads of that ticker's rows, or declared
+#: benchmarks read without a quoted ticker, with the reason.
+REVIEWED_TICKERS = {
+    "xform_daily_metrics_derived": ({"AAPL", "MSFT", "GOOGL", "AMZN", "TSLA"}, set(),
+                                    "a constant risk score for the row's own ticker"),
+    "xform_market_context_daily": (set(), {"SPY"},
+                                   "stores SPY levels read from market_regime_signals_daily"),
+}
+
+_TICKER_LITERALS = re.compile(r"\b\w*ticker\s*(?:=|!=|IN)\s*(\(|multiIf\s*\(|')", re.I)
+_QUOTED_TICKER = re.compile(r"'(\^?[A-Z][A-Z0-9.]{0,5})'")
+
+
+def _quoted_tickers(body: str) -> set:
+    """Quoted tickers compared with a ``*ticker`` column (``=``, ``IN (...)``, ``= multiIf(...)``)."""
+    found = set()
+    for m in _TICKER_LITERALS.finditer(body):
+        start = m.end(1) - 1
+        if body[start] == "'":
+            end = body.index("'", start + 1) + 1
+        else:
+            depth, end = 0, start
+            while end < len(body):
+                depth += {"(": 1, ")": -1}.get(body[end], 0)
+                end += 1
+                if depth == 0:
+                    break
+        if re.match(r"\(\s*SELECT\b", body[start:end], re.I):
+            continue  # a subquery, not a list of tickers
+        found |= set(_QUOTED_TICKER.findall(body[start:end]))
+    return found
+
+
+def test_benchmarks_match_the_quoted_tickers():
+    wrong = []
+    for spec in _specs():
+        quoted = _quoted_tickers(_strip_sql_comments(spec.body))
+        declared = set(spec.lineage.benchmarks)
+        not_reads, unquoted, _ = REVIEWED_TICKERS.get(spec.view_name, (set(), set(), ""))
+        if quoted - not_reads != declared - unquoted:
+            wrong.append(f"{spec.view_name}: quoted {sorted(quoted - not_reads)}, benchmarks {sorted(declared)}")
+    assert not wrong, "\n".join(wrong)
+
+
+def test_a_new_quoted_ticker_needs_a_benchmark():
+    assert _quoted_tickers("WHERE ticker = 'QQQ' AND x.etf_ticker IN ('XLK', 'XLF')") == {"QQQ", "XLK", "XLF"}
+    assert _quoted_tickers("multiIf(t.sector = 'Technology', 'XLK', '') = sfr.etf_ticker") == set()
+    assert _quoted_tickers("sfr.etf_ticker = multiIf(t.sector = 'Technology', 'XLK', '')") == {"XLK"}
+    assert _quoted_tickers("p.ticker IN (SELECT ticker FROM tickers WHERE `table` IN ('SFP'))") == set()
 
 
 # --- reads check (ClickHouse) ------------------------------------------------------
@@ -208,6 +346,55 @@ def check_declared_reads(
     return None
 
 
+def logged_reads(client, database: str, specs: List[TransformSpec]) -> Dict[str, Dict[str, set]]:
+    """Run each view (LIMIT 0) in ``database`` and return the columns ``query_log`` records per table.
+
+    Names resolve as they do in production, against the full schema, so an
+    outer alias cannot stand in for a missing column. Tuple subcolumns map to
+    their column; ``system`` tables (``one``) and the view itself are left out.
+    """
+    tags = {}
+    for spec in specs:
+        args = ", ".join(
+            f"{p}={_param_literal(PARAM_SAMPLES[p], spec.param_types.get(p))}" for p in spec.param_names
+        )
+        tag = f"lineage-{uuid.uuid4()}"
+        tags[tag] = spec
+        client.query(
+            f"SELECT * FROM {spec.view_name}" + (f"({args})" if args else "") + " LIMIT 0",
+            settings={"log_comment": tag},
+        )
+    client.command("SYSTEM FLUSH LOGS")
+    result: Dict[str, Dict[str, set]] = {spec.view_name: {} for spec in specs}
+    for tag, columns in client.query(
+        "SELECT log_comment, columns FROM system.query_log "
+        "WHERE log_comment IN {tags:Array(String)} AND type = 'QueryFinish'",
+        parameters={"tags": list(tags)},
+    ).result_rows:
+        spec = tags[tag]
+        for full in columns:
+            db, table, column = full.split(".", 2)
+            if db != database or table == spec.view_name:
+                continue
+            column = column.strip("`").split(".")[0].strip("`")
+            result[spec.view_name].setdefault(table, set()).add(column)
+    missing = [s.view_name for s in specs if not result[s.view_name] and s.sources]
+    assert not missing, f"query_log recorded no reads for {missing}"
+    return result
+
+
+def undeclared_logged_reads(spec: TransformSpec, logged: Dict[str, set], schema) -> List[str]:
+    reads = spec.lineage.reads
+    out = []
+    for table, columns in sorted(logged.items()):
+        if table not in reads:
+            out.append(f"{table} (table)")
+            continue
+        keys = {n for n, _, key in schema[table][1] if key}
+        out += [f"{table}.{c}" for c in sorted(columns - keys - set(reads[table].columns))]
+    return out
+
+
 @pytest.fixture(scope="module")
 def lineage_check(global_client):
     """The schema in a scratch database, and a callable that checks one view."""
@@ -219,7 +406,7 @@ def lineage_check(global_client):
     schema_db, narrowed_db = f"{base}_lineage_schema", f"{base}_lineage_reads"
     global_client.command(f"DROP DATABASE IF EXISTS `{schema_db}` SYNC")
     global_client.command(f"CREATE DATABASE `{schema_db}`")
-    global_client.command(f"CREATE DATABASE IF NOT EXISTS `{narrowed_db}`")
+    global_client.command(f"CREATE DATABASE IF NOT EXISTS `{narrowed_db}`")  # get_client needs it to exist
     schema_client = get_client(database=schema_db)
     narrowed = get_client(database=narrowed_db)
     try:
@@ -237,6 +424,8 @@ def lineage_check(global_client):
         def check(spec: TransformSpec, drop: Optional[Tuple[str, str]] = None) -> Optional[str]:
             return check_declared_reads(global_client, narrowed, narrowed_db, schema, spec, settings, drop)
 
+        check.logged_reads = lambda specs: logged_reads(schema_client, schema_db, specs)
+        check.schema = schema
         yield check
     finally:
         schema_client.close()
@@ -267,3 +456,26 @@ def test_an_undeclared_table_read_fails(lineage_check: Callable):
     del spec.config["reads"]["relative_strength"]
     error = lineage_check(spec)
     assert error and "relative_strength" in error
+
+
+def test_every_logged_read_is_declared(lineage_check: Callable):
+    specs = _specs()
+    logged = lineage_check.logged_reads(specs)
+    failures = []
+    for spec in specs:
+        undeclared = undeclared_logged_reads(spec, logged[spec.view_name], lineage_check.schema)
+        if undeclared:
+            failures.append(f"{spec.view_name}: {', '.join(undeclared)}")
+    assert not failures, "views read columns their COMMENT does not declare:\n" + "\n".join(failures)
+
+
+def test_a_read_hidden_by_an_outer_alias_is_caught(lineage_check: Callable):
+    """sata_score's freshness check reads daily_metrics.lastupdated; its output is ``now() AS lastupdated``."""
+    spec = copy.deepcopy(_by_view("xform_sata_score"))
+    reads = spec.config["reads"]
+    reads["daily_metrics"] = [c for c in reads["daily_metrics"] if c != "lastupdated"]
+    # The narrowed EXPLAIN resolves the missing column to the outer alias...
+    assert lineage_check(spec) is None
+    # ...and the logged reads catch it.
+    logged = lineage_check.logged_reads([spec])[spec.view_name]
+    assert "daily_metrics.lastupdated" in undeclared_logged_reads(spec, logged, lineage_check.schema)

@@ -34,7 +34,7 @@ CREATE VIEW IF NOT EXISTS xform_sata_score (
     sata_score,
     lastupdated
 )
-COMMENT '{"order":61,"target":"sata_score","sources":["daily_metrics","relative_strength"],"chunk_size":"6m","grain":"date","lookback":"45d","lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":["close","sma50d","sma150d","sma200d","high_52w","low_52w"],"relative_strength":["rs_rating"],"sata_score":["lastupdated"]}}'
+COMMENT '{"order":61,"target":"sata_score","sources":["daily_metrics","relative_strength"],"chunk_size":"6m","grain":"date","lookback":"45d","lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":["lastupdated","close","sma50d","sma150d","sma200d","high_52w","low_52w"],"relative_strength":["rs_rating"],"sata_score":["lastupdated"]}}'
 AS
 WITH
 -- Check freshness per ticker - only process tickers where source data is newer

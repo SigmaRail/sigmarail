@@ -48,7 +48,7 @@ CREATE VIEW IF NOT EXISTS xform_art_derived (
     cash_posture_disagree,
     lastupdated
 )
-COMMENT '{"order":22,"target":"art_derived","sources":["art","mrt_derived","tickers"],"chunk_size":"6m","grain":"date","lookback":"2000d","lookahead_sessions":0,"benchmarks":[],"reads":{"art":["revenue","fcf","ncfo","capex","depamor","capex_abs"],"mrt_derived":["cash_posture"],"tickers":["ticker","sector","industry"],"art_derived":["lastupdated"]}}'
+COMMENT '{"order":22,"target":"art_derived","sources":["art","mrt_derived","tickers"],"chunk_size":"6m","grain":"date","lookback":"2000d","lookahead_sessions":0,"benchmarks":[],"reads":{"art":["revenue","fcf","ncfo","capex","depamor","capex_abs","lastupdated"],"mrt_derived":["cash_posture","lastupdated"],"tickers":["ticker","sector","industry"],"art_derived":["lastupdated"]}}'
 AS
 WITH
 ticker_freshness_check AS (

@@ -45,7 +45,7 @@ CREATE VIEW IF NOT EXISTS xform_broad_market_breadth (
     pct_above_sma50d_sma5,
     pct_above_sma200d_sma5
 )
-COMMENT '{"order":54,"target":"broad_market_breadth","sources":["daily_metrics","broad_market_constituents"],"chunk_size":"12m","target_timestamp_column":"last_populated","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":["lastupdated","close","sma20d","sma50d","sma200d","high_52w","low_52w"],"broad_market_constituents":[],"broad_market_breadth":["last_populated"]}}'
+COMMENT '{"order":54,"target":"broad_market_breadth","sources":["daily_metrics","broad_market_constituents"],"chunk_size":"12m","target_timestamp_column":"last_populated","grain":"date","lookback":4,"lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":["lastupdated","close","sma20d","sma50d","sma200d","high_52w","low_52w"],"broad_market_constituents":[],"broad_market_breadth":["last_populated"]}}'
 AS
 WITH
 -- Check freshness per date - only process dates where source data is newer

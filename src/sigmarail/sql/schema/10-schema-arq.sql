@@ -57,7 +57,7 @@ CREATE VIEW IF NOT EXISTS xform_arq (
     de,
     lastupdated
 )
-COMMENT '{"order":10,"target":"arq","sources":["sf1"],"chunk_size":"6m","sf1_dimension":"ARQ","grain":"ticker","lookback":"400d","lookahead_sessions":"all","benchmarks":[],"reads":{"sf1":["calendardate","currentratio","de","ebit","ebitda","ebitdamargin","epsdil","fcf","gp","grossmargin","netinccmn","netmargin","revenue"],"arq":["lastupdated"]}}'
+COMMENT '{"order":10,"target":"arq","sources":["sf1"],"chunk_size":"6m","sf1_dimension":"ARQ","grain":"date","lookback":"400d","lookahead_sessions":"all","benchmarks":[],"reads":{"sf1":["calendardate","lastupdated","currentratio","de","ebit","ebitda","ebitdamargin","epsdil","fcf","gp","grossmargin","netinccmn","netmargin","revenue"],"arq":["lastupdated"]}}'
 AS
 WITH
 ticker_freshness_check AS (

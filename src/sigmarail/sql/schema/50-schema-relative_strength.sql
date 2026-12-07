@@ -62,7 +62,7 @@ CREATE VIEW IF NOT EXISTS xform_relative_strength (
     price_relative_ratio_rebased,
     lastupdated
 )
-COMMENT '{"order":50,"target":"relative_strength","sources":["relative_strength_ranks","relative_strength_base"],"chunk_size":"1m","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"relative_strength_ranks":["yearly_pct","performance_6m_pct","performance_3m_pct","performance_1m_pct","blended_pct","rs_rating","momentum_rank","lastupdated"],"relative_strength_base":["yearly_performance","performance_6m","performance_3m","performance_1m","price_relative_ratio"],"relative_strength":["lastupdated"]}}'
+COMMENT '{"order":50,"target":"relative_strength","sources":["relative_strength_ranks","relative_strength_base"],"chunk_size":"1m","grain":"date","lookback":199,"lookahead_sessions":0,"benchmarks":[],"reads":{"relative_strength_ranks":["yearly_pct","performance_6m_pct","performance_3m_pct","performance_1m_pct","blended_pct","rs_rating","momentum_rank","lastupdated"],"relative_strength_base":["yearly_performance","performance_6m","performance_3m","performance_1m","price_relative_ratio"],"relative_strength":["lastupdated"]}}'
 AS
 WITH
 updates_dates AS (

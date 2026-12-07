@@ -54,7 +54,7 @@ CREATE VIEW IF NOT EXISTS xform_group_strength_daily (
     rank_change_1d,
     lastupdated
 )
-COMMENT '{"order":134,"target":"group_strength_daily","sources":["relative_strength_ranks","daily_metrics","ticker_classification_daily","daily_prices"],"chunk_size":"1m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"relative_strength_ranks":["yearly_pct","performance_6m_pct","performance_3m_pct","performance_1m_pct"],"daily_metrics":["close","avg_vol_20d"],"ticker_classification_daily":["sector","industry","famaindustry"],"daily_prices":["closeunadj"],"group_strength_daily":["member_count","score","score_mean","score_breadth","group_rank"]}}'
+COMMENT '{"order":134,"target":"group_strength_daily","sources":["relative_strength_ranks","daily_metrics","ticker_classification_daily","daily_prices"],"chunk_size":"1m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"relative_strength_ranks":["yearly_pct","performance_6m_pct","performance_3m_pct","performance_1m_pct","lastupdated"],"daily_metrics":["close","avg_vol_20d"],"ticker_classification_daily":["sector","industry","famaindustry"],"daily_prices":["closeunadj"],"group_strength_daily":["member_count","score","score_mean","score_breadth","group_rank","lastupdated"]}}'
 AS
 WITH
 -- Freshness: only dates whose ranks data is newer than the grid.

@@ -63,7 +63,7 @@ CREATE VIEW IF NOT EXISTS xform_ary (
     de,
     lastupdated
 )
-COMMENT '{"order":11,"target":"ary","sources":["sf1"],"chunk_size":"6m","sf1_dimension":"ARY","grain":"ticker","lookback":"400d","lookahead_sessions":"all","benchmarks":[],"reads":{"sf1":["calendardate","currentratio","de","dps","ebit","ebitda","ebitdamargin","epsdil","fcf","gp","grossmargin","netinccmn","netmargin","revenue"]}}'
+COMMENT '{"order":11,"target":"ary","sources":["sf1"],"chunk_size":"6m","sf1_dimension":"ARY","grain":"date","lookback":"400d","lookahead_sessions":"all","benchmarks":[],"reads":{"sf1":["calendardate","currentratio","de","dps","ebit","ebitda","ebitdamargin","epsdil","fcf","gp","grossmargin","netinccmn","netmargin","revenue"]}}'
 AS
 SELECT
     ticker,
