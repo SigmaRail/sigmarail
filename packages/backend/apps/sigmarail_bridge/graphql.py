@@ -130,11 +130,16 @@ class Query(graphene.ObjectType):
         description="Compile a canonical UniverseQueryV1 AST into parameterized SigmaRail SQL without executing it.",
     )
     sigmarail_screen_preview = GenericScalar(
-        spec=GenericScalar(required=True),
+        spec=GenericScalar(),
+        document=GenericScalar(),
         as_of=graphene.String(required=True),
         tenant_id=graphene.ID(required=True),
         description=(
-            "Run a bounded point-in-time UniverseQueryV1 screen. Returned row fields follow the AST select list."
+            "Pass exactly one of spec or document. With spec: run a bounded point-in-time UniverseQueryV1 screen; "
+            "returned row fields follow the AST select list. With document (a version 3 strategy document): the "
+            "funnel of its Universe where on asOf from one live screener scan (ADR 0054 rule 3). For each line of "
+            "a top-level all, in order: the rows left after it, the rows it alone removes, whether it is redundant, "
+            "and its true, false and unknown counts; plus rows scanned, rows matched and members after the limit."
         ),
     )
     sigmarail_screen_sector_range = GenericScalar(
@@ -675,13 +680,19 @@ class Query(graphene.ObjectType):
             return {"error": str(exc), "code": "invalid_universe_query"}
 
     @staticmethod
-    def resolve_sigmarail_screen_preview(root, info, spec, as_of, tenant_id):
+    def resolve_sigmarail_screen_preview(root, info, as_of, tenant_id, spec=None, document=None):
         _authorize_tenant(info, tenant_id)
-        spec_data = _json_object(spec, "spec")
+        if (spec is None) == (document is None):
+            raise ValidationError("Pass exactly one of spec (a UniverseQueryV1 screen) or document (a version 3 strategy).")
         try:
             as_of_date = date.fromisoformat(str(as_of))
         except (TypeError, ValueError) as exc:
             raise ValidationError("asOf must be an ISO date (YYYY-MM-DD).") from exc
+        if document is not None:
+            from .universe_funnel import document_funnel
+
+            return document_funnel(_json_object(document, "document"), as_of_date)
+        spec_data = _json_object(spec, "spec")
 
         from sigmarail.universe import compile_universe_spec
 
