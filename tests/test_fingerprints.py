@@ -365,3 +365,241 @@ def _parts(ch, name):
     return ch.query(
         f"SELECT count() FROM system.parts WHERE database = '{DATABASE}' AND table = '{name}' AND active"
     ).result_rows[0][0]
+
+
+# --- source pieces at the start of a run (ADR 0068 rule 8, #409) -----------------------------
+
+from types import SimpleNamespace
+
+
+def _spec(target, sources, grain=None, reads=None):
+    config = {"grain": grain, "reads": reads or {}}
+    return SimpleNamespace(target=target, name=target, sources=sources, config=config)
+
+
+SPECS = [
+    _spec("dm", ["src", "tick"], "ticker", {"src": ["close", "volume"], "tick": ["sector"]}),
+    _spec("seq", ["src"], "date", {"src": {"columns": ["close"]}}),
+    _spec("dm2", ["dm"], "ticker", {"dm": ["close"]}),  # reads a target: not a source
+]
+
+
+def test_source_plans_come_from_sources_and_reads():
+    plans = {plan.table: plan for plan in fpm.source_plans(SPECS)}
+    assert set(plans) == {"src", "tick"}
+    assert plans["src"].date_pieces and not plans["tick"].date_pieces
+    assert {fpm.column_set_key(s) for s in plans["src"].column_sets} == {
+        fpm.column_set_key(["close", "volume"]), fpm.column_set_key(["close"])
+    }
+    by_date = fpm.source_plans([_spec("x", ["src"], "ticker", {"src": {"columns": ["close"], "by": "date"}})])
+    assert by_date[0].date_pieces
+    with pytest.raises(ValueError, match="by"):
+        fpm.declared_reads({"reads": {"src": {"columns": ["close"], "by": "ticker"}}})
+
+
+def test_source_chunks_never_split_a_piece():
+    chunks = fpm._date_chunks(date(1998, 3, 2), date(2026, 12, 4), TODAY, 4)
+    assert chunks[0] == (date(1998, 1, 1), date(2001, 12, 31))
+    assert chunks[-2][1] == date(2024, 12, 31)
+    assert chunks[-1] == (date(2025, 1, 1), date(2026, 12, 31))
+    assert all(b[0] == a[1] + timedelta(days=1) for a, b in zip(chunks, chunks[1:]))
+    assert fpm._date_chunks(date(2026, 2, 1), date(2026, 2, 3), TODAY, 4) == [(date(2025, 1, 1), date(2026, 12, 31))]
+
+
+SOURCE_TICKERS = ("AAA", "BBB", "CCC")
+
+
+def _source_rows():
+    rows = []
+    for offset, ticker in enumerate(SOURCE_TICKERS):
+        day, n = date(2023, 11, 1), 0
+        while day <= date(2026, 12, 4):
+            if day.weekday() < 5 and day.day % 4 == 1:
+                n += 1
+                close = round(20 + 10 * offset + n * 0.25, 4)
+                rows.append([ticker, day, close, round(close * 0.99, 6), float(1000 + n), None])
+            day += timedelta(days=1)
+    return rows
+
+
+@pytest.fixture()
+def sources(ch):
+    schema = next(path for path in get_schema_files() if path.name == "211-schema-build_state.sql")
+    ch.command("DROP TABLE IF EXISTS build_state")
+    for statement in split_sql_statements(schema.read_text(encoding="utf-8")):
+        ch.command(statement)
+    _make(ch, "src", [_source_rows()])
+    ch.command("DROP TABLE IF EXISTS tick")
+    ch.command(
+        "CREATE TABLE tick (`table` String, permaticker UInt32, ticker String, sector String, "
+        "lastupdated DateTime) ENGINE = ReplacingMergeTree(lastupdated) ORDER BY (`table`, permaticker)"
+    )
+    ch.command("INSERT INTO tick VALUES ('SEP', 1, 'AAA', 'Tech', now()), ('SEP', 2, 'BBB', 'Energy', now())")
+    first = _run(ch)
+    assert {s.table: (s.checked, s.changed, s.removed) for s in first}["tick"] == (2, 2, 0)
+    return ch
+
+
+def _run(ch, log=None):
+    return fpm.fingerprint_sources(ch, SPECS, TODAY, years_per_query=1, log=log or (lambda line: None))
+
+
+def _state(ch, kind="ticker_period"):
+    rows = ch.query(
+        "SELECT ticker, period_start, period_end, fp, fp_cols FROM build_state FINAL "
+        f"WHERE `table` = 'src' AND kind = '{kind}'"
+    ).result_rows
+    return {tuple(r[:3]): (r[3], dict(r[4])) for r in rows}
+
+
+def _state_rows(ch):
+    return ch.query("SELECT count() FROM build_state").result_rows[0][0]
+
+
+def _diff(before, after):
+    changed = {k for k in before.keys() & after.keys() if before[k] != after[k]}
+    return changed, set(after) - set(before), set(before) - set(after)
+
+
+def test_first_run_writes_every_piece_and_a_rerun_writes_nothing(sources):
+    pieces = _state(sources)
+    assert {k[0] for k in pieces} == set(SOURCE_TICKERS)
+    assert ("AAA", date(2024, 1, 1), date(2024, 12, 31)) in pieces
+    assert all(len(cols) == 2 for _, cols in pieces.values())
+    dates = _state(sources, "date")
+    assert len(dates) == len({r[1] for r in _source_rows()})
+    lines: list = []
+    rows = _state_rows(sources)
+    stats = {s.table: s for s in _run(sources, lines.append)}
+    assert stats["src"].changed == 0 and stats["src"].removed == 0
+    assert stats["src"].checked == len(pieces) + len(dates)
+    assert _state_rows(sources) == rows
+    assert len(lines) == 2 and all("pieces checked" in line and "removed in" in line for line in lines)
+
+
+def test_a_no_change_restamp_writes_no_state_row(sources):
+    rows = _state_rows(sources)
+    _make_more(sources, "src", _source_rows(), "2026-12-07 23:59:59")
+    stats = {s.table: s for s in _run(sources)}
+    assert stats["src"].changed == 0
+    assert _state_rows(sources) == rows
+
+
+def test_a_splice_rescale_with_an_unchanged_lastupdated_is_seen(sources):
+    before = _state(sources)
+    rescaled = [r[:2] + [r[2] * 0.5, r[3] * 0.5, r[4], r[5]] for r in _source_rows()
+                if r[0] == "BBB" and r[1] < date(2025, 1, 1)]
+    _make_more(sources, "src", rescaled, "2026-12-01 00:00:00")  # the same stamp as the load
+    _run(sources)
+    changed, added, removed = _diff(before, _state(sources))
+    assert changed == {k for k in before if k[0] == "BBB" and k[1] < date(2025, 1, 1)}
+    assert not added and not removed
+
+
+def test_a_split_changes_only_that_tickers_pieces(sources):
+    before, before_dates = _state(sources), _state(sources, "date")
+    split = [r[:2] + [r[2] / 2, r[3] / 2, r[4] * 2, r[5]] for r in _source_rows() if r[0] == "AAA"]
+    _make_more(sources, "src", split, "2026-12-07 23:59:59")
+    _run(sources)
+    changed, added, removed = _diff(before, _state(sources))
+    assert changed == {k for k in before if k[0] == "AAA"}
+    assert not added and not removed
+    aaa_dates = {r[1] for r in _source_rows() if r[0] == "AAA"}
+    changed_dates, _, _ = _diff(before_dates, _state(sources, "date"))
+    assert {k[1] for k in changed_dates} == aaa_dates
+
+
+def test_a_rename_changes_both_symbols_and_removes_the_emptied_piece(sources):
+    before = _state(sources)
+    moved = [r for r in _source_rows() if r[0] == "CCC" and r[1] < date(2026, 3, 15)]
+    sources.command("DELETE FROM src WHERE ticker = 'CCC' AND date < '2026-03-15'")
+    _make_more(sources, "src", [["CCC1"] + r[1:] for r in moved], "2026-12-07 23:59:59")
+    stats = {s.table: s for s in _run(sources)}
+    after = _state(sources)
+    changed, added, removed = _diff(before, after)
+    assert changed == {("CCC", date(2026, 3, 1), date(2026, 3, 31))}
+    assert removed == {k for k in before if k[0] == "CCC" and k[1] < date(2026, 3, 1)}
+    assert added == {k for k in after if k[0] == "CCC1"}
+    assert ("CCC1", date(2026, 3, 1), date(2026, 3, 31)) in added
+    assert stats["src"].removed == len(removed)
+
+
+def test_a_new_session_changes_its_month_and_its_date_only(sources):
+    before, before_dates = _state(sources), _state(sources, "date")
+    new_day = date(2026, 12, 7)
+    _make_more(sources, "src", [[t, new_day, 99.0, 98.0, 5.0, None] for t in SOURCE_TICKERS], "2026-12-07 23:59:59")
+    _run(sources)
+    changed, added, removed = _diff(before, _state(sources))
+    assert changed == {(t, date(2026, 12, 1), date(2026, 12, 31)) for t in SOURCE_TICKERS}
+    assert not added and not removed
+    changed_dates, added_dates, removed_dates = _diff(before_dates, _state(sources, "date"))
+    assert not changed_dates and not removed_dates
+    assert added_dates == {("", new_day, new_day)}
+
+
+def test_a_missing_source_is_skipped(ch):
+    stats = fpm.fingerprint_sources(ch, [_spec("x", ["no_such_table"], "ticker")], TODAY, log=lambda line: None)
+    assert stats[0].skipped and "skipped" in stats[0].line()
+
+
+def test_fingerprint_sources_flag_runs_the_step_alone(monkeypatch, capsys):
+    import sys
+
+    from sigmarail import populate
+
+    calls = []
+
+    class _Stub:
+        def __init__(self, *a, **k):
+            pass
+
+        def fingerprint_sources(self, today=None):
+            calls.append("fingerprint")
+            return []
+
+        def __getattr__(self, name):
+            raise AssertionError(f"nothing else may run: {name}")
+
+    monkeypatch.setattr(populate, "DataPopulator", _Stub)
+    monkeypatch.setattr(populate, "process_shared_args", lambda args: None)
+    monkeypatch.setattr(populate, "load_schema", lambda modules=None: True)
+    monkeypatch.setattr(sys, "argv", ["sigmarail-populate", "--fingerprint-sources"])
+    assert populate.main() == 0
+    assert calls == ["fingerprint"]
+    monkeypatch.setattr(sys, "argv", ["sigmarail-populate", "--fingerprint-sources", "--metrics", "daily_prices"])
+    assert populate.main() == 2
+    assert "runs alone" in capsys.readouterr().out
+
+
+def test_every_run_fingerprints_sources_first_except_a_plan(monkeypatch):
+    from sigmarail.populate import DataPopulator
+
+    order = []
+    pop = DataPopulator.__new__(DataPopulator)
+    pop.client = None
+    pop.modules = []
+    pop.use_file_specs = True
+    monkeypatch.setattr(DataPopulator, "fingerprint_sources", lambda self, today=None: order.append("sources") or [])
+    monkeypatch.setattr(DataPopulator, "_get_transform_specs", lambda self, metrics=None: [_spec("t", ["src"], "ticker")])
+    monkeypatch.setattr(
+        DataPopulator, "_run_freshness_transform", lambda self, spec, *a, **k: order.append(spec.target)
+    )
+    for name in ("_warn_on_empty_targets", "_refresh_screens"):
+        monkeypatch.setattr(DataPopulator, name, lambda self, *a, **k: None)
+    assert pop.populate_metrics(start_date="2026-01-01", end_date="2026-12-04", metrics_to_process=["t"])
+    assert order == ["sources", "t"]
+    order.clear()
+    assert pop.populate_metrics(start_date="2026-01-01", end_date="2026-12-04", metrics_to_process=["t"], plan_only=True)
+    assert order == ["t"]
+
+
+def test_one_read_for_both_kinds_matches_two_reads(ch, baseline):
+    columns = fpm.table_columns(ch, "base")
+    keys, final = fpm.table_shape(ch, "base")
+    both = fpm.piece_fingerprints(ch, fpm.fingerprint_query(
+        "base", "ticker_period", columns, keys, today=TODAY, column_sets=[SET], with_date_pieces=True))
+    apart = {}
+    for kind in ("ticker_period", "date"):
+        apart.update(fpm.piece_fingerprints(ch, fpm.table_fingerprint_query(ch, "base", kind, today=TODAY, column_sets=[SET])))
+    assert both == apart
+    assert {key[1] for key in both} == {"ticker_period", "date"}

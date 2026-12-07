@@ -6,19 +6,21 @@ hash covers its key and its rounded values. Rows are read with ``FINAL`` and wit
 ``lastupdated`` or ``build_id``, so a restamp, row order, an unmerged duplicate and noise below
 9 significant digits leave it unchanged.
 
-This module only builds SQL. The query that :func:`fingerprint_query` returns selects exactly the
-piece-key and fingerprint columns of ``build_state``, so a caller can run it on its own or as
-``INSERT INTO build_state (...) SELECT ...``. Nothing here writes ``build_state``; the populate
-driver (#409, #412) does.
+The query that :func:`fingerprint_query` returns selects exactly the piece-key and fingerprint
+columns of ``build_state``. :func:`fingerprint_sources` is the first step of every populate run
+(ADR 0068 rule 8, #409): it fingerprints every piece of each loaded source a transform reads and
+writes the rows of ``build_state`` whose fingerprint changed. Transform pieces are written by the
+populate driver (#412).
 """
 
 from __future__ import annotations
 
 import hashlib
 import re
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 from datetime import date
-from typing import Iterable, Mapping, Optional, Sequence
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 #: Columns never fingerprinted: the load stamp and the writing run (ADR 0068 rule 3).
 EXCLUDED_COLUMNS = frozenset({"lastupdated", "build_id"})
@@ -233,6 +235,7 @@ def fingerprint_query(
     final: bool = True,
     where: Optional[str] = None,
     database: Optional[str] = None,
+    with_date_pieces: bool = False,
 ) -> str:
     """SQL that returns one row per piece of ``table``: its key, ``fp`` and ``fp_cols``.
 
@@ -245,7 +248,12 @@ def fingerprint_query(
     required), ``date`` by ``date_column``, ``ticker`` by ticker, ``table`` as one piece.
     ``where`` narrows the rows read, for example to a range of tickers or periods; a caller
     that narrows must keep whole pieces.
+
+    ``with_date_pieces`` (only with ``ticker_period``) also returns the table's ``date`` pieces
+    from the same read, through ``GROUPING SETS``: one pass over the rows for both kinds.
     """
+    if with_date_pieces and kind != "ticker_period":
+        raise ValueError("with_date_pieces goes with ticker_period pieces only")
     if kind not in PIECE_KINDS:
         raise ValueError(f"unknown piece kind {kind!r}; expected one of {PIECE_KINDS}")
     stored = [column for column in columns if column.name not in EXCLUDED_COLUMNS]
@@ -299,10 +307,23 @@ def fingerprint_query(
         )
     fp_cols = f"CAST(map({', '.join(map_entries)}), 'Map(UInt64, UInt64)')"
 
+    if with_date_pieces:
+        inner.append(f"toDate({date_ident}) AS _date")
     source = quote_identifier(table) if database is None else f"{quote_identifier(database)}.{quote_identifier(table)}"
     inner_sql = f"SELECT {', '.join(inner)} FROM {source}{' FINAL' if final else ''}"
     if where:
         inner_sql += f" WHERE {where}"
+    if with_date_pieces:
+        # grouping(_date) is 1 on rows of the (ticker, period) set, where _date is not a key.
+        by_ticker = "grouping(_date) = 1"
+        return (
+            f"SELECT {quote_string(table)} AS `table`, if({by_ticker}, 'ticker_period', 'date') AS kind, "
+            f"if({by_ticker}, _ticker, '') AS ticker, "
+            f"if({by_ticker}, _period_start, _date) AS period_start, "
+            f"if({by_ticker}, {end_expr}, _date) AS period_end, "
+            f"cityHash64(arraySort(groupUniqArray(_row_hash))) AS fp, {fp_cols} AS fp_cols "
+            f"FROM ({inner_sql}) GROUP BY GROUPING SETS ((_ticker, _period_start), (_date))"
+        )
     return (
         f"SELECT {quote_string(table)} AS `table`, {quote_string(kind)} AS kind, _ticker AS ticker, "
         f"_period_start AS period_start, {end_expr} AS period_end, "
@@ -352,6 +373,9 @@ def table_shape(client, table: str, database: Optional[str] = None) -> tuple[lis
     if not rows:
         raise ValueError(f"table {table!r} does not exist")
     sorting_key, engine = rows[0]
+    sorting_key = sorting_key.strip()
+    if sorting_key.startswith("(") and sorting_key.endswith(")"):
+        sorting_key = sorting_key[1:-1]
     keys = [part.strip().strip("`") for part in sorting_key.split(",") if part.strip()]
     plain = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
     expressions = [key for key in keys if not plain.match(key)]
@@ -397,6 +421,378 @@ def piece_fingerprints(client, sql: str, settings: Optional[Mapping[str, object]
     """
     rows = client.query(sql, settings=dict(settings or {})).result_rows
     return {tuple(row[:5]): (row[5], dict(row[6])) for row in rows}
+
+
+# --- source pieces (ADR 0068 rule 8) --------------------------------------------------------
+
+#: Years of year pieces fingerprinted per query. Ten years of ``sep`` with two column sets came
+#: close to a 2 GB limit on two threads (#415), so a source is read in slices of this many years.
+SOURCE_YEARS_PER_QUERY = 4
+
+#: Pieces deleted per statement when a source no longer has them.
+DELETE_PIECES_PER_STATEMENT = 500
+
+_DATE_TYPES = re.compile(r"^(Date|Date32)$")
+
+
+@dataclass
+class SourcePlan:
+    """What to fingerprint for one loaded source, from its readers' declarations."""
+
+    table: str
+    column_sets: List[frozenset] = field(default_factory=list)
+    date_pieces: bool = False
+    readers: List[str] = field(default_factory=list)
+
+
+@dataclass
+class SourceStats:
+    """One source's result, for the run log."""
+
+    table: str
+    checked: int = 0
+    changed: int = 0
+    removed: int = 0
+    seconds: float = 0.0
+    skipped: Optional[str] = None
+
+    def line(self) -> str:
+        if self.skipped:
+            return f"{self.table}: skipped ({self.skipped})"
+        return (
+            f"{self.table}: {self.checked:,} pieces checked, {self.changed:,} changed, "
+            f"{self.removed:,} removed in {self.seconds:.1f}s"
+        )
+
+
+def declared_reads(config: Optional[Mapping[str, Any]]) -> Dict[str, Tuple[List[str], Optional[str]]]:
+    """A transform's ``reads``: ``{table: (columns, by)}``.
+
+    A read is either a list of columns or ``{"columns": [...], "by": "date"}`` (ADR 0068 rule 4,
+    #410). The table's sorting-key columns are implied and need not be listed.
+    """
+    reads = (config or {}).get("reads") or {}
+    if not isinstance(reads, Mapping):
+        raise ValueError(f"reads must be an object of table to columns, got {type(reads).__name__}")
+    result: Dict[str, Tuple[List[str], Optional[str]]] = {}
+    for table, read in reads.items():
+        if isinstance(read, Mapping):
+            columns, by = read.get("columns") or [], read.get("by")
+        else:
+            columns, by = read or [], None
+        if isinstance(columns, str) or not all(isinstance(c, str) for c in columns):
+            raise ValueError(f"reads[{table!r}] must list column names")
+        if by is not None and by != "date":
+            raise ValueError(f"reads[{table!r}].by must be 'date', got {by!r}")
+        result[str(table)] = (list(columns), by)
+    return result
+
+
+def source_plans(specs: Iterable[Any]) -> List[SourcePlan]:
+    """The loaded sources that transforms declare, with their readers' column sets.
+
+    A source is a declared ``sources`` entry that no transform writes. It gets one ``fp_cols``
+    entry per distinct column set its readers declare in ``reads``, and (table, date) pieces
+    when a date-grain transform reads it or a reader declares ``by: date``.
+    """
+    specs = list(specs)
+    targets = {spec.target for spec in specs if getattr(spec, "target", None)}
+    plans: Dict[str, SourcePlan] = {}
+    for spec in specs:
+        config = getattr(spec, "config", None) or {}
+        grain = str(config.get("grain") or "").strip().lower()
+        reads = declared_reads(config)
+        for source in spec.sources:
+            if source in targets:
+                continue
+            if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", source):
+                raise ValueError(f"{spec.target}: source {source!r} is not a table name")
+            plan = plans.setdefault(source, SourcePlan(source))
+            plan.readers.append(spec.target or spec.name)
+            columns, by = reads.get(source, ([], None))
+            if columns:
+                names = frozenset(columns)
+                if all(column_set_key(names) != column_set_key(have) for have in plan.column_sets):
+                    plan.column_sets.append(names)
+            if grain == "date" or by == "date":
+                plan.date_pieces = True
+    return [plans[name] for name in sorted(plans)]
+
+
+def table_exists(client, table: str) -> bool:
+    rows = client.query(
+        "SELECT count() FROM system.tables WHERE database = currentDatabase() "
+        f"AND name = {quote_string(table)}"
+    ).result_rows
+    return bool(rows and rows[0][0])
+
+
+def _piece_shape(columns: Sequence[Column], keys: Sequence[str]) -> Tuple[str, Optional[str]]:
+    """The main piece kind of a source and its date column (the first Date in its key)."""
+    types = {column.name: _unwrap(column.type)[0] for column in columns}
+    date_column = next((key for key in keys if _DATE_TYPES.match(types.get(key, ""))), None)
+    has_ticker = "ticker" in types
+    if has_ticker and date_column:
+        return "ticker_period", date_column
+    if has_ticker:
+        return "ticker", None
+    if date_column:
+        return "date", date_column
+    return "table", None
+
+
+def _date_chunks(first: date, last: date, today: date, years_per_query: int) -> List[Tuple[date, date]]:
+    """Ranges that cover [first, last] and never split a piece: year groups, then the month years."""
+    cutoff = month_pieces_from(today)
+    chunks: List[Tuple[date, date]] = []
+    year = first.year
+    while year < cutoff.year and date(year, 1, 1) <= last:
+        end_year = min(year + years_per_query - 1, cutoff.year - 1)
+        chunks.append((date(year, 1, 1), date(end_year, 12, 31)))
+        year = end_year + 1
+    if last >= cutoff:
+        chunks.append((cutoff, date(max(last.year, today.year), 12, 31)))
+    return chunks
+
+
+def _stored_pieces(client, table: str, kind: str, where: str = "") -> Dict[tuple, tuple]:
+    sql = (
+        "SELECT ticker, period_start, period_end, fp, fp_cols FROM build_state FINAL "
+        f"WHERE `table` = {quote_string(table)} AND kind = {quote_string(kind)}"
+        + (f" AND ({where})" if where else "")
+    )
+    return {tuple(row[:3]): (row[3], dict(row[4])) for row in client.query(sql).result_rows}
+
+
+def _delete_pieces(client, table: str, kind: str, keys: Sequence[tuple]) -> None:
+    keys = list(keys)
+    for start in range(0, len(keys), DELETE_PIECES_PER_STATEMENT):
+        batch = keys[start:start + DELETE_PIECES_PER_STATEMENT]
+        tuples = ", ".join(
+            f"({quote_string(ticker)}, {_date_literal(first)}, {_date_literal(last)})"
+            for ticker, first, last in batch
+        )
+        client.command(
+            f"DELETE FROM build_state WHERE `table` = {quote_string(table)} AND kind = {quote_string(kind)} "
+            f"AND (ticker, period_start, period_end) IN ({tuples})"
+        )
+
+
+def partition_local_final(client, table: str, keys: Sequence[str], settings=None) -> bool:
+    """Whether ``FINAL`` may merge each partition on its own for ``table``.
+
+    True when every row of a key lies in one partition: always when the partition key reads only
+    key columns, otherwise when no key has rows in two partitions today. ``FINAL`` across all
+    partitions of a wide table (``sf1``, 146 partitions, 112 columns) needs over 2 GB on two
+    threads; partition by partition it reads all of it in about 14 s.
+    """
+    rows = client.query(
+        "SELECT partition_key FROM system.tables WHERE database = currentDatabase() "
+        f"AND name = {quote_string(table)}"
+    ).result_rows
+    partition_key = (rows[0][0] if rows else "") or ""
+    if not partition_key.strip():
+        return True
+    names = set(re.findall(r"\b([A-Za-z_][A-Za-z0-9_]*)\b(?!\s*\()", partition_key))
+    if names <= set(keys):
+        return True
+    key_list = ", ".join(quote_identifier(key) for key in keys)
+    spanning = client.query(
+        f"SELECT count() FROM (SELECT 1 FROM {quote_identifier(table)} GROUP BY {key_list} "
+        "HAVING uniqExact(_partition_id) > 1)",
+        settings=dict(settings or {}),
+    ).result_rows[0][0]
+    return spanning == 0
+
+
+#: Most ticker buckets a slice is split into after memory errors.
+MAX_TICKER_BUCKETS = 64
+
+
+def is_memory_limit_error(error: Exception) -> bool:
+    text = str(error)
+    return "MEMORY_LIMIT_EXCEEDED" in text or "memory limit exceeded" in text.lower()
+
+
+def _fingerprint_slice(
+    client, plan, kind, columns, keys, final, today, date_column, chunk, where, settings
+) -> Dict[tuple, tuple]:
+    """Fingerprints of the pieces in one slice, split smaller after a memory error.
+
+    Per-ticker pieces split into ticker-hash buckets (a piece is one ticker), date pieces into
+    halves of the date range (a piece is one date). Splits never cut a piece.
+    """
+    def run(extra: str) -> Dict[tuple, tuple]:
+        condition = " AND ".join(part for part in (where, extra) if part) or None
+        sql = fingerprint_query(
+            plan.table, kind, columns, keys,
+            today=today, column_sets=plan.column_sets,
+            date_column=date_column or "date", final=final, where=condition,
+        )
+        return {key[2:]: value for key, value in piece_fingerprints(client, sql, settings).items()}
+
+    if kind in ("ticker_period", "ticker"):
+        buckets = 1
+        while True:
+            try:
+                if buckets == 1:
+                    return run("")
+                result: Dict[tuple, tuple] = {}
+                for bucket in range(buckets):
+                    result.update(run(f"cityHash64(toString(`ticker`)) % {buckets} = {bucket}"))
+                return result
+            except Exception as error:  # noqa: BLE001 - only memory errors are retried
+                if not is_memory_limit_error(error) or buckets >= MAX_TICKER_BUCKETS:
+                    raise
+                buckets *= 4
+    try:
+        return run("")
+    except Exception as error:  # noqa: BLE001
+        if not is_memory_limit_error(error) or chunk is None or chunk[0] >= chunk[1]:
+            raise
+    first, last = chunk
+    middle = date.fromordinal((first.toordinal() + last.toordinal()) // 2)
+    result = {}
+    for half in ((first, middle), (date.fromordinal(middle.toordinal() + 1), last)):
+        lo, hi = (_date_literal(day) for day in half)
+        result.update(_fingerprint_slice(
+            client, plan, kind, columns, keys, final, today, date_column, half,
+            f"{quote_identifier(date_column)} BETWEEN {lo} AND {hi}", settings,
+        ))
+    return result
+
+
+def _fingerprint_slices(
+    client, plan, kinds, columns, keys, final, today, date_column, chunk, where, settings
+) -> Dict[str, Dict[tuple, tuple]]:
+    """Fingerprints of one slice by kind; ticker_period and date pieces in one read when both."""
+    if list(kinds) == ["ticker_period", "date"]:
+        sql = fingerprint_query(
+            plan.table, "ticker_period", columns, keys,
+            today=today, column_sets=plan.column_sets, date_column=date_column,
+            final=final, where=where or None, with_date_pieces=True,
+        )
+        try:
+            result: Dict[str, Dict[tuple, tuple]] = {name: {} for name in kinds}
+            for key, value in piece_fingerprints(client, sql, settings).items():
+                result[key[1]][key[2:]] = value
+            return result
+        except Exception as error:  # noqa: BLE001 - only memory errors fall back
+            if not is_memory_limit_error(error):
+                raise
+    return {
+        name: _fingerprint_slice(
+            client, plan, name, columns, keys, final, today, date_column, chunk, where, settings
+        )
+        for name in kinds
+    }
+
+
+def fingerprint_source(
+    client,
+    plan: SourcePlan,
+    today: date,
+    *,
+    settings: Optional[Mapping[str, object]] = None,
+    years_per_query: int = SOURCE_YEARS_PER_QUERY,
+) -> SourceStats:
+    """Fingerprint every piece of one source; write changed pieces and delete vanished ones.
+
+    A piece whose ``fp`` and ``fp_cols`` equal its stored row is not written, so a no-change
+    restamp writes nothing. A stored piece the source no longer has (a rename moved its rows,
+    or the period rolled into a year piece) is deleted.
+    """
+    started = time.monotonic()
+    stats = SourceStats(plan.table)
+    if not table_exists(client, plan.table):
+        stats.skipped = "table does not exist"
+        return stats
+    columns = table_columns(client, plan.table)
+    keys, final = table_shape(client, plan.table)
+    if final and partition_local_final(client, plan.table, keys, settings):
+        settings = {**dict(settings or {}), "do_not_merge_across_partitions_select_final": 1}
+    main_kind, date_column = _piece_shape(columns, keys)
+    kinds = [main_kind]
+    if plan.date_pieces and date_column and main_kind != "date":
+        kinds.append("date")
+
+    bounds = None
+    if date_column:
+        first, last, row_count = client.query(
+            f"SELECT min({quote_identifier(date_column)}), max({quote_identifier(date_column)}), count() "
+            f"FROM {quote_identifier(plan.table)}",
+            settings=dict(settings or {}),
+        ).result_rows[0]
+        bounds = (first, last) if row_count else None
+
+    combined = len(kinds) == 2  # ticker_period and date pieces from one read
+    for kind in ([main_kind] if combined else kinds):
+        dated = kind in ("ticker_period", "date")
+        if dated and bounds:
+            chunks = _date_chunks(bounds[0], bounds[1], today, years_per_query)
+        elif dated:
+            chunks = []
+        else:
+            chunks = [None]
+        slice_kinds = kinds if combined else [kind]
+        seen: Dict[str, set] = {name: set() for name in slice_kinds}
+        for chunk in chunks:
+            where = state_where = ""
+            if chunk is not None:
+                lo, hi = (_date_literal(day) for day in chunk)
+                where = f"{quote_identifier(date_column)} BETWEEN {lo} AND {hi}"
+                state_where = f"period_start BETWEEN {lo} AND {hi}"
+            fresh_by_kind = _fingerprint_slices(
+                client, plan, slice_kinds, columns, keys, final, today, date_column, chunk, where, settings
+            )
+            for name in slice_kinds:
+                fresh = fresh_by_kind.get(name, {})
+                stored = _stored_pieces(client, plan.table, name, state_where)
+                changed = [key for key, value in fresh.items() if stored.get(key) != value]
+                removed = [key for key in stored if key not in fresh]
+                if changed:
+                    client.insert(
+                        "build_state",
+                        [[plan.table, name, *key, fresh[key][0], fresh[key][1]] for key in changed],
+                        column_names=list(FINGERPRINT_COLUMNS),
+                    )
+                if removed:
+                    _delete_pieces(client, plan.table, name, removed)
+                stats.checked += len(fresh)
+                stats.changed += len(changed)
+                stats.removed += len(removed)
+                seen[name].update(stored)
+                seen[name].update(fresh)
+        # Stored pieces outside every range read (the source lost its earliest or latest rows).
+        for name in slice_kinds:
+            leftovers = [key for key in _stored_pieces(client, plan.table, name) if key not in seen[name]]
+            if leftovers:
+                _delete_pieces(client, plan.table, name, leftovers)
+                stats.removed += len(leftovers)
+    stats.seconds = time.monotonic() - started
+    return stats
+
+
+def fingerprint_sources(
+    client,
+    specs: Iterable[Any],
+    today: date,
+    *,
+    settings: Optional[Mapping[str, object]] = None,
+    log: Callable[[str], None] = print,
+    years_per_query: int = SOURCE_YEARS_PER_QUERY,
+) -> List[SourceStats]:
+    """Fingerprint every loaded source the transforms in ``specs`` read (ADR 0068 rule 8).
+
+    It runs whoever changed the sources (the load, the splice, renames or a repair), because it
+    reads the rows themselves and never their ``lastupdated``. One log line per source.
+    """
+    results = []
+    for plan in source_plans(specs):
+        stats = fingerprint_source(client, plan, today, settings=settings, years_per_query=years_per_query)
+        log(f"🔏 Source fingerprints: {stats.line()}")
+        results.append(stats)
+    return results
 
 
 # --- quoting ---------------------------------------------------------------------------------
