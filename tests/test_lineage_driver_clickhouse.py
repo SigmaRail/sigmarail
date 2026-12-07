@@ -307,18 +307,19 @@ def test_no_change_and_a_restamp_rebuild_nothing(db):
 
 # --- crash and rerun ---------------------------------------------------------------------------
 
-CRASH_STEPS = [("insert", "daily_metrics"), ("partial_insert", "daily_metrics"),
-               ("delete", "daily_metrics"), ("fingerprint", "daily_metrics"), ("state", "daily_metrics"),
-               ("delete", "broad_market_breadth"), ("state", "broad_market_breadth")]
-CRASH_STEPS += [("transform_done", target) for target in TARGETS[:-1]]
+#: Stops in schedule order: after each transform that comes before daily_metrics, at each write
+#: step of daily_metrics, after each later transform, then at the write steps of the date-grain
+#: broad_market_breadth. Each run stops at the next one; the last run is not stopped.
+CRASH_STEPS = (
+    [("transform_done", t) for t in ("broad_market_constituents", "daily_price_sequence", "daily_prices")]
+    + [(step, "daily_metrics") for step in ("insert", "partial_insert", "delete", "fingerprint", "state")]
+    + [("transform_done", t) for t in ("daily_metrics", "weekly_metrics", "daily_metrics_derived")]
+    + [(step, "broad_market_breadth") for step in ("insert", "delete", "fingerprint", "state")]
+)
 
 
-@pytest.mark.parametrize("step,target", CRASH_STEPS, ids=[f"{s}-{t}" for s, t in CRASH_STEPS])
-def test_a_stop_at_any_step_is_completed_by_the_rerun(db, step, target):
-    client = db["client"]
-    ticker, _, last = _restated_ticker(client)
-    _correct_close(client, ticker, date(last.year, last.month - 1, 1))  # two month pieces
-
+def _stopping_populator(client, step, target):
+    """A populator that stops at ``step`` in ``target``; ``partial_insert`` writes half a chunk first."""
     from sigmarail.populate import DataPopulator
 
     recorder = Recorder(None if step == "partial_insert" else (step, target))
@@ -328,20 +329,36 @@ def test_a_stop_at_any_step_is_completed_by_the_rerun(db, step, target):
 
         def partial(spec, start, end, size, merge_table=None, force_refresh=False):
             if merge_table == target:
-                middle = date.fromisoformat(start) + (date.fromisoformat(end) - date.fromisoformat(start)) / 2
-                real(spec, start, middle.isoformat(), size, merge_table=merge_table, force_refresh=force_refresh)
+                first, last = date.fromisoformat(start), date.fromisoformat(end)
+                real(spec, start, (first + (last - first) / 2).isoformat(), size,
+                     merge_table=merge_table, force_refresh=force_refresh)
+                recorder.stopped = True
                 raise RuntimeError(f"stopped part way through {target} (test)")
             return real(spec, start, end, size, merge_table=merge_table, force_refresh=force_refresh)
 
         pop._execute_transform_for_chunk_with_recovery = partial
-    with pytest.raises(RuntimeError, match="stopped"):
-        pop.populate_metrics(end_date=str(TODAY), metrics_to_process=list(TARGETS), lineage=True)
+    return pop, recorder
 
+
+def test_a_stop_at_every_step_is_completed_by_the_next_run(db):
+    client = db["client"]
+    ticker, _, last = _restated_ticker(client)
+    _correct_close(client, ticker, date(last.year, last.month - 1, 1))  # two month pieces
+    finished = set()
+    for step, target in CRASH_STEPS:
+        pop, recorder = _stopping_populator(client, step, target)
+        with pytest.raises(RuntimeError, match="stopped"):
+            pop.populate_metrics(end_date=str(TODAY), metrics_to_process=list(TARGETS), lineage=True)
+        assert recorder.stopped, (step, target)
+        assert not recorder.targets() & finished, f"before {step} in {target}: finished transforms ran again"
+        if step == "state":
+            # Half of the stopped chunk's state rows were written: those pieces are current.
+            assert recorder.of(target), "the stopped chunk ran"
+        if step == "transform_done":
+            finished.add(target)
     rerun = _run(client)
-    done = TARGETS[:TARGETS.index(target) + (1 if step == "transform_done" else 0)]
-    assert not rerun.targets() & set(done), "transforms finished before the stop are current"
-    if step == "state":
-        assert rerun.of(target), "pieces whose state was not written are rebuilt"
+    assert not rerun.targets() & finished
+    assert rerun.of("broad_market_breadth"), "the last stop left breadth's pieces stale"
     _assert_matches_fresh(db)
 
 
