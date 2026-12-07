@@ -18,6 +18,7 @@ import {
 import type {
   BacktestJobListItem,
   BacktestPrefill,
+  ScreenHandoff,
   BacktestReport,
   BacktestRunSummary,
   BacktestSpecSummary,
@@ -1587,6 +1588,8 @@ export function BacktestView({
   backtestPrefill,
   presets = [],
   routeStrategyIrId = null,
+  screenHandoff = null,
+  onScreenHandoffDone,
 }: {
   activeTab: WorkbenchTab;
   onTabChange: (tab: WorkbenchTab) => void;
@@ -1597,6 +1600,9 @@ export function BacktestView({
   presets?: ScreenPreset[];
   /** From `/strategies/:irId` — null when untitled draft. */
   routeStrategyIrId?: string | null;
+  /** A screen sent from Screens, for the strategy editor's Universe query (issue #429). */
+  screenHandoff?: ScreenHandoff | null;
+  onScreenHandoffDone?: () => void;
 }) {
   const navigate = useNavigate();
   const generateLocalePath = useGenerateLocalePath();
@@ -1659,6 +1665,8 @@ export function BacktestView({
           initialSpec={loadedComposeSpec}
           routeStrategyIrId={routeStrategyIrId}
           onNavigateStrategy={navigateToStrategy}
+          screenHandoff={screenHandoff}
+          onScreenHandoffDone={onScreenHandoffDone}
         />
       ) : activeTab === "runs" ? (
         <RunsTab
