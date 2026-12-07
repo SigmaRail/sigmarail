@@ -1,6 +1,7 @@
 import type { MouseEvent, ReactNode } from "react";
 import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { stockChartPath, type ChartOrigin } from "../routes";
+import { useStudioTabs } from "../tabs/studioTabsContext";
 
 /** Prefix a Studio path (with its query) with the current locale. */
 export function useLocaleHref(): (path: string) => string {
@@ -22,6 +23,9 @@ export function isNewTabClick(event: MouseEvent): boolean {
  * A ticker as a real link to its chart (issue #473). A plain click runs `onOpen`, so each
  * view keeps what it did before; command-click, middle-click and the context menu's "Open
  * link in new tab" follow the address, which carries the date and where it came from.
+ * In the installed app, where Studio draws its own tabs (#475), command- or control-click
+ * and middle-click open the address in a new Studio tab instead (shift as well brings it
+ * to the front).
  */
 export function TickerLink({
   ticker,
@@ -44,6 +48,7 @@ export function TickerLink({
   "data-testid"?: string;
 }) {
   const localeHref = useLocaleHref();
+  const studioTabs = useStudioTabs();
   const href = localeHref(stockChartPath(ticker, { asOf, from }));
   return (
     <a
@@ -54,9 +59,20 @@ export function TickerLink({
       onClick={(event) => {
         // Rows and cards that react to a click of their own don't also get this one.
         event.stopPropagation();
+        if (studioTabs && event.button === 0 && (event.metaKey || event.ctrlKey)) {
+          event.preventDefault();
+          studioTabs.openTab(href, { activate: event.shiftKey });
+          return;
+        }
         if (!onOpen || isNewTabClick(event)) return;
         event.preventDefault();
         onOpen(ticker);
+      }}
+      onAuxClick={(event) => {
+        if (!studioTabs || event.button !== 1) return;
+        event.stopPropagation();
+        event.preventDefault();
+        studioTabs.openTab(href, { activate: false });
       }}
     >
       {children ?? ticker}
