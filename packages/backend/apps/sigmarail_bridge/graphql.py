@@ -196,7 +196,10 @@ class Query(graphene.ObjectType):
     )
     sigmarail_strategy_factors = GenericScalar(
         tenant_id=graphene.ID(required=True),
-        description="List canonical semantic strategy factors and their field mappings.",
+        description=(
+            "Legacy schema 2, not for version 3 strategies: the schema 2 semantic factors and their field "
+            "mappings. Version 3 fields are in sigmarailStrategyAuthoring."
+        ),
     )
     sigmarail_strategy_presets = GenericScalar(
         tenant_id=graphene.ID(required=True),
@@ -206,12 +209,18 @@ class Query(graphene.ObjectType):
         kind=graphene.String(),
         status=graphene.String(),
         tenant_id=graphene.ID(required=True),
-        description="List installed screener and strategy templates from the canonical SigmaRail catalog.",
+        description=(
+            "List installed screener and strategy templates from the canonical SigmaRail catalog. Strategy "
+            "templates are legacy schema 2 presets that cannot be saved or run."
+        ),
     )
     sigmarail_template = GenericScalar(
         template_id=graphene.String(required=True),
         tenant_id=graphene.ID(required=True),
-        description="Load one installed screener or strategy template, including its canonical AST body.",
+        description=(
+            "Load one installed screener or strategy template, including its canonical AST body. Strategy "
+            "templates are legacy schema 2 presets that cannot be saved or run."
+        ),
     )
     sigmarail_strategy_compile_preset = GenericScalar(
         preset_id=graphene.String(required=True),
@@ -254,8 +263,9 @@ class Query(graphene.ObjectType):
     sigmarail_strategy_authoring = GenericScalar(
         tenant_id=graphene.ID(required=True),
         description=(
-            "Everything a version 3 strategy document can contain: the five slots and the actions each allows, "
-            "expression nodes, and fields with their types and descriptions."
+            "Start here to write a version 3 strategy. Everything a version 3 document can contain: the five "
+            "slots and the actions each allows, expression nodes, and fields with their types and descriptions. "
+            "Then validate, save or edit, submit a backtest, read its job, report and run facts, and compare runs."
         ),
     )
     sigmarail_strategy_validate = GenericScalar(
@@ -271,7 +281,10 @@ class Query(graphene.ObjectType):
         spec_a=GenericScalar(required=True),
         spec_b=GenericScalar(required=True),
         tenant_id=graphene.ID(required=True),
-        description="Return a semantic slot-level diff between two canonical pipeline or compiled strategy specs.",
+        description=(
+            "Legacy schema 2, not for version 3 strategies: a slot-level diff between two schema 2 pipeline "
+            "or compiled strategy specs."
+        ),
     )
     sigmarail_strategy_lint = GenericScalar(
         pipeline=GenericScalar(required=True),

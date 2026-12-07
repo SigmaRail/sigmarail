@@ -1,4 +1,0 @@
-# Legacy schema 2, not for new strategies: what it produces cannot be saved or run. Use GetSigmaRailStrategyAuthoring and ValidateSigmaRailStrategy instead. Compose a PipelineDocument from a named strategy preset and optional setup recipe IDs.
-query ComposeSigmaRailStrategyDocument($tenantId: ID!, $presetId: String, $setupRecipeIds: [String]) {
-  sigmarailStrategyComposeDocument(tenantId: $tenantId, presetId: $presetId, setupRecipeIds: $setupRecipeIds)
-}

@@ -1,4 +1,4 @@
-# List installed screener and strategy templates; optionally filter by kind and status.
+# List installed templates; optionally filter by kind (screener or strategy) and status. Screener templates are UniverseQueryV1 screens. Strategy templates are legacy schema 2 PipelineDocument presets, which Save and SubmitSigmaRailBacktest refuse; write version 3 strategies from GetSigmaRailStrategyAuthoring.
 query GetSigmaRailTemplates($tenantId: ID!, $kind: String, $status: String) {
   sigmarailTemplates(tenantId: $tenantId, kind: $kind, status: $status)
 }

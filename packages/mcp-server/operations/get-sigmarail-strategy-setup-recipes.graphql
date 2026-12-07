@@ -1,4 +1,0 @@
-# Legacy schema 2, not for new strategies: what it produces cannot be saved or run. Use GetSigmaRailStrategyAuthoring and ValidateSigmaRailStrategy instead. Discover canonical setup expression recipes that can be included in a composed PipelineDocument. Use the returned recipe IDs instead of inventing an unsupported recipe; retrieve the pipeline schema and validate the composed document before compiling.
-query GetSigmaRailStrategySetupRecipes($tenantId: ID!) {
-  sigmarailStrategySetupRecipes(tenantId: $tenantId)
-}

@@ -1,5 +1,8 @@
-# Everything a version 3 strategy document can contain: the five slots and the actions each allows,
-# expression nodes, and fields with their types and descriptions. Read this before writing rules.
+# Start here to write a version 3 strategy (kind sigmarail.strategy, version 3). Returns everything a document can
+# contain: the five slots and the actions each allows, expression nodes, and fields with their types and descriptions.
+# The version 3 tools, in order: GetSigmaRailStrategyAuthoring -> ValidateSigmaRailStrategy -> SaveSigmaRailStrategy
+# (or EditSigmaRailStrategy on a saved one, after GetSigmaRailSavedStrategy) -> SubmitSigmaRailBacktest ->
+# GetSigmaRailBacktestJob -> GetSigmaRailBacktestReport and GetSigmaRailRunFacts -> CompareSigmaRailBacktests.
 query GetSigmaRailStrategyAuthoring($tenantId: ID!) {
   sigmarailStrategyAuthoring(tenantId: $tenantId)
 }
