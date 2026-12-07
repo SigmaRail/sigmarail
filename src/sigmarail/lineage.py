@@ -1,0 +1,887 @@
+"""The populate driver on recorded lineage (ADR 0068 rules 5-7, 9 and 11; populate-lineage.md §3-7).
+
+For each transform, in schedule order, one SQL query over ``build_state`` (:func:`staleness_sql`)
+returns the transform's stale pieces and why:
+
+* **Expected pieces** come from the sources' pieces: the (ticker, period) pieces of its
+  per-ticker sources for a per-ticker transform, the date pieces of its sources for a
+  date-grain one. A date-grain view may write dates its sources lack (a report period), so its
+  own recorded dates inside its sources' span stay expected.
+* **Input fingerprints**, one per source: every source piece in the piece's range widened by the
+  transform's ``lookback`` and ``lookahead_sessions`` (plus its ``benchmarks``' pieces), each
+  hashed with its key and the ``fp_cols`` entry of the columns the transform reads from that
+  source. Readers compare only the columns they read: the early cutoff of rule 6.
+* **Causes:** ``new`` (no state row), ``code`` (the view's SQL changed), ``input:<source>`` and
+  ``orphan`` (a recorded piece no longer expected).
+
+The input fingerprint combines its pieces by a sum modulo 2^64 of their hashes, where the
+design doc says "the hash of the sorted pairs". Both are order-independent and change when any
+piece's key or column fingerprint changes; the sum lets one query join each piece with its input
+pieces without building arrays of up to 7,000 date pieces per piece.
+
+:class:`Driver` rebuilds the stale pieces chunk by chunk in rule 7's order: read the inputs,
+insert through the view, delete the keys the chunk no longer produces, fingerprint what was
+stored, then write the state rows. A stop at any step leaves the piece stale.
+
+Periods are cut by :func:`effective_today`, which keeps last year's months as month pieces until
+:meth:`Driver.rollover` merges them after a run that leaves nothing stale (rule 11).
+"""
+
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import logging
+import math
+import re
+import time
+from collections import defaultdict
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Set, Tuple
+
+from sigmarail import fingerprints as fpm
+from sigmarail.build_id import BUILD_ID_COLUMN, build_id_text
+from sigmarail.fingerprints import _date_literal as date_literal
+from sigmarail.fingerprints import quote_identifier, quote_string
+from sigmarail.refresh_scope import TransformLineage, transform_lineage
+
+logger = logging.getLogger(__name__)
+
+Key = Tuple[str, date, date]
+
+#: Window bounds for ``lookback: all`` and ``lookahead_sessions: all``.
+WINDOW_MIN = "toDate32('1900-01-01')"
+WINDOW_MAX = "toDate32('2299-12-31')"
+
+#: Range of a view that takes no date parameters: it rewrites all of its target.
+WHOLE_RANGE = (date(1900, 1, 1), date(2299, 12, 31))
+
+#: Stale dates of a date-grain transform this many days apart or closer run as one range.
+DATE_GAP_DAYS = 7
+
+#: Longest range a date-piece refresh fingerprints at once.
+DATE_PIECE_SLICE_DAYS = 366
+
+#: Conditions per DELETE statement.
+DELETE_BATCH = 200
+
+QUERY_SETTINGS = {"join_use_nulls": 0}
+
+
+def sessions_to_days(sessions: int) -> int:
+    """Calendar days that hold ``sessions`` trading sessions: 365/252 days a session, plus a week."""
+    return 0 if sessions <= 0 else math.ceil(sessions * 1.45) + 7
+
+
+# --- periods and the rollover ----------------------------------------------------------------
+
+
+def effective_today(client, today: date) -> date:
+    """The date that cuts periods: ``today``, unless last year's months still await the rollover.
+
+    While transform pieces are recorded, month pieces of a year that ``today`` would put in a
+    year piece stay months until :meth:`Driver.rollover` merges them (rule 11): periods are cut
+    as on 31 December of the year after the oldest month piece. With no transform piece yet
+    (before the bootstrap) source pieces roll over with the calendar.
+    """
+    built = client.query(
+        "SELECT count() FROM build_state WHERE code_fp != 0 AND kind = 'ticker_period'"
+    ).result_rows[0][0]
+    if not built:
+        return today
+    oldest = client.query(
+        "SELECT min(period_start) FROM build_state FINAL "
+        "WHERE kind = 'ticker_period' AND dateDiff('day', period_start, period_end) < 31"
+    ).result_rows[0][0]
+    if oldest and oldest > fpm.NO_PERIOD and oldest < fpm.month_pieces_from(today):
+        return date(oldest.year + 1, 12, 31)
+    return today
+
+
+def rollover_due(effective: date, today: date) -> bool:
+    return fpm.month_pieces_from(effective) < fpm.month_pieces_from(today)
+
+
+# --- transforms ------------------------------------------------------------------------------
+
+
+def code_fingerprint(body: str) -> int:
+    """Hash of a view's normalised ``SELECT``, without comments or its ``COMMENT`` (rule 5)."""
+    body = re.sub(r"--[^\n]*", " ", body or "")
+    body = re.sub(r"/\*.*?\*/", " ", body, flags=re.S)
+    body = re.sub(r"\s+", " ", body).strip().rstrip(";").strip()
+    return int.from_bytes(hashlib.sha256(body.encode("utf-8")).digest()[:8], "big") or 1
+
+
+@dataclass
+class Node:
+    """One transform: its lineage and its target's shape."""
+
+    spec: Any
+    lineage: TransformLineage
+    target: str
+    kind: str  # ticker_period, date or table
+    date_column: Optional[str]
+    keys: List[str]
+    columns: List[fpm.Column]
+    final: bool
+    scoped: bool
+    ranged: bool
+    code_fp: int
+    column_sets: List[frozenset] = field(default_factory=list)
+    #: A per-ticker target that a date-grain or ``by: date`` reader reads keeps date pieces too.
+    date_pieces: bool = False
+    has_build_id: bool = True
+
+    @property
+    def per_ticker(self) -> bool:
+        return self.kind == "ticker_period"
+
+    @property
+    def sources(self) -> List[str]:
+        return [s for s in self.lineage.sources if s != self.target]
+
+
+def build_nodes(
+    client,
+    specs: Sequence[Any],
+    all_specs: Sequence[Any],
+    bodies: Optional[Mapping[str, str]] = None,
+) -> List[Node]:
+    """Nodes for ``specs``; column sets and date pieces follow every reader in ``all_specs``.
+
+    ``bodies`` maps a view name to its ``SELECT`` as written in its source file. The code
+    fingerprint hashes that text rather than the stored view, which ClickHouse reformats.
+    """
+    readers: Dict[str, List[TransformLineage]] = defaultdict(list)
+    for spec in all_specs:
+        lineage = transform_lineage(spec.config, spec.target)
+        for source in lineage.sources:
+            readers[source].append(lineage)
+    nodes = []
+    for spec in specs:
+        lineage = transform_lineage(spec.config, spec.target)
+        columns = fpm.table_columns(client, spec.target)
+        keys, final = fpm.table_shape(client, spec.target)
+        _, date_column = fpm._piece_shape(columns, keys)
+        names = {c.name for c in columns}
+        if not date_column:
+            kind = "table"
+        elif lineage.grain == "ticker":
+            if "ticker" not in names:
+                raise ValueError(f"{spec.target}: a per-ticker target needs a ticker column")
+            kind = "ticker_period"
+        else:
+            kind = "date"
+        sets: List[frozenset] = []
+        by_date = False
+        for reader in readers.get(spec.target, []):
+            read = reader.reads.get(spec.target)
+            canonical = fpm.canonical_column_set(read.columns if read else (), keys)
+            if canonical not in sets:
+                sets.append(canonical)
+            by_date = by_date or reader.grain == "date" or bool(read and read.by_date)
+        params = set(getattr(spec, "param_names", ()) or ())
+        body = (bodies or {}).get(spec.view_name) or spec.body
+        nodes.append(Node(
+            spec=spec, lineage=lineage, target=spec.target, kind=kind, date_column=date_column,
+            keys=keys, columns=columns, final=final,
+            scoped=kind == "ticker_period" and "scope_tickers" in params,
+            ranged=kind != "table" and "chunk_start_date" in params,
+            code_fp=code_fingerprint(body), column_sets=sets,
+            date_pieces=by_date and kind == "ticker_period",
+            has_build_id=BUILD_ID_COLUMN in names,
+        ))
+    return nodes
+
+
+# --- the staleness query ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SourceInput:
+    """How a node's pieces read one source's pieces."""
+
+    source: str
+    mode: str  # ticker (same ticker and benchmarks), date (date pieces in the window), all, none
+    kind: str  # the source's piece kind read; '' for none
+    set_key: int = 0
+
+
+def table_kinds(client) -> Dict[str, Set[str]]:
+    kinds: Dict[str, Set[str]] = defaultdict(set)
+    for table, kind in client.query("SELECT DISTINCT `table`, toString(kind) FROM build_state").result_rows:
+        kinds[table].add(kind)
+    return kinds
+
+
+def source_inputs(client, node: Node, kinds: Mapping[str, Set[str]]) -> List[SourceInput]:
+    """The pieces each source contributes to a node's inputs (populate-lineage.md §3)."""
+    result = []
+    for source in node.sources:
+        read = node.lineage.reads.get(source)
+        have = kinds.get(source, set())
+        if node.per_ticker and not (read and read.by_date) and "ticker_period" in have:
+            mode, kind = "ticker", "ticker_period"
+        elif node.kind != "table" and "date" in have:
+            mode, kind = "date", "date"
+        elif "ticker" in have:
+            mode, kind = ("ticker" if node.per_ticker else "all"), "ticker"
+        elif have:
+            mode, kind = "all", sorted(have)[0]
+            if node.kind != "table" and kind == "ticker_period":
+                logger.warning(
+                    "%s reads %s, which has no date pieces in build_state; its whole state is the input",
+                    node.target, source,
+                )
+        else:
+            mode, kind = "none", ""
+        set_key = 0
+        if kind:
+            source_keys, _ = fpm.table_shape(client, source)
+            set_key = fpm.column_set_key(fpm.canonical_column_set(read.columns if read else (), source_keys))
+        result.append(SourceInput(source, mode, kind, set_key))
+    return result
+
+
+def _state(table: str, kind: str) -> str:
+    return f"FROM build_state FINAL WHERE `table` = {quote_string(table)} AND kind = {quote_string(kind)}"
+
+
+def _in_list(values: Iterable[str]) -> str:
+    return ", ".join(quote_string(v) for v in values)
+
+
+def keys_sql(keys: Iterable[Key]) -> str:
+    """A subquery of explicit piece keys."""
+    tuples = ", ".join(
+        f"({quote_string(t)}, {date_literal(s)}, {date_literal(e)})" for t, s, e in keys
+    )
+    return (
+        "SELECT tupleElement(k, 1) AS ticker, tupleElement(k, 2) AS period_start, "
+        f"tupleElement(k, 3) AS period_end FROM (SELECT arrayJoin([{tuples}]) AS k)"
+    )
+
+
+def expected_sql(node: Node, inputs: Sequence[SourceInput]) -> str:
+    """The node's expected piece keys, from its sources' pieces in ``build_state``."""
+    rec = f"SELECT ticker, period_start, period_end {_state(node.target, node.kind)}"
+    no_period = date_literal(fpm.NO_PERIOD)
+    if node.kind == "table":
+        if any(i.kind for i in inputs):
+            return f"SELECT '' AS ticker, {no_period} AS period_start, {no_period} AS period_end"
+        return rec
+    if node.per_ticker:
+        tables = sorted({i.source for i in inputs if i.mode == "ticker" and i.kind == "ticker_period"})
+        if not tables:
+            return rec
+        return (
+            "SELECT DISTINCT ticker, period_start, period_end FROM build_state FINAL "
+            f"WHERE `table` IN ({_in_list(tables)}) AND kind = 'ticker_period'"
+        )
+    tables = sorted({i.source for i in inputs if i.mode == "date"})
+    if not tables:
+        return rec
+    dates = f"FROM build_state FINAL WHERE `table` IN ({_in_list(tables)}) AND kind = 'date'"
+    return (
+        f"SELECT DISTINCT ticker, period_start, period_end FROM ("
+        f"SELECT '' AS ticker, period_start, period_end {dates} "
+        f"UNION ALL {rec} AND period_start BETWEEN (SELECT min(period_start) {dates}) "
+        f"AND (SELECT max(period_end) {dates}))"
+    )
+
+
+def staleness_sql(
+    node: Node,
+    inputs: Sequence[SourceInput],
+    *,
+    restrict: Optional[str] = None,
+    keys: Optional[Iterable[Key]] = None,
+    all_rows: bool = False,
+    orphans: bool = True,
+) -> str:
+    """The one query that finds a node's stale pieces from ``build_state`` alone (rule 5).
+
+    Rows are ``(ticker, period_start, period_end, cause, input_fp)``; ``cause`` is ``new``,
+    ``code``, ``input:<source>``, ``orphan``, or ``''`` for a current piece (only with
+    ``all_rows``). ``restrict`` narrows the expected pieces (a chunk or a manual range) and
+    ``keys`` replaces them; neither reports orphans.
+    """
+    lineage = node.lineage
+    lb = lineage.lookback
+    if lb.unbounded:
+        lo = WINDOW_MIN
+    else:
+        days = lb.count if lb.unit == "days" else sessions_to_days(lb.count)
+        lo = f"toDate32(period_start) - {days}"
+    la = lineage.lookahead_sessions
+    hi = WINDOW_MAX if la is None else f"toDate32(period_end) + {sessions_to_days(la)}"
+    base = keys_sql(keys) if keys is not None else expected_sql(node, inputs)
+    where = f" WHERE {restrict}" if restrict else ""
+    ctes = [f"e AS (SELECT ticker, period_start, period_end, {lo} AS lo, {hi} AS hi FROM ({base}){where})"]
+    ctes.append(
+        "rec AS (SELECT ticker, period_start, period_end, toUInt8(1) AS found, code_fp AS rcode, "
+        f"input_fp AS rin {_state(node.target, node.kind)})"
+    )
+    joins: List[str] = []
+    values: List[str] = []
+    benchmarks = "".join(f", {quote_string(b)}" for b in lineage.benchmarks)
+    for index, source in enumerate(inputs):
+        name = f"s{index}"
+        if source.mode == "none":
+            values.append("toUInt64(0)")
+            continue
+        ctes.append(
+            f"{name} AS (SELECT ticker AS s_ticker, period_start AS s_start, period_end AS s_end, "
+            f"cityHash64(ticker, period_start, period_end, "
+            f"if(mapContains(fp_cols, {source.set_key}), fp_cols[{source.set_key}], fp)) AS h "
+            f"{_state(source.source, source.kind)})"
+        )
+        if source.mode == "all":
+            values.append(f"(SELECT sum(h) FROM {name})")
+            continue
+        if source.mode == "ticker":
+            window = " WHERE s_end >= lo AND s_start <= hi" if source.kind == "ticker_period" else ""
+            ctes.append(
+                f"i{index} AS (SELECT ticker, period_start, period_end, sum(h) AS v{index} FROM "
+                f"(SELECT ticker, period_start, period_end, lo, hi, "
+                f"arrayJoin(arrayDistinct([ticker{benchmarks}])) AS s_ticker FROM e) AS x "
+                f"INNER JOIN {name} USING (s_ticker){window} GROUP BY ticker, period_start, period_end)"
+            )
+        else:  # date pieces in the window; many pieces share a window
+            ctes.append(
+                f"i{index} AS (SELECT ticker, period_start, period_end, w.v AS v{index} FROM e "
+                f"INNER JOIN (SELECT lo, hi, sum(h) AS v FROM (SELECT DISTINCT lo, hi FROM e) AS ew "
+                f"CROSS JOIN {name} WHERE s_start >= lo AND s_start <= hi GROUP BY lo, hi) AS w USING (lo, hi))"
+            )
+        joins.append(f"LEFT JOIN i{index} USING (ticker, period_start, period_end)")
+        values.append(f"v{index}")
+    names = [i.source for i in inputs]
+    if names:
+        input_map = "CAST(map(" + ", ".join(
+            f"{quote_string(n)}, {v}" for n, v in zip(names, values)
+        ) + "), 'Map(String, UInt64)')"
+        name_array = f"[{_in_list(sorted(names))}]"
+    else:
+        input_map = "CAST(map(), 'Map(String, UInt64)')"
+        name_array = "CAST([], 'Array(String)')"
+    first_diff = f"arrayFirst(x -> (NOT mapContains(rin, x)) OR rin[x] != inputs[x], {name_array})"
+    body = (
+        f"SELECT ticker, period_start, period_end, cause, inputs FROM ("
+        f"SELECT ticker, period_start, period_end, {input_map} AS inputs, {first_diff} AS first_diff, "
+        f"multiIf(found = 0, 'new', rcode != {node.code_fp}, 'code', first_diff != '', "
+        f"concat('input:', first_diff), '') AS cause FROM e {' '.join(joins)} "
+        f"LEFT JOIN rec USING (ticker, period_start, period_end))"
+        + ("" if all_rows else " WHERE cause != ''")
+    )
+    if orphans and restrict is None and keys is None:
+        body += (
+            " UNION ALL SELECT ticker, period_start, period_end, 'orphan' AS cause, "
+            "CAST(map(), 'Map(String, UInt64)') AS inputs FROM rec "
+            "WHERE (ticker, period_start, period_end) NOT IN (SELECT ticker, period_start, period_end FROM e)"
+        )
+    return "WITH " + ", ".join(ctes) + " " + body
+
+
+@dataclass
+class Staleness:
+    node: Node
+    causes: Dict[Key, str]
+    orphans: List[Key]
+
+    def counts(self) -> Dict[str, int]:
+        counts: Dict[str, int] = defaultdict(int)
+        for cause in self.causes.values():
+            counts[cause] += 1
+        if self.orphans:
+            counts["orphan"] = len(self.orphans)
+        return dict(counts)
+
+
+def query_staleness(client, node: Node, inputs: Sequence[SourceInput], settings=None, **options) -> List[tuple]:
+    sql = staleness_sql(node, inputs, **options)
+    return client.query(sql, settings={**dict(settings or {}), **QUERY_SETTINGS}).result_rows
+
+
+def find_stale(client, node: Node, inputs: Sequence[SourceInput], settings=None) -> Staleness:
+    causes: Dict[Key, str] = {}
+    orphans: List[Key] = []
+    for ticker, start, end, cause, _ in query_staleness(client, node, inputs, settings):
+        if cause == "orphan":
+            orphans.append((ticker, start, end))
+        else:
+            causes[(ticker, start, end)] = cause
+    return Staleness(node, causes, sorted(orphans))
+
+
+def summarise(counts: Mapping[str, int]) -> str:
+    """``12 stale: new 10, input 2 (sep 2)`` for the plan and the run log."""
+    groups: Dict[str, int] = defaultdict(int)
+    by_source: Dict[str, int] = defaultdict(int)
+    for cause, n in counts.items():
+        if cause.startswith("input:"):
+            groups["input"] += n
+            by_source[cause[6:]] += n
+        else:
+            groups[cause] += n
+    total = sum(counts.values())
+    if not total:
+        return "current"
+    parts = []
+    for name in ("new", "code", "input", "orphan", "manual"):
+        if groups.get(name):
+            text = f"{name} {groups[name]:,}"
+            if name == "input":
+                text += " (" + ", ".join(f"{s} {n:,}" for s, n in sorted(by_source.items())) + ")"
+            parts.append(text)
+    return f"{total:,} stale: " + ", ".join(parts)
+
+
+# --- chunks ----------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Chunk:
+    start: date
+    end: date
+    tickers: Optional[Tuple[str, ...]] = None
+
+
+def split_range(start: date, end: date, days: Optional[int], *, per_ticker: bool, today: date) -> List[Tuple[date, date]]:
+    """``[start, end]`` cut into ranges of about ``days``; per-ticker ranges end on a piece's end."""
+    if not days:
+        return [(start, end)]
+    ranges = []
+    cursor = start
+    while cursor <= end:
+        stop = min(cursor + timedelta(days=days - 1), end)
+        if per_ticker:
+            stop = min(fpm.piece_period(stop, today)[1], end)
+        ranges.append((cursor, stop))
+        cursor = stop + timedelta(days=1)
+    return ranges
+
+
+def merge_ranges(ranges: Iterable[Tuple[date, date]], gap_days: int = 0) -> List[Tuple[date, date]]:
+    merged: List[List[date]] = []
+    for start, end in sorted(ranges):
+        if merged and (start - merged[-1][1]).days <= gap_days + 1:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    return [(a, b) for a, b in merged]
+
+
+def plan_chunks(
+    node: Node,
+    keys: Iterable[Key],
+    today: date,
+    *,
+    chunk_days: Optional[int],
+    scoped_days: Optional[int] = None,
+    ticker_batch: int = 250,
+) -> List[Chunk]:
+    """Group stale pieces into the chunks the view runs (rule 9).
+
+    A scoped per-ticker view runs ticker batches, one batch per stale span, over date chunks of
+    ``scoped_days``; an unscoped one runs every ticker over the merged stale spans; a date-grain
+    one runs the stale dates, merged across gaps of a week. A view without date parameters
+    rewrites its whole target in one chunk.
+    """
+    keys = list(keys)
+    if not keys:
+        return []
+    if not node.ranged:
+        return [Chunk(*WHOLE_RANGE)]
+    if node.per_ticker and node.scoped:
+        spans: Dict[Tuple[date, date], List[str]] = defaultdict(list)
+        by_ticker: Dict[str, List[Key]] = defaultdict(list)
+        for key in keys:
+            by_ticker[key[0]].append(key)
+        for ticker, own in by_ticker.items():
+            spans[(min(k[1] for k in own), max(k[2] for k in own))].append(ticker)
+        chunks = []
+        for (start, end), tickers in sorted(spans.items()):
+            tickers = sorted(tickers)
+            for lo, hi in split_range(start, end, scoped_days or chunk_days, per_ticker=True, today=today):
+                for i in range(0, len(tickers), ticker_batch):
+                    chunks.append(Chunk(lo, hi, tuple(tickers[i:i + ticker_batch])))
+        return chunks
+    gap = 0 if node.per_ticker else DATE_GAP_DAYS
+    return [
+        Chunk(lo, hi)
+        for start, end in merge_ranges(((k[1], k[2]) for k in keys), gap)
+        for lo, hi in split_range(start, end, chunk_days, per_ticker=node.per_ticker, today=today)
+    ]
+
+
+def chunk_restrict(chunk: Chunk) -> str:
+    """The chunk's pieces among a node's expected pieces."""
+    where = f"period_start >= {date_literal(chunk.start)} AND period_end <= {date_literal(chunk.end)}"
+    if chunk.tickers is not None:
+        where += f" AND ticker IN ({_in_list(chunk.tickers)})"
+    return where
+
+
+def chunk_rows(node: Node, chunk: Chunk) -> str:
+    """The chunk's rows in the node's target."""
+    if node.kind == "table" or not node.date_column:
+        return "1"
+    where = (
+        f"{quote_identifier(node.date_column)} BETWEEN {date_literal(chunk.start)} AND {date_literal(chunk.end)}"
+    )
+    if chunk.tickers is not None:
+        where += f" AND toString(`ticker`) IN ({_in_list(chunk.tickers)})"
+    return where
+
+
+# --- writing state ---------------------------------------------------------------------------
+
+STATE_COLUMNS = ["table", "kind", "ticker", "period_start", "period_end", "fp", "fp_cols",
+                 "code_fp", "input_fp", "build_id"]
+
+
+def empty_fingerprint(client) -> int:
+    """``fp`` of a piece with no rows: the hash of an empty array of row hashes."""
+    return client.query("SELECT cityHash64(CAST([], 'Array(UInt64)'))").result_rows[0][0]
+
+
+def delete_where(client, table: str, conditions: Sequence[str]) -> None:
+    for start in range(0, len(conditions), DELETE_BATCH):
+        batch = conditions[start:start + DELETE_BATCH]
+        client.command(f"DELETE FROM {quote_identifier(table)} WHERE " + " OR ".join(f"({c})" for c in batch))
+
+
+def drop_unscheduled_state(client, keep: Iterable[str], log: Callable[[str], None]) -> List[str]:
+    """Delete the state rows of tables that are neither a scheduled target nor one of their sources."""
+    keep = set(keep)
+    stored = [row[0] for row in client.query("SELECT DISTINCT `table` FROM build_state").result_rows]
+    gone = sorted(t for t in stored if t not in keep)
+    if gone:
+        client.command(f"DELETE FROM build_state WHERE `table` IN ({_in_list(gone)})")
+        log(f"🧹 Lineage: deleted the build_state rows of {len(gone)} table(s) no longer in the schedule: "
+            f"{', '.join(gone)}")
+    return gone
+
+
+@contextmanager
+def populate_lock(path: Path) -> Iterator[None]:
+    """One populate writes at a time (rule 7). Fails at once when another run holds the lock."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(path, "a+")
+    try:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise RuntimeError(f"another populate holds the lock {path}") from error
+        handle.seek(0)
+        handle.truncate()
+        handle.write(f"{time.time():.0f}\n")
+        handle.flush()
+        yield
+    finally:
+        handle.close()
+
+
+# --- the driver ------------------------------------------------------------------------------
+
+
+@dataclass
+class NodeResult:
+    target: str
+    counts: Dict[str, int]
+    chunks: int = 0
+    pieces: int = 0
+    seconds: float = 0.0
+
+
+class Driver:
+    """Rebuilds stale pieces, transform by transform, in schedule order (rule 9).
+
+    ``populator`` is a :class:`sigmarail.populate.DataPopulator`: the driver uses its client,
+    settings, ``build_id`` and chunk runner (memory splits, server restarts). Tests set
+    ``populator._lineage_hook(step, node, chunk)`` to stop at a write step.
+    """
+
+    def __init__(self, populator, specs, all_specs, effective: date, today: date, *, bodies=None, log=None):
+        self.pop = populator
+        self.client = populator.client
+        self.specs = list(specs)
+        self.all_specs = list(all_specs)
+        self.effective = effective
+        self.today = today
+        self.log = log or (lambda line: (logger.info(line), print(line, flush=True)))
+        self.nodes = build_nodes(self.client, self.specs, self.all_specs, bodies)
+        self.settings = populator._populate_query_settings()
+        self.build_id = populator.build_id
+        self.build_text = build_id_text(populator.build_id)
+        self._empty: Optional[int] = None
+
+    # -- helpers --
+
+    def _hook(self, step: str, node: Optional[Node], chunk: Optional[Chunk] = None) -> None:
+        hook = getattr(self.pop, "_lineage_hook", None)
+        if hook:
+            hook(step, node, chunk)
+
+    def _empty_fp(self) -> int:
+        if self._empty is None:
+            self._empty = empty_fingerprint(self.client)
+        return self._empty
+
+    def _inputs(self, node: Node) -> List[SourceInput]:
+        return source_inputs(self.client, node, table_kinds(self.client))
+
+    def _fingerprint(self, node: Node, where: str, kind: Optional[str] = None) -> Dict[Key, tuple]:
+        sql = fpm.fingerprint_query(
+            node.target, kind or node.kind, node.columns, node.keys,
+            today=self.effective, column_sets=node.column_sets,
+            date_column=node.date_column or "date", final=node.final, where=where,
+        )
+        return {key[2:]: value for key, value in fpm.piece_fingerprints(self.client, sql, self.settings).items()}
+
+    # -- plan --
+
+    def plan(self) -> List[NodeResult]:
+        """Stale-piece counts by cause per transform; writes nothing (``--plan``)."""
+        self.log(f"🧭 Lineage plan (periods as of {self.effective}):")
+        results = []
+        for node in self.nodes:
+            counts = find_stale(self.client, node, self._inputs(node), self.settings).counts()
+            self.log(f"🧭   {node.target}: {summarise(counts)}")
+            results.append(NodeResult(node.target, counts))
+        self.log("🧭 Counts are what build_state shows now: a transform below one that rebuilds "
+                 "becomes stale too when that rebuild changes the columns it reads.")
+        return results
+
+    # -- run --
+
+    def run(self, manual: Optional[Tuple[date, date, Optional[Sequence[str]]]] = None) -> List[NodeResult]:
+        """Rebuild what is stale, or with ``manual`` (start, end, tickers) the pieces that range
+        overlaps, widened to whole pieces, whether stale or not."""
+        results = []
+        for node in self.nodes:
+            started = time.monotonic()
+            inputs = self._inputs(node)
+            date_ranges: List[Tuple[date, date]] = []
+            if manual is None:
+                stale = find_stale(self.client, node, inputs, self.settings)
+                counts = stale.counts()
+                if stale.orphans:
+                    date_ranges += self._delete_orphans(node, stale.orphans)
+                    stale = find_stale(self.client, node, inputs, self.settings)
+                keys = list(stale.causes)
+            else:
+                keys = self._manual_pieces(node, inputs, manual)
+                counts = {"manual": len(keys)} if keys else {}
+            self.log(f"🧱 {node.target}: {summarise(counts)}")
+            chunks = self._chunks(node, keys)
+            for chunk in chunks:
+                self._build_chunk(node, inputs, chunk)
+                date_ranges.append((chunk.start, chunk.end))
+            if node.date_pieces:
+                self._refresh_date_pieces(node, date_ranges)
+            result = NodeResult(node.target, counts, len(chunks), len(keys), time.monotonic() - started)
+            if chunks:
+                self.log(f"🧱 {node.target}: {len(keys):,} pieces in {len(chunks)} chunk(s), {result.seconds:.1f}s")
+            results.append(result)
+            self._hook("transform_done", node)
+        return results
+
+    def _manual_pieces(self, node, inputs, manual) -> List[Key]:
+        start, end, tickers = manual
+        where = f"period_end >= {date_literal(start)} AND period_start <= {date_literal(end)}"
+        if tickers:
+            where += f" AND ticker IN ({_in_list(tickers)})"
+        rows = query_staleness(self.client, node, inputs, self.settings, restrict=where, all_rows=True)
+        return [tuple(row[:3]) for row in rows]
+
+    def _chunks(self, node: Node, keys: Sequence[Key]) -> List[Chunk]:
+        chunk_days = self.pop._get_chunk_size_for_transform(node.spec)
+        scoped_days = self.pop._scoped_chunk_days(node.spec, chunk_days or 0) if node.scoped else None
+        return plan_chunks(
+            node, keys, self.effective, chunk_days=chunk_days, scoped_days=scoped_days,
+            ticker_batch=self.pop.SCOPED_TICKER_BATCH,
+        )
+
+    def _build_chunk(self, node: Node, inputs: Sequence[SourceInput], chunk: Chunk) -> None:
+        """One chunk in rule 7's order: inputs, rows, dropped keys, fingerprints, state."""
+        # 1. The input fingerprints, read before the computation.
+        restrict = chunk_restrict(chunk) if node.ranged else None
+        rows = query_staleness(self.client, node, inputs, self.settings, restrict=restrict,
+                               all_rows=True, orphans=False)
+        recorded_inputs = {tuple(row[:3]): dict(row[4]) for row in rows}
+        if node.date_pieces:
+            # Until the refresh rewrites them, readers of this table's date pieces see them change.
+            self.client.command(
+                f"DELETE FROM build_state WHERE `table` = {quote_string(node.target)} AND kind = 'date' "
+                f"AND period_start BETWEEN {date_literal(chunk.start)} AND {date_literal(chunk.end)}"
+            )
+        # 2. The rows, through the view.
+        self._hook("insert", node, chunk)
+        if node.ranged:
+            run_start, run_end = chunk.start, chunk.end
+        else:
+            run_start, run_end = date.fromisoformat(self.pop.FULL_HISTORY_START), self.today
+        self.pop._chunk_scope = list(chunk.tickers) if chunk.tickers is not None else None
+        try:
+            ok = self.pop._execute_transform_for_chunk_with_recovery(
+                node.spec, run_start.isoformat(), run_end.isoformat(),
+                (run_end - run_start).days + 1, merge_table=node.target, force_refresh=True,
+            )
+        finally:
+            self.pop._chunk_scope = None
+        if not ok:
+            raise RuntimeError(f"{node.target}: chunk {chunk.start} to {chunk.end} failed")
+        # 3. Keys the chunk no longer produces: every row in its range this run did not write.
+        self._hook("delete", node, chunk)
+        if node.has_build_id:
+            self.client.command(
+                f"DELETE FROM {quote_identifier(node.target)} WHERE {chunk_rows(node, chunk)} "
+                f"AND {BUILD_ID_COLUMN} != {int(self.build_id)}"
+            )
+        # 4. Fingerprints of what was stored.
+        self._hook("fingerprint", node, chunk)
+        stored = self._fingerprint(node, chunk_rows(node, chunk))
+        extra = [key for key in stored if key not in recorded_inputs]
+        if extra:
+            for row in query_staleness(self.client, node, inputs, self.settings, keys=extra, all_rows=True):
+                recorded_inputs[tuple(row[:3])] = dict(row[4])
+        # 5. The state rows, in two inserts so that a test can stop between them.
+        empty = self._empty_fp()
+        empty_cols = {fpm.column_set_key(s): empty for s in node.column_sets}
+        state = []
+        for key in sorted(set(recorded_inputs) | set(stored)):
+            fp, fp_cols = stored.get(key) or (empty, empty_cols)
+            build = self.build_text if key in stored else ""
+            state.append([node.target, node.kind, *key, fp, fp_cols, node.code_fp,
+                          recorded_inputs.get(key, {}), build])
+        half = len(state) // 2
+        for part, batch in enumerate((state[:half], state[half:])):
+            if part == 1:
+                self._hook("state", node, chunk)
+            if batch:
+                self.client.insert("build_state", batch, column_names=STATE_COLUMNS)
+
+    def _delete_orphans(self, node: Node, orphans: Sequence[Key]) -> List[Tuple[date, date]]:
+        """Delete orphan pieces' rows, then their state rows and any state row they overlap."""
+        ranges, data, state = [], [], []
+        for ticker, start, end in orphans:
+            if node.kind == "table":
+                data.append("1")
+            else:
+                cond = f"{quote_identifier(node.date_column)} BETWEEN {date_literal(start)} AND {date_literal(end)}"
+                if node.per_ticker:
+                    cond = f"toString(`ticker`) = {quote_string(ticker)} AND {cond}"
+                data.append(cond)
+            state.append(
+                f"`table` = {quote_string(node.target)} AND kind = {quote_string(node.kind)} AND "
+                f"ticker = {quote_string(ticker)} AND period_end >= {date_literal(start)} "
+                f"AND period_start <= {date_literal(end)}"
+            )
+            ranges.append((start, end))
+        delete_where(self.client, node.target, sorted(set(data)))
+        delete_where(self.client, "build_state", state)
+        self.log(f"🧹 {node.target}: deleted {len(orphans):,} orphan piece(s)")
+        return ranges
+
+    def _refresh_date_pieces(self, node: Node, ranges: Sequence[Tuple[date, date]]) -> None:
+        """Fingerprint a per-ticker target's date pieces where they may have changed or are missing."""
+        dc = quote_identifier(node.date_column)
+        missing = [row[0] for row in self.client.query(
+            f"SELECT DISTINCT toDate({dc}) AS d FROM {quote_identifier(node.target)} "
+            f"WHERE d NOT IN (SELECT period_start {_state(node.target, 'date')})",
+            settings=dict(self.settings),
+        ).result_rows]
+        for start, end in merge_ranges(list(ranges) + [(d, d) for d in missing], DATE_GAP_DAYS):
+            for lo, hi in split_range(start, end, DATE_PIECE_SLICE_DAYS, per_ticker=False, today=self.effective):
+                fresh = self._fingerprint(node, f"{dc} BETWEEN {date_literal(lo)} AND {date_literal(hi)}", "date")
+                stored = fpm._stored_pieces(
+                    self.client, node.target, "date",
+                    f"period_start BETWEEN {date_literal(lo)} AND {date_literal(hi)}",
+                )
+                changed = [k for k, v in fresh.items() if stored.get(k) != v]
+                if changed:
+                    self.client.insert(
+                        "build_state",
+                        [[node.target, "date", *k, fresh[k][0], fresh[k][1]] for k in changed],
+                        column_names=list(fpm.FINGERPRINT_COLUMNS),
+                    )
+                removed = [k for k in stored if k not in fresh]
+                if removed:
+                    fpm._delete_pieces(self.client, node.target, "date", removed)
+
+    # -- rollover (rule 11) --
+
+    def all_current(self) -> bool:
+        for node in self.nodes:
+            stale = find_stale(self.client, node, self._inputs(node), self.settings)
+            if stale.causes or stale.orphans:
+                self.log(f"🗓️ Rollover waits: {node.target} has {summarise(stale.counts())}")
+                return False
+        return True
+
+    def rollover(self) -> Optional[date]:
+        """Merge each aged-out year's month pieces into year pieces, without a rebuild.
+
+        Runs only while nothing is stale. Sources are fingerprinted with the new cut; each
+        per-ticker target's year pieces are fingerprinted from its rows, which take this run's
+        ``build_id``; then every piece's input fingerprints are rewritten from the merged keys.
+        Returns the new cut, or None when something was stale.
+        """
+        while rollover_due(self.effective, self.today):
+            if not self.all_current():
+                return None
+            year = fpm.month_pieces_from(self.effective).year
+            step = min(date(year + 2, 12, 31), self.today)
+            self.log(f"🗓️ Rollover: merging {year}'s month pieces into year pieces")
+            fpm.fingerprint_sources(self.client, self.all_specs, step, settings=self.settings, log=self.log)
+            self.effective = step
+            first, last = date(year, 1, 1), date(year, 12, 31)
+            for node in self.nodes:
+                if node.per_ticker:
+                    self._merge_year(node, first, last)
+                self._hook("rollover_merged", node)
+                self._rewrite_inputs(node)
+        return self.effective
+
+    def _merge_year(self, node: Node, first: date, last: date) -> None:
+        in_year = f"{quote_identifier(node.date_column)} BETWEEN {date_literal(first)} AND {date_literal(last)}"
+        if node.has_build_id:
+            self.client.command(
+                f"ALTER TABLE {quote_identifier(node.target)} UPDATE {BUILD_ID_COLUMN} = {int(self.build_id)} "
+                f"WHERE {in_year}",
+                settings={"mutations_sync": 2},
+            )
+        merged = self._fingerprint(node, in_year)
+        months = list(fpm._stored_pieces(
+            self.client, node.target, "ticker_period",
+            f"period_start >= {date_literal(first)} AND period_end <= {date_literal(last)} "
+            "AND dateDiff('day', period_start, period_end) < 31",
+        ))
+        if merged:
+            self.client.insert(
+                "build_state",
+                [[node.target, "ticker_period", *k, fp, cols, node.code_fp, {}, self.build_text]
+                 for k, (fp, cols) in merged.items()],
+                column_names=STATE_COLUMNS,
+            )
+        if months:
+            fpm._delete_pieces(self.client, node.target, "ticker_period", months)
+
+    def _rewrite_inputs(self, node: Node) -> None:
+        """Rewrite the recorded inputs of a node's pieces from the merged keys, keeping the rest."""
+        sql = staleness_sql(node, self._inputs(node), all_rows=True, orphans=False)
+        self.client.command(
+            "INSERT INTO build_state (`table`, kind, ticker, period_start, period_end, fp, fp_cols, "
+            "code_fp, input_fp, build_id) "
+            f"SELECT {quote_string(node.target)}, {quote_string(node.kind)}, q.ticker, q.period_start, "
+            "q.period_end, r.fp, r.fp_cols, r.code_fp, q.inputs, r.build_id "
+            f"FROM ({sql}) AS q INNER JOIN (SELECT ticker, period_start, period_end, fp, fp_cols, code_fp, "
+            f"input_fp, build_id {_state(node.target, node.kind)}) AS r "
+            "USING (ticker, period_start, period_end) WHERE r.input_fp != q.inputs",
+            settings={**dict(self.settings), **QUERY_SETTINGS},
+        )

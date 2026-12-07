@@ -443,6 +443,8 @@ class SourcePlan:
     column_sets: List[frozenset] = field(default_factory=list)
     date_pieces: bool = False
     readers: List[str] = field(default_factory=list)
+    #: A reader reads only the table's keys (or only its lastupdated): it gets the key set.
+    key_only: bool = False
 
 
 @dataclass
@@ -488,6 +490,14 @@ def declared_reads(config: Optional[Mapping[str, Any]]) -> Dict[str, Tuple[List[
     return result
 
 
+def canonical_column_set(columns: Iterable[str], keys: Sequence[str]) -> frozenset:
+    """The column set a read declares, as ``fp_cols`` keys it: without the excluded columns and
+    the table's keys (they are hashed with every row anyway); a read of keys only is the key set.
+    """
+    names = frozenset(columns) - EXCLUDED_COLUMNS - frozenset(keys)
+    return names or frozenset(keys)
+
+
 def source_plans(specs: Iterable[Any]) -> List[SourcePlan]:
     """The loaded sources that transforms declare, with their readers' column sets.
 
@@ -517,6 +527,8 @@ def source_plans(specs: Iterable[Any]) -> List[SourcePlan]:
             if names:
                 if all(column_set_key(names) != column_set_key(have) for have in plan.column_sets):
                     plan.column_sets.append(names)
+            else:
+                plan.key_only = True
             if grain == "date" or by == "date":
                 plan.date_pieces = True
     return [plans[name] for name in sorted(plans)]
@@ -714,6 +726,12 @@ def fingerprint_source(
     keys, final = table_shape(client, plan.table)
     if final and partition_local_final(client, plan.table, keys, settings):
         settings = {**dict(settings or {}), "do_not_merge_across_partitions_select_final": 1}
+    sets: List[frozenset] = []
+    for names in list(plan.column_sets) + ([frozenset(keys)] if plan.key_only else []):
+        canonical = canonical_column_set(names, keys)
+        if canonical not in sets:
+            sets.append(canonical)
+    plan = SourcePlan(plan.table, sets, plan.date_pieces, plan.readers, plan.key_only)
     main_kind, date_column = _piece_shape(columns, keys)
     kinds = [main_kind]
     if plan.date_pieces and date_column and main_kind != "date":
