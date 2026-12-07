@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
+import time
 from importlib.resources import files
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -39,21 +41,141 @@ def _use_domain_api_when_native_data_is_disabled(request: Request):
     return DomainAPIRouteView()._dispatch(request)
 
 
-def _clickhouse_client():
+def _clickhouse_client(*, time_limit: int | None = None):
+    """A ClickHouse client; with ``time_limit``, every query stops after that many seconds.
+
+    ClickHouse itself stops a limited query (``max_execution_time``), so a
+    heavy screen neither holds a request open past the frontend proxy's
+    timeout nor keeps running on the warehouse after the caller has gone (#420).
+    """
     if not settings.SIGMARAIL_CLICKHOUSE_ENABLED:
         raise RuntimeError("The direct SigmaRail ClickHouse query path is disabled.")
     if not settings.SIGMARAIL_CLICKHOUSE_HOST or not settings.SIGMARAIL_CLICKHOUSE_USER:
         raise RuntimeError("SigmaRail ClickHouse host and read-only user must be configured.")
 
-    return clickhouse_connect.get_client(
-        host=settings.SIGMARAIL_CLICKHOUSE_HOST,
-        port=settings.SIGMARAIL_CLICKHOUSE_HTTP_PORT,
-        username=settings.SIGMARAIL_CLICKHOUSE_USER,
-        password=settings.SIGMARAIL_CLICKHOUSE_PASSWORD,
-        database=settings.SIGMARAIL_CLICKHOUSE_DATABASE,
-        secure=settings.SIGMARAIL_CLICKHOUSE_SECURE,
-        connect_timeout=10,
-        send_receive_timeout=30,
+    connection = {
+        "host": settings.SIGMARAIL_CLICKHOUSE_HOST,
+        "port": settings.SIGMARAIL_CLICKHOUSE_HTTP_PORT,
+        "username": settings.SIGMARAIL_CLICKHOUSE_USER,
+        "password": settings.SIGMARAIL_CLICKHOUSE_PASSWORD,
+        "database": settings.SIGMARAIL_CLICKHOUSE_DATABASE,
+        "secure": settings.SIGMARAIL_CLICKHOUSE_SECURE,
+        "connect_timeout": 10,
+    }
+    if time_limit is not None:
+        from clickhouse_connect.driver.exceptions import ProgrammingError
+
+        try:
+            return clickhouse_connect.get_client(
+                **connection,
+                # The socket waits a little longer than the server-side limit
+                # so the server's own TIMEOUT_EXCEEDED error arrives first.
+                send_receive_timeout=time_limit + 5,
+                settings={"max_execution_time": time_limit, "timeout_overflow_mode": "throw"},
+            )
+        except ProgrammingError:
+            # A strictly read-only reader (readonly=1) may not change settings.
+            # Serve the query unlimited rather than refuse it.
+            logger.warning("ClickHouse reader may not set max_execution_time; screen queries run without a time limit")
+            client = clickhouse_connect.get_client(**connection, send_receive_timeout=30)
+            client.sigmarail_settings_refused = True
+            return client
+    return clickhouse_connect.get_client(**connection, send_receive_timeout=30)
+
+
+def screen_query_time_limit() -> int:
+    return max(1, int(settings.SIGMARAIL_SCREEN_QUERY_TIME_LIMIT_SECONDS))
+
+
+class QueryTimeLimitExceeded(RuntimeError):
+    """A request's screen time limit ran out before its next query could start."""
+
+
+class _DeadlineClient:
+    """A ClickHouse client whose queries share one request deadline (#420).
+
+    Before each query, ``max_execution_time`` is set to the seconds the request
+    has left, so a view that runs many queries (the v3 universe history runs
+    one per session, over several threads) still stops at the limit. Once the
+    deadline has passed, a query fails at once without reaching ClickHouse.
+    """
+
+    _QUERY_METHODS = ("query", "command", "raw_query", "raw_stream")
+
+    def __init__(self, client, deadline: float):
+        self._client = client
+        self._deadline = deadline
+
+    def __getattr__(self, name):
+        attribute = getattr(self._client, name)
+        if not callable(attribute) or not name.startswith(self._QUERY_METHODS):
+            return attribute
+
+        def limited(*args, **kwargs):
+            remaining = math.ceil(self._deadline - time.monotonic())
+            if remaining <= 0:
+                raise QueryTimeLimitExceeded("the screen time limit ran out before this query started")
+            setter = getattr(self._client, "set_client_setting", None)
+            if setter is not None and not getattr(self._client, "sigmarail_settings_refused", False):
+                setter("max_execution_time", remaining)
+            return attribute(*args, **kwargs)
+
+        return limited
+
+
+def _screen_query_client_factory():
+    """Make clients for one request; every client it makes shares the request's deadline."""
+    limit = screen_query_time_limit()
+    deadline = time.monotonic() + limit
+
+    def factory():
+        return _DeadlineClient(_clickhouse_client(time_limit=limit), deadline)
+
+    return factory
+
+
+def _screen_query_client():
+    """The client heavy screen views use: its queries together stop at the screen time limit."""
+    return _screen_query_client_factory()()
+
+
+_CLICKHOUSE_TIMEOUT_EXCEEDED = "TIMEOUT_EXCEEDED"
+_CLICKHOUSE_TIMEOUT_CODE = re.compile(r"\bcode:\s*159\b", re.IGNORECASE)
+
+
+def is_query_time_limit_error(exc: BaseException | None) -> bool:
+    """True when ``exc`` (or anything it wraps) is a ClickHouse query timeout."""
+    from clickhouse_connect.driver.exceptions import DatabaseError, OperationalError
+
+    seen: set[int] = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        message = str(exc)
+        if isinstance(exc, QueryTimeLimitExceeded):
+            return True
+        if isinstance(exc, DatabaseError) and (
+            _CLICKHOUSE_TIMEOUT_CODE.search(message) or _CLICKHOUSE_TIMEOUT_EXCEEDED in message
+        ):
+            return True
+        if isinstance(exc, OperationalError) and "read timed out" in message.lower():
+            return True
+        exc = exc.__cause__ or exc.__context__
+    return False
+
+
+def query_time_limit_response(what: str = "screen query") -> Response:
+    """The clear error a heavy query returns when it runs past its time limit."""
+    limit = screen_query_time_limit()
+    return Response(
+        {
+            "detail": (
+                f"This {what} ran past its {limit}-second limit and was stopped. "
+                "Narrow the date range or add conditions, then try again."
+            ),
+            "code": "query_time_limit",
+            "time_limit_seconds": limit,
+        },
+        status=status.HTTP_503_SERVICE_UNAVAILABLE,
     )
 
 
@@ -367,7 +489,7 @@ class ScreenSparklinesView(APIView):
         # SigmaRail database config, so keep this read-only batch endpoint on
         # that same client until the native query service is enabled locally.
         if settings.SIGMARAIL_CLICKHOUSE_ENABLED:
-            return _clickhouse_client()
+            return _screen_query_client()
 
         from screens.ch import get_ch_client
 
@@ -431,7 +553,9 @@ class ScreenSparklinesView(APIView):
                     "as_of": as_of.isoformat(),
                 },
             )
-        except Exception:
+        except Exception as exc:
+            if is_query_time_limit_error(exc):
+                return query_time_limit_response("chart query")
             logger.exception("Screener sparkline ClickHouse query failed")
             return Response(
                 {"detail": "Batched screen chart data is unavailable."},
@@ -540,7 +664,7 @@ class UniversePreviewView(APIView):
             return DomainAPIRouteView()._dispatch(request)
 
         try:
-            client = _clickhouse_client()
+            client = _screen_query_client()
         except Exception:
             return Response(
                 {"detail": "SigmaRail ClickHouse query service is unavailable."},
@@ -582,7 +706,9 @@ class UniversePreviewView(APIView):
                             {name: _preview_json_value(value) for name, value in zip(result.column_names, values, strict=True)}
                             for values in result.result_rows
                         ]
-        except Exception:
+        except Exception as exc:
+            if is_query_time_limit_error(exc):
+                return query_time_limit_response()
             logger.exception("SigmaRail universe preview ClickHouse query failed")
             return Response(
                 {"detail": "SigmaRail ClickHouse query failed."},
@@ -606,10 +732,15 @@ class UniversePreviewView(APIView):
                 )
                 for row in rows:
                     row["days_in_universe"] = int(tenure.get(row["ticker"], 0))
-            except Exception:
+            except Exception as exc:
                 # Unknown is not zero: rows keep None, and the response says why.
-                logger.exception("SigmaRail universe tenure query failed (start %s, end %s)", tenure_start, result_date)
-                tenure_error = "tenure_query_failed"
+                if is_query_time_limit_error(exc):
+                    tenure_error = "tenure_query_time_limit"
+                else:
+                    logger.exception(
+                        "SigmaRail universe tenure query failed (start %s, end %s)", tenure_start, result_date
+                    )
+                    tenure_error = "tenure_query_failed"
                 for row in rows:
                     row["days_in_universe"] = None
 
@@ -658,7 +789,7 @@ class UniverseSectorRangeView(APIView):
             )
 
         try:
-            client = _clickhouse_client()
+            client = _screen_query_client()
             sector_counts = universe_membership_sector_counts(
                 spec,
                 start_date=start.isoformat(),
@@ -667,7 +798,9 @@ class UniverseSectorRangeView(APIView):
             )
         except (ValidationError, ValueError, TypeError) as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        except Exception:
+        except Exception as exc:
+            if is_query_time_limit_error(exc):
+                return query_time_limit_response()
             logger.exception("SigmaRail universe sector-range query failed")
             return Response(
                 {"detail": "SigmaRail universe sector-range query is unavailable."},
@@ -716,11 +849,13 @@ class UniverseSectorSummaryView(APIView):
 
         client = None
         try:
-            client = _clickhouse_client()
+            client = _screen_query_client()
             summary = universe_sector_summary(spec, as_of=as_of.isoformat(), client=client)
         except (ValidationError, ValueError, TypeError) as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        except Exception:
+        except Exception as exc:
+            if is_query_time_limit_error(exc):
+                return query_time_limit_response()
             logger.exception("SigmaRail universe sector-summary query failed")
             return Response(
                 {"detail": "SigmaRail universe sector-summary query is unavailable."},
