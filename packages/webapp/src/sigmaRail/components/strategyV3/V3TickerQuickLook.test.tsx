@@ -70,4 +70,47 @@ describe("V3TickerQuickLook (issue #474)", () => {
     expect(onStep).not.toHaveBeenCalled();
     input.remove();
   });
+
+  it("says plainly when the ticker isn't in the results", () => {
+    const onStep = jest.fn();
+    render(
+      <V3TickerQuickLook ticker="ZZZ" asOf="2026-12-04" tickers={TICKERS} row={null} fields={["ticker", "rs_rating"]}
+        onStep={onStep} onClose={jest.fn()} />,
+    );
+    expect(screen.getByTestId("v3-quick-look-why").textContent).toBe("Not in the query's results on 2026-12-04.");
+    fireEvent.keyDown(window, { key: "ArrowDown" });
+    expect(onStep).not.toHaveBeenCalled();
+  });
+
+  it("is a dialog that takes focus, and gives it back on close", () => {
+    const opener = document.createElement("button");
+    document.body.appendChild(opener);
+    opener.focus();
+    const { unmount } = render(
+      <V3TickerQuickLook ticker="BBB" asOf="2026-12-04" tickers={TICKERS} row={null} fields={[]} onStep={jest.fn()} onClose={jest.fn()} />,
+    );
+    const dialog = screen.getByRole("dialog", { name: "BBB quick look" });
+    expect(document.activeElement).toBe(dialog);
+    unmount();
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+
+  it("closes on a click outside only", () => {
+    const { onClose } = renderQuickLook();
+    fireEvent.mouseDown(screen.getByTestId("v3-quick-look"));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.mouseDown(screen.getByTestId("v3-quick-look").parentElement!);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops listening for keys once closed", () => {
+    const onStep = jest.fn();
+    const { unmount } = render(
+      <V3TickerQuickLook ticker="BBB" asOf="2026-12-04" tickers={TICKERS} row={null} fields={[]} onStep={onStep} onClose={jest.fn()} />,
+    );
+    unmount();
+    fireEvent.keyDown(window, { key: "ArrowDown" });
+    expect(onStep).not.toHaveBeenCalled();
+  });
 });

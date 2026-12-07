@@ -138,7 +138,7 @@ export function V3UniverseResults({
             showSectorComposition
             onPickDate={(date) => setPinnedDate(date)}
             priceTicker={chartTicker}
-            onOpenTicker={setReviewTicker}
+            onOpenTicker={(picked) => setReviewTicker(picked.trim().toUpperCase())}
             markDate={members?.as_of ?? null}
           />
         ) : (

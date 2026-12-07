@@ -8,7 +8,9 @@ import { StockIntrospectionPanel } from "../workbench/StockIntrospectionPanel";
 function typingIn(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
   if (!el) return false;
-  return el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName);
+  if (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return true;
+  // Widgets that use the arrow keys themselves.
+  return Boolean(el.closest?.('[role="tablist"],[role="listbox"],[role="menu"],[role="slider"],[role="grid"]'));
 }
 
 /**
@@ -66,7 +68,15 @@ export function V3TickerQuickLook({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const values = fields.filter((f) => f !== "ticker" && row && row[f] !== undefined);
+  const values = index >= 0 ? fields.filter((f) => f !== "ticker" && row && row[f] !== undefined) : [];
+
+  // A dialog over the builder: focus moves in on open and back to where it was on close.
+  const panelRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    panelRef.current?.focus();
+    return () => before?.focus?.();
+  }, []);
 
   return (
     <div
@@ -77,9 +87,13 @@ export function V3TickerQuickLook({
       }}
     >
       <aside
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        tabIndex={-1}
         data-testid="v3-quick-look"
         aria-label={`${ticker} quick look`}
-        className="flex h-[100dvh] w-full flex-col border-l border-line bg-surface shadow-2xl sm:w-[min(92vw,42rem)] lg:w-[min(58vw,52rem)]"
+        className="flex h-[100dvh] w-full flex-col outline-none border-l border-line bg-surface shadow-2xl sm:w-[min(92vw,42rem)] lg:w-[min(58vw,52rem)]"
       >
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-3 py-2 text-[12px]">
           <Button
@@ -105,7 +119,7 @@ export function V3TickerQuickLook({
             ↓
           </Button>
           <span className="text-ink-muted">
-            {index >= 0 ? `${index + 1} of ${tickers.length}` : null}
+            {index >= 0 ? `${index + 1} of ${tickers.length}` : "Not in the results"}
           </span>
           <a
             href={localeHref(stockChartPath(ticker, { asOf, from: chartOrigin }))}
@@ -118,8 +132,9 @@ export function V3TickerQuickLook({
         </div>
         <section data-testid="v3-quick-look-why" aria-label="Why it is in" className="shrink-0 border-b border-line px-3 py-2 text-[12px]">
           <p className="text-ink">
-            In the query&apos;s results on {asOf}
-            {index >= 0 ? `, row ${index + 1} of ${tickers.length}` : ""}.
+            {index >= 0 && row
+              ? `In the query's results on ${asOf}, row ${index + 1} of ${tickers.length}.`
+              : `Not in the query's results on ${asOf}.`}
           </p>
           {values.length ? (
             <dl className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[11px]">
