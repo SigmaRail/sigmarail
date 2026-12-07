@@ -311,14 +311,17 @@ PLAN = RefreshPlan({
 })
 
 
-def test_per_ticker_transform_refreshes_restated_history_then_all_tickers_from_action_date():
-    pop = _populator()
+def test_per_ticker_transform_refreshes_restated_history_and_other_tickers_from_the_latest_date():
+    # #402: the plan's action date (2026-11-20, from SPY's dividend) does not
+    # move unrestated tickers of a transform built on each ticker's own prices.
+    pop = _populator(latest="2026-11-27")
+    pop._date_scoped = set()
     pop._run_planned_transform(_spec("daily_metrics", "ticker"), PLAN, {"daily_metrics"}, "2026-11-30")
     scoped = [c for c in pop.calls if c[2] is not None]
     unscoped = [c for c in pop.calls if c[2] is None]
-    assert scoped[0][0] == "1998-01-02" and scoped[-1][1] == "2026-11-19"
+    assert scoped[0][0] == "1998-01-02" and scoped[-1][1] == "2026-11-26"
     assert all(c[2] == ["AAA", "SPY"] for c in scoped)
-    assert unscoped[0][0] == "2026-11-20" and unscoped[-1][1] == "2026-11-30"
+    assert unscoped[0][0] == "2026-11-27" and unscoped[-1][1] == "2026-11-30", "the target's latest stored date"
     assert all(c[3] for c in pop.calls), "planned chunks bypass internal freshness"
 
 
@@ -1199,17 +1202,40 @@ def test_unknown_lineage_keeps_the_action_date_for_every_transform():
     assert pop._planned_date_start(_spec("daily_metrics", "ticker"), OLD_RESTATEMENT, {"daily_metrics"}) == "2026-11-27"
 
 
-def test_one_old_restated_ticker_no_longer_rewrites_every_ticker_of_derived_metrics():
+def test_one_ticker_restated_to_1998_among_1000_that_only_gain_a_session():
     # 2026-12-07: 3,653 restated tickers, action date 1998-06-01, and
     # daily_metrics_derived rewrote all 33,015 tickers over 28 years (#402).
     pop = _own_prices_populator(latest="2026-12-04")
-    tickers = [f"T{i:04d}" for i in range(600)]
-    pop._source_tickers = lambda start, end: tickers
-    plan = RefreshPlan({t: _ticker(t, "1998-06-01", "2026-12-01", ratio_break="1998-06-01") for t in tickers[:3]})
-    pop._run_planned_transform(_spec("daily_metrics_derived", "ticker"), plan, {"daily_metrics_derived"}, "2026-12-07")
-    old = [c for c in pop.calls if c[0] < "2026-12-04"]
-    assert old and all(c[2] == tickers[:3] for c in old), "only the restated tickers before the latest date"
-    assert min(c[0] for c in pop.calls if c[2] is None) == "2026-12-04"
+    others = [f"T{i:04d}" for i in range(1000)]
+    pop._source_tickers = lambda start, end: ["OLD"] + others
+    plan = RefreshPlan({"OLD": _ticker("OLD", "1998-06-01", "2026-12-01", ratio_break="1998-06-01")})
+    for target in ("daily_metrics", "daily_metrics_derived"):
+        pop.calls = []
+        pop._run_planned_transform(_spec(target, "ticker"), plan, {target}, "2026-12-07")
+        early = [c for c in pop.calls if c[0] < "2026-12-04"]
+        assert early and all(c[2] == ["OLD"] for c in early), "only OLD's chunks start before the latest session"
+        assert early[0][0] == "1998-06-01" and max(c[1] for c in early) == "2026-12-03"
+        late = [c for c in pop.calls if c[0] >= "2026-12-04"]
+        assert late and all(c[2] is None for c in late) and min(c[0] for c in late) == "2026-12-04"
+
+
+def test_the_plan_reports_its_size_by_cause():
+    client = _FakeClient(
+        ["AAA", "BBB", "CCC", "DDD"],
+        {"": [
+            ("AAA", date(2026, 11, 2), date(2026, 11, 20), date(1970, 1, 1), 0),  # a dividend
+            ("BBB", date(1998, 1, 2), date(2026, 11, 20), date(1999, 3, 1), 0),  # an old unapplied restatement
+        ]},
+        {"": [("CCC", date(2003, 5, 1), date(2003, 5, 30))]},
+        {"": [("DDD", date(1997, 12, 31), date(2026, 11, 20))]},
+    )
+    plan = detect_restatements(client, buckets=1)
+    assert plan.causes == {"price_diff": {"AAA", "BBB"}, "ratio_break": {"BBB"},
+                           "first_missing": {"CCC"}, "stale": {"DDD"}}
+    assert plan.summary().startswith(
+        "4 restated ticker(s) (price diff 2, ratio break 1, first_missing 1, stale 1); history from 1997-12-31"
+    )
+    assert RefreshPlan().by_cause() == "price diff 0, ratio break 0, first_missing 0, stale 0"
 
 
 def test_plan_logs_restated_tickers_then_all_tickers_from_the_latest_date(monkeypatch, capsys):

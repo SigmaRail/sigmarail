@@ -118,6 +118,20 @@ class RestatedTicker:
         return min(candidates)
 
 
+# Why a ticker is restated, logged as the plan's size by cause (#402):
+# price_diff: a stored price differs from SEP/SFP, or SEP/SFP has a row
+#   daily_metrics lacks on a covered date;
+# ratio_break: an older shift in the source/stored closeadj ratio (an earlier
+#   restatement never applied) moved its action date back;
+# first_missing: SEP/SFP rows missing from daily_prices;
+# stale: stored rows SEP/SFP no longer has.
+CAUSES = ("price_diff", "ratio_break", "first_missing", "stale")
+CAUSE_LABELS = {
+    "price_diff": "price diff", "ratio_break": "ratio break",
+    "first_missing": "first_missing", "stale": "stale",
+}
+
+
 @dataclass
 class RefreshPlan:
     """The restatements found at the start of one populate run."""
@@ -129,6 +143,18 @@ class RefreshPlan:
     # removed them), and the first such date. Their rows in price-derived
     # targets are replaced from that date, not upserted.
     stale_from: Dict[str, date] = field(default_factory=dict)
+    # Why each ticker is in the plan (CAUSES); one ticker can have several.
+    causes: Dict[str, Set[str]] = field(default_factory=dict)
+
+    def note(self, cause: str, ticker: str) -> None:
+        """Record why ``ticker`` is in the plan."""
+        if cause not in CAUSES:
+            raise ValueError(f"cause must be one of {CAUSES}, got {cause!r}")
+        self.causes.setdefault(cause, set()).add(ticker)
+
+    def by_cause(self) -> str:
+        """Plan size by cause, e.g. ``price diff 35, ratio break 2, first_missing 0, stale 1``."""
+        return ", ".join(f"{CAUSE_LABELS[c]} {len(self.causes.get(c, ()))}" for c in CAUSES)
 
     @property
     def tickers(self) -> List[str]:
@@ -187,8 +213,8 @@ class RefreshPlan:
         if self.stale_from:
             preview += f"; {len(self.stale_from)} with stored rows SEP/SFP no longer has"
         return (
-            f"{len(self.restated)} restated ticker(s); history from {self.history_start}, "
-            f"action date {self.action_date}: {preview}"
+            f"{len(self.restated)} restated ticker(s) ({self.by_cause()}); "
+            f"history from {self.history_start}, action date {self.action_date}: {preview}"
         )
 
 
@@ -565,6 +591,9 @@ def detect_restatements(client, *, buckets: int = DEFAULT_BUCKETS, settings: Opt
                 ratio_break=_as_date(ratio_break),
                 split_adjusted_changed=bool(split_changed),
             ))
+            plan.note("price_diff", ticker)
+            if _as_date(ratio_break) is not None and _as_date(ratio_break) < last:
+                plan.note("ratio_break", ticker)
         result = client.query(coverage_sql, parameters=parameters, settings=settings or {})
         for ticker, first_missing, last_missing in result.result_rows:
             first, last = _as_date(first_missing), _as_date(last_missing)
@@ -577,6 +606,7 @@ def detect_restatements(client, *, buckets: int = DEFAULT_BUCKETS, settings: Opt
                 split_adjusted_changed=False, first_missing=first,
             ))
             plan.missing_price_rows.add(ticker)
+            plan.note("first_missing", ticker)
         result = client.query(stale_sql, parameters=parameters, settings=settings or {})
         for ticker, first_stale, last_stale in result.result_rows:
             first, last = _as_date(first_stale), _as_date(last_stale)
@@ -589,6 +619,7 @@ def detect_restatements(client, *, buckets: int = DEFAULT_BUCKETS, settings: Opt
                 split_adjusted_changed=False, first_missing=first,
             ))
             plan.stale_from[ticker] = min(first, plan.stale_from.get(ticker, first))
+            plan.note("stale", ticker)
     return plan
 
 
