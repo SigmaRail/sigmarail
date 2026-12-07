@@ -249,7 +249,8 @@
     "202-schema-screener_forward_returns_daily.sql",
     "205-schema-ticker_classification_daily.sql",
     "209-schema-group_strength_daily.sql",
-    "210-schema-screen_metrics.sql"
+    "210-schema-screen_metrics.sql",
+    "211-schema-build_state.sql"
   ],
   "source_metadata_check": "Every included transform COMMENT source list matches physical SQL table references; unresolved relations block manifest generation.",
   "support_views": [
