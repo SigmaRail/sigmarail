@@ -98,12 +98,15 @@ export function RunRiskTab({ runId }: { runId: string }) {
       {rows.length && !anyHeld ? <p className="text-ink-muted">No positions were held in these sessions, so Risk had nothing to decide.</p> : null}
       {totals.length ? (
         <table data-testid="run-risk-rules" className="w-full max-w-md text-[11px]">
-          <caption className="pb-1 text-left text-ink-muted">What each Risk rule did across the loaded sessions.</caption>
+          <caption className="pb-1 text-left text-ink-muted">
+            What each Risk rule did across the loaded sessions. Exit signals include partial sells; a stop is counted each
+            time a rule sets it, moved or not. A protective stop that filled is an order: see Execution.
+          </caption>
           <thead className="text-[10px] uppercase text-ink-muted">
             <tr>
               <th className="px-2 py-1 text-left font-medium">Rule</th>
-              <th className={`${cell} font-medium`}>Exits</th>
-              <th className={`${cell} font-medium`}>Stop changes</th>
+              <th className={`${cell} font-medium`}>Exit signals</th>
+              <th className={`${cell} font-medium`}>Stops set</th>
               <th className={`${cell} font-medium`}>Other</th>
             </tr>
           </thead>
@@ -128,8 +131,8 @@ export function RunRiskTab({ runId }: { runId: string }) {
                 <th className="px-2 py-1 text-left font-medium">Session</th>
                 <th className={`${cell} font-medium`}>Held</th>
                 <th className={`${cell} font-medium`}>Stops in force</th>
-                <th className={`${cell} font-medium`}>Exits</th>
-                <th className={`${cell} font-medium`}>Stop changes</th>
+                <th className={`${cell} font-medium`}>Exit signals</th>
+                <th className={`${cell} font-medium`}>Stops set</th>
               </tr>
             </thead>
             <tbody>

@@ -141,7 +141,10 @@ describe("Risk (#330)", () => {
   });
 
   it("says when the strategy has no Risk rules", async () => {
-    const rows = [{ session: "2026-11-02", skipped: null, traces: [], stops: [{ symbol: "AAA", stop: null, rule: null }], positions: { AAA: { quantity: 10 } } }];
+    const held = { session: "2026-11-02", skipped: null, traces: [], stops: [{ symbol: "AAA", stop: null, rule: null }], positions: { AAA: { quantity: 10 } } };
+    // Bought in the only loaded session: Risk never decided on it, so nothing can be said yet.
+    expect(noRiskRules([held])).toBe(false);
+    const rows = [held, { ...held, session: "2026-11-03" }];
     expect(noRiskRules(rows)).toBe(true);
     facts.mockResolvedValue(page("risk", rows));
     wrap(<RunRiskTab runId="run-1" />);

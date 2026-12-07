@@ -322,13 +322,15 @@ export function riskRuleTotals(rows: SlotRow[]): RiskRuleTotals[] {
 }
 
 /**
- * Whether these sessions show a strategy without Risk rules: with rules, every held position
- * is traced each session, so positions held with no trace anywhere mean there are none.
+ * Whether these sessions show a strategy without Risk rules. With rules, every position held
+ * when a session's decision starts is traced; a row's `positions` are those held after it
+ * closed, so the previous row's say what the next decision started with. Positions held into a
+ * decision with no trace anywhere mean there are none.
  */
 export function noRiskRules(rows: SlotRow[]): boolean {
-  const anyHeld = rows.some((r) => !r.skipped && heldOf(r).length > 0);
+  const heldIntoDecision = rows.some((r, i) => i > 0 && !r.skipped && heldOf(rows[i - 1]!).length > 0);
   const anyTrace = rows.some((r) => asTraces(r).length > 0);
-  return anyHeld && !anyTrace;
+  return heldIntoDecision && !anyTrace;
 }
 
 // -- Execution --------------------------------------------------------------------------------
