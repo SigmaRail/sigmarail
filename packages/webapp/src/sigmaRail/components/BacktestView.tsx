@@ -31,6 +31,8 @@ import type {
 } from "../types";
 import { V3StrategyPanel } from "./strategyV3/V3StrategyPanel";
 import { BacktestRunSetupDialog } from "./BacktestRunSetupDialog";
+import { RunAlphaTab } from "./runSlots/RunAlphaTab";
+import { RunPortfolioTab } from "./runSlots/RunPortfolioTab";
 import { MonthlyReturnsHeatmap } from "./MonthlyReturnsHeatmap";
 import { TradeAnalyticsPanel } from "./TradeAnalyticsPanel";
 import { ClosedTradesTable } from "./ClosedTradesTable";
@@ -301,6 +303,7 @@ function ReportPanel({
   }, [report.metrics]);
 
   const [expandedArtifact, setExpandedArtifact] = useState<string | null>(null);
+  const isV3 = Boolean(report.v3_sessions);
   const [snapshotIndex, setSnapshotIndex] = useState(0);
   const [selectedTradeModal, setSelectedTradeModal] = useState<ClosedTradeItem | null>(null);
 
@@ -507,6 +510,8 @@ function ReportPanel({
               <SelectItem value="trades">Trades &amp; Excursions</SelectItem>
               <SelectItem value="attribution">Attribution &amp; Macro</SelectItem>
               <SelectItem value="scrubber">Day Scrubber</SelectItem>
+              {isV3 ? <SelectItem value="alpha">Alpha</SelectItem> : null}
+              {isV3 ? <SelectItem value="portfolio">Portfolio</SelectItem> : null}
             </SelectContent>
           </Select>
         </div>
@@ -521,6 +526,12 @@ function ReportPanel({
             <TabsTrigger value="scrubber" className="h-9 rounded-none px-3 text-xs">
               Day Scrubber{snapshots.length > 0 ? ` (${snapshots.length}d)` : ""}
             </TabsTrigger>
+            {isV3 ? (
+              <>
+                <TabsTrigger value="alpha" className="h-9 rounded-none px-3 text-xs">Alpha</TabsTrigger>
+                <TabsTrigger value="portfolio" className="h-9 rounded-none px-3 text-xs">Portfolio</TabsTrigger>
+              </>
+            ) : null}
           </TabsList>
         </Tabs>
         </div>
@@ -721,6 +732,14 @@ function ReportPanel({
             </section>
           ) : null}
         </>
+      ) : null}
+
+      {/* SLOT TABS (#330): what a version 3 run's rules and allocation did, from runFacts. */}
+      {runSubTab === "alpha" ? (
+        isV3 ? <RunAlphaTab runId={report.run_id} /> : <p className="text-[12px] text-ink-muted">Alpha results are recorded for version 3 runs only.</p>
+      ) : null}
+      {runSubTab === "portfolio" ? (
+        isV3 ? <RunPortfolioTab runId={report.run_id} /> : <p className="text-[12px] text-ink-muted">Portfolio results are recorded for version 3 runs only.</p>
       ) : null}
 
       {/* ATTRIBUTION & MACRO SUBTAB */}
