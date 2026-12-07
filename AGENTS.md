@@ -72,9 +72,10 @@ Operator. Every issue thread follows these rules:
   becomes a new issue for the Lead to queue, not extra work. Don't start work or open a design
   record the Lead didn't queue.
 - **Role files are playbooks.** Follow the `.claude/agents/` file for the step you are on
-  (architect, quant-developer, data-engineer, researcher). Run checks (scope-critic,
-  spec-checker, reviewer, verifier, risk, execution-analyst, validator) as fresh subagents given
-  only their brief; never check your own work in your own context.
+  (architect, quant-developer, data-engineer, researcher, product-designer). Run checks
+  (scope-critic, spec-checker, reviewer, verifier, product-designer, risk, execution-analyst,
+  validator) as fresh subagents given only their brief; never check your own work in your
+  own context.
 - **No one waits on the owner.** Decide, act, and report what you did. Never end a turn waiting:
   record what is held and why, and carry on.
 - **Claim before you start.** Run `scripts/agent-board.py claim <issue> <type>/<issue>-<slug>
