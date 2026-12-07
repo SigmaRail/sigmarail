@@ -16,6 +16,13 @@ Per line, in document order, the funnel gives:
 
 Nothing is sampled and nothing is stored (ADR 0064: no stored condition results, no
 run-supplied values, no per-date series).
+
+Cost: a run reads history only for tickers that pass the history-free parts of ``where``. The
+funnel needs every line's value on every row, so a document with history lines reads every
+ticker's sessions. The values are the same, since history reads only a ticker's own rows; only
+the scan is wider. The screen time limit bounds it (#420). A line inside a nested ``any`` or
+``not`` is counted as one line: per-leaf counts need ADR 0054 rule 2's condition tree, which
+ADR 0064 defers.
 """
 
 from __future__ import annotations
