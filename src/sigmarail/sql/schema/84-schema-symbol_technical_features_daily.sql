@@ -38,7 +38,7 @@ SETTINGS index_granularity = 8192;
 DROP VIEW IF EXISTS xform_symbol_technical_features_daily;
 
 CREATE VIEW IF NOT EXISTS xform_symbol_technical_features_daily
-COMMENT '{"order":84,"target":"symbol_technical_features_daily","sources":["daily_metrics","market_regime_signals_daily"],"chunk_size":"1w","grain":"ticker","scoped_chunk_size":"12m"}'
+COMMENT '{"order":84,"target":"symbol_technical_features_daily","sources":["daily_metrics","market_regime_signals_daily"],"chunk_size":"1w","grain":"ticker","scoped_chunk_size":"12m","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":["high","low","close","sma10d","sma20d"],"market_regime_signals_daily":["spy_above200d"],"symbol_technical_features_daily":["consecutive_up_days","closes_below_sma20_streak","first_up_day_low","first_up_day_date"]}}'
 AS
 SELECT
     ticker,

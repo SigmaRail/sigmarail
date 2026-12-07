@@ -38,7 +38,7 @@ CREATE VIEW IF NOT EXISTS xform_mry_derived (
     ebitdamargin_sector_rank,
     lastupdated
 )
-COMMENT '{"order":20,"target":"mry_derived","sources":["mry","tickers"],"chunk_size":"6m"}'
+COMMENT '{"order":20,"target":"mry_derived","sources":["mry","tickers"],"chunk_size":"6m","grain":"date","lookback":"400d","lookahead_sessions":0,"benchmarks":[],"reads":{"mry":["revenue","netmargin","ebitdamargin","lastupdated"],"tickers":["ticker","sector","industry"],"mry_derived":["lastupdated"]}}'
 AS
 WITH
 ticker_freshness_check AS (

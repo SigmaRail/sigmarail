@@ -48,7 +48,7 @@ CREATE VIEW IF NOT EXISTS xform_ary_derived (
     revenue_acceleration_fy,
     lastupdated
 )
-COMMENT '{"order":17,"target":"ary_derived","sources":["ary","tickers"],"chunk_size":"6m"}'
+COMMENT '{"order":17,"target":"ary_derived","sources":["ary","tickers"],"chunk_size":"6m","grain":"date","lookback":"1500d","lookahead_sessions":0,"benchmarks":[],"reads":{"ary":["revenue","epsdil","netmargin","ebitdamargin"],"tickers":["ticker","sector","industry"]}}'
 AS
 WITH
 ary_history AS (

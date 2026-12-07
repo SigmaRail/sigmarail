@@ -98,7 +98,7 @@ CREATE VIEW IF NOT EXISTS xform_screener_ratings_daily (
     `volume_ratio_score`,
     `obv_score`
 )
-COMMENT '{"order":122,"target":"screener_ratings_daily","sources":["screener_ratings","technical_ratings","accumulation_distribution_rating"],"chunk_size":"1w","grain":"date"}'
+COMMENT '{"order":122,"target":"screener_ratings_daily","sources":["screener_ratings","technical_ratings","accumulation_distribution_rating"],"chunk_size":"1w","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"screener_ratings":["growth_rating","valuation_rating","health_rating","profitability_rating","dividend_rating","high_growth_momentum_rating","fundamental_composite","weinstein_score","oneil_score","minervini_score","overall_score","classification","screen_eps_yearly","screen_eps_quarterly","screen_revenue_yearly","screen_revenue_quarterly","screen_combo_yearly","screen_combo_quarterly","screens_passed","has_vcp_setup","has_vcp_breakout","is_bull_market","is_leading_industry","is_stage_2_advancing"],"technical_ratings":["technical_rating","setup_quality_rating","technical_composite"],"accumulation_distribution_rating":["volume_score","pocket_pivot_score","volume_ratio_score","obv_score","accumulation_distribution_rating"]}}'
 AS
 SELECT
     sr.ticker AS ticker,

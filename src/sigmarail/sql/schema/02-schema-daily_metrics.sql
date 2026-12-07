@@ -115,7 +115,7 @@ CREATE VIEW IF NOT EXISTS xform_daily_metrics (
     atr_21,
     atr_14_pct
 )
-COMMENT '{"order":1,"target":"daily_metrics","sources":["sep","tickers","sfp","daily_price_sequence"],"chunk_size":"1w","grain":"ticker"}'
+COMMENT '{"order":1,"target":"daily_metrics","sources":["sep","tickers","sfp","daily_price_sequence"],"chunk_size":"1w","grain":"ticker","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"sep":["open","high","low","close","volume","closeadj","closeunadj","lastupdated"],"tickers":["ticker"],"sfp":["open","high","low","close","volume","closeadj","closeunadj","lastupdated"],"daily_price_sequence":["trade_day_num"],"daily_metrics":["lastupdated","close","ema21d","ema50d"]}}'
 AS
 -- This CTE is the core of the new, scalable lookback logic.
 -- It uses the global daily_price_sequence to determine the exact start date

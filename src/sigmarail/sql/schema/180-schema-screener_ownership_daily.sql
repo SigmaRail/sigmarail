@@ -69,7 +69,7 @@ CREATE VIEW IF NOT EXISTS xform_screener_ownership_daily (
     `insider_sentiment_90d`,
     `insider_last_filingdate`
 )
-COMMENT '{"order":124,"target":"screener_ownership_daily","sources":["ownership_signals_daily"],"chunk_size":"1w","grain":"date"}'
+COMMENT '{"order":124,"target":"screener_ownership_daily","sources":["ownership_signals_daily"],"chunk_size":"1w","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"ownership_signals_daily":["inst_calendardate","inst_public_asof_date","inst_calendardate_complete","inst_data_lag_days","inst_holdings_lag_days","inst_shrholders","inst_shrholders_qoq_delta","inst_shrholders_qoq_pct","inst_sponsor_trend","insider_open_buys_90d","insider_open_sells_90d","insider_net_buy_value_90d","insider_officer_buys_90d","insider_officer_sells_90d","insider_cluster_buy_flag","insider_days_since_open_buy","insider_last_filingdate","insider_sentiment_90d"]}}'
 AS
 SELECT
     os.ticker,

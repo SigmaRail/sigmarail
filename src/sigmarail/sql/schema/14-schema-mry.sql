@@ -54,7 +54,7 @@ CREATE VIEW IF NOT EXISTS xform_mry (
     ebitdamargin,
     lastupdated
 )
-COMMENT '{"order":14,"target":"mry","sources":["sf1"],"chunk_size":"6m","sf1_dimension":"MRY"}'
+COMMENT '{"order":14,"target":"mry","sources":["sf1"],"chunk_size":"6m","sf1_dimension":"MRY","grain":"date","lookback":"400d","lookahead_sessions":"all","benchmarks":[],"reads":{"sf1":["calendardate","lastupdated","dps","ebit","ebitda","ebitdamargin","epsdil","fcf","gp","grossmargin","netinccmn","netmargin","revenue"],"mry":["lastupdated"]}}'
 AS
 WITH
 ticker_freshness_check AS (

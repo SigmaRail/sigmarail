@@ -185,7 +185,7 @@ CREATE VIEW IF NOT EXISTS xform_screener_vcp_pivot_daily (
     pivot_proximity_band,
     execution_state
 )
-COMMENT '{"order":131,"target":"screener_vcp_pivot_daily","sources":["screener_price_tech_daily"],"chunk_size":"1w","max_memory_usage":6500000000,"max_memory_usage_for_user":7000000000,"on_hold":true,"grain":"ticker"}'
+COMMENT '{"order":131,"target":"screener_vcp_pivot_daily","sources":["screener_price_tech_daily"],"chunk_size":"1w","max_memory_usage":6500000000,"max_memory_usage_for_user":7000000000,"on_hold":true,"grain":"ticker","lookback":"1150d","lookahead_sessions":0,"benchmarks":[],"reads":{"screener_price_tech_daily":["high","low","close","volume","sma200d","avg_vol_50d","atr_14"]}}'
 AS
 WITH
     -- Parameters of the shipped reference defaults. Kept as literals rather than hidden constants so

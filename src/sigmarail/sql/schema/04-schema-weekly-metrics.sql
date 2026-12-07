@@ -101,7 +101,7 @@ CREATE VIEW IF NOT EXISTS xform_weekly_metrics (
     atr_20w,
     atr_10w_pct
 )
-COMMENT '{"order":3,"target":"weekly_metrics","sources":["sep","tickers","sfp","daily_price_sequence"],"chunk_size":"12m","grain":"ticker"}'
+COMMENT '{"order":3,"target":"weekly_metrics","sources":["sep","tickers","sfp","daily_price_sequence"],"chunk_size":"12m","grain":"ticker","lookback":"all","lookahead_sessions":5,"benchmarks":[],"reads":{"sep":["open","high","low","close","volume","closeadj","lastupdated"],"tickers":["ticker"],"sfp":["open","high","low","close","volume","closeadj","lastupdated"],"daily_price_sequence":[],"weekly_metrics":["lastupdated"]}}'
 AS
 WITH
 -- Check freshness per ticker - only process tickers where source data is newer

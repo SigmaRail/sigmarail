@@ -141,7 +141,7 @@ CREATE VIEW IF NOT EXISTS xform_screener_ratings (
     is_stage_2_advancing,
     lastupdated
 )
-COMMENT '{"order":82,"target":"screener_ratings","sources":["daily_fundamentals","stage_analysis","daily_metrics_derived","market_regime_signals_daily","technical_ratings","daily_valuation","tickers","industry_group_strength"],"chunk_size":"3m","grain":"date"}'
+COMMENT '{"order":82,"target":"screener_ratings","sources":["daily_fundamentals","stage_analysis","daily_metrics_derived","market_regime_signals_daily","technical_ratings","daily_valuation","tickers","industry_group_strength"],"chunk_size":"3m","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"daily_fundamentals":["mrt_roe","mrt_currentratio","mrt_grossmargin","mrt_netmargin","arq_revenue_growth_yoy","arq_eps_growth_yoy","arq_fcf_growth_yoy","arq_eps_growth_qoq","arq_eps_acceleration_qoq","arq_revenue_growth_qoq","arq_revenue_acceleration_qoq","ary_eps_growth_3y_cagr","ary_revenue_growth_3y_cagr"],"stage_analysis":["stage_code","stage_quality"],"daily_metrics_derived":["vcp_volume_dryup_5d_90d","vcp_proximity_90d","vcp_atr_compression_5d_90d","vcp_consolidation_days_5pct_30d","breakout_signal"],"market_regime_signals_daily":["weekly_allocation_fraction"],"technical_ratings":["technical_composite"],"daily_valuation":["pb","pe","ps"],"tickers":["ticker","sicindustry"],"industry_group_strength":["industry_group_rank"]}}'
 AS
 SELECT
     ticker,

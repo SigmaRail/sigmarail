@@ -51,7 +51,7 @@ CREATE VIEW IF NOT EXISTS xform_relative_strength_base (
     pool,
     lastupdated
 )
-COMMENT '{"order":48,"target":"relative_strength_base","sources":["daily_metrics","daily_metrics_derived","tickers"],"chunk_size":"1m","grain":"ticker","benchmarks":["SPY"]}'
+COMMENT '{"order":48,"target":"relative_strength_base","sources":["daily_metrics","daily_metrics_derived","tickers"],"chunk_size":"1m","grain":"ticker","benchmarks":["SPY"],"lookback":0,"lookahead_sessions":0,"reads":{"daily_metrics":["lastupdated","close"],"daily_metrics_derived":["lastupdated","perf_1m","perf_3m","perf_6m","perf_1y","perf_9m","perf_q1","perf_q2","perf_q3","perf_q4"],"tickers":["ticker"],"relative_strength_base":["lastupdated"]}}'
 AS
 WITH
 updates_dates AS (

@@ -107,7 +107,7 @@ CREATE VIEW IF NOT EXISTS xform_regime_signals_canonical (
     s_rvol_self,
     lastupdated
 )
-COMMENT '{"order":99,"target":"regime_signals_canonical","sources":["daily_metrics","daily_metrics_derived","broad_market_breadth","stage_analysis","daily_price_sequence"],"chunk_size":"6m","grain":"date"}'
+COMMENT '{"order":99,"target":"regime_signals_canonical","sources":["daily_metrics","daily_metrics_derived","broad_market_breadth","stage_analysis","daily_price_sequence"],"chunk_size":"6m","grain":"date","lookback":"800d","lookahead_sessions":0,"benchmarks":["SPY","^VIX"],"reads":{"daily_metrics":["close","sma50d","sma200d"],"daily_metrics_derived":["sma50d_slope_20d","sma200d_slope_20d","perf_6m","price_above_sma50d","price_above_sma200d","sma50d_above_sma200d"],"broad_market_breadth":["pct_above_sma50d","pct_above_sma200d","pct_above_sma50d_sma5","pct_above_sma200d_sma5"],"stage_analysis":["smoothed_allocation"],"daily_price_sequence":["trade_day_num"]}}'
 AS
 WITH
 -- === Default normalization parameters (override-able later via policies) ===
