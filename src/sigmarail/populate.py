@@ -4,6 +4,7 @@ Command to populate ClickHouse metrics tables (daily_metrics, weekly_metrics, et
 import argparse
 import logging
 import math
+import json
 import os
 import re
 import time
@@ -28,6 +29,7 @@ from sigmarail.config import (
     get_schema_modules,
     process_shared_args,
     app_config,
+    get_data_config,
     get_database_config,
     get_project_root,
 )
@@ -45,7 +47,10 @@ from sigmarail.transform_sql import (
 from sigmarail import ch_deletes
 from sigmarail.refresh_scope import (
     PRICE_SOURCES,
+    PendingPlan,
     RefreshPlan,
+    carry_unfinished,
+    finish_target,
     detect_restatements,
     find_target_stale,
     is_session_dated,
@@ -1333,6 +1338,39 @@ class DataPopulator:
             {s.target: (s.config or {}).get('sources', []) for s in specs if s.target}
         )
 
+    def _pending_plan_path(self) -> Path:
+        """Where a run keeps its unfinished refresh plans, one file per database (#404).
+
+        ``SIGMARAIL_REFRESH_STATE_DIR`` overrides the data directory.
+        """
+        root = os.environ.get("SIGMARAIL_REFRESH_STATE_DIR")
+        if not root:
+            root = Path(get_project_root()) / (get_data_config().root or "data")
+        database = self.client.query("SELECT currentDatabase()").result_rows[0][0]
+        return Path(root) / f"refresh-plan-unfinished-{database}.json"
+
+    def _read_pending_plans(self) -> List[PendingPlan]:
+        """Plans of earlier runs with targets not yet refreshed; none when there is no file.
+
+        An unreadable file fails the run: dropping it would lose restated tickers.
+        """
+        path = self._pending_plan_path()
+        if not path.exists():
+            return []
+        data = json.loads(path.read_text())
+        return [PendingPlan.from_json(entry) for entry in data.get("unfinished", [])]
+
+    def _write_pending_plans(self, pending: List[PendingPlan]) -> None:
+        """Record the unfinished plans, or remove the file when none is left."""
+        path = self._pending_plan_path()
+        if not pending:
+            path.unlink(missing_ok=True)
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"unfinished": [e.to_json() for e in pending]}, indent=1))
+        tmp.replace(path)
+
     def _date_scoped_targets(self) -> Optional[set]:
         """Targets a restatement changes for every ticker from the action date (ADR 0032 rule 5).
 
@@ -1423,19 +1461,39 @@ class DataPopulator:
             price_derived = set() if manual else self._price_derived_targets()
             self._date_scoped = None if manual else self._date_scoped_targets()
             plan: Optional[RefreshPlan] = None
-            if any(spec.target in price_derived for spec in sql_files):
+            pending: List[PendingPlan] = []
+            planned = [spec.target for spec in sql_files if spec.target in price_derived]
+            if planned:
                 # Also finds SEP/SFP rows missing from daily_prices, which
                 # value comparison cannot see (a partly written insert).
                 plan = detect_restatements(self.client, settings=self._populate_query_settings())
-                logger.info("Refresh plan: %s", plan.summary())
-                print(f"🧭 Refresh plan: {plan.summary()}", flush=True)
+                # A run that stopped before all its targets were refreshed
+                # left its plan; its tickers are added for those targets (#404).
+                pending = self._read_pending_plans()
+                summary = carry_unfinished(plan, pending).summary()
+                logger.info("Refresh plan: %s", summary)
+                print(f"🧭 Refresh plan: {summary}", flush=True)
+                if pending:
+                    line = "; ".join(
+                        f"{len(e.plan.restated)} ticker(s) for {len(e.targets)} target(s): "
+                        + ", ".join(sorted(e.targets)) for e in pending
+                    )
+                    logger.info("Unfinished refresh carried from an earlier run: %s", line)
+                    print(f"🧭 Unfinished refresh carried from an earlier run: {line}", flush=True)
+                if not plan_only and plan.restated:
+                    pending = pending + [PendingPlan(plan, set(planned))]
+                    self._write_pending_plans(pending)
 
             logger.info(f"Found {len(sql_files)} transforms to process")
             print(f"📁 Found {len(sql_files)} transforms to process", flush=True)
 
             for spec in sql_files:
                 if spec.target in price_derived:
-                    self._run_planned_transform(spec, plan, price_derived, end_date, plan_only)
+                    target_plan = carry_unfinished(plan, pending, spec.target) if plan is not None else None
+                    self._run_planned_transform(spec, target_plan, price_derived, end_date, plan_only)
+                    if not plan_only and pending:
+                        pending = finish_target(pending, spec.target)
+                        self._write_pending_plans(pending)
                 else:
                     self._run_freshness_transform(spec, explicit_start, force_refresh, end_date, plan_only)
 
@@ -1668,8 +1726,13 @@ class DataPopulator:
         self._note_screener_rewrite(merge_table, history_start if ticker_scope else date_start)
 
         if ticker_scope:
-            # Rows from date_start on are rewritten for every ticker below.
-            scoped_end = (datetime.strptime(date_start, '%Y-%m-%d') - timedelta(days=1)).strftime('%Y-%m-%d')
+            # The restated tickers run to end_date, as the unscoped run does,
+            # though every ticker is rewritten from date_start below. Stopping
+            # them the day before date_start leaves a boundary inside a
+            # calendar period: weekly_metrics reads its sources only up to
+            # the Monday of chunk_end, so the last full week before a Monday
+            # date_start was written from that Monday alone (#402).
+            scoped_end = end_date
             scoped_chunk_days = self._scoped_chunk_days(spec, chunk_size_days)
             for b in range(0, len(ticker_scope), self.SCOPED_TICKER_BATCH):
                 batch = ticker_scope[b:b + self.SCOPED_TICKER_BATCH]

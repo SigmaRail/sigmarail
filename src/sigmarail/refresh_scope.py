@@ -124,11 +124,13 @@ class RestatedTicker:
 # ratio_break: an older shift in the source/stored closeadj ratio (an earlier
 #   restatement never applied) moved its action date back;
 # first_missing: SEP/SFP rows missing from daily_prices;
-# stale: stored rows SEP/SFP no longer has.
-CAUSES = ("price_diff", "ratio_break", "first_missing", "stale")
+# stale: stored rows SEP/SFP no longer has;
+# unfinished: carried from a run that stopped before every target it planned
+#   was refreshed (#404).
+CAUSES = ("price_diff", "ratio_break", "first_missing", "stale", "unfinished")
 CAUSE_LABELS = {
     "price_diff": "price diff", "ratio_break": "ratio break",
-    "first_missing": "first_missing", "stale": "stale",
+    "first_missing": "first_missing", "stale": "stale", "unfinished": "unfinished",
 }
 
 
@@ -191,6 +193,53 @@ class RefreshPlan:
             first_missing=min(missing) if missing else None,
         )
 
+    def merge(self, other: "RefreshPlan") -> "RefreshPlan":
+        """A new plan holding both plans' tickers, widened where both have one."""
+        merged = RefreshPlan()
+        for plan in (self, other):
+            for found in plan.restated.values():
+                merged.add(found)
+            merged.missing_price_rows |= plan.missing_price_rows
+            for ticker, first in plan.stale_from.items():
+                merged.stale_from[ticker] = min(first, merged.stale_from.get(ticker, first))
+            for cause, tickers in plan.causes.items():
+                merged.causes.setdefault(cause, set()).update(tickers)
+        return merged
+
+    def to_json(self) -> Dict[str, Any]:
+        def day(d: Optional[date]) -> Optional[str]:
+            return d.isoformat() if d else None
+
+        return {
+            "restated": [
+                {"ticker": r.ticker, "first_diff": day(r.first_diff), "last_diff": day(r.last_diff),
+                 "ratio_break": day(r.ratio_break), "split_adjusted_changed": r.split_adjusted_changed,
+                 "first_missing": day(r.first_missing)}
+                for r in sorted(self.restated.values(), key=lambda r: r.ticker)
+            ],
+            "missing_price_rows": sorted(self.missing_price_rows),
+            "stale_from": {t: d.isoformat() for t, d in sorted(self.stale_from.items())},
+            "causes": {c: sorted(t) for c, t in sorted(self.causes.items())},
+        }
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> "RefreshPlan":
+        def day(v: Optional[str]) -> Optional[date]:
+            return date.fromisoformat(v) if v else None
+
+        plan = cls()
+        for r in data.get("restated", []):
+            plan.add(RestatedTicker(
+                ticker=r["ticker"], first_diff=day(r["first_diff"]), last_diff=day(r["last_diff"]),
+                ratio_break=day(r.get("ratio_break")),
+                split_adjusted_changed=bool(r.get("split_adjusted_changed", True)),
+                first_missing=day(r.get("first_missing")),
+            ))
+        plan.missing_price_rows = set(data.get("missing_price_rows", []))
+        plan.stale_from = {t: date.fromisoformat(d) for t, d in (data.get("stale_from") or {}).items()}
+        plan.causes = {c: set(t) for c, t in (data.get("causes") or {}).items() if c in CAUSES}
+        return plan
+
     def restated_benchmarks(self, benchmarks: Iterable[str]) -> List[str]:
         """Declared benchmarks whose split-adjusted prices were restated."""
         return [
@@ -216,6 +265,59 @@ class RefreshPlan:
             f"{len(self.restated)} restated ticker(s) ({self.by_cause()}); "
             f"history from {self.history_start}, action date {self.action_date}: {preview}"
         )
+
+
+# --- an unfinished plan -------------------------------------------------------
+
+
+@dataclass
+class PendingPlan:
+    """A plan whose targets have not all been refreshed yet (#404).
+
+    Detection compares SEP/SFP with ``daily_metrics`` and ``daily_prices``
+    only. A run that refreshes those and stops before a later target leaves
+    the restated tickers out of the next plan, though the later target still
+    holds their old rows. So a run records its plan and the targets it still
+    has to refresh before it writes anything, removes each target once it
+    completes, and the next run adds the recorded plan to what it detects for
+    each target still listed.
+    """
+
+    plan: RefreshPlan
+    targets: Set[str]
+
+    def to_json(self) -> Dict[str, Any]:
+        return {"plan": self.plan.to_json(), "targets": sorted(self.targets)}
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> "PendingPlan":
+        return cls(RefreshPlan.from_json(data.get("plan") or {}), set(data.get("targets") or []))
+
+
+def carry_unfinished(
+    detected: RefreshPlan, pending: Iterable[PendingPlan], target: Optional[str] = None,
+) -> RefreshPlan:
+    """``detected`` plus the tickers of unfinished plans, marked ``unfinished``.
+
+    With ``target``, only plans that still list it; without, every one (the
+    run's summary).
+    """
+    plan = detected
+    for entry in pending:
+        if not entry.plan.restated or not entry.targets or (target is not None and target not in entry.targets):
+            continue
+        carried = RefreshPlan.from_json(entry.plan.to_json())
+        for ticker in carried.restated:
+            carried.note("unfinished", ticker)
+        plan = plan.merge(carried)
+    return plan
+
+
+def finish_target(pending: List[PendingPlan], target: Optional[str]) -> List[PendingPlan]:
+    """The unfinished plans left once ``target`` has been refreshed."""
+    for entry in pending:
+        entry.targets.discard(target)
+    return [entry for entry in pending if entry.targets and entry.plan.restated]
 
 
 # --- transform metadata -------------------------------------------------------
