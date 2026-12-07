@@ -24,6 +24,10 @@ jest.mock("../../api/backtests", () => ({
 jest.mock("../../api/strategyV3", () => ({ fetchV3Authoring: jest.fn(), validateV3Document: jest.fn() }));
 jest.mock("./V3UniverseResults", () => ({ V3UniverseResults: () => <div data-testid="universe-results" /> }));
 jest.mock("../workbench/SpecLibraryModal", () => ({ SpecLibraryModal: () => null }));
+jest.mock("../BacktestRunSetupDialog", () => ({
+  BacktestRunSetupDialog: ({ open, initialIrId }: { open: boolean; initialIrId?: string }) =>
+    open ? <div role="dialog" aria-label="New backtest">{`run ${initialIrId}`}</div> : null,
+}));
 
 const SPEC = join(__dirname, "../../../../../sigmarail-spec");
 const authoring = JSON.parse(readFileSync(join(SPEC, "tests/fixtures/editing/authoring.json"), "utf-8")) as V3Authoring;
@@ -332,6 +336,42 @@ describe("V3StrategyPanel: the same strategy in two tabs (issue #476)", () => {
     otherTabWrites(null);
     await waitFor(() => expect(head.mock.calls.length).toBeGreaterThan(before));
     expect(screen.queryByTestId("other-tab")).toBeNull();
+  });
+});
+
+describe("V3StrategyPanel: slots that need a run (issue #506)", () => {
+  it("says the Alpha, Portfolio, Risk and Execution results appear after a backtest, with Run backtest beside it", async () => {
+    const user = userEvent.setup({ delay: null });
+    renderPanel("strat-1");
+    await nameInput();
+    for (const slot of ["Alpha", "Portfolio", "Risk", "Execution"]) {
+      await user.click(await screen.findByRole("tab", { name: new RegExp(`^${slot}`) }));
+      const note = await screen.findByTestId(`run-after-backtest-${slot.toLowerCase()}`);
+      expect(note).toHaveTextContent(`${slot} results appear after a backtest: they depend on positions and run state.`);
+      expect(within(note).getByRole("button", { name: "Run backtest" })).toBeEnabled();
+    }
+    await user.click(within(screen.getByTestId("run-after-backtest-execution")).getByRole("button", { name: "Run backtest" }));
+    expect((await screen.findByRole("dialog", { name: "New backtest" })).textContent).toBe("run strat-1");
+  });
+
+  it("disables Run backtest with the reason until the strategy and its edits are saved", async () => {
+    const user = userEvent.setup({ delay: null });
+    renderPanel();
+    await nameInput();
+    await user.click(await screen.findByRole("tab", { name: /^Alpha/ }));
+    const unsaved = await screen.findByTestId("run-after-backtest-alpha");
+    expect(unsaved).toHaveTextContent("Save the strategy to run it.");
+    expect(within(unsaved).getByRole("button", { name: "Run backtest" })).toBeDisabled();
+  });
+
+  it("asks for the edits to be saved before running them", async () => {
+    const user = userEvent.setup({ delay: null });
+    renderPanel("strat-1");
+    fireEvent.change(await nameInput(), { target: { value: "Edited" } });
+    await user.click(await screen.findByRole("tab", { name: /^Risk/ }));
+    const note = await screen.findByTestId("run-after-backtest-risk");
+    expect(note).toHaveTextContent("Save your edits to run them.");
+    expect(within(note).getByRole("button", { name: "Run backtest" })).toBeDisabled();
   });
 });
 

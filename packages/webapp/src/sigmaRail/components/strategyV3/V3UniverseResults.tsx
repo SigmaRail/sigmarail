@@ -26,6 +26,7 @@ import {
 import { errorText as plainErrorText } from "../RequestState";
 import { formatValue } from "./v3Format";
 import { V3TickerQuickLook } from "./V3TickerQuickLook";
+import { V3UniverseFunnel } from "./V3UniverseFunnel";
 import type { V3Document } from "./v3Document";
 
 const PAGE = 25;
@@ -138,6 +139,21 @@ export function V3UniverseResults({
         )}
       </ScreenerMembershipHistory>
 
+      <label className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+        Date
+        <input
+          type="date"
+          aria-label="Results date"
+          className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground"
+          value={asOf}
+          max={latest || undefined}
+          onChange={(event) => setPinnedDate(event.target.value || null)}
+        />
+        <span>Funnel and results are for this date; pick one here or on the chart.</span>
+      </label>
+
+      {asOf ? <V3UniverseFunnel doc={requestDoc} docKey={queryKey} asOf={asOf} /> : null}
+
       {membersQuery.error ? (
         <p role="alert" className="rounded border border-danger/30 bg-danger-soft px-3 py-2 text-[11px] text-danger">
           {errorText(membersQuery.error)}
@@ -163,7 +179,7 @@ export function V3UniverseResults({
               ? "Loading…"
               : `${(members?.count ?? 0).toLocaleString()} matches`}
             {members?.as_of ? ` · ${members.as_of}` : ""}
-            {pinnedDate ? " (picked on the chart)" : ""}
+            {pinnedDate ? " (picked)" : ""}
             {membersQuery.isFetching && !membersQuery.isLoading ? " · updating…" : ""}
           </span>
           {pinnedDate ? (

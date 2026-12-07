@@ -13,8 +13,10 @@ import { CopyIdBadge } from "../CopyIdBadge";
 import { errorText, RequestError, RequestPending, useSlowPending } from "../RequestState";
 import { SpecLibraryModal } from "../workbench/SpecLibraryModal";
 import { StoredStrategyReadOnly } from "../workbench/StoredStrategyReadOnly";
+import { BacktestRunSetupDialog } from "../BacktestRunSetupDialog";
 import { V3ConflictPanel } from "./V3ConflictPanel";
 import { V3NameInput } from "./V3NameInput";
+import { V3RunAfterBacktest } from "./V3RunAfterBacktest";
 import { V3UniverseResults } from "./V3UniverseResults";
 import { V3StrategyEditor } from "./V3StrategyEditor";
 import {
@@ -149,6 +151,8 @@ export function V3StrategyPanel({
   const [draftOffer, setDraftOffer] = useState<V3Draft | null>(null);
   /** Edits to this strategy made in another tab, offered until the author loads or declines them (#476). */
   const [otherTab, setOtherTab] = useState<V3Draft | null>(null);
+  /** The Run backtest dialog for this saved strategy (#506, #436). */
+  const [runOpen, setRunOpen] = useState(false);
 
   // Async callbacks read the latest state through refs, never a stale closure.
   const baseRef = useRef(base);
@@ -878,6 +882,14 @@ export function V3StrategyPanel({
             ruleDescriptions={ruleDescriptions}
             expressionDescriptions={expressionDescriptions}
             highlighted={changed}
+            runNote={(slot) => (
+              <V3RunAfterBacktest
+                slot={slot}
+                canRun={Boolean(loaded?.ir_id && !dirty)}
+                reason={!loaded?.ir_id ? "Save the strategy to run it." : dirty ? "Save your edits to run them." : undefined}
+                onRun={() => setRunOpen(true)}
+              />
+            )}
             universeResults={
               <V3UniverseResults
                 doc={doc}
@@ -902,6 +914,14 @@ export function V3StrategyPanel({
         ) : null}
       </div>
 
+      {loaded?.ir_id ? (
+        <BacktestRunSetupDialog
+          open={runOpen}
+          onOpenChange={setRunOpen}
+          initialIrId={loaded.ir_id}
+          onQueued={() => setRemoteNotice("Backtest queued. Its results are in Backtests.")}
+        />
+      ) : null}
       <SpecLibraryModal
         isOpen={libraryOpen}
         onClose={() => setLibraryOpen(false)}
