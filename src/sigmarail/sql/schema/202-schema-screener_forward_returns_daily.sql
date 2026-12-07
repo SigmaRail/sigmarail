@@ -68,7 +68,7 @@ CREATE VIEW IF NOT EXISTS xform_screener_forward_returns_daily (
     ew_universe_ret_21d,
     lastupdated
 )
-COMMENT '{"order":132,"target":"screener_forward_returns_daily","sources":["screener_price_tech_daily"],"chunk_size":"3m","grain":"ticker","lookahead_sessions":21}'
+COMMENT '{"order":132,"target":"screener_forward_returns_daily","sources":["screener_price_tech_daily"],"chunk_size":"3m","grain":"ticker","lookahead_sessions":21,"lookback":0,"benchmarks":[],"reads":{"screener_price_tech_daily":{"columns":["close","closeadj"],"by":"date"},"screener_forward_returns_daily":["ew_universe_ret_5d","ew_universe_ret_21d"]}}'
 AS
 WITH
   toDate({chunk_start_date:String}) AS cs,

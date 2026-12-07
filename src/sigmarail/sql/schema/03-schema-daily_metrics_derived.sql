@@ -179,7 +179,7 @@ CREATE VIEW IF NOT EXISTS xform_daily_metrics_derived (
     fundamental_risk_pct,
     independent_risk_score
 )
-COMMENT '{"order":5,"target":"daily_metrics_derived","sources":["daily_metrics"],"chunk_size":"1m","grain":"ticker","scoped_chunk_size":"6m"}'
+COMMENT '{"order":5,"target":"daily_metrics_derived","sources":["daily_metrics"],"chunk_size":"1m","grain":"ticker","scoped_chunk_size":"6m","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":["lastupdated","high","low","close","volume","closeadj","sma10d","sma20d","sma50d","sma150d","sma200d","high_5d","high_30d","high_90d","high_52w","low_5d","low_30d","low_90d","low_52w","avg_vol_5d","avg_vol_20d","avg_vol_50d","avg_vol_60d","avg_vol_90d","atr_14"],"daily_metrics_derived":["lastupdated","stage_code","stage_duration","stage_transition_state"]}}'
 AS
 WITH
 -- BEGIN DETAILED STAGE MACHINE

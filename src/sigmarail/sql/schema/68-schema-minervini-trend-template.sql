@@ -61,7 +61,7 @@ CREATE VIEW IF NOT EXISTS xform_minervini_trend_template (
     tt_all_conditions_enhanced,
     tt_buy_signal
 )
-COMMENT '{"order":68,"target":"minervini_trend_template","sources":["daily_metrics_derived","relative_strength"],"chunk_size":"1m","grain":"date"}'
+COMMENT '{"order":68,"target":"minervini_trend_template","sources":["daily_metrics_derived","relative_strength"],"chunk_size":"1m","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics_derived":["lastupdated","sma200d_rising_30d","sma200d_rising_150d","sma20d_crossover_up","price_above_sma50d","price_above_sma150d","price_above_sma200d","sma50d_above_sma150d","sma50d_above_sma200d","sma150d_above_sma200d","price_30pct_above_52w_low","price_70pct_above_52w_low","price_within_25pct_52w_high"],"relative_strength":["rs_rating","lastupdated"],"minervini_trend_template":["lastupdated"]}}'
 AS
 WITH
 -- Determine freshness of existing records

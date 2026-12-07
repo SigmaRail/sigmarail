@@ -54,7 +54,7 @@ CREATE VIEW IF NOT EXISTS xform_arq_derived (
     pmi_up_q3,
     lastupdated
 )
-COMMENT '{"order":16,"target":"arq_derived","sources":["arq"],"chunk_size":"6m"}'
+COMMENT '{"order":16,"target":"arq_derived","sources":["arq"],"chunk_size":"6m","grain":"date","lookback":"800d","lookahead_sessions":0,"benchmarks":[],"reads":{"arq":["revenue","netinccmn","epsdil","fcf","lastupdated"],"arq_derived":["lastupdated"]}}'
 AS
 WITH
 ticker_freshness_check AS (

@@ -36,7 +36,7 @@ CREATE VIEW IF NOT EXISTS xform_daily_valuation (
     pe,
     ps
 )
-COMMENT '{"order":0,"target":"daily_valuation","sources":["daily"],"chunk_size":"1m"}'
+COMMENT '{"order":0,"target":"daily_valuation","sources":["daily"],"chunk_size":"1m","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"daily":["ev","evebit","evebitda","marketcap","pb","pe","ps"]}}'
 AS
 SELECT
     d.ticker,

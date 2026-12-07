@@ -51,7 +51,7 @@ CREATE VIEW IF NOT EXISTS xform_ticker_rvab_daily (
     above_21ema,
     lastupdated
 )
-COMMENT '{"order":128,"target":"ticker_rvab_daily","sources":["screener_price_tech_daily","screener_factor_daily"],"chunk_size":"1w","grain":"ticker","benchmarks":["SPY"]}'
+COMMENT '{"order":128,"target":"ticker_rvab_daily","sources":["screener_price_tech_daily","screener_factor_daily"],"chunk_size":"1w","grain":"ticker","benchmarks":["SPY"],"lookback":0,"lookahead_sessions":0,"reads":{"screener_price_tech_daily":["closeadj","ema21d","atr_14"],"screener_factor_daily":["factor_beta_mkt_252d"]}}'
 AS
 WITH
     spy_atr AS (

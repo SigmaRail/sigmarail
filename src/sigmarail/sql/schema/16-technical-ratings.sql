@@ -96,7 +96,7 @@ CREATE VIEW IF NOT EXISTS xform_technical_ratings (
     technical_composite,
     lastupdated
 )
-COMMENT '{"order":65,"target":"technical_ratings","sources":["daily_metrics","daily_metrics_derived","relative_strength"],"chunk_size":"3m","grain":"date"}'
+COMMENT '{"order":65,"target":"technical_ratings","sources":["daily_metrics","daily_metrics_derived","relative_strength"],"chunk_size":"3m","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":["close","volume","sma10d","sma20d","sma50d","sma150d","sma200d","high_52w","low_52w","avg_vol_20d"],"daily_metrics_derived":["sma50d_slope_20d","sma200d_slope_20d","vcp_volume_dryup_5d_90d","vcp_proximity_90d","vcp_atr_compression_5d_90d","vcp_consolidation_days_5pct_30d"],"relative_strength":["rs_rating"]}}'
 AS
 SELECT
     dm.ticker AS ticker,

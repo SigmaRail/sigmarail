@@ -95,7 +95,7 @@ CREATE VIEW IF NOT EXISTS xform_screener_stage_weekly_daily (
     `trend_regime`,
     `breakout_strength`
 )
-COMMENT '{"order":123,"target":"screener_stage_weekly_daily","sources":["stage_analysis"],"chunk_size":"1w","grain":"date"}'
+COMMENT '{"order":123,"target":"screener_stage_weekly_daily","sources":["stage_analysis"],"chunk_size":"1w","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"stage_analysis":["stage_primary","allocation_fraction","sma30w_slope","sma50w_slope","sma50d_slope_20d","sma10w_slope","sma200d_trend","price_vs_sma30w","price_vs_sma50w","price_vs_sma50d","price_vs_sma10w","volume_trend","volume_sma_ratio","volume_breakout_ratio","volume_accumulation","volume_divergence","volume_breakout_strength","relative_strength_vs_spy","relative_strength_vs_sector","days_in_stage","days_in_substage","stage_transition","trend_duration_weeks","ma_alignment_score","trend_consistency","risk_level","volatility_regime","trend_regime","stage_quality","breakout_strength"]}}'
 AS
 SELECT
     sa.ticker,

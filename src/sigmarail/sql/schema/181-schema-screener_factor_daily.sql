@@ -58,7 +58,7 @@ CREATE VIEW IF NOT EXISTS xform_screener_factor_daily (
     `factor_beta_sector_252d`,
     `factor_r2_252d`
 )
-COMMENT '{"order":125,"target":"screener_factor_daily","sources":["factor_residuals"],"chunk_size":"1w","grain":"date"}'
+COMMENT '{"order":125,"target":"screener_factor_daily","sources":["factor_residuals"],"chunk_size":"1w","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"factor_residuals":["residual","rolling_alpha","alpha_tstat","beta_mkt","beta_sector","r2"]}}'
 AS
 SELECT
     spine.ticker AS ticker,

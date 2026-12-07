@@ -30,7 +30,7 @@ CREATE VIEW IF NOT EXISTS xform_industry_group_strength (
     avg_rs_rating,
     industry_group_rank
 )
-COMMENT '{"order":55,"target":"industry_group_strength","sources":["relative_strength","ticker_classification_daily"],"chunk_size":"12m","grain":"date"}'
+COMMENT '{"order":55,"target":"industry_group_strength","sources":["relative_strength","ticker_classification_daily"],"chunk_size":"12m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"relative_strength":["rs_rating","lastupdated"],"ticker_classification_daily":["sicindustry","lastupdated"],"industry_group_strength":["lastupdated"]}}'
 AS
 WITH
 -- Check freshness per date - only process dates where source data is newer

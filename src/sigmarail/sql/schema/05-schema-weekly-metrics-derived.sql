@@ -125,7 +125,7 @@ CREATE VIEW IF NOT EXISTS xform_weekly_metrics_derived (
     stage_duration,
     stage_transition_state
 )
-COMMENT '{"order":4,"target":"weekly_metrics_derived","sources":["weekly_metrics"],"chunk_size":"6m","grain":"date"}'
+COMMENT '{"order":4,"target":"weekly_metrics_derived","sources":["weekly_metrics"],"chunk_size":"6m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"weekly_metrics":["lastupdated","high","low","close","closeadj","sma10w","sma20w","sma30w","sma40w","sma50w","ema12w","ema26w","weekly_tr"],"weekly_metrics_derived":["lastupdated","stage_transition_state"]}}'
 AS
 WITH
 -- Fold the recovered eight-state weekly calculation in its original ordered

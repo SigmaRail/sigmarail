@@ -78,7 +78,7 @@ CREATE VIEW IF NOT EXISTS xform_mrt (
     capex_abs,
     lastupdated
 )
-COMMENT '{"order":13,"target":"mrt","sources":["sf1"],"chunk_size":"6m","sf1_dimension":"MRT"}'
+COMMENT '{"order":13,"target":"mrt","sources":["sf1"],"chunk_size":"6m","sf1_dimension":"MRT","grain":"date","lookback":"400d","lookahead_sessions":"all","benchmarks":[],"reads":{"sf1":["calendardate","lastupdated","assetsavg","capex","currentratio","de","depamor","ebit","ebitda","epsdil","equityavg","fcf","fxusd","gp","grossmargin","invcapavg","ncfo","netinccmn","netmargin","revenue","roa","roe","roic"],"mrt":["lastupdated"]}}'
 AS
 WITH
 ticker_freshness_check AS (

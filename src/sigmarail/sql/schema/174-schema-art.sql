@@ -69,7 +69,7 @@ CREATE VIEW IF NOT EXISTS xform_art (
     capex_abs,
     lastupdated
 )
-COMMENT '{"order":15,"target":"art","sources":["sf1"],"chunk_size":"6m","sf1_dimension":"ART"}'
+COMMENT '{"order":15,"target":"art","sources":["sf1"],"chunk_size":"6m","sf1_dimension":"ART","grain":"date","lookback":"400d","lookahead_sessions":"all","benchmarks":[],"reads":{"sf1":["calendardate","lastupdated","assetsavg","capex","currentratio","de","depamor","ebit","ebitda","epsdil","equityavg","fcf","fxusd","gp","grossmargin","invcapavg","ncfo","netinccmn","netmargin","revenue","roa","roe","roic"],"art":["lastupdated"]}}'
 AS
 WITH
 ticker_freshness_check AS (
