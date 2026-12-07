@@ -96,6 +96,21 @@ describe("screenToV3Query (issue #429)", () => {
     expect(result).toEqual({ ok: false, reason: "version 3 has no field named “legacy_score”" });
   });
 
+  it("refuses an empty any group, which Screens refuses too", () => {
+    const where = { type: "all", items: [{ type: "gte", left: col("close"), right: lit(5) }, { type: "any", items: [] }] };
+    expect(screenToV3Query({ ...HIGH_RS, where }, KNOWN)).toEqual({
+      ok: false,
+      reason: "it has an empty “any” group, which Screens can't run either",
+    });
+  });
+
+  it("refuses parts of a screen that change membership but have no version 3 place", () => {
+    const withPostWhere = { ...HIGH_RS, post_where: { type: "gt", left: col("close"), right: lit(1) } };
+    expect(screenToV3Query(withPostWhere, KNOWN)).toEqual({ ok: false, reason: "it uses a filter applied after ranking (post_where)" });
+    expect(screenToV3Query({ ...HIGH_RS, computed: { ratio: {} } }, KNOWN).ok).toBe(false);
+    expect(screenToV3Query({ ...HIGH_RS, post_where: null, computed: {} }, KNOWN).ok).toBe(true);
+  });
+
   it("refuses another source and a non-integer limit", () => {
     expect(screenToV3Query({ ...HIGH_RS, from: "fundamentals" }, KNOWN).ok).toBe(false);
     expect(screenToV3Query({ ...HIGH_RS, limit_per_day: 2.5 }, KNOWN)).toEqual({

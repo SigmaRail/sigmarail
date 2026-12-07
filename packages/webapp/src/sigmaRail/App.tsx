@@ -220,6 +220,12 @@ function SigmaRailAppContent() {
     null,
   );
   const [screenHandoff, setScreenHandoff] = useState<ScreenHandoff | null>(null);
+  // A screen sent to Strategies is for that visit only: leaving Strategies drops it (#429).
+  const previousTab = useRef<WorkbenchTab | null>(null);
+  useEffect(() => {
+    if (previousTab.current === "compose" && activeTab !== "compose") setScreenHandoff(null);
+    previousTab.current = activeTab;
+  }, [activeTab]);
 
   const flashSaved = useCallback((msg: string) => {
     setSaveFlash(msg);

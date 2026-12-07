@@ -305,6 +305,39 @@ describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
     expect(body.spec.universe.query.limit).toEqual({ type: "lit", value: 50 });
   });
 
+  it("cancels without touching the unsaved draft", async () => {
+    writeDraft(null, { doc: documentForSave(blankV3Document("My draft")), base: null, baseHash: null, savedAt: "2026-12-07T10:00:00Z" });
+    const { onScreenHandoffDone } = renderWithScreen(HIGH_RS);
+    fireEvent.click(within(await screen.findByTestId("screen-handoff-choice")).getByRole("button", { name: "Cancel" }));
+    expect(onScreenHandoffDone).toHaveBeenCalledTimes(1);
+    expect(await screen.findByTestId("draft-offer")).toBeTruthy();
+    expect(readDraft(null)?.doc.name).toBe("My draft");
+  });
+
+  it("leaves an open saved strategy for a new draft, then starts it from the screen", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const onScreenHandoffDone = jest.fn();
+    const onNavigateStrategy = jest.fn();
+    const ui = (route: string | null) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <V3StrategyPanel
+            routeStrategyIrId={route}
+            onNavigateStrategy={onNavigateStrategy}
+            screenHandoff={HIGH_RS}
+            onScreenHandoffDone={onScreenHandoffDone}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(ui("strat-1"));
+    await waitFor(() => expect(onNavigateStrategy).toHaveBeenCalledWith(null));
+    expect(onNavigateStrategy).toHaveBeenCalledTimes(1);
+    rerender(ui(null));
+    await waitFor(async () => expect((await nameInput()).value).toBe("High Relative Strength"));
+    expect(onScreenHandoffDone).toHaveBeenCalledTimes(1);
+  });
+
   it("can start a new draft from the screen instead", async () => {
     writeDraft(null, { doc: documentForSave(blankV3Document("My draft")), base: null, baseHash: null, savedAt: "2026-12-07T10:00:00Z" });
     renderWithScreen(HIGH_RS);

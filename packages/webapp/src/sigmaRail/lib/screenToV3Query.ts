@@ -42,9 +42,14 @@ function convertOperand(op: AstOperand, used: Set<string>): V3Expr {
 
 function convertNode(node: AstNode, used: Set<string>): V3Expr | null {
   if (node.type === "all" || node.type === "any") {
-    const items = node.items.map((item) => convertNode(item, used)).filter((x): x is V3Expr => x !== null);
-    if (items.length === 0) return null;
-    return { type: node.type, items };
+    const items = node.items.map((item) => convertNode(item, used));
+    // An empty `all` is always true, as Screens reads it; an empty `any` is refused by Screens.
+    if (node.type === "any" && (items.length === 0 || items.some((x) => x === null))) {
+      throw new Unconvertible("it has an empty “any” group, which Screens can't run either");
+    }
+    const kept = items.filter((x): x is V3Expr => x !== null);
+    if (kept.length === 0) return null;
+    return { type: node.type, items: kept };
   }
   if (node.type === "not") {
     const item = convertNode(node.item, used);
@@ -67,12 +72,27 @@ function convertOrder(item: unknown, used: Set<string>): V3OrderKey {
   return { expr: convertOperand(operand, used), direction };
 }
 
-/** True when a `where` holds no conditions at all (an empty group, or none). */
+/** True when a `where` holds no conditions at all: none, or `all` groups with nothing inside. */
 function isEmptyWhere(where: unknown): boolean {
   if (where == null) return true;
   if (typeof where !== "object") return false;
   const node = where as { type?: unknown; items?: unknown };
-  return (node.type === "all" || node.type === "any") && Array.isArray(node.items) && node.items.every(isEmptyWhere);
+  return node.type === "all" && Array.isArray(node.items) && node.items.every(isEmptyWhere);
+}
+
+/** Parts of `universe_query_v1` that change membership and have no place in a version 3 query. */
+const UNSUPPORTED_KEYS: Record<string, string> = {
+  post_where: "a filter applied after ranking (post_where)",
+  computed: "computed columns",
+  joins: "joined tables",
+  spine: "a custom row spine",
+};
+
+function isPresent(value: unknown): boolean {
+  if (value == null) return false;
+  if (Array.isArray(value)) return value.length > 0;
+  if (typeof value === "object") return Object.keys(value as object).length > 0;
+  return true;
 }
 
 /**
@@ -83,6 +103,10 @@ export function screenToV3Query(spec: UniverseQueryV1 | null | undefined, knownF
   if (!spec || typeof spec !== "object") return { ok: false, reason: "the screen has no query" };
   if (spec.from && !SCREENER_SOURCES.has(String(spec.from))) {
     return { ok: false, reason: `it reads “${String(spec.from)}”; version 3 queries read the screener` };
+  }
+  const unsupported = Object.keys(UNSUPPORTED_KEYS).filter((key) => isPresent((spec as Record<string, unknown>)[key]));
+  if (unsupported.length) {
+    return { ok: false, reason: `it uses ${unsupported.map((key) => UNSUPPORTED_KEYS[key]).join(" and ")}` };
   }
   const used = new Set<string>();
   try {

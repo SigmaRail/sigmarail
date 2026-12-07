@@ -451,14 +451,18 @@ export function V3StrategyPanel({
 
   const navigatedForScreen = useRef(false);
   useEffect(() => {
+    if (!screenHandoff) navigatedForScreen.current = false;
+  }, [screenHandoff]);
+  useEffect(() => {
     if (!pendingScreen || !base || (loadingId && loadingId !== loaded?.ir_id)) return;
     const { mode, name, query } = pendingScreen;
     if (mode === "ask") return;
     const finish = (notice: string) => {
       setPendingScreen(null);
       navigatedForScreen.current = false;
-      setChanged(new Set(["universe.query"]));
-      setRemoteNotice(notice);
+      // Keep what a restored draft reported (a merge, conflicts) alongside the screen's notice.
+      setChanged((prev) => new Set([...prev, "universe.query"]));
+      setRemoteNotice((prev) => (prev ? `${prev} ${notice}` : notice));
       setActiveTab("universe");
       onScreenHandoffDone?.();
     };
@@ -472,8 +476,9 @@ export function V3StrategyPanel({
       setPendingScreen({ ...pendingScreen, mode: "ask" });
       return;
     }
-    // A new draft: leave any open saved strategy first, then start from the screen.
-    if (loaded?.ir_id) {
+    // A new draft: leave an open strategy's address first and let that load settle, so it
+    // can't overwrite the new draft; then start from the screen.
+    if (routeStrategyIrId) {
       if (!navigatedForScreen.current) {
         navigatedForScreen.current = true;
         flushDraftWrite(); // keep the open strategy's latest unsaved edits
@@ -481,14 +486,29 @@ export function V3StrategyPanel({
       }
       return;
     }
-    if (draftOffer) clearDraft(null);
+    if (loaded?.ir_id) flushDraftWrite();
+    else if (draftOffer) clearDraft(null);
     setDraftOffer(null);
     setPending(null);
+    setLoaded(null);
     const fresh = blankV3Document(name);
     setDoc(documentForEditing({ ...fresh, universe: { ...fresh.universe, query } }));
     setBase({ doc: documentForSave(fresh), hash: null });
     finish(`New draft from the screen “${name}”: its filters, sort and limit are the Universe query.`);
-  }, [pendingScreen, base, loadingId, loaded?.ir_id, draftOffer, dirty, restoreDraft, onNavigateStrategy, onScreenHandoffDone, setActiveTab, flushDraftWrite]);
+  }, [
+    pendingScreen,
+    base,
+    loadingId,
+    loaded?.ir_id,
+    routeStrategyIrId,
+    draftOffer,
+    dirty,
+    restoreDraft,
+    onNavigateStrategy,
+    onScreenHandoffDone,
+    setActiveTab,
+    flushDraftWrite,
+  ]);
 
   const declineScreen = () => {
     setPendingScreen(null);
