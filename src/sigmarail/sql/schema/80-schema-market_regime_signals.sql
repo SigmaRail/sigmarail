@@ -142,7 +142,7 @@ CREATE VIEW IF NOT EXISTS xform_market_regime_signals (
     dwell_min_weeks,
     tuning_bands
 )
-COMMENT '{"order":80,"target":"market_regime_signals","sources":["market_trend_template","broad_market_breadth_weekly","daily_price_sequence","enhanced_bear_market_signals"],"chunk_size":"6m","target_timestamp_column":"last_populated","grain":"date"}'
+COMMENT '{"order":80,"target":"market_regime_signals","sources":["market_trend_template","broad_market_breadth_weekly","daily_price_sequence","enhanced_bear_market_signals"],"chunk_size":"6m","target_timestamp_column":"last_populated","grain":"date","lookback":"all","lookahead_sessions":5,"benchmarks":[],"reads":{"market_trend_template":["price_vs_sma40w_pct","sma40w_slope_pct","is_sma30w_above_sma40w_duration","trend_score","lastupdated"],"broad_market_breadth_weekly":["pct_sp500_above_sma40w"],"daily_price_sequence":[],"enhanced_bear_market_signals":["bear_severity"],"market_regime_signals":["last_populated"]}}'
 AS
 WITH
 date_freshness_check AS (

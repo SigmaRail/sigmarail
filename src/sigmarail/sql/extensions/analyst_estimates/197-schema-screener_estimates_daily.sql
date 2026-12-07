@@ -148,7 +148,7 @@ CREATE VIEW IF NOT EXISTS xform_screener_estimates_daily (
     sales_last_surprise_pct,
     sales_beat_flag
 )
-COMMENT '{"order":130,"target":"ext_analyst_estimates_screener_estimates_daily","sources":["ext_analyst_estimates_analyst_consensus_asof","ext_analyst_estimates_analyst_actuals","screener_price_tech_daily"],"chunk_size":"1w"}'
+COMMENT '{"order":130,"target":"ext_analyst_estimates_screener_estimates_daily","sources":["ext_analyst_estimates_analyst_consensus_asof","ext_analyst_estimates_analyst_actuals","screener_price_tech_daily"],"chunk_size":"1w","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"ext_analyst_estimates_analyst_consensus_asof":["period_end_date","mean","median","high","low","n_estimates","eps_basis"],"ext_analyst_estimates_analyst_actuals":["reported","estimate_at_print","surprise_pct"],"screener_price_tech_daily":[]}}'
 AS
 WITH snaps AS (
     SELECT

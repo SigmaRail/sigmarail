@@ -44,7 +44,7 @@ CREATE VIEW IF NOT EXISTS xform_sector_factor_residuals (
     beta_to_market,
     lastupdated
 )
-COMMENT '{"order":100,"target":"sector_factor_residuals_daily","sources":["asset_returns_daily"],"chunk_size":"6m","grain":"date"}'
+COMMENT '{"order":100,"target":"sector_factor_residuals_daily","sources":["asset_returns_daily"],"chunk_size":"6m","grain":"date","lookback":"430d","lookahead_sessions":0,"benchmarks":["SPY","XLB","XLC","XLE","XLF","XLI","XLK","XLP","XLRE","XLU","XLV","XLY"],"reads":{"asset_returns_daily":["close_ret","cash_ret"]}}'
 AS
 WITH
   -- 430 calendar days safely covers the 252-trading-row window at chunk start.

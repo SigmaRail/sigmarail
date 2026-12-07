@@ -64,7 +64,7 @@ CREATE VIEW IF NOT EXISTS xform_mrt_derived (
     cash_posture,
     lastupdated
 )
-COMMENT '{"order":19,"target":"mrt_derived","sources":["mrt","tickers"],"chunk_size":"6m"}'
+COMMENT '{"order":19,"target":"mrt_derived","sources":["mrt","tickers"],"chunk_size":"6m","grain":"date","lookback":"2000d","lookahead_sessions":0,"benchmarks":[],"reads":{"mrt":["roa","roe","roic","revenue","fcf","ncfo","capex","depamor","capex_abs"],"tickers":["ticker","sector","industry"],"mrt_derived":["lastupdated"]}}'
 AS
 WITH
 ticker_freshness_check AS (

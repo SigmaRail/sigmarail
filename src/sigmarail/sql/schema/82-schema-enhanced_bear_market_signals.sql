@@ -39,7 +39,7 @@ CREATE VIEW IF NOT EXISTS xform_enhanced_bear_market_signals (
     primary_condition,
     confirmation_conditions
 )
-COMMENT '{"order":79,"target":"enhanced_bear_market_signals","sources":["daily_metrics","daily_metrics_derived","broad_market_breadth"],"chunk_size":"6m","grain":"date"}'
+COMMENT '{"order":79,"target":"enhanced_bear_market_signals","sources":["daily_metrics","daily_metrics_derived","broad_market_breadth"],"chunk_size":"6m","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":["SPY"],"reads":{"daily_metrics":["lastupdated","close","sma200d"],"daily_metrics_derived":["lastupdated","sma50d_trend","sma200d_trend","sma50d_slope_20d"],"broad_market_breadth":["pct_above_sma50d","pct_above_sma200d","pct_above_sma50d_sma5","pct_above_sma200d_sma5"],"enhanced_bear_market_signals":["lastupdated"]}}'
 AS
 WITH
 -- Check freshness per date - only process dates where source data is newer

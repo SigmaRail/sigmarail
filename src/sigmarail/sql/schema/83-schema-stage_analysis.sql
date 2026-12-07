@@ -95,7 +95,7 @@ SETTINGS index_granularity = 8192;
 DROP VIEW IF EXISTS xform_stage_analysis;
 
 CREATE VIEW IF NOT EXISTS xform_stage_analysis
-COMMENT '{"order":64,"target":"stage_analysis","sources":["daily_metrics","weekly_metrics_derived","weekly_metrics","daily_metrics_derived","relative_strength","ticker_classification_daily"],"chunk_size":"3m","do_not_merge_across_partitions_select_final":1,"grain":"ticker","scoped_chunk_size":"12m"}'
+COMMENT '{"order":64,"target":"stage_analysis","sources":["daily_metrics","weekly_metrics_derived","weekly_metrics","daily_metrics_derived","relative_strength","ticker_classification_daily"],"chunk_size":"3m","do_not_merge_across_partitions_select_final":1,"grain":"ticker","scoped_chunk_size":"12m","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":{"columns":["open","high","low","close","volume","closeadj","sma50d","sma200d","avg_vol_20d","atr_14"],"by":"date"},"weekly_metrics_derived":["sma30w_slope","sma50w_slope","stage_code"],"weekly_metrics":["sma10w","sma30w","sma50w"],"daily_metrics_derived":["sma200d_trend","sma50d_slope_20d","perf_1m","perf_3m","perf_6m","stage_code","stage_duration"],"relative_strength":["performance_3m","rs_rating"],"ticker_classification_daily":["sector"],"stage_analysis":["relative_strength_vs_sector"]}}'
 AS
 WITH
 chunk_stock_first AS (

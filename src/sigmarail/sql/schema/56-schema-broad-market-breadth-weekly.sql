@@ -28,7 +28,7 @@ CREATE VIEW IF NOT EXISTS xform_broad_market_breadth_weekly (
     date,
     pct_sp500_above_sma40w
 )
-COMMENT '{"order":56,"target":"broad_market_breadth_weekly","sources":["weekly_metrics","sp500_membership_periods","daily_price_sequence"],"chunk_size":"12m","grain":"date"}'
+COMMENT '{"order":56,"target":"broad_market_breadth_weekly","sources":["weekly_metrics","sp500_membership_periods","daily_price_sequence"],"chunk_size":"12m","grain":"date","lookback":"all","lookahead_sessions":5,"benchmarks":[],"reads":{"weekly_metrics":["lastupdated","close","sma40w"],"sp500_membership_periods":["member_end_date"],"daily_price_sequence":[],"broad_market_breadth_weekly":["lastupdated"]}}'
 AS
 WITH
 -- Check freshness per date - only process dates where source data is newer

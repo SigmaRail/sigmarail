@@ -28,7 +28,7 @@ CREATE VIEW IF NOT EXISTS xform_broad_market_constituents (
     date,
     ticker
 )
-COMMENT '{"order":0,"target":"broad_market_constituents","sources":["sep","tickers"],"source_timestamp_column":"lastupdated","target_timestamp_column":"none","max_partitions_per_insert_block":400,"grain":"date"}'
+COMMENT '{"order":0,"target":"broad_market_constituents","sources":["sep","tickers"],"source_timestamp_column":"lastupdated","target_timestamp_column":"none","max_partitions_per_insert_block":400,"grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"sep":["close","volume","closeunadj"],"tickers":["ticker","exchange","category","relatedtickers","currency","firstpricedate","lastpricedate"]}}'
 AS
 WITH volume_20d AS (
     SELECT

@@ -61,7 +61,7 @@ CREATE VIEW IF NOT EXISTS xform_mrq (
     fcf,
     lastupdated
 )
-COMMENT '{"order":12,"target":"mrq","sources":["sf1"],"chunk_size":"6m","sf1_dimension":"MRQ"}'
+COMMENT '{"order":12,"target":"mrq","sources":["sf1"],"chunk_size":"6m","sf1_dimension":"MRQ","grain":"ticker","lookback":"400d","lookahead_sessions":"all","benchmarks":[],"reads":{"sf1":["calendardate","currentratio","de","ebit","ebitda","ebitdamargin","epsdil","fcf","gp","grossmargin","netinccmn","netmargin","revenue"],"mrq":["lastupdated"]}}'
 AS
 WITH
 ticker_freshness_check AS (

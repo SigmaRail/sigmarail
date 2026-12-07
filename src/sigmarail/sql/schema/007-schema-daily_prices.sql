@@ -42,7 +42,7 @@ CREATE VIEW IF NOT EXISTS xform_daily_prices (
     closeadj,
     closeunadj
 )
-COMMENT '{"order":0,"target":"daily_prices","sources":["sep","tickers","sfp"],"chunk_size":"1m","grain":"ticker"}'
+COMMENT '{"order":0,"target":"daily_prices","sources":["sep","tickers","sfp"],"chunk_size":"1m","grain":"ticker","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"sep":["open","high","low","close","volume","closeadj","closeunadj"],"tickers":["ticker"],"sfp":["open","high","low","close","volume","closeadj","closeunadj"]}}'
 AS
 SELECT
     p.ticker,

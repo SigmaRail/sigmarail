@@ -50,7 +50,7 @@ CREATE VIEW IF NOT EXISTS xform_ticker_classification_daily (
     observed_on,
     lastupdated
 )
-COMMENT '{"order":2,"target":"ticker_classification_daily","sources":["daily_metrics","tickers"],"chunk_size":"1m","grain":"date"}'
+COMMENT '{"order":2,"target":"ticker_classification_daily","sources":["daily_metrics","tickers"],"chunk_size":"1m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":[],"tickers":["ticker","exchange","category","sicsector","sicindustry","famaindustry","sector","industry"],"ticker_classification_daily":[]}}'
 AS
 WITH
 current_tickers AS (
