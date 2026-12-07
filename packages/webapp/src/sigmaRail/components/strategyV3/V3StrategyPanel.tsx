@@ -38,6 +38,9 @@ import {
 } from "./v3Merge";
 import { clearDraft, clearOwnDraft, draftKey, parseDraft, readDraft, TAB_ID, writeDraft, type V3Draft } from "./v3Draft";
 import { describeTabChanges, mergeOtherTab, otherTabEdits } from "./v3Tabs";
+import { currentDescriptions } from "./v3Descriptions";
+
+const LOADED_NOTICE = "Loaded the other tab's edits";
 
 function newStrategyIrId(): string {
   return `strat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -131,6 +134,8 @@ export function V3StrategyPanel({
   const [diagnostics, setDiagnostics] = useState<V3Diagnostic[] | null>(null);
   const [ruleDescriptions, setRuleDescriptions] = useState<V3RuleDescriptions>({});
   const [expressionDescriptions, setExpressionDescriptions] = useState<V3ExprDescriptions>({});
+  /** The document the descriptions above were made for (issue #513). */
+  const [describedDoc, setDescribedDoc] = useState<V3Document | null>(null);
   const [changed, setChanged] = useState<Set<string>>(() => new Set());
   const [pending, setPending] = useState<Pending | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -226,6 +231,15 @@ export function V3StrategyPanel({
     if (id) shownId.current = id;
   }, [loaded?.ir_id]);
   const dirty = Boolean(savedDoc && base && canonical(savedDoc) !== canonical(base.doc));
+  // Only descriptions of items unchanged since the check that made them (issue #513).
+  const shownRuleDescriptions = useMemo(
+    () => currentDescriptions(ruleDescriptions, describedDoc, savedDoc),
+    [ruleDescriptions, describedDoc, savedDoc],
+  );
+  const shownExpressionDescriptions = useMemo(
+    () => currentDescriptions(expressionDescriptions, describedDoc, savedDoc),
+    [expressionDescriptions, describedDoc, savedDoc],
+  );
 
   // Validate as the author edits; diagnostics carry rule-id paths, plus rule descriptions.
   const validateSeq = useRef(0);
@@ -248,6 +262,7 @@ export function V3StrategyPanel({
           setDiagnostics(result.diagnostics);
           setRuleDescriptions(result.rules ?? {});
           setExpressionDescriptions(result.expressions ?? {});
+          setDescribedDoc(savedDoc);
         })
         .catch((err: unknown) => {
           if (seq === validateSeq.current) setValidateError(err ?? new Error("Check failed"));
@@ -312,6 +327,9 @@ export function V3StrategyPanel({
     setDoc(documentForEditing(base.doc));
     setPending(null);
     setError(null);
+    // What was loaded or merged in is gone with the edits (issue #513).
+    setChanged(new Set());
+    setRemoteNotice(null);
   }, [base]);
 
   const resolve = useCallback((conflict: V3MergeConflict, choice: V3Resolution) => {
@@ -461,6 +479,8 @@ export function V3StrategyPanel({
         return;
       }
       if (draft.baseHash !== (baseRef.current?.hash ?? null)) checkHead();
+      // A newer edit there: an earlier "Loaded" no longer says where this tab stands (issue #513).
+      setRemoteNotice((notice) => (notice?.startsWith(LOADED_NOTICE) ? null : notice));
       setOtherTab(draft);
     };
     window.addEventListener("storage", onStorage);
@@ -486,8 +506,8 @@ export function V3StrategyPanel({
     }
     setRemoteNotice(
       result.conflicts.length
-        ? "Loaded the other tab's edits. Resolve the conflicts below before saving."
-        : "Loaded the other tab's edits into yours.",
+        ? `${LOADED_NOTICE}. Resolve the conflicts below before saving.`
+        : `${LOADED_NOTICE} into yours.`,
     );
   }, [otherTab]);
 
@@ -875,8 +895,8 @@ export function V3StrategyPanel({
             diagnostics={diagnostics ?? []}
             activeTab={activeTab}
             onTabChange={setActiveTab}
-            ruleDescriptions={ruleDescriptions}
-            expressionDescriptions={expressionDescriptions}
+            ruleDescriptions={shownRuleDescriptions}
+            expressionDescriptions={shownExpressionDescriptions}
             highlighted={changed}
             universeResults={
               <V3UniverseResults

@@ -66,3 +66,17 @@ describe("mergeOtherTab (issue #476)", () => {
     expect(result.document.name).toBe("Mine");
   });
 });
+
+describe("describeTabChanges for the Universe query (issue #513)", () => {
+  const withQuery = (patch: Record<string, unknown>): V3Document =>
+    ({ ...example, universe: { ...example.universe, query: { ...example.universe.query, ...patch } } }) as V3Document;
+
+  it("gives the limit's old and new value, not just the area", () => {
+    expect(describeTabChanges(example, withQuery({ limit: { type: "lit", value: 40 } }), example)).toBe("limit 100 → 40");
+  });
+
+  it("names the part of the query that changed", () => {
+    expect(describeTabChanges(example, withQuery({ where: null }), example)).toBe("Universe filters");
+    expect(describeTabChanges(example, withQuery({ limit: null }), example)).toBe("limit 100 → none");
+  });
+});
