@@ -784,6 +784,17 @@ class Driver:
         # may write rows dated before the chunk (a weekly row dated on its week's Monday).
         self._hook("fingerprint", node, chunk)
         written = self._written_range(node, chunk)
+        if written.start < chunk.start:
+            # The earlier piece now holds rows of two runs: give the rest of it this run's
+            # build_id, so its state row names the build of every row it covers (rule 7).
+            # build_id is not fingerprinted; a stop here leaves this chunk stale, and the
+            # rerun stamps the piece again.
+            early = Chunk(written.start, chunk.start - timedelta(days=1), chunk.tickers)
+            self.client.command(
+                f"ALTER TABLE {quote_identifier(node.target)} UPDATE {BUILD_ID_COLUMN} = {int(self.build_id)} "
+                f"WHERE {chunk_rows(node, early)} AND {BUILD_ID_COLUMN} != {int(self.build_id)}",
+                settings={"mutations_sync": 2},
+            )
         stored = self._fingerprint(node, chunk_rows(node, written))
         extra = [key for key in stored if key not in recorded_inputs]
         if extra:
