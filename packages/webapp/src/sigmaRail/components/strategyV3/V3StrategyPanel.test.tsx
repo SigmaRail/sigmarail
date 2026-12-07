@@ -7,6 +7,7 @@ import { MemoryRouter } from "react-router-dom";
 import { fetchBacktestSpecDetail, fetchBacktestSpecHead, saveBacktestSpec } from "../../api/backtests";
 import { fetchV3Authoring, validateV3Document } from "../../api/strategyV3";
 import type { ScreenHandoff } from "../../types";
+import { ApiError as HttpApiError, SERVER_TIMEOUT } from "../../api/httpErrors";
 import { RequestPending, SLOW_REQUEST_MS } from "../RequestState";
 import { DRAFT_WRITE_MS, V3StrategyPanel } from "./V3StrategyPanel";
 import { draftKey, readDraft, writeDraft } from "./v3Draft";
@@ -190,17 +191,17 @@ describe("V3StrategyPanel request states (issue #418)", () => {
   });
 
   it("shows a failed authoring request with Retry", async () => {
-    loadAuthoring.mockRejectedValueOnce(new Error("Request failed 504: timeout")).mockResolvedValueOnce(authoring);
+    loadAuthoring.mockRejectedValueOnce(new HttpApiError(SERVER_TIMEOUT, 504, null)).mockResolvedValueOnce(authoring);
     renderPanel();
     const alert = await screen.findByTestId("authoring-error");
-    expect(alert.textContent).toMatch(/Could not load the strategy editor: Request failed 504/);
+    expect(alert.textContent).toMatch(/Could not load the strategy editor: The server took too long to answer\./);
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(screen.queryByTestId("authoring-error")).toBeNull());
     expect(screen.getByRole("tab", { name: /Universe/ })).toBeTruthy();
   });
 
   it("shows a failed strategy load with Retry instead of an empty page", async () => {
-    detail.mockRejectedValueOnce(new Error("Request failed 504: timeout")).mockResolvedValueOnce(SAVED);
+    detail.mockRejectedValueOnce(new HttpApiError(SERVER_TIMEOUT, 504, null)).mockResolvedValueOnce(SAVED);
     renderPanel("strat-1");
     const alert = await screen.findByTestId("strategy-load-error");
     expect(alert.textContent).toMatch(/Could not open the strategy/);

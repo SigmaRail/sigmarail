@@ -10,16 +10,7 @@ import type {
   LocalRuntimeActionResponse,
 } from "../types";
 import { authenticatedFetch } from "./authenticatedFetch";
-
-async function parseJson(res: Response): Promise<unknown> {
-  const text = await res.text();
-  if (!text) return null;
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    throw new Error(`Invalid JSON from ${res.url}`);
-  }
-}
+import { readResponse } from "./httpErrors";
 
 function unwrapData(payload: unknown): unknown {
   if (payload && typeof payload === "object") {
@@ -40,17 +31,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers,
   });
-  const raw = await parseJson(res);
-  if (!res.ok) {
-    const detail =
-      raw && typeof raw === "object" && "detail" in raw
-        ? String((raw as { detail: unknown }).detail)
-        : raw && typeof raw === "object" && "error" in raw
-          ? String((raw as { error: unknown }).error)
-          : res.statusText;
-    throw new Error(detail || `HTTP ${res.status}`);
-  }
-  return unwrapData(raw) as T;
+  return unwrapData(await readResponse(res)) as T;
 }
 
 export async function fetchLiveDeployments(

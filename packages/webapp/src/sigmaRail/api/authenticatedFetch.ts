@@ -1,5 +1,17 @@
 import { apiClient } from "@sb/webapp-api-client/api";
 import { tenantRequestHeaders } from "../lib/tenantRequest";
+import { ApiError, SERVER_TIMEOUT, SERVER_UNREACHABLE } from "./httpErrors";
+
+/**
+ * A request that got no response at all, as a plain `ApiError` (issue #470). A cancelled
+ * request is passed on untouched, so callers still see it as a cancellation.
+ */
+function unreachable(error: unknown): unknown {
+  const code = error && typeof error === "object" ? (error as { code?: unknown }).code : undefined;
+  if (code === "ERR_CANCELED" || (error instanceof Error && error.name === "AbortError")) return error;
+  if (code === "ECONNABORTED" || code === "ETIMEDOUT") return new ApiError(SERVER_TIMEOUT, 408, null);
+  return new ApiError(SERVER_UNREACHABLE, 0, null);
+}
 
 type FetchLikeResponse = {
   data?: unknown;
@@ -61,6 +73,6 @@ export async function authenticatedFetch(
       const response = (error as { response?: FetchLikeResponse }).response;
       if (response && typeof response.status === "number") return toResponse(response);
     }
-    throw error;
+    throw unreachable(error);
   }
 }

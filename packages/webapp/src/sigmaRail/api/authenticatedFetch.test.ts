@@ -57,4 +57,21 @@ describe("authenticatedFetch", () => {
       detail: "Authentication credentials were not provided.",
     });
   });
+
+  it("turns a request with no response into a plain error (issue #470)", async () => {
+    requestMock.mockRejectedValue(Object.assign(new Error("Network Error"), { code: "ERR_NETWORK" }));
+    await expect(authenticatedFetch("/api/x")).rejects.toMatchObject({
+      name: "ApiError",
+      status: 0,
+      message: "Couldn't reach the server. Check your connection.",
+    });
+    requestMock.mockRejectedValue(Object.assign(new Error("timeout of 60000ms exceeded"), { code: "ECONNABORTED" }));
+    await expect(authenticatedFetch("/api/x")).rejects.toMatchObject({ status: 408, message: "The server took too long to answer." });
+  });
+
+  it("passes a cancelled request on untouched", async () => {
+    const cancelled = Object.assign(new Error("canceled"), { code: "ERR_CANCELED" });
+    requestMock.mockRejectedValue(cancelled);
+    await expect(authenticatedFetch("/api/x")).rejects.toBe(cancelled);
+  });
 });

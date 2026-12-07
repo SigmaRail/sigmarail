@@ -6,6 +6,7 @@ import { fetchCatalogTemplates } from "../../api/strategy";
 import type { BacktestSpecSummary } from "../../types";
 import { SpecLibraryModal } from "./SpecLibraryModal";
 
+import { ApiError, SERVER_TIMEOUT } from "../../api/httpErrors";
 jest.mock("../../api/backtests", () => ({ fetchBacktestSpecs: jest.fn(), fetchBacktestSpecDetail: jest.fn() }));
 jest.mock("../../api/strategy", () => ({ fetchCatalogTemplates: jest.fn() }));
 jest.mock("@sb/webapp-core/hooks", () => ({ useGenerateLocalePath: () => (path: string) => `/en/${path}` }));
@@ -95,10 +96,10 @@ describe("SpecLibraryModal (issue #419)", () => {
   });
 
   it("shows a failed list as an error with Retry, never as an empty library", async () => {
-    specs.mockRejectedValueOnce(new Error("Request failed 504: gateway timeout")).mockResolvedValueOnce([V3]);
+    specs.mockRejectedValueOnce(new ApiError(SERVER_TIMEOUT, 504, null)).mockResolvedValueOnce([V3]);
     renderLibrary();
     const alert = await screen.findByTestId("library-error");
-    expect(alert.textContent).toMatch(/Could not load strategies: Request failed 504/);
+    expect(alert.textContent).toMatch(/Could not load strategies: The server took too long to answer\./);
     expect(screen.queryByText(/No strategies/)).toBeNull();
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("Breakout leaders")).toBeTruthy();
