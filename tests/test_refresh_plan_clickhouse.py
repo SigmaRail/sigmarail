@@ -64,6 +64,8 @@ def _one(client, sql, **parameters):
 @pytest.fixture
 def isolated(global_client):
     """A database with the base tables, the targets and their transform views."""
+    from sigmarail.config import get_schema_files
+    from sigmarail.sql_script import split_sql_statements
     from sigmarail.transform_sql import discover_transform_specs
 
     assert SESSION_DATED_TARGETS <= set(TARGETS), "every session-dated target is built here"
@@ -75,6 +77,10 @@ def isolated(global_client):
         for table in BASE_TABLES + TARGETS:
             admin.command(f"CREATE TABLE {DB}.{table} AS {SOURCE_DB}.{table}")
         client = _connect(DB)
+        # Every populate run first fingerprints its sources into build_state (ADR 0068 rule 8).
+        schema = next(path for path in get_schema_files() if path.name == "211-schema-build_state.sql")
+        for statement in split_sql_statements(schema.read_text(encoding="utf-8")):
+            client.command(statement)
         specs = {s.target: s for s in discover_transform_specs() if s.target in TARGETS and s.shape == "view"}
         assert set(specs) == set(TARGETS)
         for spec in specs.values():

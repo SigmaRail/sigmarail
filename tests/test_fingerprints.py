@@ -721,3 +721,17 @@ def test_partition_local_final_needs_every_key_in_one_partition(ch):
     assert fpm.partition_local_final(ch, "by_other", ["ticker", "date"])
     ch.command("INSERT INTO by_other VALUES ('A', '2026-01-05', '2026-03-31', 2, now())")
     assert not fpm.partition_local_final(ch, "by_other", ["ticker", "date"])
+
+
+def test_a_declared_read_of_lastupdated_is_dropped_and_a_restamp_changes_nothing(sources):
+    specs = SPECS + [_spec("fresh", ["src"], "ticker", {"src": ["close", "lastupdated"]})]
+    plans = {plan.table: plan for plan in fpm.source_plans(specs)}
+    assert frozenset(["close"]) in plans["src"].column_sets
+    assert all("lastupdated" not in names for names in plans["src"].column_sets)
+    only_stamp = fpm.source_plans([_spec("stamp", ["src"], "ticker", {"src": ["lastupdated"]})])
+    assert only_stamp[0].column_sets == []
+    fpm.fingerprint_sources(sources, specs, TODAY, years_per_query=1, log=lambda line: None)
+    before, rows = _state(sources), _state_rows(sources)
+    _make_more(sources, "src", _source_rows(), "2026-12-08 23:59:59")
+    stats = {s.table: s for s in fpm.fingerprint_sources(sources, specs, TODAY, years_per_query=1, log=lambda line: None)}
+    assert stats["src"].changed == 0 and _state(sources) == before and _state_rows(sources) == rows

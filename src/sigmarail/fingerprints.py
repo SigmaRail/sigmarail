@@ -492,7 +492,8 @@ def source_plans(specs: Iterable[Any]) -> List[SourcePlan]:
     """The loaded sources that transforms declare, with their readers' column sets.
 
     A source is a declared ``sources`` entry that no transform writes. It gets one ``fp_cols``
-    entry per distinct column set its readers declare in ``reads``, and (table, date) pieces
+    entry per distinct column set its readers declare in ``reads``, without ``lastupdated`` and
+    ``build_id``, and (table, date) pieces
     when a date-grain transform reads it or a reader declares ``by: date``.
     """
     specs = list(specs)
@@ -510,8 +511,10 @@ def source_plans(specs: Iterable[Any]) -> List[SourcePlan]:
             plan = plans.setdefault(source, SourcePlan(source))
             plan.readers.append(spec.target or spec.name)
             columns, by = reads.get(source, ([], None))
-            if columns:
-                names = frozenset(columns)
+            # A view may read lastupdated for its freshness check; a restamp must never make
+            # work (ADR 0068 rule 3), so excluded columns never enter a column set.
+            names = frozenset(columns) - EXCLUDED_COLUMNS
+            if names:
                 if all(column_set_key(names) != column_set_key(have) for have in plan.column_sets):
                     plan.column_sets.append(names)
             if grain == "date" or by == "date":
