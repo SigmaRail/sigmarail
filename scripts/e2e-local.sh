@@ -2,6 +2,14 @@
 # Build this checkout's e2e stack, run the Playwright tests against it, tear it down.
 #
 #   scripts/e2e-local.sh [--lean] [playwright args]
+#   scripts/e2e-local.sh --serve
+#
+# --serve builds and starts the same stack without running the tests, prints the UI address
+# and the seeded test user's sign-in, and keeps it up until Ctrl-C, which tears it down. It
+# is for clicking through a branch's UI signed in (#480). The stack holds the Docker test slot
+# while it runs, so CI's e2e jobs wait for it: stop it when the click-through is done. Its
+# test user is local-only, created by packages/backend/scripts/e2e/seed_user.py in the
+# stack's throwaway Postgres; the defaults are in deploy/e2e.env.example.
 #
 # The stack is Compose project sigmarail-test-e2e (deploy/compose.e2e.yml): its
 # own images, a temporary Postgres, a ClickHouse holding the synthetic test database
@@ -26,9 +34,14 @@ cd "$ROOT"
 COMPOSE="docker compose -f $ROOT/deploy/compose.e2e.yml"
 
 LEAN=0
-if [ "${1:-}" = "--lean" ]; then
-  LEAN=1
-  shift
+SERVE=0
+case "${1:-}" in
+  --lean) LEAN=1; shift ;;
+  --serve) SERVE=1; shift ;;
+esac
+if [ "$SERVE" = 1 ] && [ "$#" -gt 0 ]; then
+  echo "--serve takes no other arguments" >&2
+  exit 2
 fi
 
 # Every run uses the one Compose project sigmarail-test-e2e, so a second run would tear
@@ -71,6 +84,7 @@ SLOT_OWNER="${GITHUB_RUN_ID:+ci-$GITHUB_RUN_ID-}e2e-$$"
 "$ROOT/scripts/docker-slot.sh" acquire "$SLOT_OWNER" $((WAIT > WAITED ? WAIT - WAITED : 0))
 
 down() {
+  [ -n "${SLEEP_PID:-}" ] && kill "$SLEEP_PID" 2>/dev/null || true
   "$ROOT/scripts/docker-slot.sh" release "$SLOT_OWNER" || true
   if [ "${SIGMARAIL_E2E_KEEP:-0}" != 1 ]; then
     COMPOSE_PROFILES=lean $COMPOSE down -v --remove-orphans >/dev/null 2>&1 || true
@@ -78,7 +92,10 @@ down() {
     [ -n "${SIGMARAIL_E2E_LEAN_DIR:-}" ] && rm -rf "$SIGMARAIL_E2E_LEAN_DIR" 2>/dev/null || true
   fi
 }
-trap down EXIT INT TERM
+# Tear down on exit; a signal exits (running the EXIT trap) instead of resuming the script.
+trap down EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # Python for the ClickHouse seed: this checkout first, ahead of any editable installs.
 PY=${SIGMARAIL_E2E_PYTHON:-$(command -v python3.11)}
@@ -141,6 +158,17 @@ py sigmarail.testing.e2e_seed load "$SIGMARAIL_TEST_FIXTURE_DIR" \
 $COMPOSE up --wait --wait-timeout 300
 
 export SIGMARAIL_E2E_URL="http://127.0.0.1:${SIGMARAIL_E2E_PORT:-4310}"
+if [ "$SERVE" = 1 ]; then
+  echo "Studio test stack is up: $SIGMARAIL_E2E_URL"
+  echo "Sign in as ${SIGMARAIL_E2E_EMAIL:-e2e@example.com} / ${SIGMARAIL_E2E_PASSWORD:-e2e-Password-1} (local test user, synthetic data)."
+  echo "Ctrl-C stops and removes the stack."
+  # Wait in the background so a signal to this shell alone (kill <pid>) runs the trap at once.
+  while :; do
+    sleep 3600 &
+    SLEEP_PID=$!
+    wait "$SLEEP_PID" || true
+  done
+fi
 cd packages/webapp
 status=0
 npx playwright test "$@" || status=$?
