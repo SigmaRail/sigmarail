@@ -94,10 +94,15 @@ def test_chunk_insert_writes_the_build_id_through_the_view():
     assert named.startswith("INSERT INTO audit_target (ticker, date, doubled, lastupdated, build_id) SELECT *, toUInt64(42) FROM ")
 
 
-@pytest.mark.parametrize("bad", [0, -1, 2**64])
+@pytest.mark.parametrize("bad", [-1, 2**64])
 def test_chunk_insert_refuses_a_build_id_that_is_not_a_run(bad):
     with pytest.raises(ValueError):
         chunk_insert_sql(parse_transform(VIEW_DDL), _params(), build_id=bad)
+
+
+def test_zero_marks_rows_written_outside_the_populate():
+    sql = chunk_insert_sql(parse_transform(VIEW_DDL), _params(), build_id=NO_BUILD, columns=["ticker", "date", "doubled", "lastupdated"])
+    assert sql.startswith("INSERT INTO audit_target (ticker, date, doubled, lastupdated, build_id) SELECT *, toUInt64(0) FROM ")
 
 
 def test_build_ids_are_unique_ordered_and_never_zero():

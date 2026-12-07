@@ -659,12 +659,15 @@ def chunk_insert_sql(
     *,
     view_name: Optional[str] = None,
     build_id: Optional[int] = None,
+    columns: Optional[List[str]] = None,
 ) -> str:
     """``INSERT INTO <target> [(cols)] SELECT * FROM <view>(name=literal, ...)``.
 
-    Only parameters actually declared in the view body are passed. With ``build_id`` the run's id
-    is written into the target's ``build_id`` column (ADR 0068 rule 10); the view is unchanged.
-    A target without a column list takes it positionally, as its last column.
+    Only parameters actually declared in the view body are passed. With ``build_id`` the id is
+    written into the target's ``build_id`` column (ADR 0068 rule 10); the view is unchanged. A
+    populate run passes its own id; 0 marks rows written outside the populate. ``columns``
+    names the view's output columns when the spec has no column list; without either, the id
+    is taken positionally, as the target's last column.
     """
     if not spec.target:
         raise ValueError(f"transform {spec.name} has no target")
@@ -677,12 +680,15 @@ def chunk_insert_sql(
         if name in params
     )
     invocation = f"{vname}({args})" if args else vname
+    names = list(spec.columns or columns or [])
     if build_id is None:
-        cols = f" ({', '.join(spec.columns)})" if spec.columns else ""
+        cols = f" ({', '.join(names)})" if names else ""
         return f"INSERT INTO {spec.target}{cols} SELECT * FROM {invocation}"
-    if not 0 < int(build_id) < 2**64:
-        raise ValueError(f"build_id {build_id} is not a populate run's id")
-    cols = f" ({', '.join([*spec.columns, 'build_id'])})" if spec.columns else ""
+    if not 0 <= int(build_id) < 2**64:
+        raise ValueError(f"build_id {build_id} is not a UInt64")
+    if "build_id" in names:
+        raise ValueError(f"{spec.target}: the view must not output build_id; the INSERT writes it")
+    cols = f" ({', '.join([*names, 'build_id'])})" if names else ""
     return f"INSERT INTO {spec.target}{cols} SELECT *, toUInt64({int(build_id)}) FROM {invocation}"
 
 
@@ -757,11 +763,17 @@ def run_transform_file(
     *,
     settings: Optional[Dict[str, Any]] = None,
     view_name: Optional[str] = None,
+    build_id: int = 0,
 ) -> None:
-    """Parse → register → single-chunk INSERT. Shared by populate, healer, tests.
+    """Parse → register → single-chunk INSERT. Shared by the healer and tests.
 
     ``view_name`` lets callers register under a scoped name (e.g. the healer's
     ``xform_heal_<slug>``) without mutating the on-disk file.
+
+    A target with a ``build_id`` column (ADR 0068 rule 10) gets ``build_id`` in every row: 0 by
+    default, which marks rows written outside the populate. The INSERT names the target's
+    columns, so it never depends on column positions. A legacy ``INSERT INTO`` body cannot set
+    ``build_id``, so it is refused for such a target.
     """
     if isinstance(path_or_text, Path):
         path = path_or_text
@@ -773,7 +785,14 @@ def run_transform_file(
     else:
         path, text = None, str(path_or_text)
     spec = parse_transform(text, path=path)
+    target_columns = _insertable_columns(client, spec.target) if spec.target else []
+    has_build_id = "build_id" in target_columns
     if spec.shape == "insert":
+        if has_build_id:
+            raise ValueError(
+                f"{spec.target} has a build_id column, which a legacy INSERT transform cannot set; "
+                "define the transform as an xform_* view"
+            )
         client.command(
             _rewrite_sql_database_qualifier(spec.body),
             parameters=params,
@@ -781,7 +800,26 @@ def run_transform_file(
         )
         return
     register_transform_view(client, spec, name=view_name)
-    client.command(
-        chunk_insert_sql(spec, params, view_name=view_name),
-        settings=settings or {},
-    )
+    if has_build_id:
+        sql = chunk_insert_sql(
+            spec,
+            params,
+            view_name=view_name,
+            build_id=build_id,
+            columns=None if spec.columns else [name for name in target_columns if name != "build_id"],
+        )
+    else:
+        sql = chunk_insert_sql(spec, params, view_name=view_name)
+    client.command(sql, settings=settings or {})
+
+
+def _insertable_columns(client, table: str) -> List[str]:
+    """``table``'s columns an INSERT can name, in table order; empty when it does not exist."""
+    return [
+        row[0]
+        for row in client.query(
+            "SELECT name FROM system.columns WHERE database = currentDatabase() AND table = {table:String} "
+            "AND default_kind NOT IN ('MATERIALIZED', 'ALIAS', 'EPHEMERAL') ORDER BY position",
+            parameters={"table": table},
+        ).result_rows
+    ]
