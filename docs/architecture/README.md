@@ -18,6 +18,7 @@ Living design documents. Each states its status and the revision it describes. D
 | [reference/example-strategies.md](reference/example-strategies.md) | Accepted | four example strategies beyond SPY, their capabilities, and what v3 can't express yet |
 | [reference/trend-template-breakout.md](reference/trend-template-breakout.md) | Reference | one stock through `trend-template-breakout`, slot by slot and session by session; what connects the slots |
 | [data-sources.md](data-sources.md) | Reference | Sharadar price bases, TICKERS rows per table, coverage dates, storage caveats |
+| [populate-lineage.md](populate-lineage.md) | Proposed | how the populate decides what to rebuild: pieces, `build_state`, fingerprints, input sets, the staleness query, crashes, bootstrap (ADR 0068) |
 | [technical-facts.md](technical-facts.md) | Accepted; partly deferred by 0064 | chart-derived technical facts: recipe or stored, `tech_*` tables and transforms, seeded averages, base machine (ADR 0059, 0060) |
 
 Superseded documents carry a note at the top pointing to their replacement and should not be followed.

@@ -1,0 +1,103 @@
+# Populate lineage: fingerprints and `build_state`
+
+- **Status:** Proposed ([ADR 0068](../adr/0068-lineage-fingerprints.md), [#407](https://github.com/SigmaRail/sigmarail/issues/407)). It describes a design that isn't built yet. Until it is, [data-sources.md](data-sources.md#prices-sep-stocks-and-sfp-funds) describes the running populate.
+- **Revision:** 2026-12-07, against `main` at 46f6351.
+
+## 1. Pieces and periods
+
+| Table kind | Piece key | Example |
+|---|---|---|
+| Per-ticker, dated (`grain: ticker`, and sources such as `sep`) | (table, ticker, period) | (`daily_metrics`, AAPL, 2026-11) or (`daily_metrics`, AAPL, 2019) |
+| Date-grain (`grain: date`) | (table, date) | (`rs_rating_daily`, 2026-12-04) |
+| Read by a date-grain transform | the above, plus (table, date) | `daily_metrics` also has one piece per date |
+| Keyed by ticker, without a date (`tickers`) | (table, ticker) | |
+| Neither | (table) | |
+
+A period is a calendar month in the current and previous year and a calendar year before that. Fundamentals tables are dated by their `datekey`.
+
+Measured in production on 2026-12-07, with `max_threads` = 2:
+
+- `sep` has 47.7M rows and 22,877 tickers. It makes 157,344 month pieces (from 2025) and 197,984 year pieces. `sfp` makes 192,356 pieces.
+- Fingerprinting all of `sep` takes 1.4 s and `sfp` 0.4 s. One year of `daily_metrics_derived` (2.27M rows, all columns) takes under a second.
+- `daily_metrics` holds 125M rows before merges, against 47.7M in `sep`, so `FINAL` is required.
+- There are 70 registered `xform_*` views, and 43 of them declare `grain`.
+
+## 2. `build_state`
+
+The build issue fixes the exact types. Logically:
+
+| Column | Meaning |
+|---|---|
+| `table`, `kind`, `ticker`, `period_start`, `period_end` | The piece key. `kind` is `ticker_period`, `date`, `ticker` or `table`. |
+| `fp` | Fingerprint of the piece over every value column |
+| `fp_cols` Map(UInt64, UInt64) | One fingerprint per column set a reader declares, keyed by the set's hash. Written when the piece is written, for each set its readers declare. A new set (after a view change) is filled in by one pass over the table. |
+| `code_fp` | Hash of the view's normalised `SELECT`, without its `COMMENT`. Empty for sources. |
+| `input_fp` Map(String, UInt64) | One combined input fingerprint per source table. Empty for sources. |
+| `build_id`, `built_at` | The run that wrote the piece |
+
+The engine is a `ReplacingMergeTree(built_at)` ordered by the piece key, so a row is replaced in place. Readers use `FINAL`.
+
+**Fingerprint of a piece:** `cityHash64(arraySort(groupUniqArray(cityHash64(key…, rounded values…))))`, read with `FINAL` and without `lastupdated` or `build_id`. A `Float*` value is rounded to 9 significant digits, and NULL and NaN hash as distinct markers. Integers, dates and strings hash exactly.
+
+## 3. Input sets
+
+Each view's `COMMENT` declares `sources`, `grain`, `lookback`, `lookahead_sessions`, `benchmarks` and `reads` (`{source: [columns]}`). For a piece P of transform T and each source S:
+
+| T's grain | S's grain | Input pieces of S |
+|---|---|---|
+| ticker | ticker | P's ticker, plus each benchmark, over P's period widened by `lookback` before and `lookahead_sessions` after. `lookback: all` means every earlier period. |
+| ticker | date | Every (S, date) piece over the same widened range |
+| date | ticker | Every (S, date) piece in [P's date − `lookback`, P's date + `lookahead_sessions`] |
+| date | date | The same range over S's date pieces |
+
+The input fingerprint for S is the hash of the sorted (piece key, `fp_cols[reads of T from S]`) pairs. A period at the year boundary mixes month and year pieces; that is fine, because the input set is computed from the keys that exist.
+
+**CI check for `reads`:** for each view, build its sources on the test ClickHouse with only the declared columns plus the keys, and run `EXPLAIN` on the view. A view that reads an undeclared column fails.
+
+## 4. Staleness query
+
+The query reads only `build_state`, one transform at a time, after the transforms before it in the run have finished:
+
+1. **Expected pieces:** the piece keys T should have, taken from its sources' keys. For a per-ticker T, this is the (ticker, period) pairs of its main source.
+2. **Expected inputs:** for each expected piece, the input fingerprints from section 3.
+3. **Compare** with T's recorded rows. The result has one cause per piece:
+   - `new`: the piece is expected and has no row;
+   - `code`: `code_fp` differs;
+   - `input:<source>`: an input fingerprint differs;
+   - `orphan`: the piece has a row but is no longer expected.
+
+The driver groups stale pieces into chunks of tickers × period ranges for per-ticker transforms, and into date ranges for date-grain ones, using today's chunk settings (`scoped_chunk_size`, halving on a memory error). It runs `INSERT INTO target SELECT …, {build_id} FROM xform_…` over each chunk's range, with the lookback rows the view already reads. For orphans, it deletes the piece's rows and its state row.
+
+## 5. Write order and crashes
+
+| Stop after | State left | Next run |
+|---|---|---|
+| Reading inputs | Nothing written | Same pieces stale |
+| Part of a chunk's insert | Some new rows; old state row | Stale (input or `new`); rebuilt whole |
+| The insert, before deleting dropped keys | Extra old keys; old state row | Stale; rebuilt and keys deleted |
+| Fingerprinting the stored rows | Old state row | Stale; rebuilt |
+| Writing state for some of a chunk's pieces | Those pieces current, the rest stale | Only the rest rebuilt |
+| A transform finishes; a later transform has not run | Upstream state new | The downstream input fingerprints differ, so it is stale. This is the #404 case. |
+
+The recorded input fingerprints are the ones read before the computation. If a source changed after they were read, the piece shows as stale on the next run. A populate lock (one writer) prevents two runs from writing data and state in opposite orders.
+
+## 6. Manual runs, orphans and the audit
+
+- `--force-refresh`, `--start-date` and `--tickers` rebuild the requested pieces whether they are stale or not, widened to whole pieces, and record state. The transforms downstream are then stale by fingerprint. A run that continues to the end of the schedule rebuilds them; a run that stops leaves them for the next night (#406 item 1).
+- `build_state` rows of a table that is no longer in the schedule are deleted at the start of a run, with a log line (#406 item 2). There is no state file to corrupt (item 3), and the populate lock covers item 4.
+- **Weekly audit:** for each target, recompute every piece's fingerprint and check that its rows carry exactly the `build_id` in `build_state`. A piece written partly, or by anything other than the populate, fails the check. Its state row is deleted, the next run rebuilds it, and the audit logs it.
+
+## 7. Bootstrap and year-end rollover
+
+- **Bootstrap (Operator):** create `build_state` and the `build_id` columns, fingerprint every source, then run the populate. With no state rows, every piece is `new`, so this is one full rebuild in schedule order. It can stop and resume at any piece and take more than one night. The old detection is not used from then on.
+- **Rollover:** after the first run in January that leaves nothing stale, each table's month pieces of the year that has just aged out are merged into one year piece, and the fingerprints of the merged pieces are computed from the data. Readers' `input_fp` is rewritten from the merged keys, without a rebuild. If anything is stale, the rollover waits for a later night.
+
+## 8. What it replaces
+
+| Today | With lineage |
+|---|---|
+| `restatement_query`, the action date, ratio breaks (0032 rules 1–3) | Source fingerprints and input fingerprints |
+| `price_coverage_query`, `stale_rows_query`, `target_stale_query` | `new` and `orphan` pieces |
+| `refresh-plan-unfinished-<db>.json` (#403) | `build_state`, written per piece |
+| "All tickers from the earliest action date" (0032 rule 5) | Early cutoff on column-set fingerprints |
+| Freshness against declared inputs, and rebuilds that change nothing don't spread (0031) | Kept, and now exact |
