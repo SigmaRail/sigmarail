@@ -29,14 +29,24 @@ Without ``--apply`` the command only reads: it lists the tickers and, unless
 data root (never read by the nightly load) and reports each factor it would
 apply. Nothing is written to ClickHouse.
 
+``--apply`` writes ``sep``/``sfp``. **Snapshot both tables first** (for
+example ``CREATE TABLE sep_before_splice_repair_<date> AS sep`` plus
+``ATTACH PARTITION ID … FROM sep`` for every partition, and the same for
+``sfp``), so the whole repair can be undone.
+
 With ``--apply`` each batch is spliced and then loaded before the next batch
 starts. A batch that is spliced but fails to load must be loaded, not spliced
-again: re-run with ``--load-file <csv> --table <sep|sfp> --apply``.
+again: re-run with ``--load-file <csv> --table <sep|sfp> --apply``. A splice
+that stops part-way through its windows is held, as in the nightly: its
+download and a marker go to ``<data root>/splice-held/`` and every splice
+(nightly or repair) is refused until ``--resume-held --apply`` writes exactly
+the windows it had not written and loads the held download.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import sys
 from dataclasses import dataclass, field
@@ -47,12 +57,17 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import pandas as pd
 
 from sigmarail.splice_price_history import (
+    HOLD_DIR,
     PRICE_TABLES,
     SpliceFactor,
     _escape_str,
+    apply_factors_with_hold,
     apply_splice_factors,
     factors_from_download_vs_ch,
     fetch_ch_overlap_rows,
+    held_splices,
+    read_held_splice,
+    refuse_if_held,
 )
 
 logger = logging.getLogger(__name__)
@@ -144,6 +159,9 @@ def repair(
     """Fetch, splice and load each batch. Without ``apply`` nothing is written to ClickHouse."""
     client = loader.client
     data_dir = Path(loader.data_dir)
+    hold_dir = data_dir / HOLD_DIR
+    if apply:
+        refuse_if_held(hold_dir)
     stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
     work_dir = work_dir or (data_dir / f"repair-394-{stamp}")
     results: List[BatchResult] = []
@@ -170,7 +188,7 @@ def repair(
             if not apply:
                 continue
             if result.factors:
-                apply_splice_factors(client, table, result.factors)
+                apply_factors_with_hold(client, table, result.factors, csv_path=Path(path), hold_dir=hold_dir)
                 result.spliced = True
             if not _load(Path(path), data_dir, table):
                 raise RuntimeError(
@@ -180,6 +198,40 @@ def repair(
                 )
             result.loaded = True
     return results
+
+
+def resume_held(loader: Any, *, apply: bool) -> List[str]:
+    """Finish each held splice: write the windows it had not written, then load its download.
+
+    Without ``apply`` it only describes them. A marker is removed only after
+    both steps succeed, so a failure here leaves it held and is safe to retry.
+    """
+    data_dir = Path(loader.data_dir)
+    lines: List[str] = []
+    for marker in held_splices(data_dir / HOLD_DIR):
+        held = read_held_splice(marker)
+        remaining = [w for w in held["windows"] if w not in held["windows_written"]]
+        lines.append(
+            f"{marker.name}: {held['table']} ({held['target']}), {len(held['factors'])} factor(s), "
+            f"{len(held['windows_written'])} of {len(held['windows'])} window(s) written, "
+            f"{len(remaining)} to write; download {held['csv']}"
+        )
+        if not apply:
+            continue
+        apply_splice_factors(
+            loader.client, held["table"], held["factors"], target=held["target"],
+            windows=held["windows"], skip=held["windows_written"],
+        )
+        # Every window is written now; record that before loading, so a failed
+        # load is retried without writing any window again.
+        held_all = dict(json.loads(marker.read_text(encoding="utf-8")))
+        held_all["windows_written"] = held_all["windows"]
+        marker.write_text(json.dumps(held_all, indent=2), encoding="utf-8")
+        if held["csv"] and not _load(Path(held["csv"]), data_dir, held["table"]):
+            raise RuntimeError(f"{marker.name}: all windows written but {held['csv']} did not load; re-run to load it")
+        marker.unlink()
+        lines.append(f"  finished: wrote {len(remaining)} window(s), loaded the held download, removed the marker")
+    return lines
 
 
 def report(results: Sequence[BatchResult], *, applied: bool, limit: int = 50) -> str:
@@ -220,7 +272,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--tables", nargs="+", default=["sep", "sfp"], help="sep and/or sfp (default both)")
     parser.add_argument("--batch-size", type=int, default=DEFAULT_BATCH)
     parser.add_argument("--no-download", action="store_true", help="Dry run: list the tickers only")
-    parser.add_argument("--apply", action="store_true", help="Splice and load (writes sep/sfp)")
+    parser.add_argument(
+        "--apply", action="store_true",
+        help="Splice and load: writes sep/sfp. Snapshot sep and sfp first so the repair can be undone.",
+    )
+    parser.add_argument(
+        "--resume-held", action="store_true",
+        help=f"Finish splices held in <data root>/{HOLD_DIR}/ after a partial failure (lists them without --apply)",
+    )
     parser.add_argument("--load-file", help="Load one already-spliced batch CSV and exit (needs --table)")
     parser.add_argument("--table", choices=sorted(PRICE_TABLES), help="Table for --load-file")
     args = parser.parse_args(argv)
@@ -235,6 +294,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         ok = _load(Path(args.load_file), Path(loader.data_dir), args.table)
         print(f"{'Loaded' if ok else 'FAILED to load'} {args.load_file} into {args.table}", flush=True)
         return 0 if ok else 1
+
+    if args.resume_held:
+        try:
+            lines = resume_held(loader, apply=args.apply)
+        except Exception as exc:
+            print(f"RESUME FAILED: {exc}", flush=True)
+            return 1
+        print("\n".join(lines) or "No held splices.", flush=True)
+        return 0
 
     if not args.since and not args.tickers:
         parser.error("give --since and/or --tickers")

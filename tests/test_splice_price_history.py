@@ -174,7 +174,8 @@ def test_a_failed_window_names_the_windows_already_written():
     with pytest.raises(SpliceError) as err:
         apply_splice_factors(client, "sfp", FACTORS, target="sfp")
     assert len(err.value.windows_written) == 2
-    assert "Restore sfp from its snapshot" in str(err.value)
+    assert len(err.value.windows) > 2 and err.value.factors == FACTORS[:2]
+    assert "snapshot" not in str(err.value)
     assert "Code: 252" in str(err.value)
 
 

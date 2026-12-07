@@ -66,3 +66,26 @@ def test_downloads_spliced_before_the_failure_are_loaded_before_the_load_stops(m
         assert load.main() == 1
     assert loaded == [("SHARADAR_SEP_2026-12-04.csv", "sep")]
     loader.load_csv_files.assert_not_called()
+
+
+def test_a_spliced_download_that_fails_to_load_is_held(monkeypatch, tmp_path):
+    from sigmarail.splice_price_history import HOLD_DIR, SpliceStepError, held_splices
+
+    done = tmp_path / "SHARADAR_SEP_2026-12-04.csv"
+    done.write_text("ticker,date\n", encoding="utf-8")
+    splice = MagicMock(side_effect=SpliceStepError("splice of SFP failed", spliced=[("sep", done)]))
+    monkeypatch.setattr(load, "load_single_csv", lambda rel, table: False)
+    loader = MagicMock()
+    loader.data_dir = tmp_path
+    loader.SHARADAR_TABLES = {"SEP": {"date_field": "lastupdated"}}
+    loader.download_data.return_value = (None, 0, None)
+    monkeypatch.setattr(sys, "argv", ["sigmarail-load", "--download", "--tables", "SEP", "--no-renames"])
+    monkeypatch.setattr(load.app_config, "mode", "prod")
+    with (
+        patch("sigmarail.load.DataLoader", return_value=loader),
+        patch("sigmarail.load.process_shared_args"),
+        patch("sigmarail.load.splice_downloaded_price_csvs", splice),
+    ):
+        assert load.main() == 1
+    assert not done.exists(), "out of the nightly's glob, so it is never spliced again"
+    assert [m.name for m in held_splices(tmp_path / HOLD_DIR)] == ["sep-SHARADAR_SEP_2026-12-04.json"]

@@ -297,3 +297,25 @@ def test_a_failed_step_that_loaded_rows_or_applies_stops_before_populate(monkeyp
     assert _run_main(monkeypatch, DAILY, step)[0] == 1
     step = MagicMock(side_effect=load.RenameStepError("Read timed out", inserted=False))
     assert _run_main(monkeypatch, [*DAILY, "--apply-renames"], step)[0] == 1
+
+
+def test_a_splice_failure_in_the_rename_step_counts_as_rows_written_and_stops_the_update(tmp_path, renamer, monkeypatch):
+    """#394: a splice writes scaled bars, so its failure must stop the daily update before populate."""
+    from sigmarail.splice_price_history import SpliceError
+
+    def boom(client, table, path):
+        raise SpliceError("Code: 252. TOO_MANY_PARTS", table=table, windows_written=[])
+
+    monkeypatch.setattr(load, "splice_older_bars_from_csv", boom)
+    monkeypatch.setattr(load, "load_single_csv", lambda path, table: pytest.fail("no load after a failed splice"))
+    with pytest.raises(load.RenameStepError, match="TOO_MANY_PARTS") as err:
+        load.apply_new_renames(_Loader(tmp_path, _Client(logged=[LOGGED])), today=TODAY)
+    assert err.value.inserted is True
+    assert load.rename_step_failure_exits(err.value, applied=False) is True
+    assert renamer.instances[0].runs == []
+
+
+def test_the_daily_load_stops_when_the_rename_steps_splice_fails(monkeypatch):
+    step = MagicMock(side_effect=load.RenameStepError("splice failed", inserted=True))
+    code, order = _run_main(monkeypatch, DAILY, step)
+    assert code == 1 and order == ["loader.load_csv_files", "step"], "no backup, and populate does not run"

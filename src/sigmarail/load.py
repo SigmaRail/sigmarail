@@ -29,7 +29,13 @@ from sigmarail.sharadar_client import (
     TICKERS_QUERY_TABLE,
     download_table_with_pagination,
 )
-from sigmarail.splice_price_history import splice_downloaded_price_csvs, splice_older_bars_from_csv
+from sigmarail.splice_price_history import (
+    HOLD_DIR,
+    RESUME_COMMAND,
+    hold_spliced_download,
+    splice_downloaded_price_csvs,
+    splice_older_bars_from_csv,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1081,10 +1087,11 @@ def main() -> int:
                         if load_single_csv(rel, table):
                             logger.info("Loaded already-spliced %s into %s before stopping", rel, table)
                         else:
+                            marker = hold_spliced_download(table, Path(path), loader.data_dir / HOLD_DIR)
                             logger.error(
-                                "Already-spliced %s did not load into %s: load it before the next run, "
-                                "or restore %s from its snapshot, so its older bars are not spliced twice",
-                                rel, table, table,
+                                "Already-spliced %s did not load into %s; it is held with %s and every splice "
+                                "is refused until it is loaded with: %s",
+                                rel, table, marker, RESUME_COMMAND,
                             )
                     return 1
 
