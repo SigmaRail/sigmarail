@@ -1074,6 +1074,18 @@ def main() -> int:
                         "Pre-load price splice failed; the load stops before inserting the restated window: %s",
                         _redact_sensitive_text(e),
                     )
+                    # Downloads already spliced must be loaded now, or the next
+                    # run would scale their older bars a second time.
+                    for table, path in getattr(e, "spliced", []):
+                        rel = str(Path(path).relative_to(loader.data_dir))
+                        if load_single_csv(rel, table):
+                            logger.info("Loaded already-spliced %s into %s before stopping", rel, table)
+                        else:
+                            logger.error(
+                                "Already-spliced %s did not load into %s: load it before the next run, "
+                                "or restore %s from its snapshot, so its older bars are not spliced twice",
+                                rel, table, table,
+                            )
                     return 1
 
         # Load CSV files

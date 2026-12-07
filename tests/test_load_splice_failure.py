@@ -43,3 +43,26 @@ def test_a_successful_splice_still_loads(monkeypatch):
     code, loader = _run(monkeypatch, splice)
     assert code == 0
     loader.load_csv_files.assert_called_once()
+
+
+def test_downloads_spliced_before_the_failure_are_loaded_before_the_load_stops(monkeypatch, tmp_path):
+    from sigmarail.splice_price_history import SpliceStepError
+
+    done = tmp_path / "SHARADAR_SEP_2026-12-04.csv"
+    splice = MagicMock(side_effect=SpliceStepError("splice of SFP failed", spliced=[("sep", done)]))
+    loaded = []
+    monkeypatch.setattr(load, "load_single_csv", lambda rel, table: loaded.append((rel, table)) or True)
+    loader = MagicMock()
+    loader.data_dir = tmp_path
+    loader.SHARADAR_TABLES = {"SEP": {"date_field": "lastupdated"}}
+    loader.download_data.return_value = (None, 0, None)
+    monkeypatch.setattr(sys, "argv", ["sigmarail-load", "--download", "--tables", "SEP", "--no-renames"])
+    monkeypatch.setattr(load.app_config, "mode", "prod")
+    with (
+        patch("sigmarail.load.DataLoader", return_value=loader),
+        patch("sigmarail.load.process_shared_args"),
+        patch("sigmarail.load.splice_downloaded_price_csvs", splice),
+    ):
+        assert load.main() == 1
+    assert loaded == [("SHARADAR_SEP_2026-12-04.csv", "sep")]
+    loader.load_csv_files.assert_not_called()

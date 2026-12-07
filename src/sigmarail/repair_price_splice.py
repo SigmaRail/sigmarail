@@ -42,7 +42,7 @@ import sys
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
 
@@ -71,6 +71,9 @@ class BatchResult:
     csv: Optional[Path]
     rows: int = 0
     factors: List[SpliceFactor] = field(default_factory=list)
+    # Tickers with no stored row on their oldest served date: no factor can be
+    # computed, so their older stored bars stay on the previous basis.
+    no_overlap: List[str] = field(default_factory=list)
     spliced: bool = False
     loaded: bool = False
 
@@ -100,19 +103,22 @@ def stored_tickers(client: Any, table: str, tickers: Sequence[str]) -> List[str]
     return sorted(set(out))
 
 
-def factors_for_csv(client: Any, table: str, csv_path: Path) -> List[SpliceFactor]:
-    """The splice factors the nightly would compute for this download (reads only)."""
+def factors_for_csv(client: Any, table: str, csv_path: Path) -> Tuple[List[SpliceFactor], List[str]]:
+    """The splice factors the nightly would compute for this download, and the
+    tickers with no stored row on their oldest served date (reads only)."""
     try:
         frame = pd.read_csv(csv_path, usecols=["ticker", "date", "close", "closeadj"])
     except (ValueError, pd.errors.EmptyDataError):
-        return []
+        return [], []
     if frame.empty:
-        return []
+        return [], []
     frame["ticker"] = frame["ticker"].astype(str).str.strip().str.upper()
     frame["date"] = frame["date"].astype(str).str.slice(0, 10)
     edge = frame.loc[frame.groupby("ticker", sort=False)["date"].idxmin()]
     ch_rows = fetch_ch_overlap_rows(client, table, [(r["ticker"], r["date"]) for _, r in edge.iterrows()])
-    return factors_from_download_vs_ch(frame, ch_rows)
+    matched = {str(r[0]).strip().upper() for r in ch_rows}
+    no_overlap = sorted(set(edge["ticker"]) - matched)
+    return factors_from_download_vs_ch(frame, ch_rows), no_overlap
 
 
 def _load(csv_path: Path, data_dir: Path, table: str) -> bool:
@@ -160,7 +166,7 @@ def repair(
             result.csv, result.rows = path, int(count or 0)
             if not path or not result.rows:
                 continue
-            result.factors = factors_for_csv(client, table, Path(path))
+            result.factors, result.no_overlap = factors_for_csv(client, table, Path(path))
             if not apply:
                 continue
             if result.factors:
@@ -188,6 +194,12 @@ def report(results: Sequence[BatchResult], *, applied: bool, limit: int = 50) ->
             f"{sum(r.rows for r in rows):,} row(s) fetched; {verb} {len(factors)} factor(s), "
             f"{len(splits)} with a price (split) factor"
         )
+        missing = sorted(t for r in rows for t in r.no_overlap)
+        if missing:
+            lines.append(
+                f"  NO OVERLAP (not spliced; older bars keep the previous basis) {len(missing)}: "
+                + ", ".join(missing)
+            )
         for f in sorted(factors, key=lambda f: abs(f.px_factor - 1.0), reverse=True)[:limit]:
             lines.append(
                 f"  {f.ticker:<8} splice_date={f.splice_date} px={f.px_factor:.6f} tr={f.tr_factor:.6f}"

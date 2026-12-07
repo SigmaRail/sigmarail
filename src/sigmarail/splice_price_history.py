@@ -30,6 +30,20 @@ _EPS = 1e-9
 MONTHS_PER_INSERT = 48
 
 
+class SpliceStepError(RuntimeError):
+    """The splice of one download failed after others had completed.
+
+    ``spliced`` lists ``(table, csv_path)`` for every download whose older
+    bars were fully scaled. Their windows must be loaded before the step
+    stops: their overlap rows are still on the old basis, so a later run
+    would compute the same factor again and scale those bars twice.
+    """
+
+    def __init__(self, message: str, *, spliced: Sequence[Tuple[str, Path]]):
+        super().__init__(message)
+        self.spliced = list(spliced)
+
+
 class SpliceError(RuntimeError):
     """A splice INSERT failed. ``windows_written`` were already applied."""
 
@@ -390,6 +404,7 @@ def splice_downloaded_price_csvs(
     wanted = {t.lower() for t in tables} if tables else {"sep", "sfp"}
     wanted &= PRICE_TABLES
     counts: Dict[str, int] = {}
+    spliced: List[Tuple[str, Path]] = []
     for table in sorted(wanted):
         pattern = f"SHARADAR_{table.upper()}_*.csv*"
         files = sorted(Path(data_dir).glob(pattern))
@@ -397,6 +412,14 @@ def splice_downloaded_price_csvs(
         for fp in files:
             if fp.suffix == ".gz":
                 continue  # rare; skip compressed for splice compare
-            total += splice_older_bars_from_csv(client, table, fp, dry_run=dry_run)
+            try:
+                n = splice_older_bars_from_csv(client, table, fp, dry_run=dry_run)
+            except Exception as exc:
+                raise SpliceStepError(
+                    f"splice of {fp.name} into {table} failed: {exc}", spliced=spliced
+                ) from exc
+            if n and not dry_run:
+                spliced.append((table, fp))
+            total += n
         counts[table] = total
     return counts

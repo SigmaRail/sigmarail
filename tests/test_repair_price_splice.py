@@ -57,7 +57,7 @@ def test_actions_select_splits_dividends_and_spinoffs_since_the_date():
 
 def test_dry_run_downloads_to_a_folder_the_nightly_does_not_read_and_writes_nothing(tmp_path, monkeypatch):
     loader = _Loader(tmp_path)
-    monkeypatch.setattr(repair_mod, "factors_for_csv", lambda client, table, path: [LAB] if table == "sep" else [])
+    monkeypatch.setattr(repair_mod, "factors_for_csv", lambda client, table, path: ([LAB], ["OLDX"]) if table == "sep" else ([], []))
     monkeypatch.setattr(repair_mod, "apply_splice_factors", lambda *a, **k: pytest.fail("dry run spliced"))
     monkeypatch.setattr(repair_mod, "_load", lambda *a, **k: pytest.fail("dry run loaded"))
     results = repair_mod.repair(loader, {"sep": ["LAB", "MSFT"], "sfp": ["VTI"]}, apply=False, batch_size=1)
@@ -69,12 +69,13 @@ def test_dry_run_downloads_to_a_folder_the_nightly_does_not_read_and_writes_noth
     text = repair_mod.report(results, applied=False)
     assert "sep: 2 ticker(s) in 2 batch(es)" in text and "would apply 2 factor(s)" in text
     assert "LAB" in text and "px=35.000000" in text
+    assert "NO OVERLAP (not spliced; older bars keep the previous basis) 2: OLDX, OLDX" in text
 
 
 def test_apply_splices_each_batch_before_loading_it(tmp_path, monkeypatch):
     loader = _Loader(tmp_path)
     order = []
-    monkeypatch.setattr(repair_mod, "factors_for_csv", lambda client, table, path: [LAB] if "LAB" in path.name else [])
+    monkeypatch.setattr(repair_mod, "factors_for_csv", lambda client, table, path: ([LAB], []) if "LAB" in path.name else ([], []))
     monkeypatch.setattr(repair_mod, "apply_splice_factors", lambda client, table, f: order.append(("splice", table)) or 1)
     monkeypatch.setattr(repair_mod, "_load", lambda path, data_dir, table: order.append(("load", path.name)) or True)
     results = repair_mod.repair(loader, {"sep": ["LAB", "MSFT"]}, apply=True, batch_size=1)
@@ -84,8 +85,21 @@ def test_apply_splices_each_batch_before_loading_it(tmp_path, monkeypatch):
 
 def test_a_spliced_batch_that_fails_to_load_stops_and_says_to_load_not_splice(tmp_path, monkeypatch):
     loader = _Loader(tmp_path)
-    monkeypatch.setattr(repair_mod, "factors_for_csv", lambda client, table, path: [LAB])
+    monkeypatch.setattr(repair_mod, "factors_for_csv", lambda client, table, path: ([LAB], []))
     monkeypatch.setattr(repair_mod, "apply_splice_factors", lambda *a, **k: 1)
     monkeypatch.setattr(repair_mod, "_load", lambda *a, **k: False)
     with pytest.raises(RuntimeError, match="Do not splice it again.*--load-file .*SHARADAR_SEP_LAB.csv --table sep"):
         repair_mod.repair(loader, {"sep": ["LAB", "MSFT"]}, apply=True, batch_size=1)
+
+
+def test_factors_for_csv_reports_tickers_without_a_stored_overlap_row(tmp_path, monkeypatch):
+    csv = tmp_path / "SHARADAR_SEP_x.csv"
+    csv.write_text(
+        "ticker,date,close,closeadj\nLAB,2021-12-06,700.0,700.0\nLAB,2021-12-07,701.0,701.0\n"
+        "NEWX,2023-01-03,5.0,5.0\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(repair_mod, "fetch_ch_overlap_rows", lambda c, t, pairs: [("LAB", "2021-12-06", 20.0, 20.0)])
+    factors, missing = repair_mod.factors_for_csv(object(), "sep", csv)
+    assert [(f.ticker, round(f.px_factor, 6)) for f in factors] == [("LAB", 35.0)]
+    assert missing == ["NEWX"]

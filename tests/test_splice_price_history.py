@@ -242,3 +242,20 @@ def test_splice_over_348_monthly_partitions_at_the_default_limit(global_client):
         assert scalar(f"SELECT count() FROM {target} FINAL WHERE ticker = 'KEEP' AND close = 0.7") == len(days)
     finally:
         client.command(f"DROP TABLE IF EXISTS {target}")
+
+
+def test_the_step_error_lists_the_downloads_already_spliced(tmp_path, monkeypatch):
+    import sigmarail.splice_price_history as sp
+
+    for name in ("SHARADAR_SEP_a.csv", "SHARADAR_SEP_b.csv", "SHARADAR_SFP_a.csv"):
+        (tmp_path / name).write_text("x", encoding="utf-8")
+
+    def fake(client, table, path, dry_run=False):
+        if table == "sfp":
+            raise sp.SpliceError("boom", table=table, windows_written=[])
+        return 0 if path.name.endswith("b.csv") else 2
+
+    monkeypatch.setattr(sp, "splice_older_bars_from_csv", fake)
+    with pytest.raises(sp.SpliceStepError) as err:
+        sp.splice_downloaded_price_csvs(object(), tmp_path)
+    assert err.value.spliced == [("sep", tmp_path / "SHARADAR_SEP_a.csv")]
