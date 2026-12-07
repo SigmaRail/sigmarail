@@ -11,7 +11,12 @@ from django.test import override_settings
 from graphql_relay import to_global_id
 from rest_framework.test import APIClient
 
-from apps.sigmarail_bridge.core_data import _clickhouse_client, is_query_time_limit_error
+from apps.sigmarail_bridge.core_data import (
+    QueryTimeLimitExceeded,
+    _clickhouse_client,
+    _screen_query_client_factory,
+    is_query_time_limit_error,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -57,7 +62,7 @@ def test_limited_client_asks_clickhouse_to_stop_the_query():
 
 
 def test_limited_client_falls_back_when_the_reader_may_not_change_settings():
-    unlimited = object()
+    unlimited = SimpleNamespace()
     with (
         override_settings(**CLICKHOUSE),
         patch(
@@ -68,6 +73,8 @@ def test_limited_client_falls_back_when_the_reader_may_not_change_settings():
         assert _clickhouse_client(time_limit=7) is unlimited
 
     assert "settings" not in create.call_args.kwargs
+    # Later queries do not ask again for a setting the reader refused.
+    assert unlimited.sigmarail_settings_refused is True
 
 
 @pytest.mark.parametrize(
@@ -78,6 +85,8 @@ def test_limited_client_falls_back_when_the_reader_may_not_change_settings():
         (DatabaseError("Code: 60. DB::Exception: Unknown table (UNKNOWN_TABLE)"), False),
         (OperationalError("HTTPConnectionPool(host='ch', port=8123): Read timed out. (read timeout=12)"), True),
         (OperationalError("Failed to establish a new connection: Connection refused"), False),
+        (DatabaseError("Code: 1590. DB::Exception: something else"), False),
+        (QueryTimeLimitExceeded("ran out"), True),
     ],
 )
 def test_time_limit_errors_are_recognised(exc, expected):
@@ -183,3 +192,85 @@ def test_sparklines_past_the_time_limit_return_a_clear_error(user, tenant, tenan
 
     _assert_time_limit_error(response, 7)
     assert create.call_args.kwargs == {"time_limit": 7}
+
+
+class _RecordingClient:
+    """Stands in for a clickhouse_connect client: records settings and queries."""
+
+    def __init__(self, *, time_limit=None):
+        self.time_limit = time_limit
+        self.settings = {}
+        self.queries = []
+
+    def set_client_setting(self, key, value):
+        self.settings[key] = value
+
+    def query(self, sql, parameters=None):
+        self.queries.append((sql, dict(self.settings)))
+        return SimpleNamespace(result_rows=[])
+
+    def close(self):
+        pass
+
+
+@override_settings(**CLICKHOUSE, SIGMARAIL_SCREEN_QUERY_TIME_LIMIT_SECONDS=25)
+def test_clients_of_one_request_share_its_deadline():
+    clock = [1000.0]
+    with (
+        patch("apps.sigmarail_bridge.core_data._clickhouse_client", _RecordingClient),
+        patch("apps.sigmarail_bridge.core_data.time.monotonic", lambda: clock[0]),
+    ):
+        factory = _screen_query_client_factory()
+        first, second = factory(), factory()
+        first.query("SELECT 1")
+        clock[0] += 20.5
+        second.query("SELECT 2")
+        clock[0] += 5
+        # The request's 25 s are spent: the next query never reaches ClickHouse.
+        with pytest.raises(QueryTimeLimitExceeded) as raised:
+            first.query("SELECT 3")
+
+    assert first.time_limit == 25
+    # Each query may run only for the seconds the request has left.
+    assert first.queries == [("SELECT 1", {"max_execution_time": 25})]
+    assert second.queries == [("SELECT 2", {"max_execution_time": 5})]
+    assert is_query_time_limit_error(raised.value)
+
+
+def test_a_reader_that_refused_settings_is_not_asked_again():
+    client = _RecordingClient()
+    client.sigmarail_settings_refused = True
+    with patch("apps.sigmarail_bridge.core_data._clickhouse_client", return_value=client):
+        _screen_query_client_factory()().query("SELECT 1")
+    assert client.queries == [("SELECT 1", {})]
+
+
+@override_settings(**CLICKHOUSE, SIGMARAIL_SCREEN_QUERY_TIME_LIMIT_SECONDS=7)
+def test_universe_history_across_threads_stops_at_the_request_deadline(user, tenant, tenant_membership_factory):
+    """The real universe_history: one query per session over several threads, one deadline."""
+    from apps.sigmarail_bridge.tests.v3_examples import example
+
+    clock = [1000.0]
+    queries = []
+
+    class _SlowClient(_RecordingClient):
+        def query(self, sql, parameters=None):
+            queries.append(sql)
+            clock[0] += 3  # every session query takes 3 s
+            return SimpleNamespace(result_rows=[], column_names=[])
+
+    sessions = [f"2026-01-{day:02d}" for day in range(1, 31)]
+    with (
+        patch("apps.sigmarail_bridge.core_data._clickhouse_client", _SlowClient),
+        patch("apps.sigmarail_bridge.core_data.time.monotonic", lambda: clock[0]),
+        patch("sigmarail.universe_v3_results.sessions_between", return_value=sessions),
+        patch("sigmarail.universe_v3_results.sector_counts",
+              side_effect=lambda q, d, p, client: client.query(f"SELECT {d}") and []),
+    ):
+        response = _post(user, tenant, tenant_membership_factory, "/api/strategy/v3/universe/history",
+                         {"document": example("spy-buy-and-hold"), "start_date": "2026-01-01",
+                          "end_date": "2026-01-30", "max_points": 30})
+
+    _assert_time_limit_error(response, 7)
+    # 7 s at 3 s a query: a few queries start, not all 30 sessions.
+    assert len(queries) < 10

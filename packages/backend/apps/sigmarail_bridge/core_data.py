@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
+import time
 from importlib.resources import files
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -75,6 +77,9 @@ def _clickhouse_client(*, time_limit: int | None = None):
             # A strictly read-only reader (readonly=1) may not change settings.
             # Serve the query unlimited rather than refuse it.
             logger.warning("ClickHouse reader may not set max_execution_time; screen queries run without a time limit")
+            client = clickhouse_connect.get_client(**connection, send_receive_timeout=30)
+            client.sigmarail_settings_refused = True
+            return client
     return clickhouse_connect.get_client(**connection, send_receive_timeout=30)
 
 
@@ -82,12 +87,60 @@ def screen_query_time_limit() -> int:
     return max(1, int(settings.SIGMARAIL_SCREEN_QUERY_TIME_LIMIT_SECONDS))
 
 
+class QueryTimeLimitExceeded(RuntimeError):
+    """A request's screen time limit ran out before its next query could start."""
+
+
+class _DeadlineClient:
+    """A ClickHouse client whose queries share one request deadline (#420).
+
+    Before each query, ``max_execution_time`` is set to the seconds the request
+    has left, so a view that runs many queries (the v3 universe history runs
+    one per session, over several threads) still stops at the limit. Once the
+    deadline has passed, a query fails at once without reaching ClickHouse.
+    """
+
+    _QUERY_METHODS = ("query", "command", "raw_query", "raw_stream")
+
+    def __init__(self, client, deadline: float):
+        self._client = client
+        self._deadline = deadline
+
+    def __getattr__(self, name):
+        attribute = getattr(self._client, name)
+        if not callable(attribute) or not name.startswith(self._QUERY_METHODS):
+            return attribute
+
+        def limited(*args, **kwargs):
+            remaining = math.ceil(self._deadline - time.monotonic())
+            if remaining <= 0:
+                raise QueryTimeLimitExceeded("the screen time limit ran out before this query started")
+            setter = getattr(self._client, "set_client_setting", None)
+            if setter is not None and not getattr(self._client, "sigmarail_settings_refused", False):
+                setter("max_execution_time", remaining)
+            return attribute(*args, **kwargs)
+
+        return limited
+
+
+def _screen_query_client_factory():
+    """Make clients for one request; every client it makes shares the request's deadline."""
+    limit = screen_query_time_limit()
+    deadline = time.monotonic() + limit
+
+    def factory():
+        return _DeadlineClient(_clickhouse_client(time_limit=limit), deadline)
+
+    return factory
+
+
 def _screen_query_client():
-    """The client heavy screen and universe views use: limited to the screen time limit."""
-    return _clickhouse_client(time_limit=screen_query_time_limit())
+    """The client heavy screen views use: its queries together stop at the screen time limit."""
+    return _screen_query_client_factory()()
 
 
 _CLICKHOUSE_TIMEOUT_EXCEEDED = "TIMEOUT_EXCEEDED"
+_CLICKHOUSE_TIMEOUT_CODE = re.compile(r"\bcode:\s*159\b", re.IGNORECASE)
 
 
 def is_query_time_limit_error(exc: BaseException | None) -> bool:
@@ -98,8 +151,10 @@ def is_query_time_limit_error(exc: BaseException | None) -> bool:
     while exc is not None and id(exc) not in seen:
         seen.add(id(exc))
         message = str(exc)
+        if isinstance(exc, QueryTimeLimitExceeded):
+            return True
         if isinstance(exc, DatabaseError) and (
-            "code: 159" in message.lower() or _CLICKHOUSE_TIMEOUT_EXCEEDED in message
+            _CLICKHOUSE_TIMEOUT_CODE.search(message) or _CLICKHOUSE_TIMEOUT_EXCEEDED in message
         ):
             return True
         if isinstance(exc, OperationalError) and "read timed out" in message.lower():

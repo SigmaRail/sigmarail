@@ -59,10 +59,11 @@ def _universe_result(run, label: str) -> Response:
     """
     from sigmarail.universe_v3 import UniverseQueryError
 
-    from .core_data import _screen_query_client, is_query_time_limit_error, query_time_limit_response
+    from .core_data import _screen_query_client_factory, is_query_time_limit_error, query_time_limit_response
 
     try:
-        return Response(run(_screen_query_client))
+        # One deadline for every client the run makes, across its threads.
+        return Response(run(_screen_query_client_factory()))
     except UniverseQueryError as exc:
         return Response({"detail": str(exc), "diagnostics": exc.diagnostics}, status=status.HTTP_400_BAD_REQUEST)
     except (ValidationError, ValueError, TypeError, KeyError, AttributeError) as exc:

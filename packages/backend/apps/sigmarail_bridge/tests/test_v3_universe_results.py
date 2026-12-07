@@ -66,12 +66,13 @@ def test_history_passes_the_window_and_a_client_factory(user, tenant, tenant_mem
                           "end_date": "2026-11-28", "max_points": 30})
 
     assert response.status_code == 200, response.json()
-    from apps.sigmarail_bridge.core_data import _screen_query_client
+    from apps.sigmarail_bridge.core_data import _DeadlineClient
 
     factory = seen.pop("factory")
     assert seen == {"start": "2025-11-28", "end": "2026-11-28", "max_points": 30}
-    # The factory gives clients limited to the screen time limit (#420).
-    assert factory is _screen_query_client
+    # The factory gives clients that share the request's screen time limit (#420).
+    with patch("apps.sigmarail_bridge.core_data._clickhouse_client", _Client):
+        assert isinstance(factory(), _DeadlineClient)
 
 
 def test_invalid_requests_are_400(user, tenant, tenant_membership_factory):
