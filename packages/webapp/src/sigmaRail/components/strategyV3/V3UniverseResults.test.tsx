@@ -73,8 +73,8 @@ const FUNNEL: UniverseFunnel = {
   as_of: "2026-11-27",
   rows_scanned: 5210,
   lines: [
-    { path: "universe.query.where.all[0]", text: "rs_rating >= 80", after: 980, removes_alone: 300, redundant: false, true: 980, false: 4100, unknown: 130 },
-    { path: "universe.query.where.all[1]", text: "close > 5", after: 412, removes_alone: 0, redundant: true, true: 4900, false: 310, unknown: 0 },
+    { path: "universe.query.where.items[0]", text: "rs_rating >= 80", after: 980, removes_alone: 300, redundant: false, true: 980, false: 4100, unknown: 130 },
+    { path: "universe.query.where.items[1]", text: "close > 5", after: 412, removes_alone: 0, redundant: true, true: 4900, false: 310, unknown: 0 },
   ],
   matched: 412,
   limit: 50,
@@ -232,15 +232,15 @@ describe("the Universe funnel (issue #506)", () => {
     renderResults();
     const funnel = await screen.findByTestId("v3-universe-funnel");
     await within(funnel).findByText(/tickers scanned/);
-    expect(fetchUniverseFunnel).toHaveBeenCalledWith(doc, "2026-11-27");
+    expect(fetchUniverseFunnel).toHaveBeenCalledWith(doc, "2026-11-27", expect.anything());
     expect(funnel).toHaveTextContent("Funnel on 2026-11-27");
     expect(funnel).toHaveTextContent("5,210 tickers scanned");
-    const first = funnel.querySelector('[data-funnel-line="universe.query.where.all[0]"]')!;
+    const first = funnel.querySelector('[data-funnel-line="universe.query.where.items[0]"]')!;
     expect(first).toHaveTextContent("rs_rating >= 80");
     expect(first).toHaveTextContent("980 remain");
     expect(first).toHaveTextContent("removes 300 alone");
     expect(first).toHaveTextContent("130 unknown (no data)");
-    const second = funnel.querySelector('[data-funnel-line="universe.query.where.all[1]"]')!;
+    const second = funnel.querySelector('[data-funnel-line="universe.query.where.items[1]"]')!;
     expect(second).toHaveTextContent("removes no tickers");
     expect(second).not.toHaveTextContent("unknown");
     expect(within(funnel).getByTestId("v3-universe-funnel-matched")).toHaveTextContent("412 matched, limit keeps 50");
@@ -253,11 +253,34 @@ describe("the Universe funnel (issue #506)", () => {
   });
 
   test("a date picked for the results counts the funnel and the rows for that date", async () => {
+    jest
+      .mocked(fetchV3UniverseMembers)
+      .mockImplementation(async (_doc, asOf) => ({ ...MEMBERS, as_of: asOf, requested_as_of: asOf }));
     renderResults();
     await screen.findByTestId("v3-universe-funnel-matched");
     fireEvent.change(screen.getByLabelText("Results date"), { target: { value: "2026-11-26" } });
-    await waitFor(() => expect(fetchUniverseFunnel).toHaveBeenLastCalledWith(doc, "2026-11-26"));
     await waitFor(() => expect(fetchV3UniverseMembers).toHaveBeenLastCalledWith(doc, "2026-11-26"));
+    await waitFor(() => expect(fetchUniverseFunnel).toHaveBeenLastCalledWith(doc, "2026-11-26", expect.anything()));
+  });
+
+  test("a date with no session counts the session the rows show, not the empty date", async () => {
+    jest
+      .mocked(fetchV3UniverseMembers)
+      .mockImplementation(async (_doc, asOf) => ({ ...MEMBERS, as_of: "2026-11-27", requested_as_of: asOf }));
+    renderResults();
+    await screen.findByTestId("v3-universe-funnel-matched");
+    fireEvent.change(screen.getByLabelText("Results date"), { target: { value: "2026-11-29" } });
+    await waitFor(() => expect(fetchV3UniverseMembers).toHaveBeenLastCalledWith(doc, "2026-11-29"));
+    await screen.findByText("No session on 2026-11-29; showing 2026-11-27.");
+    expect(jest.mocked(fetchUniverseFunnel).mock.calls.every(([, date]) => date === "2026-11-27")).toBe(true);
+  });
+
+  test("editing a definition the query uses recounts the funnel", async () => {
+    const { rerenderDoc } = renderResults();
+    await screen.findByTestId("v3-universe-funnel-matched");
+    const before = jest.mocked(fetchUniverseFunnel).mock.calls.length;
+    rerenderDoc({ ...doc, defs: { ...doc.defs, added_def: { lit: 1 } } } as unknown as V3Document);
+    await waitFor(() => expect(jest.mocked(fetchUniverseFunnel).mock.calls.length).toBeGreaterThan(before), { timeout: 2_000 });
   });
 
   test("editing the query recounts the funnel, without a backtest", async () => {

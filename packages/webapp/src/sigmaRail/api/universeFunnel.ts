@@ -15,7 +15,7 @@ export const PREVIEW_SCREEN_QUERY = `query PreviewSigmaRailScreen($tenantId: ID!
 
 /** One line of the Universe query's top-level `all`, in order. */
 export type UniverseFunnelLine = {
-  /** Where the line is in the document, e.g. "universe.query.where.all[0]". */
+  /** Where the line is in the document, e.g. "universe.query.where.items[0]". */
   path: string;
   /** The condition in the document's words. */
   text: string;
@@ -53,12 +53,13 @@ export class UniverseFunnelError extends Error {
   }
 }
 
-export async function fetchUniverseFunnel(document: unknown, asOf: string): Promise<UniverseFunnel> {
+export async function fetchUniverseFunnel(document: unknown, asOf: string, signal?: AbortSignal): Promise<UniverseFunnel> {
   const tenantId = getActiveTenantId();
   if (!tenantId) throw new Error("No active tenant");
   const response = await authenticatedFetch("/api/graphql/", {
     method: "POST",
     headers: { Accept: "application/json", "Content-Type": "application/json" },
+    signal,
     body: JSON.stringify({
       query: PREVIEW_SCREEN_QUERY,
       variables: { tenantId, spec: null, document, asOf },

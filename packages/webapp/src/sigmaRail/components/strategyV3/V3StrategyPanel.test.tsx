@@ -364,6 +364,17 @@ describe("V3StrategyPanel: slots that need a run (issue #506)", () => {
     expect(within(unsaved).getByRole("button", { name: "Run backtest" })).toBeDisabled();
   });
 
+  it("asks for the problems to be fixed before running a saved strategy that isn't runnable", async () => {
+    validate.mockResolvedValue({ valid: false, diagnostics: [{ path: "alpha", code: "x", message: "Needs a rule" }] });
+    const user = userEvent.setup({ delay: null });
+    renderPanel("strat-1");
+    await nameInput();
+    await user.click(await screen.findByRole("tab", { name: /^Alpha/ }));
+    const note = await screen.findByTestId("run-after-backtest-alpha");
+    await waitFor(() => expect(note).toHaveTextContent("Fix the problem to run it."));
+    expect(within(note).getByRole("button", { name: "Run backtest" })).toBeDisabled();
+  });
+
   it("asks for the edits to be saved before running them", async () => {
     const user = userEvent.setup({ delay: null });
     renderPanel("strat-1");

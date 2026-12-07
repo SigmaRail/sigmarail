@@ -52,7 +52,8 @@ export function V3UniverseFunnel({
 }) {
   const funnelQuery = useQuery({
     queryKey: ["v3-universe-funnel", docKey, asOf],
-    queryFn: () => fetchUniverseFunnel(doc, asOf),
+    // A newer date or edit cancels the scan for the old one.
+    queryFn: ({ signal }) => fetchUniverseFunnel(doc, asOf, signal),
     enabled: Boolean(doc.universe.query && asOf),
     staleTime: 60_000,
     placeholderData: keepPreviousData,

@@ -53,7 +53,7 @@ export function V3UniverseResults({
   chartOrigin?: ChartOrigin | null;
 }) {
   // Only the query and the parameters change the results; edits elsewhere don't refetch.
-  const queryKey = useDebouncedValue(JSON.stringify({ query: doc.universe.query, params: doc.params }), 500);
+  const queryKey = useDebouncedValue(JSON.stringify({ query: doc.universe.query, params: doc.params, defs: doc.defs }), 500);
   // The document as of the debounced key, so a request always matches its key.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const requestDoc = useMemo(() => doc, [queryKey]);
@@ -86,6 +86,16 @@ export function V3UniverseResults({
     retry: false,
   });
   const members = membersQuery.data;
+
+  // The funnel counts the session the rows are for: a picked date with no session (a weekend,
+  // say) shows the last session before it, as the rows do. Until the rows for this date arrive,
+  // the funnel waits; if they fail, it counts the picked date.
+  const funnelDate =
+    members && members.requested_as_of === asOf && members.as_of
+      ? members.as_of
+      : membersQuery.isError
+        ? asOf
+        : null;
 
   const rows = useMemo(() => {
     const all = members?.rows ?? [];
@@ -152,7 +162,7 @@ export function V3UniverseResults({
         <span>Funnel and results are for this date; pick one here or on the chart.</span>
       </label>
 
-      {asOf ? <V3UniverseFunnel doc={requestDoc} docKey={queryKey} asOf={asOf} /> : null}
+      {funnelDate ? <V3UniverseFunnel doc={requestDoc} docKey={queryKey} asOf={funnelDate} /> : null}
 
       {membersQuery.error ? (
         <p role="alert" className="rounded border border-danger/30 bg-danger-soft px-3 py-2 text-[11px] text-danger">

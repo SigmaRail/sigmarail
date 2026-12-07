@@ -885,8 +885,16 @@ export function V3StrategyPanel({
             runNote={(slot) => (
               <V3RunAfterBacktest
                 slot={slot}
-                canRun={Boolean(loaded?.ir_id && !dirty)}
-                reason={!loaded?.ir_id ? "Save the strategy to run it." : dirty ? "Save your edits to run them." : undefined}
+                canRun={Boolean(loaded?.ir_id && !dirty && problems === 0)}
+                reason={
+                  !loaded?.ir_id
+                    ? "Save the strategy to run it."
+                    : dirty
+                      ? "Save your edits to run them."
+                      : problems
+                        ? `Fix ${problems === 1 ? "the problem" : `the ${problems} problems`} to run it.`
+                        : undefined
+                }
                 onRun={() => setRunOpen(true)}
               />
             )}
