@@ -494,11 +494,16 @@ def test_saved_strategy_query_includes_hash_and_last_save(user, tenant):
 
 
 def test_authoring_query_returns_the_spec_authoring_document(user, tenant):
+    """The Spec's authoring document, with the mkt and regime fields and the guide added (#450)."""
     from sigmarail_spec.authoring_v3 import v3_authoring
 
     info = SimpleNamespace(context=SimpleNamespace(user=user))
     with patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=tenant):
-        assert Query.resolve_sigmarail_strategy_authoring(None, info, "t") == v3_authoring()
+        served = Query.resolve_sigmarail_strategy_authoring(None, info, "t")
+    spec = v3_authoring()
+    assert {k: v for k, v in served.items() if k not in ("fields", "guide")} == {
+        k: v for k, v in spec.items() if k != "fields"}
+    assert served["fields"][: len(spec["fields"])] == spec["fields"]
 
 
 def test_the_mcp_allowlist_and_operations_include_the_edit_tool():
