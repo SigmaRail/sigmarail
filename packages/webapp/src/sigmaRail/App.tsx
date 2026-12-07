@@ -22,7 +22,7 @@ import {
 import { NameDialog } from "./components/NameDialog";
 import { HistoryNavigation } from "./components/HistoryNavigation";
 import { FieldPickerProvider } from "./components/workbench/FieldPickerProvider";
-import { stockChartPath, stockFromPath, type ChartOrigin, stockPath, strategyIrIdFromPath, strategyPath, tabForPath, TAB_PATHS } from "./routes";
+import { chartSearch, stockChartPath, stockFromPath, type ChartOrigin, stockPath, strategyIrIdFromPath, strategyPath, tabForPath, TAB_PATHS } from "./routes";
 import { buildScreenerSearch, readScreenerState } from "./lib/screenerUrl";
 import { whereToAst } from "./lib/screenAst";
 import {
@@ -314,13 +314,7 @@ function SigmaRailAppContent() {
       );
       target = search ? `${path}?${search}` : path;
     } else {
-      const params = new URLSearchParams(location.search);
-      for (const key of ["ticker", "template", "preset", "screen", "filters", "view", "universe", "deprecated"]) {
-        params.delete(key);
-      }
-      if (asOf && asOf !== todayIso) params.set("as_of", asOf);
-      else params.delete("as_of");
-      const search = params.toString();
+      const search = chartSearch(location.search, asOf, todayIso);
       target = search ? `${path}?${search}` : path;
     }
 
@@ -431,11 +425,13 @@ function SigmaRailAppContent() {
     Boolean(liveSpec) &&
     liveSpecJson !== baselineSpecJson;
 
-  // A saved screen is a ticker link's origin only while its results are that screen's (issue #473).
-  const screenOrigin: ChartOrigin | null =
-    savedScreenId != null && (!liveSpec || liveSpecJson === baselineSpecJson)
-      ? { kind: "screen", id: String(savedScreenId) }
-      : null;
+  // The loaded saved screen. The screener names it as its ticker links' origin while the query
+  // it runs is still that screen's (issues #473, #514).
+  const originScreen = useMemo(() => {
+    if (savedScreenId == null) return null;
+    const found = (savedScreensQuery.data?.screens ?? []).find((s) => String(s.id) === String(savedScreenId));
+    return found?.spec ? { id: String(savedScreenId), spec: found.spec } : null;
+  }, [savedScreenId, savedScreensQuery.data]);
 
   const debouncedSpec = useDebouncedValue(liveSpec, IR_DEBOUNCE_MS);
   const debouncedSpecKey = useMemo(
@@ -1002,7 +998,7 @@ function SigmaRailAppContent() {
         <ScreensView
           initialTemplateId={templateId || (source === "preset" ? preset : undefined)}
           initialAsOfDate={asOf || todayIso}
-          chartOrigin={screenOrigin}
+          originScreen={originScreen}
           onNavigateToChart={(t, d, from) => {
             // Push so back/forward walks screener -> chart -> screener.
             setSelectedChartTicker(t);

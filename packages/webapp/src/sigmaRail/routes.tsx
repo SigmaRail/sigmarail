@@ -151,6 +151,23 @@ export function stockChartPath(ticker: string, opts: { asOf?: string | null; fro
 }
 
 /**
+ * The chart tab's search for the screener date `asOf` (issue #473): only `as_of` and `from`
+ * belong there. Today's date is left out of a plain chart address, so it follows the latest
+ * data. A link that names its origin keeps its date even when that is today: it is pinned, and
+ * the same address has to show the same thing later (#514).
+ */
+export function chartSearch(search: string, asOf: string | null | undefined, today: string): string {
+  const params = new URLSearchParams(search);
+  for (const key of ["ticker", "template", "preset", "screen", "filters", "view", "universe", "deprecated"]) {
+    params.delete(key);
+  }
+  const pinned = parseChartOrigin(params.get("from")) !== null;
+  if (asOf && (asOf !== today || pinned)) params.set("as_of", asOf);
+  else params.delete("as_of");
+  return params.toString();
+}
+
+/**
  * The revision a `from=strategy:` link names: the saved document's content hash, shortened.
  * It pins the link to one saved version, so the same address shows the same thing later.
  */

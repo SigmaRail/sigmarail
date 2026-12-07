@@ -1,4 +1,5 @@
 import {
+  chartSearch,
   formatChartOrigin,
   parseChartOrigin,
   stockChartPath,
@@ -76,5 +77,23 @@ describe("chart origins (issue #473)", () => {
     expect(stockChartPath("NVDA")).toBe("/stock/NVDA/chart");
     expect(strategyRevision("0123456789abcdef")).toBe("0123456789ab");
     expect(strategyRevision(null)).toBeNull();
+  });
+});
+
+describe("chart address date (issues #473, #514)", () => {
+  const today = "2026-12-07";
+
+  it("keeps today's as_of on a link that names its origin", () => {
+    expect(chartSearch("?as_of=2026-12-07&from=screen%3Aa24b4986", today, today)).toBe("as_of=2026-12-07&from=screen%3Aa24b4986");
+    expect(chartSearch("?as_of=2026-12-07&from=strategy%3Ars%403f2a", today, today)).toBe("as_of=2026-12-07&from=strategy%3Ars%403f2a");
+  });
+
+  it("leaves today out of a plain chart address and keeps any other date", () => {
+    expect(chartSearch("?as_of=2026-12-07", today, today)).toBe("");
+    expect(chartSearch("", "2026-12-04", today)).toBe("as_of=2026-12-04");
+  });
+
+  it("drops the screener's own parameters from a chart address", () => {
+    expect(chartSearch("?screen=7&view=grid&from=screen%3A7", "2026-12-04", today)).toBe("from=screen%3A7&as_of=2026-12-04");
   });
 });

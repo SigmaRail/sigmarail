@@ -9,7 +9,7 @@ import {
   createSavedScreen,
   updateSavedScreen,
 } from "../../api/screens";
-import { InlineScreenerPanel } from "./InlineScreenerPanel";
+import { InlineScreenerPanel, type OriginScreen } from "./InlineScreenerPanel";
 import { SaveScreenDialog } from "./SaveScreenDialog";
 import type {
   IrWhereNode,
@@ -42,8 +42,8 @@ interface ScreensViewProps {
   onAsOfChange?: (date: string) => void;
   /** Applied filter chips from the address, if the screen was altered. */
   initialWhere?: IrWhereNode | null;
-  /** The saved screen ticker links name as their origin: set only while it is unedited (issue #473). */
-  chartOrigin?: ChartOrigin | null;
+  /** The loaded saved screen, which ticker links name as their origin while it is unedited (#473, #514). */
+  originScreen?: OriginScreen | null;
 }
 
 export function ScreensView({
@@ -58,7 +58,7 @@ export function ScreensView({
   onSpecChange,
   onAsOfChange,
   initialWhere,
-  chartOrigin: screenOrigin = null,
+  originScreen = null,
 }: ScreensViewProps) {
   const [selectedTemplateId, setSelectedTemplateId] = useState(initialTemplateId);
   const [asOfDate, setAsOfDate] = useState(initialAsOfDate);
@@ -247,8 +247,8 @@ export function ScreensView({
               ? (sp) => onSendToStrategy(sp, activeSaved?.name ?? defaultSaveName)
               : undefined
           }
-          onOpenTicker={(ticker) => onNavigateToChart(ticker, asOfDate, screenOrigin)}
-          chartOrigin={screenOrigin}
+          onOpenTicker={(ticker, from) => onNavigateToChart(ticker, asOfDate, from)}
+          originScreen={originScreen}
           initialViewMode={initialViewMode}
           onViewModeChange={onViewModeChange}
           initialWhere={initialWhere}

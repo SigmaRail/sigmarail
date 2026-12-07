@@ -114,6 +114,30 @@ function buildSpec(
   };
 }
 
+/** The query the panel shows for a spec as it loads, before any edit. */
+function loadedQuerySpec(spec: UniverseQueryV1): UniverseQueryV1 {
+  const sorts: SortSpec[] = (spec.order_by ?? []).map((ob) =>
+    ob.field
+      ? { field: ob.field, direction: (ob.direction === "asc" ? "asc" : "desc") as "asc" | "desc" }
+      : { expr: ob.expr, direction: (ob.direction === "asc" ? "asc" : "desc") as "asc" | "desc" },
+  );
+  return buildSpec(spec, stripIds(treeFrom(spec.where)), sorts, spec.limit_per_day || DEFAULT_LIMIT);
+}
+
+/** A saved screen a ticker's chart link may name as its origin (issue #473). */
+export type OriginScreen = { id: string; spec: UniverseQueryV1 };
+
+/**
+ * The origin a ticker link names: the saved screen, while the query the panel runs is the one
+ * that screen loads to (#514). The stored spec and the panel's query differ in form (the panel
+ * fills in a default sort, the projected sort field and a limit), so they are compared after
+ * the same normalisation, never as stored.
+ */
+export function screenLinkOrigin(query: UniverseQueryV1, screen: OriginScreen | null | undefined): ChartOrigin | null {
+  if (!screen) return null;
+  return JSON.stringify(query) === JSON.stringify(loadedQuerySpec(screen.spec)) ? { kind: "screen", id: screen.id } : null;
+}
+
 function rankRows(rows: RankedRow[] | undefined): RankedRow[] {
   if (!rows) return [];
   return rows.map((r, i) => ({ ...r, rank: i + 1, priorRank: null, delta: null, deltaRank: null }));
@@ -150,10 +174,10 @@ interface InlineScreenerPanelProps {
   onSaveTemplate?: (spec: UniverseQueryV1) => void;
   /** Called when user wants to send current screen AST into strategy pipeline */
   onSendToStrategy?: (spec: UniverseQueryV1) => void;
-  /** Open a result row's ticker in the dedicated chart view (/stock/:ticker/chart). */
-  onOpenTicker?: (ticker: string) => void;
-  /** The saved screen a ticker's chart link names as its origin (issue #473). */
-  chartOrigin?: ChartOrigin | null;
+  /** Open a result row's ticker in the dedicated chart view, naming the link's origin. */
+  onOpenTicker?: (ticker: string, from: ChartOrigin | null) => void;
+  /** The loaded saved screen; ticker links name it as their origin while it is unedited (#473). */
+  originScreen?: OriginScreen | null;
   /** Initial results layout, from the URL (`?view=`). */
   initialViewMode?: "list" | "grid" | null;
   /** Report layout changes so the address can carry them. */
@@ -183,7 +207,7 @@ export function InlineScreenerPanel({
   onSaveTemplate,
   onSendToStrategy,
   onOpenTicker,
-  chartOrigin = null,
+  originScreen = null,
   initialViewMode,
   onViewModeChange,
   initialWhere,
@@ -270,6 +294,13 @@ export function InlineScreenerPanel({
 
   // Current query spec derived from the screen tree, sort terms, and limit
   const querySpec = buildSpec(spec, stripIds(whereRoot), sortBy, activeLimit);
+  const querySpecKey = JSON.stringify(querySpec);
+  const chartOrigin = useMemo(
+    () => screenLinkOrigin(querySpec, originScreen),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [querySpecKey, originScreen],
+  );
+  const openTicker = useCallback((ticker: string) => onOpenTicker?.(ticker, chartOrigin), [onOpenTicker, chartOrigin]);
   // The address wins when it changes (deep link, back/forward): it carries the screen.
   // Report the composed spec up so the address keeps carrying it.
   const incomingWhereProp = initialWhere ? JSON.stringify(initialWhere) : "";
@@ -474,7 +505,7 @@ export function InlineScreenerPanel({
             ticker={r.ticker}
             asOf={asOf}
             from={chartOrigin}
-            onOpen={onOpenTicker}
+            onOpen={onOpenTicker ? openTicker : undefined}
             className="text-left"
             title={`Open ${r.ticker} chart for ${asOf}`}
           />
@@ -554,7 +585,7 @@ export function InlineScreenerPanel({
       },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [asOf, fields]);
+  }, [asOf, fields, chartOrigin, openTicker]);
 
   return (
     <div className="min-w-0 w-full flex flex-col bg-card text-card-foreground">
@@ -816,7 +847,7 @@ export function InlineScreenerPanel({
             ticker={reviewTicker}
             asOfDate={asOf}
             onClose={() => setReviewTicker(null)}
-            onOpenFullChart={() => onOpenTicker?.(reviewTicker)}
+            onOpenFullChart={() => openTicker(reviewTicker)}
           />
         ) : null}
       </div>
