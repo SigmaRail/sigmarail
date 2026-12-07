@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS daily_valuation
     `marketcap` Nullable(Float64),
     `pb` Nullable(Float64),
     `pe` Nullable(Float64),
-    `ps` Nullable(Float64)
+    `ps` Nullable(Float64),
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

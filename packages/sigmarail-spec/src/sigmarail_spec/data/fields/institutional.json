@@ -2,6 +2,17 @@
   "domain": "institutional",
   "fields": [
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.screener_ownership_daily.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "screener_ownership_daily.build_id",
+      "table": "screener_ownership_daily",
+      "type": "UInt64"
+    },
+    {
       "column": "date",
       "description": "Trading date",
       "id": "sigmarail.field.screener_ownership_daily.date.date",

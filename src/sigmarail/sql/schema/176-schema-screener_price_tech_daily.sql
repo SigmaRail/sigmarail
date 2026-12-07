@@ -131,7 +131,8 @@ CREATE TABLE IF NOT EXISTS screener_price_tech_daily
     `famaindustry` String COMMENT 'Fama-French industry (Sharadar tickers.famaindustry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none',
     `sicsector` String COMMENT 'SIC sector (Sharadar tickers.sicsector) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none',
     `sicindustry` String COMMENT 'SIC industry (Sharadar tickers.sicindustry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none; the key joining industry_group_strength',
-    `classification_pit` Bool DEFAULT false COMMENT 'True when the classification snapshot this row read was observed within one session of its date: observed_on on or after the snapshot date and no later than the next weekday (ADR 0047 rule 4). False for a seed, a backfill, a rewritten row or no snapshot. Never unknown.'
+    `classification_pit` Bool DEFAULT false COMMENT 'True when the classification snapshot this row read was observed within one session of its date: observed_on on or after the snapshot date and no later than the next weekday (ADR 0047 rule 4). False for a seed, a backfill, a rewritten row or no snapshot. Never unknown.',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

@@ -185,9 +185,9 @@ def test_transform_projects_estimates_by_release_time(migrated):
     columns = ", ".join(
         r[0] for r in migrated.query(
             "SELECT name FROM system.columns WHERE database = currentDatabase()"
-            " AND table = 'ext_analyst_estimates_screener_estimates_daily' ORDER BY position"
+            " AND table = 'ext_analyst_estimates_screener_estimates_daily' AND name != 'build_id' ORDER BY position"
         ).result_rows
-    )
+    )  # build_id is written by the populate, not the view (ADR 0068 rule 10)
     migrated.command(
         f"INSERT INTO ext_analyst_estimates_screener_estimates_daily ({columns}) SELECT {columns}"
         " FROM xform_screener_estimates_daily(chunk_start_date = '2024-01-01', chunk_end_date = '2024-01-31')"

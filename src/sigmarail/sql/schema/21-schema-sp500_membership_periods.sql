@@ -2,7 +2,8 @@ CREATE TABLE IF NOT EXISTS sp500_membership_periods
 (
     `ticker` LowCardinality(String) COMMENT 'Ticker Symbol, matching sp500 table.',
     `member_start_date` Date COMMENT 'The date the ticker was added to the S&P 500.',
-    `member_end_date` Date COMMENT 'The date the ticker was removed from the S&P 500. A far future date (e.g., 2999-12-31) indicates current membership.'
+    `member_end_date` Date COMMENT 'The date the ticker was removed from the S&P 500. A far future date (e.g., 2999-12-31) indicates current membership.',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree
 ORDER BY (ticker, member_start_date)

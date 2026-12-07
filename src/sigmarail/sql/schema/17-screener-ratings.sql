@@ -60,7 +60,8 @@ CREATE TABLE IF NOT EXISTS screener_ratings
     `is_bull_market` Bool COMMENT 'Market in bull regime (from market_regime_signals)',
     `is_leading_industry` Bool COMMENT 'Industry in top quartile (industry_group_rank >= 75; percent_rank of industry avg RS, higher = stronger)',
     `is_stage_2_advancing` Bool COMMENT 'In Weinstein Stage 2 [Stan Weinstein]',
-    `lastupdated` DateTime DEFAULT now() COMMENT 'Timestamp when this record was calculated and inserted'
+    `lastupdated` DateTime DEFAULT now() COMMENT 'Timestamp when this record was calculated and inserted',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

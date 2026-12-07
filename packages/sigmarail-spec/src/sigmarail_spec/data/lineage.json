@@ -376,6 +376,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.accumulation_distribution_rating.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -742,6 +751,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.arq.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -942,6 +960,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.arq_derived.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -1230,6 +1257,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.art.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -1422,6 +1458,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.art_derived.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -1746,6 +1791,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.ary.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -1938,6 +1992,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.ary_derived.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -2029,6 +2092,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.asset_returns_daily.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -2202,6 +2274,15 @@
           ],
           "name": "last_populated",
           "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.broad_market_breadth.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -2257,6 +2338,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.broad_market_breadth_weekly.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -2301,6 +2391,15 @@
           ],
           "name": "ticker",
           "type": "LowCardinality(String)"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.broad_market_constituents.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -4603,6 +4702,15 @@
           ],
           "name": "art_cash_posture_disagree",
           "type": "Nullable(Int8)"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.daily_fundamentals.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -5150,6 +5258,15 @@
           ],
           "name": "atr_14_pct",
           "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.daily_metrics.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -6167,6 +6284,15 @@
           ],
           "name": "independent_risk_score",
           "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.daily_metrics_derived.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -6208,6 +6334,15 @@
           ],
           "name": "trade_day_num",
           "type": "UInt32"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.daily_price_sequence.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -6364,6 +6499,15 @@
           ],
           "name": "closeunadj",
           "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.daily_prices.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -6491,6 +6635,15 @@
           ],
           "name": "ps",
           "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.daily_valuation.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -6593,6 +6746,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.enhanced_bear_market_signals.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -6796,6 +6958,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.factor_residuals.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -6954,6 +7125,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.group_strength_daily.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -7035,6 +7215,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.industry_group_strength.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -8098,6 +8287,15 @@
           ],
           "name": "vix_above_sma200d",
           "type": "UInt8"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.market_context_daily.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -8375,6 +8573,15 @@
           ],
           "name": "last_populated",
           "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.market_regime_signals.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -8979,6 +9186,15 @@
           ],
           "name": "clamp_override_zweig_fires",
           "type": "UInt8"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.market_regime_signals_daily.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -9165,6 +9381,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.market_trend_template.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -9690,6 +9915,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.minervini_trend_template.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -9937,6 +10171,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.mrq.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -10057,6 +10300,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.mrq_derived.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -10446,6 +10698,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.mrt.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -10734,6 +10995,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.mrt_derived.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -10980,6 +11250,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.mry.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -11112,6 +11391,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.mry_derived.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -11558,6 +11846,15 @@
           ],
           "name": "insider_sentiment_90d",
           "type": "Enum8('neutral' = 0, 'net_buy' = 1, 'net_sell' = 2)"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.ownership_signals_daily.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -11925,6 +12222,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.regime_signals_canonical.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -12202,6 +12508,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.relative_strength.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -12398,6 +12713,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.relative_strength_base.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -12608,6 +12932,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.relative_strength_ranks.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -12673,6 +13006,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.sata_score.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -12882,6 +13224,15 @@
           ],
           "name": "factor_r2_252d",
           "type": "Nullable(Float32)"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.screener_factor_daily.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -13109,6 +13460,15 @@
           ],
           "name": "created_at",
           "type": "DateTime"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.screener_forecast_models_daily.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -13236,6 +13596,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.screener_forward_returns_daily.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -15419,6 +15788,15 @@
           ],
           "name": "art_cash_posture_disagree",
           "type": "Nullable(Int8)"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.screener_fundamentals_daily.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -15746,6 +16124,15 @@
           ],
           "name": "insider_last_filingdate",
           "type": "Nullable(Date)"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.screener_ownership_daily.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -17440,6 +17827,15 @@
           ],
           "name": "classification_pit",
           "type": "Bool"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.screener_price_tech_daily.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -17891,6 +18287,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.screener_ratings.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -18471,6 +18876,15 @@
           ],
           "name": "obv_score",
           "type": "Float32"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.screener_ratings_daily.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -18918,6 +19332,15 @@
           ],
           "name": "breakout_strength",
           "type": "Float32"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.screener_stage_weekly_daily.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -19616,6 +20039,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.screener_vcp_pivot_daily.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -19708,6 +20140,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.sector_factor_residuals_daily.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -22343,6 +22784,15 @@
           ],
           "name": "member_end_date",
           "type": "Date"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.sp500_membership_periods.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -22991,6 +23441,15 @@
           ],
           "name": "open",
           "type": "Float32"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.stage_analysis.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -23315,6 +23774,15 @@
           ],
           "name": "entry_gate",
           "type": "Nullable(UInt8)"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.symbol_technical_features_daily.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -23550,6 +24018,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.technical_ratings.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -23708,6 +24185,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.ticker_classification_daily.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -23889,6 +24375,15 @@
           "lineage_roots": [],
           "name": "lastupdated",
           "type": "DateTime"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.ticker_rvab_daily.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -24690,6 +25185,15 @@
           ],
           "name": "atr_10w_pct",
           "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.weekly_metrics.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [
@@ -25330,6 +25834,15 @@
           ],
           "name": "stage_transition_state",
           "type": "Tuple(\n        UInt8,\n        Array(UInt32),\n        Float64,\n        UInt32,\n        UInt8)"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.weekly_metrics_derived.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "direct_inputs": [

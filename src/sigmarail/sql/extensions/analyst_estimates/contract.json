@@ -470,6 +470,11 @@
           "comment": "street | gaap | bnri | unknown",
           "name": "eps_basis",
           "type": "LowCardinality(String)"
+        },
+        {
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "name": "build_id",
+          "type": "UInt64"
         }
       ],
       "kind": "external_extension",

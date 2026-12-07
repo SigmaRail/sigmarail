@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS mry_derived
     `netmargin_sector_rank` Nullable(Float64) COMMENT 'kind=sigmarail_derived. Sector percentile rank for MRY Net Margin (0-100).',
     `ebitdamargin_industry_rank` Nullable(Float64) COMMENT 'kind=sigmarail_derived. Industry percentile rank for MRY EBITDA Margin (0-100).',
     `ebitdamargin_sector_rank` Nullable(Float64) COMMENT 'kind=sigmarail_derived. Sector percentile rank for MRY EBITDA Margin (0-100).',
-    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.'
+    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(date)

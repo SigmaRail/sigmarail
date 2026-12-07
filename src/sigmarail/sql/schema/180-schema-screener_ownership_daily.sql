@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS screener_ownership_daily
     `insider_cluster_buy_flag` UInt8 COMMENT 'Cluster buy flag',
     `insider_days_since_open_buy` UInt16 COMMENT 'Days since last buy; 65535 if none',
     `insider_sentiment_90d` Enum8('neutral' = 0, 'net_buy' = 1, 'net_sell' = 2) COMMENT 'Insider sentiment 90d',
-    `insider_last_filingdate` Nullable(Date) COMMENT 'Latest Form 4 filingdate in window'
+    `insider_last_filingdate` Nullable(Date) COMMENT 'Latest Form 4 filingdate in window',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

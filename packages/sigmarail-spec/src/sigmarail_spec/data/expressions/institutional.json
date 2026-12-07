@@ -2,6 +2,7 @@
   "core_uri": "sigmarail-spec://v1/expressions/core",
   "domain": "institutional",
   "field_ids": [
+    "sigmarail.field.screener_ownership_daily.build_id.build_id",
     "sigmarail.field.screener_ownership_daily.date.date",
     "sigmarail.field.screener_ownership_daily.insider_cluster_buy_flag.insider_cluster_buy_flag",
     "sigmarail.field.screener_ownership_daily.insider_days_since_open_buy.insider_days_since_open_buy",

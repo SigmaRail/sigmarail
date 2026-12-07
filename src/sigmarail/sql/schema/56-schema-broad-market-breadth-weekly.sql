@@ -4,7 +4,8 @@ CREATE TABLE IF NOT EXISTS broad_market_breadth_weekly
 (
     `date` Date COMMENT 'The start date of the week (Monday)',
     `pct_sp500_above_sma40w` Nullable(Float64) COMMENT 'Percentage of S&P 500 stocks with price above their 40-week SMA.',
-    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.'
+    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

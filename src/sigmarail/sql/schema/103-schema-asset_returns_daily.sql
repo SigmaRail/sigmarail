@@ -9,7 +9,8 @@ CREATE TABLE IF NOT EXISTS asset_returns_daily
     `close_ret` Float32 COMMENT 'Close-to-close return for ticker on date (t / t-1 - 1).',
     `cash_ret` Float32 COMMENT 'Cash proxy return for the same date (BIL close-to-close); 0 if unavailable.',
     `cash_source` LowCardinality(String) COMMENT 'cash_ret provenance: bil | zero',
-    `lastupdated` DateTime DEFAULT now() COMMENT 'ReplacingMergeTree version column'
+    `lastupdated` DateTime DEFAULT now() COMMENT 'ReplacingMergeTree version column',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

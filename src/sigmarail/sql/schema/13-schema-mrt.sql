@@ -37,7 +37,8 @@ CREATE TABLE IF NOT EXISTS mrt
     `roa_sector_rank` Nullable(Float64) COMMENT 'Sector percentile rank for TTM ROA (0-100).',
     `roe_sector_rank` Nullable(Float64) COMMENT 'Sector percentile rank for TTM ROE (0-100).',
     `roic_sector_rank` Nullable(Float64) COMMENT 'Sector percentile rank for TTM ROIC (0-100).',
-    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.'
+    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(date)

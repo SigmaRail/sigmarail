@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS minervini_trend_template
     `tt_all_conditions_light` UInt8 COMMENT '1 when light-mode conditions are satisfied',
     `tt_all_conditions_enhanced` UInt8 COMMENT '1 when enhanced (150d) conditions are satisfied',
     `tt_buy_signal` UInt8 COMMENT '1 when Trend Template conditions are met alongside a SMA20 crossover',
-    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record'
+    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

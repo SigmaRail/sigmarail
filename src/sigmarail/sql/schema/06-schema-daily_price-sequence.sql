@@ -1,7 +1,8 @@
 CREATE TABLE IF NOT EXISTS daily_price_sequence
 (
     `date` Date COMMENT 'Trading session date',
-    `trade_day_num` UInt32 COMMENT 'Monotonic trading-day index (used for closed-week tests and windowing)'
+    `trade_day_num` UInt32 COMMENT 'Monotonic trading-day index (used for closed-week tests and windowing)',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree
 ORDER BY (date)

@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS mrt_derived
     `capex_to_ocf_industry_rank` Nullable(Float64) COMMENT 'kind=sigmarail_derived. Industry percentile rank for capex_to_ocf (0-100).',
     `capex_to_ocf_sector_rank` Nullable(Float64) COMMENT 'kind=sigmarail_derived. Sector percentile rank for capex_to_ocf (0-100).',
     `cash_posture` Nullable(Int8) COMMENT 'kind=sigmarail_derived. 2=high_reinvestment (capex_to_ocf>=0.5 & ncfo>0); 1=moderate (0.2<=ratio<0.5); 0=low_capex (ratio<0.2 & ncfo>0); NULL if ncfo null/<=0.',
-    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.'
+    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(date)

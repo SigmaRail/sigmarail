@@ -216,10 +216,45 @@ class TestChunkInsert:
 
 
 class TestRunTransformFile:
+    @staticmethod
+    def _client(columns, calls):
+        class FakeClient:
+            def query(self, sql, parameters=None, settings=None):
+                return type("Result", (), {"result_rows": [[name] for name in columns]})()
+
+            def command(self, sql, parameters=None, settings=None):
+                calls.append(sql)
+
+        return FakeClient()
+
+    def test_a_target_with_build_id_gets_named_columns_and_zero(self):
+        from sigmarail.transform_sql import parse_transform, run_transform_file
+
+        spec = parse_transform(VIEW_SQL)
+        target = list(spec.columns or ["ticker", "date", "rs"]) + ["build_id"]
+        calls = []
+        run_transform_file(self._client(target, calls), VIEW_SQL, {"chunk_start_date": "a", "chunk_end_date": "b"})
+        insert = calls[-1]
+        assert insert.startswith(f"INSERT INTO {spec.target} (" + ", ".join(target) + ") SELECT *, toUInt64(0) FROM ")
+        calls.clear()
+        run_transform_file(self._client(target, calls), VIEW_SQL, {"chunk_start_date": "a", "chunk_end_date": "b"}, build_id=7)
+        assert "SELECT *, toUInt64(7) FROM " in calls[-1]
+
+    def test_a_legacy_insert_into_a_build_id_target_is_refused(self):
+        from sigmarail.transform_sql import run_transform_file
+
+        calls = []
+        with pytest.raises(ValueError, match="legacy INSERT transform cannot set"):
+            run_transform_file(self._client(["ticker", "build_id"], calls), INSERT_SQL, {"chunk_start_date": "a", "chunk_end_date": "b"})
+        assert calls == []
+
     def test_insert_shape_sends_body_with_parameters(self):
         calls = []
 
         class FakeClient:
+            def query(self, sql, parameters=None, settings=None):
+                return type("Result", (), {"result_rows": []})()  # target absent: no build_id
+
             def command(self, sql, parameters=None, settings=None):
                 calls.append((sql, parameters))
 
@@ -236,6 +271,9 @@ class TestRunTransformFile:
         calls = []
 
         class FakeClient:
+            def query(self, sql, parameters=None, settings=None):
+                return type("Result", (), {"result_rows": []})()  # target absent: no build_id
+
             def command(self, sql, parameters=None, settings=None):
                 calls.append(sql)
 
@@ -251,6 +289,9 @@ class TestRunTransformFile:
         calls = []
 
         class FakeClient:
+            def query(self, sql, parameters=None, settings=None):
+                return type("Result", (), {"result_rows": []})()  # target absent: no build_id
+
             def command(self, sql, parameters=None, settings=None):
                 calls.append(sql)
 
@@ -275,6 +316,9 @@ AS SELECT 'A' AS ticker"""
         calls = []
 
         class FakeClient:
+            def query(self, sql, parameters=None, settings=None):
+                return type("Result", (), {"result_rows": []})()  # target absent: no build_id
+
             def command(self, sql):
                 calls.append(sql)
 

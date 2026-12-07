@@ -48,7 +48,8 @@ CREATE TABLE IF NOT EXISTS regime_signals_canonical
     `s_mom_6m_self` Float32 COMMENT 'Normalized [0,1]: momentum (rolling z-score -> sigmoid)',
     `s_rvol_self_raw` Nullable(Float64) COMMENT 'Raw: realized vol (e.g. 10d stddev of returns) for ticker',
     `s_rvol_self` Float32 COMMENT 'Normalized [0,1]: relative volatility stress (rolling z-score -> sigmoid; shorter window)',
-    `lastupdated` DateTime DEFAULT now() COMMENT 'ReplacingMergeTree version column'
+    `lastupdated` DateTime DEFAULT now() COMMENT 'ReplacingMergeTree version column',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

@@ -9,7 +9,8 @@ CREATE TABLE IF NOT EXISTS enhanced_bear_market_signals
     `bear_market_score` Float64 COMMENT 'Bear market severity score (0-100, higher = more severe)',
     `primary_condition` LowCardinality(String) COMMENT 'Primary condition that triggered bear market detection',
     `confirmation_conditions` LowCardinality(String) COMMENT 'Additional conditions that confirmed bear market',
-    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp when this record was calculated and inserted'
+    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp when this record was calculated and inserted',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

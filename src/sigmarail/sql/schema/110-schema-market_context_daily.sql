@@ -92,7 +92,8 @@ CREATE TABLE IF NOT EXISTS market_context_daily
     `svxy_vs_vix_basis` Nullable(Float64) COMMENT 'SVXY/VIX basis (backwardation proxy)',
     `vix_contango_proxy` UInt8 COMMENT '1 if UVXY basis > SVXY basis (contango)',
     `vix_spike_flag` UInt8 COMMENT '1 if VIX ATR% > 1.5x 20d avg',
-    `vix_above_sma200d` UInt8 COMMENT '1 if VIX > SMA200'
+    `vix_above_sma200d` UInt8 COMMENT '1 if VIX > SMA200',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS relative_strength
     `momentum_rank` UInt32 COMMENT 'Rank by blended_pct within the shared universe for the date (1 = highest momentum; rows with no performance history rank last).',
     `price_relative_ratio` Nullable(Float64) COMMENT 'Price relative ratio versus SPY (closeadj / spy_closeadj).',
     `price_relative_ratio_rebased` Nullable(Float64) COMMENT 'Price relative ratio rebased to 100 using the first available value.',
-    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.'
+    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

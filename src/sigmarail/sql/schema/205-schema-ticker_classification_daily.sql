@@ -16,7 +16,8 @@ CREATE TABLE IF NOT EXISTS ticker_classification_daily
     `exchange` LowCardinality(String) COMMENT 'Primary exchange (from tickers.exchange). Empty on rows written before ADR 0047 unless backfilled.',
     `category` LowCardinality(String) COMMENT 'Security category (from tickers.category), the input of security_type (ADR 0016). Empty on rows written before ADR 0047 unless backfilled.',
     `observed_on` Date COMMENT 'New York date on which the tickers row was read (ADR 0047). 1970-01-01 on rows written before ADR 0047: their read date is not known.',
-    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.'
+    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

@@ -159,7 +159,8 @@ CREATE TABLE IF NOT EXISTS daily_fundamentals
     `art_capex_to_ocf_industry_rank` Nullable(Float64) COMMENT 'kind=delivery_projection. Industry rank of ART capex_to_ocf.',
     `art_capex_to_ocf_sector_rank` Nullable(Float64) COMMENT 'kind=delivery_projection. Sector rank of ART capex_to_ocf.',
     `art_cash_posture` Nullable(Int8) COMMENT 'kind=delivery_projection. From art_derived cash_posture.',
-    `art_cash_posture_disagree` Nullable(Int8) COMMENT 'kind=delivery_projection. From art_derived: ART vs MRT cash_posture disagree.'
+    `art_cash_posture_disagree` Nullable(Int8) COMMENT 'kind=delivery_projection. From art_derived: ART vs MRT cash_posture disagree.',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

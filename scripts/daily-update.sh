@@ -110,6 +110,19 @@ if ! run_step "Derived metrics population" "${POPULATE_COMMAND[@]}" --metrics al
   exit 1
 fi
 
+# Weekly lineage audit (ADR 0068 rule 10). Off until its production cost is measured and
+# reported on #411; set SIGMARAIL_LINEAGE_AUDIT_WEEKDAY to an ISO weekday (1 = Monday) to enable.
+# Exit 3 means pieces failed and their state rows were deleted; the next populate rebuilds them.
+if [[ -n "${SIGMARAIL_LINEAGE_AUDIT_WEEKDAY:-}" && "$(date +%u)" == "${SIGMARAIL_LINEAGE_AUDIT_WEEKDAY}" ]]; then
+  run_step "Lineage audit" "${POPULATE_COMMAND[@]}" --audit --mode prod
+  audit_status=$?
+  if [[ $audit_status -eq 3 ]]; then
+    notify "SigmaRail lineage audit" "Pieces failed the audit; the next populate rebuilds them"
+  elif [[ $audit_status -ne 0 ]]; then
+    notify "SigmaRail update warning" "Lineage audit failed (exit $audit_status); data is updated"
+  fi
+fi
+
 # Five-minute bars are an optional extension. A failure here is reported but does not
 # fail the Sharadar update that has already completed.
 if [[ -s "${SIGMARAIL_ALPACA_CREDENTIALS_FILE:-}" ]]; then

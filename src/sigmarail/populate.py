@@ -33,6 +33,7 @@ from sigmarail.config import (
     get_database_config,
     get_project_root,
 )
+from sigmarail.build_id import BUILD_ID_COLUMN, new_build_id
 from sigmarail.transform_sql import (
     TransformSpec,
     chunk_insert_sql,
@@ -193,6 +194,9 @@ class DataPopulator:
             raise RuntimeError(f"Failed to get ClickHouse client for mode '{app_config.mode}'")
         self._chunk_scope = None
         self.use_file_specs = False
+        # Written into every row this run inserts (ADR 0068 rule 10).
+        self.build_id = new_build_id()
+        logger.info("Populate build_id %s", self.build_id)
 
         # Define chunk size mappings
         self.chunk_size_mappings = {
@@ -626,12 +630,62 @@ class DataPopulator:
         return sql_or_spec.name
 
     def _transform_run_sql(self, sql_or_spec, params: Dict[str, Any]) -> str:
-        """Runnable SQL for a spec/chunk: small INSERT through the view, or legacy body."""
-        if isinstance(sql_or_spec, TransformSpec):
-            if sql_or_spec.shape == 'view':
-                return chunk_insert_sql(sql_or_spec, params)
-            return _rewrite_metric_sql_database_qualifier(sql_or_spec.body)
-        return _rewrite_metric_sql_database_qualifier(Path(sql_or_spec).read_text())
+        """Runnable SQL for a spec/chunk: a small INSERT through the view that writes the run's ``build_id``.
+
+        A legacy ``INSERT INTO`` body cannot write ``build_id``, so its rows would fail the lineage
+        audit on every run (ADR 0068 rule 10); it is refused. None remain in the source tree.
+        """
+        if isinstance(sql_or_spec, TransformSpec) and sql_or_spec.shape == 'view':
+            build_id = self.__dict__.setdefault('build_id', new_build_id())
+            if not self._check_build_id_column(sql_or_spec):
+                build_id = None
+            return chunk_insert_sql(sql_or_spec, params, build_id=build_id)
+        raise RuntimeError(
+            f"{self._transform_label(sql_or_spec)} is a legacy INSERT transform, which cannot write "
+            f"{BUILD_ID_COLUMN}; define it as an xform_* view (ADR 0068 rule 10)"
+        )
+
+    def _check_build_id_column(self, spec: TransformSpec) -> bool:
+        """Whether ``spec``'s target takes the run's ``build_id``; fail when a schema target can't.
+
+        Every target defined in the schema files has the column (ADR 0068 rule 10), so a schema
+        target without it is a missing migration and the run stops rather than write rows the
+        audit would reject. Only a registered view whose target is defined in no schema file is
+        written without the column, with a warning. A view inserted without a column list takes
+        the id by position, so there the column must also be the target's last insertable one.
+        Checked once per target and run.
+        """
+        checked = self.__dict__.setdefault('_build_id_checked', {})
+        if spec.target in checked:
+            return checked[spec.target]
+        names = [
+            row[0]
+            for row in self.client.query(
+                "SELECT name FROM system.columns WHERE database = currentDatabase() "
+                "AND table = {table:String} AND default_kind NOT IN ('MATERIALIZED', 'ALIAS', 'EPHEMERAL') "
+                "ORDER BY position",
+                parameters={'table': spec.target},
+            ).result_rows
+        ]
+        if BUILD_ID_COLUMN not in names:
+            schema_targets = getattr(self, 'allowed_transform_targets', None)
+            if schema_targets is None or spec.target in schema_targets:
+                raise RuntimeError(
+                    f"{spec.target} has no {BUILD_ID_COLUMN} column; apply the schema (sigmarail-schema --apply) first"
+                )
+            logger.warning(
+                "%s is defined in no schema file and has no %s column; its rows are written without one",
+                spec.target, BUILD_ID_COLUMN,
+            )
+            checked[spec.target] = False
+            return False
+        if not spec.columns and names[-1] != BUILD_ID_COLUMN:
+            raise RuntimeError(
+                f"{spec.target}: {spec.view_name} inserts by position, but {BUILD_ID_COLUMN} is not the "
+                f"target's last column ({names[-1]} is)"
+            )
+        checked[spec.target] = True
+        return True
 
     def _execute_transform_without_params(self, sql_or_spec) -> bool:
         """Execute a SQL transform that doesn't use parameters (like preprocessing files)."""
@@ -2056,6 +2110,38 @@ class DataPopulator:
             logger.error(f"Error during table rebuild: {e}")
             return False
 
+def _run_audit(populator: 'DataPopulator', *, apply: bool) -> int:
+    """``--audit``: audit every transform target of the selected modules (ADR 0068 rule 10)."""
+    from sigmarail.lineage_audit import audit
+
+    targets = sorted({
+        spec.target
+        for spec in discover_transform_specs(modules=populator.modules)
+        if spec.target and not populator._spec_deprecated(spec)
+    })
+    started = time.monotonic()
+    report = audit(populator.client, targets, apply=apply)
+    elapsed = time.monotonic() - started
+    checked = sum(report.checked.values())
+    print(
+        f"Lineage audit: {checked} pieces in {len(report.checked)} targets checked, "
+        f"{len(report.findings)} failed, {len(report.skipped)} targets skipped, "
+        f"{len(report.errors)} not audited, {elapsed:.0f}s",
+        flush=True,
+    )
+    for finding in report.findings:
+        print(f"  ✗ {finding}", flush=True)
+    for table, error in sorted(report.errors.items()):
+        print(f"  ! {table}: not audited: {error}", flush=True)
+    if report.errors:
+        return 1
+    if report.findings:
+        if apply:
+            print(f"Deleted {report.deleted} state rows; the next populate rebuilds those pieces.", flush=True)
+        return 3
+    return 0
+
+
 def main():
     """Main function for the populate command."""
     parser = argparse.ArgumentParser(
@@ -2091,6 +2177,20 @@ def main():
             'or @FILE with one or more tickers per line). Only chunked per-ticker transforms that take a '
             'ticker scope can run this way.'
         ),
+    )
+    parser.add_argument(
+        '--audit',
+        action='store_true',
+        help=(
+            'Weekly lineage audit (ADR 0068 rule 10): recompute each built piece\'s fingerprint and check '
+            'its rows carry the build_id in build_state; delete the state row of each piece that fails, '
+            'so the next run rebuilds it, and exit 3. Writes nothing else.'
+        ),
+    )
+    parser.add_argument(
+        '--audit-dry-run',
+        action='store_true',
+        help='With --audit: report failing pieces without deleting their state rows.',
     )
     args = parser.parse_args()
 
@@ -2147,6 +2247,9 @@ def main():
             for name, err in reg_errors:
                 print(f"  ⚠️ {name}: {err}", flush=True)
             return 1 if reg_errors else 0
+
+        if args.audit or args.audit_dry_run:
+            return _run_audit(populator, apply=not args.audit_dry_run)
 
         if args.fingerprint_sources:
             if os.getenv("SIGMARAIL_SKIP_SCHEMA") != "1" and not load_schema(modules=args.module):

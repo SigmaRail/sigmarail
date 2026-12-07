@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS ticker_rvab_daily
     `rvab_score` Nullable(Float64) COMMENT 'Revere RVAB: (atr_14/spy_atr_14)*coalesce(beta,1)',
     `atr_stop_baseline` Nullable(Float64) COMMENT 'closeadj - atr_14 (ATR trailing stop)',
     `above_21ema` Nullable(UInt8) COMMENT '1 when closeadj > ema21d',
-    `lastupdated` DateTime DEFAULT now() COMMENT 'ReplacingMergeTree version column'
+    `lastupdated` DateTime DEFAULT now() COMMENT 'ReplacingMergeTree version column',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

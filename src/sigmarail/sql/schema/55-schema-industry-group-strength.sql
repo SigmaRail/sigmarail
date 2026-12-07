@@ -6,7 +6,8 @@ CREATE TABLE IF NOT EXISTS industry_group_strength
     `industry` String COMMENT 'The industry group name, derived from tickers.sicindustry.',
     `avg_rs_rating` Nullable(Float64) COMMENT 'The average rs_rating of all stocks in the industry group for that day.',
     `industry_group_rank` Nullable(Float64) COMMENT 'The percentile rank of the industry group\'s avg_rs_rating against all other groups for that day (0-100).',
-    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.'
+    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

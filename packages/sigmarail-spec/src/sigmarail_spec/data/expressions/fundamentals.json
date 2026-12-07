@@ -73,6 +73,7 @@
     "sigmarail.field.screener_fundamentals_daily.ary_revenue_yoy_growth.ary_revenue_yoy_growth",
     "sigmarail.field.screener_fundamentals_daily.ary_revenue_yoy_growth_industry_rank.ary_revenue_yoy_growth_industry_rank",
     "sigmarail.field.screener_fundamentals_daily.ary_revenue_yoy_growth_sector_rank.ary_revenue_yoy_growth_sector_rank",
+    "sigmarail.field.screener_fundamentals_daily.build_id.build_id",
     "sigmarail.field.screener_fundamentals_daily.company_name.company_name",
     "sigmarail.field.screener_fundamentals_daily.date.date",
     "sigmarail.field.screener_fundamentals_daily.industry.industry",

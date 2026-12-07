@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS ownership_signals_daily
     `insider_days_since_open_sell` UInt16 COMMENT 'Days since last qualifying sell; 65535 if none',
     `insider_last_filingdate` Nullable(Date) COMMENT 'Max filingdate in 90d insider window',
     `insider_filing_lag_days` UInt16 COMMENT 'date - transactiondate of latest buy in window',
-    `insider_sentiment_90d` Enum8('neutral' = 0, 'net_buy' = 1, 'net_sell' = 2) COMMENT 'net_buy/net_sell when |net value| > $250k; else neutral'
+    `insider_sentiment_90d` Enum8('neutral' = 0, 'net_buy' = 1, 'net_sell' = 2) COMMENT 'net_buy/net_sell when |net value| > $250k; else neutral',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS symbol_technical_features_daily
     `first_up_day_date` Nullable(Date) COMMENT 'Date of first up day after pullback cycle',
     `pullback_ready` Nullable(UInt8) COMMENT '1 when drawdown_from_50d_high <= -0.05',
     `three_up_days` Nullable(UInt8) COMMENT '1 when up_days_last_3 = 3',
-    `entry_gate` Nullable(UInt8) COMMENT '1 when pullback_ready AND three_up_days AND spy_above200d'
+    `entry_gate` Nullable(UInt8) COMMENT '1 when pullback_ready AND three_up_days AND spy_above200d',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)
