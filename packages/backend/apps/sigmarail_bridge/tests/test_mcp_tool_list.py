@@ -1,0 +1,123 @@
+"""The SigmaRail MCP's tool list: version 3, data and screen tools only (#449, ADR 0025, ADR 0038).
+
+Apollo serves one tool per file in packages/mcp-server/operations/, with the file's leading comment
+as the tool description, so these tests read those files.
+"""
+
+import re
+from pathlib import Path
+
+import pytest
+from graphql import parse, validate
+
+from config.schema import schema
+
+PACKAGES = Path(__file__).resolve().parents[4]
+MCP = PACKAGES / "mcp-server"
+OPERATIONS = MCP / "operations"
+
+pytestmark = [
+    pytest.mark.django_db,
+    pytest.mark.skipif(not OPERATIONS.is_dir(), reason="the MCP package is not in this checkout"),
+]
+
+# ADR 0038 rule 4: the schema 2 authoring tools are not served.
+SCHEMA_2_TOOLS = {
+    "LintSigmaRailStrategy",
+    "ValidateSigmaRailStrategyPipeline",
+    "CompileSigmaRailStrategyPipeline",
+    "DecompileSigmaRailStrategyPipeline",
+    "CompileSigmaRailStrategyPortfolio",
+    "DecompileSigmaRailStrategyPortfolio",
+    "CompileSigmaRailStrategyPreset",
+    "ComposeSigmaRailStrategyDocument",
+    "GetSigmaRailStrategyPipelineSchema",
+    "GetSigmaRailStrategyPortfolioSchema",
+    "GetSigmaRailStrategyPresets",
+    "GetSigmaRailStrategySetupRecipes",
+    "GetSigmaRailStrategyPositionFields",
+}
+# AppTension boilerplate that has nothing to do with SigmaRail.
+DEMO_TOOLS = {
+    "GetCrudDemoItem",
+    "GetCrudDemoItems",
+    "CreateCrudDemoItem",
+    "UpdateCrudDemoItem",
+    "DeleteCrudDemoItem",
+    "GetDocuments",
+    "GetActionLogs",
+    "GetNotifications",
+    "GetSubscriptionStatus",
+}
+# Tools that still read schema 2 documents and must say so (#438 replaces the diff).
+STILL_SCHEMA_2 = {"DiffSigmaRailStrategies", "GetSigmaRailStrategyFactors"}
+V3_ORDER = [
+    "GetSigmaRailStrategyAuthoring",
+    "ValidateSigmaRailStrategy",
+    "SaveSigmaRailStrategy",
+    "SubmitSigmaRailBacktest",
+    "GetSigmaRailBacktestJob",
+    "GetSigmaRailBacktestReport",
+    "GetSigmaRailRunFacts",
+    "CompareSigmaRailBacktests",
+]
+
+
+def _tools() -> dict[str, tuple[str, str, str]]:
+    """Tool name -> (kind, description, operation source), as Apollo reads each file."""
+    tools = {}
+    for path in sorted(OPERATIONS.glob("*.graphql")):
+        lines = path.read_text().splitlines()
+        description = " ".join(line.lstrip("#").strip() for line in lines if line.startswith("#"))
+        source = "\n".join(line for line in lines if not line.startswith("#"))
+        match = re.search(r"^(query|mutation)\s+(\w+)", source, re.MULTILINE)
+        assert match, f"{path.name} has no named operation"
+        tools[match.group(2)] = (match.group(1), description, source)
+    return tools
+
+
+def test_every_tool_is_a_valid_operation_on_the_backend_schema():
+    for name, (_, _, source) in _tools().items():
+        errors = validate(schema.graphql_schema, parse(source))
+        assert not errors, f"{name}: {errors}"
+
+
+def test_no_schema_2_authoring_or_demo_tool_is_served():
+    served = set(_tools())
+    assert not served & SCHEMA_2_TOOLS
+    assert not served & DEMO_TOOLS
+    assert not any("crud" in name.lower() for name in served)
+
+
+def test_every_served_mutation_is_allowlisted():
+    allowlist = {
+        line.strip()
+        for line in (MCP / "mutation-allowlist.txt").read_text().splitlines()
+        if line.strip() and not line.startswith("#")
+    }
+    mutations = {name for name, (kind, _, _) in _tools().items() if kind == "mutation"}
+    assert mutations == allowlist
+
+
+def test_tools_that_still_read_schema_2_say_so():
+    tools = _tools()
+    for name in STILL_SCHEMA_2 | {"GetSigmaRailTemplates", "GetSigmaRailTemplate"}:
+        assert "schema 2" in tools[name][1], name
+    # Nothing else describes itself as a schema 2 tool.
+    flagged = {name for name, (_, description, _) in tools.items() if description.startswith("Legacy schema 2")}
+    assert flagged == STILL_SCHEMA_2
+
+
+def test_the_authoring_tool_names_the_version_3_tools_in_order():
+    description = _tools()["GetSigmaRailStrategyAuthoring"][1]
+    positions = [description.find(name) for name in V3_ORDER]
+    assert all(position >= 0 for position in positions), dict(zip(V3_ORDER, positions))
+    assert positions == sorted(positions)
+
+
+def test_the_mcp_instructions_name_only_served_tools():
+    instructions = (MCP / "docker-entrypoint.sh").read_text()
+    served = set(_tools())
+    named = set(re.findall(r"\b([A-Z][a-z]+(?:SigmaRail|User)\w*)\b", instructions))
+    assert "GetSigmaRailStrategyAuthoring" in named and "GetUserTenants" in named
+    assert named <= served, named - served

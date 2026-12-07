@@ -1,4 +1,4 @@
-# List canonical semantic strategy factors and their field mappings.
+# Legacy schema 2, not for version 3 strategies: lists the schema 2 semantic factors and their field mappings. Version 3 fields are in GetSigmaRailStrategyAuthoring.
 query GetSigmaRailStrategyFactors($tenantId: ID!) {
   sigmarailStrategyFactors(tenantId: $tenantId)
 }

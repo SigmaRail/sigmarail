@@ -1,4 +1,4 @@
-# Load one canonical screener or strategy template including its AST document.
+# Load one installed template including its AST document. Screener templates are UniverseQueryV1 screens; strategy templates are legacy schema 2 presets that cannot be saved or run.
 query GetSigmaRailTemplate($tenantId: ID!, $templateId: String!) {
   sigmarailTemplate(tenantId: $tenantId, templateId: $templateId)
 }
