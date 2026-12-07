@@ -20,6 +20,16 @@ describe('Studio app manifest (#477)', () => {
     expect(manifest.display).toBe('standalone');
   });
 
+  it('opens at the app root and owns every Studio address', () => {
+    expect(manifest.id).toBe('/');
+    expect(manifest.start_url).toBe('/');
+    expect(manifest.scope).toBe('/');
+  });
+
+  it("matches the page's theme colour, so a regular browser's toolbar is unchanged", () => {
+    expect(manifest.theme_color).toBe(metaContent('theme-color'));
+  });
+
   it('lists icons that exist in public/', () => {
     expect(manifest.icons.length).toBeGreaterThan(0);
     for (const icon of manifest.icons) {
