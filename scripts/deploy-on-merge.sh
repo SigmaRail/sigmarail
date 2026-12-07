@@ -90,11 +90,17 @@ busy_reason() {
       # take_slot does, so a stale holder is cleared rather than deferring forever, and
       # gives it straight back. take_slot is still the real check before the recreate. The
       # reason names only the holder's kind, so it reads the same every run and the
-      # deferral is printed once.
+      # deferral is printed once. A kill between the probe's acquire and release leaves the
+      # slot held for at most its 60 s hold, after which the next acquirer clears it. A dry
+      # run only reads the slot's status and changes nothing.
       local rc holder
-      "$SLOT" acquire deploy-probe 0 60 >/dev/null 2>&1
-      rc=$?
-      if [ "$rc" = 0 ]; then
+      if [ "$DRY_RUN" = 1 ]; then
+        case "$("$SLOT" status 2>/dev/null)" in held:*) rc=3 ;; *) rc=0 ;; esac
+      else
+        "$SLOT" acquire deploy-probe 0 60 >/dev/null 2>&1
+        rc=$?
+      fi
+      if [ "$rc" = 0 ] && [ "$DRY_RUN" != 1 ]; then
         "$SLOT" release deploy-probe >/dev/null 2>&1
       elif [ "$rc" = 3 ]; then
         holder="$("$SLOT" status 2>/dev/null | sed -n 's/^held: [^|]*|\([^|]*\)|.*/\1/p')"

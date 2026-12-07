@@ -18,7 +18,7 @@ def _function(name: str) -> str:
     return match.group(0)
 
 
-def _busy_reason(tmp_path: Path, acquire_rc: int, status: str) -> tuple[str, list[str]]:
+def _busy_reason(tmp_path: Path, acquire_rc: int, status: str, dry_run: int = 0) -> tuple[str, list[str]]:
     """Run busy_reason against a stub docker-slot.sh; no Docker is touched.
 
     The stub's acquire exits with acquire_rc (0 free, or a stale holder it cleared; 3 a real
@@ -35,7 +35,7 @@ def _busy_reason(tmp_path: Path, acquire_rc: int, status: str) -> tuple[str, lis
         "esac\n"
     )
     slot.chmod(0o755)
-    program = f'SLOT="{slot}"\n{_function("busy_reason")}busy_reason backtest-worker\n'
+    program = f'SLOT="{slot}"\nDRY_RUN={dry_run}\n{_function("busy_reason")}busy_reason backtest-worker\n'
     # The deploy script reads only the reason it prints, never the exit status.
     result = subprocess.run(["/bin/bash", "-c", program], capture_output=True, text=True, check=False)
     calls = log.read_text().splitlines() if log.exists() else []
@@ -67,6 +67,18 @@ def test_a_slot_error_leaves_the_decision_to_take_slot(tmp_path: Path) -> None:
     got, calls = _busy_reason(tmp_path, 2, "free")
     assert got == ""
     assert not any(call.startswith("release") for call in calls)
+
+
+def test_a_dry_run_only_reads_the_slot(tmp_path: Path) -> None:
+    # The probe would acquire and release the slot; a dry run never does either.
+    (tmp_path / "held").mkdir()
+    (tmp_path / "free").mkdir()
+    got, calls = _busy_reason(tmp_path / "held", 0, "held: 1|test|ci-1|1765127400|-|1765129200|end", dry_run=1)
+    assert got == "a test run holds the Docker slot"
+    assert set(calls) == {"status"}
+    got, calls = _busy_reason(tmp_path / "free", 0, "free", dry_run=1)
+    assert got == ""
+    assert set(calls) == {"status"}
 
 
 def test_the_reason_reads_the_same_whoever_owns_a_test_run(tmp_path: Path) -> None:
