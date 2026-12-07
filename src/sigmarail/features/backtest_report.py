@@ -660,9 +660,15 @@ def v3_trades_by_setup(v3_sessions: Any) -> dict[str, Any] | None:
     fees separately; open trades are only counted.
     Splits rescale the held quantity, so cash in lieu of fractional shares is not counted.
     Runs recorded before ADR 0040 have no setups and group under ``null``.
+
+    Each trade also carries ``entry_setup`` and ``setup_source``, and ``by_entry_setup`` groups
+    on it: the recorded setup where there is one, else the id of the Alpha rule whose insight
+    the trace shows for the symbol at entry, which is what ADR 0040 rule 1 makes the setup when
+    a rule names none (#452).
     """
     if not isinstance(v3_sessions, dict) or v3_sessions.get("kind") != "sigmarail.v3.sessions":
         return None
+    alpha_rules = _v3_alpha_insight_rules(v3_sessions)
     events: list[tuple[str, int, int, dict[str, Any]]] = []
     for order in v3_sessions.get("orders") or []:
         if not isinstance(order, dict):
@@ -671,6 +677,7 @@ def v3_trades_by_setup(v3_sessions: Any) -> dict[str, Any] | None:
             if isinstance(event, dict) and event.get("fill_quantity") and event.get("time"):
                 events.append((str(event["time"]), 1, int(order.get("order_id") or 0), {
                     "symbol": str(order.get("symbol") or ""), "setup": order.get("setup"),
+                    "session": str(order.get("submitted_for") or str(event["time"])[:10]),
                     "quantity": int(event["fill_quantity"]), "price": float(event.get("fill_price") or 0.0),
                     "fee": float(event.get("fee") or 0.0)}))
     for action in v3_sessions.get("corporate_actions") or []:
@@ -692,7 +699,9 @@ def v3_trades_by_setup(v3_sessions: Any) -> dict[str, Any] | None:
         if trade is None:
             if quantity < 0:
                 continue  # a sell with no recorded opening fill; nothing to attribute
+            entry_setup, source = _entry_setup(event["setup"], alpha_rules.get(symbol), event["session"])
             trade = open_trades[symbol] = {"symbol": symbol, "setup": event["setup"], "entry_time": time,
+                                           "entry_setup": entry_setup, "setup_source": source,
                                            "quantity": 0, "cost": 0.0, "pnl": 0.0, "fees": 0.0}
         trade["fees"] += event["fee"]
         if quantity > 0:
@@ -706,36 +715,113 @@ def v3_trades_by_setup(v3_sessions: Any) -> dict[str, Any] | None:
         trade["quantity"] -= sold
         if trade["quantity"] == 0:
             closed.append({"symbol": symbol, "setup": trade["setup"], "entry_time": trade["entry_time"],
-                           "exit_time": time, "gross_pnl": round(trade["pnl"], 2), "fees": round(trade["fees"], 2)})
+                           "exit_time": time, "gross_pnl": round(trade["pnl"], 2), "fees": round(trade["fees"], 2),
+                           "entry_setup": trade["entry_setup"], "setup_source": trade["setup_source"]})
             del open_trades[symbol]
 
+    by_entry_setup = _group_trades(closed, open_trades.values(), "entry_setup")
+    sources: dict[str, int] = {}
+    for trade in [*closed, *open_trades.values()]:
+        sources[trade["setup_source"]] = sources.get(trade["setup_source"], 0) + 1
+    for row in by_entry_setup:
+        row["setup_sources"] = sorted({t["setup_source"] for t in [*closed, *open_trades.values()]
+                                       if t["entry_setup"] == row["entry_setup"]})
+    return {
+        "definition": "trades grouped by pos.entry_setup (ADR 0040); closed trades' gross realized P&L "
+                      "at average cost, fees separate; open trades counted only",
+        "by_setup": _group_trades(closed, open_trades.values(), "setup"),
+        "closed_trades": closed,
+        "by_entry_setup": by_entry_setup,
+        "setup_sources": {source: {"trades": count, "meaning": SETUP_SOURCES[source]}
+                          for source, count in sorted(sources.items())},
+        "entry_setup_definition": (
+            "entry_setup is the setup that opened the trade: the order's recorded setup "
+            "(setup_source order), else the setup the trace's Alpha insight for the symbol at entry named "
+            "(insight), else the id of the Alpha rule whose insight the trace shows for "
+            "the symbol at entry (alpha_rule; ADR 0040 rule 1 makes the rule id the setup when a "
+            "rule names none), else null (not_recorded)."),
+    }
+
+
+SETUP_SOURCES = {
+    "order": "the opening order recorded the setup (ADR 0040)",
+    "alpha_rule": "the run recorded no setup on the order (runs before ADR 0040 recorded none); "
+                  "this is the id of the Alpha rule whose insight the trace shows for the symbol "
+                  "at entry, which ADR 0040 makes the setup when a rule names none",
+    "insight": "the opening order recorded no setup; this is the setup the trace's Alpha insight "
+               "for the symbol at entry named",
+    "not_recorded": "the run recorded no setup and its trace names no Alpha insight for the "
+                    "symbol at entry, so the setup is unknown",
+}
+
+
+def _group_trades(closed: list[dict[str, Any]], open_trades: Any, key: str) -> list[dict[str, Any]]:
+    """Closed and open trades grouped on ``key``: counts, wins, losses, gross P&L and fees."""
     groups: dict[Any, dict[str, Any]] = {}
 
-    def group(setup: Any) -> dict[str, Any]:
-        return groups.setdefault(setup, {"setup": setup, "closed": 0, "open": 0, "wins": 0, "losses": 0,
+    def group(value: Any) -> dict[str, Any]:
+        return groups.setdefault(value, {key: value, "closed": 0, "open": 0, "wins": 0, "losses": 0,
                                          "gross_pnl": 0.0, "fees": 0.0})
 
     for trade in closed:
-        g = group(trade["setup"])
+        g = group(trade[key])
         g["closed"] += 1
         g["wins"] += trade["gross_pnl"] > 0
         g["losses"] += trade["gross_pnl"] < 0
         g["gross_pnl"] += trade["gross_pnl"]
         g["fees"] += trade["fees"]
-    for trade in open_trades.values():
-        group(trade["setup"])["open"] += 1
+    for trade in open_trades:
+        group(trade[key])["open"] += 1
     rows = []
-    for g in sorted(groups.values(), key=lambda g: (g["setup"] is None, str(g["setup"]))):
+    for g in sorted(groups.values(), key=lambda g: (g[key] is None, str(g[key]))):
         g["gross_pnl"] = round(g["gross_pnl"], 2)
         g["fees"] = round(g["fees"], 2)
         g["win_rate"] = (g["wins"] / g["closed"]) if g["closed"] else None
         rows.append(g)
-    return {
-        "definition": "trades grouped by pos.entry_setup (ADR 0040); closed trades' gross realized P&L "
-                      "at average cost, fees separate; open trades counted only",
-        "by_setup": rows,
-        "closed_trades": closed,
-    }
+    return rows
+
+
+def _v3_alpha_insight_rules(v3_sessions: dict[str, Any]) -> dict[str, list[tuple[str, str, Any]]]:
+    """Per symbol, each session's Alpha insight from the trace: (session, rule id, setup).
+
+    Since ADR 0040 one rule sets a symbol's insight per decision; before it the last matching
+    rule's insight was kept, so the last insight effect in rule order is the one that stood.
+    """
+    found: dict[str, list[tuple[str, str, Any]]] = {}
+    for record in v3_sessions.get("slot_records") or []:
+        if not isinstance(record, dict) or not isinstance(record.get("alpha"), list):
+            continue
+        session = str(record.get("session") or "")
+        for entry in record["alpha"]:
+            if not isinstance(entry, dict):
+                continue
+            winner = None
+            for rule in entry.get("rules") or []:
+                if not isinstance(rule, dict) or rule.get("status") != "matched":
+                    continue
+                for effect in rule.get("effects") or []:
+                    if isinstance(effect, dict) and effect.get("kind") == "insight":
+                        winner = (session, str(rule.get("id") or ""), effect.get("setup"))
+            if winner is not None and winner[1]:
+                found.setdefault(str(entry.get("symbol") or ""), []).append(winner)
+    for rows in found.values():
+        rows.sort(key=lambda row: row[0])
+    return found
+
+
+def _entry_setup(recorded: Any, insights: list[tuple[str, str, Any]] | None, session: str) -> tuple[Any, str]:
+    """The setup that opened a trade and where it came from (see ``SETUP_SOURCES``)."""
+    if recorded is not None:
+        return recorded, "order"
+    latest = None
+    for row in insights or []:
+        if row[0] <= session:
+            latest = row
+    if latest is None:
+        return None, "not_recorded"
+    if latest[2] is not None:
+        return latest[2], "insight"
+    return latest[1], "alpha_rule"
 
 
 def _validity_warnings(
@@ -778,23 +864,119 @@ def _validity_warnings(
     return warnings
 
 
-def _warnings(run: dict[str, Any], artifact_types: list[str], benchmark: dict[str, Any] | None = None) -> list[str]:
-    warnings: list[str] = []
+def _warning_items(run: dict[str, Any], artifact_types: list[str]) -> list[tuple[str, str]]:
+    """The run-row warnings as (code, message); ``_warnings`` returns their messages."""
+    items: list[tuple[str, str]] = []
     if run.get("git_commit") in ("local", "", None):
-        warnings.append("git_commit is local — MCP path did not record repo SHA")
+        items.append(("commit_not_recorded", "git_commit is local — MCP path did not record repo SHA"))
     total_orders = run.get("total_orders")
     if total_orders == 0:
-        warnings.append(
-            "total_orders is 0 — empty universe or no fills; verify SIGMARAIL_API_URL "
-            "and vera_query_service logs"
-        )
+        items.append(("no_orders",
+                      ("total_orders is 0 — empty universe or no fills; verify SIGMARAIL_API_URL "
+                      "and vera_query_service logs")))
     if not run.get("ir_content_hash"):
-        warnings.append("ir_content_hash missing — lineage weaker than CI runs")
+        items.append(("strategy_hash_missing", "ir_content_hash missing — lineage weaker than CI runs"))
     if "summary" not in artifact_types:
-        warnings.append("No summary artifact — metrics may be incomplete")
+        items.append(("summary_missing", "No summary artifact — metrics may be incomplete"))
     if run.get("trigger") == "mcp" and not run.get("ir_schema_version"):
-        warnings.append("ir_schema_version not set on MCP insert path")
-    return warnings
+        items.append(("schema_version_missing", "ir_schema_version not set on MCP insert path"))
+    return items
+
+
+def _warnings(run: dict[str, Any], artifact_types: list[str], benchmark: dict[str, Any] | None = None) -> list[str]:
+    return [message for _, message in _warning_items(run, artifact_types)]
+
+
+# #452: what each warning means and what the author can change for it. "change" names an author
+# rule or run setting, or says that nothing in the strategy or run settings changes it; it never
+# points at a runtime default (principle 3).
+WARNING_GUIDE: dict[str, tuple[str, str]] = {
+    "commit_not_recorded": (
+        ("The run row records no repository commit, so the SigmaRail code that ran is identified "
+        "only by provenance.image. The results are unaffected; only lineage is weaker."),
+        "Nothing in the strategy or run settings changes it."),
+    "no_orders": (
+        "The run placed no orders, so it has no trades, win rates or setups to read.",
+        ("Run PreviewSigmaRailScreen with the strategy as document on a session in the period. If "
+        "members is 0, loosen the Universe where line that removes the most rows. If members is "
+        "above 0, check the Alpha rules' conditions, then the Portfolio rules that size entries.")),
+    "strategy_hash_missing": (
+        ("The run row records no strategy content hash, so the report can't prove which saved "
+        "version ran. The results are unaffected; only lineage is weaker."),
+        "Nothing in the strategy or run settings changes it."),
+    "summary_missing": (
+        'LEAN wrote no summary for the run, so the metrics read from it (average_win_loss_ratio and highlights) are null. The other metrics, trades and setups are unaffected.',
+        'Nothing in the strategy or run settings changes it; re-running the backtest may write the summary.'),
+    "schema_version_missing": (
+        "The run row records no strategy schema version. The results are unaffected.",
+        "Nothing in the strategy or run settings changes it."),
+    "quality_unverified": (
+        ("No data-quality certification exists for the run's data, so the run is exploratory. "
+        "Every run carries this warning today."),
+        "Nothing in the strategy or run settings changes it."),
+    "accounting_unreconciled": (
+        ("The report could not reconcile the run's cash and positions against LEAN's accounting "
+        "evidence; accounting_reconciliation names what is missing or does not match."),
+        "Nothing in the strategy or run settings changes it."),
+    "benchmark_invalid_or_unavailable": (
+        ("No benchmark return could be computed for the period, so benchmark_return, "
+        "relative_return, alpha, beta and information_ratio are null; metric_metadata.benchmark."
+        "reason says why."),
+        ("Submit the run with a benchmark ticker that has prices over the whole period "
+        "(SubmitSigmaRailBacktest benchmark).")),
+    "benchmark_read_at_report_time": (
+        ("The benchmark was not captured with the run; it was read when the report was built, so "
+        "it can differ from what the run saw."),
+        "Re-run the backtest; the run then captures its benchmark."),
+    "costs_unstated": (
+        'The run stated no fees or slippage, so its returns are before trading costs.',
+        'Submit the run with costAssumptions stating commission and slippage; for a version 3 strategy, the shape SubmitSigmaRailBacktest describes ({schema_version: 2, max_fill_quantity, slippage_bps, commission, fees}).'),
+    "price_gaps": (
+        'Some orders could not be sized or were rejected, or a held symbol had sessions without a price, so those trades did not happen as decided; data_quality.price_gaps lists them.',
+        'For entries, add a Universe where line that keeps only priced, traded names, for example minimums on closeunadj and adv20_dollar. For positions that lose their price, add Portfolio or Risk rules that read sym.price_known and acct.stale_positions (ADR 0042).'),
+    "historical_snapshot_incomplete": (
+        ("The strategy version or the data versions the run used are not all frozen with it, so the "
+        "run cannot be reproduced exactly; provenance.strategy_lineage.missing_evidence lists "
+        "what is missing. The results shown are unaffected."),
+        "Nothing in the strategy or run settings changes it."),
+    "run_failed": (
+        "LEAN stopped the run before it finished, so it has no metrics.",
+        "Fix what failure.cause names (often a document or data error), then submit the run again."),
+}
+
+
+def _warning_details(items: list[tuple[str, str]]) -> list[dict[str, Any]]:
+    """Each warning with its code, message, what it means and what to change (#452)."""
+    details = []
+    for code, message in items:
+        meaning, change = WARNING_GUIDE.get(code, (None, None))
+        details.append({"code": code, "message": message, "meaning": meaning, "change": change})
+    return details
+
+
+# #452: one definition per rate the report returns, keyed by its path in the report.
+RATE_DEFINITIONS: dict[str, str] = {
+    "metrics.win_rate": (
+        "LEAN's portfolio win rate, by closing fill: the share of closing fills whose realized "
+        "P&L, less twice that fill's fee, is above zero. A position closed in several fills "
+        "counts once per fill. Stored to two decimals in strategy_runs."),
+    "metrics.closed_record_win_rate": (
+        "By closed trade: the share of LEAN's closed trades (totalPerformance.closedTrades) with "
+        "gross P&L above zero, before fees; trades with zero P&L count in the total. Differs "
+        "from win_rate, which counts closing fills net of fees."),
+    "trades_by_setup.by_setup[].win_rate": (
+        "By closed trade within one setup: winning trades over closed trades, from SigmaRail's "
+        "own trades (opening fill to flat, average cost, gross before fees). A trade with zero "
+        "P&L counts as closed but neither a win nor a loss. Open trades are not counted."),
+    "trades_by_setup.by_entry_setup[].win_rate": (
+        "As trades_by_setup.by_setup[].win_rate, grouped by entry_setup."),
+    "metrics.total_return": "The portfolio's net return over the run, after fees: end equity over start equity, minus 1.",
+    "metrics.annual_return": "total_return compounded to a yearly rate, as LEAN computes it.",
+    "metrics.max_drawdown": "The largest fall in equity from a previous high, as a positive fraction.",
+    "metrics.benchmark_return": "The benchmark's total return (dividends included) over the run's sessions.",
+    "metrics.relative_return": "total_return minus benchmark_return, over the same sessions.",
+    "metrics.spy_return": "benchmark_return when the benchmark is SPY, else null.",
+}
 
 
 def _accounting_summary(ledger: Any = None, order_events: Any = None) -> dict[str, Any]:
@@ -1178,6 +1360,7 @@ def _failed_run_report(client: Any, run_id: str) -> dict[str, Any] | None:
         "failure": sanitize_artifact(failure),
         "metrics": None,
         "warnings": [f"The run failed and has no metrics: {cause}"],
+        "warning_details": _warning_details([("run_failed", f"The run failed and has no metrics: {cause}")]),
         "artifact_refs": [{"artifact_type": t} for t in sorted(payloads)],
         "accounting_evidence": _accounting_summary(_v3_accounting_ledger(v3_sessions), order_events),
     }
@@ -1335,6 +1518,10 @@ def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
         "warnings": _warnings(run, artifact_types, benchmark)
                     + [warning["message"] for warning in validity_warnings],
         "validity_warnings": validity_warnings,
+        "warning_details": _warning_details(
+            _warning_items(run, artifact_types)
+            + [(warning["code"], warning["message"]) for warning in validity_warnings]),
+        "rate_definitions": RATE_DEFINITIONS,
         "artifact_refs": artifact_refs,
         "accounting_evidence": _accounting_summary(accounting_ledger, order_events),
         **({"v3_sessions": _v3_sessions_for_report(v3_sessions), "trades_by_setup": v3_trades_by_setup(v3_sessions)}

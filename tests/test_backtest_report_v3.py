@@ -396,3 +396,85 @@ def test_v3_report_states_the_share_of_universe_rows_without_a_point_in_time_cla
 
 def test_a_v3_run_captured_before_the_counts_has_no_classification_section(client):
     assert "classification" not in get_backtest_report(client, RUN_ID)["data_quality"]
+
+
+def _alpha(session, symbol, rule, setup=None, status="matched"):
+    effect = {"kind": "insight", "symbol": symbol, "direction": "up", "period_days": 5.0}
+    if setup is not None:
+        effect["setup"] = setup
+    return {"session": session, "alpha": [{"symbol": symbol, "stopped_by": None, "rules": [
+        {"id": rule, "status": status, "skipped": None, "unknown": [], "effects": [effect]}]}]}
+
+
+def test_a_trade_without_a_recorded_setup_takes_the_alpha_rule_from_the_trace():
+    """#452, ADR 0040 rule 1: a run that recorded no setups (shaped like run 118d6c10) reports
+    each trade's entry_setup as the id of the Alpha rule whose insight opened it, and says so."""
+    from sigmarail.features.backtest_report import v3_trades_by_setup
+
+    sessions = {**V3_SESSIONS, "slot_records": [
+        _alpha("2025-06-02", "AAA", "a_old"),
+        _alpha("2025-06-03", "AAA", "a1"),
+        _alpha("2025-06-03", "BBB", "a2", status="not_matched"),  # a rule that didn't match
+        _alpha("2025-06-09", "AAA", "a_later"),                   # after the entry; not used
+    ], "orders": [
+        _order(1, "AAA", 100, "2025-06-03", 50.0, 1.0),
+        _order(2, "AAA", -100, "2025-06-05", 55.0, 1.0),
+        _order(3, "BBB", 3, "2025-06-03", 748.0, 1.0),
+        _order(4, "BBB", -113, "2025-06-17", 19.0, 1.0),
+    ]}
+    result = v3_trades_by_setup(sessions)
+
+    assert [(t["symbol"], t["setup"], t["entry_setup"], t["setup_source"]) for t in result["closed_trades"]] == [
+        ("AAA", None, "a1", "alpha_rule"), ("BBB", None, None, "not_recorded")]
+    # The existing grouping is unchanged: both trades still group under null.
+    assert [(g["setup"], g["closed"]) for g in result["by_setup"]] == [(None, 2)]
+    assert [(g["entry_setup"], g["closed"], g["wins"], g["setup_sources"]) for g in result["by_entry_setup"]] == [
+        ("a1", 1, 1, ["alpha_rule"]), (None, 1, 0, ["not_recorded"])]
+    assert set(result["setup_sources"]) == {"alpha_rule", "not_recorded"}
+    assert result["setup_sources"]["alpha_rule"]["trades"] == 1
+    assert "ADR 0040" in result["setup_sources"]["alpha_rule"]["meaning"]
+
+
+def test_a_recorded_setup_wins_over_the_trace():
+    from sigmarail.features.backtest_report import v3_trades_by_setup
+
+    sessions = {**V3_SESSIONS, "slot_records": [
+        _alpha("2025-06-03", "AAA", "a1"), _alpha("2025-06-03", "BBB", "a2", setup="pullback")],
+        "orders": [
+            {**_order(1, "AAA", 100, "2025-06-03", 50.0, 1.0), "setup": "breakout"},
+            _order(2, "BBB", 3, "2025-06-03", 748.0, 1.0),
+        ]}
+    result = v3_trades_by_setup(sessions)
+
+    assert {g["entry_setup"]: (g["open"], g["setup_sources"]) for g in result["by_entry_setup"]} == {
+        "breakout": (1, ["order"]), "pullback": (1, ["insight"])}
+
+
+def test_every_warning_says_what_it_means_and_what_to_change():
+    """#452: each warning carries a meaning and the author rule or setting to change; the
+    existing warnings list is unchanged."""
+    from sigmarail.features.backtest_report import WARNING_GUIDE
+
+    unstated = {**V3_SESSIONS, "run_spec": {**V3_SESSIONS["run_spec"], "costs": None},
+                "slot_records": [{"session": "2025-06-03", "unsized": [{"symbol": "AAA"}]}]}
+    report = get_backtest_report(_Client({"v3_sessions": json.dumps(unstated)}, benchmark_closes={}), RUN_ID)
+
+    details = report["warning_details"]
+    assert [d["message"] for d in details] == report["warnings"]
+    assert len(details) >= 5
+    for detail in details:
+        assert detail["meaning"] and detail["change"], detail["code"]
+        assert "default" not in detail["change"].lower()
+    for meaning, change in WARNING_GUIDE.values():
+        assert meaning and change and "default" not in change.lower()
+
+
+def test_every_rate_in_the_report_has_a_definition(client):
+    report = get_backtest_report(client, RUN_ID)
+
+    rates = {f"metrics.{k}" for k in report["metrics"] if k.endswith(("_rate", "_return")) or k == "max_drawdown"}
+    assert rates <= set(report["rate_definitions"])
+    assert "trades_by_setup.by_setup[].win_rate" in report["rate_definitions"]
+    # The two win rates are told apart: one by closing fill, one by closed trade.
+    assert "closing fill" in report["rate_definitions"]["metrics.win_rate"]
+    assert "closed trade" in report["rate_definitions"]["metrics.closed_record_win_rate"]
