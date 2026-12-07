@@ -36,7 +36,7 @@ describe("mergeOtherTab (issue #476)", () => {
     const newerSave = withParam(example, "max_names", 12);
     const mine = { ...newerSave, name: "Mine" } as V3Document;
     const theirs = withParam(example, "min_rs", 85);
-    const result = mergeOtherTab(newerSave, mine, example, theirs);
+    const result = mergeOtherTab(mine, example, theirs);
     expect(result.conflicts).toEqual([]);
     expect(result.document.name).toBe("Mine");
     expect(result.document.params.max_names).toMatchObject({ value: 12 });
@@ -46,7 +46,23 @@ describe("mergeOtherTab (issue #476)", () => {
 
   it("turns an item both tabs edited differently into a conflict", () => {
     const mine = withParam(example, "min_rs", 90);
-    const result = mergeOtherTab(example, mine, example, withParam(example, "min_rs", 85));
+    const result = mergeOtherTab(mine, example, withParam(example, "min_rs", 85));
     expect(result.conflicts.map((c) => c.key)).toEqual(["params.min_rs"]);
+  });
+
+  it("does not replace a newer saved value with their stale edit without a conflict", () => {
+    // This tab has taken in a save with min_rs 90; the other tab edited min_rs from 80 to 85.
+    const mine = withParam(example, "min_rs", 90);
+    const result = mergeOtherTab(mine, example, withParam(example, "min_rs", 85));
+    expect(result.conflicts).toEqual([expect.objectContaining({ key: "params.min_rs", base: expect.objectContaining({ value: 80 }) })]);
+  });
+
+  it("adds and removes rules the other tab added or removed", () => {
+    const rules = example.alpha.rules;
+    const theirs = { ...example, alpha: { ...example.alpha, rules: rules.slice(1) } } as V3Document;
+    const result = mergeOtherTab({ ...example, name: "Mine" } as V3Document, example, theirs);
+    expect(result.conflicts).toEqual([]);
+    expect(result.document.alpha.rules.map((r) => r.id)).toEqual(rules.slice(1).map((r) => r.id));
+    expect(result.document.name).toBe("Mine");
   });
 });

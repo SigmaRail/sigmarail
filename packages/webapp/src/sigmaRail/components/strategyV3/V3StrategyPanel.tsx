@@ -475,7 +475,7 @@ export function V3StrategyPanel({
     setOtherTab(null);
     if (!theirs || !currentBase || !currentDoc) return;
     const mine = documentForSave(currentDoc);
-    const result = mergeOtherTab(currentBase.doc, mine, theirs.base ?? currentBase.doc, theirs.doc);
+    const result = mergeOtherTab(mine, theirs.base ?? currentBase.doc, theirs.doc);
     setDoc(documentForEditing(result.document));
     setChanged((prev) => new Set([...prev, ...result.changed]));
     if (result.conflicts.length) {
