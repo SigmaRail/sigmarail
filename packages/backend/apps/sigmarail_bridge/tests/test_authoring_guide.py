@@ -109,6 +109,19 @@ def test_limit_namespaces_match_validation():
     assert accepted <= {"def", "param"}
 
 
+def test_a_param_limit_needs_whole_bounds_as_the_guide_says():
+    assert "whole value, min and max" in strategy_authoring()["guide"]["outline"]["universe.query"]["limit"]["expr"]
+    doc = _document()
+    doc["params"]["top"] = {"type": "number", "value": 30}
+    doc["universe"]["query"]["limit"] = {"type": "ref", "ns": "param", "field": "top"}
+    assert not strategy_store.validate_document(doc)["runnable"]
+    doc["params"]["top"] = {"type": "number", "value": 30, "min": 1, "max": 100}
+    assert strategy_store.validate_document(doc)["runnable"]
+    doc["universe"]["query"]["limit"] = {"type": "add", "left": {"type": "ref", "ns": "param", "field": "top"},
+                                         "right": {"type": "lit", "value": 1}}
+    assert not strategy_store.validate_document(doc)["runnable"]
+
+
 def test_allocation_namespaces_match_validation():
     outline = strategy_authoring()["guide"]["outline"]["portfolio.allocation"]
     assert set(outline["order_by"]["namespaces"]) == _allowed(_set(["portfolio", "allocation", "order_by", 0, "expr"]))

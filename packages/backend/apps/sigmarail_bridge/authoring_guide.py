@@ -14,7 +14,7 @@ import copy
 from typing import Any
 
 from sigmarail_spec.authoring_v3 import v3_authoring
-from sigmarail_spec.document import MARKET_FIELDS, REGIME_FIELDS
+from sigmarail_spec.document import MARKET_FIELDS, MARKET_TABLE, REGIME_FIELDS
 from sigmarail_spec.lang.query import QUERY_NAMESPACES
 from sigmarail_spec.rules import SLOT_RULES, SLOTS
 
@@ -98,8 +98,8 @@ def _field(spec: Any, description: str) -> dict[str, Any]:
 
 def _namespace_fields() -> list[dict[str, Any]]:
     """``mkt`` and ``regime`` fields, which every slot lists but ``v3_authoring`` leaves out."""
-    market = [_field(s, "Market context for the decision's data date, from the SPY row of the regime signals; "
-                        "the _raw form is the unscaled source value.") for s in MARKET_FIELDS]
+    market = [_field(s, f"Column {s.name} of the SPY row of {MARKET_TABLE} for the decision's data date"
+                        + ("; unscaled." if s.name.endswith("_raw") else "; normalized to 0..1.")) for s in MARKET_FIELDS]
     regime = [_field(s, "The confirmed regime state; readable only when the document declares a regime block.")
               for s in REGIME_FIELDS]
     return market + regime
@@ -152,14 +152,16 @@ def guide() -> dict[str, Any]:
             "schedule": {"literal": "{decide: before_open, minutes: 1 to 360}"},
             "universe.query": {
                 "literal": "{type: query, version: 3, from: screener, fields, where?, order_by?, limit?}",
-                "fields": {"expr": "{<name>: expression}, 1 to 200 entries; must include "
+                "fields": {"expr": "{<name>: expression}, 1 to 200 entries, each name lowercase letters, digits "
+                                   "and _, starting with a letter, at most 63 characters; must include "
                                    "ticker: {type: ref, ns: row, field: ticker}. These names are the row fields "
                                    "later slots read.", "namespaces": QUERY_POSITION_NAMESPACES},
                 "where": {"expr": "true/false; no rank", "namespaces": QUERY_POSITION_NAMESPACES},
                 "order_by": {"literal": "[{expr, direction: asc|desc}], at most 20",
                              "expr": "each key's expr", "namespaces": QUERY_POSITION_NAMESPACES},
-                "limit": {"expr": "a number from literals and params only, such as {type: lit, value: 50}, "
-                                  "or the whole limit as one {type: ref, ns: param, field: <name>}",
+                "limit": {"expr": "a whole row count: a literal such as {type: lit, value: 50}, or the whole limit "
+                                  "as one bare {type: ref, ns: param, field: <name>} whose param is a number with "
+                                  "whole value, min and max, min at least 0; never an expression of a param",
                           "namespaces": ["def", "param"]},
             },
             "rules": {
@@ -192,7 +194,8 @@ def guide() -> dict[str, Any]:
             "irId": ("Your choice of ID: 1 to 255 characters after trimming, with no slash. It names one strategy "
                      "across every tenant. Saving a new irId creates the strategy; saving again with the same irId "
                      "and the ir_content_hash you read as expectedHash writes its next revision, so keep the irId "
-                     "for every revision. An irId another tenant uses can't be saved."),
+                     "for every revision. An irId another tenant uses can't be saved, and neither can a shared strategy or "
+                     "a stored schema 2 one: save a copy under a new irId."),
             "title": "required, not empty",
         },
     }
