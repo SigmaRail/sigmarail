@@ -14,11 +14,23 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from typing import Any
 
-from sigmarail_spec.document import load_document, param_values
+from pydantic import ValidationError
+from sigmarail_spec.document import (
+    DocumentError,
+    ParamSpec,
+    check_history_params,
+    check_limit_params,
+    inline_defs,
+)
 from sigmarail_spec.lang import dump_query
 from sigmarail_spec.lang.screener import SCREENER_TABLE
 
-from sigmarail.universe_v3 import compile_universe_query, execute_universe_query
+from sigmarail.universe_v3 import (
+    UniverseQueryError,
+    _checked_query,
+    compile_universe_query,
+    execute_universe_query,
+)
 
 #: Screener columns summarised per sector (the schema 2 summary's columns that the screener holds).
 SECTOR_METRICS = ("rs_rating", "atr_14_pct")
@@ -30,10 +42,68 @@ MAX_POINTS = 260
 WORKERS = 4
 
 
+def _problem(code: str, path: str, message: str) -> dict[str, str]:
+    return {"code": code, "path": path, "message": message}
+
+
+def _declared_params(raw: Any) -> dict[str, ParamSpec]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise UniverseQueryError([_problem("invalid_params", "params", "params must be an object (use {} for none)")])
+    specs, problems = {}, []
+    for name, value in raw.items():
+        try:
+            specs[name] = ParamSpec.model_validate(value)
+        except ValidationError as exc:
+            problems += [_problem("invalid_param", ".".join(["params", str(name), *map(str, e["loc"])]), e["msg"])
+                         for e in exc.errors(include_url=False)]
+    if problems:
+        raise UniverseQueryError(problems)
+    return specs
+
+
 def document_query(document: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The document's Universe query and its declared parameter values, as the capture reads them."""
-    doc = load_document(dict(document))
-    return dump_query(doc.universe.query), param_values(doc, {})
+    """The document's Universe query (``defs`` inlined) and its declared parameter values.
+
+    Only ``params``, ``defs`` and ``universe.query`` are read, so a draft whose other slots
+    are unfinished still previews its Universe (#441). The query gets the checks the whole-document
+    validation gives it, and every problem is a :class:`UniverseQueryError` about the query, raised
+    before anything reads ClickHouse.
+    """
+    data = dict(document)
+    defs = data.get("defs", {})
+    if not isinstance(defs, dict):
+        raise UniverseQueryError([_problem("invalid_defs", "defs", "defs must be an object (use {} for none)")])
+    universe = data.get("universe")
+    query_json = universe.get("query") if isinstance(universe, dict) else None
+    if not isinstance(query_json, dict):
+        raise UniverseQueryError([_problem("missing_query", "universe.query",
+                                           "the Universe has no query yet: write its query to preview members")])
+    try:
+        query_json = inline_defs(query_json, defs)
+    except DocumentError as exc:
+        raise UniverseQueryError([_problem(d.code, "universe.query" if d.path in ("", "$") else d.path, d.message)
+                                  for d in exc.diagnostics]
+                                 or [_problem("invalid_defs", "defs", str(exc))]) from exc
+    specs = _declared_params(data.get("params"))
+    values = {name: spec.value for name, spec in specs.items()}
+    # The query against the screener and these parameters, as compile_universe_query checks it.
+    try:
+        query = _checked_query(query_json, values)
+    except UniverseQueryError as exc:
+        raise UniverseQueryError([
+            {**d, "path": "universe.query" if d["path"] in ("", "$") else f"universe.query.{d['path']}"}
+            for d in exc.diagnostics
+        ]) from exc
+    problems = [*check_history_params(query, specs), *check_limit_params(query, specs)]
+    ticker = query.fields.get("ticker")
+    if ticker is None or not (getattr(ticker, "type", None) == "ref" and ticker.ns == "row" and ticker.field == "ticker"):
+        problems.append(_problem("missing_ticker", "universe.query.fields",
+                                 "the query must return ticker as {type: ref, ns: row, field: ticker}"))
+    if problems:
+        raise UniverseQueryError([p if isinstance(p, dict) else _problem(p.code, p.path, p.message) for p in problems])
+    return dump_query(query), values
 
 
 def _client(client: Any | None) -> Any:

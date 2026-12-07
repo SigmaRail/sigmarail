@@ -47,6 +47,63 @@ def test_document_query_uses_declared_params():
     assert isinstance(params, dict)
 
 
+def test_document_query_reads_the_universe_of_a_draft_whose_other_slots_are_unfinished():
+    """#441: the Universe previews while Portfolio, Alpha and the rest are still blank."""
+    from sigmarail.universe_v3_results import document_query
+
+    doc = document(limit=2)
+    doc["portfolio"]["allocation"].pop("overflow", None)
+    doc["portfolio"]["allocation"]["max_positions"] = None
+    doc["alpha"] = {"rules": []}
+    doc["execution"] = {"rules": []}
+    doc.pop("schedule")
+    doc["name"] = ""
+
+    query, params = document_query(doc)
+    assert query["fields"] == {"ticker": ref("ticker"), "rs_rating": ref("rs_rating")}
+    assert query["limit"] == lit(2)
+    assert isinstance(params, dict)
+
+
+def test_document_query_inlines_defs_and_uses_declared_param_values():
+    from sigmarail.universe_v3_results import document_query
+
+    doc = document()
+    doc["params"] = {"floor": {"type": "number", "value": 12, "min": 0, "max": 100}}
+    doc["defs"] = {"price_floor": {"type": "gte", "left": ref("closeunadj"), "right": {"type": "ref", "ns": "param", "field": "floor"}}}
+    doc["universe"]["query"]["where"] = {"type": "ref", "ns": "def", "field": "price_floor"}
+
+    query, params = document_query(doc)
+    assert query["where"]["type"] == "gte"
+    assert params == {"floor": 12}
+
+
+@pytest.mark.parametrize(
+    ("change", "path", "words"),
+    [
+        (lambda d: d["universe"].pop("query"), "universe.query", "no query yet"),
+        (lambda d: d["universe"]["query"]["fields"].pop("ticker"), "universe.query.fields", "must return ticker"),
+        (lambda d: d["universe"]["query"].update(where={"type": "ref", "ns": "def", "field": "nope"}), "universe.query",
+         "def 'nope' is not declared"),
+        (lambda d: d.update(params={"floor": {"type": "number", "value": "ten"}}), "params.floor", "finite number"),
+        (lambda d: d["universe"]["query"]["fields"].update(score=ref("no_such_column")), "universe.query.fields.score",
+         "no_such_column"),
+    ],
+)
+def test_document_query_problems_are_plain_messages_about_the_query(change, path, words):
+    from sigmarail.universe_v3 import UniverseQueryError
+    from sigmarail.universe_v3_results import document_query
+
+    doc = document()
+    change(doc)
+    with pytest.raises(UniverseQueryError) as raised:
+        document_query(doc)
+    first = raised.value.diagnostics[0]
+    assert first["path"] == path
+    assert words in first["message"]
+    assert "pydantic" not in str(raised.value) and "errors.pydantic.dev" not in str(raised.value)
+
+
 # --- ClickHouse ---------------------------------------------------------------------------
 
 # ticker, sector, closeunadj, rs_rating, atr_14_pct per day index; None = no row that day
