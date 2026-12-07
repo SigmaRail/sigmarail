@@ -1,0 +1,67 @@
+import { useEffect, useRef, useState } from "react";
+
+/**
+ * The strategy name, edited in place (issue #469).
+ *
+ * The field shows what is typed from its own state, so each keystroke lands in the input at
+ * once, and every change is written into the document through `onCommit`. Driving the field
+ * from the document let a re-render carrying an older name overwrite letters typed in between
+ * ("name" kept as "nae"). While the field has focus the document can't overwrite what is being
+ * typed; when the document's name changes from elsewhere (a restore, a merge, another strategy,
+ * the Settings tab), or when the field loses focus, the field shows the document's name again.
+ */
+export function V3NameInput({
+  value,
+  onCommit,
+  className,
+  placeholder,
+  "aria-label": ariaLabel,
+  "data-testid": testId,
+}: {
+  value: string;
+  onCommit: (name: string) => void;
+  className?: string;
+  placeholder?: string;
+  "aria-label": string;
+  "data-testid"?: string;
+}) {
+  const [text, setText] = useState(value);
+  const focused = useRef(false);
+  /** Names this field wrote since it took focus; a document name not among them came from elsewhere. */
+  const committed = useRef(new Set<string>());
+
+  // Follow the document while the field is idle, and also while it has focus when the name
+  // came from elsewhere (another strategy loaded, a merged remote save): a stale field would
+  // otherwise write its old text into the new document on the next keystroke.
+  useEffect(() => {
+    if (!focused.current || !committed.current.has(value)) {
+      committed.current.clear();
+      setText(value);
+    }
+  }, [value]);
+
+  return (
+    <input
+      type="text"
+      aria-label={ariaLabel}
+      data-testid={testId}
+      value={text}
+      placeholder={placeholder}
+      className={className}
+      onFocus={() => {
+        focused.current = true;
+      }}
+      onBlur={() => {
+        focused.current = false;
+        committed.current.clear();
+        setText(value);
+      }}
+      onChange={(event) => {
+        const next = event.target.value;
+        setText(next);
+        committed.current.add(next);
+        onCommit(next);
+      }}
+    />
+  );
+}
