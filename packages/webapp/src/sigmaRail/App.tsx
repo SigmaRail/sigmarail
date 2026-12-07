@@ -40,6 +40,7 @@ import type {
   BacktestPrefill,
   RankedRow,
   SavedScreen,
+  ScreenHandoff,
   ScreenSource,
   TurnoverResponse,
   UniverseQueryV1,
@@ -218,6 +219,13 @@ function SigmaRailAppContent() {
   const [backtestPrefill, setBacktestPrefill] = useState<BacktestPrefill | null>(
     null,
   );
+  const [screenHandoff, setScreenHandoff] = useState<ScreenHandoff | null>(null);
+  // A screen sent to Strategies is for that visit only: leaving Strategies drops it (#429).
+  const previousTab = useRef<WorkbenchTab | null>(null);
+  useEffect(() => {
+    if (previousTab.current === "compose" && activeTab !== "compose") setScreenHandoff(null);
+    previousTab.current = activeTab;
+  }, [activeTab]);
 
   const flashSaved = useCallback((msg: string) => {
     setSaveFlash(msg);
@@ -1001,6 +1009,7 @@ function SigmaRailAppContent() {
               title: name || "Custom Screen",
               dirty: true,
             });
+            setScreenHandoff({ id: Date.now(), spec: sp, name: name || "Screen" });
             handleTabChange("compose");
           }}
         />
@@ -1035,6 +1044,8 @@ function SigmaRailAppContent() {
           backtestPrefill={backtestPrefill}
           presets={presetsQuery.data ?? []}
           routeStrategyIrId={routeStrategyIrId}
+          screenHandoff={screenHandoff}
+          onScreenHandoffDone={() => setScreenHandoff(null)}
         />
       )}
       </Suspense>
