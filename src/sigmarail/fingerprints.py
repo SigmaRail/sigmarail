@@ -715,6 +715,13 @@ def fingerprint_source(
     kinds = [main_kind]
     if plan.date_pieces and date_column and main_kind != "date":
         kinds.append("date")
+    # Pieces of a kind the source no longer has (no reader needs its date pieces any more).
+    for kind in PIECE_KINDS:
+        if kind not in kinds:
+            unused = list(_stored_pieces(client, plan.table, kind))
+            if unused:
+                _delete_pieces(client, plan.table, kind, unused)
+                stats.removed += len(unused)
 
     bounds = None
     if date_column:
@@ -790,8 +797,15 @@ def fingerprint_sources(
     results = []
     for plan in source_plans(specs):
         stats = fingerprint_source(client, plan, today, settings=settings, years_per_query=years_per_query)
-        log(f"🔏 Source fingerprints: {stats.line()}")
+        log(f"{'⚠️' if stats.skipped else '🔏'} Source fingerprints: {stats.line()}")
         results.append(stats)
+    missing = [stats.table for stats in results if stats.skipped]
+    log(
+        f"{'⚠️' if missing else '🔏'} Source fingerprints: {len(results) - len(missing)} sources, "
+        f"{sum(s.checked for s in results):,} pieces checked, {sum(s.changed for s in results):,} changed, "
+        f"{sum(s.removed for s in results):,} removed in {sum(s.seconds for s in results):.1f}s"
+        + (f"; missing sources: {', '.join(missing)}" if missing else "")
+    )
     return results
 
 

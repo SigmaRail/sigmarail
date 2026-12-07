@@ -1398,12 +1398,14 @@ class DataPopulator:
 
         The first step of every populate run, and all of ``--fingerprint-sources``. It reads
         the sources' rows, so it sees a change whoever made it: the load, the splice, renames
-        or a repair. Skipped, with a log line, until the schema has ``build_state``.
+        or a repair. A missing ``build_state`` and any error stop the run before a transform
+        runs: transforms must not run on sources whose state is unknown. ``--plan`` does not
+        call it.
         """
         if not fingerprints.table_exists(self.client, "build_state"):
-            logger.warning("build_state does not exist yet; source fingerprints skipped")
-            print("⚠️ Source fingerprints skipped: build_state does not exist yet", flush=True)
-            return []
+            raise RuntimeError(
+                "build_state does not exist: load the schema before populating (ADR 0068 rule 8)"
+            )
         specs = self._get_transform_specs(None)
         return fingerprints.fingerprint_sources(
             self.client,
@@ -2098,8 +2100,15 @@ def main():
     # --tickers is read before anything is dropped or written, so a bad
     # @FILE fails first. It is a repair of a few tickers: --rebuild would
     # drop whole tables and refill only those tickers (#246 review).
-    if args.fingerprint_sources and (args.metrics is not None or args.rebuild or args.plan or args.tickers):
-        print("❌ --fingerprint-sources runs alone, without --metrics, --rebuild, --plan or --tickers", flush=True)
+    if args.fingerprint_sources and (
+        args.metrics is not None or args.rebuild or args.plan or args.tickers
+        or args.register_views or args.force_refresh or args.start_date
+    ):
+        print(
+            "❌ --fingerprint-sources runs alone, without --metrics, --rebuild, --plan, --tickers, "
+            "--register-views, --force-refresh or --start-date",
+            flush=True,
+        )
         return 2
     if args.tickers and args.rebuild:
         print("❌ --tickers repairs a few tickers and cannot be combined with --rebuild", flush=True)

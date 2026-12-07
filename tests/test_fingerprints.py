@@ -474,7 +474,8 @@ def test_first_run_writes_every_piece_and_a_rerun_writes_nothing(sources):
     assert stats["src"].changed == 0 and stats["src"].removed == 0
     assert stats["src"].checked == len(pieces) + len(dates)
     assert _state_rows(sources) == rows
-    assert len(lines) == 2 and all("pieces checked" in line and "removed in" in line for line in lines)
+    assert len(lines) == 3 and all("pieces checked" in line and "removed in" in line for line in lines)
+    assert lines[-1].startswith("🔏 Source fingerprints: 2 sources")
 
 
 def test_a_no_change_restamp_writes_no_state_row(sources):
@@ -537,9 +538,11 @@ def test_a_new_session_changes_its_month_and_its_date_only(sources):
     assert added_dates == {("", new_day, new_day)}
 
 
-def test_a_missing_source_is_skipped(ch):
-    stats = fpm.fingerprint_sources(ch, [_spec("x", ["no_such_table"], "ticker")], TODAY, log=lambda line: None)
+def test_a_missing_source_is_skipped_with_a_warning(ch):
+    lines: list = []
+    stats = fpm.fingerprint_sources(ch, [_spec("x", ["no_such_table"], "ticker")], TODAY, log=lines.append)
     assert stats[0].skipped and "skipped" in stats[0].line()
+    assert lines[-1].startswith("⚠️") and lines[-1].endswith("missing sources: no_such_table")
 
 
 def test_fingerprint_sources_flag_runs_the_step_alone(monkeypatch, capsys):
@@ -548,6 +551,7 @@ def test_fingerprint_sources_flag_runs_the_step_alone(monkeypatch, capsys):
     from sigmarail import populate
 
     calls = []
+    fail = False
 
     class _Stub:
         def __init__(self, *a, **k):
@@ -555,7 +559,9 @@ def test_fingerprint_sources_flag_runs_the_step_alone(monkeypatch, capsys):
 
         def fingerprint_sources(self, today=None):
             calls.append("fingerprint")
-            return []
+            if fail:
+                raise RuntimeError("Code: 241. MEMORY_LIMIT_EXCEEDED")
+            return [fpm.SourceStats("src")]
 
         def __getattr__(self, name):
             raise AssertionError(f"nothing else may run: {name}")
@@ -569,6 +575,10 @@ def test_fingerprint_sources_flag_runs_the_step_alone(monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["sigmarail-populate", "--fingerprint-sources", "--metrics", "daily_prices"])
     assert populate.main() == 2
     assert "runs alone" in capsys.readouterr().out
+    fail = True
+    monkeypatch.setattr(sys, "argv", ["sigmarail-populate", "--fingerprint-sources"])
+    assert populate.main() == 1
+    assert "populate process failed" in capsys.readouterr().out
 
 
 def test_every_run_fingerprints_sources_first_except_a_plan(monkeypatch):
@@ -603,3 +613,111 @@ def test_one_read_for_both_kinds_matches_two_reads(ch, baseline):
         apart.update(fpm.piece_fingerprints(ch, fpm.table_fingerprint_query(ch, "base", kind, today=TODAY, column_sets=[SET])))
     assert both == apart
     assert {key[1] for key in both} == {"ticker_period", "date"}
+
+
+def test_year_end_rolls_month_pieces_into_a_year_piece(sources):
+    before = _state(sources)
+    fpm.fingerprint_sources(sources, SPECS, date(2027, 1, 1), years_per_query=1, log=lambda line: None)
+    after = _state(sources)
+    months_2025 = {k for k in before if k[1].year == 2025}
+    assert months_2025 and months_2025.isdisjoint(after)
+    assert {(t, date(2025, 1, 1), date(2025, 12, 31)) for t in SOURCE_TICKERS} <= set(after)
+    assert {k for k in before if k[1].year == 2026} <= set(after)
+
+
+def test_pieces_outside_every_range_read_are_removed(sources):
+    before, before_dates = _state(sources), _state(sources, "date")
+    sources.command("DELETE FROM src WHERE date < '2024-01-01'")
+    stats = {s.table: s for s in _run(sources)}
+    changed, added, removed = _diff(before, _state(sources))
+    assert removed == {k for k in before if k[1] < date(2024, 1, 1)} and removed
+    assert not changed and not added
+    _, _, removed_dates = _diff(before_dates, _state(sources, "date"))
+    assert {k[1] for k in removed_dates} == {d for d in (r[1] for r in _source_rows()) if d < date(2024, 1, 1)}
+    assert stats["src"].removed == len(removed) + len(removed_dates)
+
+
+def test_date_pieces_no_reader_needs_are_removed(sources):
+    assert _state(sources, "date")
+    no_date_reader = [s for s in SPECS if s.target != "seq"]
+    fpm.fingerprint_sources(sources, no_date_reader, TODAY, years_per_query=1, log=lambda line: None)
+    assert not _state(sources, "date")
+    assert _state(sources)
+
+
+def test_a_memory_error_splits_the_slice_into_ticker_buckets(ch, baseline):
+    calls = []
+
+    class _Tight:
+        def __init__(self, inner):
+            self.inner = inner
+
+        def query(self, sql, settings=None):
+            calls.append(sql)
+            if "% 4 =" not in sql:
+                raise RuntimeError("Code: 241. DB::Exception: MEMORY_LIMIT_EXCEEDED")
+            return self.inner.query(sql, settings=settings)
+
+    columns = fpm.table_columns(ch, "base")
+    keys, final = fpm.table_shape(ch, "base")
+    plan = fpm.SourcePlan("base", column_sets=[frozenset(SET)])
+    got = fpm._fingerprint_slice(_Tight(ch), plan, "ticker_period", columns, keys, final, TODAY, "date", None, "", None)
+    assert got == baseline
+    assert sum("% 4 =" in sql for sql in calls) == 4
+
+
+class _AlwaysOutOfMemory:
+    def query(self, sql, settings=None):
+        raise RuntimeError("Code: 241. DB::Exception: MEMORY_LIMIT_EXCEEDED")
+
+
+def test_a_slice_that_never_fits_raises_after_the_splits_run_out():
+    columns = COLUMNS
+    plan = fpm.SourcePlan("prices")
+    with pytest.raises(RuntimeError, match="MEMORY_LIMIT_EXCEEDED"):
+        fpm._fingerprint_slice(_AlwaysOutOfMemory(), plan, "ticker_period", columns, ["ticker", "date"],
+                               True, TODAY, "date", None, "", None)
+    with pytest.raises(RuntimeError, match="MEMORY_LIMIT_EXCEEDED"):
+        fpm._fingerprint_slice(_AlwaysOutOfMemory(), plan, "date", columns, ["ticker", "date"],
+                               True, TODAY, "date", (date(2026, 1, 1), date(2026, 1, 4)), "", None)
+
+
+def test_a_failing_source_step_stops_populate_before_any_transform(monkeypatch):
+    from sigmarail.populate import DataPopulator
+
+    order = []
+    pop = DataPopulator.__new__(DataPopulator)
+    pop.client = object()
+    pop.modules = []
+    pop.use_file_specs = True
+    monkeypatch.setattr(fpm, "table_exists", lambda client, table: True)
+    monkeypatch.setattr(DataPopulator, "_populate_query_settings", lambda self, spec=None: {})
+    monkeypatch.setattr(DataPopulator, "_get_transform_specs", lambda self, metrics=None: [_spec("t", ["src"], "ticker")])
+    monkeypatch.setattr(DataPopulator, "_run_freshness_transform", lambda self, spec, *a, **k: order.append(spec.target))
+
+    def out_of_memory(*args, **kwargs):
+        raise RuntimeError("Code: 241. DB::Exception: MEMORY_LIMIT_EXCEEDED")
+
+    monkeypatch.setattr(fpm, "fingerprint_source", out_of_memory)
+    with pytest.raises(RuntimeError, match="MEMORY_LIMIT_EXCEEDED"):
+        pop.populate_metrics(start_date="2026-01-01", end_date="2026-12-04", metrics_to_process=["t"])
+    assert order == []
+
+    monkeypatch.setattr(fpm, "table_exists", lambda client, table: False)
+    with pytest.raises(RuntimeError, match="build_state does not exist"):
+        pop.populate_metrics(start_date="2026-01-01", end_date="2026-12-04", metrics_to_process=["t"])
+    assert order == []
+
+
+def test_partition_local_final_needs_every_key_in_one_partition(ch):
+    ch.command("DROP TABLE IF EXISTS by_key")
+    ch.command("CREATE TABLE by_key (ticker String, date Date, v Float64, lastupdated DateTime) "
+               "ENGINE = ReplacingMergeTree(lastupdated) PARTITION BY toYYYYMM(date) ORDER BY (ticker, date)")
+    assert fpm.partition_local_final(ch, "by_key", ["ticker", "date"])
+    ch.command("DROP TABLE IF EXISTS by_other")
+    ch.command("CREATE TABLE by_other (ticker String, date Date, cal Date, v Float64, lastupdated DateTime) "
+               "ENGINE = ReplacingMergeTree(lastupdated) PARTITION BY toYYYYMM(cal) ORDER BY (ticker, date)")
+    ch.command("INSERT INTO by_other VALUES ('A', '2026-01-05', '2025-12-31', 1, now())")
+    assert fpm.partition_local_final(ch, "by_other", ["ticker", "date"])
+    ch.command("INSERT INTO by_other VALUES ('A', '2026-01-05', '2026-03-31', 2, now())")
+    assert not fpm.partition_local_final(ch, "by_other", ["ticker", "date"])
