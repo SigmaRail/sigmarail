@@ -29,11 +29,13 @@ from sigmarail.fingerprints import (
     EXCLUDED_COLUMNS,
     NO_PERIOD,
     Column,
-    _unwrap,
+    _piece_shape,
+    is_memory_limit_error,
     quote_identifier,
     quote_string,
     row_hash_sql,
     table_columns,
+    table_shape,
 )
 
 logger = logging.getLogger(__name__)
@@ -49,8 +51,6 @@ DELETE_PIECES_PER_STATEMENT = 500
 
 CAUSES = ("fingerprint", "build_id", "missing")
 
-_DATE_TYPES = re.compile(r"^(Date|Date32)$")
-_PLAIN_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 PieceKey = Tuple[str, date, date]  # (ticker, period_start, period_end)
 
@@ -96,37 +96,12 @@ class AuditReport:
 
 
 def date_key_column(columns: Sequence[Column], keys: Sequence[str]) -> Optional[str]:
-    """The column a table's pieces are dated by: the first ``Date`` or ``Date32`` column of its key.
+    """The column a table's pieces are dated by, chosen by the fingerprint writer's own rule.
 
-    This is the rule the fingerprint writer uses to choose ``fingerprint_query``'s ``date_column``
-    (#409), so the audit groups rows into the same pieces.
+    :func:`sigmarail.fingerprints._piece_shape` (#409) picks the first ``Date`` or ``Date32``
+    column of the sorting key; the audit calls it, so the two can never group rows differently.
     """
-    types = {column.name: _unwrap(column.type)[0] for column in columns}
-    return next((key for key in keys if _DATE_TYPES.match(types.get(key, ""))), None)
-
-
-def target_shape(client, table: str) -> Tuple[List[str], bool]:
-    """``table``'s key columns and whether reading it needs ``FINAL``.
-
-    As :func:`sigmarail.fingerprints.table_shape`, but a key written ``ORDER BY (date)``, which
-    ``system.tables`` can report with its parentheses, reads as ``date``.
-    """
-    rows = client.query(
-        "SELECT sorting_key, engine FROM system.tables "
-        f"WHERE database = currentDatabase() AND name = {quote_string(table)}"
-    ).result_rows
-    if not rows:
-        raise ValueError(f"table {table!r} does not exist")
-    sorting_key, engine = rows[0]
-    text = sorting_key.strip()
-    if text.startswith("(") and text.endswith(")") and text.count("(") == 1:
-        text = text[1:-1]
-    keys = [part.strip().strip("`") for part in text.split(",") if part.strip()]
-    expressions = [key for key in keys if not _PLAIN_NAME.match(key)]
-    if expressions:
-        raise ValueError(f"{table}: sorting key has expressions {expressions}")
-    final = engine.endswith("MergeTree") and engine not in ("MergeTree", "ReplicatedMergeTree")
-    return keys, final
+    return _piece_shape(columns, keys)[1]
 
 
 def _periods_sql(periods: Sequence[Tuple[date, date]]) -> Tuple[str, str]:
@@ -217,11 +192,6 @@ def year_chunks(first: date, last: date, years_per_query: int) -> List[Tuple[dat
         chunks.append((date(year, 1, 1), date(end_year, 12, 31)))
         year = end_year + 1
     return chunks
-
-
-def is_memory_limit_error(error: Exception) -> bool:
-    text = str(error)
-    return "MEMORY_LIMIT_EXCEEDED" in text or "memory limit exceeded" in text.lower()
 
 
 def _final_settings(client, table: str, keys: Sequence[str]) -> Dict[str, object]:
@@ -357,7 +327,7 @@ def audit_table(
     columns = table_columns(client, table)
     if BUILD_ID_COLUMN not in {column.name for column in columns}:
         raise ValueError(f"{table} has built pieces but no {BUILD_ID_COLUMN} column")
-    keys, final = target_shape(client, table)
+    keys, final = table_shape(client, table)
     date_column = date_key_column(columns, keys)
     query_settings = {**AUDIT_SETTINGS, **(settings or {})}
     if final:

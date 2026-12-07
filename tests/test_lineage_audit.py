@@ -506,4 +506,4 @@ def test_a_parenthesised_sort_key_reads_as_its_columns(ch):
         "CREATE TABLE paren_key (date Date, v Float64, build_id UInt64 DEFAULT 0) "
         "ENGINE = ReplacingMergeTree ORDER BY (date)"
     )
-    assert la.target_shape(ch, "paren_key") == (["date"], True)
+    assert fpm.table_shape(ch, "paren_key") == (["date"], True)
