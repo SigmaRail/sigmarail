@@ -417,7 +417,7 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
             {doc && showBody ? (
               <input
                 type="text"
-                aria-label="Strategy name"
+                aria-label="Name of this strategy"
                 data-testid="strategy-name"
                 value={doc.name}
                 placeholder="Name this strategy"

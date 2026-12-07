@@ -47,7 +47,7 @@ function renderPanel(routeStrategyIrId: string | null = null) {
   return { onNavigateStrategy };
 }
 
-const nameInput = () => screen.findByRole("textbox", { name: "Strategy name" }) as Promise<HTMLInputElement>;
+const nameInput = () => screen.findByRole("textbox", { name: "Name of this strategy" }) as Promise<HTMLInputElement>;
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -161,7 +161,7 @@ describe("V3StrategyPanel request states (issue #418)", () => {
     renderPanel("strat-1");
     const alert = await screen.findByTestId("strategy-load-error");
     expect(alert.textContent).toMatch(/Could not open the strategy/);
-    expect(screen.queryByRole("textbox", { name: "Strategy name" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Name of this strategy" })).toBeNull();
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
     expect((await nameInput()).value).toBe(example.name);
     expect(screen.queryByTestId("strategy-load-error")).toBeNull();
