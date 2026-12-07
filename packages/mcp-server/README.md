@@ -70,6 +70,11 @@ Use `GetSigmaRailScreenSectorRange` or `ProbeSigmaRailScreen` for historical mem
 and stage-prefix analysis. Named preset discovery/preview is preferable when a suitable
 canonical preset already exists.
 
+For a version 3 strategy, call `PreviewSigmaRailScreen` with `document` instead of `spec`. It returns
+the Universe funnel on `asOf` from one live screener scan ([ADR 0054](../../docs/adr/0054-slot-authoring-facts.md)
+rule 3): for each line of the `where`, the rows left after it, the rows it alone removes, whether
+it is redundant, and its true, false and unknown counts.
+
 #### Strategy and backtest-review workflow
 
 Strategies are version 3 documents. The tools, in order: `GetSigmaRailStrategyAuthoring` →
