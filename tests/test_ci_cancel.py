@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import shlex
 from pathlib import Path
 
 import yaml
@@ -55,7 +57,16 @@ def test_self_hosted_jobs_run_after_a_skipped_unit_only() -> None:
 def test_e2e_lean_gives_back_the_slot_when_cancelled() -> None:
     # e2e-lean takes the slot inside scripts/e2e-local.sh; its trap gives it back on the
     # SIGINT and SIGTERM a cancel sends.
+    # A signal's trap either tears down itself or exits, which runs the EXIT trap.
     script = (ROOT / "scripts/e2e-local.sh").read_text(encoding="utf-8")
-    assert "docker-slot.sh" in script
-    assert any(line.strip().startswith("trap ") and "INT" in line and "TERM" in line
-               for line in script.splitlines())
+    assert re.search(r'docker-slot\.sh"?\s+release', script)
+    traps: dict[str, str] = {}
+    for line in script.splitlines():
+        words = shlex.split(line.strip()) if line.strip().startswith("trap ") else []
+        if len(words) >= 3:
+            for signal in words[2:]:
+                traps[signal] = words[1]
+    assert traps.get("EXIT") == "down" or {"INT", "TERM"} <= {s for s, a in traps.items() if a == "down"}
+    for signal in ("INT", "TERM"):
+        action = traps.get(signal, "")
+        assert action == "down" or (action.startswith("exit") and traps.get("EXIT") == "down"), signal

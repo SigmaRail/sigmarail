@@ -24,9 +24,14 @@ type ActionMap = {
   tenantInvitation: 'invite' | 'accept' | 'decline';
 };
 
-export const isAvailable = () => Boolean(ENV.GOOGLE_ANALYTICS_TRACKING_ID);
+// Analytics is off unless VITE_GOOGLE_ANALYTICS_TRACKING_ID is set explicitly. A blank value, or
+// one a build tool stringified from a missing variable ("undefined", "null"), counts as unset.
+export const getTrackingId = (): string | undefined => {
+  const id = ENV.GOOGLE_ANALYTICS_TRACKING_ID?.trim();
+  return id && id !== 'undefined' && id !== 'null' ? id : undefined;
+};
 
-export const getTrackingId = () => ENV.GOOGLE_ANALYTICS_TRACKING_ID;
+export const isAvailable = () => Boolean(getTrackingId());
 
 export const trackEvent = <T extends keyof ActionMap>(category: T, action: ActionMap[T], label?: string) => {
   if (isAvailable() && window.gtag) window.gtag('event', action, { event_category: category, event_label: label });

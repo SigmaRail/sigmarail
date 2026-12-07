@@ -1,3 +1,5 @@
+import { readFileSync } from "fs";
+import { join } from "path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
@@ -59,7 +61,7 @@ describe("SpecLibraryModal (issue #419)", () => {
     specs.mockResolvedValue([V3]);
     renderLibrary();
     expect(screen.getByRole("heading", { name: /^Strategies/ })).toBeTruthy();
-    expect(screen.getByPlaceholderText("Search by name, ticker or model")).toBeTruthy();
+    expect(screen.getByPlaceholderText("Search by name or ticker")).toBeTruthy();
     expect(await screen.findByText("Breakout leaders")).toBeTruthy();
   });
 
@@ -110,11 +112,139 @@ describe("SpecLibraryModal (issue #419)", () => {
     specs.mockReturnValue(new Promise(() => undefined));
     renderLibrary();
     expect((await screen.findByTestId("library-pending")).textContent).toMatch(/Loading strategies/);
+    // The count says "loading" until the list arrives, never "0 / 0" (issue #471).
+    expect(screen.getByTestId("library-count").textContent).toBe("loading");
   });
 
   it("says when there are no strategies yet, once the list has loaded", async () => {
     specs.mockResolvedValue([]);
     renderLibrary();
     await waitFor(() => expect(screen.getByText("No strategies yet")).toBeTruthy());
+  });
+});
+
+const EXAMPLE = JSON.parse(
+  readFileSync(join(__dirname, "../../../../../sigmarail-spec/examples/v3/liquid-rs-leaders.json"), "utf-8"),
+) as Record<string, unknown>;
+
+/** A card as the list returns it today: storage category, runtime class names, content hash. */
+const LONG_V3: BacktestSpecSummary = {
+  ir_id: "research-control-2026-12-05-v2",
+  title: "Research Control — liquid relative-strength leaders with a tight stop",
+  schema_status: "v3",
+  is_template: false,
+  category: "Custom Spec",
+  ir_content_hash: "abcdef0123456789",
+  updated_at: "2026-12-05T15:30:00Z",
+  alpha_type: "SigmaRailScreenerAlphaModel",
+  universe_type: "SigmaRailClickHouseUniverseSelection",
+  risk_type: "NullRiskManagementModel",
+  spec: EXAMPLE,
+} as BacktestSpecSummary;
+const LEGACY_LEAN: BacktestSpecSummary = {
+  ...LEGACY,
+  alpha_type: "SigmaRailScreenerAlphaModel",
+  universe_type: "SigmaRailClickHouseUniverseSelection",
+  risk_type: "NullRiskManagementModel",
+  screener_summary: { has_screener: true, rules_count: 4, limit_per_day: 25 },
+} as BacktestSpecSummary;
+
+const INTERNALS = /SigmaRail\w*Model|ClickHouse|NullRisk|\bSpec\b|\bIR\b|\bAST\b|SELECT|strategy_algorithm_specs|research-control/;
+
+describe("SpecLibraryModal cards (issue #471)", () => {
+  beforeEach(() => {
+    specs.mockReset();
+    catalog.mockReset();
+    catalog.mockResolvedValue([]);
+  });
+
+  it("shows the full name, what it trades and when it was saved, with no internals", async () => {
+    specs.mockResolvedValue([LONG_V3]);
+    renderLibrary();
+    const row = await screen.findByTestId("library-row");
+    expect(within(row).getByTestId("library-row-name").textContent).toBe(LONG_V3.title);
+    expect(within(row).getByTestId("library-row-name").className).not.toMatch(/truncate/);
+    expect(within(row).getByTestId("library-row-trades").textContent).toMatch(/^Stocks from the screener that pass \d+ conditions?/);
+    expect(row.textContent).toMatch(/Saved \d{1,2} Dec 2026|Saved Dec \d{1,2}, 2026/);
+    expect(row.textContent).not.toMatch(INTERNALS);
+    for (const el of row.querySelectorAll("[title]")) expect(el.getAttribute("title")).not.toMatch(INTERNALS);
+    expect(within(row).getByRole("button", { name: "Runs" }).getAttribute("title")).toBe("Show this strategy's backtest runs");
+  });
+
+  it("keeps the id behind Details", async () => {
+    specs.mockResolvedValue([{ ...LONG_V3, algorithm_json: JSON.stringify(EXAMPLE) }]);
+    renderLibrary();
+    const row = await screen.findByTestId("library-row");
+    expect(within(row).queryByText(/research-control/)).toBeNull();
+    fireEvent.click(within(row).getByRole("button", { name: "Details" }));
+    const dialog = await screen.findByRole("dialog", { name: LONG_V3.title });
+    expect(within(dialog).getByText(LONG_V3.ir_id)).toBeTruthy();
+    expect(within(dialog).queryByRole("button", { name: /SQL/ })).toBeNull();
+  });
+
+  it("describes a legacy card in plain words and offers no runtime-class filter", async () => {
+    specs.mockResolvedValue([V3, LEGACY_LEAN]);
+    renderLibrary();
+    await screen.findByText("Breakout leaders");
+    const menu = openFilters();
+    expect(menu.textContent).not.toMatch(INTERNALS);
+    expect(within(menu).queryByText(/Alpha model/)).toBeNull();
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: /Legacy/ }));
+    fireEvent.keyDown(menu, { key: "Escape" });
+    const legacy = await screen.findByRole("generic", { name: LEGACY.title });
+    expect(legacy.textContent).toMatch(/Stocks from a screen with 4 rules, top 25 a day\./);
+    expect(legacy.textContent).not.toMatch(INTERNALS);
+  });
+
+  it("has a subtitle that matches the filters", async () => {
+    specs.mockResolvedValue([V3, LEGACY]);
+    renderLibrary();
+    await screen.findByText("Breakout leaders");
+    expect(screen.getByText(/saved before version 3 are hidden; turn on Legacy/)).toBeTruthy();
+    const menu = openFilters();
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: /Legacy/ }));
+    expect(screen.queryByText(/turn on Legacy/)).toBeNull();
+    expect(screen.getByText(/saved before version 3 are read-only/)).toBeTruthy();
+  });
+
+  it("shows a catalog template without its developer notes", async () => {
+    specs.mockResolvedValue([V3]);
+    catalog.mockResolvedValue([
+      {
+        id: "minervini_sepa",
+        label: "Minervini SEPA",
+        description: "Screen then ChartMill boolean screens, setup signal, pyramid.",
+        why: "Code 33 is an Alpha gate.",
+        how: "Screens 1–4 are as_gate boolean ASTs; pcm_allow_entry requires eps_beat.",
+      },
+    ] as never);
+    renderLibrary();
+    await screen.findByText("Breakout leaders");
+    const menu = openFilters();
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: /Legacy/ }));
+    fireEvent.keyDown(menu, { key: "Escape" });
+    const card = await screen.findByRole("generic", { name: "Minervini SEPA" });
+    expect(card.textContent).not.toMatch(/AST|Alpha gate|pcm_|as_gate|ChartMill/);
+    expect(card.textContent).toMatch(/Stocks from a preset screen\./);
+  });
+
+  it("says when only older strategies are shown, and when everything is hidden", async () => {
+    specs.mockResolvedValue([V3, LEGACY]);
+    renderLibrary();
+    await screen.findByText("Breakout leaders");
+    const menu = openFilters();
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: /Legacy/ }));
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: /Version 3/ }));
+    expect(screen.getByText(/Turn on Version 3 under Filters/)).toBeTruthy();
+    expect(screen.queryByText(/Open a strategy to edit it/)).toBeNull();
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: /Legacy/ }));
+    expect(screen.getByText(/Every strategy is hidden/)).toBeTruthy();
+  });
+
+  it("shows no count when the list failed", async () => {
+    specs.mockRejectedValue(new Error("down"));
+    renderLibrary();
+    await screen.findByTestId("library-error");
+    expect(screen.queryByTestId("library-count")).toBeNull();
   });
 });
