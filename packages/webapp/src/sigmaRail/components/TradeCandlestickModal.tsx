@@ -387,7 +387,6 @@ export function TradeCandlestickModal({
                   label="Trade"
                   head={6}
                   tail={4}
-                  sqlQuery={`SELECT * FROM strategy_run_artifacts WHERE artifact_json LIKE '%${trade.id}%'`}
                 />
               ) : null}
             </div>
@@ -1265,9 +1264,8 @@ export function TradeCandlestickModal({
             {candlesQuery.data?.source ? (
               <CopyIdBadge
                 id={`${trade.symbol} (${startWindow}..${endWindow})`}
-                label="Query SQL"
+                label="Bars"
                 truncate={false}
-                sqlQuery={`SELECT date, open, high, low, close, volume FROM ${candlesQuery.data.source} FINAL WHERE ticker = '${trade.symbol}' AND date >= '${startWindow}' AND date <= '${endWindow}' ORDER BY date ASC`}
               />
             ) : null}
             {runId ? (

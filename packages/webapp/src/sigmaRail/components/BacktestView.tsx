@@ -227,7 +227,7 @@ function RunListItem({
             </span>
           ) : null}
           {run.ir_schema_version ? (
-            <span className="rounded bg-surface px-1 py-0.2 text-[8.5px] text-ink-muted border border-line" title={`Spec Schema v${run.ir_schema_version}`}>
+            <span className="rounded bg-surface px-1 py-0.2 text-[8.5px] text-ink-muted border border-line" title={`Strategy version ${run.ir_schema_version}`}>
               v{run.ir_schema_version}
             </span>
           ) : null}
@@ -1475,18 +1475,18 @@ function RunsTab({
                     <h3 className="text-base font-semibold text-foreground">Backtest run</h3>
                   </div>
                   <p className="mt-2 text-xs text-ink-muted">
-                    This run encountered an execution error and did not produce completed performance records in ClickHouse.
+                    This run stopped with an error before it recorded any results.
                   </p>
                   <div className="mt-4 rounded bg-surface p-3 text-left font-mono text-[11px] text-rose-300 border border-line">
                     <div className="font-semibold text-ink-faint">
-                      Job ID: {selectedRunId}
+                      Run ID: {selectedRunId}
                     </div>
                     <div className="mt-1">
                       Error: {runs.find((r) => r.run_id === selectedRunId)?.error_message || "Non-zero exit code"}
                     </div>
                     {runs.find((r) => r.run_id === selectedRunId)?.spec_title ? (
                       <div className="mt-1 text-ink-muted">
-                        Spec: {runs.find((r) => r.run_id === selectedRunId)?.spec_title}
+                        Strategy: {runs.find((r) => r.run_id === selectedRunId)?.spec_title}
                       </div>
                     ) : null}
                   </div>

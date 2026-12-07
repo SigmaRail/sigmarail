@@ -11,7 +11,7 @@ describe("RunIdDetails (issue #516)", () => {
     fireEvent.click(screen.getByText("Details"));
     expect(details).toHaveTextContent("Run ID:");
     expect(details).toHaveTextContent("Strategy ID:");
-    expect(details.textContent).not.toMatch(/IR|SQL/);
+    expect(details.textContent).not.toMatch(/IR Spec|\bSQL\b/i);
     expect(screen.queryByRole("button", { name: /SQL/ })).toBeNull();
   });
 

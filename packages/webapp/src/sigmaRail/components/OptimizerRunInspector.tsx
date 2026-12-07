@@ -77,16 +77,14 @@ export function OptimizerRunInspector({
               label="Run ID"
               head={8}
               tail={6}
-              sqlQuery={`SELECT * FROM strategy_runs FINAL WHERE run_id = '${runId}'`}
             />
           </div>
           <div className="mt-1">
             <CopyIdBadge
               id={runPoint.ir_id}
-              label="Variant Spec"
+              label="Variant strategy ID"
               head={16}
               tail={6}
-              sqlQuery={`SELECT * FROM strategy_algorithm_specs FINAL WHERE ir_id = '${runPoint.ir_id}'`}
             />
           </div>
         </div>
