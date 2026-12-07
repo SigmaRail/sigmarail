@@ -56,8 +56,9 @@ Key = Tuple[str, date, date]
 WINDOW_MIN = "toDate32('1900-01-01')"
 WINDOW_MAX = "toDate32('2299-12-31')"
 
-#: Range of a view that takes no date parameters: it rewrites all of its target.
-WHOLE_RANGE = (date(1900, 1, 1), date(2299, 12, 31))
+#: Range of a view that takes no date parameters: it rewrites all of its target. The bounds of
+#: ClickHouse's Date type.
+WHOLE_RANGE = (date(1970, 1, 1), date(2149, 6, 6))
 
 #: Stale dates of a date-grain transform this many days apart or closer run as one range.
 DATE_GAP_DAYS = 7
@@ -135,6 +136,9 @@ class Node:
     #: A per-ticker target that a date-grain or ``by: date`` reader reads keeps date pieces too.
     date_pieces: bool = False
     has_build_id: bool = True
+    #: The view skips rows its target already holds at the source's timestamp, and takes no
+    #: ``force_refresh``: a chunk's rows and state are deleted before it runs (see _build_chunk).
+    gated: bool = False
 
     @property
     def per_ticker(self) -> bool:
@@ -186,6 +190,9 @@ def build_nodes(
             by_date = by_date or reader.grain == "date" or bool(read and read.by_date)
         params = set(getattr(spec, "param_names", ()) or ())
         body = (bodies or {}).get(spec.view_name) or spec.body
+        stamps = {"lastupdated", "last_populated", str((spec.config or {}).get("target_timestamp_column") or "")}
+        self_read = lineage.self_read
+        gated = bool(self_read and stamps & set(self_read.columns)) and "force_refresh" not in params
         nodes.append(Node(
             spec=spec, lineage=lineage, target=spec.target, kind=kind, date_column=date_column,
             keys=keys, columns=columns, final=final,
@@ -193,7 +200,7 @@ def build_nodes(
             ranged=kind != "table" and "chunk_start_date" in params,
             code_fp=code_fingerprint(body), column_sets=sets,
             date_pieces=by_date and kind == "ticker_period",
-            has_build_id=BUILD_ID_COLUMN in names,
+            has_build_id=BUILD_ID_COLUMN in names, gated=gated,
         ))
     return nodes
 
@@ -720,6 +727,16 @@ class Driver:
                 f"DELETE FROM build_state WHERE `table` = {quote_string(node.target)} AND kind = 'date' "
                 f"AND period_start BETWEEN {date_literal(chunk.start)} AND {date_literal(chunk.end)}"
             )
+        if node.gated:
+            # The view writes only rows its target lacks or holds older than their source, and
+            # the key delete below would then remove the rows it skipped. Its chunk's state rows
+            # go first, so that a stop from here on leaves the pieces new, then its rows.
+            where = chunk_restrict(chunk) if node.ranged else "1"
+            self.client.command(
+                f"DELETE FROM build_state WHERE `table` = {quote_string(node.target)} "
+                f"AND kind = {quote_string(node.kind)} AND {where}"
+            )
+            self.client.command(f"DELETE FROM {quote_identifier(node.target)} WHERE {chunk_rows(node, chunk)}")
         # 2. The rows, through the view.
         self._hook("insert", node, chunk)
         if node.ranged:
@@ -791,6 +808,14 @@ class Driver:
     def _refresh_date_pieces(self, node: Node, ranges: Sequence[Tuple[date, date]]) -> None:
         """Fingerprint a per-ticker target's date pieces where they may have changed or are missing."""
         dc = quote_identifier(node.date_column)
+        first, last, count = self.client.query(
+            f"SELECT min(toDate({dc})), max(toDate({dc})), count() FROM {quote_identifier(node.target)}",
+            settings=dict(self.settings),
+        ).result_rows[0]
+        if count:
+            ranges = [(max(lo, first), min(hi, last)) for lo, hi in ranges if lo <= last and hi >= first]
+        else:
+            ranges = []
         missing = [row[0] for row in self.client.query(
             f"SELECT DISTINCT toDate({dc}) AS d FROM {quote_identifier(node.target)} "
             f"WHERE d NOT IN (SELECT period_start {_state(node.target, 'date')})",

@@ -126,11 +126,22 @@ def _run(client, *, today=TODAY, stop=None, bodies=None, **options):
     return recorder
 
 
+#: A load stamp under another name: compared like lastupdated, it would differ on every write.
+STAMPS = {"last_populated"}
+
+
+def _shape(client, table):
+    columns = [c for c in fpm.table_columns(client, table) if c.name not in STAMPS]
+    keys, final = fpm.table_shape(client, table)
+    return columns, keys, final
+
+
 def _fingerprints(client):
-    """Each target's whole-table fingerprint (FINAL, without lastupdated and build_id)."""
+    """Each target's whole-table fingerprint (FINAL, without lastupdated, build_id and STAMPS)."""
     result = {}
     for table in TARGETS:
-        rows = fpm.piece_fingerprints(client, fpm.table_fingerprint_query(client, table, "table"))
+        columns, keys, final = _shape(client, table)
+        rows = fpm.piece_fingerprints(client, fpm.fingerprint_query(table, "table", columns, keys, final=final))
         result[table] = next(iter(rows.values()))[0] if rows else None
     return result
 
@@ -181,14 +192,30 @@ def db(chain):
     return chain
 
 
-_FRESH = {}
+_FRESH = {"key": None, "fingerprints": None}
+
+
+def _date_diff(client, table):
+    """Dates whose rows differ between this database and the fresh rebuild."""
+    columns, keys, final = _shape(client, table)
+    _, date_column = fpm._piece_shape(columns, keys)
+    if not date_column:
+        return "no date column"
+    pieces = []
+    for database in (DB, FRESH_DB):
+        sql = fpm.fingerprint_query(table, "date", columns, keys, date_column=date_column, final=final,
+                                    database=database)
+        pieces.append({k[3]: v[0] for k, v in fpm.piece_fingerprints(client, sql).items()})
+    ours, fresh = pieces
+    dates = sorted(d for d in set(ours) | set(fresh) if ours.get(d) != fresh.get(d))
+    return f"{len(dates)} dates differ, from {dates[:8]}"
 
 
 def _assert_matches_fresh(chain, views=None, bodies=None, today=TODAY):
     """Every target equals a full rebuild of the same sources, and the audit passes.
 
     A full rebuild depends only on the sources and the views, so tests that end on the same
-    sources share one.
+    sources share one; it stays in FRESH_DB until the next one.
     """
     admin, client = chain["admin"], chain["client"]
     views = views or chain["views"]
@@ -197,16 +224,17 @@ def _assert_matches_fresh(chain, views=None, bodies=None, today=TODAY):
         rows = fpm.piece_fingerprints(client, fpm.table_fingerprint_query(client, table, "table"))
         sources.append(next(iter(rows.values()))[0] if rows else None)
     key = (tuple(sources), tuple(sorted(views.items())))
-    if key not in _FRESH:
+    if _FRESH["key"] != key:
         fresh = _create_database(admin, FRESH_DB, views)
         try:
             _copy(admin, DB, FRESH_DB, SOURCES)
             _run(fresh, bodies=bodies, today=today)
-            _FRESH[key] = _fingerprints(fresh)
+            _FRESH.update(key=key, fingerprints=_fingerprints(fresh))
         finally:
             fresh.close()
-            admin.command(f"DROP DATABASE IF EXISTS {FRESH_DB}")
-    assert _fingerprints(client) == _FRESH[key]
+    ours = _fingerprints(client)
+    differ = {t: _date_diff(client, t) for t in TARGETS if ours[t] != _FRESH["fingerprints"][t]}
+    assert not differ, differ
     assert _stale(client, today) == {}
     report = audit(client, TARGETS, apply=False)
     assert report.passed, [str(f) for f in report.findings] + list(report.errors.values())
