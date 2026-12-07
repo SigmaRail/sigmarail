@@ -749,6 +749,7 @@ def apply_new_renames(
                     continue
                 fetched += count
                 if splice:
+                    inserted = True  # a splice writes scaled bars
                     splice_older_bars_from_csv(loader.client, table.lower(), path)
                 inserted = True
                 if not load_single_csv(str(path.relative_to(loader.data_dir)), table.lower()):
@@ -1066,7 +1067,14 @@ def main() -> int:
                     )
                     logger.info("Pre-load price splice: %s", splice_counts)
                 except Exception as e:
-                    logger.warning("Pre-load price splice failed (continuing with load): %s", e)
+                    # #394: loading the restated window without the splice
+                    # leaves older bars on the previous basis, so stop here.
+                    print(f"PRE-LOAD PRICE SPLICE FAILED: {_redact_sensitive_text(e)}", flush=True)
+                    logger.error(
+                        "Pre-load price splice failed; the load stops before inserting the restated window: %s",
+                        _redact_sensitive_text(e),
+                    )
+                    return 1
 
         # Load CSV files
         logger.info("Starting CSV file loading...")

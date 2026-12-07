@@ -4,12 +4,18 @@ When the subscription only delivers ~5 years of restated prices, older ClickHous
 rows stay on the previous share basis. Before loading a new CSV batch, compare
 close/closeadj on the oldest date in the batch (overlap) and INSERT scaled copies
 of all prior bars (ReplacingMergeTree). Leave closeunadj unchanged.
+
+sep and sfp are partitioned by month, and ClickHouse refuses an INSERT whose
+block touches more than ``max_partitions_per_insert_block`` partitions (100 by
+default, Code 252 TOO_MANY_PARTS). Scaled bars are therefore written one
+window of at most MONTHS_PER_INSERT months at a time (#394).
 """
 
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -19,6 +25,18 @@ logger = logging.getLogger(__name__)
 
 PRICE_TABLES = frozenset({"sep", "sfp"})
 _EPS = 1e-9
+# Months written per INSERT. Each monthly partition is one part per block, so a
+# window of this many months stays well under the server's default limit of 100.
+MONTHS_PER_INSERT = 48
+
+
+class SpliceError(RuntimeError):
+    """A splice INSERT failed. ``windows_written`` were already applied."""
+
+    def __init__(self, message: str, *, table: str, windows_written: Sequence[Tuple[date, date]]):
+        super().__init__(message)
+        self.table = table
+        self.windows_written = list(windows_written)
 
 
 @dataclass(frozen=True)
@@ -116,18 +134,50 @@ def _escape_str(value: str) -> str:
     return value.replace("\\", "\\\\").replace("'", "\\'")
 
 
+def _month_start(day: date) -> date:
+    return date(day.year, day.month, 1)
+
+
+def _add_months(day: date, months: int) -> date:
+    index = day.year * 12 + (day.month - 1) + months
+    return date(index // 12, index % 12 + 1, 1)
+
+
+def month_windows(first: date, last: date, months: int = MONTHS_PER_INSERT) -> List[Tuple[date, date]]:
+    """Half-open ``[start, end)`` windows of at most ``months`` calendar months covering first..last."""
+    if months < 1:
+        raise ValueError("months must be positive")
+    if last < first:
+        return []
+    out: List[Tuple[date, date]] = []
+    start = _month_start(first)
+    stop = _add_months(_month_start(last), 1)
+    while start < stop:
+        end = min(_add_months(start, months), stop)
+        out.append((start, end))
+        start = end
+    return out
+
+
 def build_splice_insert_sql(
     table: str,
     factors: Sequence[SpliceFactor],
+    *,
+    window: Optional[Tuple[date, date]] = None,
+    target: Optional[str] = None,
 ) -> Optional[str]:
     """
     INSERT scaled older bars. closeunadj unchanged; lastupdated = now().
 
     OHLC *= px_factor; volume /= px_factor; closeadj *= tr_factor.
+    ``window`` limits the rows to ``[start, end)`` so one INSERT touches only
+    that window's monthly partitions. ``target`` is the physical table name
+    (default: ``table``), for tests that work on a copy.
     """
     table = table.lower().strip()
     if table not in PRICE_TABLES or not factors:
         return None
+    target = target or table
 
     selects: List[str] = []
     for f in factors:
@@ -144,8 +194,17 @@ def build_splice_insert_sql(
         return None
 
     factors_sql = "\n    UNION ALL\n    ".join(selects)
+    tickers_sql = ", ".join(
+        f"'{_escape_str(f.ticker)}'" for f in factors if f.needs_splice
+    )
+    window_sql = ""
+    if window is not None:
+        window_sql = (
+            f"\n  AND p.date >= toDate('{window[0].isoformat()}')"
+            f"\n  AND p.date < toDate('{window[1].isoformat()}')"
+        )
     return f"""
-INSERT INTO {table} (
+INSERT INTO {target} (
     ticker, date, open, high, low, close, volume, closeadj, closeunadj, lastupdated
 )
 WITH factors AS (
@@ -162,11 +221,73 @@ SELECT
     p.closeadj * f.tr_factor,
     p.closeunadj,
     now('America/New_York') AS lastupdated
-FROM {table} AS p FINAL
+FROM {target} AS p FINAL
 INNER JOIN factors AS f ON f.ticker = p.ticker
 WHERE p.date < f.splice_date
+  AND p.ticker IN ({tickers_sql}){window_sql}
 SETTINGS max_threads = 4
 """.strip()
+
+
+def _as_date(value: Any) -> date:
+    if isinstance(value, date):
+        return value
+    return date.fromisoformat(str(value)[:10])
+
+
+def apply_splice_factors(
+    client: Any,
+    table: str,
+    factors: Sequence[SpliceFactor],
+    *,
+    target: Optional[str] = None,
+    months_per_insert: int = MONTHS_PER_INSERT,
+) -> int:
+    """Write the scaled older bars for ``factors``, one month window per INSERT.
+
+    Returns the number of INSERT statements run. Raises SpliceError naming the
+    windows already written when one fails: those rows are on the new basis,
+    so re-running the same factors would scale them twice. Restore the table
+    from its snapshot before re-running.
+    """
+    table = table.lower().strip()
+    active = [f for f in factors if f.needs_splice]
+    if table not in PRICE_TABLES or not active:
+        return 0
+    target = target or table
+    tickers_sql = ", ".join(f"'{_escape_str(f.ticker)}'" for f in active)
+    result = client.query(f"SELECT min(date) FROM {target} WHERE ticker IN ({tickers_sql})")
+    rows = list(result.result_rows or [])
+    if not rows or rows[0][0] is None:
+        return 0
+    first = _as_date(rows[0][0])
+    # Rows strictly before each ticker's splice date are scaled.
+    last = max(_as_date(f.splice_date) for f in active)
+    windows = month_windows(first, last, months_per_insert)
+    written: List[Tuple[date, date]] = []
+    for window in windows:
+        sql = build_splice_insert_sql(table, active, window=window, target=target)
+        if not sql:
+            continue
+        try:
+            client.command(sql)
+        except Exception as exc:
+            done = (
+                f"{written[0][0]}..{written[-1][1]} ({len(written)} window(s))" if written else "none"
+            )
+            raise SpliceError(
+                f"splice INSERT into {target} failed for window {window[0]}..{window[1]} "
+                f"({len(active)} ticker factor(s)); windows already written: {done}. "
+                f"Restore {target} from its snapshot before re-running the splice. Cause: {exc}",
+                table=table,
+                windows_written=written,
+            ) from exc
+        written.append(window)
+    logger.info(
+        "splice: wrote %s window(s) of up to %s months into %s for %s ticker(s)",
+        len(written), months_per_insert, target, len(active),
+    )
+    return len(written)
 
 
 def fetch_ch_overlap_rows(
@@ -254,7 +375,7 @@ def splice_older_bars_from_csv(
     if dry_run:
         return len(factors)
 
-    client.command(sql)
+    apply_splice_factors(client, table, factors)
     return len(factors)
 
 
