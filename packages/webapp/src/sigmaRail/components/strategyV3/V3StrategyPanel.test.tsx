@@ -259,6 +259,57 @@ describe("V3StrategyPanel: the same strategy in two tabs (issue #476)", () => {
     expect(draft?.doc.params.max_names).toMatchObject({ value: 10 });
   });
 
+  it("still writes this tab's held edits if the page goes away before the author chooses", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { unmount } = render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <V3StrategyPanel routeStrategyIrId="strat-1" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.change(await nameInput(), { target: { value: "Typed here" } });
+    otherTabWrites(withParam(example, "min_rs", 85));
+    await screen.findByTestId("other-tab");
+    fireEvent.change(await nameInput(), { target: { value: "Typed here, then closed" } });
+    expect(readDraft("strat-1")?.tab).toBe("the-other-tab");
+    unmount();
+    expect(readDraft("strat-1")).toMatchObject({ tab: TAB_ID, doc: { name: "Typed here, then closed" } });
+  });
+
+  it("leaves the other tab's stored edits alone when this tab has none", async () => {
+    renderPanel("strat-1");
+    await nameInput();
+    otherTabWrites(withParam(example, "min_rs", 85));
+    const banner = await screen.findByTestId("other-tab");
+    fireEvent.click(within(banner).getByRole("button", { name: "Keep mine" }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, DRAFT_WRITE_MS + 200));
+    });
+    expect(readDraft("strat-1")?.tab).toBe("the-other-tab");
+  });
+
+  it("drops the banner once this tab holds the other tab's edits", async () => {
+    renderPanel("strat-1");
+    fireEvent.change(await nameInput(), { target: { value: "Same name" } });
+    otherTabWrites({ ...example, name: "Other name" });
+    await screen.findByTestId("other-tab");
+    fireEvent.change(await nameInput(), { target: { value: "Other name" } });
+    await waitFor(() => expect(screen.queryByTestId("other-tab")).toBeNull());
+  });
+
+  it("offers the latest draft instead of a second choice while a kept draft is on offer", async () => {
+    window.localStorage.setItem(
+      draftKey("strat-1"),
+      JSON.stringify({ doc: { ...example, name: "Kept earlier" }, base: example, baseHash: "h1", savedAt: "2026-12-07T09:00:00Z" }),
+    );
+    renderPanel("strat-1");
+    expect((await screen.findByTestId("draft-offer")).textContent).toMatch(/Kept earlier/);
+    otherTabWrites({ ...example, name: "Typed in the other tab" });
+    await waitFor(() => expect(screen.getByTestId("draft-offer").textContent).toMatch(/Typed in the other tab/));
+    expect(screen.queryByTestId("other-tab")).toBeNull();
+  });
+
   it("ignores its own writes and drafts for other strategies", async () => {
     renderPanel("strat-1");
     await nameInput();
@@ -273,7 +324,9 @@ describe("V3StrategyPanel: the same strategy in two tabs (issue #476)", () => {
 
   it("checks for a new save at once when the other tab saves and clears its draft", async () => {
     renderPanel("strat-1");
-    await nameInput();
+    fireEvent.change(await nameInput(), { target: { value: "Mine" } });
+    otherTabWrites(withParam(example, "min_rs", 85));
+    await screen.findByTestId("other-tab");
     await waitFor(() => expect(head).toHaveBeenCalled());
     const before = head.mock.calls.length;
     otherTabWrites(null);

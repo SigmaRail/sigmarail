@@ -1,19 +1,32 @@
 /**
- * The same strategy open in two tabs (issue #476): what another tab changed, in a few words.
- * Edits are compared item by item, the same items the merge uses (ADR 0026).
+ * The same strategy open in two tabs (issue #476): what another tab changed, in a few words,
+ * and how its edits are taken into this tab's. Edits are compared item by item, the same items
+ * the merge uses (ADR 0026).
+ *
+ * The two tabs may have started from different saves (one has taken in a newer save the other
+ * has not yet seen), so the other tab's edits are measured from its own base and this tab's
+ * from its own. Only items the other tab edited can change here.
  */
-import { changedItems, describeItemKey, items } from "./v3Merge";
+import { canonical, changedItems, describeItemKey, fromItems, items, mergeDocuments, type V3MergeResult } from "./v3Merge";
 import type { V3Document } from "./v3Document";
+
+/** Items the other tab edited (from `theirBase` to `theirs`) that differ from this tab's `mine`. */
+export function otherTabEdits(theirBase: V3Document, theirs: V3Document, mine: V3Document): string[] {
+  const t = items(theirs);
+  const m = items(mine);
+  const differs = (key: string) => key in t !== key in m || canonical(t[key]) !== canonical(m[key]);
+  return [...changedItems(theirBase, theirs)].filter(differs).sort();
+}
 
 function paramValue(spec: unknown): string | null {
   const value = (spec as { value?: unknown } | null)?.value;
   return typeof value === "number" || typeof value === "string" || typeof value === "boolean" ? String(value) : null;
 }
 
-/** "rs_min 80 → 85, Alpha rule a2": what `theirs` changed relative to `mine`. */
-export function describeTabChanges(mine: V3Document, theirs: V3Document, limit = 3): string {
-  const keys = [...changedItems(mine, theirs)];
-  const before = items(mine);
+/** "min_rs 80 → 85, Alpha rule a2": what the other tab changed that this tab does not have. */
+export function describeTabChanges(theirBase: V3Document, theirs: V3Document, mine: V3Document, limit = 3): string {
+  const keys = otherTabEdits(theirBase, theirs, mine).filter((k) => !k.endsWith(".order"));
+  const before = items(theirBase);
   const after = items(theirs);
   const parts = keys.slice(0, limit).map((key) => {
     if (key.startsWith("params.")) {
@@ -27,4 +40,41 @@ export function describeTabChanges(mine: V3Document, theirs: V3Document, limit =
   });
   if (keys.length > limit) parts.push(`${keys.length - limit} more`);
   return parts.join(", ");
+}
+
+/**
+ * Take the other tab's edits into this tab's document. An item only they edited takes their
+ * value; an item both tabs edited to different values is a conflict; every other item stays
+ * as it is here, whichever saves either tab started from.
+ */
+export function mergeOtherTab(
+  base: V3Document,
+  mine: V3Document,
+  theirBase: V3Document,
+  theirs: V3Document,
+): V3MergeResult & { changed: Set<string> } {
+  const theirEdits = changedItems(theirBase, theirs);
+  const myEdits = changedItems(base, mine);
+  const m = items(mine);
+  const t = items(theirs);
+  const b = items(base);
+  // Both sides start from this tab's document; only the items they edited differ.
+  const mergeBase = { ...m };
+  const onto = { ...m };
+  for (const key of theirEdits) {
+    if (key in t) onto[key] = t[key];
+    else delete onto[key];
+    if (myEdits.has(key)) {
+      if (key in b) mergeBase[key] = b[key];
+      else delete mergeBase[key];
+    }
+  }
+  const paramOrder = [...Object.keys(mine.params), ...Object.keys(theirs.params)];
+  const defOrder = [...Object.keys(mine.defs), ...Object.keys(theirs.defs)];
+  const result = mergeDocuments(
+    fromItems(mergeBase, paramOrder, defOrder),
+    mine,
+    fromItems(onto, paramOrder, defOrder),
+  );
+  return { ...result, changed: new Set(otherTabEdits(theirBase, theirs, mine)) };
 }

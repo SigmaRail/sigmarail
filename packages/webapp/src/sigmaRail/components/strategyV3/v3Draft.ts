@@ -45,12 +45,24 @@ export function readDraft(irId: string | null | undefined): V3Draft | null {
   return parseDraft(storage()?.getItem(draftKey(irId)) ?? null);
 }
 
+/** Enough of a version 3 document's shape to compare it item by item without throwing. */
+function looksLikeDocument(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const doc = value as Record<string, unknown>;
+  const isObject = (v: unknown) => Boolean(v) && typeof v === "object";
+  return (
+    ["params", "defs", "universe", "alpha", "portfolio", "risk", "execution"].every((k) => isObject(doc[k])) &&
+    isObject((doc.portfolio as Record<string, unknown>).allocation)
+  );
+}
+
 /** A stored draft from its raw text, as read from storage or a `storage` event; null if unreadable. */
 export function parseDraft(raw: string | null): V3Draft | null {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as V3Draft;
-    if (!parsed || typeof parsed !== "object" || !parsed.doc || typeof parsed.savedAt !== "string") return null;
+    if (!parsed || typeof parsed !== "object" || typeof parsed.savedAt !== "string") return null;
+    if (!looksLikeDocument(parsed.doc) || (parsed.base != null && !looksLikeDocument(parsed.base))) return null;
     return parsed;
   } catch {
     return null;
@@ -63,6 +75,15 @@ export function writeDraft(irId: string | null | undefined, draft: V3Draft): voi
   } catch {
     // Storage full or blocked: the draft simply isn't kept.
   }
+}
+
+/**
+ * Clear the stored draft unless another tab wrote it (issue #476): that tab's unsaved edits stay
+ * stored until it saves or discards them.
+ */
+export function clearOwnDraft(irId: string | null | undefined): void {
+  const stored = readDraft(irId);
+  if (!stored?.tab || stored.tab === TAB_ID) clearDraft(irId);
 }
 
 export function clearDraft(irId: string | null | undefined): void {
