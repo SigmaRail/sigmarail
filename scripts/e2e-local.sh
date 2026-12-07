@@ -2,6 +2,14 @@
 # Build this checkout's e2e stack, run the Playwright tests against it, tear it down.
 #
 #   scripts/e2e-local.sh [--lean] [playwright args]
+#   scripts/e2e-local.sh --serve
+#
+# --serve builds and starts the same stack without running the tests, prints the UI address
+# and the seeded test user's sign-in, and keeps it up until Ctrl-C, which tears it down. It
+# is for clicking through a branch's UI signed in (#480). The stack holds the Docker test slot
+# while it runs, so CI's e2e jobs wait for it: stop it when the click-through is done. Its
+# test user is local-only, created by packages/backend/scripts/e2e/seed_user.py in the
+# stack's throwaway Postgres; the defaults are in deploy/e2e.env.example.
 #
 # The stack is Compose project sigmarail-test-e2e (deploy/compose.e2e.yml): its
 # own images, a temporary Postgres, a ClickHouse holding the synthetic test database
@@ -26,10 +34,11 @@ cd "$ROOT"
 COMPOSE="docker compose -f $ROOT/deploy/compose.e2e.yml"
 
 LEAN=0
-if [ "${1:-}" = "--lean" ]; then
-  LEAN=1
-  shift
-fi
+SERVE=0
+case "${1:-}" in
+  --lean) LEAN=1; shift ;;
+  --serve) SERVE=1; shift ;;
+esac
 
 # Every run uses the one Compose project sigmarail-test-e2e, so a second run would tear
 # down the first one's stack. Refuse while any test container runs, e2e ones included;
@@ -141,6 +150,14 @@ py sigmarail.testing.e2e_seed load "$SIGMARAIL_TEST_FIXTURE_DIR" \
 $COMPOSE up --wait --wait-timeout 300
 
 export SIGMARAIL_E2E_URL="http://127.0.0.1:${SIGMARAIL_E2E_PORT:-4310}"
+if [ "$SERVE" = 1 ]; then
+  echo "Studio test stack is up: $SIGMARAIL_E2E_URL"
+  echo "Sign in as ${SIGMARAIL_E2E_EMAIL:-e2e@example.com} / ${SIGMARAIL_E2E_PASSWORD:-e2e-Password-1} (local test user, synthetic data)."
+  echo "For a hot-reloading dev build against it, in another terminal:"
+  echo "  SIGMARAIL_DEV_API_TARGET=$SIGMARAIL_E2E_URL pnpm --filter webapp exec vite"
+  echo "Ctrl-C stops and removes the stack."
+  while :; do sleep 3600; done
+fi
 cd packages/webapp
 status=0
 npx playwright test "$@" || status=$?

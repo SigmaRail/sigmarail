@@ -22,6 +22,9 @@ dns.setDefaultResultOrder('verbatim');
 
 export default defineConfig(({ mode }): UserConfig => {
   const env = loadEnv(mode, process.cwd());
+  // The dev server's API: the local live stack by default. Point it at a test stack
+  // (scripts/e2e-local.sh --serve) to click through a branch signed in as its test user.
+  const apiTarget = process.env.SIGMARAIL_DEV_API_TARGET || 'http://localhost:5001';
   const git = (args: string[]) => {
     try { return execFileSync('git', args, { cwd: __dirname, encoding: 'utf8' }).trim(); }
     catch { return 'unknown'; }
@@ -86,14 +89,14 @@ export default defineConfig(({ mode }): UserConfig => {
       },
       proxy: {
         '/api': {
-          target: 'http://localhost:5001',
+          target: apiTarget,
           changeOrigin: true,
           ws: true,
           cookieDomainRewrite: 'localhost',
           secure: false,
         },
         '/static/graphene_django': {
-          target: 'http://localhost:5001',
+          target: apiTarget,
           changeOrigin: true,
         },
       },
