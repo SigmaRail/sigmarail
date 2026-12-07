@@ -348,7 +348,7 @@ describe("V3StrategyPanel: slots that need a run (issue #506)", () => {
       await user.click(await screen.findByRole("tab", { name: new RegExp(`^${slot}`) }));
       const note = await screen.findByTestId(`run-after-backtest-${slot.toLowerCase()}`);
       expect(note).toHaveTextContent(`${slot} results appear after a backtest: they depend on positions and run state.`);
-      expect(within(note).getByRole("button", { name: "Run backtest" })).toBeEnabled();
+      await waitFor(() => expect(within(note).getByRole("button", { name: "Run backtest" })).toBeEnabled());
     }
     await user.click(within(screen.getByTestId("run-after-backtest-execution")).getByRole("button", { name: "Run backtest" }));
     expect((await screen.findByRole("dialog", { name: "New backtest" })).textContent).toBe("run strat-1");
@@ -372,6 +372,17 @@ describe("V3StrategyPanel: slots that need a run (issue #506)", () => {
     await user.click(await screen.findByRole("tab", { name: /^Alpha/ }));
     const note = await screen.findByTestId("run-after-backtest-alpha");
     await waitFor(() => expect(note).toHaveTextContent("Fix the problem to run it."));
+    expect(within(note).getByRole("button", { name: "Run backtest" })).toBeDisabled();
+  });
+
+  it("waits for the check before Run backtest can be used", async () => {
+    validate.mockReturnValue(new Promise(() => {}));
+    const user = userEvent.setup({ delay: null });
+    renderPanel("strat-1");
+    await nameInput();
+    await user.click(await screen.findByRole("tab", { name: /^Alpha/ }));
+    const note = await screen.findByTestId("run-after-backtest-alpha");
+    expect(note).toHaveTextContent("Checking the strategy…");
     expect(within(note).getByRole("button", { name: "Run backtest" })).toBeDisabled();
   });
 

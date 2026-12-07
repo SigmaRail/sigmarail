@@ -275,6 +275,40 @@ describe("the Universe funnel (issue #506)", () => {
     expect(jest.mocked(fetchUniverseFunnel).mock.calls.every(([, date]) => date === "2026-11-27")).toBe(true);
   });
 
+  test("keeps the last funnel shown while the rows for a new date load", async () => {
+    let release: (value: V3UniverseMembers) => void = () => {};
+    renderResults();
+    await screen.findByTestId("v3-universe-funnel-matched");
+    jest.mocked(fetchV3UniverseMembers).mockReturnValue(new Promise((resolve) => (release = resolve)));
+    fireEvent.change(screen.getByLabelText("Results date"), { target: { value: "2026-11-26" } });
+    await waitFor(() => expect(fetchV3UniverseMembers).toHaveBeenLastCalledWith(doc, "2026-11-26"));
+    expect(screen.getByTestId("v3-universe-funnel-matched")).toHaveTextContent("412 matched");
+    expect(screen.queryByTestId("v3-universe-funnel-pending")).toBeNull();
+    release({ ...MEMBERS, as_of: "2026-11-26", requested_as_of: "2026-11-26" });
+    await waitFor(() => expect(fetchUniverseFunnel).toHaveBeenLastCalledWith(doc, "2026-11-26", expect.anything()));
+  });
+
+  test("says there is nothing to count before the first session", async () => {
+    jest
+      .mocked(fetchV3UniverseMembers)
+      .mockImplementation(async (_doc, asOf) =>
+        asOf === "1990-01-02" ? { ...MEMBERS, as_of: null, requested_as_of: asOf, rows: [], count: 0, sectors: null } : MEMBERS,
+      );
+    renderResults();
+    await screen.findByTestId("v3-universe-funnel-matched");
+    fireEvent.change(screen.getByLabelText("Results date"), { target: { value: "1990-01-02" } });
+    expect(await screen.findByTestId("v3-universe-funnel-no-session")).toHaveTextContent(
+      "No screener session on or before 1990-01-02",
+    );
+    expect(screen.queryByTestId("v3-universe-funnel")).toBeNull();
+  });
+
+  test("counts the picked date when the rows fail", async () => {
+    jest.mocked(fetchV3UniverseMembers).mockRejectedValue(new Error("Preview failed"));
+    renderResults();
+    await waitFor(() => expect(fetchUniverseFunnel).toHaveBeenCalledWith(doc, "2026-11-27", expect.anything()));
+  });
+
   test("editing a definition the query uses recounts the funnel", async () => {
     const { rerenderDoc } = renderResults();
     await screen.findByTestId("v3-universe-funnel-matched");
