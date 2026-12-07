@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { useEffect, useState, type ReactNode } from "react";
-import { MemoryRouter, Route, Router, Routes, useLocation, useNavigate, type Navigator } from "react-router-dom";
+import { MemoryRouter, NavigationType, Route, Router, Routes, useLocation, useNavigate, type Navigator } from "react-router-dom";
 import { TickerLink } from "../components/TickerLink";
 import { StudioTabsHost } from "./StudioTabs";
 import { STORAGE_KEY } from "./tabModel";
@@ -64,18 +64,34 @@ function renderStudio(path = "/en/screens") {
  * switch's own state update commits before the new address. `rewrite` stands in for an app that
  * changes the address it was sent to.
  */
+let goBack: () => void = () => {};
+/** Navigations sent but not yet applied, oldest first; `land` applies them one commit each. */
+const pendingNavigations: Array<() => void> = [];
 function LaggingRouter({ initial, rewrite = (p) => p, children }: { initial: string; rewrite?: (path: string) => string; children: ReactNode }) {
-  const [location, setLocation] = useState(() => toLocation(initial, "init"));
+  const [history, setHistory] = useState(() => ({ entries: [toLocation(initial, "init")], index: 0, type: NavigationType.Pop }));
   const [navigator] = useState<Navigator>(() => {
     let n = 0;
-    const later = (to: unknown) => {
+    const later = (type: NavigationType) => (to: unknown) => {
       const path = rewrite(typeof to === "string" ? to : `${(to as { pathname?: string }).pathname ?? ""}${(to as { search?: string }).search ?? ""}`);
-      setTimeout(() => setLocation(toLocation(path, `k${++n}`)), 10);
+      const entry = toLocation(path, `k${++n}`);
+      pendingNavigations.push(() =>
+        setHistory((h) => {
+          const keep = h.entries.slice(0, type === NavigationType.Push ? h.index + 1 : h.index);
+          return { entries: [...keep, entry], index: keep.length, type };
+        }),
+      );
     };
-    return { createHref: (to) => (typeof to === "string" ? to : to.pathname ?? ""), push: later, replace: later, go: () => {} };
+    const go = (delta: number) => setHistory((h) => ({ ...h, index: h.index + delta, type: NavigationType.Pop }));
+    goBack = () => go(-1);
+    return {
+      createHref: (to) => (typeof to === "string" ? to : to.pathname ?? ""),
+      push: later(NavigationType.Push),
+      replace: later(NavigationType.Replace),
+      go,
+    };
   });
   return (
-    <Router location={location} navigator={navigator}>
+    <Router location={history.entries[history.index]} navigationType={history.type} navigator={navigator}>
       {children}
     </Router>
   );
@@ -109,10 +125,16 @@ function renderLagging(initial: string, rewrite?: (path: string) => string) {
     </QueryClientProvider>,
   );
 }
-async function settle() {
+/** Applies the oldest sent navigation, as its own commit. */
+async function landOne() {
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    pendingNavigations.shift()?.();
   });
+}
+/** Applies every sent navigation (including ones sent while landing), one commit each. */
+async function settle() {
+  while (pendingNavigations.length) await landOne();
+  await act(async () => {});
 }
 
 /** The shown tab's app: <Activity mode="hidden"> hides the others with display: none. */
@@ -284,7 +306,10 @@ describe("Studio tabs in the installed app (#475)", () => {
   });
 
   describe("while the router applies a switch later", () => {
-    beforeEach(() => seenBy.clear());
+    beforeEach(() => {
+      seenBy.clear();
+      pendingNavigations.length = 0;
+    });
 
     it("never runs a tab's app against another tab's address", async () => {
       mockDisplay({ standalone: true });
@@ -328,6 +353,61 @@ describe("Studio tabs in the installed app (#475)", () => {
       fireEvent.click(tabs()[1]);
       await settle();
       expect(top).toBe(120);
+    });
+
+    it("goes back to the previous tab on Back, leaving both tabs' addresses alone", async () => {
+      mockDisplay({ standalone: true });
+      renderLagging("/en/screens");
+      commandClickNvda(true);
+      await settle();
+      act(() => goBack());
+      await settle();
+      expect(tabs()[0]).toHaveAttribute("aria-selected", "true");
+      expect(within(visibleStudio()).getByTestId("where")).toHaveTextContent("/en/screens");
+      fireEvent.click(tabs()[1]);
+      await settle();
+      expect(within(visibleStudio()).getByTestId("where")).toHaveTextContent(NVDA);
+    });
+
+    it("a second switch before the first lands never shows the first tab's address in the second", async () => {
+      mockDisplay({ standalone: true });
+      renderLagging("/en/screens");
+      commandClickNvda();
+      fireEvent.click(screen.getByRole("button", { name: "New tab" }));
+      await settle();
+      // Tabs: screens, new screens tab (active), NVDA in the background. Make them distinct.
+      fireEvent.click(within(visibleStudio()).getByRole("button", { name: "go AMD" }));
+      await settle();
+      seenBy.clear();
+      fireEvent.click(tabs()[0]);
+      fireEvent.click(tabs()[2]);
+      // The first switch's address lands before the second's.
+      await landOne();
+      expect(seenBy.get(NVDA) ?? []).not.toContain("/en/screens");
+      await settle();
+      expect(within(visibleStudio()).getByTestId("where")).toHaveTextContent(NVDA);
+      expect(seenBy.get(NVDA) ?? []).not.toContain("/en/screens");
+      expect(tabs()[0]).toHaveTextContent("Screens");
+    });
+
+    it("switching back before the address lands leaves no switch hanging", async () => {
+      mockDisplay({ standalone: true });
+      renderLagging("/en/screens");
+      const root = document.querySelector("[data-workbench-scroll-root]") as HTMLElement;
+      let top = 0;
+      Object.defineProperty(root, "scrollTop", { get: () => top, set: (v: number) => (top = v), configurable: true });
+      commandClickNvda();
+      fireEvent.click(tabs()[1]);
+      fireEvent.click(tabs()[0]);
+      // A transition applies only the last of the two: the address never visibly changes.
+      pendingNavigations.splice(0, pendingNavigations.length - 1);
+      await settle();
+      expect(within(visibleStudio()).getByTestId("where")).toHaveTextContent("/en/screens");
+      top = 300;
+      fireEvent.click(within(visibleStudio()).getByRole("button", { name: "go AMD" }));
+      await settle();
+      expect(tabs()[0]).toHaveTextContent("AMD");
+      expect(top).toBe(300);
     });
   });
 });

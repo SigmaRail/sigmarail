@@ -35,7 +35,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { NavigationType, UNSAFE_LocationContext, useLocation, useNavigate } from "react-router-dom";
+import { NavigationType, UNSAFE_LocationContext, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { fetchBacktestSpecDetail } from "../api/backtests";
 import { fetchSavedScreens } from "../api/screens";
 import { cn } from "../lib/utils";
@@ -91,6 +91,8 @@ const SECTION_ICONS: Record<WorkbenchTab, LucideIcon> = {
   deploy: Rocket,
   monitor: ActivityIcon,
 };
+
+const scrollRoot = () => document.querySelector<HTMLElement>("[data-workbench-scroll-root]");
 
 function pathOf(location: { pathname: string; search: string }): string {
   return `${location.pathname}${location.search}`;
@@ -236,6 +238,7 @@ export function StudioTabsHost({ render }: { render: () => ReactNode }) {
 
 function StandaloneTabs({ render }: { render: () => ReactNode }) {
   const location = useLocation();
+  const navigationType = useNavigationType();
   const navigate = useNavigate();
   const localeHref = useLocaleHref();
   const narrow = useMediaMatch(NARROW);
@@ -255,16 +258,32 @@ function StandaloneTabs({ render }: { render: () => ReactNode }) {
   const scrolls = useRef(new Map<string, number>());
   const active = state.tabs.find((t) => t.id === state.activeId) ?? null;
   // A switch changes the active tab at once but the router applies the new address later (in a
-  // transition). Until the address changes, the active tab is shown at its own address.
-  const [switching, setSwitching] = useState(() => Boolean(active && active.path !== current));
-  // The last address seen, to notice a change during render rather than one effect later.
-  const [seen, setSeen] = useState(current);
-  if (seen !== current) {
-    // Any address change ends a switch (the router has applied it, or the app moved on), and the
-    // active tab follows it: a navigation inside a tab, or the app normalising a tab's address.
-    setSeen(current);
-    setSwitching(false);
-    setState((s) => followAddress(s, current));
+  // transition). Until it does, the active tab is shown at its own address. `stale` lists the
+  // targets of switches overtaken by a later one, whose addresses may still land first.
+  const [switchTo, setSwitchTo] = useState<{ target: string; stale: string[] } | null>(() =>
+    active && active.path !== current ? { target: active.path, stale: [] } : null,
+  );
+  const switching = switchTo !== null;
+  // The last navigation seen (by key, so a replace to the same address counts), noticed during
+  // render rather than one effect later.
+  const [seen, setSeen] = useState(location.key);
+  if (seen !== location.key) {
+    setSeen(location.key);
+    if (switchTo && current !== switchTo.target && switchTo.stale.includes(current)) {
+      // An overtaken switch's address: keep waiting for the latest one.
+    } else {
+      setSwitchTo(null);
+      const other = state.tabs.find((t) => t.id !== state.activeId && t.path === current);
+      if (!switchTo && navigationType === NavigationType.Pop && other) {
+        // Back or forward to an address another tab shows: go to that tab, don't overwrite this one.
+        const root = scrollRoot();
+        if (root && state.activeId) scrolls.current.set(state.activeId, root.scrollTop);
+        setState((s) => selectTab(s, other.id));
+      } else {
+        // A navigation inside the tab, the switch's address landing, or the app rewriting it.
+        setState((s) => followAddress(s, current));
+      }
+    }
   }
 
   // On relaunch, bring the address to the restored active tab.
@@ -278,8 +297,6 @@ function StandaloneTabs({ render }: { render: () => ReactNode }) {
     saveTabs(window.localStorage, state);
     if (state.activeId) recent.current = [state.activeId, ...recent.current.filter((id) => id !== state.activeId)];
   }, [state]);
-
-  const scrollRoot = () => document.querySelector<HTMLElement>("[data-workbench-scroll-root]");
 
   // Each tab keeps its own place on the page's scroll container.
   // Applied when the tab is revealed and again once the address has caught up with it.
@@ -298,22 +315,22 @@ function StandaloneTabs({ render }: { render: () => ReactNode }) {
       }
       const target = next.tabs.find((t) => t.id === next.activeId);
       // While a switch is still under way the address may lag; send it again so the last pick wins.
-      if (target && (target.path !== current || switching)) {
-        setSwitching(true);
+      if (target && (target.path !== current || switchTo)) {
+        setSwitchTo(switchTo ? { target: target.path, stale: [...switchTo.stale, switchTo.target] } : { target: target.path, stale: [] });
         navigate(target.path, { replace: target.path === current });
       }
       setState(next);
     },
-    [current, navigate, state.activeId, switching],
+    [current, navigate, state.activeId, switchTo],
   );
 
   const select = useCallback((id: string) => go(selectTab(state, id)), [go, state]);
   const close = useCallback(
     (id: string) => {
-      scrolls.current.delete(id);
       const next = closeTab(state, id);
       // Closing the last tab leaves the landing page open in a fresh one.
       go(next.tabs.length ? next : openTab(next, localeHref(TAB_PATHS.screens)));
+      scrolls.current.delete(id);
     },
     [go, localeHref, state],
   );
