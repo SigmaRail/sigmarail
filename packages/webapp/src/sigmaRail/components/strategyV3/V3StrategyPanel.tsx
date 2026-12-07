@@ -7,6 +7,8 @@ import { Card } from "@sb/webapp-core/components/ui/card";
 import { ApiError, fetchBacktestSpecDetail, fetchBacktestSpecHead, saveBacktestSpec } from "../../api/backtests";
 import { fetchV3Authoring, validateV3Document } from "../../api/strategyV3";
 import type { BacktestSpecSummary, StrategyLastSaved } from "../../types";
+import { CopyIdBadge } from "../CopyIdBadge";
+import { errorText, RequestError, RequestPending, useSlowPending } from "../RequestState";
 import { SpecLibraryModal } from "../workbench/SpecLibraryModal";
 import { StoredStrategyReadOnly } from "../workbench/StoredStrategyReadOnly";
 import { V3ConflictPanel } from "./V3ConflictPanel";
@@ -30,6 +32,7 @@ import {
   type V3MergeConflict,
   type V3Resolution,
 } from "./v3Merge";
+import { clearDraft, readDraft, writeDraft, type V3Draft } from "./v3Draft";
 
 function newStrategyIrId(): string {
   return `strat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -47,6 +50,14 @@ export function describeSaver(lastSaved: StrategyLastSaved | null | undefined): 
   const email = lastSaved.user?.email;
   if (email) return lastSaved.source === "studio" ? email : `${email} (${lastSaved.source})`;
   return lastSaved.source;
+}
+
+/** How long the editor waits after the last edit before keeping the draft in the browser. */
+export const DRAFT_WRITE_MS = 500;
+
+/** Whether a stored draft holds anything the freshly loaded document does not. */
+function draftDiffers(draft: V3Draft, loadedDoc: V3Document): boolean {
+  return canonical(draft.doc) !== canonical(loadedDoc);
 }
 
 function formatTime(iso: string | null | undefined): string {
@@ -108,6 +119,16 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [remoteNotice, setRemoteNotice] = useState<string | null>(null);
+  /** The strategy being fetched from the address bar, and why that fetch failed. */
+  const [loadingId, setLoadingId] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  /** Why the last check failed; the check is retried by bumping `validateAttempt`. */
+  const [validateError, setValidateError] = useState<unknown>(null);
+  const [validateAttempt, setValidateAttempt] = useState(0);
+  const [validating, setValidating] = useState(false);
+  /** A draft kept from an earlier visit, offered back until the author restores or discards it. */
+  const [draftOffer, setDraftOffer] = useState<V3Draft | null>(null);
 
   // Async callbacks read the latest state through refs, never a stale closure.
   const baseRef = useRef(base);
@@ -125,17 +146,25 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
     setChanged(new Set());
     setPending(null);
     setRemoteNotice(null);
+    setLoadError(null);
     if (detail && detail.schema_status === "v3" && isV3Document(detail.spec)) {
       const editable = documentForEditing(detail.spec);
+      const saved = documentForSave(editable);
       setDoc(editable);
-      setBase({ doc: documentForSave(editable), hash: detail.ir_content_hash ?? null });
+      setBase({ doc: saved, hash: detail.ir_content_hash ?? null });
+      const draft = readDraft(detail.ir_id);
+      setDraftOffer(draft && draftDiffers(draft, saved) ? draft : null);
     } else if (detail) {
       setDoc(null);
       setBase(null);
+      setDraftOffer(null);
     } else {
       const fresh = blankV3Document("Untitled strategy");
+      const saved = documentForSave(fresh);
       setDoc(fresh);
-      setBase({ doc: documentForSave(fresh), hash: null });
+      setBase({ doc: saved, hash: null });
+      const draft = readDraft(null);
+      setDraftOffer(draft && draftDiffers(draft, saved) ? draft : null);
     }
   }, []);
 
@@ -147,17 +176,22 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
       return;
     }
     let cancelled = false;
+    setLoadingId(id);
+    setLoadError(null);
     void fetchBacktestSpecDetail(id)
       .then((detail) => {
         if (!cancelled) applyDetail(detail as unknown as Detail);
       })
       .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Could not load the strategy");
+        if (!cancelled) setLoadError(err ?? new Error("Could not load the strategy"));
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingId(null);
       });
     return () => {
       cancelled = true;
     };
-  }, [routeStrategyIrId, initialSpec?.ir_id, applyDetail]);
+  }, [routeStrategyIrId, initialSpec?.ir_id, applyDetail, loadAttempt]);
 
   const savedDoc = useMemo(() => (doc ? documentForSave(doc) : null), [doc]);
   const isNew = !loaded?.ir_id;
@@ -180,23 +214,30 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
       setDiagnostics(null);
       setRuleDescriptions({});
       setExpressionDescriptions({});
+      setValidateError(null);
+      setValidating(false);
       return;
     }
     const seq = ++validateSeq.current;
+    setValidating(true);
     const timer = window.setTimeout(() => {
       void validateV3Document(savedDoc)
         .then((result) => {
           if (seq !== validateSeq.current) return;
+          setValidateError(null);
           setDiagnostics(result.diagnostics);
           setRuleDescriptions(result.rules ?? {});
           setExpressionDescriptions(result.expressions ?? {});
         })
         .catch((err: unknown) => {
-          if (seq === validateSeq.current) setError(err instanceof Error ? err.message : "Validation failed");
+          if (seq === validateSeq.current) setValidateError(err ?? new Error("Check failed"));
+        })
+        .finally(() => {
+          if (seq === validateSeq.current) setValidating(false);
         });
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [savedDoc]);
+  }, [savedDoc, validateAttempt]);
 
   /** Fetch the stored document and merge it into the local edits (design section 6.3). */
   const pulling = useRef(false);
@@ -267,8 +308,31 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
     setPending(rest.length ? { ...current, conflicts: rest } : null);
   }, []);
 
+  /** The draft write waiting out its debounce; flushed on unmount and page hide, dropped on save. */
+  const pendingDraft = useRef<{ id: string | null; draft: V3Draft; timer: number } | null>(null);
+  const cancelDraftWrite = useCallback(() => {
+    if (pendingDraft.current) window.clearTimeout(pendingDraft.current.timer);
+    pendingDraft.current = null;
+  }, []);
+  const flushDraftWrite = useCallback(() => {
+    const pendingWrite = pendingDraft.current;
+    if (!pendingWrite) return;
+    window.clearTimeout(pendingWrite.timer);
+    pendingDraft.current = null;
+    writeDraft(pendingWrite.id, pendingWrite.draft);
+  }, []);
+  useEffect(() => {
+    window.addEventListener("pagehide", flushDraftWrite);
+    return () => {
+      window.removeEventListener("pagehide", flushDraftWrite);
+      flushDraftWrite();
+    };
+  }, [flushDraftWrite]);
+
   const save = useCallback(async () => {
     if (!savedDoc || pendingRef.current) return;
+    cancelDraftWrite();
+    setDraftOffer(null);
     setSaving(true);
     setError(null);
     try {
@@ -281,6 +345,8 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
         expected_hash: loaded?.ir_id ? (baseRef.current?.hash ?? undefined) : undefined,
       });
       const savedId = saved.ir_id || irId;
+      if (!loaded?.ir_id) clearDraft(null);
+      clearDraft(savedId);
       setLoaded({ ...saved, ir_id: savedId });
       setBase({ doc: savedDoc, hash: saved.ir_content_hash ?? null });
       setChanged(new Set());
@@ -297,7 +363,54 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
     } finally {
       setSaving(false);
     }
-  }, [savedDoc, loaded, routeStrategyIrId, onNavigateStrategy, queryClient, pullRemote]);
+  }, [savedDoc, loaded, routeStrategyIrId, onNavigateStrategy, queryClient, pullRemote, cancelDraftWrite]);
+
+  // Keep unsaved edits in the browser so a reload or sign-in does not lose them (issue #419).
+  // While an earlier draft is on offer the editor is hidden and the draft left alone, so
+  // nothing is edited or lost until the author restores or discards it.
+  const draftId = loaded?.ir_id ?? null;
+  useEffect(() => {
+    cancelDraftWrite();
+    if (draftOffer || !savedDoc || !base) return;
+    if (!dirty) {
+      clearDraft(draftId);
+      return;
+    }
+    const draft: V3Draft = {
+      doc: savedDoc,
+      base: draftId ? base.doc : null,
+      baseHash: draftId ? base.hash : null,
+      savedAt: new Date().toISOString(),
+    };
+    const timer = window.setTimeout(flushDraftWrite, DRAFT_WRITE_MS);
+    pendingDraft.current = { id: draftId, draft, timer };
+  }, [draftOffer, savedDoc, base, dirty, draftId, cancelDraftWrite, flushDraftWrite]);
+
+  const restoreDraft = useCallback(() => {
+    const draft = draftOffer;
+    const currentBase = baseRef.current;
+    setDraftOffer(null);
+    if (!draft || !currentBase) return;
+    if (!draft.base || draft.baseHash === currentBase.hash) {
+      setDoc(documentForEditing(draft.doc));
+      setRemoteNotice(`Restored your unsaved changes from ${formatTime(draft.savedAt)}.`);
+      return;
+    }
+    // The strategy was saved since the draft was kept: merge the draft's edits into it.
+    const result = reconcileRemote(draft.base, draft.doc, currentBase.doc);
+    setDoc(documentForEditing(result.doc));
+    setChanged(new Set(result.changed));
+    setPending(result.conflicts.length ? { conflicts: result.conflicts, mine: result.mine } : null);
+    setRemoteNotice(
+      `Restored your unsaved changes from ${formatTime(draft.savedAt)}. The strategy was saved since; ` +
+        (result.conflicts.length ? "resolve the conflicts below before saving." : "your changes are merged into it."),
+    );
+  }, [draftOffer]);
+
+  const discardDraft = useCallback(() => {
+    clearDraft(draftId);
+    setDraftOffer(null);
+  }, [draftId]);
 
   const startNew = () => {
     onNavigateStrategy?.(null);
@@ -308,27 +421,59 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
   const isLegacy = Boolean(loaded?.ir_id) && !doc;
   const conflictCount = pending?.conflicts.length ?? 0;
   const lastSaved = loaded?.last_saved;
+  const slowCheck = useSlowPending(Boolean(doc) && validating && !validateError);
   let status: string | null = null;
   if (doc) {
     const count = `${problems} problem${problems === 1 ? "" : "s"}`;
-    if (diagnostics == null) status = "Checking…";
+    if (validateError) status = "Check failed";
+    else if (diagnostics == null) status = slowCheck ? "Checking… waiting for the server" : "Checking…";
     else if (isNew || dirty) status = problems ? `Not runnable: ${count}` : "Runnable";
     else status = problems ? `Saved · not runnable: ${count}` : "Saved · runnable";
   }
+  const opening = Boolean(loadingId) && loadingId !== loaded?.ir_id;
+  const showBody = !opening && !loadError;
+  /** Editing waits until the author restores or discards an offered draft. */
+  const editable = showBody && !draftOffer;
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto bg-surface-raised">
       <div className="mx-auto w-full max-w-7xl space-y-3 px-3 py-4 sm:px-6">
         <Card className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 shadow-none">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            {doc && editable ? (
+              <input
+                type="text"
+                aria-label="Name of this strategy"
+                data-testid="strategy-name"
+                value={doc.name}
+                placeholder="Name this strategy"
+                onChange={(event) => setDoc({ ...doc, name: event.target.value })}
+                className="min-w-[10rem] max-w-full flex-1 basis-56 rounded border border-transparent bg-transparent px-1.5 py-0.5 text-[15px] font-semibold text-ink hover:border-line focus:border-accent focus:outline-none sm:max-w-md"
+              />
+            ) : isLegacy && showBody && loaded ? (
+              <h2 data-testid="strategy-name" className="min-w-0 truncate px-1.5 text-[15px] font-semibold text-ink">
+                {loaded.title || loaded.ir_id}
+              </h2>
+            ) : null}
             <Badge variant={dirty || conflictCount ? "warning" : "muted"} className="px-2 py-0.5 text-[11px]">
               {isLegacy ? "Legacy" : isNew ? "Draft" : conflictCount ? "Conflicts" : dirty ? "Unsaved changes" : "Saved"}
             </Badge>
-            {loaded?.ir_id ? <span className="truncate font-mono text-[10px] text-muted-foreground">{loaded.ir_id}</span> : null}
-            {status ? (
-              <span data-testid="strategy-status" className={problems ? "text-[11px] text-warn" : "text-[11px] text-ink-muted"}>
+            {loaded?.ir_id && showBody ? <CopyIdBadge id={loaded.ir_id} label="ID" truncate={false} /> : null}
+            {status && showBody ? (
+              <span data-testid="strategy-status" className={problems || validateError ? "text-[11px] text-warn" : "text-[11px] text-ink-muted"}>
                 {status}
               </span>
+            ) : null}
+            {validateError && doc && showBody ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-6 px-2 text-[11px]"
+                onClick={() => setValidateAttempt((n) => n + 1)}
+              >
+                Retry check
+              </Button>
             ) : null}
             {lastSaved && doc ? (
               <span data-testid="last-saved" className="text-[10px] text-ink-muted">
@@ -343,7 +488,7 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
             <Button type="button" variant="outline" size="sm" onClick={startNew}>
               New strategy
             </Button>
-            {doc ? (
+            {doc && editable ? (
               <>
                 {(dirty || conflictCount > 0) && !isNew ? (
                   <Button type="button" variant="ghost" size="sm" onClick={revert}>
@@ -364,6 +509,64 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
           </div>
         </Card>
 
+        {opening ? (
+          <Card className="px-3 py-6 shadow-none">
+            <RequestPending
+              testId="strategy-opening"
+              label="Opening the strategy…"
+              slowLabel="Still waiting for the server to send the saved strategy."
+              className="justify-center"
+            />
+          </Card>
+        ) : null}
+        {loadError ? (
+          <RequestError
+            testId="strategy-load-error"
+            what="Could not open the strategy"
+            error={loadError}
+            retrying={Boolean(loadingId)}
+            onRetry={() => setLoadAttempt((n) => n + 1)}
+          />
+        ) : null}
+        {draftOffer && showBody ? (
+          <div
+            role="status"
+            data-testid="draft-offer"
+            className="flex flex-wrap items-center justify-between gap-2 rounded border border-accent/40 bg-accent-soft px-3 py-2 text-[12px] text-ink"
+          >
+            <span>
+              You have unsaved changes to {draftOffer.doc.name ? `“${draftOffer.doc.name}”` : "this strategy"} from{" "}
+              {new Date(draftOffer.savedAt).toLocaleString()}. Restore or discard them to go on editing.
+            </span>
+            <span className="flex gap-2">
+              <Button type="button" size="sm" onClick={restoreDraft}>
+                Restore
+              </Button>
+              <Button type="button" size="sm" variant="ghost" onClick={discardDraft}>
+                Discard
+              </Button>
+            </span>
+          </div>
+        ) : null}
+        {validateError && doc && showBody ? (
+          <RequestError
+            testId="strategy-check-error"
+            what="Could not check the strategy"
+            error={validateError}
+            retrying={validating}
+            onRetry={() => setValidateAttempt((n) => n + 1)}
+          />
+        ) : null}
+        {headQuery.isError && showBody ? (
+          <RequestError
+            testId="strategy-head-error"
+            what="Can't check for saves made elsewhere"
+            error={headQuery.error}
+            retrying={headQuery.isFetching}
+            onRetry={() => void headQuery.refetch()}
+          />
+        ) : null}
+
         {remoteNotice ? (
           <div
             role="status"
@@ -380,9 +583,19 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
           </div>
         ) : null}
 
-        {isLegacy && loaded ? <StoredStrategyReadOnly spec={loaded} /> : null}
+        {isLegacy && loaded && showBody ? <StoredStrategyReadOnly spec={loaded} /> : null}
 
-        {doc && authoringQuery.data ? (
+        {doc && editable && authoringQuery.isPending ? (
+          <Card className="px-3 py-6 shadow-none">
+            <RequestPending
+              testId="authoring-pending"
+              label="Loading the strategy editor…"
+              slowLabel="Still waiting for the server to send the fields and rule types the editor needs."
+              className="justify-center"
+            />
+          </Card>
+        ) : null}
+        {doc && editable && authoringQuery.data ? (
           <V3StrategyEditor
             key={editorSession}
             doc={doc}
@@ -397,10 +610,14 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
             universeResults={<V3UniverseResults doc={doc} />}
           />
         ) : null}
-        {doc && authoringQuery.isError ? (
-          <div role="alert" className="rounded border border-danger/30 bg-danger-soft px-3 py-2 text-[12px] text-danger">
-            Could not load the version 3 authoring metadata: {String(authoringQuery.error)}
-          </div>
+        {doc && editable && authoringQuery.isError && !authoringQuery.data ? (
+          <RequestError
+            testId="authoring-error"
+            what="Could not load the strategy editor"
+            error={authoringQuery.error}
+            retrying={authoringQuery.isFetching}
+            onRetry={() => void authoringQuery.refetch()}
+          />
         ) : null}
       </div>
 
@@ -408,8 +625,8 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
         isOpen={libraryOpen}
         onClose={() => setLibraryOpen(false)}
         onSelectSpec={(spec) => {
-          if (spec.catalog_template_id) {
-            setError("Schema 2 templates can't be opened: write a new version 3 strategy instead (ADR 0025).");
+          if (spec.catalog_template_id || spec.schema_status !== "v3") {
+            setError("Only version 3 strategies can be opened here; schema 2 items are read-only (ADR 0025).");
             return;
           }
           if (spec.ir_id) onNavigateStrategy?.(spec.ir_id);
@@ -429,7 +646,7 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
               onNavigateStrategy?.(newId);
               void queryClient.invalidateQueries({ queryKey: ["strategy-specs-library"] });
             } catch (err) {
-              setError(err instanceof Error ? err.message : "Copy failed");
+              setError(`Copy failed: ${errorText(err, "the server did not answer")}`);
             }
           })();
         }}

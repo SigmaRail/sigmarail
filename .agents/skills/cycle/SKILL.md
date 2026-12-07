@@ -13,7 +13,8 @@ You are the Lead ([ADR 0065](../../../docs/adr/0065-two-issue-threads-and-owner-
 2. Take candidates only from `mvp-path` issues on the path to #33's next open milestone.
 3. Run the `scope-critic` agent on each candidate ([ADR 0063](../../../docs/adr/0063-scope-gate.md)). Only `BUILD NOW` is queued; post its reasons on `LATER` and `PARK` issues and leave them open. Split a request into several issues only when each cites its own Need.
 4. For an issue that changes a strategy, expression, metric, query, rule, slot or run contract, run the `spec-checker`. If it reports that a record is needed, queue the record as its own issue first.
-5. Issues found by threads come back to you as new issues. Put them through steps 3–4 like any other; never let a thread widen its own scope.
+5. For an issue that changes what a person sees or does in Studio or the MCP, run the `product-designer` agent in spec mode before queuing it, unless its "Done when" already came from one. It writes the issue's "Done when" from a person's point of view and files any `[backend]` or `[design]` issue the screen depends on; queue those first.
+6. Issues found by threads come back to you as new issues. Put them through steps 3–5 like any other; never let a thread widen its own scope.
 
 ## 2. Start an issue thread
 
@@ -24,11 +25,11 @@ Title the thread with the issue's goal. Give it only this:
 ```text
 Issue: #<n>. Objective: <one sentence>.
 Done when: <observable results from the issue, including the tests that must pass>.
-Playbooks: .claude/agents/<file>.md for each step (architect, quant-developer, data-engineer, researcher).
+Playbooks: .claude/agents/<file>.md for each step (architect, quant-developer, data-engineer, researcher, product-designer).
 Records: <1–3 paths in docs/adr or docs/architecture>.
 Files you may change: <paths or directories>. Anything else becomes a new issue for the Lead.
 Claim: scripts/agent-board.py claim <n> <type>/<n>-<slug> --session "<thread title>" --area <area>
-Checks: run reviewer, spec-checker and verifier as fresh subagents given only their brief.
+Checks: run reviewer, spec-checker and verifier as fresh subagents given only their brief; for a UI change, also a fresh product-designer in check mode after the deploy.
 Deliver: a pull request (not a draft) saying "Closes #<n>"; fix CI and review findings; merge at the reviewed head when ci-ok passes and no blocking finding remains; then ask the Lead for the deploy and run the verifier.
 Hard stop: 3 attempts on one failure or 2 hours; stop and report with the status block.
 ```
@@ -55,12 +56,12 @@ Design records: the thread opens them as Proposed. You accept a record when the 
 ## 4. Deploy and verify
 
 1. **Deploy** is the Operator thread's, one holder at a time, on the production machine: fast-forward the primary checkout to `origin/main` and rebuild only the touched services (`env -u SIGMARAIL_LEAN_IMAGE SIGMARAIL_BUILD_REVISION=<sha> docker compose -p sigmarail -f deploy/compose.primary.yml up -d --build --no-deps <services>`). First check that no backtest is running, because recreating the worker cancels it. Never recreate the data updater during a running production data job. Before a production write that rewrites existing data, snapshot every table it rewrites. Log each action as one line on the Operator issue (#121).
-2. **Verify**: the issue thread runs the `verifier` subagent with the merge commit and the behaviour to check, through the Operator's access to the stack.
-3. Only on `verified`: post the evidence on the issue, close it, delete the merged branch, release the claim (`scripts/agent-board.py release <n> --session "<thread title>"`), and set the owner's view (`project <n> --status Done`). The thread is then finished; start the next from the queue.
+2. **Verify**: the issue thread runs the `verifier` subagent with the merge commit and the behaviour to check, through the Operator's access to the stack. For a change to what a person sees or does in Studio or the MCP, it also runs a fresh `product-designer` subagent in check mode, one that didn't write the issue's criteria. It reports `usable` or `not usable`.
+3. Only on `verified` (and `usable`, for a UI change): post the evidence on the issue, close it, delete the merged branch, release the claim (`scripts/agent-board.py release <n> --session "<thread title>"`), and set the owner's view (`project <n> --status Done`). The thread is then finished; start the next from the queue.
 
 ## Models
 
-Issue threads run on Opus at high effort. The Lead, the Operator and the check subagents (reviewer, spec-checker, scope-critic, verifier) run on Sonnet at medium. Architect-, Risk-, Execution-analyst- and Validator-style checks run on Opus. Fast mode stays off.
+Issue threads run on Opus at high effort. The Lead, the Operator and the check subagents (reviewer, spec-checker, scope-critic, verifier) run on Sonnet at medium. Architect-, Product-designer-, Risk-, Execution-analyst- and Validator-style checks run on Opus. Fast mode stays off.
 
 ## 5. Close the cycle
 

@@ -1,0 +1,218 @@
+import { readFileSync } from "fs";
+import { join } from "path";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { fetchBacktestSpecDetail, fetchBacktestSpecHead, saveBacktestSpec } from "../../api/backtests";
+import { fetchV3Authoring, validateV3Document } from "../../api/strategyV3";
+import { RequestPending, SLOW_REQUEST_MS } from "../RequestState";
+import { DRAFT_WRITE_MS, V3StrategyPanel } from "./V3StrategyPanel";
+import { draftKey, readDraft, writeDraft } from "./v3Draft";
+import { blankV3Document, documentForSave, type V3Authoring, type V3Document } from "./v3Document";
+
+jest.mock("../../api/backtests", () => ({
+  ApiError: class ApiError extends Error {
+    code?: string;
+  },
+  fetchBacktestSpecDetail: jest.fn(),
+  fetchBacktestSpecHead: jest.fn(),
+  saveBacktestSpec: jest.fn(),
+}));
+jest.mock("../../api/strategyV3", () => ({ fetchV3Authoring: jest.fn(), validateV3Document: jest.fn() }));
+jest.mock("./V3UniverseResults", () => ({ V3UniverseResults: () => <div data-testid="universe-results" /> }));
+jest.mock("../workbench/SpecLibraryModal", () => ({ SpecLibraryModal: () => null }));
+
+const SPEC = join(__dirname, "../../../../../sigmarail-spec");
+const authoring = JSON.parse(readFileSync(join(SPEC, "tests/fixtures/editing/authoring.json"), "utf-8")) as V3Authoring;
+const example = JSON.parse(readFileSync(join(SPEC, "examples/v3/liquid-rs-leaders.json"), "utf-8")) as V3Document;
+
+const detail = fetchBacktestSpecDetail as jest.Mock;
+const head = fetchBacktestSpecHead as jest.Mock;
+const save = saveBacktestSpec as jest.Mock;
+const loadAuthoring = fetchV3Authoring as jest.Mock;
+const validate = validateV3Document as jest.Mock;
+
+const SAVED = { ir_id: "strat-1", title: example.name, schema_status: "v3", spec: example, ir_content_hash: "h1" };
+
+function renderPanel(routeStrategyIrId: string | null = null) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const onNavigateStrategy = jest.fn();
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <V3StrategyPanel routeStrategyIrId={routeStrategyIrId} onNavigateStrategy={onNavigateStrategy} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return { onNavigateStrategy };
+}
+
+const nameInput = () => screen.findByRole("textbox", { name: "Name of this strategy" }) as Promise<HTMLInputElement>;
+
+beforeEach(() => {
+  window.localStorage.clear();
+  jest.clearAllMocks();
+  loadAuthoring.mockResolvedValue(authoring);
+  validate.mockResolvedValue({ valid: true, diagnostics: [] });
+  head.mockResolvedValue({ ir_id: "strat-1", ir_content_hash: "h1" });
+  detail.mockResolvedValue(SAVED);
+});
+
+describe("V3StrategyPanel header (issue #419)", () => {
+  it("names the strategy in place and saves under that name", async () => {
+    save.mockImplementation(async (body: { ir_id: string; title: string }) => ({ ...body, ir_content_hash: "h2" }));
+    renderPanel();
+    const input = await nameInput();
+    expect(input.value).toBe("Untitled strategy");
+    fireEvent.change(input, { target: { value: "Breakout leaders" } });
+    expect((await nameInput()).value).toBe("Breakout leaders");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls[0]![0]).toMatchObject({ title: "Breakout leaders", spec: { name: "Breakout leaders" } });
+  });
+
+  it("shows a saved strategy's name, with its id as a copyable detail", async () => {
+    renderPanel("strat-1");
+    expect((await nameInput()).value).toBe(example.name);
+    expect(screen.getByText("strat-1")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy ID to clipboard" })).toBeTruthy();
+  });
+});
+
+describe("V3StrategyPanel drafts (issue #419)", () => {
+  it("keeps an unsaved draft in the browser", async () => {
+    renderPanel();
+    fireEvent.change(await nameInput(), { target: { value: "Kept locally" } });
+    await waitFor(() => expect(readDraft(null)?.doc.name).toBe("Kept locally"), { timeout: DRAFT_WRITE_MS + 1_000 });
+  });
+
+  it("offers a new strategy's draft back after a reload, and restores it", async () => {
+    writeDraft(null, {
+      doc: documentForSave(blankV3Document("Before the reload")),
+      base: null,
+      baseHash: null,
+      savedAt: "2026-12-07T10:00:00Z",
+    });
+    renderPanel();
+    const offer = await screen.findByTestId("draft-offer");
+    expect(offer.textContent).toMatch(/Before the reload/);
+    // The offered draft is not overwritten while the author decides.
+    expect(readDraft(null)?.doc.name).toBe("Before the reload");
+    fireEvent.click(within(offer).getByRole("button", { name: "Restore" }));
+    expect((await nameInput()).value).toBe("Before the reload");
+    expect(screen.queryByTestId("draft-offer")).toBeNull();
+  });
+
+  it("hides the editor while a draft is on offer, so nothing is edited over it", async () => {
+    writeDraft(null, { doc: documentForSave(blankV3Document("Pending")), base: null, baseHash: null, savedAt: "2026-12-07T10:00:00Z" });
+    renderPanel();
+    await screen.findByTestId("draft-offer");
+    expect(screen.queryByRole("textbox", { name: "Name of this strategy" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: /Universe/ })).toBeNull();
+  });
+
+  it("writes a pending draft at once when the page goes away", async () => {
+    const { unmount } = (() => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      return render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter>
+            <V3StrategyPanel routeStrategyIrId={null} />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    })();
+    fireEvent.change(await nameInput(), { target: { value: "Typed just now" } });
+    unmount();
+    expect(readDraft(null)?.doc.name).toBe("Typed just now");
+  });
+
+  it("discards an offered draft", async () => {
+    writeDraft(null, { doc: documentForSave(blankV3Document("Old idea")), base: null, baseHash: null, savedAt: "2026-12-07T10:00:00Z" });
+    renderPanel();
+    fireEvent.click(within(await screen.findByTestId("draft-offer")).getByRole("button", { name: "Discard" }));
+    expect(window.localStorage.getItem(draftKey(null))).toBeNull();
+    expect((await nameInput()).value).toBe("Untitled strategy");
+  });
+
+  it("merges a saved strategy's draft into a newer save", async () => {
+    // The draft renamed the strategy; since then someone else saved a new description.
+    const theirs = { ...example, description: "Updated elsewhere" } as V3Document;
+    detail.mockResolvedValue({ ...SAVED, spec: theirs, ir_content_hash: "h2" });
+    head.mockResolvedValue({ ir_id: "strat-1", ir_content_hash: "h2" });
+    writeDraft("strat-1", {
+      doc: { ...example, name: "Renamed in the draft" },
+      base: example,
+      baseHash: "h1",
+      savedAt: "2026-12-07T10:00:00Z",
+    });
+    renderPanel("strat-1");
+    fireEvent.click(within(await screen.findByTestId("draft-offer")).getByRole("button", { name: "Restore" }));
+    expect((await nameInput()).value).toBe("Renamed in the draft");
+    expect(screen.getByTestId("remote-notice").textContent).toMatch(/saved since/);
+  });
+
+  it("clears the draft once the strategy is saved", async () => {
+    save.mockImplementation(async (body: { ir_id: string; title: string }) => ({ ...body, ir_content_hash: "h2" }));
+    renderPanel();
+    fireEvent.change(await nameInput(), { target: { value: "To be saved" } });
+    await waitFor(() => expect(readDraft(null)).not.toBeNull(), { timeout: DRAFT_WRITE_MS + 1_000 });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    await waitFor(() => expect(readDraft(null)).toBeNull());
+  });
+});
+
+describe("V3StrategyPanel request states (issue #418)", () => {
+  it("says the editor is loading while the authoring metadata is pending", async () => {
+    loadAuthoring.mockReturnValue(new Promise(() => undefined));
+    renderPanel();
+    expect((await screen.findByTestId("authoring-pending")).textContent).toMatch(/Loading the strategy editor/);
+  });
+
+  it("shows a failed authoring request with Retry", async () => {
+    loadAuthoring.mockRejectedValueOnce(new Error("Request failed 504: timeout")).mockResolvedValueOnce(authoring);
+    renderPanel();
+    const alert = await screen.findByTestId("authoring-error");
+    expect(alert.textContent).toMatch(/Could not load the strategy editor: Request failed 504/);
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.queryByTestId("authoring-error")).toBeNull());
+    expect(screen.getByRole("tab", { name: /Universe/ })).toBeTruthy();
+  });
+
+  it("shows a failed strategy load with Retry instead of an empty page", async () => {
+    detail.mockRejectedValueOnce(new Error("Request failed 504: timeout")).mockResolvedValueOnce(SAVED);
+    renderPanel("strat-1");
+    const alert = await screen.findByTestId("strategy-load-error");
+    expect(alert.textContent).toMatch(/Could not open the strategy/);
+    expect(screen.queryByRole("textbox", { name: "Name of this strategy" })).toBeNull();
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect((await nameInput()).value).toBe(example.name);
+    expect(screen.queryByTestId("strategy-load-error")).toBeNull();
+  });
+
+  it("shows a failed check with Retry", async () => {
+    validate.mockRejectedValueOnce(new Error("Request failed 502: bad gateway")).mockResolvedValue({ valid: true, diagnostics: [] });
+    renderPanel();
+    const alert = await screen.findByTestId("strategy-check-error");
+    expect(screen.getByTestId("strategy-status").textContent).toBe("Check failed");
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.getByTestId("strategy-status").textContent).toBe("Runnable"));
+    expect(screen.queryByTestId("strategy-check-error")).toBeNull();
+  });
+});
+
+describe("RequestPending", () => {
+  afterEach(() => jest.useRealTimers());
+
+  it("says what it is waiting for once a request is slow", () => {
+    jest.useFakeTimers();
+    render(<RequestPending label="Loading strategies…" slowLabel="Still waiting for the server." />);
+    expect(screen.getByRole("status").textContent).toBe("Loading strategies…");
+    act(() => {
+      jest.advanceTimersByTime(SLOW_REQUEST_MS);
+    });
+    expect(screen.getByRole("status").textContent).toMatch(/Still waiting for the server/);
+  });
+});
