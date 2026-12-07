@@ -43,3 +43,19 @@ def test_a_cancelled_lean_job_gives_back_the_docker_slot() -> None:
         for step in job.get("steps", []):
             if "docker-slot.sh release" in str(step.get("run", "")):
                 assert step.get("if") == "always()", f"{name}: {step.get('name')}"
+
+
+def test_self_hosted_jobs_run_after_a_skipped_unit_only() -> None:
+    for name, job in _jobs().items():
+        if _self_hosted(job):
+            condition = " ".join(str(job.get("if", "")).split())
+            assert "needs.unit.result == 'success' || needs.unit.result == 'skipped'" in condition, name
+
+
+def test_e2e_lean_gives_back_the_slot_when_cancelled() -> None:
+    # e2e-lean takes the slot inside scripts/e2e-local.sh; its trap gives it back on the
+    # SIGINT and SIGTERM a cancel sends.
+    script = (ROOT / "scripts/e2e-local.sh").read_text(encoding="utf-8")
+    assert "docker-slot.sh" in script
+    assert any(line.strip().startswith("trap ") and "INT" in line and "TERM" in line
+               for line in script.splitlines())
