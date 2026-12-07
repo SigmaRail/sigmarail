@@ -308,8 +308,31 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
     setPending(rest.length ? { ...current, conflicts: rest } : null);
   }, []);
 
+  /** The draft write waiting out its debounce; flushed on unmount and page hide, dropped on save. */
+  const pendingDraft = useRef<{ id: string | null; draft: V3Draft; timer: number } | null>(null);
+  const cancelDraftWrite = useCallback(() => {
+    if (pendingDraft.current) window.clearTimeout(pendingDraft.current.timer);
+    pendingDraft.current = null;
+  }, []);
+  const flushDraftWrite = useCallback(() => {
+    const pendingWrite = pendingDraft.current;
+    if (!pendingWrite) return;
+    window.clearTimeout(pendingWrite.timer);
+    pendingDraft.current = null;
+    writeDraft(pendingWrite.id, pendingWrite.draft);
+  }, []);
+  useEffect(() => {
+    window.addEventListener("pagehide", flushDraftWrite);
+    return () => {
+      window.removeEventListener("pagehide", flushDraftWrite);
+      flushDraftWrite();
+    };
+  }, [flushDraftWrite]);
+
   const save = useCallback(async () => {
     if (!savedDoc || pendingRef.current) return;
+    cancelDraftWrite();
+    setDraftOffer(null);
     setSaving(true);
     setError(null);
     try {
@@ -340,27 +363,28 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
     } finally {
       setSaving(false);
     }
-  }, [savedDoc, loaded, routeStrategyIrId, onNavigateStrategy, queryClient, pullRemote]);
+  }, [savedDoc, loaded, routeStrategyIrId, onNavigateStrategy, queryClient, pullRemote, cancelDraftWrite]);
 
   // Keep unsaved edits in the browser so a reload or sign-in does not lose them (issue #419).
-  // While an earlier draft is on offer it is left alone until the author decides.
+  // While an earlier draft is on offer the editor is hidden and the draft left alone, so
+  // nothing is edited or lost until the author restores or discards it.
   const draftId = loaded?.ir_id ?? null;
   useEffect(() => {
+    cancelDraftWrite();
     if (draftOffer || !savedDoc || !base) return;
     if (!dirty) {
       clearDraft(draftId);
       return;
     }
-    const timer = window.setTimeout(() => {
-      writeDraft(draftId, {
-        doc: savedDoc,
-        base: draftId ? base.doc : null,
-        baseHash: draftId ? base.hash : null,
-        savedAt: new Date().toISOString(),
-      });
-    }, DRAFT_WRITE_MS);
-    return () => window.clearTimeout(timer);
-  }, [draftOffer, savedDoc, base, dirty, draftId]);
+    const draft: V3Draft = {
+      doc: savedDoc,
+      base: draftId ? base.doc : null,
+      baseHash: draftId ? base.hash : null,
+      savedAt: new Date().toISOString(),
+    };
+    const timer = window.setTimeout(flushDraftWrite, DRAFT_WRITE_MS);
+    pendingDraft.current = { id: draftId, draft, timer };
+  }, [draftOffer, savedDoc, base, dirty, draftId, cancelDraftWrite, flushDraftWrite]);
 
   const restoreDraft = useCallback(() => {
     const draft = draftOffer;
@@ -408,13 +432,15 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
   }
   const opening = Boolean(loadingId) && loadingId !== loaded?.ir_id;
   const showBody = !opening && !loadError;
+  /** Editing waits until the author restores or discards an offered draft. */
+  const editable = showBody && !draftOffer;
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto bg-surface-raised">
       <div className="mx-auto w-full max-w-7xl space-y-3 px-3 py-4 sm:px-6">
         <Card className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 shadow-none">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-            {doc && showBody ? (
+            {doc && editable ? (
               <input
                 type="text"
                 aria-label="Name of this strategy"
@@ -462,7 +488,7 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
             <Button type="button" variant="outline" size="sm" onClick={startNew}>
               New strategy
             </Button>
-            {doc && showBody ? (
+            {doc && editable ? (
               <>
                 {(dirty || conflictCount > 0) && !isNew ? (
                   <Button type="button" variant="ghost" size="sm" onClick={revert}>
@@ -510,7 +536,7 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
           >
             <span>
               You have unsaved changes to {draftOffer.doc.name ? `“${draftOffer.doc.name}”` : "this strategy"} from{" "}
-              {new Date(draftOffer.savedAt).toLocaleString()}.
+              {new Date(draftOffer.savedAt).toLocaleString()}. Restore or discard them to go on editing.
             </span>
             <span className="flex gap-2">
               <Button type="button" size="sm" onClick={restoreDraft}>
@@ -559,7 +585,7 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
 
         {isLegacy && loaded && showBody ? <StoredStrategyReadOnly spec={loaded} /> : null}
 
-        {doc && showBody && authoringQuery.isPending ? (
+        {doc && editable && authoringQuery.isPending ? (
           <Card className="px-3 py-6 shadow-none">
             <RequestPending
               testId="authoring-pending"
@@ -569,7 +595,7 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
             />
           </Card>
         ) : null}
-        {doc && showBody && authoringQuery.data ? (
+        {doc && editable && authoringQuery.data ? (
           <V3StrategyEditor
             key={editorSession}
             doc={doc}
@@ -584,7 +610,7 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
             universeResults={<V3UniverseResults doc={doc} />}
           />
         ) : null}
-        {doc && showBody && authoringQuery.isError && !authoringQuery.data ? (
+        {doc && editable && authoringQuery.isError && !authoringQuery.data ? (
           <RequestError
             testId="authoring-error"
             what="Could not load the strategy editor"

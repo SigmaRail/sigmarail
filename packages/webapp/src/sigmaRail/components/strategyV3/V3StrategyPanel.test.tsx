@@ -103,6 +103,31 @@ describe("V3StrategyPanel drafts (issue #419)", () => {
     expect(screen.queryByTestId("draft-offer")).toBeNull();
   });
 
+  it("hides the editor while a draft is on offer, so nothing is edited over it", async () => {
+    writeDraft(null, { doc: documentForSave(blankV3Document("Pending")), base: null, baseHash: null, savedAt: "2026-12-07T10:00:00Z" });
+    renderPanel();
+    await screen.findByTestId("draft-offer");
+    expect(screen.queryByRole("textbox", { name: "Name of this strategy" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: /Universe/ })).toBeNull();
+  });
+
+  it("writes a pending draft at once when the page goes away", async () => {
+    const { unmount } = (() => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      return render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter>
+            <V3StrategyPanel routeStrategyIrId={null} />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    })();
+    fireEvent.change(await nameInput(), { target: { value: "Typed just now" } });
+    unmount();
+    expect(readDraft(null)?.doc.name).toBe("Typed just now");
+  });
+
   it("discards an offered draft", async () => {
     writeDraft(null, { doc: documentForSave(blankV3Document("Old idea")), base: null, baseHash: null, savedAt: "2026-12-07T10:00:00Z" });
     renderPanel();
