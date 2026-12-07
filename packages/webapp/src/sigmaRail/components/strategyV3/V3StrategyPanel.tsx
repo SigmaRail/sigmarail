@@ -6,7 +6,8 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { ApiError, fetchBacktestSpecDetail, fetchBacktestSpecHead, saveBacktestSpec } from "../../api/backtests";
 import { fetchV3Authoring, validateV3Document } from "../../api/strategyV3";
-import type { BacktestSpecSummary, StrategyLastSaved } from "../../types";
+import { screenToV3Query } from "../../lib/screenToV3Query";
+import type { BacktestSpecSummary, ScreenHandoff, StrategyLastSaved } from "../../types";
 import { CopyIdBadge } from "../CopyIdBadge";
 import { errorText, RequestError, RequestPending, useSlowPending } from "../RequestState";
 import { SpecLibraryModal } from "../workbench/SpecLibraryModal";
@@ -21,6 +22,7 @@ import {
   isV3Document,
   type V3Diagnostic,
   type V3Document,
+  type V3Query,
   type V3RuleDescriptions,
 } from "./v3Document";
 import type { V3ExprDescriptions } from "./V3ExprView";
@@ -82,7 +84,14 @@ export type V3StrategyPanelProps = {
   routeStrategyIrId?: string | null;
   /** Update the address bar when opening or saving a strategy. */
   onNavigateStrategy?: (irId: string | null) => void;
+  /** A screen sent from Screens → Use in strategy (issue #429). */
+  screenHandoff?: ScreenHandoff | null;
+  /** The handoff was used, refused or declined; don't send it again. */
+  onScreenHandoffDone?: () => void;
 };
+
+/** A converted screen waiting to become a draft; `ask` when an unsaved draft is in the way. */
+type PendingScreen = { name: string; query: V3Query; mode: "auto" | "ask" | "new" | "replace" };
 
 /**
  * Studio's strategy page (ADR 0025): version 3 documents are edited slot by slot; every
@@ -93,7 +102,13 @@ export type V3StrategyPanelProps = {
  * item by item; edits to the same item are conflicts the author resolves before saving.
  * Saving needs only a valid outline; running needs zero problems (ADR 0027).
  */
-export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStrategy }: V3StrategyPanelProps) {
+export function V3StrategyPanel({
+  initialSpec,
+  routeStrategyIrId,
+  onNavigateStrategy,
+  screenHandoff,
+  onScreenHandoffDone,
+}: V3StrategyPanelProps) {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get("slot") ?? "universe";
@@ -412,6 +427,94 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
     setDraftOffer(null);
   }, [draftId]);
 
+  // Screens → Use in strategy (issue #429): the screen becomes the Universe query of a new draft
+  // named after it. The screen is converted once the editor's field catalog is known; a screen
+  // with no version 3 form says why. An unsaved draft in the way is never replaced silently.
+  const [pendingScreen, setPendingScreen] = useState<PendingScreen | null>(null);
+  const [screenError, setScreenError] = useState<string | null>(null);
+  const takenHandoff = useRef<number | null>(null);
+  const authoringFields = authoringQuery.data?.fields;
+  useEffect(() => {
+    if (!screenHandoff || takenHandoff.current === screenHandoff.id || !authoringFields) return;
+    takenHandoff.current = screenHandoff.id;
+    const known = new Set(authoringFields.filter((f) => f.ns === "row").map((f) => f.name));
+    const result = screenToV3Query(screenHandoff.spec, known);
+    if (result.ok) {
+      setScreenError(null);
+      setPendingScreen({ name: screenHandoff.name, query: result.query, mode: "auto" });
+    } else {
+      setPendingScreen(null);
+      setScreenError(`The screen “${screenHandoff.name}” can't be used as a version 3 Universe query: ${result.reason}.`);
+      onScreenHandoffDone?.();
+    }
+  }, [screenHandoff, authoringFields, onScreenHandoffDone]);
+
+  const navigatedForScreen = useRef(false);
+  useEffect(() => {
+    if (!screenHandoff) navigatedForScreen.current = false;
+  }, [screenHandoff]);
+  useEffect(() => {
+    if (!pendingScreen || !base || (loadingId && loadingId !== loaded?.ir_id)) return;
+    const { mode, name, query } = pendingScreen;
+    if (mode === "ask") return;
+    const finish = (notice: string) => {
+      setPendingScreen(null);
+      navigatedForScreen.current = false;
+      // Keep what a restored draft reported (a merge, conflicts) alongside the screen's notice.
+      setChanged((prev) => new Set([...prev, "universe.query"]));
+      setRemoteNotice((prev) => (prev ? `${prev} ${notice}` : notice));
+      setActiveTab("universe");
+      onScreenHandoffDone?.();
+    };
+    if (mode === "replace") {
+      if (draftOffer) restoreDraft();
+      setDoc((current) => (current ? { ...current, universe: { ...current.universe, query } } : current));
+      finish(`The Universe query now comes from the screen “${name}”. Nothing else in the draft changed.`);
+      return;
+    }
+    if (mode === "auto" && (draftOffer || dirty)) {
+      setPendingScreen({ ...pendingScreen, mode: "ask" });
+      return;
+    }
+    // A new draft: leave an open strategy's address first and let that load settle, so it
+    // can't overwrite the new draft; then start from the screen.
+    if (routeStrategyIrId) {
+      if (!navigatedForScreen.current) {
+        navigatedForScreen.current = true;
+        flushDraftWrite(); // keep the open strategy's latest unsaved edits
+        onNavigateStrategy?.(null);
+      }
+      return;
+    }
+    if (loaded?.ir_id) flushDraftWrite();
+    else if (draftOffer) clearDraft(null);
+    setDraftOffer(null);
+    setPending(null);
+    setLoaded(null);
+    const fresh = blankV3Document(name);
+    setDoc(documentForEditing({ ...fresh, universe: { ...fresh.universe, query } }));
+    setBase({ doc: documentForSave(fresh), hash: null });
+    finish(`New draft from the screen “${name}”: its filters, sort and limit are the Universe query.`);
+  }, [
+    pendingScreen,
+    base,
+    loadingId,
+    loaded?.ir_id,
+    routeStrategyIrId,
+    draftOffer,
+    dirty,
+    restoreDraft,
+    onNavigateStrategy,
+    onScreenHandoffDone,
+    setActiveTab,
+    flushDraftWrite,
+  ]);
+
+  const declineScreen = () => {
+    setPendingScreen(null);
+    onScreenHandoffDone?.();
+  };
+
   const startNew = () => {
     onNavigateStrategy?.(null);
     applyDetail(null);
@@ -432,8 +535,9 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
   }
   const opening = Boolean(loadingId) && loadingId !== loaded?.ir_id;
   const showBody = !opening && !loadError;
-  /** Editing waits until the author restores or discards an offered draft. */
-  const editable = showBody && !draftOffer;
+  const choosingScreen = pendingScreen?.mode === "ask";
+  /** Editing waits until the author restores or discards an offered draft, or places a screen. */
+  const editable = showBody && !draftOffer && !choosingScreen;
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto bg-surface-raised">
@@ -528,7 +632,50 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
             onRetry={() => setLoadAttempt((n) => n + 1)}
           />
         ) : null}
-        {draftOffer && showBody ? (
+        {screenError ? (
+          <div
+            role="alert"
+            data-testid="screen-handoff-error"
+            className="flex flex-wrap items-center justify-between gap-2 rounded border border-danger/30 bg-danger-soft px-3 py-2 text-[12px] text-danger"
+          >
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              {screenError} The screen is unchanged in Screens; nothing was opened here.
+            </span>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setScreenError(null)}>
+              Dismiss
+            </Button>
+          </div>
+        ) : null}
+        {choosingScreen && pendingScreen && showBody ? (
+          <div
+            role="group"
+            aria-label="Use the screen in a strategy"
+            data-testid="screen-handoff-choice"
+            className="space-y-2 rounded border border-accent/40 bg-accent-soft px-3 py-2 text-[12px] text-ink"
+          >
+            <p>
+              Use the screen “{pendingScreen.name}” in a strategy. You have an unsaved draft
+              {draftOffer?.doc.name || doc?.name ? ` (“${draftOffer?.doc.name || doc?.name}”)` : ""}.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" size="sm" onClick={() => setPendingScreen({ ...pendingScreen, mode: "replace" })}>
+                Replace its Universe query
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => setPendingScreen({ ...pendingScreen, mode: "new" })}>
+                Start a new draft
+              </Button>
+              <Button type="button" size="sm" variant="ghost" onClick={declineScreen}>
+                Cancel
+              </Button>
+            </div>
+            <p className="text-[11px] text-ink-muted">
+              {loaded?.ir_id
+                ? "A new draft leaves this strategy's unsaved changes kept in this browser."
+                : "A new draft discards the unsaved draft."}
+            </p>
+          </div>
+        ) : null}
+        {draftOffer && showBody && !choosingScreen ? (
           <div
             role="status"
             data-testid="draft-offer"

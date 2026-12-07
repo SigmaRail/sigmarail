@@ -312,6 +312,14 @@ export type BacktestReportMetrics = {
 };
 
 /** Handoff from Screen mode → Backtest compose (inline, saved, or L7 preset). */
+/** A screen sent to Strategies by Screens → Use in strategy (issue #429); used once. */
+export type ScreenHandoff = {
+  /** Distinguishes two sends of the same screen. */
+  id: number;
+  spec: UniverseQueryV1;
+  name: string;
+};
+
 export type BacktestPrefill = {
   universeSource: "inline" | "saved" | "preset";
   inlineSpec?: UniverseQueryV1;

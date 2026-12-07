@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { MemoryRouter } from "react-router-dom";
 import { fetchBacktestSpecDetail, fetchBacktestSpecHead, saveBacktestSpec } from "../../api/backtests";
 import { fetchV3Authoring, validateV3Document } from "../../api/strategyV3";
+import type { ScreenHandoff } from "../../types";
 import { RequestPending, SLOW_REQUEST_MS } from "../RequestState";
 import { DRAFT_WRITE_MS, V3StrategyPanel } from "./V3StrategyPanel";
 import { draftKey, readDraft, writeDraft } from "./v3Draft";
@@ -214,5 +215,135 @@ describe("RequestPending", () => {
       jest.advanceTimersByTime(SLOW_REQUEST_MS);
     });
     expect(screen.getByRole("status").textContent).toMatch(/Still waiting for the server/);
+  });
+});
+
+describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
+  const col = (name: string) => ({ type: "col", name });
+  const HIGH_RS: ScreenHandoff = {
+    id: 1,
+    name: "High Relative Strength",
+    spec: {
+      from: "daily_screener",
+      select: ["ticker", "rs_rating", "close"],
+      where: {
+        type: "all",
+        items: [
+          { type: "gte", left: col("rs_rating"), right: { type: "lit", value: 90 } },
+          { type: "gte", left: col("close"), right: { type: "lit", value: 5 } },
+        ],
+      },
+      order_by: [{ field: "rs_rating", direction: "desc" }],
+      limit_per_day: 50,
+    },
+  };
+
+  function renderWithScreen(handoff: ScreenHandoff) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const onScreenHandoffDone = jest.fn();
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <V3StrategyPanel routeStrategyIrId={null} screenHandoff={handoff} onScreenHandoffDone={onScreenHandoffDone} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    return { onScreenHandoffDone };
+  }
+
+  async function savedQuery() {
+    save.mockImplementation(async (body: { ir_id: string; title: string }) => ({ ...body, ir_content_hash: "h2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    return save.mock.calls[0]![0] as { title: string; spec: V3Document };
+  }
+
+  it("opens a new draft named after the screen whose Universe query is the screen", async () => {
+    const { onScreenHandoffDone } = renderWithScreen(HIGH_RS);
+    await waitFor(async () => expect((await nameInput()).value).toBe("High Relative Strength"));
+    expect(onScreenHandoffDone).toHaveBeenCalled();
+    expect(screen.getByTestId("remote-notice").textContent).toMatch(/screen “High Relative Strength”/);
+    const body = await savedQuery();
+    expect(body.title).toBe("High Relative Strength");
+    expect(body.spec.universe.query).toMatchObject({
+      where: {
+        type: "all",
+        items: [
+          { type: "gte", left: { type: "ref", ns: "row", field: "rs_rating" }, right: { type: "lit", value: 90 } },
+          { type: "gte", left: { type: "ref", ns: "row", field: "close" }, right: { type: "lit", value: 5 } },
+        ],
+      },
+      order_by: [
+        { expr: { type: "ref", ns: "row", field: "rs_rating" }, direction: "desc" },
+        { expr: { type: "ref", ns: "row", field: "ticker" }, direction: "asc" },
+      ],
+      limit: { type: "lit", value: 50 },
+    });
+  });
+
+  it("says why a screen can't be used instead of opening a blank draft", async () => {
+    const { onScreenHandoffDone } = renderWithScreen({
+      ...HIGH_RS,
+      spec: { ...HIGH_RS.spec, where: { type: "gt", left: col("legacy_score"), right: { type: "lit", value: 1 } } },
+    });
+    const alert = await screen.findByTestId("screen-handoff-error");
+    expect(alert.textContent).toMatch(/can't be used as a version 3 Universe query: version 3 has no field named “legacy_score”/);
+    expect(onScreenHandoffDone).toHaveBeenCalled();
+  });
+
+  it("asks before touching an unsaved draft, and can replace only its Universe query", async () => {
+    writeDraft(null, { doc: documentForSave(blankV3Document("My draft")), base: null, baseHash: null, savedAt: "2026-12-07T10:00:00Z" });
+    renderWithScreen(HIGH_RS);
+    const choice = await screen.findByTestId("screen-handoff-choice");
+    expect(choice.textContent).toMatch(/My draft/);
+    expect(screen.queryByTestId("draft-offer")).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Name of this strategy" })).toBeNull();
+    fireEvent.click(within(choice).getByRole("button", { name: "Replace its Universe query" }));
+    expect((await nameInput()).value).toBe("My draft");
+    const body = await savedQuery();
+    expect(body.spec.name).toBe("My draft");
+    expect(body.spec.universe.query.limit).toEqual({ type: "lit", value: 50 });
+  });
+
+  it("cancels without touching the unsaved draft", async () => {
+    writeDraft(null, { doc: documentForSave(blankV3Document("My draft")), base: null, baseHash: null, savedAt: "2026-12-07T10:00:00Z" });
+    const { onScreenHandoffDone } = renderWithScreen(HIGH_RS);
+    fireEvent.click(within(await screen.findByTestId("screen-handoff-choice")).getByRole("button", { name: "Cancel" }));
+    expect(onScreenHandoffDone).toHaveBeenCalledTimes(1);
+    expect(await screen.findByTestId("draft-offer")).toBeTruthy();
+    expect(readDraft(null)?.doc.name).toBe("My draft");
+  });
+
+  it("leaves an open saved strategy for a new draft, then starts it from the screen", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const onScreenHandoffDone = jest.fn();
+    const onNavigateStrategy = jest.fn();
+    const ui = (route: string | null) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <V3StrategyPanel
+            routeStrategyIrId={route}
+            onNavigateStrategy={onNavigateStrategy}
+            screenHandoff={HIGH_RS}
+            onScreenHandoffDone={onScreenHandoffDone}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(ui("strat-1"));
+    await waitFor(() => expect(onNavigateStrategy).toHaveBeenCalledWith(null));
+    expect(onNavigateStrategy).toHaveBeenCalledTimes(1);
+    rerender(ui(null));
+    await waitFor(async () => expect((await nameInput()).value).toBe("High Relative Strength"));
+    expect(onScreenHandoffDone).toHaveBeenCalledTimes(1);
+  });
+
+  it("can start a new draft from the screen instead", async () => {
+    writeDraft(null, { doc: documentForSave(blankV3Document("My draft")), base: null, baseHash: null, savedAt: "2026-12-07T10:00:00Z" });
+    renderWithScreen(HIGH_RS);
+    fireEvent.click(within(await screen.findByTestId("screen-handoff-choice")).getByRole("button", { name: "Start a new draft" }));
+    await waitFor(async () => expect((await nameInput()).value).toBe("High Relative Strength"));
+    const body = await savedQuery();
+    expect(body.spec.universe.query.limit).toEqual({ type: "lit", value: 50 });
   });
 });
