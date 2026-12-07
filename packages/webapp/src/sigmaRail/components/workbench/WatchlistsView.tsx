@@ -1,4 +1,5 @@
-import { useState, useMemo } from "react";
+import { useMemo, useRef, useState } from "react";
+import { TickerLink } from "../TickerLink";
 import { useQuery } from "@tanstack/react-query";
 import {
   useWatchlists,
@@ -61,6 +62,8 @@ export function WatchlistsView({
   onSelectTicker,
   className,
 }: WatchlistsViewProps) {
+  // The table's ticker links open the chart through the latest handler (issue #473).
+  const selectSymbolRef = useRef<(ticker: string) => void>(() => undefined);
   const {
     watchlists,
     activeWatchlistId,
@@ -150,7 +153,13 @@ export function WatchlistsView({
         sticky: "left",
         widthClass: "min-w-[90px]",
         accessor: (r) => r.symbol.ticker,
-        cell: (r) => <span className="font-bold text-accent tracking-wide">{r.symbol.ticker}</span>,
+        cell: (r) => (
+          <TickerLink
+            ticker={r.symbol.ticker}
+            onOpen={(ticker) => selectSymbolRef.current(ticker)}
+            className="tracking-wide"
+          />
+        ),
       },
       {
         id: "company",
@@ -361,6 +370,7 @@ export function WatchlistsView({
     onSelectTicker?.(ticker);
     addRecentlyViewed(ticker);
   };
+  selectSymbolRef.current = handleSelectSymbol;
 
   const handleCreateList = () => {
     if (newListName.trim()) {
@@ -594,15 +604,12 @@ export function WatchlistsView({
                     <Card key={row.symbol.ticker} data-testid={`watchlist-card-${row.symbol.ticker}`} className="p-3 shadow-none">
                       <div className="flex min-w-0 items-start gap-2">
                         <div className="min-w-0 flex-1">
-                          <Button
-                            type="button"
-                            variant="link"
-                            className="h-auto justify-start p-0 text-base font-semibold"
-                            aria-label={`Open chart for ${row.symbol.ticker}`}
-                            onClick={() => handleSelectSymbol(row.symbol.ticker)}
-                          >
-                            {row.symbol.ticker}
-                          </Button>
+                          <TickerLink
+                            ticker={row.symbol.ticker}
+                            onOpen={handleSelectSymbol}
+                            className="text-base font-semibold"
+                            title={`Open chart for ${row.symbol.ticker}`}
+                          />
                           <p className="truncate text-xs text-muted-foreground">{row.company || "Company details unavailable"}</p>
                         </div>
                         <Button type="button" variant="ghost" size="icon" className="h-9 w-9" aria-label={`Change ${row.symbol.ticker} flag`} title={FLAG_COLORS[flag].label} onClick={() => handleCycleFlag(row)}>

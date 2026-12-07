@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { strategyRevision } from "../routes";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
@@ -622,6 +623,11 @@ function ReportPanel({
             openTotal={closedTradesQuery.data?.open_count}
             isLoading={closedTradesQuery.isLoading}
             onSelectTrade={(t) => handleSelectTrade(t)}
+            chartOrigin={
+              report.ir_id
+                ? { kind: "strategy", id: report.ir_id, revision: strategyRevision(report.provenance?.ir_content_hash) }
+                : null
+            }
           />
 
           {/* Execution Orders */}

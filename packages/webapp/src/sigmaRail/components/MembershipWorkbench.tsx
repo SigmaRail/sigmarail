@@ -1,4 +1,6 @@
 import type { ReactNode, UIEvent } from "react";
+import type { ChartOrigin } from "../routes";
+import { TickerLink } from "./TickerLink";
 import { cn } from "../lib/utils";
 import type { OrderDirection } from "../types";
 import { StockIntrospectionPanel } from "./workbench/StockIntrospectionPanel";
@@ -76,6 +78,7 @@ export function MembershipAsOfTable({
   formatCell,
   density = "compact",
   scrollMode = "contained",
+  tickerLink,
 }: {
   columns: string[];
   rows: MembershipRow[];
@@ -94,6 +97,8 @@ export function MembershipAsOfTable({
   density?: "compact" | "comfortable";
   /** Use page scrolling for screener flows; keep the table's internal scroll for embedded probes. */
   scrollMode?: "contained" | "page";
+  /** The date and origin a ticker's chart link carries (issue #473). */
+  tickerLink?: { asOf?: string | null; from?: ChartOrigin | null };
 }) {
   const readable = density === "comfortable";
   const canSort = (col: string) =>
@@ -174,19 +179,17 @@ export function MembershipAsOfTable({
                   {columns.map((col) =>
                     col === "ticker" ? (
                       <WorkspaceTableCell key={col} className={cn("px-1 py-0.5", readable && "whitespace-nowrap px-2 py-1.5")}>
-                        <Button
-                          type="button"
-                          onClick={() => onSelectTicker(ticker)}
-                          variant="ghost"
-                          size="sm"
+                        <TickerLink
+                          ticker={ticker}
+                          asOf={tickerLink?.asOf}
+                          from={tickerLink?.from}
+                          onOpen={onSelectTicker}
                           className={cn(
-                            "h-auto p-0 font-mono text-[10px] font-semibold underline-offset-2 hover:underline",
+                            "text-[10px] font-semibold underline-offset-2",
                             selected ? "text-accent" : "text-ink",
                           )}
                           title={`Chart ${ticker}`}
-                        >
-                          {ticker}
-                        </Button>
+                        />
                       </WorkspaceTableCell>
                     ) : (
                       <WorkspaceTableCell key={col} className={cn("px-1 py-0.5 text-ink", readable && "whitespace-nowrap px-2 py-1.5", readable && isNumericColumn(col) && "text-right font-mono tabular-nums")}>

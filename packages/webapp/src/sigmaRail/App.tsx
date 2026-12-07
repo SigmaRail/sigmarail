@@ -22,7 +22,7 @@ import {
 import { NameDialog } from "./components/NameDialog";
 import { HistoryNavigation } from "./components/HistoryNavigation";
 import { FieldPickerProvider } from "./components/workbench/FieldPickerProvider";
-import { stockFromPath, stockPath, strategyIrIdFromPath, strategyPath, tabForPath, TAB_PATHS } from "./routes";
+import { stockChartPath, stockFromPath, type ChartOrigin, stockPath, strategyIrIdFromPath, strategyPath, tabForPath, TAB_PATHS } from "./routes";
 import { buildScreenerSearch, readScreenerState } from "./lib/screenerUrl";
 import { whereToAst } from "./lib/screenAst";
 import {
@@ -429,6 +429,12 @@ function SigmaRailAppContent() {
     source === "ir" &&
     Boolean(liveSpec) &&
     liveSpecJson !== baselineSpecJson;
+
+  // A saved screen is a ticker link's origin only while its results are that screen's (issue #473).
+  const screenOrigin: ChartOrigin | null =
+    savedScreenId != null && (!liveSpec || liveSpecJson === baselineSpecJson)
+      ? { kind: "screen", id: String(savedScreenId) }
+      : null;
 
   const debouncedSpec = useDebouncedValue(liveSpec, IR_DEBOUNCE_MS);
   const debouncedSpecKey = useMemo(
@@ -995,11 +1001,12 @@ function SigmaRailAppContent() {
         <ScreensView
           initialTemplateId={templateId || (source === "preset" ? preset : undefined)}
           initialAsOfDate={asOf || todayIso}
-          onNavigateToChart={(t, d) => {
+          chartOrigin={screenOrigin}
+          onNavigateToChart={(t, d, from) => {
             // Push so back/forward walks screener -> chart -> screener.
             setSelectedChartTicker(t);
             setAsOf(d);
-            navigate(withLocalePath(generateLocalePath, `${stockPath(t)}?as_of=${d}`));
+            navigate(withLocalePath(generateLocalePath, stockChartPath(t, { asOf: d, from })));
           }}
           initialViewMode={urlState.view}
           onViewModeChange={setScreenerView}

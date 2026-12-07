@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import type { ChartOrigin } from "../../routes";
+import { TickerLink } from "../TickerLink";
 import { useQuery } from "@tanstack/react-query";
 import { UniverseTreeEditor, asGroup } from "./UniverseTreeEditor";
 import { MembershipOverTime } from "./MembershipOverTime";
@@ -150,6 +152,8 @@ interface InlineScreenerPanelProps {
   onSendToStrategy?: (spec: UniverseQueryV1) => void;
   /** Open a result row's ticker in the dedicated chart view (/stock/:ticker/chart). */
   onOpenTicker?: (ticker: string) => void;
+  /** The saved screen a ticker's chart link names as its origin (issue #473). */
+  chartOrigin?: ChartOrigin | null;
   /** Initial results layout, from the URL (`?view=`). */
   initialViewMode?: "list" | "grid" | null;
   /** Report layout changes so the address can carry them. */
@@ -179,6 +183,7 @@ export function InlineScreenerPanel({
   onSaveTemplate,
   onSendToStrategy,
   onOpenTicker,
+  chartOrigin = null,
   initialViewMode,
   onViewModeChange,
   initialWhere,
@@ -465,16 +470,14 @@ export function InlineScreenerPanel({
         info: fieldMeta("ticker"),
         accessor: (r) => r.ticker,
         cell: (r) => (
-          <Button
-            type="button"
-            onClick={() => onOpenTicker?.(r.ticker)}
-            variant="link"
-            size="sm"
-            className="h-auto justify-start p-0 font-mono text-left font-bold text-accent"
+          <TickerLink
+            ticker={r.ticker}
+            asOf={asOf}
+            from={chartOrigin}
+            onOpen={onOpenTicker}
+            className="text-left"
             title={`Open ${r.ticker} chart for ${asOf}`}
-          >
-            <span>{r.ticker}</span>
-          </Button>
+          />
         ),
       },
       {
@@ -802,6 +805,7 @@ export function InlineScreenerPanel({
                   sparklineLoading={sparklinesQuery.isLoading}
                   sparklineError={sparklinesQuery.error instanceof Error ? sparklinesQuery.error.message : null}
                   onClick={() => setSelectedTicker(String(r.ticker ?? "").toUpperCase())}
+                  tickerLink={{ asOf, from: chartOrigin }}
                 />
               ))}
             </div>

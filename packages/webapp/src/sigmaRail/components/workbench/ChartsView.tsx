@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useLocation } from "react-router-dom";
 import { fetchStockIntrospection } from "../../api/screens";
 import { StockChartEngine } from "./StockChartEngine";
 import { QuoteHeader } from "./QuoteHeader";
@@ -8,6 +9,8 @@ import { FundamentalsRail } from "./FundamentalsRail";
 import { loadFundamentalsRailOpen, saveFundamentalsRailOpen } from "../../lib/fundamentalsRailStorage";
 import { QuarterlyForecastAccuracyChart } from "./QuarterlyForecastAccuracyChart";
 import type { ChartCandlePoint, StockIntrospectionData } from "../../types";
+import { parseChartOrigin } from "../../routes";
+import { ChartOriginBanner } from "./ChartOriginBanner";
 
 const todayIso = () => {
   const d = new Date();
@@ -28,6 +31,8 @@ export function ChartsView({
   onSelectTicker,
   onSelectDate,
 }: ChartsViewProps) {
+  const location = useLocation();
+  const origin = useMemo(() => parseChartOrigin(new URLSearchParams(location.search).get("from")), [location.search]);
   const [ticker, setTicker] = useState(initialTicker);
   const [searchInput, setSearchInput] = useState(initialTicker);
   const [asOfDate, setAsOfDate] = useState(initialAsOfDate);
@@ -127,6 +132,7 @@ export function ChartsView({
       data-testid="charts-workspace"
       className="flex min-h-full w-full flex-col bg-background"
     >
+      {origin ? <ChartOriginBanner origin={origin} /> : null}
       <QuoteHeader
         ticker={ticker}
         asOfDate={asOfDate}

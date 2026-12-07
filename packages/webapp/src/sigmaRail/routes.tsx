@@ -113,3 +113,48 @@ export function strategyPath(irId?: string | null): string {
   const id = (irId || "").trim();
   return id ? `/strategies/${encodeURIComponent(id)}` : "/strategies";
 }
+
+/**
+ * Where a chart was opened from (issue #473): a saved screen, or a strategy at one saved
+ * revision. Carried in the chart address as `from=screen:<id>` or `from=strategy:<id>@<revision>`.
+ */
+export type ChartOrigin =
+  | { kind: "screen"; id: string }
+  | { kind: "strategy"; id: string; revision: string | null };
+
+/** The `from=` value for an origin. */
+export function formatChartOrigin(origin: ChartOrigin): string {
+  if (origin.kind === "screen") return `screen:${origin.id}`;
+  return origin.revision ? `strategy:${origin.id}@${origin.revision}` : `strategy:${origin.id}`;
+}
+
+/** Read a `from=` value; null when it is absent or not one Studio writes. */
+export function parseChartOrigin(value: string | null | undefined): ChartOrigin | null {
+  const raw = (value ?? "").trim();
+  const match = /^(screen|strategy):(.+)$/.exec(raw);
+  if (!match) return null;
+  const [, kind, rest] = match;
+  if (kind === "screen") return rest ? { kind: "screen", id: rest } : null;
+  const at = rest!.lastIndexOf("@");
+  const id = at > 0 ? rest!.slice(0, at) : rest!;
+  const revision = at > 0 ? rest!.slice(at + 1) || null : null;
+  return id ? { kind: "strategy", id, revision } : null;
+}
+
+/** A chart address: `/stock/NVDA/chart?as_of=2026-12-04&from=strategy:<id>@<revision>`. */
+export function stockChartPath(ticker: string, opts: { asOf?: string | null; from?: ChartOrigin | null } = {}): string {
+  const params = new URLSearchParams();
+  if (opts.asOf) params.set("as_of", opts.asOf);
+  if (opts.from) params.set("from", formatChartOrigin(opts.from));
+  const search = params.toString();
+  return search ? `${stockPath(ticker)}?${search}` : stockPath(ticker);
+}
+
+/**
+ * The revision a `from=strategy:` link names: the saved document's content hash, shortened.
+ * It pins the link to one saved version, so the same address shows the same thing later.
+ */
+export function strategyRevision(contentHash: string | null | undefined): string | null {
+  const hash = (contentHash ?? "").trim();
+  return hash ? hash.slice(0, 12) : null;
+}
