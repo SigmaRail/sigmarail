@@ -6,6 +6,7 @@ binary is installed; it needs no server and no Docker.
 """
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 from datetime import date, timedelta
@@ -16,8 +17,11 @@ import pytest
 
 from sigmarail.populate import DataPopulator
 from sigmarail.refresh_scope import (
+    SESSION_SPINE_TARGETS,
+    PendingPlan,
     RefreshPlan,
     RestatedTicker,
+    date_scoped_targets,
     detect_restatements,
     price_coverage_query,
     price_derived_targets,
@@ -281,6 +285,9 @@ def _populator(latest="2026-11-27"):
     pop._stale_in_target = lambda target: {}  # no client: nothing stale (see _target_populator)
     pop._source_tickers = lambda start, end: ["AAA", "BBB", "SPY"]  # no client (see _Target)
     pop._screen_store = lambda: None  # stored screens are tested in tests/test_screen_store.py
+    pop.unfinished = []  # the unfinished-plan file, in memory (#404)
+    pop._read_pending_plans = lambda: [PendingPlan.from_json(e) for e in pop.unfinished]
+    pop._write_pending_plans = lambda pending: setattr(pop, "unfinished", [e.to_json() for e in pending])
 
     def run(spec, start, end, size, merge_table=None, force_refresh=False):
         pop.calls.append((start, end, None if pop._chunk_scope is None else list(pop._chunk_scope), force_refresh))
@@ -309,14 +316,17 @@ PLAN = RefreshPlan({
 })
 
 
-def test_per_ticker_transform_refreshes_restated_history_then_all_tickers_from_action_date():
-    pop = _populator()
+def test_per_ticker_transform_refreshes_restated_history_and_other_tickers_from_the_latest_date():
+    # #402: the plan's action date (2026-11-20, from SPY's dividend) does not
+    # move unrestated tickers of a transform built on each ticker's own prices.
+    pop = _populator(latest="2026-11-27")
+    pop._date_scoped = set()
     pop._run_planned_transform(_spec("daily_metrics", "ticker"), PLAN, {"daily_metrics"}, "2026-11-30")
     scoped = [c for c in pop.calls if c[2] is not None]
     unscoped = [c for c in pop.calls if c[2] is None]
-    assert scoped[0][0] == "1998-01-02" and scoped[-1][1] == "2026-11-19"
+    assert scoped[0][0] == "1998-01-02" and scoped[-1][1] == "2026-11-30", "restated tickers run to the end date"
     assert all(c[2] == ["AAA", "SPY"] for c in scoped)
-    assert unscoped[0][0] == "2026-11-20" and unscoped[-1][1] == "2026-11-30"
+    assert unscoped[0][0] == "2026-11-27" and unscoped[-1][1] == "2026-11-30", "the target's latest stored date"
     assert all(c[3] for c in pop.calls), "planned chunks bypass internal freshness"
 
 
@@ -1094,3 +1104,288 @@ def test_a_date_grain_memory_error_still_halves_the_dates(monkeypatch):
     pop._source_tickers = lambda *a: pytest.fail("a date-grain transform is never split by ticker")
     assert pop._execute_transform_for_chunk_with_recovery(_spec("relative_strength_ranks", "date"), "2024-01-01", "2024-01-07", 7)
     assert client.done[0][0] == "2024-01-01" and client.done[-1][1] == "2024-01-07"
+
+
+# --- #402: per-ticker transforms fed only by their own prices -----------------
+
+
+def _lineage_specs():
+    """A synthetic schedule: the session spine, two per-ticker price tables, a rank and a screener."""
+    return [
+        _spec("daily_price_sequence", "date", sources=["sep", "sfp"]),
+        _spec("daily_metrics", "ticker", sources=["sep", "sfp", "daily_price_sequence"]),
+        _spec("daily_metrics_derived", "ticker", sources=["daily_metrics"]),
+        _spec("relative_strength", "date", sources=["daily_metrics_derived"]),
+        _spec("screener_price_tech_daily", "ticker", sources=["daily_metrics", "relative_strength"]),
+        _spec("screener_vcp_pivot_daily", "ticker", sources=["screener_price_tech_daily"]),
+        _spec("daily_fundamentals_raw", "date", sources=["sf1"]),
+    ]
+
+
+def test_date_scoped_targets_are_date_grain_targets_and_their_readers():
+    configs = {s.target: s.config for s in _lineage_specs()}
+    assert date_scoped_targets(configs) == {
+        "relative_strength", "screener_price_tech_daily", "screener_vcp_pivot_daily",
+    }, "the spine holds no prices; sf1-only targets are not price-derived"
+
+
+def test_the_session_spine_holds_dates_only():
+    spine = {s.target: s for s in discover_transform_specs() if s.target in SESSION_SPINE_TARGETS}
+    assert set(spine) == set(SESSION_SPINE_TARGETS)
+    for spec in spine.values():
+        assert transform_grain(spec.config) == "date"
+        assert spec.columns and "ticker" not in spec.columns, "a spine has no ticker column"
+        assert not set(spec.columns) & {"open", "high", "low", "close", "closeadj", "volume"}
+
+
+def test_the_nightly_schedule_refreshes_own_price_tables_by_ticker():
+    specs = [s for s in discover_transform_specs() if s.target]
+    scoped = date_scoped_targets({s.target: s.config for s in specs})
+    # Per-ticker tables built from each ticker's own prices (and the spine).
+    for target in ("daily_prices", "daily_metrics", "daily_metrics_derived", "weekly_metrics",
+                   "relative_strength_base"):
+        assert target not in scoped, target
+    # Per-ticker tables that read ranks or regimes move every ticker from the action date.
+    for target in ("stage_analysis", "screener_price_tech_daily", "screener_forward_returns_daily"):
+        assert target in scoped, target
+
+
+def _own_prices_populator(latest="2026-11-27"):
+    pop = _populator(latest=latest)
+    pop._date_scoped = {"relative_strength", "screener_price_tech_daily"}
+    return pop
+
+
+OLD_RESTATEMENT = RefreshPlan({"AAA": _ticker("AAA", "1998-06-01", "2026-11-20", ratio_break="1998-06-01")})
+
+
+def test_a_per_ticker_transform_on_its_own_prices_refreshes_restated_history_then_new_sessions(capsys):
+    pop = _own_prices_populator()
+    pop._run_planned_transform(
+        _spec("daily_metrics_derived", "ticker"), OLD_RESTATEMENT, {"daily_metrics_derived"}, "2026-11-30"
+    )
+    scoped = [c for c in pop.calls if c[2] is not None]
+    unscoped = [c for c in pop.calls if c[2] is None]
+    assert scoped and all(c[2] == ["AAA"] for c in scoped)
+    assert scoped[0][0] == "1998-06-01" and scoped[-1][1] == "2026-11-30"
+    assert unscoped[0][0] == "2026-11-27" and unscoped[-1][1] == "2026-11-30", "others: latest stored date only"
+    assert "1 restated ticker(s) 1998-06-01 → 2026-11-30; all tickers 2026-11-27 → 2026-11-30" in capsys.readouterr().out
+
+
+def test_a_per_ticker_transform_that_reads_a_date_scoped_output_keeps_the_action_date():
+    pop = _own_prices_populator()
+    pop._run_planned_transform(
+        _spec("screener_price_tech_daily", "ticker"), OLD_RESTATEMENT, {"screener_price_tech_daily"}, "2026-11-30"
+    )
+    unscoped = [c for c in pop.calls if c[2] is None or len(c[2]) > 1]
+    assert min(c[0] for c in unscoped) == "1998-06-01", "every ticker from the action date (ADR 0032 rule 5)"
+
+
+def test_a_date_transform_still_refreshes_every_ticker_from_the_action_date():
+    pop = _own_prices_populator()
+    pop._run_planned_transform(_spec("relative_strength", "date"), PLAN, {"relative_strength"}, "2026-11-30")
+    assert all(c[2] is None for c in pop.calls)
+    assert pop.calls[0][0] == "2026-11-20"
+
+
+def test_a_restated_benchmark_still_refreshes_every_ticker_of_a_per_ticker_transform():
+    plan = RefreshPlan({
+        "AAA": _ticker("AAA", "1998-01-02", "2026-11-20"),
+        "SPY": _ticker("SPY", "1999-03-01", "2026-11-24", split=True),
+    })
+    pop = _own_prices_populator()
+    pop._run_planned_transform(
+        _spec("relative_strength_base", "ticker", benchmarks=["SPY"]), plan, {"relative_strength_base"}, "2026-11-30"
+    )
+    assert pop.calls[0][0] == "1998-01-02" and pop.calls[-1][1] == "2026-11-30"
+    assert {t for c in pop.calls for t in c[2]} == {"AAA", "BBB", "SPY"}
+
+
+def test_unknown_lineage_keeps_the_action_date_for_every_transform():
+    pop = _populator()  # _date_scoped unset: the schedule could not be read
+    assert pop._planned_date_start(_spec("daily_metrics", "ticker"), OLD_RESTATEMENT, {"daily_metrics"}) == "1998-06-01"
+    pop._date_scoped = set()
+    assert pop._planned_date_start(_spec("daily_metrics", "ticker"), OLD_RESTATEMENT, {"daily_metrics"}) == "2026-11-27"
+
+
+def test_one_ticker_restated_to_1998_among_1000_that_only_gain_a_session():
+    # 2026-12-07: 3,653 restated tickers, action date 1998-06-01, and
+    # daily_metrics_derived rewrote all 33,015 tickers over 28 years (#402).
+    pop = _own_prices_populator(latest="2026-12-04")
+    others = [f"T{i:04d}" for i in range(1000)]
+    pop._source_tickers = lambda start, end: ["OLD"] + others
+    plan = RefreshPlan({"OLD": _ticker("OLD", "1998-06-01", "2026-12-01", ratio_break="1998-06-01")})
+    for target in ("daily_metrics", "daily_metrics_derived"):
+        pop.calls = []
+        pop._run_planned_transform(_spec(target, "ticker"), plan, {target}, "2026-12-07")
+        early = [c for c in pop.calls if c[0] < "2026-12-04"]
+        assert early and all(c[2] == ["OLD"] for c in early), "only OLD's chunks start before the latest session"
+        scoped = [c for c in pop.calls if c[2] is not None]
+        assert all(c[2] == ["OLD"] for c in scoped)
+        assert scoped[0][0] == "1998-06-01" and max(c[1] for c in scoped) == "2026-12-07"
+        late = [c for c in pop.calls if c[2] is None]
+        assert late and min(c[0] for c in late) == "2026-12-04" and max(c[1] for c in late) == "2026-12-07"
+        assert all(c[0] >= "2026-12-04" for c in late), "every ticker, the 1,000 included, from the latest session"
+        assert [c for c in pop.calls if c[2] is None] == late, "no unscoped chunk starts before the latest date"
+        assert not any(t in others for c in early for t in c[2]), "no other ticker in an early chunk"
+
+
+def test_the_plan_reports_its_size_by_cause():
+    client = _FakeClient(
+        ["AAA", "BBB", "CCC", "DDD"],
+        {"": [
+            ("AAA", date(2026, 11, 2), date(2026, 11, 20), date(1970, 1, 1), 0),  # a dividend
+            ("BBB", date(1998, 1, 2), date(2026, 11, 20), date(1999, 3, 1), 0),  # an old unapplied restatement
+        ]},
+        {"": [("CCC", date(2003, 5, 1), date(2003, 5, 30))]},
+        {"": [("DDD", date(1997, 12, 31), date(2026, 11, 20))]},
+    )
+    plan = detect_restatements(client, buckets=1)
+    assert plan.causes == {"price_diff": {"AAA", "BBB"}, "ratio_break": {"BBB"},
+                           "first_missing": {"CCC"}, "stale": {"DDD"}}
+    assert plan.summary().startswith(
+        "4 restated ticker(s) (price diff 2, ratio break 1, first_missing 1, stale 1, unfinished 0); "
+        "history from 1997-12-31"
+    )
+    assert RefreshPlan().by_cause() == "price diff 0, ratio break 0, first_missing 0, stale 0, unfinished 0"
+
+
+def test_plan_logs_restated_tickers_then_all_tickers_from_the_latest_date(monkeypatch, capsys):
+    import sigmarail.populate as populate_module
+
+    pop = _populator(latest="2026-12-04")
+    specs = _lineage_specs()[:3]
+    pop._get_transform_specs = lambda metrics: specs
+    pop._populate_query_settings = lambda *a, **k: {}
+    monkeypatch.setattr(populate_module, "detect_restatements", lambda client, settings=None: OLD_RESTATEMENT)
+    assert pop.populate_metrics(end_date="2026-12-07", metrics_to_process=["all"], plan_only=True)
+    out = capsys.readouterr().out
+    assert "xform_daily_metrics_derived: 1 restated ticker(s) 1998-06-01 → 2026-12-07; all tickers 2026-12-04 → 2026-12-07" in out
+    assert "xform_daily_metrics: 1 restated ticker(s) 1998-06-01 → 2026-12-07; all tickers 2026-12-04 → 2026-12-07" in out
+    assert pop.calls == []
+
+
+def test_stale_and_first_missing_tickers_take_the_per_ticker_path():
+    # A rename left stale rows for OLD; NEW lacks spine rows from 2003. Both
+    # are refreshed over their history, every other ticker from the latest date.
+    plan = RefreshPlan()
+    plan.add(RestatedTicker("NEW", date(2003, 5, 1), date(2003, 5, 30), split_adjusted_changed=False,
+                            first_missing=date(2003, 5, 1)))
+    plan.missing_price_rows.add("NEW")
+    plan.add(RestatedTicker("OLD", date(1999, 1, 4), date(2026, 11, 20), split_adjusted_changed=False,
+                            first_missing=date(1999, 1, 4)))
+    plan.stale_from["OLD"] = date(1999, 1, 4)
+    pop = _own_prices_populator(latest="2026-11-27")
+    pop._stale_in_target = lambda target: {"OLD": (date(1999, 1, 4), 12)}
+    removed = []
+    pop._remove_stale_keys = lambda target, stale: removed.append((target, sorted(stale)))
+    pop._run_planned_transform(_spec("daily_metrics_derived", "ticker"), plan, {"daily_metrics_derived"}, "2026-11-30")
+    early = [c for c in pop.calls if c[0] < "2026-11-27"]
+    assert early and all(c[2] == ["NEW", "OLD"] for c in early)
+    assert early[0][0] == "1999-01-04" and max(c[1] for c in pop.calls if c[2]) == "2026-11-30"
+    assert min(c[0] for c in pop.calls if c[2] is None) == "2026-11-27"
+    assert removed == [("daily_metrics_derived", ["OLD"])]
+
+
+def _two_target_run(pop, plan, fail_target=None):
+    """populate_metrics over daily_metrics then daily_metrics_derived, stopping in ``fail_target``."""
+    import sigmarail.populate as populate_module
+
+    specs = [_spec("daily_metrics", "ticker", sources=["sep"]),
+             _spec("daily_metrics_derived", "ticker", sources=["daily_metrics"])]
+    pop._get_transform_specs = lambda metrics: specs
+    pop._populate_query_settings = lambda *a, **k: {}
+    pop._warn_on_empty_targets = lambda specs: None
+    real = pop._execute_transform_for_chunk_with_recovery
+
+    def run(spec, start, end, size, merge_table=None, force_refresh=False):
+        if merge_table == fail_target:
+            raise RuntimeError("stopped (test)")
+        return real(spec, start, end, size, merge_table=merge_table, force_refresh=force_refresh)
+
+    pop._execute_transform_for_chunk_with_recovery = run
+    pop._transform_target_table = lambda spec: spec.target
+    original = populate_module.detect_restatements
+    populate_module.detect_restatements = lambda client, settings=None: plan
+    try:
+        return pop.populate_metrics(end_date="2026-11-30", metrics_to_process=["all"])
+    finally:
+        populate_module.detect_restatements = original
+        pop._execute_transform_for_chunk_with_recovery = real
+
+
+def test_a_run_that_stops_after_daily_metrics_carries_its_plan_to_the_rerun():
+    # #404: daily_metrics already matches SEP, so the rerun detects nothing;
+    # the unfinished plan still refreshes AAA's derived rows.
+    pop = _own_prices_populator(latest="2026-11-27")
+    with pytest.raises(RuntimeError, match="stopped"):
+        _two_target_run(pop, OLD_RESTATEMENT, fail_target="daily_metrics_derived")
+    assert [e["targets"] for e in pop.unfinished] == [["daily_metrics_derived"]]
+    assert [r["ticker"] for r in pop.unfinished[0]["plan"]["restated"]] == ["AAA"]
+
+    pop.calls = []
+    assert _two_target_run(pop, RefreshPlan())
+    by_target = {}
+    for c in pop.calls:
+        by_target.setdefault("scoped" if c[2] else "all", []).append(c)
+    assert {tuple(c[2]) for c in by_target["scoped"]} == {("AAA",)}, "only the carried ticker"
+    assert by_target["scoped"][0][0] == "1998-06-01"
+    assert len({c[0] for c in by_target["scoped"]}) == len(by_target["scoped"]), "derived only, not daily_metrics again"
+    assert pop.unfinished == [], "a completed run leaves nothing unfinished"
+
+
+def test_an_unfinished_plan_is_logged_and_counted_by_cause(capsys):
+    pop = _own_prices_populator(latest="2026-11-27")
+    pop.unfinished = [PendingPlan(OLD_RESTATEMENT, {"daily_metrics_derived"}).to_json()]
+    _two_target_run(pop, RefreshPlan())
+    out = capsys.readouterr().out
+    assert "1 restated ticker(s) (price diff 0, ratio break 0, first_missing 0, stale 0, unfinished 1)" in out
+    assert "Unfinished refresh carried from an earlier run: 1 ticker(s) for 1 target(s): daily_metrics_derived" in out
+
+
+def test_a_stop_in_the_first_target_keeps_every_planned_target_listed():
+    pop = _own_prices_populator(latest="2026-11-27")
+    with pytest.raises(RuntimeError, match="stopped"):
+        _two_target_run(pop, OLD_RESTATEMENT, fail_target="daily_metrics")
+    assert [e["targets"] for e in pop.unfinished] == [["daily_metrics", "daily_metrics_derived"]]
+
+
+def test_plan_only_records_nothing():
+    import sigmarail.populate as populate_module
+
+    pop = _own_prices_populator()
+    pop._get_transform_specs = lambda metrics: [_spec("daily_metrics", "ticker", sources=["sep"])]
+    pop._populate_query_settings = lambda *a, **k: {}
+    original = populate_module.detect_restatements
+    populate_module.detect_restatements = lambda client, settings=None: OLD_RESTATEMENT
+    try:
+        assert pop.populate_metrics(end_date="2026-11-30", metrics_to_process=["all"], plan_only=True)
+    finally:
+        populate_module.detect_restatements = original
+    assert pop.unfinished == [] and pop.calls == []
+
+
+def test_the_unfinished_plan_round_trips_through_json():
+    plan = RefreshPlan()
+    plan.add(RestatedTicker("AAA", date(1998, 1, 2), date(2026, 11, 20), date(1999, 3, 1), True, date(2003, 5, 1)))
+    plan.missing_price_rows.add("AAA")
+    plan.stale_from["AAA"] = date(2001, 1, 2)
+    plan.note("price_diff", "AAA")
+    again = PendingPlan.from_json(json.loads(json.dumps(PendingPlan(plan, {"x", "y"}).to_json())))
+    assert again.targets == {"x", "y"}
+    assert again.plan.restated == plan.restated
+    assert again.plan.missing_price_rows == {"AAA"} and again.plan.stale_from == plan.stale_from
+    assert again.plan.causes == {"price_diff": {"AAA"}}
+
+
+def test_the_unfinished_plan_file_is_per_database_and_removed_when_empty(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIGMARAIL_REFRESH_STATE_DIR", str(tmp_path))
+    pop = DataPopulator.__new__(DataPopulator)
+    pop.client = SimpleNamespace(query=lambda sql, **k: SimpleNamespace(result_rows=[("sigmarail",)]))
+    assert pop._read_pending_plans() == []
+    pop._write_pending_plans([PendingPlan(OLD_RESTATEMENT, {"daily_metrics"})])
+    path = tmp_path / "refresh-plan-unfinished-sigmarail.json"
+    assert path.exists()
+    assert [e.targets for e in pop._read_pending_plans()] == [{"daily_metrics"}]
+    pop._write_pending_plans([])
+    assert not path.exists()

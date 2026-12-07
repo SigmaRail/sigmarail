@@ -15,7 +15,10 @@ Two kinds of change are planned separately:
   refreshes. Restated tickers are refreshed over
   their full history in per-ticker transforms. Date-scoped transforms refresh
   every ticker from the earliest *action date*, the date from which a restated
-  ticker's scale-invariant inputs (returns, ratios, ranks) changed.
+  ticker's scale-invariant inputs (returns, ratios, ranks) changed, and so do
+  per-ticker transforms that read a date-scoped output (``date_scoped_targets``).
+  A per-ticker transform that reads none refreshes the other tickers from its
+  latest stored date only (#402).
 
 Detection compares values rather than ``lastupdated``. Sharadar restamps many
 rows each night without changing them, and such a restamp refreshes nothing.
@@ -67,6 +70,16 @@ SESSION_DATED_TARGETS = frozenset({
 })
 
 
+# Date-grain targets that hold the session calendar, not prices: which dates
+# are sessions and their sequence numbers (daily_price_sequence is
+# ``SELECT DISTINCT date`` over SEP and SFP). A restatement rescales prices,
+# so it changes no row here, and a per-ticker transform that reads one for its
+# lookback window is not fed date-scoped outputs (ADR 0032 rule 5).
+SESSION_SPINE_TARGETS = frozenset({
+    "daily_price_sequence",  # (date, trade_day_num) (06-schema-daily_price-sequence.sql)
+})
+
+
 def is_session_dated(target: Optional[str]) -> bool:
     """Whether ``target`` is declared session-dated, so its stale rows may be removed."""
     return bool(target) and target in SESSION_DATED_TARGETS
@@ -105,6 +118,22 @@ class RestatedTicker:
         return min(candidates)
 
 
+# Why a ticker is restated, logged as the plan's size by cause (#402):
+# price_diff: a stored price differs from SEP/SFP, or SEP/SFP has a row
+#   daily_metrics lacks on a covered date;
+# ratio_break: an older shift in the source/stored closeadj ratio (an earlier
+#   restatement never applied) moved its action date back;
+# first_missing: SEP/SFP rows missing from daily_prices;
+# stale: stored rows SEP/SFP no longer has;
+# unfinished: carried from a run that stopped before every target it planned
+#   was refreshed (#404).
+CAUSES = ("price_diff", "ratio_break", "first_missing", "stale", "unfinished")
+CAUSE_LABELS = {
+    "price_diff": "price diff", "ratio_break": "ratio break",
+    "first_missing": "first_missing", "stale": "stale", "unfinished": "unfinished",
+}
+
+
 @dataclass
 class RefreshPlan:
     """The restatements found at the start of one populate run."""
@@ -116,6 +145,18 @@ class RefreshPlan:
     # removed them), and the first such date. Their rows in price-derived
     # targets are replaced from that date, not upserted.
     stale_from: Dict[str, date] = field(default_factory=dict)
+    # Why each ticker is in the plan (CAUSES); one ticker can have several.
+    causes: Dict[str, Set[str]] = field(default_factory=dict)
+
+    def note(self, cause: str, ticker: str) -> None:
+        """Record why ``ticker`` is in the plan."""
+        if cause not in CAUSES:
+            raise ValueError(f"cause must be one of {CAUSES}, got {cause!r}")
+        self.causes.setdefault(cause, set()).add(ticker)
+
+    def by_cause(self) -> str:
+        """Plan size by cause, e.g. ``price diff 35, ratio break 2, first_missing 0, stale 1``."""
+        return ", ".join(f"{CAUSE_LABELS[c]} {len(self.causes.get(c, ()))}" for c in CAUSES)
 
     @property
     def tickers(self) -> List[str]:
@@ -152,6 +193,53 @@ class RefreshPlan:
             first_missing=min(missing) if missing else None,
         )
 
+    def merge(self, other: "RefreshPlan") -> "RefreshPlan":
+        """A new plan holding both plans' tickers, widened where both have one."""
+        merged = RefreshPlan()
+        for plan in (self, other):
+            for found in plan.restated.values():
+                merged.add(found)
+            merged.missing_price_rows |= plan.missing_price_rows
+            for ticker, first in plan.stale_from.items():
+                merged.stale_from[ticker] = min(first, merged.stale_from.get(ticker, first))
+            for cause, tickers in plan.causes.items():
+                merged.causes.setdefault(cause, set()).update(tickers)
+        return merged
+
+    def to_json(self) -> Dict[str, Any]:
+        def day(d: Optional[date]) -> Optional[str]:
+            return d.isoformat() if d else None
+
+        return {
+            "restated": [
+                {"ticker": r.ticker, "first_diff": day(r.first_diff), "last_diff": day(r.last_diff),
+                 "ratio_break": day(r.ratio_break), "split_adjusted_changed": r.split_adjusted_changed,
+                 "first_missing": day(r.first_missing)}
+                for r in sorted(self.restated.values(), key=lambda r: r.ticker)
+            ],
+            "missing_price_rows": sorted(self.missing_price_rows),
+            "stale_from": {t: d.isoformat() for t, d in sorted(self.stale_from.items())},
+            "causes": {c: sorted(t) for c, t in sorted(self.causes.items())},
+        }
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> "RefreshPlan":
+        def day(v: Optional[str]) -> Optional[date]:
+            return date.fromisoformat(v) if v else None
+
+        plan = cls()
+        for r in data.get("restated", []):
+            plan.add(RestatedTicker(
+                ticker=r["ticker"], first_diff=day(r["first_diff"]), last_diff=day(r["last_diff"]),
+                ratio_break=day(r.get("ratio_break")),
+                split_adjusted_changed=bool(r.get("split_adjusted_changed", True)),
+                first_missing=day(r.get("first_missing")),
+            ))
+        plan.missing_price_rows = set(data.get("missing_price_rows", []))
+        plan.stale_from = {t: date.fromisoformat(d) for t, d in (data.get("stale_from") or {}).items()}
+        plan.causes = {c: set(t) for c, t in (data.get("causes") or {}).items() if c in CAUSES}
+        return plan
+
     def restated_benchmarks(self, benchmarks: Iterable[str]) -> List[str]:
         """Declared benchmarks whose split-adjusted prices were restated."""
         return [
@@ -174,9 +262,62 @@ class RefreshPlan:
         if self.stale_from:
             preview += f"; {len(self.stale_from)} with stored rows SEP/SFP no longer has"
         return (
-            f"{len(self.restated)} restated ticker(s); history from {self.history_start}, "
-            f"action date {self.action_date}: {preview}"
+            f"{len(self.restated)} restated ticker(s) ({self.by_cause()}); "
+            f"history from {self.history_start}, action date {self.action_date}: {preview}"
         )
+
+
+# --- an unfinished plan -------------------------------------------------------
+
+
+@dataclass
+class PendingPlan:
+    """A plan whose targets have not all been refreshed yet (#404).
+
+    Detection compares SEP/SFP with ``daily_metrics`` and ``daily_prices``
+    only. A run that refreshes those and stops before a later target leaves
+    the restated tickers out of the next plan, though the later target still
+    holds their old rows. So a run records its plan and the targets it still
+    has to refresh before it writes anything, removes each target once it
+    completes, and the next run adds the recorded plan to what it detects for
+    each target still listed.
+    """
+
+    plan: RefreshPlan
+    targets: Set[str]
+
+    def to_json(self) -> Dict[str, Any]:
+        return {"plan": self.plan.to_json(), "targets": sorted(self.targets)}
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> "PendingPlan":
+        return cls(RefreshPlan.from_json(data.get("plan") or {}), set(data.get("targets") or []))
+
+
+def carry_unfinished(
+    detected: RefreshPlan, pending: Iterable[PendingPlan], target: Optional[str] = None,
+) -> RefreshPlan:
+    """``detected`` plus the tickers of unfinished plans, marked ``unfinished``.
+
+    With ``target``, only plans that still list it; without, every one (the
+    run's summary).
+    """
+    plan = detected
+    for entry in pending:
+        if not entry.plan.restated or not entry.targets or (target is not None and target not in entry.targets):
+            continue
+        carried = RefreshPlan.from_json(entry.plan.to_json())
+        for ticker in carried.restated:
+            carried.note("unfinished", ticker)
+        plan = plan.merge(carried)
+    return plan
+
+
+def finish_target(pending: List[PendingPlan], target: Optional[str]) -> List[PendingPlan]:
+    """The unfinished plans left once ``target`` has been refreshed."""
+    for entry in pending:
+        entry.targets.discard(target)
+    return [entry for entry in pending if entry.targets and entry.plan.restated]
 
 
 # --- transform metadata -------------------------------------------------------
@@ -227,6 +368,36 @@ def price_derived_targets(sources_by_target: Mapping[str, Iterable[str]]) -> Set
                 derived.add(target)
                 changed = True
     return derived
+
+
+def date_scoped_targets(configs: Mapping[str, Optional[Mapping[str, Any]]]) -> Set[str]:
+    """Price-derived targets a restatement changes for every ticker from the action date.
+
+    ``configs`` maps each target to its view COMMENT (``sources``, ``grain``).
+    A date-grain target is refreshed for every ticker from the earliest action
+    date (ADR 0032 rule 3), and a target that reads one, directly or through
+    other targets, changes for every ticker from that date too: ADR 0032
+    rule 5's reason (``rs_rating`` feeds per-ticker transforms).
+
+    A per-ticker target that reads none of them depends only on each ticker's
+    own prices, so only the restated tickers' rows change; the others need
+    only their new sessions (#402). The session spine
+    (``SESSION_SPINE_TARGETS``) holds no prices and feeds nothing here.
+    """
+    sources = {t: list((c or {}).get("sources") or []) for t, c in configs.items()}
+    derived = price_derived_targets(sources)
+    scoped = {
+        t for t in derived
+        if t not in SESSION_SPINE_TARGETS and transform_grain(configs[t]) != "ticker"
+    }
+    changed = True
+    while changed:
+        changed = False
+        for target in derived:
+            if target not in scoped and any(s in scoped for s in sources[target]):
+                scoped.add(target)
+                changed = True
+    return scoped
 
 
 # --- detection -----------------------------------------------------------------
@@ -522,6 +693,9 @@ def detect_restatements(client, *, buckets: int = DEFAULT_BUCKETS, settings: Opt
                 ratio_break=_as_date(ratio_break),
                 split_adjusted_changed=bool(split_changed),
             ))
+            plan.note("price_diff", ticker)
+            if _as_date(ratio_break) is not None and _as_date(ratio_break) < last:
+                plan.note("ratio_break", ticker)
         result = client.query(coverage_sql, parameters=parameters, settings=settings or {})
         for ticker, first_missing, last_missing in result.result_rows:
             first, last = _as_date(first_missing), _as_date(last_missing)
@@ -534,6 +708,7 @@ def detect_restatements(client, *, buckets: int = DEFAULT_BUCKETS, settings: Opt
                 split_adjusted_changed=False, first_missing=first,
             ))
             plan.missing_price_rows.add(ticker)
+            plan.note("first_missing", ticker)
         result = client.query(stale_sql, parameters=parameters, settings=settings or {})
         for ticker, first_stale, last_stale in result.result_rows:
             first, last = _as_date(first_stale), _as_date(last_stale)
@@ -546,6 +721,7 @@ def detect_restatements(client, *, buckets: int = DEFAULT_BUCKETS, settings: Opt
                 split_adjusted_changed=False, first_missing=first,
             ))
             plan.stale_from[ticker] = min(first, plan.stale_from.get(ticker, first))
+            plan.note("stale", ticker)
     return plan
 
 
