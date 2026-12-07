@@ -81,8 +81,9 @@ describe("run slot model (#330)", () => {
     expect(alphaTickerOutcome(ALPHA_ROWS[0]!.traces[1] as never)).toMatchObject({ signalRule: null, unknown: [{ id: "a2", paths: ["row.eps_growth"] }] });
   });
 
-  it("maps recorded allocation statuses to taken, scaled, skipped or exited", () => {
-    expect(["added", "kept", "increased", "retargeted"].map(decisionOutcome)).toEqual(["taken", "taken", "taken", "taken"]);
+  it("maps recorded allocation statuses to taken, held, scaled, skipped or exited", () => {
+    expect(["added", "increased", "retargeted"].map(decisionOutcome)).toEqual(["taken", "taken", "taken"]);
+    expect(decisionOutcome("kept")).toBe("held");
     expect(["scaled", "clipped", "capped_max_weight", "capped_room"].map(decisionOutcome)).toEqual(["scaled", "scaled", "scaled", "scaled"]);
     expect(decisionOutcome("skipped")).toBe("skipped");
     expect(decisionOutcome("exited")).toBe("exited");
@@ -92,7 +93,22 @@ describe("run slot model (#330)", () => {
         session: "s",
         allocation: { decisions: [{ symbol: "A", status: "added", weight: 0.1, reason: "fits all limits" }], targets: { A: 0.1, B: 0.25 } },
       }),
-    ).toMatchObject({ outcomes: { taken: 1, scaled: 0, skipped: 0, exited: 0 }, largestTarget: { symbol: "B", weight: 0.25 } });
+    ).toMatchObject({ outcomes: { taken: 1, held: 0, scaled: 0, skipped: 0, exited: 0 }, largestTarget: { symbol: "B", weight: 0.25 } });
+  });
+
+  it("counts each candidate once, by its last recorded decision", () => {
+    const decisions = [
+      { symbol: "A", status: "capped_max_weight", weight: 0.3, reason: "capped to max_weight 0.3" },
+      { symbol: "A", status: "scaled", weight: 0.2, reason: "scaled to fit max_exposure" },
+      { symbol: "B", status: "kept", weight: 0.1, reason: "held" },
+    ];
+    expect(portfolioSessionSummary({ session: "s", allocation: { decisions, targets: {} } }).outcomes).toEqual({
+      taken: 0,
+      held: 1,
+      scaled: 1,
+      skipped: 0,
+      exited: 0,
+    });
   });
 });
 
@@ -135,6 +151,22 @@ describe("RunAlphaTab (#330)", () => {
     expect(screen.queryByRole("button", { name: "Load the next sessions" })).toBeNull();
   });
 
+  it("keeps the loaded sessions when the next page fails, and retries only that page", async () => {
+    facts
+      .mockResolvedValueOnce(page("alpha", [ALPHA_ROWS[0]!], { sessions_total: 2, next_cursor: "2026-11-03" }))
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce(page("alpha", [ALPHA_ROWS[1]!], { sessions_total: 2 }));
+    wrap(<RunAlphaTab runId="run-1" />);
+    await screen.findByTestId("run-alpha-sessions");
+    fireEvent.click(screen.getByRole("button", { name: "Load the next sessions" }));
+    expect(await screen.findByText(/Could not load the next sessions/)).toBeTruthy();
+    expect(screen.getByTestId("run-alpha-sessions")).toBeTruthy();
+    expect(screen.queryByTestId("run-alpha-error")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.getByTestId("run-facts-progress")).toHaveTextContent("2 of 2 sessions loaded"));
+    expect(facts).toHaveBeenLastCalledWith({ run: "run-1", view: "alpha", cursor: "2026-11-03" });
+  });
+
   it("says so when no Alpha traces are recorded, and when the record can't be read", async () => {
     facts.mockResolvedValueOnce(page("alpha", [{ session: "2026-11-02", traces: [] }]));
     const { unmount } = wrap(<RunAlphaTab runId="run-1" />);
@@ -174,7 +206,7 @@ describe("RunPortfolioTab (#330)", () => {
     const table = await screen.findByTestId("run-portfolio-sessions");
     expect(facts).toHaveBeenCalledWith({ run: "run-1", view: "overview", from: "2026-11-02", to: "2026-11-02" });
     const row = within(table).getByRole("button", { name: "2026-11-02" }).closest("tr")!;
-    expect([...row.querySelectorAll("td")].map((td) => td.textContent)).toEqual(["1", "1", "1", "0", "AAA 30.0%", "$41,000", "59.0%", "3.1%"]);
+    expect([...row.querySelectorAll("td")].map((td) => td.textContent)).toEqual(["1", "0", "1", "1", "0", "AAA 30.0%", "$41,000", "59.0%", "3.1%"]);
 
     fireEvent.click(within(table).getByRole("button", { name: "2026-11-02" }));
     const session = screen.getByTestId("portfolio-session");
@@ -183,6 +215,18 @@ describe("RunPortfolioTab (#330)", () => {
     expect(session.querySelector('[data-decision="BBB"]')).toHaveTextContent("Scaled (capped max weight)30.0%capped to max_weight 0.3");
     expect(session.querySelector('[data-decision="CCC"]')).toHaveTextContent("Skipped0.0%max_positions 2 reached");
     expect(session).toHaveTextContent("Targets: AAA 30.0%, BBB 30.0%");
+  });
+
+  it("still shows the decisions when the account figures can't be loaded", async () => {
+    facts.mockImplementation(async ({ view }) => {
+      if (view === "overview") throw new Error("overview failed");
+      return page("portfolio", PORTFOLIO_ROWS);
+    });
+    wrap(<RunPortfolioTab runId="run-1" />);
+    const table = await screen.findByTestId("run-portfolio-sessions");
+    expect(screen.getByText(/Cash, exposure and drawdown could not be loaded/)).toBeTruthy();
+    const row = within(table).getByRole("button", { name: "2026-11-02" }).closest("tr")!;
+    expect([...row.querySelectorAll("td")].slice(-3).map((td) => td.textContent)).toEqual(["—", "—", "—"]);
   });
 
   it("says when a session recorded no allocation", async () => {

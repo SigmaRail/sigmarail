@@ -120,11 +120,11 @@ export type AllocationDecision = {
   group?: Record<string, unknown> | null;
 };
 
-export type Outcome = "taken" | "scaled" | "skipped" | "exited";
+export type Outcome = "taken" | "held" | "scaled" | "skipped" | "exited";
 
 const OUTCOMES: Record<string, Outcome> = {
   added: "taken",
-  kept: "taken",
+  kept: "held",
   increased: "taken",
   retargeted: "taken",
   scaled: "scaled",
@@ -135,7 +135,7 @@ const OUTCOMES: Record<string, Outcome> = {
   exited: "exited",
 };
 
-/** Taken, scaled, skipped or exited, from the recorded decision status; null for a status this UI doesn't know. */
+/** Taken, held, scaled, skipped or exited, from the recorded decision status; null for a status this UI doesn't know. */
 export function decisionOutcome(status: string): Outcome | null {
   return OUTCOMES[status] ?? null;
 }
@@ -152,8 +152,12 @@ export type PortfolioSessionSummary = {
 
 export function portfolioSessionSummary(row: SlotRow): PortfolioSessionSummary {
   const allocation = (row.allocation ?? null) as { decisions?: AllocationDecision[]; targets?: Record<string, number> } | null;
-  const outcomes: Record<Outcome, number> = { taken: 0, scaled: 0, skipped: 0, exited: 0 };
-  for (const d of allocation?.decisions ?? []) {
+  const outcomes: Record<Outcome, number> = { taken: 0, held: 0, scaled: 0, skipped: 0, exited: 0 };
+  // One outcome per candidate: a symbol can be recorded more than once (capped to max_weight,
+  // then scaled), and its last decision is where it ended up.
+  const last = new Map<string, AllocationDecision>();
+  for (const d of allocation?.decisions ?? []) last.set(d.symbol, d);
+  for (const d of last.values()) {
     const o = decisionOutcome(d.status);
     if (o) outcomes[o] += 1;
   }

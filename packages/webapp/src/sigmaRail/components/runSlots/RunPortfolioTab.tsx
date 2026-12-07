@@ -16,7 +16,7 @@ const pct = (v: number | null | undefined) => (v == null ? "—" : `${(v * 100).
 const money = (v: number | null | undefined) =>
   v == null ? "—" : v.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
-const OUTCOME_WORDS = { taken: "Taken", scaled: "Scaled", skipped: "Skipped", exited: "Exited" } as const;
+const OUTCOME_WORDS = { taken: "Taken", held: "Held", scaled: "Scaled", skipped: "Skipped", exited: "Exited" } as const;
 
 function PortfolioSession({ row }: { row: SlotRow }) {
   const allocation = (row.allocation ?? null) as {
@@ -53,10 +53,10 @@ function PortfolioSession({ row }: { row: SlotRow }) {
             </tr>
           </thead>
           <tbody>
-            {allocation.decisions.map((d) => {
+            {allocation.decisions.map((d, i) => {
               const outcome = decisionOutcome(d.status);
               return (
-                <tr key={d.symbol} data-decision={d.symbol} className="border-t border-line/60 align-top">
+                <tr key={`${d.symbol}-${i}`} data-decision={d.symbol} className="border-t border-line/60 align-top">
                   <td className="px-2 py-1 font-mono font-semibold">{d.symbol}</td>
                   <td className="px-2 py-1">
                     {outcome ? OUTCOME_WORDS[outcome] : d.status}
@@ -109,7 +109,7 @@ export function RunPortfolioTab({ runId }: { runId: string }) {
   if (query.isPending) {
     return <RequestPending testId="run-portfolio-pending" label="Loading the run's Portfolio record…" slowLabel="Still reading the run's record; long runs take a while." />;
   }
-  if (query.isError) {
+  if (query.isError && !query.data) {
     return (
       <RequestError
         testId="run-portfolio-error"
@@ -139,6 +139,8 @@ export function RunPortfolioTab({ runId }: { runId: string }) {
           onRetry={() => void facts.query.fetchNextPage()}
         />
       ) : null}
+      {facts.failure ? <p role="alert" className="text-danger">The run failed: {String(facts.failure.message ?? facts.failure.error ?? "see the run log")}.</p> : null}
+      {facts.overviewFailed ? <p className="text-ink-muted">Cash, exposure and drawdown could not be loaded for some of these sessions.</p> : null}
       {rows.length && !anyDecisions ? <p className="text-ink-muted">No allocation decisions are recorded for these sessions.</p> : null}
       {rows.length ? (
         <div className="overflow-x-auto">
@@ -150,6 +152,7 @@ export function RunPortfolioTab({ runId }: { runId: string }) {
               <tr>
                 <th className="px-2 py-1 text-left font-medium">Session</th>
                 <th className={`${cell} font-medium`}>Taken</th>
+                <th className={`${cell} font-medium`}>Held</th>
                 <th className={`${cell} font-medium`}>Scaled</th>
                 <th className={`${cell} font-medium`}>Skipped</th>
                 <th className={`${cell} font-medium`}>Exited</th>
@@ -171,6 +174,7 @@ export function RunPortfolioTab({ runId }: { runId: string }) {
                       {s.skipped ? <span className="ml-1 text-ink-muted">skipped</span> : null}
                     </th>
                     <td className={cell}>{s.outcomes.taken}</td>
+                    <td className={cell}>{s.outcomes.held}</td>
                     <td className={cell}>{s.outcomes.scaled}</td>
                     <td className={cell}>{s.outcomes.skipped}</td>
                     <td className={cell}>{s.outcomes.exited}</td>

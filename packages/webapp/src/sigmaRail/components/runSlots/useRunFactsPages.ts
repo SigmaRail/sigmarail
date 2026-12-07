@@ -6,6 +6,8 @@ import type { SlotRow } from "./runSlotModel";
 export type RunFactsPage = RunFacts & {
   /** The overview rows for the same sessions, when the tab asked for them. */
   overviewRows?: Array<Record<string, unknown>>;
+  /** The overview request failed: the slot's own rows still show (#330). */
+  overviewFailed?: boolean;
 };
 
 /**
@@ -19,8 +21,12 @@ export function useRunFactsPages(runId: string, view: RunFactsView, withOverview
     queryFn: async ({ pageParam }): Promise<RunFactsPage> => {
       const page = await fetchRunFacts({ run: runId, view, cursor: pageParam ?? undefined });
       if (!withOverview || !page.from || !page.to) return page;
-      const overview = await fetchRunFacts({ run: runId, view: "overview", from: page.from, to: page.to });
-      return { ...page, overviewRows: overview.rows };
+      try {
+        const overview = await fetchRunFacts({ run: runId, view: "overview", from: page.from, to: page.to });
+        return { ...page, overviewRows: overview.rows };
+      } catch {
+        return { ...page, overviewFailed: true };
+      }
     },
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     enabled: Boolean(runId),
@@ -35,6 +41,7 @@ export function useRunFactsPages(runId: string, view: RunFactsView, withOverview
     pages,
     rows: pages.flatMap((p) => p.rows) as SlotRow[],
     overviewRows: pages.flatMap((p) => p.overviewRows ?? []),
+    overviewFailed: pages.some((p) => p.overviewFailed),
     sessionsTotal: first?.sessions_total ?? 0,
     loadedFrom: first?.from ?? null,
     loadedTo: last?.to ?? null,

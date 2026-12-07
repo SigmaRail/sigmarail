@@ -80,7 +80,7 @@ export function RunAlphaTab({ runId }: { runId: string }) {
   if (query.isPending) {
     return <RequestPending testId="run-alpha-pending" label="Loading the run's Alpha record…" slowLabel="Still reading the run's record; long runs take a while." />;
   }
-  if (query.isError) {
+  if (query.isError && !query.data) {
     return (
       <RequestError
         testId="run-alpha-error"
