@@ -683,6 +683,7 @@ def test_a_slice_that_never_fits_raises_after_the_splits_run_out():
 
 
 def test_a_failing_source_step_stops_populate_before_any_transform(monkeypatch):
+    from sigmarail import lineage
     from sigmarail.populate import DataPopulator
 
     order = []
@@ -691,6 +692,7 @@ def test_a_failing_source_step_stops_populate_before_any_transform(monkeypatch):
     pop.modules = []
     pop.use_file_specs = True
     monkeypatch.setattr(fpm, "table_exists", lambda client, table: True)
+    monkeypatch.setattr(lineage, "effective_today", lambda client, today: today)
     monkeypatch.setattr(DataPopulator, "_populate_query_settings", lambda self, spec=None: {})
     monkeypatch.setattr(DataPopulator, "_get_transform_specs", lambda self, metrics=None: [_spec("t", ["src"], "ticker")])
     monkeypatch.setattr(DataPopulator, "_run_freshness_transform", lambda self, spec, *a, **k: order.append(spec.target))
