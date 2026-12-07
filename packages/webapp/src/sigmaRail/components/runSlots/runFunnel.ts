@@ -11,8 +11,8 @@ export type FunnelStage = "rows" | "members" | "picks" | "taken" | "held";
 export const FUNNEL_STAGES: Array<{ key: FunnelStage; label: string; note: string }> = [
   { key: "rows", label: "Universe rows", note: "rows the Universe query returned" },
   { key: "members", label: "Members", note: "rows the Universe rules kept" },
-  { key: "picks", label: "Alpha picks", note: "tickers an Alpha rule gave a new insight" },
-  { key: "taken", label: "Taken or held", note: "candidates Portfolio added, increased, retargeted or kept" },
+  { key: "picks", label: "Alpha picks", note: "members and holdings an Alpha rule matched, so gave an insight" },
+  { key: "taken", label: "Taken", note: "candidates Portfolio added, increased, retargeted, scaled or kept" },
   { key: "held", label: "Positions", note: "positions held after the session closed" },
 ];
 
@@ -36,7 +36,8 @@ export function funnelSessions(portfolioRows: SlotRow[], overviewRows: Array<Rec
       rows: decided ? count(counts?.universe_rows) : null,
       members: decided ? count(counts?.universe_members) : null,
       picks: decided ? count(counts?.alpha_matched) : null,
-      taken: decided && row.allocation ? portfolio.outcomes.taken + portfolio.outcomes.held : null,
+      // A decided session with no allocation record took nothing (the reader serves an empty one as null).
+      taken: decided ? portfolio.outcomes.taken + portfolio.outcomes.held + portfolio.outcomes.scaled : null,
       held: count(account?.positions),
     };
   });
@@ -48,15 +49,23 @@ export type FunnelSummary = {
   stages: Array<{ key: FunnelStage; label: string; note: string; average: number | null; ofPrevious: number | null }>;
 };
 
-/** The average of each stage over the sessions that decided, and each as a share of the stage before. */
+/**
+ * The average of each stage over the sessions that decided and recorded it, and each as a share
+ * of the stage before, taken over the sessions that recorded both (so a session missing one
+ * count never skews the share).
+ */
 export function funnelSummary(sessions: FunnelSession[]): FunnelSummary {
   const decided = sessions.filter((s) => !s.skipped);
-  let previous: number | null = null;
-  const stages = FUNNEL_STAGES.map((stage) => {
+  const stages = FUNNEL_STAGES.map((stage, i) => {
     const values = decided.map((s) => s[stage.key]).filter((v): v is number => v != null);
     const average = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
-    const ofPrevious = average != null && previous != null && previous > 0 ? average / previous : null;
-    previous = average;
+    let ofPrevious: number | null = null;
+    const before = i > 0 ? FUNNEL_STAGES[i - 1]!.key : null;
+    if (before) {
+      const both = decided.filter((s) => s[stage.key] != null && s[before] != null);
+      const prev = both.reduce((a, s) => a + s[before]!, 0);
+      if (both.length && prev > 0) ofPrevious = both.reduce((a, s) => a + s[stage.key]!, 0) / prev;
+    }
     return { ...stage, average, ofPrevious };
   });
   return { sessions: decided.length, stages };

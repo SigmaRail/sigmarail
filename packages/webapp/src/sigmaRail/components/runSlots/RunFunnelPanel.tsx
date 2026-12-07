@@ -53,6 +53,11 @@ export function RunFunnelPanel({ runId }: { runId: string }) {
         {query.isFetchNextPageError ? (
           <RequestError what="Could not load the next sessions" error={query.error} onRetry={() => void query.fetchNextPage()} />
         ) : null}
+        {facts.failure ? (
+          <p role="alert" className="text-danger">
+            The run failed: {String(facts.failure.message ?? facts.failure.error ?? "see the run log")}.
+          </p>
+        ) : null}
         {facts.overviewFailed ? <p className="text-ink-muted">The Universe, Alpha and position counts could not be loaded for some of these sessions.</p> : null}
         {rows.length && !summary.sessions ? <p className="text-ink-muted">None of the loaded sessions decided anything, so there is no funnel to show.</p> : null}
         {summary.sessions ? (
@@ -78,8 +83,8 @@ export function RunFunnelPanel({ runId }: { runId: string }) {
         {summary.sessions ? (
           <p className="text-[11px] text-ink-muted">
             Averages per session over the {summary.sessions.toLocaleString("en-US")} loaded sessions that decided. Alpha picks
-            count members and holdings given a new insight; Taken or held counts Portfolio&apos;s decisions; Positions are
-            those held after the close.
+            count members and holdings an Alpha rule matched, so a holding can be a pick again; Taken counts the candidates
+            Portfolio added, increased, retargeted, scaled or kept; Positions are those held after the close.
           </p>
         ) : null}
         {summary.sessions ? (

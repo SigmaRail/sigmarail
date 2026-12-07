@@ -59,18 +59,29 @@ describe("run funnel model (#439)", () => {
     const sessions = funnelSessions(PORTFOLIO, OVERVIEW);
     expect(sessions[0]).toEqual({ session: "2026-11-02", skipped: null, rows: 400, members: 50, picks: 8, taken: 2, held: 2 });
     expect(sessions[1]).toMatchObject({ skipped: "no data for the session", rows: null, taken: null, held: 2 });
-    expect(sessions[2]).toMatchObject({ rows: 600, members: 30, picks: 4, taken: 2, held: 3 });
+    // DDD was scaled: Portfolio still took it.
+    expect(sessions[2]).toMatchObject({ rows: 600, members: 30, picks: 4, taken: 3, held: 3 });
     const summary = funnelSummary(sessions);
     expect(summary.sessions).toBe(2);
     expect(summary.stages.map((s) => [s.key, s.average])).toEqual([
       ["rows", 500],
       ["members", 40],
       ["picks", 6],
-      ["taken", 2],
+      ["taken", 2.5],
       ["held", 2.5],
     ]);
     expect(summary.stages[1]!.ofPrevious).toBeCloseTo(0.08);
     expect(summary.stages[0]!.ofPrevious).toBeNull();
+  });
+
+  it("counts a decided session without an allocation as taking nothing, and compares shares over the same sessions", () => {
+    const decidedNoAllocation = { session: "2026-11-05", skipped: null, traces: [], allocation: null };
+    const overview = [...OVERVIEW, { session: "2026-11-05", counts: { universe_rows: 100, universe_members: 10 }, account: { positions: 3 } }];
+    const sessions = funnelSessions([...PORTFOLIO, decidedNoAllocation], overview);
+    expect(sessions[3]).toMatchObject({ taken: 0, picks: null });
+    const picks = funnelSummary(sessions).stages.find((s) => s.key === "picks")!;
+    // Picks over members only where both were recorded: (8 + 4) / (50 + 30).
+    expect(picks.ofPrevious).toBeCloseTo(12 / 80);
   });
 
   it("has no averages when nothing was decided", () => {
@@ -88,7 +99,7 @@ describe("RunFunnelPanel (#439)", () => {
     expect(stages.querySelector('[data-stage="rows"]')).toHaveTextContent("Universe rows500");
     expect(stages.querySelector('[data-stage="members"]')).toHaveTextContent("Members40.08.0% of the stage before");
     expect(stages.querySelector('[data-stage="picks"]')).toHaveTextContent("Alpha picks6.015.0% of the stage before");
-    expect(stages.querySelector('[data-stage="taken"]')).toHaveTextContent("Taken or held2.033.3% of the stage before");
+    expect(stages.querySelector('[data-stage="taken"]')).toHaveTextContent("Taken2.541.7% of the stage before");
     expect(screen.getByText(/over the 2 loaded sessions that decided/)).toBeTruthy();
     expect(screen.getByText(/return of the Alpha picks as a basket, are not recorded/)).toBeTruthy();
 
