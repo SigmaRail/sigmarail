@@ -83,7 +83,7 @@ def test_document_query_inlines_defs_and_uses_declared_param_values():
     [
         (lambda d: d["universe"].pop("query"), "universe.query", "no query yet"),
         (lambda d: d["universe"]["query"]["fields"].pop("ticker"), "universe.query.fields", "must return ticker"),
-        (lambda d: d["universe"]["query"].update(where={"type": "ref", "ns": "def", "field": "nope"}), "$",
+        (lambda d: d["universe"]["query"].update(where={"type": "ref", "ns": "def", "field": "nope"}), "universe.query",
          "def 'nope' is not declared"),
         (lambda d: d.update(params={"floor": {"type": "number", "value": "ten"}}), "params.floor", "finite number"),
         (lambda d: d["universe"]["query"]["fields"].update(score=ref("no_such_column")), "universe.query.fields.score",

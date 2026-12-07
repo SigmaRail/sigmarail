@@ -22,6 +22,7 @@ from sigmarail_spec.document import (
     check_limit_params,
     inline_defs,
 )
+from sigmarail_spec.lang import dump_query
 from sigmarail_spec.lang.screener import SCREENER_TABLE
 
 from sigmarail.universe_v3 import (
@@ -82,7 +83,8 @@ def document_query(document: Mapping[str, Any]) -> tuple[dict[str, Any], dict[st
     try:
         query_json = inline_defs(query_json, defs)
     except DocumentError as exc:
-        raise UniverseQueryError([_problem(d.code, d.path, d.message) for d in exc.diagnostics]
+        raise UniverseQueryError([_problem(d.code, "universe.query" if d.path in ("", "$") else d.path, d.message)
+                                  for d in exc.diagnostics]
                                  or [_problem("invalid_defs", "defs", str(exc))]) from exc
     specs = _declared_params(data.get("params"))
     values = {name: spec.value for name, spec in specs.items()}
@@ -101,7 +103,7 @@ def document_query(document: Mapping[str, Any]) -> tuple[dict[str, Any], dict[st
                                  "the query must return ticker as {type: ref, ns: row, field: ticker}"))
     if problems:
         raise UniverseQueryError([p if isinstance(p, dict) else _problem(p.code, p.path, p.message) for p in problems])
-    return query_json, values
+    return dump_query(query), values
 
 
 def _client(client: Any | None) -> Any:
