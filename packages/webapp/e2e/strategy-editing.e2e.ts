@@ -167,6 +167,11 @@ test('6. the Universe tab shows what the query returns: price with members over 
     if ((await tickers.count()) > 1) {
       const second = (await tickers.nth(1).innerText()).trim();
       await tickers.nth(1).click();
+      // #474: the click also opens the ticker's summary over the builder; Esc closes it.
+      const quickLook = target.getByTestId('v3-quick-look');
+      await expect(quickLook).toHaveAttribute('aria-label', `${second} quick look`);
+      await target.keyboard.press('Escape');
+      await expect(quickLook).toHaveCount(0);
       await expect(chart.getByTestId('chart-ticker')).toHaveText(second, { timeout: 60_000 });
       await expect(chart.locator('canvas').first()).toBeVisible({ timeout: 60_000 });
     }

@@ -14,6 +14,7 @@ jest.mock("../../api/screens", () => ({
   fetchAsOfRange: jest.fn(),
   fetchUniverseRangeSummary: jest.fn(),
   fetchUniverseSectorRangeSummary: jest.fn(),
+  fetchStockIntrospection: jest.fn(() => new Promise(() => {})),
 }));
 jest.mock("../../api/strategyV3", () => ({
   fetchV3UniverseMembers: jest.fn(),
@@ -161,9 +162,9 @@ test("selecting a row charts that ticker; the range controls drive the visible d
   await waitFor(() => expect(engineProps[engineProps.length - 1]!.visibleRange.from).toBe("2026-08-27"));
   expect(screen.getByTestId("price-engine")).toHaveTextContent(/^BBB/);
 
-  // The stock review opens from the chart, for the charted ticker.
+  // The stock review opens from the chart, as the summary panel for the charted ticker.
   fireEvent.click(screen.getByRole("button", { name: "Stock review" }));
-  expect(await screen.findByText("review BBB")).toBeTruthy();
+  expect((await screen.findByTestId("v3-quick-look")).getAttribute("aria-label")).toBe("BBB quick look");
 });
 
 
@@ -189,4 +190,18 @@ test("each ticker links to its chart on the shown date, naming the saved strateg
   const rows = await screen.findByTestId("v3-universe-rows");
   const link = await within(rows).findByRole("link", { name: "AAA" });
   expect(link.getAttribute("href")).toMatch(/\/stock\/AAA\/chart\?as_of=\d{4}-\d{2}-\d{2}&from=strategy%3Ars-leaders%403f2a91c0b7aa$/);
+});
+
+test("a ticker click opens the quick look over the results; Down steps, Esc closes (issue #474)", async () => {
+  renderResults();
+  const rows = await screen.findByTestId("v3-universe-rows");
+  fireEvent.click(await within(rows).findByRole("link", { name: "AAA" }));
+  const panel = await screen.findByTestId("v3-quick-look");
+  expect(panel.getAttribute("aria-label")).toBe("AAA quick look");
+  fireEvent.keyDown(window, { key: "ArrowDown" });
+  await waitFor(() => expect(screen.getByTestId("v3-quick-look").getAttribute("aria-label")).toBe("BBB quick look"));
+  fireEvent.keyDown(window, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByTestId("v3-quick-look")).toBeNull());
+  // The results are still there underneath, as they were.
+  expect(screen.getByTestId("v3-universe-rows")).toBeTruthy();
 });
