@@ -1,6 +1,6 @@
 # Populate lineage: fingerprints and `build_state`
 
-- **Status:** Proposed ([ADR 0068](../adr/0068-lineage-fingerprints.md), [#407](https://github.com/SigmaRail/sigmarail/issues/407)). It describes a design that isn't built yet. Until it is, [data-sources.md](data-sources.md#prices-sep-stocks-and-sfp-funds) describes the running populate.
+- **Status:** Accepted ([ADR 0068](../adr/0068-lineage-fingerprints.md), [#407](https://github.com/SigmaRail/sigmarail/issues/407)). It describes a design that isn't built yet. Until it is, [data-sources.md](data-sources.md#prices-sep-stocks-and-sfp-funds) describes the running populate.
 - **Revision:** 2026-12-07, against `main` at 46f6351.
 
 ## 1. Pieces and periods

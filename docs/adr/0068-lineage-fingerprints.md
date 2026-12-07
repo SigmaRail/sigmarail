@@ -1,6 +1,6 @@
 # 0068. The populate rebuilds a piece when its inputs' fingerprints change
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-07, #407)
 - **Date:** 2026-12-07
 - **Context doc:** [populate-lineage.md](../architecture/populate-lineage.md)
 - **Supersedes:** in [0031](0031-ticker-scoped-refresh.md), the detection table and "full history" refresh; in [0032](0032-refresh-from-action-date.md), rules 1, 2, 3 and 5. What stays: 0031's two grains; from 0032 rule 4, the test for which transforms are per-ticker and the `benchmarks` declaration; and 0032's price floors.
