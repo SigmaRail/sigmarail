@@ -10,6 +10,13 @@ This wrapper patches ``LeanRunner.run_lean`` to re-assert Composite (+ keep
 ``composite-data-providers``) on both top-level and the active environment, sets the
 ClickHouse map file provider (raw bars, splits and dividends need map and factor files
 built from the same warehouse, issue #67), then delegates to ``lean backtest``.
+
+When ``SIGMARAIL_LEAN_OOM_SCORE_ADJ`` is set, the LEAN container starts with that
+``oom_score_adj`` (#447). Docker's VM has no per-container limits, so when it runs out of
+memory the kernel kills the process with the highest score, which is mostly the largest.
+A live backtest's LEAN (1.7 GiB for a one-year wide-universe run) then loses to a test
+container started beside it. The LEAN CLI's ``--extra-docker-config`` does not pass this
+option through, so it is added where the container is started.
 """
 
 from __future__ import annotations
@@ -28,6 +35,33 @@ COMPOSITE_LIST = (
 #: LocalDiskFactorFileProvider already reads the ClickHouse-built ones.
 MAP_FILE_PROVIDER = "QuantConnect.Lean.Engine.DataFeeds.ClickHouseMapFileProvider"
 FACTOR_FILE_PROVIDER = "QuantConnect.Data.Auxiliary.LocalDiskFactorFileProvider"
+
+
+OOM_SCORE_ADJ_ENV = "SIGMARAIL_LEAN_OOM_SCORE_ADJ"
+
+
+def oom_score_adj(environ: Any = None) -> int | None:
+    """The LEAN container's ``oom_score_adj`` from the environment, or None when unset."""
+    raw = ((os.environ if environ is None else environ).get(OOM_SCORE_ADJ_ENV) or "").strip()
+    if not raw:
+        return None
+    try:
+        value = int(raw)
+    except ValueError:
+        raise SystemExit(f"{OOM_SCORE_ADJ_ENV} must be an integer from -1000 to 1000, got {raw!r}")
+    if not -1000 <= value <= 1000:
+        raise SystemExit(f"{OOM_SCORE_ADJ_ENV} must be an integer from -1000 to 1000, got {raw!r}")
+    return value
+
+
+def _with_oom_score_adj(run_image: Any, value: int) -> Any:
+    """``DockerManager.run_image`` that starts its container with ``oom_score_adj``."""
+
+    def wrapped(self, image, **kwargs):  # type: ignore[no-untyped-def]
+        kwargs.setdefault("oom_score_adj", value)
+        return run_image(self, image, **kwargs)
+
+    return wrapped
 
 
 def _force_composite(lean_config: dict[str, Any]) -> None:
@@ -58,6 +92,11 @@ def main(argv: list[str] | None = None) -> int:
         # DockerManager otherwise forces LEAN's isolated ``lean_cli`` bridge.
         # Use Compose's bridge so the LEAN job can resolve backend/ClickHouse.
         docker_manager.DOCKER_NETWORK = network_name
+
+    adj = oom_score_adj()
+    if adj is not None:
+        docker_manager.DockerManager.run_image = _with_oom_score_adj(  # type: ignore[method-assign]
+            docker_manager.DockerManager.run_image, adj)
 
     def run_lean(self, lean_config, *args, **kwargs):  # type: ignore[no-untyped-def]
         _force_composite(lean_config)

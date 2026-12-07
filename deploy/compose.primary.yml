@@ -137,6 +137,12 @@ services:
       # test run shares Docker's memory with it (scripts/docker-slot.sh). The e2e stack's
       # worker leaves this unset: its test run already holds the slot.
       SIGMARAIL_DOCKER_SLOT_WAIT: "7200"
+      # #447: Docker's VM has no per-container memory limits, so when it runs out the kernel
+      # kills the largest process. A local test run's ClickHouse (up to 2.3 GiB) can start
+      # beside a live LEAN (1.7 GiB for a one-year wide-universe run) without the slot; this
+      # makes the kernel kill the test container first. LEAN is still killed if it alone
+      # grows past about 6 GiB.
+      SIGMARAIL_LEAN_OOM_SCORE_ADJ: "-500"
       # The shared backend.env may carry an older local build identity. Pin
       # the worker to the same checkout revision as the API and UI.
       SIGMARAIL_BUILD_REVISION: ${SIGMARAIL_BUILD_REVISION:-unknown}
