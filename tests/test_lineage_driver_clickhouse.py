@@ -115,6 +115,7 @@ def _populator(client, today=TODAY, hook=None, bodies=None):
         pop._lineage_hook = hook
     if bodies is not None:
         pop._view_bodies = lambda: bodies
+        pop._register_scheduled_views = lambda specs: None  # the test registered its own view
     return pop
 
 
@@ -215,7 +216,7 @@ def _assert_matches_fresh(chain, views=None, bodies=None, today=TODAY):
     """Every target equals a full rebuild of the same sources, and the audit passes.
 
     A full rebuild depends only on the sources and the views, so tests that end on the same
-    sources share one; it stays in FRESH_DB until the next one.
+    sources share its fingerprints.
     """
     admin, client = chain["admin"], chain["client"]
     views = views or chain["views"]
@@ -224,16 +225,20 @@ def _assert_matches_fresh(chain, views=None, bodies=None, today=TODAY):
         rows = fpm.piece_fingerprints(client, fpm.table_fingerprint_query(client, table, "table"))
         sources.append(next(iter(rows.values()))[0] if rows else None)
     key = (tuple(sources), tuple(sorted(views.items())))
+    ours = _fingerprints(client)
+    differ = None
     if _FRESH["key"] != key:
         fresh = _create_database(admin, FRESH_DB, views)
         try:
             _copy(admin, DB, FRESH_DB, SOURCES)
             _run(fresh, bodies=bodies, today=today)
             _FRESH.update(key=key, fingerprints=_fingerprints(fresh))
+            differ = {t: _date_diff(client, t) for t in TARGETS if ours[t] != _FRESH["fingerprints"][t]}
         finally:
             fresh.close()
-    ours = _fingerprints(client)
-    differ = {t: _date_diff(client, t) for t in TARGETS if ours[t] != _FRESH["fingerprints"][t]}
+            admin.command(f"DROP DATABASE IF EXISTS {FRESH_DB} SYNC")
+    if differ is None:
+        differ = {t: "differs" for t in TARGETS if ours[t] != _FRESH["fingerprints"][t]}
     assert not differ, differ
     assert _stale(client, today) == {}
     report = audit(client, TARGETS, apply=False)

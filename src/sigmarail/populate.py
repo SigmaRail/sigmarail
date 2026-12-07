@@ -42,6 +42,7 @@ from sigmarail.transform_sql import (
     parse_header_config,
     parse_transform,
     register_all_transform_views,
+    register_transform_view,
     transform_catalog,
     view_name_for,
 )
@@ -1628,6 +1629,17 @@ class DataPopulator:
             if spec.view_name
         }
 
+    def _register_scheduled_views(self, specs: List[TransformSpec]) -> None:
+        """Register each scheduled view from its source file, replacing the stored one.
+
+        The schema load creates only missing views, and the code fingerprint hashes the file:
+        the view that runs must be the one the file defines (ADR 0068 rule 5).
+        """
+        scheduled = {spec.view_name for spec in specs if spec.view_name}
+        for spec in discover_transform_specs(modules=self.modules):
+            if spec.view_name in scheduled and spec.shape == 'view':
+                register_transform_view(self.client, spec)
+
     def _lineage_lock_path(self) -> Path:
         plan = self._pending_plan_path()
         return plan.with_name(plan.name.replace("refresh-plan-unfinished-", "populate-").replace(".json", ".lock"))
@@ -1670,6 +1682,7 @@ class DataPopulator:
             keep = {spec.target for spec in all_specs if spec.target}
             keep |= {plan.table for plan in fingerprints.source_plans(all_specs)}
             lineage.drop_unscheduled_state(self.client, keep, log)
+            self._register_scheduled_views(all_specs)
             driver = lineage.Driver(self, specs, all_specs, effective, today, bodies=bodies, log=log)
             if manual:
                 start = _to_date(start_date or self.FULL_HISTORY_START)
@@ -2416,6 +2429,12 @@ def main():
                 for table in tables_to_drop:
                     logger.info(f"Dropping table: {table}")
                     populator.client.command(f"DROP TABLE IF EXISTS {table}")
+                # Their recorded pieces go too, or the lineage driver would find them current.
+                if fingerprints.table_exists(populator.client, "build_state"):
+                    populator.client.command(
+                        "DELETE FROM build_state WHERE `table` IN ("
+                        + ", ".join(fingerprints.quote_string(t) for t in tables_to_drop) + ")"
+                    )
 
                 logger.info("Tables dropped successfully")
 

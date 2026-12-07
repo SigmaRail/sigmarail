@@ -223,3 +223,14 @@ def test_rollover_is_due_once_a_year_has_aged_out():
     assert not lineage.rollover_due(TODAY, TODAY)
     assert lineage.rollover_due(TODAY, date(2025, 1, 2))
     assert not lineage.rollover_due(date(2025, 1, 2), date(2025, 12, 31))
+
+
+def test_a_per_ticker_transform_reading_its_only_source_by_date_expects_that_sources_pieces():
+    node = _node("screener_forward_returns_daily", sources=("screener_price_tech_daily",))
+    by_date = [lineage.SourceInput("screener_price_tech_daily", "date", "date", 5, ticker_pieces=True)]
+    sql = lineage.expected_sql(node, by_date)
+    assert "`table` IN ('screener_price_tech_daily') AND kind = 'ticker_period'" in sql
+    none = [lineage.SourceInput("screener_price_tech_daily", "none", "")]
+    assert "`table` = 'screener_forward_returns_daily'" in lineage.expected_sql(node, none), (
+        "with no source state, only what is recorded"
+    )

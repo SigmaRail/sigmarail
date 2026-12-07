@@ -66,6 +66,9 @@ DATE_GAP_DAYS = 7
 #: Longest range a date-piece refresh fingerprints at once.
 DATE_PIECE_SLICE_DAYS = 366
 
+#: How far before a chunk's start a view may write rows (a week's Monday is at most 6 days back).
+CHUNK_EARLY_DAYS = 31
+
 #: Conditions per DELETE statement.
 DELETE_BATCH = 200
 
@@ -216,6 +219,9 @@ class SourceInput:
     mode: str  # ticker (same ticker and benchmarks), date (date pieces in the window), all, none
     kind: str  # the source's piece kind read; '' for none
     set_key: int = 0
+    #: The source has (ticker, period) pieces, however it is read: they make the expected pieces
+    #: of a per-ticker transform, also when it reads the source ``by: date``.
+    ticker_pieces: bool = False
 
 
 def table_kinds(client) -> Dict[str, Set[str]]:
@@ -250,7 +256,7 @@ def source_inputs(client, node: Node, kinds: Mapping[str, Set[str]]) -> List[Sou
         if kind:
             source_keys, _ = fpm.table_shape(client, source)
             set_key = fpm.column_set_key(fpm.canonical_column_set(read.columns if read else (), source_keys))
-        result.append(SourceInput(source, mode, kind, set_key))
+        result.append(SourceInput(source, mode, kind, set_key, "ticker_period" in have))
     return result
 
 
@@ -282,7 +288,7 @@ def expected_sql(node: Node, inputs: Sequence[SourceInput]) -> str:
             return f"SELECT '' AS ticker, {no_period} AS period_start, {no_period} AS period_end"
         return rec
     if node.per_ticker:
-        tables = sorted({i.source for i in inputs if i.mode == "ticker" and i.kind == "ticker_period"})
+        tables = sorted({i.source for i in inputs if i.ticker_pieces})
         if not tables:
             return rec
         return (
@@ -687,8 +693,8 @@ class Driver:
             self.log(f"🧱 {node.target}: {summarise(counts)}")
             chunks = self._chunks(node, keys)
             for chunk in chunks:
-                self._build_chunk(node, inputs, chunk)
-                date_ranges.append((chunk.start, chunk.end))
+                written = self._build_chunk(node, inputs, chunk)
+                date_ranges.append((written.start, written.end))
             if node.date_pieces:
                 self._refresh_date_pieces(node, date_ranges)
             result = NodeResult(node.target, counts, len(chunks), len(keys), time.monotonic() - started)
@@ -714,7 +720,7 @@ class Driver:
             ticker_batch=self.pop.SCOPED_TICKER_BATCH,
         )
 
-    def _build_chunk(self, node: Node, inputs: Sequence[SourceInput], chunk: Chunk) -> None:
+    def _build_chunk(self, node: Node, inputs: Sequence[SourceInput], chunk: Chunk) -> Chunk:
         """One chunk in rule 7's order: inputs, rows, dropped keys, fingerprints, state."""
         # 1. The input fingerprints, read before the computation.
         restrict = chunk_restrict(chunk) if node.ranged else None
@@ -739,16 +745,19 @@ class Driver:
             self.client.command(f"DELETE FROM {quote_identifier(node.target)} WHERE {chunk_rows(node, chunk)}")
         # 2. The rows, through the view.
         self._hook("insert", node, chunk)
-        if node.ranged:
-            run_start, run_end = chunk.start, chunk.end
-        else:
-            run_start, run_end = date.fromisoformat(self.pop.FULL_HISTORY_START), self.today
         self.pop._chunk_scope = list(chunk.tickers) if chunk.tickers is not None else None
         try:
-            ok = self.pop._execute_transform_for_chunk_with_recovery(
-                node.spec, run_start.isoformat(), run_end.isoformat(),
-                (run_end - run_start).days + 1, merge_table=node.target, force_refresh=True,
-            )
+            if node.ranged:
+                ok = self.pop._execute_transform_for_chunk_with_recovery(
+                    node.spec, chunk.start.isoformat(), chunk.end.isoformat(),
+                    (chunk.end - chunk.start).days + 1, merge_table=node.target, force_refresh=True,
+                )
+            else:
+                # A view without date parameters writes its whole target in one INSERT. It runs
+                # once: a retry or a split would insert every row again, and a plain MergeTree
+                # target keeps the copies, which carry this run's build_id. A stop leaves the
+                # pieces stale and the next run inserts again under its own build_id.
+                ok = self.pop._execute_transform_without_params(node.spec)
         finally:
             self.pop._chunk_scope = None
         if not ok:
@@ -760,9 +769,11 @@ class Driver:
                 f"DELETE FROM {quote_identifier(node.target)} WHERE {chunk_rows(node, chunk)} "
                 f"AND {BUILD_ID_COLUMN} != {int(self.build_id)}"
             )
-        # 4. Fingerprints of what was stored.
+        # 4. Fingerprints of what was stored, from the first piece this run wrote into: a view
+        # may write rows dated before the chunk (a weekly row dated on its week's Monday).
         self._hook("fingerprint", node, chunk)
-        stored = self._fingerprint(node, chunk_rows(node, chunk))
+        written = self._written_range(node, chunk)
+        stored = self._fingerprint(node, chunk_rows(node, written))
         extra = [key for key in stored if key not in recorded_inputs]
         if extra:
             for row in query_staleness(self.client, node, inputs, self.settings, keys=extra, all_rows=True):
@@ -782,6 +793,25 @@ class Driver:
                 self._hook("state", node, chunk)
             if batch:
                 self.client.insert("build_state", batch, column_names=STATE_COLUMNS)
+        return written
+
+    def _written_range(self, node: Node, chunk: Chunk) -> Chunk:
+        """The chunk, widened to the whole piece of any row this run wrote before its start."""
+        if not node.ranged or not node.has_build_id:
+            return chunk
+        dc = quote_identifier(node.date_column)
+        rows = self.client.query(
+            f"SELECT min(toDate({dc})), count() FROM {quote_identifier(node.target)} "
+            f"WHERE {chunk_rows(node, Chunk(chunk.start - timedelta(days=CHUNK_EARLY_DAYS), chunk.start - timedelta(days=1), chunk.tickers))} "
+            f"AND {BUILD_ID_COLUMN} = {int(self.build_id)}",
+            settings=dict(self.settings),
+        ).result_rows[0]
+        first, count = rows
+        if not count:
+            return chunk
+        start = fpm.piece_period(first, self.effective)[0] if node.per_ticker else first
+        self.log(f"🧱 {node.target}: the chunk from {chunk.start} also wrote rows from {first}")
+        return Chunk(start, chunk.end, chunk.tickers)
 
     def _delete_orphans(self, node: Node, orphans: Sequence[Key]) -> List[Tuple[date, date]]:
         """Delete orphan pieces' rows, then their state rows and any state row they overlap."""
@@ -887,13 +917,17 @@ class Driver:
             f"period_start >= {date_literal(first)} AND period_end <= {date_literal(last)} "
             "AND dateDiff('day', period_start, period_end) < 31",
         ))
-        if merged:
-            self.client.insert(
-                "build_state",
-                [[node.target, "ticker_period", *k, fp, cols, node.code_fp, {}, self.build_text]
-                 for k, (fp, cols) in merged.items()],
-                column_names=STATE_COLUMNS,
-            )
+        rows = [[node.target, "ticker_period", *k, fp, cols, node.code_fp, {}, self.build_text]
+                for k, (fp, cols) in merged.items()]
+        # A ticker whose month pieces were all empty (the view writes no rows for it) keeps an
+        # empty year piece, so that it is not new on the next run.
+        empty = self._empty_fp()
+        empty_cols = {fpm.column_set_key(s): empty for s in node.column_sets}
+        have = {k[0] for k in merged}
+        for ticker in sorted({k[0] for k in months} - have):
+            rows.append([node.target, "ticker_period", ticker, first, last, empty, empty_cols, node.code_fp, {}, ""])
+        if rows:
+            self.client.insert("build_state", rows, column_names=STATE_COLUMNS)
         if months:
             fpm._delete_pieces(self.client, node.target, "ticker_period", months)
 
