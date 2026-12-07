@@ -10,7 +10,7 @@ import type { ScreenHandoff } from "../../types";
 import { ApiError as HttpApiError, SERVER_TIMEOUT } from "../../api/httpErrors";
 import { RequestPending, SLOW_REQUEST_MS } from "../RequestState";
 import { DRAFT_WRITE_MS, V3StrategyPanel } from "./V3StrategyPanel";
-import { draftKey, readDraft, writeDraft } from "./v3Draft";
+import { draftKey, readDraft, TAB_ID, writeDraft, type V3Draft } from "./v3Draft";
 import { blankV3Document, documentForSave, type V3Authoring, type V3Document } from "./v3Document";
 
 jest.mock("../../api/backtests", () => ({
@@ -180,6 +180,158 @@ describe("V3StrategyPanel drafts (issue #419)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(save).toHaveBeenCalled());
     await waitFor(() => expect(readDraft(null)).toBeNull());
+  });
+});
+
+describe("V3StrategyPanel: the same strategy in two tabs (issue #476)", () => {
+  const withParam = (doc: V3Document, name: string, value: number): V3Document =>
+    ({ ...doc, params: { ...doc.params, [name]: { ...doc.params[name]!, value } } }) as V3Document;
+
+  /** Another tab of the same browser writing its unsaved edits under this strategy's key. */
+  function otherTabWrites(doc: V3Document | null) {
+    const key = draftKey("strat-1");
+    const draft: V3Draft | null = doc
+      ? { doc, base: example, baseHash: "h1", savedAt: "2026-12-07T11:00:00Z", tab: "the-other-tab" }
+      : null;
+    const newValue = draft ? JSON.stringify(draft) : null;
+    if (newValue) window.localStorage.setItem(key, newValue);
+    else window.localStorage.removeItem(key);
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
+    });
+  }
+
+  it("says what the other tab changed and loads their edits next to mine when they touch different items", async () => {
+    renderPanel("strat-1");
+    fireEvent.change(await nameInput(), { target: { value: "Renamed here" } });
+    otherTabWrites(withParam(example, "min_rs", 85));
+    const banner = await screen.findByTestId("other-tab");
+    expect(banner.textContent).toContain(`“Renamed here” was edited in another tab (min_rs 80 → 85)`);
+    // Nothing changes here until the author chooses.
+    expect((await nameInput()).value).toBe("Renamed here");
+    fireEvent.click(within(banner).getByRole("button", { name: "Load their edits" }));
+    expect(screen.queryByTestId("other-tab")).toBeNull();
+    expect((await nameInput()).value).toBe("Renamed here");
+    expect(screen.getByTestId("remote-notice").textContent).toMatch(/Loaded the other tab's edits into yours/);
+    expect(screen.queryByRole("region", { name: "Conflicts" })).toBeNull();
+    // The merged edits are this tab's draft now, so the other tab hears of both changes.
+    await waitFor(
+      () => {
+        const draft = readDraft("strat-1");
+        expect(draft?.tab).toBe(TAB_ID);
+        expect(draft?.doc.name).toBe("Renamed here");
+        expect(draft?.doc.params.min_rs).toMatchObject({ value: 85 });
+      },
+      { timeout: DRAFT_WRITE_MS + 1_000 },
+    );
+  });
+
+  it("turns edits to the same item into a conflict the author resolves", async () => {
+    renderPanel("strat-1");
+    fireEvent.change(await nameInput(), { target: { value: "My name" } });
+    otherTabWrites({ ...example, name: "Their name" });
+    const banner = await screen.findByTestId("other-tab");
+    expect(banner.textContent).toContain(`name “Their name”`);
+    fireEvent.click(within(banner).getByRole("button", { name: "Load their edits" }));
+    const conflicts = await screen.findByRole("region", { name: "Conflicts" });
+    expect(within(conflicts).getByText("Name")).toBeTruthy();
+    expect(screen.getByTestId("remote-notice").textContent).toMatch(/Resolve the conflicts/);
+    fireEvent.click(within(conflicts).getByRole("button", { name: "Keep mine" }));
+    expect((await nameInput()).value).toBe("My name");
+  });
+
+  it("keeps mine without loading theirs, and writes mine so the other tab is told in turn", async () => {
+    renderPanel("strat-1");
+    fireEvent.change(await nameInput(), { target: { value: "Mine stays" } });
+    otherTabWrites(withParam(example, "max_names", 12));
+    const banner = await screen.findByTestId("other-tab");
+    // While the choice is open, this tab writes nothing over the other tab's edits.
+    fireEvent.change(await nameInput(), { target: { value: "Mine stays, edited again" } });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, DRAFT_WRITE_MS + 200));
+    });
+    expect(readDraft("strat-1")?.tab).toBe("the-other-tab");
+    fireEvent.click(within(banner).getByRole("button", { name: "Keep mine" }));
+    expect(screen.queryByTestId("other-tab")).toBeNull();
+    const draft = readDraft("strat-1");
+    expect(draft?.tab).toBe(TAB_ID);
+    expect(draft?.doc.name).toBe("Mine stays, edited again");
+    expect(draft?.doc.params.max_names).toMatchObject({ value: 10 });
+  });
+
+  it("still writes this tab's held edits if the page goes away before the author chooses", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { unmount } = render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <V3StrategyPanel routeStrategyIrId="strat-1" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.change(await nameInput(), { target: { value: "Typed here" } });
+    otherTabWrites(withParam(example, "min_rs", 85));
+    await screen.findByTestId("other-tab");
+    fireEvent.change(await nameInput(), { target: { value: "Typed here, then closed" } });
+    expect(readDraft("strat-1")?.tab).toBe("the-other-tab");
+    unmount();
+    expect(readDraft("strat-1")).toMatchObject({ tab: TAB_ID, doc: { name: "Typed here, then closed" } });
+  });
+
+  it("leaves the other tab's stored edits alone when this tab has none", async () => {
+    renderPanel("strat-1");
+    await nameInput();
+    otherTabWrites(withParam(example, "min_rs", 85));
+    const banner = await screen.findByTestId("other-tab");
+    fireEvent.click(within(banner).getByRole("button", { name: "Keep mine" }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, DRAFT_WRITE_MS + 200));
+    });
+    expect(readDraft("strat-1")?.tab).toBe("the-other-tab");
+  });
+
+  it("drops the banner once this tab holds the other tab's edits", async () => {
+    renderPanel("strat-1");
+    fireEvent.change(await nameInput(), { target: { value: "Same name" } });
+    otherTabWrites({ ...example, name: "Other name" });
+    await screen.findByTestId("other-tab");
+    fireEvent.change(await nameInput(), { target: { value: "Other name" } });
+    await waitFor(() => expect(screen.queryByTestId("other-tab")).toBeNull());
+  });
+
+  it("offers the latest draft instead of a second choice while a kept draft is on offer", async () => {
+    window.localStorage.setItem(
+      draftKey("strat-1"),
+      JSON.stringify({ doc: { ...example, name: "Kept earlier" }, base: example, baseHash: "h1", savedAt: "2026-12-07T09:00:00Z" }),
+    );
+    renderPanel("strat-1");
+    expect((await screen.findByTestId("draft-offer")).textContent).toMatch(/Kept earlier/);
+    otherTabWrites({ ...example, name: "Typed in the other tab" });
+    await waitFor(() => expect(screen.getByTestId("draft-offer").textContent).toMatch(/Typed in the other tab/));
+    expect(screen.queryByTestId("other-tab")).toBeNull();
+  });
+
+  it("ignores its own writes and drafts for other strategies", async () => {
+    renderPanel("strat-1");
+    await nameInput();
+    const mine = JSON.stringify({ doc: withParam(example, "min_rs", 90), base: example, baseHash: "h1", savedAt: "x", tab: TAB_ID });
+    const elsewhere = JSON.stringify({ doc: example, base: example, baseHash: "h1", savedAt: "x", tab: "the-other-tab" });
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: draftKey("strat-1"), newValue: mine }));
+      window.dispatchEvent(new StorageEvent("storage", { key: draftKey("strat-2"), newValue: elsewhere }));
+    });
+    expect(screen.queryByTestId("other-tab")).toBeNull();
+  });
+
+  it("checks for a new save at once when the other tab saves and clears its draft", async () => {
+    renderPanel("strat-1");
+    fireEvent.change(await nameInput(), { target: { value: "Mine" } });
+    otherTabWrites(withParam(example, "min_rs", 85));
+    await screen.findByTestId("other-tab");
+    await waitFor(() => expect(head).toHaveBeenCalled());
+    const before = head.mock.calls.length;
+    otherTabWrites(null);
+    await waitFor(() => expect(head.mock.calls.length).toBeGreaterThan(before));
+    expect(screen.queryByTestId("other-tab")).toBeNull();
   });
 });
 

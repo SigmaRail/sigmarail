@@ -36,7 +36,8 @@ import {
   type V3MergeConflict,
   type V3Resolution,
 } from "./v3Merge";
-import { clearDraft, readDraft, writeDraft, type V3Draft } from "./v3Draft";
+import { clearDraft, clearOwnDraft, draftKey, parseDraft, readDraft, TAB_ID, writeDraft, type V3Draft } from "./v3Draft";
+import { describeTabChanges, mergeOtherTab, otherTabEdits } from "./v3Tabs";
 
 function newStrategyIrId(): string {
   return `strat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -146,6 +147,8 @@ export function V3StrategyPanel({
   const [validating, setValidating] = useState(false);
   /** A draft kept from an earlier visit, offered back until the author restores or discards it. */
   const [draftOffer, setDraftOffer] = useState<V3Draft | null>(null);
+  /** Edits to this strategy made in another tab, offered until the author loads or declines them (#476). */
+  const [otherTab, setOtherTab] = useState<V3Draft | null>(null);
 
   // Async callbacks read the latest state through refs, never a stale closure.
   const baseRef = useRef(base);
@@ -364,6 +367,7 @@ export function V3StrategyPanel({
       const savedId = saved.ir_id || irId;
       if (!loaded?.ir_id) clearDraft(null);
       clearDraft(savedId);
+      setOtherTab(null);
       setLoaded({ ...saved, ir_id: savedId });
       setBase({ doc: savedDoc, hash: saved.ir_content_hash ?? null });
       setChanged(new Set());
@@ -390,7 +394,8 @@ export function V3StrategyPanel({
     cancelDraftWrite();
     if (draftOffer || !savedDoc || !base) return;
     if (!dirty) {
-      clearDraft(draftId);
+      // Another tab's unsaved edits may be stored under the same key: leave those (issue #476).
+      if (!otherTab) clearOwnDraft(draftId);
       return;
     }
     const draft: V3Draft = {
@@ -399,9 +404,15 @@ export function V3StrategyPanel({
       baseHash: draftId ? base.hash : null,
       savedAt: new Date().toISOString(),
     };
+    if (otherTab) {
+      // While another tab's edits are on offer, this tab's are held, not written over theirs;
+      // they are still written if this page goes away before the author chooses (issue #476).
+      pendingDraft.current = { id: draftId, draft, timer: 0 };
+      return;
+    }
     const timer = window.setTimeout(flushDraftWrite, DRAFT_WRITE_MS);
     pendingDraft.current = { id: draftId, draft, timer };
-  }, [draftOffer, savedDoc, base, dirty, draftId, cancelDraftWrite, flushDraftWrite]);
+  }, [draftOffer, otherTab, savedDoc, base, dirty, draftId, cancelDraftWrite, flushDraftWrite]);
 
   const restoreDraft = useCallback(() => {
     const draft = draftOffer;
@@ -423,6 +434,94 @@ export function V3StrategyPanel({
         (result.conflicts.length ? "resolve the conflicts below before saving." : "your changes are merged into it."),
     );
   }, [draftOffer]);
+
+  const draftOfferRef = useRef(draftOffer);
+  draftOfferRef.current = draftOffer;
+
+  // The same strategy open in another tab (issue #476). Its unsaved edits arrive as a draft
+  // written under this strategy's key; a save there clears that draft and moves the stored
+  // head, which is checked at once rather than at the next poll.
+  useEffect(() => {
+    if (!draftId) return;
+    const key = draftKey(draftId);
+    const checkHead = () => void queryClient.invalidateQueries({ queryKey: ["strategy-head", draftId] });
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== key) return;
+      const draft = parseDraft(event.newValue);
+      if (!draft) {
+        // The other tab saved or discarded its edits: what it saved arrives through the head.
+        setOtherTab(null);
+        checkHead();
+        return;
+      }
+      if (!draft.tab || draft.tab === TAB_ID) return;
+      if (draftOfferRef.current) {
+        // A kept draft is already on offer: offer the latest one instead of a second choice.
+        setDraftOffer(draft);
+        return;
+      }
+      if (draft.baseHash !== (baseRef.current?.hash ?? null)) checkHead();
+      setOtherTab(draft);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [draftId, queryClient]);
+  useEffect(() => setOtherTab(null), [draftId]);
+
+  /** Merge the other tab's edits into this tab's, item by item (ADR 0026). */
+  const loadOtherTab = useCallback(() => {
+    const theirs = otherTab;
+    const currentBase = baseRef.current;
+    const currentDoc = docRef.current;
+    setOtherTab(null);
+    if (!theirs || !currentBase || !currentDoc) return;
+    const mine = documentForSave(currentDoc);
+    const result = mergeOtherTab(mine, theirs.base ?? currentBase.doc, theirs.doc);
+    setDoc(documentForEditing(result.document));
+    setChanged((prev) => new Set([...prev, ...result.changed]));
+    if (result.conflicts.length) {
+      const earlier = pendingRef.current;
+      const kept = earlier?.conflicts.filter((c) => !result.conflicts.some((n) => n.key === c.key)) ?? [];
+      setPending({ conflicts: [...kept, ...result.conflicts], mine: earlier?.mine ?? mine });
+    }
+    setRemoteNotice(
+      result.conflicts.length
+        ? "Loaded the other tab's edits. Resolve the conflicts below before saving."
+        : "Loaded the other tab's edits into yours.",
+    );
+  }, [otherTab]);
+
+  // Measured against this tab: once this tab holds everything the other tab changed, there is
+  // nothing to choose and the banner goes.
+  const otherTabPending = useMemo(
+    () => Boolean(otherTab && base && savedDoc && otherTabEdits(otherTab.base ?? base.doc, otherTab.doc, savedDoc).length),
+    [otherTab, base, savedDoc],
+  );
+  useEffect(() => {
+    if (otherTab && base && savedDoc && !otherTabPending) setOtherTab(null);
+  }, [otherTab, base, savedDoc, otherTabPending]);
+  const otherTabChanges = useMemo(
+    () => (otherTab && base && savedDoc ? describeTabChanges(otherTab.base ?? base.doc, otherTab.doc, savedDoc) : ""),
+    [otherTab, base, savedDoc],
+  );
+
+  /** Keep this tab's edits: they are written now, and the other tab is told in turn. */
+  const keepThisTab = useCallback(() => {
+    setOtherTab(null);
+    const currentBase = baseRef.current;
+    const current = docRef.current;
+    if (!draftId || !currentBase || !current) return;
+    const mine = documentForSave(current);
+    // A tab without edits of its own has nothing to keep, and leaves the other tab's draft stored.
+    if (canonical(mine) === canonical(currentBase.doc)) return;
+    cancelDraftWrite();
+    writeDraft(draftId, {
+      doc: mine,
+      base: currentBase.doc,
+      baseHash: currentBase.hash,
+      savedAt: new Date().toISOString(),
+    });
+  }, [draftId, cancelDraftWrite]);
 
   const discardDraft = useCallback(() => {
     clearDraft(draftId);
@@ -696,6 +795,26 @@ export function V3StrategyPanel({
               </Button>
               <Button type="button" size="sm" variant="ghost" onClick={discardDraft}>
                 Discard
+              </Button>
+            </span>
+          </div>
+        ) : null}
+        {otherTab && otherTabPending && !draftOffer && doc && showBody ? (
+          <div
+            role="status"
+            data-testid="other-tab"
+            className="flex flex-wrap items-center justify-between gap-2 rounded border border-accent/40 bg-accent-soft px-3 py-2 text-[12px] text-ink"
+          >
+            <span>
+              {doc.name ? `“${doc.name}”` : "This strategy"} was edited in another tab
+              {otherTabChanges ? ` (${otherTabChanges})` : ""}. Nothing changes here until you choose.
+            </span>
+            <span className="flex gap-2">
+              <Button type="button" size="sm" onClick={loadOtherTab}>
+                Load their edits
+              </Button>
+              <Button type="button" size="sm" variant="ghost" onClick={keepThisTab}>
+                Keep mine
               </Button>
             </span>
           </div>

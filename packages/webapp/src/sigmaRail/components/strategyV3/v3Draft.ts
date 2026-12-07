@@ -19,7 +19,15 @@ export type V3Draft = {
   baseHash: string | null;
   /** When the draft was last written (ISO time). */
   savedAt: string;
+  /** The browser tab that wrote it (issue #476); absent from drafts kept before tabs were told apart. */
+  tab?: string;
 };
+
+/** This tab's id: drafts it writes carry it, so another tab's edits can be told from its own. */
+export const TAB_ID: string =
+  typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `tab-${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`;
 
 export function draftKey(irId: string | null | undefined): string {
   return `${PREFIX}${irId || "new"}`;
@@ -34,11 +42,27 @@ function storage(): Storage | null {
 }
 
 export function readDraft(irId: string | null | undefined): V3Draft | null {
-  const raw = storage()?.getItem(draftKey(irId));
+  return parseDraft(storage()?.getItem(draftKey(irId)) ?? null);
+}
+
+/** Enough of a version 3 document's shape to compare it item by item without throwing. */
+function looksLikeDocument(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const doc = value as Record<string, unknown>;
+  const isObject = (v: unknown) => Boolean(v) && typeof v === "object";
+  return (
+    ["params", "defs", "universe", "alpha", "portfolio", "risk", "execution"].every((k) => isObject(doc[k])) &&
+    isObject((doc.portfolio as Record<string, unknown>).allocation)
+  );
+}
+
+/** A stored draft from its raw text, as read from storage or a `storage` event; null if unreadable. */
+export function parseDraft(raw: string | null): V3Draft | null {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as V3Draft;
-    if (!parsed || typeof parsed !== "object" || !parsed.doc || typeof parsed.savedAt !== "string") return null;
+    if (!parsed || typeof parsed !== "object" || typeof parsed.savedAt !== "string") return null;
+    if (!looksLikeDocument(parsed.doc) || (parsed.base != null && !looksLikeDocument(parsed.base))) return null;
     return parsed;
   } catch {
     return null;
@@ -47,10 +71,19 @@ export function readDraft(irId: string | null | undefined): V3Draft | null {
 
 export function writeDraft(irId: string | null | undefined, draft: V3Draft): void {
   try {
-    storage()?.setItem(draftKey(irId), JSON.stringify(draft));
+    storage()?.setItem(draftKey(irId), JSON.stringify({ ...draft, tab: TAB_ID }));
   } catch {
     // Storage full or blocked: the draft simply isn't kept.
   }
+}
+
+/**
+ * Clear the stored draft unless another tab wrote it (issue #476): that tab's unsaved edits stay
+ * stored until it saves or discards them.
+ */
+export function clearOwnDraft(irId: string | null | undefined): void {
+  const stored = readDraft(irId);
+  if (!stored?.tab || stored.tab === TAB_ID) clearDraft(irId);
 }
 
 export function clearDraft(irId: string | null | undefined): void {
