@@ -133,7 +133,9 @@ describe("V3TickerQuickLook (issue #474)", () => {
         onClose={jest.fn()}
       />
     );
-    expect(screen.getByTestId("v3-quick-look-why").textContent).toBe("Why it is inNot in the query's results on 2026-12-04.");
+    expect(screen.getByTestId("v3-quick-look-why").textContent).toBe(
+      "Why it is inNot in the query's results on 2026-12-04."
+    );
     fireEvent.keyDown(window, { key: "ArrowDown" });
     expect(onStep).not.toHaveBeenCalled();
   });
@@ -184,6 +186,18 @@ describe("V3TickerQuickLook (issue #474)", () => {
     unmount();
     fireEvent.keyDown(window, { key: "ArrowDown" });
     expect(onStep).not.toHaveBeenCalled();
+  });
+
+  it("says when the last close is before the results' date, and formats values like the table", async () => {
+    overview.mockResolvedValue({
+      ticker: "BBB",
+      as_of: "2026-11-20",
+      as_of_kpis: {},
+      chart_series: [{ time: "2026-11-20", open: 1, high: 1, low: 1, close: 1, volume: 1 }],
+    });
+    renderQuickLook();
+    expect(await screen.findByText(/Price to 2026-12-04 \(last close 2026-11-20\)/)).toBeTruthy();
+    expect(screen.getByTestId("v3-quick-look-why").textContent).toMatch(/price_above_sma200dyes/);
   });
 
   it("says when the summary can't load, with Retry", async () => {

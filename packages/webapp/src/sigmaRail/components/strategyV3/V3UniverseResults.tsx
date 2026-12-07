@@ -24,6 +24,7 @@ import {
   sectorSummariesFromServer,
 } from "../workbench/UniverseSectorSummaryTable";
 import { errorText as plainErrorText } from "../RequestState";
+import { formatValue } from "./v3Format";
 import { V3TickerQuickLook } from "./V3TickerQuickLook";
 import type { V3Document } from "./v3Document";
 
@@ -32,17 +33,6 @@ const PAGE = 25;
 /** Plain error text; a 400's message is the server's `detail`, naming the document's first problem. */
 function errorText(error: unknown): string {
   return plainErrorText(error, "The preview failed.");
-}
-
-function formatValue(value: unknown): string {
-  if (value == null || value === "") return "—";
-  if (typeof value === "boolean") return value ? "yes" : "no";
-  if (typeof value === "number") {
-    return Number.isInteger(value)
-      ? value.toLocaleString("en-US")
-      : value.toLocaleString("en-US", { maximumFractionDigits: 2 });
-  }
-  return String(value);
 }
 
 function compareValues(left: unknown, right: unknown): number {

@@ -8,6 +8,7 @@ import type { ChartCandlePoint } from "../../types";
 import { RequestError, RequestPending } from "../RequestState";
 import { useLocaleHref } from "../TickerLink";
 import { StockOverviewPanel } from "../workbench/StockOverviewPanel";
+import { formatValue } from "./v3Format";
 
 /** Calendar days of history asked for: enough for a year of sessions. */
 const HISTORY_DAYS = 400;
@@ -140,6 +141,15 @@ export function V3TickerQuickLook({
     queryFn: () => fetchStockIntrospection(ticker, asOf, HISTORY_DAYS, 0, false),
     staleTime: 5 * 60_000,
   });
+  const lastSession = useMemo(
+    () =>
+      (overview.data?.chart_series ?? [])
+        .map((p) => p.time.slice(0, 10))
+        .filter((d) => d <= asOf)
+        .sort()
+        .pop() ?? null,
+    [overview.data, asOf]
+  );
   const closes = useMemo(() => closesUpTo(overview.data?.chart_series ?? [], asOf), [overview.data, asOf]);
 
   const values = index >= 0 ? fields.filter((f) => f !== "ticker" && row && row[f] !== undefined) : [];
@@ -204,7 +214,8 @@ export function V3TickerQuickLook({
             Open advanced chart
           </a>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        {/* Keyed by ticker, so stepping starts the next ticker at its top. */}
+        <div key={ticker} className="min-h-0 flex-1 overflow-y-auto">
           <header className="border-b border-line px-3 py-2">
             <h2 className="text-[14px] font-bold text-ink">{ticker}</h2>
             {overview.data?.company_name ? (
@@ -229,7 +240,7 @@ export function V3TickerQuickLook({
                 {values.map((field) => (
                   <div key={field} className="flex gap-1">
                     <dt className="text-ink-muted">{field}</dt>
-                    <dd className="font-mono text-ink">{String(row?.[field] ?? "—")}</dd>
+                    <dd className="font-mono text-ink">{formatValue(row?.[field])}</dd>
                   </div>
                 ))}
               </dl>
@@ -254,6 +265,7 @@ export function V3TickerQuickLook({
               <section aria-label="Price" className="border-b border-line px-3 py-2 text-[12px]">
                 <h3 className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
                   Price to {asOf}
+                  {lastSession && lastSession < asOf ? ` (last close ${lastSession})` : ""}
                 </h3>
                 <Sparkline closes={closes.slice(-SPARK_SESSIONS)} />
                 <dl data-testid="v3-quick-look-returns" className="mt-2 grid grid-cols-5 gap-1 text-center text-[11px]">
