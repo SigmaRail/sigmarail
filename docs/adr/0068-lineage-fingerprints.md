@@ -9,7 +9,7 @@
   - One `build_state` table of about 10M rows and 200 MB. SEP and SFP make 548k pieces (measured), there are about 15 per-ticker tables of similar size, and each date-grain or date-read table adds about 7k date pieces.
   - A `build_id` column on each transform target, a populate lock, and a weekly audit.
   - Lineage keys on all 70 views (27 declare no `grain` today), with a CI check of `reads`.
-  - About 2 s a night to fingerprint SEP and SFP (measured).
+  - About 2 minutes a night to fingerprint every source a transform reads: 109 s on 2 threads in production on 2026-12-07 (#409), with `sep` 33 s and `sfp` 10 s. This replaces an earlier estimate of about 2 s, which measured only SEP and SFP and hashed floats without rounding them. The Lead accepted the cost on #425.
   - Each night, per-ticker targets rewrite every ticker's current month: about 10 sessions on average, roughly 125k rows per target instead of about 12k. The lookback reads, which dominate the cost today, don't change.
   - Bootstrap: one full rebuild, about as long as one of the 10-hour nights, resumable over nights.
 

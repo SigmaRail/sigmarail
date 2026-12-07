@@ -35,6 +35,12 @@ from sigmarail.refresh_scope import (
 from sigmarail.transform_sql import _param_literal, discover_transform_specs, parse_transform
 
 
+@pytest.fixture(autouse=True)
+def _no_source_fingerprints(monkeypatch):
+    """These populators use fake clients; the source step (#409) is tested in test_fingerprints."""
+    monkeypatch.setattr(DataPopulator, "fingerprint_sources", lambda self, today=None: [])
+
+
 # --- metadata ----------------------------------------------------------------
 
 
