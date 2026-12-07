@@ -471,6 +471,24 @@ def test_a_renamed_ticker_leaves_no_rows_under_its_old_symbol(db):
     _assert_matches_fresh(db)
 
 
+def test_a_row_dated_before_its_tickers_first_day_is_kept(db):
+    """A listing on a Thursday: weekly_metrics dates that week's row on Monday, in the
+    previous month's piece, which no source has. It is expected, not an orphan."""
+    client = db["client"]
+    ticker, _, _ = _restated_ticker(client)
+    listed, monday = date(2024, 8, 1), date(2024, 7, 29)
+    for table in ("sep", "sfp"):
+        client.command(f"DELETE FROM {table} WHERE ticker = {{t:String}} AND date < {{d:Date}}",
+                       parameters={"t": ticker, "d": listed})
+    _run(client)
+    week = "SELECT count() FROM weekly_metrics FINAL WHERE ticker = {t:String} AND date = {d:Date}"
+    assert _one(client, week, t=ticker, d=monday) == 1, "the listing week's row"
+    again = _run(client)
+    assert not again.targets(), "nothing is stale or orphaned"
+    assert _one(client, week, t=ticker, d=monday) == 1, "kept by the next run"
+    _assert_matches_fresh(db)
+
+
 # --- year-end rollover -------------------------------------------------------------------------
 
 

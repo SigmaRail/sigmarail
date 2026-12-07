@@ -291,9 +291,17 @@ def expected_sql(node: Node, inputs: Sequence[SourceInput]) -> str:
         tables = sorted({i.source for i in inputs if i.ticker_pieces})
         if not tables:
             return rec
+        sources = f"FROM build_state FINAL WHERE `table` IN ({_in_list(tables)}) AND kind = 'ticker_period'"
+        # A view may date a row before its ticker's first source day (a weekly row on its week's
+        # Monday): a recorded piece up to CHUNK_EARLY_DAYS before the ticker's first source piece
+        # is expected too, so it is not deleted as an orphan.
         return (
-            "SELECT DISTINCT ticker, period_start, period_end FROM build_state FINAL "
-            f"WHERE `table` IN ({_in_list(tables)}) AND kind = 'ticker_period'"
+            "SELECT DISTINCT ticker, period_start, period_end FROM ("
+            f"SELECT ticker, period_start, period_end {sources} "
+            "UNION ALL SELECT r.ticker, r.period_start, r.period_end "
+            f"FROM ({rec}) AS r INNER JOIN (SELECT ticker, min(period_start) AS lo, max(period_end) AS hi "
+            f"{sources} GROUP BY ticker) AS s ON s.ticker = r.ticker "
+            f"WHERE r.period_end >= s.lo - {CHUNK_EARLY_DAYS} AND r.period_start <= s.hi)"
         )
     tables = sorted({i.source for i in inputs if i.mode == "date"})
     if not tables:
@@ -729,9 +737,12 @@ class Driver:
         recorded_inputs = {tuple(row[:3]): dict(row[4]) for row in rows}
         if node.date_pieces:
             # Until the refresh rewrites them, readers of this table's date pieces see them change.
+            # From CHUNK_EARLY_DAYS before the chunk: the view may write rows dated before it, and
+            # a stop before the refresh must leave those dates missing, so the next run refreshes them.
+            early = chunk.start - timedelta(days=CHUNK_EARLY_DAYS)
             self.client.command(
                 f"DELETE FROM build_state WHERE `table` = {quote_string(node.target)} AND kind = 'date' "
-                f"AND period_start BETWEEN {date_literal(chunk.start)} AND {date_literal(chunk.end)}"
+                f"AND period_start BETWEEN {date_literal(early)} AND {date_literal(chunk.end)}"
             )
         if node.gated:
             # The view writes only rows its target lacks or holds older than their source, and
@@ -888,6 +899,11 @@ class Driver:
         Returns the new cut, or None when something was stale.
         """
         while rollover_due(self.effective, self.today):
+            if not self.all_current():
+                return None
+            # A source written since this run fingerprinted it (a splice, the healer) must not be
+            # taken as merged input: fingerprint again with the current cut and check once more.
+            fpm.fingerprint_sources(self.client, self.all_specs, self.effective, settings=self.settings, log=self.log)
             if not self.all_current():
                 return None
             year = fpm.month_pieces_from(self.effective).year
