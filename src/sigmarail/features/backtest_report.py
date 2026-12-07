@@ -905,9 +905,8 @@ WARNING_GUIDE: dict[str, tuple[str, str]] = {
         "version ran. The results are unaffected; only lineage is weaker."),
         "Nothing in the strategy or run settings changes it."),
     "summary_missing": (
-        ("LEAN wrote no summary for the run, so the metrics read from it (average_win_loss_ratio "
-        "and highlights) are missing."),
-        "Nothing in the strategy. If the run failed, its failure names the cause."),
+        'LEAN wrote no summary for the run, so the metrics read from it (average_win_loss_ratio and highlights) are null. The other metrics, trades and setups are unaffected.',
+        'Nothing in the strategy or run settings changes it; re-running the backtest may write the summary.'),
     "schema_version_missing": (
         "The run row records no strategy schema version. The results are unaffected.",
         "Nothing in the strategy or run settings changes it."),
@@ -930,14 +929,11 @@ WARNING_GUIDE: dict[str, tuple[str, str]] = {
         "it can differ from what the run saw."),
         "Re-run the backtest; the run then captures its benchmark."),
     "costs_unstated": (
-        "The run stated no fees or slippage, so its returns are before trading costs.",
-        ("Submit the run with costAssumptions stating commission and slippage "
-        "(SubmitSigmaRailBacktest costAssumptions).")),
+        'The run stated no fees or slippage, so its returns are before trading costs.',
+        'Submit the run with costAssumptions stating commission and slippage; for a version 3 strategy, the shape SubmitSigmaRailBacktest describes ({schema_version: 2, max_fill_quantity, slippage_bps, commission, fees}).'),
     "price_gaps": (
-        ("Some orders could not be sized or were rejected because a symbol had no price, so those "
-        "trades did not happen as decided; data_quality.price_gaps lists them."),
-        ("Add a Universe where line that keeps only priced, traded names, for example a minimum "
-        "closeunadj and a minimum 50-session average dollar volume.")),
+        'Some orders could not be sized or were rejected, or a held symbol had sessions without a price, so those trades did not happen as decided; data_quality.price_gaps lists them.',
+        'For entries, add a Universe where line that keeps only priced, traded names, for example minimums on closeunadj and adv20_dollar. For positions that lose their price, add Portfolio or Risk rules that read sym.price_known and acct.stale_positions (ADR 0042).'),
     "historical_snapshot_incomplete": (
         ("The strategy version or the data versions the run used are not all frozen with it, so the "
         "run cannot be reproduced exactly; provenance.strategy_lineage.missing_evidence lists "
