@@ -628,7 +628,8 @@ export function InlineScreenerPanel({
               )}
               {onSendToStrategy && (
                 <DropdownMenuItem
-                  onSelect={() => onSendToStrategy(buildSpec(spec, stripIds(whereRoot), sortBy, activeLimit))}
+                  // An unedited saved screen goes as it is stored, not in the panel's filled-in form (#515).
+                  onSelect={() => onSendToStrategy(chartOrigin && originScreen ? originScreen.spec : querySpec)}
                 >
                   Use in strategy
                 </DropdownMenuItem>
