@@ -212,6 +212,13 @@ function SigmaRailAppContent() {
     null,
   );
   const [baselineSpecJson, setBaselineSpecJson] = useState("");
+  // A saved screen named by the address on arrival (`?screen=<id>`), held until the saved
+  // screens have loaded. Without it the first address sync, which runs before they load, wrote
+  // the address without the screen and the screen never opened (#514).
+  const [pendingScreenId, setPendingScreenId] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("screen") || params.get("saved") || null;
+  });
   // A load is not an edit: the address keeps the reference until the user changes the screen.
   const [screenEdited, setScreenEdited] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -305,7 +312,7 @@ function SigmaRailAppContent() {
         {
           template: source === "ir" ? templateId : null,
           preset: source === "preset" && preset ? preset : null,
-          screen: savedScreenId != null ? String(savedScreenId) : null,
+          screen: savedScreenId != null ? String(savedScreenId) : pendingScreenId,
           asOf,
           view: screenerView,
           where: altered && spec ? whereToAst(spec.where) : null,
@@ -328,6 +335,7 @@ function SigmaRailAppContent() {
     preset,
     templateId,
     savedScreenId,
+    pendingScreenId,
     screenerView,
     spec,
     screenEdited,
@@ -372,6 +380,15 @@ function SigmaRailAppContent() {
     queryKey: ["saved-screens"],
     queryFn: fetchSavedScreens,
   });
+
+  // The screen the address named on arrival opens once the saved screens are known.
+  useEffect(() => {
+    if (!pendingScreenId || !savedScreensQuery.data) return;
+    const found = savedScreensQuery.data.screens.find((s) => String(s.id) === pendingScreenId);
+    if (found && savedScreenId == null) selectSavedScreen(found);
+    setPendingScreenId(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingScreenId, savedScreensQuery.data]);
 
   // Going back/forward onto a ?screen= entry re-opens that saved screen (spec + baseline).
   useEffect(() => {
@@ -549,6 +566,7 @@ function SigmaRailAppContent() {
   };
 
   const selectPreset = (id: string) => {
+    setPendingScreenId(null);
     setScreenEdited(false);
     setSource("preset");
     setPreset(id);
@@ -560,6 +578,7 @@ function SigmaRailAppContent() {
   };
 
   const selectTemplate = async (id: string) => {
+    setPendingScreenId(null);
     setScreenEdited(false);
     setSource("ir");
     setTemplateId(id);
