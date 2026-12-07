@@ -58,7 +58,8 @@ CREATE TABLE IF NOT EXISTS weekly_metrics_derived
         Array(UInt32),
         Float64,
         UInt32,
-        UInt8) DEFAULT tuple(toUInt8(0), arrayWithConstant(8, toUInt32(0)), toFloat64(1000000000.), toUInt32(0), toUInt8(0)) COMMENT 'Internal completed-week transition checkpoint: stage id, eight transition counters, stage-4A low watermark, current-stage duration, and initialized marker.'
+        UInt8) DEFAULT tuple(toUInt8(0), arrayWithConstant(8, toUInt32(0)), toFloat64(1000000000.), toUInt32(0), toUInt8(0)) COMMENT 'Internal completed-week transition checkpoint: stage id, eight transition counters, stage-4A low watermark, current-stage duration, and initialized marker.',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

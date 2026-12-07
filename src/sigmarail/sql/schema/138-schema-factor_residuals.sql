@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS factor_residuals
     `beta_sector` Float32 COMMENT 'Beta vs market-orthogonalized sector excess.',
     `r2` Float32 COMMENT 'Window R-squared (low is healthy for return prediction).',
     `n_obs` UInt16 COMMENT 'Observations used in the window (= window).',
-    `lastupdated` DateTime DEFAULT now() COMMENT 'ReplacingMergeTree version column'
+    `lastupdated` DateTime DEFAULT now() COMMENT 'ReplacingMergeTree version column',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

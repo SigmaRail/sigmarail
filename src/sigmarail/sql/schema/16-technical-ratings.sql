@@ -40,7 +40,8 @@ CREATE TABLE IF NOT EXISTS technical_ratings
     `technical_rating` Float32 COMMENT 'Overall technical health (0-100) - RS, trend, MA alignment',
     `setup_quality_rating` Float32 COMMENT 'Entry pattern quality (0-100) - VCP, consolidation',
     `technical_composite` Float32 COMMENT 'Average of technical + setup ratings (0-100)',
-    `lastupdated` DateTime DEFAULT now() COMMENT 'Timestamp when this record was calculated and inserted'
+    `lastupdated` DateTime DEFAULT now() COMMENT 'Timestamp when this record was calculated and inserted',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

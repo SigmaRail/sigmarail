@@ -55,7 +55,8 @@ CREATE TABLE IF NOT EXISTS stage_analysis
     `volume` UInt64 COMMENT 'Share volume',
     `high` Float32 COMMENT 'Session high',
     `low` Float32 COMMENT 'Session low',
-    `open` Float32 COMMENT 'Session open'
+    `open` Float32 COMMENT 'Session open',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

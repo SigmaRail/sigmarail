@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS screener_factor_daily
     `factor_alpha_tstat_252d` Nullable(Float32) COMMENT 'alpha_tstat window=252',
     `factor_beta_mkt_252d` Nullable(Float32) COMMENT 'beta_mkt window=252',
     `factor_beta_sector_252d` Nullable(Float32) COMMENT 'beta_sector window=252',
-    `factor_r2_252d` Nullable(Float32) COMMENT 'r2 window=252'
+    `factor_r2_252d` Nullable(Float32) COMMENT 'r2 window=252',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

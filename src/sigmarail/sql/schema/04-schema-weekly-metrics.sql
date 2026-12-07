@@ -37,7 +37,8 @@ CREATE TABLE IF NOT EXISTS weekly_metrics
     `avg_vol_30w` Nullable(Float64) COMMENT '30-week average trading volume',
     `atr_10w` Nullable(Float64) COMMENT '10-week Average True Range for intermediate volatility',
     `atr_20w` Nullable(Float64) COMMENT '20-week Average True Range for position sizing',
-    `atr_10w_pct` Nullable(Float64) COMMENT 'ATR_10w as percentage of closing price (normalized weekly volatility)'
+    `atr_10w_pct` Nullable(Float64) COMMENT 'ATR_10w as percentage of closing price (normalized weekly volatility)',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

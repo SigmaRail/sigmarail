@@ -23,6 +23,17 @@
       "type": "UInt8"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.accumulation_distribution_rating.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "accumulation_distribution_rating.build_id",
+      "table": "accumulation_distribution_rating",
+      "type": "UInt64"
+    },
+    {
       "column": "date",
       "description": "Trading session date",
       "id": "sigmarail.field.accumulation_distribution_rating.date.date",
@@ -266,6 +277,17 @@
       "sql": "actions.value",
       "table": "actions",
       "type": "Nullable(Float64)"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.arq.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "arq.build_id",
+      "table": "arq",
+      "type": "UInt64"
     },
     {
       "column": "currentratio",
@@ -703,6 +725,17 @@
       "type": "String"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.arq_derived.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "arq_derived.build_id",
+      "table": "arq_derived",
+      "type": "UInt64"
+    },
+    {
       "column": "date",
       "description": "Calendar date of the quarter end (aligned with arq.date).",
       "id": "sigmarail.field.arq_derived.date.date",
@@ -1041,6 +1074,17 @@
       "sql": "art.assetsavg",
       "table": "art",
       "type": "Nullable(Float64)"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.art.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "art.build_id",
+      "table": "art",
+      "type": "UInt64"
     },
     {
       "column": "capex",
@@ -1497,6 +1541,17 @@
       "type": "String"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.art_derived.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "art_derived.build_id",
+      "table": "art_derived",
+      "type": "UInt64"
+    },
+    {
       "column": "capex_to_da",
       "description": "kind=sigmarail_derived. capex_abs / nullIf(abs(depamor), 0).",
       "id": "sigmarail.field.art_derived.capex_to_da.capex_to_da",
@@ -1792,6 +1847,17 @@
       "sql": "art_derived.ticker",
       "table": "art_derived",
       "type": "String"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.ary.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "ary.build_id",
+      "table": "ary",
+      "type": "UInt64"
     },
     {
       "column": "currentratio",
@@ -2324,6 +2390,17 @@
       "type": "String"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.ary_derived.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "ary_derived.build_id",
+      "table": "ary_derived",
+      "type": "UInt64"
+    },
+    {
       "column": "date",
       "description": "Fiscal year end date (aligned with ary.date).",
       "id": "sigmarail.field.ary_derived.date.date",
@@ -2621,6 +2698,17 @@
       "type": "String"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.asset_returns_daily.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "asset_returns_daily.build_id",
+      "table": "asset_returns_daily",
+      "type": "UInt64"
+    },
+    {
       "column": "cash_ret",
       "description": "Cash proxy return for the same date (BIL close-to-close); 0 if unavailable.",
       "id": "sigmarail.field.asset_returns_daily.cash_ret.cash_ret",
@@ -2705,6 +2793,17 @@
       "sql": "asset_returns_daily.ticker",
       "table": "asset_returns_daily",
       "type": "String"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.broad_market_breadth.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "broad_market_breadth.build_id",
+      "table": "broad_market_breadth",
+      "type": "UInt64"
     },
     {
       "column": "date",
@@ -2959,6 +3058,17 @@
       "type": "Float64"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.broad_market_breadth_weekly.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "broad_market_breadth_weekly.build_id",
+      "table": "broad_market_breadth_weekly",
+      "type": "UInt64"
+    },
+    {
       "column": "date",
       "description": "The start date of the week (Monday)",
       "id": "sigmarail.field.broad_market_breadth_weekly.date.date",
@@ -3018,6 +3128,17 @@
       "sql": "broad_market_breadth_weekly.pct_sp500_above_sma40w",
       "table": "broad_market_breadth_weekly",
       "type": "Nullable(Float64)"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.broad_market_constituents.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "broad_market_constituents.build_id",
+      "table": "broad_market_constituents",
+      "type": "UInt64"
     },
     {
       "column": "date",
@@ -4748,6 +4869,17 @@
       "sql": "daily_fundamentals.ary_revenue_yoy_growth_sector_rank",
       "table": "daily_fundamentals",
       "type": "Nullable(Float64)"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.daily_fundamentals.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "daily_fundamentals.build_id",
+      "table": "daily_fundamentals",
+      "type": "UInt64"
     },
     {
       "column": "company_name",
@@ -6803,6 +6935,17 @@
       "type": "Nullable(Float64)"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.daily_metrics.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "daily_metrics.build_id",
+      "table": "daily_metrics",
+      "type": "UInt64"
+    },
+    {
       "column": "close",
       "description": "Close Price - Split Adjusted (from sep.close and sfp.close)",
       "id": "sigmarail.field.daily_metrics.close.close",
@@ -7463,6 +7606,17 @@
       "sql": "daily_metrics_derived.breakout_signal",
       "table": "daily_metrics_derived",
       "type": "Nullable(UInt8)"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.daily_metrics_derived.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "daily_metrics_derived.build_id",
+      "table": "daily_metrics_derived",
+      "type": "UInt64"
     },
     {
       "column": "date",
@@ -9036,6 +9190,17 @@
       "type": "Nullable(Float64)"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.daily_price_sequence.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "daily_price_sequence.build_id",
+      "table": "daily_price_sequence",
+      "type": "UInt64"
+    },
+    {
       "column": "date",
       "description": "Trading session date",
       "id": "sigmarail.field.daily_price_sequence.date.date",
@@ -9074,6 +9239,17 @@
       "sql": "daily_price_sequence.trade_day_num",
       "table": "daily_price_sequence",
       "type": "UInt32"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.daily_prices.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "daily_prices.build_id",
+      "table": "daily_prices",
+      "type": "UInt64"
     },
     {
       "column": "close",
@@ -9301,6 +9477,17 @@
       "sql": "daily_prices.volume",
       "table": "daily_prices",
       "type": "Nullable(Float64)"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.daily_valuation.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "daily_valuation.build_id",
+      "table": "daily_valuation",
+      "type": "UInt64"
     },
     {
       "column": "date",
@@ -9533,6 +9720,17 @@
       "type": "LowCardinality(String)"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.enhanced_bear_market_signals.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "enhanced_bear_market_signals.build_id",
+      "table": "enhanced_bear_market_signals",
+      "type": "UInt64"
+    },
+    {
       "column": "confirmation_conditions",
       "description": "Additional conditions that confirmed bear market",
       "id": "sigmarail.field.enhanced_bear_market_signals.confirmation_conditions.confirmation_conditions",
@@ -9718,6 +9916,17 @@
       "type": "Float32"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.factor_residuals.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "factor_residuals.build_id",
+      "table": "factor_residuals",
+      "type": "UInt64"
+    },
+    {
       "column": "date",
       "description": "Trading session date.",
       "id": "sigmarail.field.factor_residuals.date.date",
@@ -9832,6 +10041,17 @@
       "sql": "factor_residuals.window",
       "table": "factor_residuals",
       "type": "UInt16"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.group_strength_daily.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "group_strength_daily.build_id",
+      "table": "group_strength_daily",
+      "type": "UInt64"
     },
     {
       "column": "date",
@@ -10014,6 +10234,17 @@
       "sql": "industry_group_strength.avg_rs_rating",
       "table": "industry_group_strength",
       "type": "Nullable(Float64)"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.industry_group_strength.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "industry_group_strength.build_id",
+      "table": "industry_group_strength",
+      "type": "UInt64"
     },
     {
       "column": "date",
@@ -10222,6 +10453,17 @@
       "sql": "market_context_daily.breadth_thrust",
       "table": "market_context_daily",
       "type": "UInt8"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.market_context_daily.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "market_context_daily.build_id",
+      "table": "market_context_daily",
+      "type": "UInt64"
     },
     {
       "column": "clamp_risk_off",
@@ -11401,6 +11643,17 @@
       "type": "LowCardinality(String)"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.market_regime_signals.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "market_regime_signals.build_id",
+      "table": "market_regime_signals",
+      "type": "UInt64"
+    },
+    {
       "column": "composite_score_ema",
       "description": "v3: normalized 8-tap EMA (alpha=0.5, weights summed to 1.0) of composite_score_normalized; basis for hysteresis decisions",
       "id": "sigmarail.field.market_regime_signals.composite_score_ema.composite_score_ema",
@@ -11899,6 +12152,17 @@
       "sql": "market_regime_signals_daily.breadth_thrust",
       "table": "market_regime_signals_daily",
       "type": "UInt8"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.market_regime_signals_daily.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "market_regime_signals_daily.build_id",
+      "table": "market_regime_signals_daily",
+      "type": "UInt64"
     },
     {
       "column": "clamp_override_zweig_fires",
@@ -12593,6 +12857,17 @@
       "type": "Date"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.market_trend_template.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "market_trend_template.build_id",
+      "table": "market_trend_template",
+      "type": "UInt64"
+    },
+    {
       "column": "date",
       "description": "The start date of the week (Monday)",
       "id": "sigmarail.field.market_trend_template.date.date",
@@ -13146,6 +13421,17 @@
       "type": "Float64"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.minervini_trend_template.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "minervini_trend_template.build_id",
+      "table": "minervini_trend_template",
+      "type": "UInt64"
+    },
+    {
       "column": "date",
       "description": "Trading date for the observation",
       "id": "sigmarail.field.minervini_trend_template.date.date",
@@ -13562,6 +13848,17 @@
       "type": "UInt8"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.mrq.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "mrq.build_id",
+      "table": "mrq",
+      "type": "UInt64"
+    },
+    {
       "column": "currentratio",
       "description": "Current Ratio (MRQ): CurrentAssets / CurrentLiabilities at quarter end.",
       "id": "sigmarail.field.mrq.currentratio.currentratio",
@@ -13959,6 +14256,17 @@
       "type": "String"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.mrq_derived.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "mrq_derived.build_id",
+      "table": "mrq_derived",
+      "type": "UInt64"
+    },
+    {
       "column": "date",
       "description": "Quarter end date (aligned with mrq.date).",
       "id": "sigmarail.field.mrq_derived.date.date",
@@ -14153,6 +14461,17 @@
       "sql": "mrt.assetsavg",
       "table": "mrt",
       "type": "Nullable(Float64)"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.mrt.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "mrt.build_id",
+      "table": "mrt",
+      "type": "UInt64"
     },
     {
       "column": "capex",
@@ -14780,6 +15099,17 @@
       "type": "String"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.mrt_derived.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "mrt_derived.build_id",
+      "table": "mrt_derived",
+      "type": "UInt64"
+    },
+    {
       "column": "capex_to_da",
       "description": "kind=sigmarail_derived. capex_abs / nullIf(abs(depamor), 0).",
       "id": "sigmarail.field.mrt_derived.capex_to_da.capex_to_da",
@@ -15237,6 +15567,17 @@
       "type": "String"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.mry.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "mry.build_id",
+      "table": "mry",
+      "type": "UInt64"
+    },
+    {
       "column": "date",
       "description": "Calendar Date (fiscal year end) for which MRY data is reported.",
       "id": "sigmarail.field.mry.date.date",
@@ -15634,6 +15975,17 @@
       "type": "String"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.mry_derived.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "mry_derived.build_id",
+      "table": "mry_derived",
+      "type": "UInt64"
+    },
+    {
       "column": "date",
       "description": "Fiscal year end date (aligned with mry.date).",
       "id": "sigmarail.field.mry_derived.date.date",
@@ -15829,6 +16181,17 @@
       "sql": "mry_derived.ticker",
       "table": "mry_derived",
       "type": "String"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.ownership_signals_daily.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "ownership_signals_daily.build_id",
+      "table": "ownership_signals_daily",
+      "type": "UInt64"
     },
     {
       "column": "date",
@@ -16492,6 +16855,17 @@
       "type": "String"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.regime_signals_canonical.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "regime_signals_canonical.build_id",
+      "table": "regime_signals_canonical",
+      "type": "UInt64"
+    },
+    {
       "column": "date",
       "description": "Trading session date (daily grain)",
       "id": "sigmarail.field.regime_signals_canonical.date.date",
@@ -16891,6 +17265,17 @@
       "sql": "regime_signals_canonical.ticker",
       "table": "regime_signals_canonical",
       "type": "String"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.relative_strength.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "relative_strength.build_id",
+      "table": "relative_strength",
+      "type": "UInt64"
     },
     {
       "column": "composite_performance",
@@ -17309,6 +17694,17 @@
       "type": "Nullable(Float64)"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.relative_strength_base.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "relative_strength_base.build_id",
+      "table": "relative_strength_base",
+      "type": "UInt64"
+    },
+    {
       "column": "date",
       "description": "Date of the relative strength calculation.",
       "id": "sigmarail.field.relative_strength_base.date.date",
@@ -17620,6 +18016,17 @@
       "type": "Nullable(Float64)"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.relative_strength_ranks.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "relative_strength_ranks.build_id",
+      "table": "relative_strength_ranks",
+      "type": "UInt64"
+    },
+    {
       "column": "date",
       "description": "Date of the relative strength calculation.",
       "id": "sigmarail.field.relative_strength_ranks.date.date",
@@ -17910,6 +18317,17 @@
       "type": "Nullable(Float64)"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.sata_score.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "sata_score.build_id",
+      "table": "sata_score",
+      "type": "UInt64"
+    },
+    {
       "column": "date",
       "description": "The date the score was calculated for",
       "id": "sigmarail.field.sata_score.date.date",
@@ -17964,6 +18382,17 @@
       "sql": "sata_score.ticker",
       "table": "sata_score",
       "type": "String"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.screener_factor_daily.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "screener_factor_daily.build_id",
+      "table": "screener_factor_daily",
+      "type": "UInt64"
     },
     {
       "column": "date",
@@ -18185,6 +18614,17 @@
       "sql": "screener_factor_daily.ticker",
       "table": "screener_factor_daily",
       "type": "String"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.screener_forecast_models_daily.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "screener_forecast_models_daily.build_id",
+      "table": "screener_forecast_models_daily",
+      "type": "UInt64"
     },
     {
       "column": "created_at",
@@ -18425,6 +18865,17 @@
       "type": "LowCardinality(String)"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.screener_forward_returns_daily.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "screener_forward_returns_daily.build_id",
+      "table": "screener_forward_returns_daily",
+      "type": "UInt64"
+    },
+    {
       "column": "close",
       "description": "Split-adjusted close on date t (informational)",
       "id": "sigmarail.field.screener_forward_returns_daily.close.close",
@@ -18546,6 +18997,17 @@
       "sql": "screener_forward_returns_daily.ticker",
       "table": "screener_forward_returns_daily",
       "type": "String"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.screener_ratings.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "screener_ratings.build_id",
+      "table": "screener_ratings",
+      "type": "UInt64"
     },
     {
       "column": "classification",
@@ -19211,6 +19673,17 @@
       "sql": "screener_ratings_daily.accumulation_distribution_rating",
       "table": "screener_ratings_daily",
       "type": "UInt8"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.screener_ratings_daily.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "screener_ratings_daily.build_id",
+      "table": "screener_ratings_daily",
+      "type": "UInt64"
     },
     {
       "column": "classification",
@@ -20035,6 +20508,17 @@
       "sql": "sector_factor_residuals_daily.beta_to_market",
       "table": "sector_factor_residuals_daily",
       "type": "Float32"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.sector_factor_residuals_daily.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "sector_factor_residuals_daily.build_id",
+      "table": "sector_factor_residuals_daily",
+      "type": "UInt64"
     },
     {
       "column": "date",
@@ -23051,6 +23535,17 @@
       "type": "LowCardinality(String)"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.sp500_membership_periods.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "sp500_membership_periods.build_id",
+      "table": "sp500_membership_periods",
+      "type": "UInt64"
+    },
+    {
       "column": "member_end_date",
       "description": "The date the ticker was removed from the S&P 500. A far future date (e.g., 2999-12-31) indicates current membership.",
       "id": "sigmarail.field.sp500_membership_periods.member_end_date.member_end_date",
@@ -23148,6 +23643,17 @@
       "sql": "stage_analysis.breakout_strength",
       "table": "stage_analysis",
       "type": "Float32"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.stage_analysis.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "stage_analysis.build_id",
+      "table": "stage_analysis",
+      "type": "UInt64"
     },
     {
       "column": "closeadj",
@@ -24154,6 +24660,17 @@
       "type": "Float32"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.technical_ratings.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "technical_ratings.build_id",
+      "table": "technical_ratings",
+      "type": "UInt64"
+    },
+    {
       "column": "consolidation_component",
       "description": "Price consolidation quality (Minervini) - 30 points max",
       "id": "sigmarail.field.technical_ratings.consolidation_component.consolidation_component",
@@ -24484,6 +25001,17 @@
       "sql": "technical_ratings.volume_dryup_component",
       "table": "technical_ratings",
       "type": "Float32"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.ticker_classification_daily.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "ticker_classification_daily.build_id",
+      "table": "ticker_classification_daily",
+      "type": "UInt64"
     },
     {
       "column": "category",
@@ -25199,6 +25727,17 @@
       "sql": "weekly_metrics.avg_vol_4w",
       "table": "weekly_metrics",
       "type": "Nullable(Float64)"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.weekly_metrics.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "weekly_metrics.build_id",
+      "table": "weekly_metrics",
+      "type": "UInt64"
     },
     {
       "column": "close",
@@ -25951,6 +26490,17 @@
       "sql": "weekly_metrics_derived.bb20w_width",
       "table": "weekly_metrics_derived",
       "type": "Nullable(Float64)"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.weekly_metrics_derived.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "weekly_metrics_derived.build_id",
+      "table": "weekly_metrics_derived",
+      "type": "UInt64"
     },
     {
       "column": "date",

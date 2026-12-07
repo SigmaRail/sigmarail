@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS screener_ratings_daily
     `volume_score` Float32 COMMENT 'ADR volume_score',
     `pocket_pivot_score` Float32 COMMENT 'ADR pocket_pivot_score',
     `volume_ratio_score` Float32 COMMENT 'ADR volume_ratio_score',
-    `obv_score` Float32 COMMENT 'ADR obv_score'
+    `obv_score` Float32 COMMENT 'ADR obv_score',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

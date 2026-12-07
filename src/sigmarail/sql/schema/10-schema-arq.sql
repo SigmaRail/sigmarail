@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS arq
     `eps_acceleration_qoq` Nullable(Int8) COMMENT 'EPS Growth Acceleration QoQ: 1 if current QoQ EPS growth > previous QoQ EPS growth, 0 otherwise, NULL if not determinable.',
     `revenue_growth_qoq` Nullable(Float64) COMMENT 'Quarter-over-Quarter Revenue Growth (Current ARQ Revenue vs Previous ARQ Revenue).',
     `revenue_acceleration_qoq` Nullable(Int8) COMMENT 'Revenue Growth Acceleration QoQ: 1 if current QoQ Revenue growth > previous QoQ Revenue growth, 0 otherwise, NULL if not determinable.',
-    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.'
+    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(date)

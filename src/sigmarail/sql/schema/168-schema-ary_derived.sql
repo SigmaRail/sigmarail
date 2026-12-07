@@ -16,7 +16,8 @@ CREATE TABLE IF NOT EXISTS ary_derived
     `eps_acceleration_fy` Nullable(Int8) COMMENT 'kind=sigmarail_derived. 1 if current ARY YoY EPS growth > prior year.',
     `revenue_growth_3y_cagr` Nullable(Float64) COMMENT 'kind=sigmarail_derived. 3-Year Revenue CAGR (ARY).',
     `revenue_acceleration_fy` Nullable(Int8) COMMENT 'kind=sigmarail_derived. 1 if current ARY YoY Revenue growth > prior year.',
-    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.'
+    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(date)

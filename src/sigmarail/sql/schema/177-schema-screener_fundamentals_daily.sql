@@ -165,7 +165,8 @@ CREATE TABLE IF NOT EXISTS screener_fundamentals_daily
     `art_capex_to_ocf_industry_rank` Nullable(Float64) COMMENT 'Industry rank ART CapEx/OCF',
     `art_capex_to_ocf_sector_rank` Nullable(Float64) COMMENT 'Sector rank ART CapEx/OCF',
     `art_cash_posture` Nullable(Int8) COMMENT 'Cash posture ART',
-    `art_cash_posture_disagree` Nullable(Int8) COMMENT 'ART vs MRT cash_posture disagree'
+    `art_cash_posture_disagree` Nullable(Int8) COMMENT 'ART vs MRT cash_posture disagree',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

@@ -288,6 +288,17 @@
       "type": "Nullable(UInt8)"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.screener_price_tech_daily.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "screener_price_tech_daily.build_id",
+      "table": "screener_price_tech_daily",
+      "type": "UInt64"
+    },
+    {
       "column": "category",
       "description": "Security category (Sharadar tickers.category) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
       "id": "sigmarail.field.screener_price_tech_daily.category.category",
@@ -2655,6 +2666,17 @@
       "type": "Float32"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.screener_stage_weekly_daily.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "screener_stage_weekly_daily.build_id",
+      "table": "screener_stage_weekly_daily",
+      "type": "UInt64"
+    },
+    {
       "column": "date",
       "description": "Trading date",
       "id": "sigmarail.field.screener_stage_weekly_daily.date.date",
@@ -3462,6 +3484,17 @@
       "type": "Nullable(Float32)"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.screener_vcp_pivot_daily.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "screener_vcp_pivot_daily.build_id",
+      "table": "screener_vcp_pivot_daily",
+      "type": "UInt64"
+    },
+    {
       "column": "contraction_count",
       "description": "Counted contractions (<= max_contractions, newest last)",
       "id": "sigmarail.field.screener_vcp_pivot_daily.contraction_count.contraction_count",
@@ -4081,6 +4114,17 @@
       "type": "Nullable(Float64)"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.symbol_technical_features_daily.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "symbol_technical_features_daily.build_id",
+      "table": "symbol_technical_features_daily",
+      "type": "UInt64"
+    },
+    {
       "column": "close_location_pct",
       "description": "(close-low)/(high-low) for session; NULL if range=0",
       "id": "sigmarail.field.symbol_technical_features_daily.close_location_pct.close_location_pct",
@@ -4474,6 +4518,17 @@
       "sql": "ticker_rvab_daily.atr_stop_baseline",
       "table": "ticker_rvab_daily",
       "type": "Nullable(Float64)"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.ticker_rvab_daily.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "ticker_rvab_daily.build_id",
+      "table": "ticker_rvab_daily",
+      "type": "UInt64"
     },
     {
       "column": "closeadj",

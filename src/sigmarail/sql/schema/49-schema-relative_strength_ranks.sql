@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS relative_strength_ranks
     `blended_pct` Nullable(Float64) COMMENT 'Weighted composite percentile (40/20/20/20).',
     `rs_rating` Nullable(Float64) COMMENT 'Final RS rating percentile scaled 0-100.',
     `momentum_rank` Nullable(UInt32) COMMENT 'Rank by blended percentile (1 = highest momentum).',
-    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.'
+    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

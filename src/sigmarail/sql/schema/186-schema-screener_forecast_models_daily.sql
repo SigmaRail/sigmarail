@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS screener_forecast_models_daily
     `fwd_peg_ratio` Float32 COMMENT 'Forward PEG ratio (Trailing P/E / Growth Rate)',
     `valuation_spread_pct` Float32 DEFAULT 0. COMMENT 'Valuation spread % vs fair value baseline',
     `valuation_status` LowCardinality(String) DEFAULT 'Fairly Valued' COMMENT 'Categorical valuation tier (Significantly Undervalued, etc.)',
-    `created_at` DateTime DEFAULT now() COMMENT 'Row creation timestamp'
+    `created_at` DateTime DEFAULT now() COMMENT 'Row creation timestamp',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(date)

@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS art
     `depamor` Nullable(Float64) COMMENT 'kind=vendor_copy. Depreciation, Amortization & Accretion (ART) from SF1.',
     `fxusd` Nullable(Float64) COMMENT 'kind=vendor_copy. Foreign currency to USD exchange rate from SF1 ART.',
     `capex_abs` Nullable(Float64) COMMENT 'kind=vendor_copy. Absolute CapEx spend: abs(capex).',
-    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.'
+    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(date)

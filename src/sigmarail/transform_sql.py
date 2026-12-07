@@ -653,10 +653,18 @@ def _param_literal(value: Any, ptype: Optional[str]) -> str:
     return "'" + str(value).replace("\\", "\\\\").replace("'", "\\'") + "'"
 
 
-def chunk_insert_sql(spec: TransformSpec, params: Dict[str, Any], *, view_name: Optional[str] = None) -> str:
+def chunk_insert_sql(
+    spec: TransformSpec,
+    params: Dict[str, Any],
+    *,
+    view_name: Optional[str] = None,
+    build_id: Optional[int] = None,
+) -> str:
     """``INSERT INTO <target> [(cols)] SELECT * FROM <view>(name=literal, ...)``.
 
-    Only parameters actually declared in the view body are passed.
+    Only parameters actually declared in the view body are passed. With ``build_id`` the run's id
+    is written into the target's ``build_id`` column (ADR 0068 rule 10); the view is unchanged.
+    A target without a column list takes it positionally, as its last column.
     """
     if not spec.target:
         raise ValueError(f"transform {spec.name} has no target")
@@ -669,8 +677,13 @@ def chunk_insert_sql(spec: TransformSpec, params: Dict[str, Any], *, view_name: 
         if name in params
     )
     invocation = f"{vname}({args})" if args else vname
-    cols = f" ({', '.join(spec.columns)})" if spec.columns else ""
-    return f"INSERT INTO {spec.target}{cols} SELECT * FROM {invocation}"
+    if build_id is None:
+        cols = f" ({', '.join(spec.columns)})" if spec.columns else ""
+        return f"INSERT INTO {spec.target}{cols} SELECT * FROM {invocation}"
+    if not 0 < int(build_id) < 2**64:
+        raise ValueError(f"build_id {build_id} is not a populate run's id")
+    cols = f" ({', '.join([*spec.columns, 'build_id'])})" if spec.columns else ""
+    return f"INSERT INTO {spec.target}{cols} SELECT *, toUInt64({int(build_id)}) FROM {invocation}"
 
 
 def transform_catalog(client) -> List[TransformSpec]:

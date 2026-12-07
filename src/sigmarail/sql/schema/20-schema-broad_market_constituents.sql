@@ -3,7 +3,8 @@
 CREATE TABLE IF NOT EXISTS broad_market_constituents
 (
     `date` Date COMMENT 'The specific date the ticker met the criteria.',
-    `ticker` LowCardinality(String) COMMENT 'Ticker Symbol.'
+    `ticker` LowCardinality(String) COMMENT 'Ticker Symbol.',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMM(date)

@@ -64,7 +64,8 @@ CREATE TABLE IF NOT EXISTS ext_analyst_estimates_screener_estimates_daily
     `sales_last_surprise_pct` Float64 DEFAULT 0 COMMENT 'Latest reported sales surprise vs estimate-at-print',
     `sales_beat_flag` Int8 DEFAULT 0 COMMENT 'Latest sales print: 1 = Beat, -1 = Miss, 0 = In-line / none',
     `est_vendor` LowCardinality(String) DEFAULT '' COMMENT 'Active vendor on this date',
-    `eps_basis` LowCardinality(String) DEFAULT 'unknown' COMMENT 'street | gaap | bnri | unknown'
+    `eps_basis` LowCardinality(String) DEFAULT 'unknown' COMMENT 'street | gaap | bnri | unknown',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

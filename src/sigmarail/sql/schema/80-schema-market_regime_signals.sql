@@ -59,7 +59,8 @@ CREATE TABLE IF NOT EXISTS market_regime_signals
     `bear_source` LowCardinality(String) DEFAULT 'enhanced' COMMENT 'v3-only: which source populated is_bear_market_active - enhanced (joined on enhanced_bear_market_signals) | inline_fallback (no enhanced coverage, used price<40w AND slope<0)',
     `dwell_min_weeks` UInt8 DEFAULT 2 COMMENT 'v3-only: min-dwell window applied this week (reflects the tuning CTE constant at backfill time; allows auditing band/dwell re-tunes)',
     `tuning_bands` String DEFAULT '' COMMENT 'v3-only: JSON snapshot of the tuning CTE constants in effect for this row. compare_regime.py fails loudly if uniqExact(tuning_bands) > 1 per track over the scorecard window.',
-    `last_populated` DateTime('America/New_York') DEFAULT now() COMMENT 'ReplacingMergeTree version column'
+    `last_populated` DateTime('America/New_York') DEFAULT now() COMMENT 'ReplacingMergeTree version column',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(last_populated)
 PARTITION BY toYYYYMM(date)

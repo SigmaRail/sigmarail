@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS ary
     `eps_acceleration_fy` Nullable(Int8) COMMENT 'EPS Growth Acceleration Fiscal Year: 1 if current ARY YoY EPS growth > previous ARY YoY EPS growth, 0 otherwise, NULL if not determinable.',
     `revenue_growth_3y_cagr` Nullable(Float64) COMMENT '3-Year Revenue Growth Compound Annual Growth Rate (ARY).',
     `revenue_acceleration_fy` Nullable(Int8) COMMENT 'Revenue Growth Acceleration Fiscal Year: 1 if current ARY YoY Revenue growth > previous ARY YoY Revenue growth, 0 otherwise, NULL if not determinable.',
-    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.'
+    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(date)

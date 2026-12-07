@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS sector_factor_residuals_daily
     `window` UInt16 COMMENT 'Rolling window length in trading rows (60 | 252).',
     `sector_orth` Float32 COMMENT 'Sector ETF excess return orthogonalized to SPY (rolling OLS residual).',
     `beta_to_market` Float32 COMMENT 'Rolling beta of sector ETF excess vs SPY excess.',
-    `lastupdated` DateTime DEFAULT now() COMMENT 'ReplacingMergeTree version column'
+    `lastupdated` DateTime DEFAULT now() COMMENT 'ReplacingMergeTree version column',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

@@ -80,7 +80,8 @@ CREATE TABLE IF NOT EXISTS screener_vcp_pivot_daily
     `breakout_on_volume` UInt8 DEFAULT 0 COMMENT 'breakout with volume >= breakout_volume_mult x avg_vol_50d',
     `pivot_proximity_band` UInt8 DEFAULT 0 COMMENT '2 = within 4% of the pivot, 1 = within 8%, else 0',
     `execution_state` LowCardinality(String) DEFAULT '' COMMENT 'pre_breakout | breakout | early_post_breakout | extended | overextended | damaged | forming | none',
-    `lastupdated` DateTime DEFAULT now() COMMENT 'ReplacingMergeTree version column'
+    `lastupdated` DateTime DEFAULT now() COMMENT 'ReplacingMergeTree version column',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

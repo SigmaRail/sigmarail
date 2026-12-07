@@ -16,7 +16,8 @@ CREATE TABLE IF NOT EXISTS group_strength_daily
     `score_breadth` Nullable(Float64) COMMENT 'Method 2 — share of members with component pct >= 0.80 [0,1].',
     `group_rank` Nullable(Float64) COMMENT 'Percentile rank of score across groups within (date, level, horizon), scaled 0-100.',
     `rank_change_1d` Nullable(Int32) COMMENT 'group_rank(today) - group_rank(prior session); NULL on the first populated session.',
-    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.'
+    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

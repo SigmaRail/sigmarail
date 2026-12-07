@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS market_trend_template
     `is_sma30w_above_sma40w_duration` Nullable(UInt16) COMMENT 'Consecutive weeks 30w SMA is above/below 40w SMA',
     `is_sma40w_trending_up_duration` Nullable(UInt16) COMMENT 'Consecutive weeks 40w SMA is trending up/down',
     `trend_score` UInt8 COMMENT 'The total score (0-6) based on how many criteria are met.',
-    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update.'
+    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update.',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

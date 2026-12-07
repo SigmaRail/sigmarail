@@ -69,7 +69,8 @@ CREATE TABLE IF NOT EXISTS market_regime_signals_daily
     `tuning_bands` String DEFAULT '' COMMENT 'v3-only: JSON snapshot of the daily tuning CTE constants in effect for this row. compare_regime.py fails loudly if uniqExact(tuning_bands) > 1 per track over the scorecard window.',
     `lastupdated` DateTime DEFAULT now() COMMENT 'ReplacingMergeTree version column',
     `breadth_50d_zweig_thrust` UInt8 DEFAULT 0 COMMENT '1 when breadth_50d was <=0.20 within 10 sessions and is now >=0.40 (Zweig thrust)',
-    `clamp_override_zweig_fires` UInt8 DEFAULT 0 COMMENT '1 when clamp_risk_off=1 and breadth_50d_zweig_thrust=1 (diagnostic for clamp exception arm)'
+    `clamp_override_zweig_fires` UInt8 DEFAULT 0 COMMENT '1 when clamp_risk_off=1 and breadth_50d_zweig_thrust=1 (diagnostic for clamp exception arm)',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

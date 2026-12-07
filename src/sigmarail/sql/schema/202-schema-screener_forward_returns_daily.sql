@@ -33,7 +33,8 @@ CREATE TABLE IF NOT EXISTS screener_forward_returns_daily
     `fwd_ret_21d` Nullable(Float32) COMMENT '21-bar forward total return (closeadj basis)',
     `ew_universe_ret_5d` Nullable(Float32) COMMENT 'Equal-weight mean of fwd_ret_5d across active universe on date',
     `ew_universe_ret_21d` Nullable(Float32) COMMENT 'Equal-weight mean of fwd_ret_21d across active universe on date',
-    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'ReplacingMergeTree version column'
+    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'ReplacingMergeTree version column',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

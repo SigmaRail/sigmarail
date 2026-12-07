@@ -79,7 +79,8 @@ CREATE TABLE IF NOT EXISTS daily_metrics_derived
     `sector_risk_pct` Nullable(Float64) COMMENT 'Sector risk percentage based on sector volatility',
     `technical_risk_pct` Nullable(Float64) COMMENT 'Technical risk percentage based on chart patterns and technical levels',
     `fundamental_risk_pct` Nullable(Float64) COMMENT 'Fundamental risk percentage based on fundamental metrics',
-    `independent_risk_score` Nullable(Float64) COMMENT 'Overall independent risk score (average of all risk factors)'
+    `independent_risk_score` Nullable(Float64) COMMENT 'Overall independent risk score (average of all risk factors)',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

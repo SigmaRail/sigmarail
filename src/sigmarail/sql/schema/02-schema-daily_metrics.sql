@@ -44,7 +44,8 @@ CREATE TABLE IF NOT EXISTS daily_metrics
     `atr_5` Nullable(Float64) COMMENT '5-day Average True Range: simple moving average of True Range for short-term volatility',
     `atr_14` Nullable(Float64) COMMENT '14-day Average True Range: simple moving average of True Range (not Wilder RMA)',
     `atr_21` Nullable(Float64) COMMENT '21-day Average True Range: simple moving average of True Range for monthly behavior',
-    `atr_14_pct` Nullable(Float64) COMMENT 'ATR_14 as percentage of closing price (normalized volatility), based on SMA(TR)'
+    `atr_14_pct` Nullable(Float64) COMMENT 'ATR_14 as percentage of closing price (normalized volatility), based on SMA(TR)',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)

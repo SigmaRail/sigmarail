@@ -16,7 +16,8 @@ CREATE TABLE IF NOT EXISTS art_derived
     `capex_to_ocf_sector_rank` Nullable(Float64) COMMENT 'kind=sigmarail_derived. Sector percentile rank for capex_to_ocf (0-100).',
     `cash_posture` Nullable(Int8) COMMENT 'kind=sigmarail_derived. 2=high_reinvestment; 1=moderate; 0=low_capex; NULL if ncfo null/<=0.',
     `cash_posture_disagree` Nullable(Int8) COMMENT 'kind=sigmarail_derived. 1 when ART cash_posture != MRT cash_posture (both non-null on same date); else 0; NULL if either missing.',
-    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.'
+    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(date)

@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS arq_derived
     `revenue_acceleration_q3` Nullable(Int8) COMMENT 'kind=sigmarail_derived. ChartMill s_revaQ3: 1 iff YoY revenue growth increased for 3 consecutive quarters; NULL if fewer than 4 YoY values.',
     `pmi_up_q2` Nullable(Int8) COMMENT 'kind=sigmarail_derived. ChartMill s_pmiQ2: 1 iff ARQ net margin increased for 2 consecutive quarters; NULL if incomplete window.',
     `pmi_up_q3` Nullable(Int8) COMMENT 'kind=sigmarail_derived. ChartMill s_pmiQ3: 1 iff ARQ net margin increased for 3 consecutive quarters; NULL if incomplete window.',
-    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.'
+    `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(date)

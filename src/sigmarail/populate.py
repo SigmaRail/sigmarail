@@ -33,6 +33,7 @@ from sigmarail.config import (
     get_database_config,
     get_project_root,
 )
+from sigmarail.build_id import BUILD_ID_COLUMN, new_build_id
 from sigmarail.transform_sql import (
     TransformSpec,
     chunk_insert_sql,
@@ -192,6 +193,9 @@ class DataPopulator:
             raise RuntimeError(f"Failed to get ClickHouse client for mode '{app_config.mode}'")
         self._chunk_scope = None
         self.use_file_specs = False
+        # Written into every row this run inserts (ADR 0068 rule 10).
+        self.build_id = new_build_id()
+        logger.info("Populate build_id %s", self.build_id)
 
         # Define chunk size mappings
         self.chunk_size_mappings = {
@@ -628,9 +632,32 @@ class DataPopulator:
         """Runnable SQL for a spec/chunk: small INSERT through the view, or legacy body."""
         if isinstance(sql_or_spec, TransformSpec):
             if sql_or_spec.shape == 'view':
-                return chunk_insert_sql(sql_or_spec, params)
+                build_id = getattr(self, 'build_id', None)
+                if build_id is not None and not self._target_has_build_id(sql_or_spec.target):
+                    build_id = None
+                return chunk_insert_sql(sql_or_spec, params, build_id=build_id)
             return _rewrite_metric_sql_database_qualifier(sql_or_spec.body)
         return _rewrite_metric_sql_database_qualifier(Path(sql_or_spec).read_text())
+
+    def _target_has_build_id(self, target: Optional[str]) -> bool:
+        """Whether ``target`` has the ``build_id`` column (cached per run).
+
+        Every target in the schema has it. A registered view whose target is defined in no
+        source file may not, and its INSERT then runs without the column.
+        """
+        cache = self.__dict__.setdefault('_build_id_targets', {})
+        if not target:
+            return False
+        if target not in cache:
+            rows = self.client.query(
+                "SELECT count() FROM system.columns WHERE database = currentDatabase() "
+                "AND table = {table:String} AND name = {column:String}",
+                parameters={'table': target, 'column': BUILD_ID_COLUMN},
+            ).result_rows
+            cache[target] = bool(rows and rows[0][0])
+            if not cache[target]:
+                logger.warning("Target %s has no %s column; its rows are written without one", target, BUILD_ID_COLUMN)
+        return cache[target]
 
     def _execute_transform_without_params(self, sql_or_spec) -> bool:
         """Execute a SQL transform that doesn't use parameters (like preprocessing files)."""

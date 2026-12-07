@@ -14,7 +14,8 @@ CREATE TABLE IF NOT EXISTS broad_market_breadth
     `pct_new_lows` Float64 COMMENT 'Percentage of stocks in the custom universe making new 52-week lows',
     `pct_near_52w_low` Float64 COMMENT 'Percentage of stocks in the custom universe making new 52-week lows',
     `pct_near_52w_high` Float64 COMMENT 'Percentage of stocks in the custom universe making new 52-week highs',
-    `last_populated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp when this record was calculated and inserted'
+    `last_populated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp when this record was calculated and inserted',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(last_populated)
 PARTITION BY toYYYYMM(date)

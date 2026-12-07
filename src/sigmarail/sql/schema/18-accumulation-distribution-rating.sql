@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS accumulation_distribution_rating
     `volume_ratio_score` Float32 COMMENT 'Up/Down volume ratio 50-day (20 points) - Cumulative buying pressure',
     `obv_score` Float32 COMMENT 'OBV SMA-stack score (+10/0/-10) - Rising/falling Granville OBV via sma50/150/200 of cumulative OBV [computed in transform 67]',
     `accumulation_distribution_rating` UInt8 COMMENT 'Institutional sponsorship rating (1-99) - The "I" in CAN SLIM [William O\'Neil]',
-    `lastupdated` DateTime DEFAULT now() COMMENT 'Timestamp when this record was calculated and inserted'
+    `lastupdated` DateTime DEFAULT now() COMMENT 'Timestamp when this record was calculated and inserted',
+    `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)
