@@ -31,22 +31,60 @@ function paramValue(spec: unknown): string | null {
   return typeof value === "number" || typeof value === "string" || typeof value === "boolean" ? String(value) : null;
 }
 
-/** "min_rs 80 → 85, Alpha rule a2": what the other tab changed that this tab does not have. */
+/** A literal expression's value as text (`{type: "lit", value: 50}` → "50"); null for anything else. */
+function literalValue(expr: unknown): string | null {
+  const node = expr as { type?: unknown } | null;
+  return node?.type === "lit" ? paramValue(node) : null;
+}
+
+const QUERY_PARTS: Record<string, string> = {
+  where: "Universe filters",
+  order_by: "Universe order",
+  fields: "Universe fields",
+  from: "Universe source",
+};
+
+/** What changed inside the Universe query: "limit 50 → 40", or the part's name (issue #513). */
+function describeQueryChange(before: unknown, after: unknown): string[] {
+  const b = (before ?? {}) as Record<string, unknown>;
+  const a = (after ?? {}) as Record<string, unknown>;
+  const parts: string[] = [];
+  for (const field of [...new Set([...Object.keys(b), ...Object.keys(a)])].sort()) {
+    if (canonical(b[field] ?? null) === canonical(a[field] ?? null)) continue;
+    const from = literalValue(b[field]);
+    const to = literalValue(a[field]);
+    if (field === "limit") {
+      parts.push(`limit ${from ?? (b[field] == null ? "none" : "expression")} → ${to ?? (a[field] == null ? "none" : "expression")}`);
+    } else {
+      parts.push(QUERY_PARTS[field] ?? `Universe query ${field.replace(/_/g, " ")}`);
+    }
+  }
+  return parts.length ? parts : ["Universe query"];
+}
+
+/** "min_rs 80 → 85, limit 50 → 40, Alpha rule a2": what the other tab changed that this tab does not have. */
 export function describeTabChanges(theirBase: V3Document, theirs: V3Document, mine: V3Document, limit = 3): string {
   const keys = otherTabEdits(theirBase, theirs, mine).filter((k) => !k.endsWith(".order"));
   const before = items(theirBase);
   const after = items(theirs);
-  const parts = keys.slice(0, limit).map((key) => {
+  const all = keys.flatMap((key) => {
     if (key.startsWith("params.")) {
       const from = paramValue(before[key]);
       const to = paramValue(after[key]);
       const name = key.slice(7);
-      if (from !== null && to !== null) return `${name} ${from} → ${to}`;
+      if (from !== null && to !== null) return [`${name} ${from} → ${to}`];
     }
-    if (key === "name") return `name “${String(after[key] ?? "")}”`;
-    return describeItemKey(key);
+    if (key.startsWith("portfolio.allocation.")) {
+      const from = literalValue(before[key]);
+      const to = literalValue(after[key]);
+      if (from !== null && to !== null) return [`${key.slice(21)} ${from} → ${to}`];
+    }
+    if (key === "universe.query") return describeQueryChange(before[key], after[key]);
+    if (key === "name") return [`name “${String(after[key] ?? "")}”`];
+    return [describeItemKey(key)];
   });
-  if (keys.length > limit) parts.push(`${keys.length - limit} more`);
+  const parts = all.slice(0, limit);
+  if (all.length > limit) parts.push(`${all.length - limit} more`);
   return parts.join(", ");
 }
 
