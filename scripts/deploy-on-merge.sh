@@ -85,11 +85,22 @@ running_revision() {
 busy_reason() {
   case "$1" in
     backtest-worker)
-      # Checked for real when the deploy takes the Docker slot (see take_slot); this only
-      # reports a running backtest early.
-      local holder
-      holder="$("$SLOT" status 2>/dev/null | sed -n 's/^held: [^|]*|\([^|]*\)|.*/\1/p')"
-      [ "$holder" = live ] && echo "a live backtest holds the Docker slot"
+      # Any holder of the Docker slot (a live backtest, a CI or local test run) defers the
+      # worker here, before its image is built (#503). take_slot is still the real check
+      # right before the worker is recreated. The reason names only the holder's kind, so
+      # it reads the same every run and the deferral is printed once.
+      local status holder
+      status="$("$SLOT" status 2>/dev/null)"
+      case "$status" in
+        held:*)
+          holder="$(printf '%s\n' "$status" | sed -n 's/^held: [^|]*|\([^|]*\)|.*/\1/p')"
+          case "$holder" in
+            live) echo "a live backtest holds the Docker slot" ;;
+            "") echo "the Docker slot is held" ;;
+            *) echo "a $holder run holds the Docker slot" ;;
+          esac
+          ;;
+      esac
       ;;
     data-updater)
       local top procs hold="${SIGMARAIL_DATA_UPDATER_HOLD:-/tmp/sigmarail-data-updater.hold}"
