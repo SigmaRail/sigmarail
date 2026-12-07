@@ -13,6 +13,10 @@ pytestmark = pytest.mark.django_db
 
 class _Client:
     closed = 0
+    time_limits = []
+
+    def __init__(self, *, time_limit=None):
+        _Client.time_limits.append(time_limit)
 
     def close(self):
         _Client.closed += 1
@@ -62,7 +66,12 @@ def test_history_passes_the_window_and_a_client_factory(user, tenant, tenant_mem
                           "end_date": "2026-11-28", "max_points": 30})
 
     assert response.status_code == 200, response.json()
-    assert seen == {"start": "2025-11-28", "end": "2026-11-28", "max_points": 30, "factory": _Client}
+    from apps.sigmarail_bridge.core_data import _screen_query_client
+
+    factory = seen.pop("factory")
+    assert seen == {"start": "2025-11-28", "end": "2026-11-28", "max_points": 30}
+    # The factory gives clients limited to the screen time limit (#420).
+    assert factory is _screen_query_client
 
 
 def test_invalid_requests_are_400(user, tenant, tenant_membership_factory):
@@ -93,3 +102,23 @@ def test_warehouse_failure_is_502(user, tenant, tenant_membership_factory):
                          {"document": example("spy-buy-and-hold"), "start_date": "2025-11-28",
                           "end_date": "2026-11-28"})
     assert response.status_code == 502
+
+
+def test_universe_query_past_the_time_limit_is_a_clear_503(user, tenant, tenant_membership_factory, settings):
+    from clickhouse_connect.driver.exceptions import DatabaseError
+
+    settings.SIGMARAIL_SCREEN_QUERY_TIME_LIMIT_SECONDS = 7
+
+    def slow(*args, **kwargs):
+        raise DatabaseError("Code: 159. DB::Exception: Timeout exceeded: maximum: 7000 ms. (TIMEOUT_EXCEEDED)")
+
+    _Client.time_limits = []
+    with patch("apps.sigmarail_bridge.core_data._clickhouse_client", _Client), \
+            patch("sigmarail.universe_v3_results.universe_history", slow):
+        response = _post(user, tenant, tenant_membership_factory, "/api/strategy/v3/universe/history",
+                         {"document": example("spy-buy-and-hold"), "start_date": "2025-11-28",
+                          "end_date": "2026-11-28"})
+    assert response.status_code == 503
+    assert response.json()["code"] == "query_time_limit"
+    assert response.json()["time_limit_seconds"] == 7
+    assert _Client.time_limits == [7]

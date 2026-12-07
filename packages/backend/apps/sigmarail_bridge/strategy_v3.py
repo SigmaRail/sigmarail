@@ -53,18 +53,23 @@ def _iso_date(body: dict, key: str) -> str | None:
 
 
 def _universe_result(run, label: str) -> Response:
-    """Run ``run(client_factory)``; an invalid document or query is 400, a warehouse failure 502."""
+    """Run ``run(client_factory)``; an invalid document or query is 400, a warehouse failure 502.
+
+    A query past the screen time limit is a clear 503 with ``code: query_time_limit`` (#420).
+    """
     from sigmarail.universe_v3 import UniverseQueryError
 
-    from .core_data import _clickhouse_client
+    from .core_data import _screen_query_client, is_query_time_limit_error, query_time_limit_response
 
     try:
-        return Response(run(_clickhouse_client))
+        return Response(run(_screen_query_client))
     except UniverseQueryError as exc:
         return Response({"detail": str(exc), "diagnostics": exc.diagnostics}, status=status.HTTP_400_BAD_REQUEST)
     except (ValidationError, ValueError, TypeError, KeyError, AttributeError) as exc:
         return Response({"detail": f"not a valid version 3 document: {exc}"}, status=status.HTTP_400_BAD_REQUEST)
-    except Exception:
+    except Exception as exc:
+        if is_query_time_limit_error(exc):
+            return query_time_limit_response(f"universe {label} query")
         logger.exception("SigmaRail v3 universe %s failed", label)
         return Response({"detail": f"The v3 universe {label} is unavailable."}, status=status.HTTP_502_BAD_GATEWAY)
 
