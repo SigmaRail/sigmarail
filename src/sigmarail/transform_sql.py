@@ -111,6 +111,16 @@ class TransformSpec:
     def deprecated(self) -> bool:
         return bool(self.config.get("deprecated"))
 
+    @property
+    def lineage(self):
+        """The view's ADR 0068 lineage keys (``refresh_scope.TransformLineage``).
+
+        Raises ValueError when a key is missing or malformed.
+        """
+        from sigmarail.refresh_scope import transform_lineage
+
+        return transform_lineage(self.config, self.target)
+
 
 def _rewrite_sql_database_qualifier(sql_content: str) -> str:
     """Rewrite the SigmaRail database qualifier for isolated test databases."""
@@ -697,6 +707,19 @@ def transform_catalog(client) -> List[TransformSpec]:
         except Exception as e:
             logger.warning("Could not parse registered transform %s: %s", name, e)
     specs.sort(key=lambda s: (s.order, s.view_name or ""))
+    undeclared = []
+    for spec in specs:
+        try:
+            spec.lineage
+        except ValueError as e:
+            undeclared.append(f"{spec.view_name} ({e})")
+    if undeclared:
+        # Views registered before their COMMENT declared lineage still run; the
+        # lineage driver (ADR 0068) needs them re-registered (--register-views).
+        logger.warning(
+            "%d registered transform view(s) declare no valid lineage: %s",
+            len(undeclared), "; ".join(undeclared),
+        )
     return specs
 
 

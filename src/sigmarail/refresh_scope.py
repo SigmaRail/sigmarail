@@ -27,6 +27,7 @@ rows each night without changing them, and such a restamp refreshes nothing.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Set
@@ -349,10 +350,163 @@ def transform_benchmarks(config: Optional[Mapping[str, Any]]) -> List[str]:
 
 
 def transform_lookahead_sessions(config: Optional[Mapping[str, Any]]) -> int:
-    """Sessions a transform reads after each output date (forward windows)."""
+    """Sessions a transform reads after each output date (forward windows).
+
+    The refresh plan needs a bounded window. A view that declares
+    ``"lookahead_sessions": "all"`` (its rows depend on every later source
+    row, such as the fundamentals tables dated by ``calendardate``) has
+    none, and asking for one is an error.
+    """
     if not config:
         return 0
-    return int(config.get("lookahead_sessions") or 0)
+    value = config.get("lookahead_sessions")
+    if value == ALL:
+        raise ValueError("lookahead_sessions is 'all': the transform reads every later row")
+    return int(value or 0)
+
+
+# --- lineage (ADR 0068 rule 4) -------------------------------------------------
+
+#: The keys every transform view's COMMENT declares for the populate's lineage.
+LINEAGE_KEYS = ("sources", "grain", "lookback", "lookahead_sessions", "benchmarks", "reads")
+
+#: ``lookback`` / ``lookahead_sessions`` value for "every earlier (later) row".
+ALL = "all"
+
+_DAYS = re.compile(r"^(\d+)d$")
+
+
+@dataclass(frozen=True)
+class Lookback:
+    """How far before a piece's first date its rows read their sources.
+
+    ``unit`` is ``"all"`` (every earlier row: an unbounded window, an as-of
+    join or a value carried forward from the target's own earlier rows),
+    ``"sessions"`` or ``"days"`` (calendar days, as the views' ``INTERVAL``
+    filters are written).
+    """
+
+    unit: str
+    count: int = 0
+
+    @property
+    def unbounded(self) -> bool:
+        return self.unit == ALL
+
+
+@dataclass(frozen=True)
+class SourceRead:
+    """The columns a transform reads from one source, besides its sorting key.
+
+    ``by_date`` marks a per-ticker transform that reads the source across
+    tickers on the same dates (a cross-sectional column such as a sector
+    percentile): its pieces take the source's date pieces as inputs.
+    """
+
+    columns: tuple
+    by_date: bool = False
+
+
+@dataclass(frozen=True)
+class TransformLineage:
+    """A transform's declared lineage keys (ADR 0068 rule 4).
+
+    ``reads`` names every table the view reads, including its own target
+    when the view reads its earlier rows (a carried-forward state, a stored
+    cross-sectional column in a scoped run, or today's freshness check).
+    The target is not listed in ``sources``, which orders the schedule.
+    ``lookahead_sessions`` is None for ``"all"``.
+    """
+
+    target: Optional[str]
+    sources: tuple
+    grain: str
+    lookback: Lookback
+    lookahead_sessions: Optional[int]
+    benchmarks: tuple
+    reads: Mapping[str, SourceRead]
+
+    @property
+    def self_read(self) -> Optional[SourceRead]:
+        return self.reads.get(self.target) if self.target else None
+
+
+def _parse_lookback(value: Any) -> Lookback:
+    if value == ALL:
+        return Lookback(ALL)
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return Lookback("sessions", value)
+    if isinstance(value, str):
+        m = _DAYS.match(value.strip())
+        if m:
+            return Lookback("days", int(m.group(1)))
+    raise ValueError(
+        f"lookback must be 'all', a number of sessions or '<n>d' calendar days, got {value!r}"
+    )
+
+
+def _parse_lookahead(value: Any) -> Optional[int]:
+    if value == ALL:
+        return None
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    raise ValueError(f"lookahead_sessions must be 'all' or a number of sessions, got {value!r}")
+
+
+def _parse_read(source: str, value: Any, grain: str) -> SourceRead:
+    by = None
+    columns = value
+    if isinstance(value, Mapping):
+        unknown = set(value) - {"columns", "by"}
+        if unknown:
+            raise ValueError(f"reads.{source} has unknown keys {sorted(unknown)}")
+        columns = value.get("columns")
+        by = value.get("by")
+        if by != "date":
+            raise ValueError(f"reads.{source}.by must be 'date', got {by!r}")
+        if grain != "ticker":
+            raise ValueError(f"reads.{source} is 'by: date' but the transform's grain is {grain!r}")
+    if not isinstance(columns, list) or not all(isinstance(c, str) and c for c in columns):
+        raise ValueError(f"reads.{source} must list column names")
+    if len(set(columns)) != len(columns):
+        raise ValueError(f"reads.{source} lists a column twice")
+    return SourceRead(tuple(columns), by_date=by == "date")
+
+
+def transform_lineage(config: Optional[Mapping[str, Any]], target: Optional[str] = None) -> TransformLineage:
+    """Parse and check a view's lineage keys. Raises ValueError naming what is wrong."""
+    config = config or {}
+    missing = [k for k in LINEAGE_KEYS if k not in config]
+    if missing:
+        raise ValueError(f"missing lineage keys: {', '.join(missing)}")
+    target = target or config.get("target")
+    sources = config["sources"]
+    if not isinstance(sources, list) or not all(isinstance(s, str) and s for s in sources):
+        raise ValueError("sources must list table names")
+    grain = transform_grain(config)
+    if grain is None:
+        raise ValueError(f"grain must be one of {GRAINS}, got None")
+    benchmarks = config["benchmarks"]
+    if not isinstance(benchmarks, list) or not all(isinstance(t, str) and t for t in benchmarks):
+        raise ValueError("benchmarks must list tickers")
+    reads = config["reads"]
+    if not isinstance(reads, Mapping):
+        raise ValueError("reads must map each source to the columns read from it")
+    undeclared = sorted(set(reads) - set(sources) - ({target} if target else set()))
+    if undeclared:
+        raise ValueError(f"reads names tables that are not sources: {', '.join(undeclared)}")
+    unread = [s for s in sources if s not in reads]
+    if unread:
+        raise ValueError(f"reads omits sources: {', '.join(unread)}")
+    return TransformLineage(
+        target=target,
+        sources=tuple(sources),
+        grain=grain,
+        lookback=_parse_lookback(config["lookback"]),
+        lookahead_sessions=_parse_lookahead(config["lookahead_sessions"]),
+        benchmarks=tuple(benchmarks),
+        reads={s: _parse_read(s, v, grain) for s, v in reads.items()},
+    )
 
 
 def price_derived_targets(sources_by_target: Mapping[str, Iterable[str]]) -> Set[str]:
