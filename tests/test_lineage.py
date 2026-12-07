@@ -1,0 +1,236 @@
+"""Unit tests of the lineage driver's planning (ADR 0068 rules 5 and 9; #412). No ClickHouse."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from sigmarail import lineage
+from sigmarail.lineage import Chunk, Node, Staleness, plan_chunks, split_range, staleness_sql, summarise
+from sigmarail.refresh_scope import Lookback, SourceRead, TransformLineage
+
+TODAY = date(2024, 12, 31)  # months from 2023, years before
+
+
+def _node(target="daily_metrics", kind="ticker_period", *, scoped=True, ranged=True,
+          lookback=Lookback("all"), lookahead=0, benchmarks=(), sources=("sep",)):
+    grain = "ticker" if kind == "ticker_period" else "date"
+    reads = {s: SourceRead(("close",)) for s in sources}
+    return Node(
+        spec=None,
+        lineage=TransformLineage(target, tuple(sources), grain, lookback, lookahead, tuple(benchmarks), reads),
+        target=target, kind=kind, date_column="date", keys=["ticker", "date"], columns=[], final=True,
+        scoped=scoped, ranged=ranged, code_fp=12345,
+    )
+
+
+def _month(ticker, year, month):
+    start = date(year, month, 1)
+    end = date(year + (month == 12), month % 12 + 1, 1)
+    return ticker, start, date.fromordinal(end.toordinal() - 1)
+
+
+def _year(ticker, year):
+    return ticker, date(year, 1, 1), date(year, 12, 31)
+
+
+# --- chunks ------------------------------------------------------------------------------------
+
+
+def test_split_range_ends_per_ticker_ranges_on_piece_ends():
+    assert split_range(date(2021, 1, 1), date(2023, 3, 31), 365, per_ticker=True, today=TODAY) == [
+        (date(2021, 1, 1), date(2021, 12, 31)),
+        (date(2022, 1, 1), date(2022, 12, 31)),
+        (date(2023, 1, 1), date(2023, 3, 31)),
+    ]
+    assert split_range(date(2023, 1, 1), date(2023, 3, 31), 45, per_ticker=True, today=TODAY) == [
+        (date(2023, 1, 1), date(2023, 2, 28)),
+        (date(2023, 3, 1), date(2023, 3, 31)),
+    ]
+    assert split_range(date(2024, 1, 1), date(2024, 1, 10), 4, per_ticker=False, today=TODAY) == [
+        (date(2024, 1, 1), date(2024, 1, 4)), (date(2024, 1, 5), date(2024, 1, 8)), (date(2024, 1, 9), date(2024, 1, 10)),
+    ]
+    assert split_range(date(2024, 1, 1), date(2024, 1, 10), None, per_ticker=False, today=TODAY) == [
+        (date(2024, 1, 1), date(2024, 1, 10)),
+    ]
+
+
+def test_a_scoped_view_runs_one_ticker_batch_per_stale_span():
+    keys = [_year("AAA", 2021), _year("AAA", 2022), _month("AAA", 2024, 12),
+            _month("BBB", 2024, 12), _month("CCC", 2024, 12), _month("DDD", 2024, 11), _month("DDD", 2024, 12)]
+    chunks = plan_chunks(_node(), keys, TODAY, chunk_days=365, scoped_days=2920, ticker_batch=1)
+    assert chunks == [
+        Chunk(date(2021, 1, 1), date(2024, 12, 31), ("AAA",)),
+        Chunk(date(2024, 11, 1), date(2024, 12, 31), ("DDD",)),
+        Chunk(date(2024, 12, 1), date(2024, 12, 31), ("BBB",)),
+        Chunk(date(2024, 12, 1), date(2024, 12, 31), ("CCC",)),
+    ]
+    batched = plan_chunks(_node(), keys[3:5], TODAY, chunk_days=365, scoped_days=2920, ticker_batch=250)
+    assert batched == [Chunk(date(2024, 12, 1), date(2024, 12, 31), ("BBB", "CCC"))]
+
+
+def test_an_unscoped_per_ticker_view_runs_every_ticker_over_the_merged_spans():
+    keys = [_month("AAA", 2024, 11), _month("BBB", 2024, 12), _year("CCC", 2021)]
+    assert plan_chunks(_node(scoped=False), keys, TODAY, chunk_days=None) == [
+        Chunk(date(2021, 1, 1), date(2021, 12, 31)),
+        Chunk(date(2024, 11, 1), date(2024, 12, 31)),
+    ]
+
+
+def test_a_date_grain_view_runs_stale_dates_merged_across_a_week():
+    days = [date(2024, 12, d) for d in (2, 3, 9, 30)] + [date(2024, 6, 3)]
+    keys = [("", d, d) for d in days]
+    assert plan_chunks(_node(kind="date"), keys, TODAY, chunk_days=None) == [
+        Chunk(date(2024, 6, 3), date(2024, 6, 3)),
+        Chunk(date(2024, 12, 2), date(2024, 12, 9)),
+        Chunk(date(2024, 12, 30), date(2024, 12, 30)),
+    ]
+
+
+def test_a_view_without_date_parameters_rewrites_its_whole_target():
+    keys = [("", date(2024, 12, 2), date(2024, 12, 2))]
+    assert plan_chunks(_node(kind="date", ranged=False), keys, TODAY, chunk_days=None) == [Chunk(*lineage.WHOLE_RANGE)]
+    assert plan_chunks(_node(), [], TODAY, chunk_days=30) == []
+
+
+def test_chunk_conditions_keep_whole_pieces_and_scope_tickers():
+    chunk = Chunk(date(2024, 11, 1), date(2024, 12, 31), ("AAA", "B'B"))
+    assert lineage.chunk_restrict(chunk) == (
+        "period_start >= toDate('2024-11-01') AND period_end <= toDate('2024-12-31') AND ticker IN ('AAA', 'B\\'B')"
+    )
+    assert lineage.chunk_rows(_node(), chunk) == (
+        "`date` BETWEEN toDate('2024-11-01') AND toDate('2024-12-31') AND toString(`ticker`) IN ('AAA', 'B\\'B')"
+    )
+
+
+# --- the staleness query -----------------------------------------------------------------------
+
+
+def _inputs():
+    return [lineage.SourceInput("sep", "ticker", "ticker_period", 7),
+            lineage.SourceInput("daily_price_sequence", "date", "date", 9),
+            lineage.SourceInput("tickers", "ticker", "ticker", 3),
+            lineage.SourceInput("gone", "none", "")]
+
+
+def test_the_staleness_query_reads_only_build_state_and_names_each_cause():
+    sql = staleness_sql(_node(sources=("sep", "daily_price_sequence", "tickers", "gone"), benchmarks=("SPY",)), _inputs())
+    assert "FROM build_state FINAL" in sql
+    for table in ("sep", "daily_price_sequence", "tickers"):
+        assert f"`table` = '{table}'" in sql
+    assert "FROM sep" not in sql and "FROM daily_metrics" not in sql, "no data is scanned"
+    for cause in ("'new'", "'code'", "'input:'", "'orphan'"):
+        assert cause in sql
+    assert "rcode != 12345" in sql
+    assert "arrayDistinct([ticker, 'SPY'])" in sql, "benchmarks' pieces are inputs"
+    assert "fp_cols[7]" in sql and "fp_cols[9]" in sql, "readers compare the columns they read"
+    assert "toDate32('1900-01-01') AS lo" in sql, "lookback all"
+    assert "'gone', toUInt64(0)" in sql
+
+
+def test_windows_follow_lookback_and_lookahead():
+    days = staleness_sql(_node(lookback=Lookback("days", 400), lookahead=None), _inputs()[:1])
+    assert "toDate32(period_start) - 400 AS lo" in days and "toDate32('2299-12-31') AS hi" in days
+    sessions = staleness_sql(_node(lookback=Lookback("sessions", 4), lookahead=5), _inputs()[:1])
+    assert f"toDate32(period_start) - {lineage.sessions_to_days(4)} AS lo" in sessions
+    assert f"toDate32(period_end) + {lineage.sessions_to_days(5)} AS hi" in sessions
+    assert lineage.sessions_to_days(0) == 0
+    assert lineage.sessions_to_days(252) >= 365, "a year of sessions covers a calendar year"
+
+
+def test_a_chunk_or_key_query_reports_no_orphans():
+    node = _node()
+    assert "'orphan'" not in staleness_sql(node, _inputs()[:1], restrict="ticker IN ('A')", all_rows=True)
+    keyed = staleness_sql(node, _inputs()[:1], keys=[("A", date(2024, 1, 1), date(2024, 1, 31))], all_rows=True)
+    assert "'orphan'" not in keyed and "('A', toDate('2024-01-01'), toDate('2024-01-31'))" in keyed
+    assert "WHERE cause != ''" not in keyed
+
+
+def test_the_code_fingerprint_ignores_layout_and_comments():
+    one = lineage.code_fingerprint("SELECT a,\n  b -- note\nFROM t;")
+    assert one == lineage.code_fingerprint("SELECT a, b FROM t")
+    assert one == lineage.code_fingerprint("/* header */ SELECT a,   b FROM t")
+    assert one != lineage.code_fingerprint("SELECT a, b + 1 FROM t")
+
+
+# --- plan output -------------------------------------------------------------------------------
+
+
+def test_summarise_counts_causes_and_sources():
+    assert summarise({}) == "current"
+    assert summarise({"new": 3, "input:sep": 2, "input:sfp": 1, "code": 4, "orphan": 1}) == (
+        "11 stale: new 3, code 4, input 3 (sep 2, sfp 1), orphan 1"
+    )
+
+
+def test_plan_prints_counts_by_cause_and_writes_nothing(monkeypatch):
+    nodes = [_node("daily_prices"), _node("daily_metrics"), _node("broad_market_breadth", kind="date")]
+    found = {
+        "daily_prices": Staleness(nodes[0], {_month("A", 2024, 12): "input:sep"}, []),
+        "daily_metrics": Staleness(nodes[1], {_month("A", 2024, 12): "new", _month("B", 2024, 12): "code"},
+                                   [_month("OLD", 2024, 12)]),
+        "broad_market_breadth": Staleness(nodes[2], {}, []),
+    }
+
+    class NoWrites:
+        def command(self, *a, **k):
+            raise AssertionError("the plan writes nothing")
+
+        insert = command
+
+    driver = object.__new__(lineage.Driver)
+    driver.client, driver.nodes, driver.effective, driver.settings = NoWrites(), nodes, TODAY, {}
+    lines = []
+    driver.log = lines.append
+    monkeypatch.setattr(lineage.Driver, "_inputs", lambda self, node: [])
+    monkeypatch.setattr(lineage, "find_stale", lambda client, node, inputs, settings=None: found[node.target])
+    results = driver.plan()
+    assert lines[0] == "🧭 Lineage plan (periods as of 2024-12-31):"
+    assert lines[1:4] == [
+        "🧭   daily_prices: 1 stale: input 1 (sep 1)",
+        "🧭   daily_metrics: 3 stale: new 1, code 1, orphan 1",
+        "🧭   broad_market_breadth: current",
+    ]
+    assert [r.counts for r in results] == [{"input:sep": 1}, {"new": 1, "code": 1, "orphan": 1}, {}]
+
+
+# --- switch and lock ---------------------------------------------------------------------------
+
+
+def test_the_driver_is_off_unless_asked_for(monkeypatch):
+    from sigmarail.populate import DataPopulator
+
+    monkeypatch.delenv("SIGMARAIL_POPULATE_LINEAGE", raising=False)
+    assert DataPopulator._lineage_enabled(None) is False
+    assert DataPopulator._lineage_enabled(True) is True
+    monkeypatch.setenv("SIGMARAIL_POPULATE_LINEAGE", "1")
+    assert DataPopulator._lineage_enabled(None) is True
+    assert DataPopulator._lineage_enabled(False) is False
+
+
+def test_one_populate_holds_the_lock(tmp_path):
+    path = tmp_path / "populate-db.lock"
+    with lineage.populate_lock(path):
+        with pytest.raises(RuntimeError, match="another populate holds the lock"):
+            with lineage.populate_lock(path):
+                pass
+    with lineage.populate_lock(path):
+        pass
+
+
+def test_rollover_is_due_once_a_year_has_aged_out():
+    assert not lineage.rollover_due(TODAY, TODAY)
+    assert lineage.rollover_due(TODAY, date(2025, 1, 2))
+    assert not lineage.rollover_due(date(2025, 1, 2), date(2025, 12, 31))
+
+
+def test_a_per_ticker_transform_reading_its_only_source_by_date_expects_that_sources_pieces():
+    node = _node("screener_forward_returns_daily", sources=("screener_price_tech_daily",))
+    by_date = [lineage.SourceInput("screener_price_tech_daily", "date", "date", 5, ticker_pieces=True)]
+    sql = lineage.expected_sql(node, by_date)
+    assert "`table` IN ('screener_price_tech_daily') AND kind = 'ticker_period'" in sql
+    none = [lineage.SourceInput("screener_price_tech_daily", "none", "")]
+    assert "`table` = 'screener_forward_returns_daily'" in lineage.expected_sql(node, none), (
+        "with no source state, only what is recorded"
+    )

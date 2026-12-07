@@ -1,4 +1,0 @@
-# Legacy schema 2, not for new strategies: what it produces cannot be saved or run. Use GetSigmaRailStrategyAuthoring and ValidateSigmaRailStrategy instead. Convert a LEAN-compatible portfolio spec into an editable PortfolioDocument AST.
-query DecompileSigmaRailStrategyPortfolio($tenantId: ID!, $spec: GenericScalar!) {
-  sigmarailStrategyDecompilePortfolio(tenantId: $tenantId, spec: $spec)
-}

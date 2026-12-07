@@ -12,6 +12,7 @@ import type {
   ScreenTemplateSummary,
 } from "../types";
 import { authenticatedFetch } from "./authenticatedFetch";
+import { readResponse } from "./httpErrors";
 
 export type CatalogTemplateDetail = ScreenTemplateSummary & {
   title?: string;
@@ -29,11 +30,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers,
   });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Request failed ${res.status}: ${text}`);
-  }
-  return (await res.json()) as T;
+  return (await readResponse(res)) as T;
 }
 
 export async function fetchStrategyFactors(): Promise<Record<string, FactorInfo>> {

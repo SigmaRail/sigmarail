@@ -13,6 +13,37 @@ from pathlib import Path
 import pytest
 
 
+def wait_for_clickhouse_http(port: int, timeout: float = 120.0, interval: float = 0.5) -> None:
+    """Wait until the test ClickHouse answers over HTTP on the host port.
+
+    The image's entrypoint first runs a temporary server bound to 127.0.0.1 to
+    create CLICKHOUSE_DB, then stops it and starts the real one. The Compose
+    healthcheck runs inside the container, so it can pass against that
+    temporary server while the published port still drops connections (#478).
+    """
+    import http.client
+    import urllib.error
+    import urllib.request
+
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    url = f"http://127.0.0.1:{port}/?query=SELECT%201"
+    deadline = time.monotonic() + timeout
+    last_error: object = None
+    while True:
+        try:
+            with opener.open(url, timeout=5) as response:
+                if response.read().strip() == b"1":
+                    return
+                last_error = f"unexpected answer {response.status}"
+        except (OSError, urllib.error.URLError, http.client.HTTPException) as exc:
+            last_error = exc
+        if time.monotonic() >= deadline:
+            raise TimeoutError(
+                f"Test ClickHouse on port {port} did not answer SELECT 1 within {timeout:.0f}s: {last_error}"
+            )
+        time.sleep(interval)
+
+
 def pytest_sessionstart(session):
     """Make every test session fail closed against non-test databases."""
     os.environ["SIGMARAIL_MODE"] = "test"
@@ -159,6 +190,10 @@ def sigmarail_clickhouse_service(request, pytestconfig, sigmarail_synthetic_data
             "Docker Compose did not report the test ClickHouse ports "
             f"(http={http_port}, native={native_port}); refusing to fall back to a default ClickHouse."
         )
+    try:
+        wait_for_clickhouse_http(http_port)
+    except TimeoutError as exc:
+        pytest.fail(str(exc))
     compose_file = str(pytestconfig.rootpath / "docker-compose.test.yml")
     project = request.getfixturevalue("docker_compose_project_name")
     container_result = subprocess.run(

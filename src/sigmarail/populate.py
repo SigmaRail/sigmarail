@@ -42,11 +42,13 @@ from sigmarail.transform_sql import (
     parse_header_config,
     parse_transform,
     register_all_transform_views,
+    register_transform_view,
     transform_catalog,
     view_name_for,
 )
 from sigmarail import ch_deletes
 from sigmarail import fingerprints
+from sigmarail import lineage
 from sigmarail.refresh_scope import (
     PRICE_SOURCES,
     PendingPlan,
@@ -1461,10 +1463,12 @@ class DataPopulator:
                 "build_state does not exist: load the schema before populating (ADR 0068 rule 8)"
             )
         specs = self._get_transform_specs(None)
+        # Periods are cut as the lineage driver cuts them, so that the first run of a year does not
+        # merge last year's month pieces before the rollover (ADR 0068 rule 11).
         return fingerprints.fingerprint_sources(
             self.client,
             specs,
-            today or date.today(),
+            today or lineage.effective_today(self.client, date.today()),
             settings=self._populate_query_settings(),
             log=lambda line: (logger.info(line), print(line, flush=True)),
         )
@@ -1477,8 +1481,12 @@ class DataPopulator:
         force_refresh: bool = False,
         plan_only: bool = False,
         tickers: Optional[List[str]] = None,
+        lineage: Optional[bool] = None,
     ) -> bool:
         """Populate metrics tables.
+
+        ``lineage`` (default: ``SIGMARAIL_POPULATE_LINEAGE=1``) runs the lineage driver of ADR 0068
+        instead of the refresh plan: see :meth:`_populate_lineage`.
 
         ``tickers`` limits a manual run (``--start-date`` or
         ``--force-refresh``) to those tickers: each transform must be
@@ -1534,6 +1542,11 @@ class DataPopulator:
                 logger.warning("No SQL files found to process")
                 print("⚠️ No SQL files found to process", flush=True)
                 return True
+
+            if self._lineage_enabled(lineage):
+                return self._populate_lineage(
+                    sql_files, explicit_start, end_date, plan_only=plan_only, manual=manual,
+                )
 
             if not plan_only:
                 self.fingerprint_sources()
@@ -1592,6 +1605,98 @@ class DataPopulator:
         except Exception as e:
             logger.error(f"Error during metrics population: {e}")
             raise
+
+    @staticmethod
+    def _lineage_enabled(requested: Optional[bool]) -> bool:
+        """The lineage driver runs when asked for, or when ``SIGMARAIL_POPULATE_LINEAGE=1``.
+
+        Off by default until the Operator bootstraps ``build_state`` (#413): with no state rows
+        every piece is ``new``, so the first lineage run is a full rebuild.
+        """
+        if requested is not None:
+            return bool(requested)
+        return os.environ.get("SIGMARAIL_POPULATE_LINEAGE", "").strip() == "1"
+
+    def _view_bodies(self) -> Dict[str, str]:
+        """Each view's ``SELECT`` as its source file writes it: what the code fingerprint hashes.
+
+        The stored view is ClickHouse's reformatting of it, which can change with the server's
+        version; every run registers the views from these files first.
+        """
+        return {
+            spec.view_name: spec.body
+            for spec in discover_transform_specs(modules=self.modules)
+            if spec.view_name
+        }
+
+    def _register_scheduled_views(self, specs: List[TransformSpec]) -> None:
+        """Register each scheduled view from its source file, replacing the stored one.
+
+        The schema load creates only missing views, and the code fingerprint hashes the file:
+        the view that runs must be the one the file defines (ADR 0068 rule 5).
+        """
+        scheduled = {spec.view_name for spec in specs if spec.view_name}
+        for spec in discover_transform_specs(modules=self.modules):
+            if spec.view_name in scheduled and spec.shape == 'view':
+                register_transform_view(self.client, spec)
+
+    def _lineage_lock_path(self) -> Path:
+        plan = self._pending_plan_path()
+        return plan.with_name(plan.name.replace("refresh-plan-unfinished-", "populate-").replace(".json", ".lock"))
+
+    def _populate_lineage(
+        self,
+        specs: List[TransformSpec],
+        start_date: Optional[str],
+        end_date: str,
+        *,
+        plan_only: bool,
+        manual: bool,
+    ) -> bool:
+        """Populate by recorded lineage (ADR 0068 rules 5-9 and 11; #412).
+
+        Under the populate lock: fingerprint the sources, delete the state of tables no longer in
+        the schedule, then rebuild each transform's stale pieces in schedule order. A manual run
+        (``--force-refresh``, ``--start-date``, ``--tickers``) rebuilds the pieces its range and
+        tickers overlap instead, and records their state, so the transforms below are stale for
+        the next run. A run of the whole schedule then merges an aged-out year's month pieces
+        when nothing is stale. ``plan_only`` prints the stale counts by cause and writes nothing.
+        """
+        if not fingerprints.table_exists(self.client, "build_state"):
+            raise RuntimeError("build_state does not exist: load the schema before populating (ADR 0068)")
+        today = getattr(self, "_lineage_today", None) or date.today()
+        all_specs = self._get_transform_specs(None)
+        bodies = self._view_bodies()
+
+        def log(line: str) -> None:
+            logger.info(line)
+            print(line, flush=True)
+
+        if plan_only:
+            effective = lineage.effective_today(self.client, today)
+            lineage.Driver(self, specs, all_specs, effective, today, bodies=bodies, log=log).plan()
+            return True
+        with lineage.populate_lock(self._lineage_lock_path()):
+            effective = lineage.effective_today(self.client, today)
+            self.fingerprint_sources(today=effective)
+            keep = {spec.target for spec in all_specs if spec.target}
+            keep |= {plan.table for plan in fingerprints.source_plans(all_specs)}
+            lineage.drop_unscheduled_state(self.client, keep, log)
+            self._register_scheduled_views(all_specs)
+            driver = lineage.Driver(self, specs, all_specs, effective, today, bodies=bodies, log=log)
+            if manual:
+                start = _to_date(start_date or self.FULL_HISTORY_START)
+                driver.run(manual=(start, _to_date(end_date), getattr(self, "_manual_scope", None)))
+            else:
+                driver.run()
+                if {s.target for s in specs} >= {s.target for s in all_specs}:
+                    driver.rollover()
+        self._warn_on_empty_targets(specs)
+        if any(spec.target == 'screener_price_tech_daily' for spec in specs):
+            self._verify_screener_price_tech_coverage(end_date, tickers=getattr(self, '_manual_scope', None))
+        self._refresh_screens()
+        logger.info("Metrics population process finished (lineage).")
+        return True
 
     def _run_freshness_transform(
         self,
@@ -2169,6 +2274,14 @@ def main():
         help='Fingerprint every loaded source a transform reads into build_state (ADR 0068 rule 8), then exit.',
     )
     parser.add_argument(
+        '--lineage',
+        action='store_true',
+        help=(
+            'Rebuild the stale pieces recorded in build_state (ADR 0068) instead of following the refresh '
+            'plan. Also on with SIGMARAIL_POPULATE_LINEAGE=1. With --plan: print stale counts by cause.'
+        ),
+    )
+    parser.add_argument(
         '--tickers',
         nargs='+',
         metavar='TICKER',
@@ -2316,6 +2429,12 @@ def main():
                 for table in tables_to_drop:
                     logger.info(f"Dropping table: {table}")
                     populator.client.command(f"DROP TABLE IF EXISTS {table}")
+                # Their recorded pieces go too, or the lineage driver would find them current.
+                if fingerprints.table_exists(populator.client, "build_state"):
+                    populator.client.command(
+                        "DELETE FROM build_state WHERE `table` IN ("
+                        + ", ".join(fingerprints.quote_string(t) for t in tables_to_drop) + ")"
+                    )
 
                 logger.info("Tables dropped successfully")
 
@@ -2342,6 +2461,7 @@ def main():
                 force_refresh=(args.force_refresh or args.rebuild),
                 plan_only=bool(args.plan),
                 tickers=scoped_tickers,
+                lineage=True if args.lineage else None,
             )
 
             if not metrics_processed_range:

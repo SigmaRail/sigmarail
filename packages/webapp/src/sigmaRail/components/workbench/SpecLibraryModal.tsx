@@ -7,6 +7,7 @@ import { fetchCatalogTemplates } from "../../api/strategy";
 import type { BacktestSpecSummary } from "../../types";
 import { CopyIdBadge } from "../CopyIdBadge";
 import { RequestError, RequestPending } from "../RequestState";
+import { describeSaved, describeTrades, kindLabel } from "./libraryCard";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Input } from "@sb/webapp-core/components/ui/input";
 import {
@@ -70,7 +71,6 @@ export function SpecLibraryModal({
     "catalog",
   ]);
   const [schemaFilters, setSchemaFilters] = useState<Array<"v3" | "legacy">>(DEFAULT_SCHEMA_FILTERS);
-  const [alphaFilters, setAlphaFilters] = useState<string[] | null>(null);
   const [inspectingJsonSpec, setInspectingJsonSpec] = useState<BacktestSpecSummary | null>(null);
 
   const toggleCategoryFilter = (filter: "strategies" | "templates" | "catalog", checked: boolean) => {
@@ -83,20 +83,10 @@ export function SpecLibraryModal({
       checked ? [...new Set([...current, filter])] : current.filter((value) => value !== filter),
     );
   };
-  const toggleAlphaFilter = (filter: string, checked: boolean) => {
-    setAlphaFilters((current) => {
-      const selected = current ?? alphaModels;
-      const next = checked
-        ? [...new Set([...selected, filter])]
-        : selected.filter((value) => value !== filter);
-      return next.length === alphaModels.length ? null : next;
-    });
-  };
   const resetFilters = () => {
     setSearchTerm("");
     setCategoryFilters(["strategies", "templates", "catalog"]);
     setSchemaFilters(DEFAULT_SCHEMA_FILTERS);
-    setAlphaFilters(null);
   };
 
   const catalogQuery = useQuery({
@@ -121,12 +111,12 @@ export function SpecLibraryModal({
         .map((row) => ({
           ir_id: `catalog:${row.id}`,
           title: row.label,
-          notes: [row.description, row.why, row.how].filter(Boolean).join(" "),
+          // The catalog's description and notes are written for developers (runtime fields,
+          // gate names): a card shows its plain summary instead (issue #471).
+          notes: "",
           category: "catalog",
           is_system: true,
           is_template: true,
-          alpha_type: "SigmaRailScreenerAlphaModel",
-          universe_type: "SigmaRailClickHouseUniverseSelection",
           catalog_template_id: row.id,
           has_pipeline: true,
           // Catalog templates are schema 2 presets (ADR 0025).
@@ -147,15 +137,6 @@ export function SpecLibraryModal({
     }
     return merged;
   }, [chSpecsQuery.data, catalogSpecs]);
-
-  // Extract unique alpha models for filtering
-  const alphaModels = useMemo(() => {
-    const s = new Set<string>();
-    for (const spec of allSpecs) {
-      if (spec.alpha_type) s.add(spec.alpha_type);
-    }
-    return Array.from(s).sort();
-  }, [allSpecs]);
 
   // Counts for the library filters
   const counts = useMemo(() => {
@@ -197,19 +178,9 @@ export function SpecLibraryModal({
       const isV3 = s.schema_status === "v3";
       if (!schemaFilters.includes(isV3 ? "v3" : "legacy")) return false;
 
-      if (alphaFilters !== null && !alphaFilters.includes(s.alpha_type ?? "")) return false;
-
       if (searchTerm.trim()) {
         const query = searchTerm.toLowerCase();
-        const matchable = [
-          s.title,
-          s.ir_id,
-          s.notes,
-          s.category,
-          s.alpha_type,
-          s.universe_type,
-          ...(s.symbols ?? []),
-        ]
+        const matchable = [s.title, s.notes, describeTrades(s), ...(s.symbols ?? [])]
           .filter(Boolean)
           .join(" ")
           .toLowerCase();
@@ -219,17 +190,26 @@ export function SpecLibraryModal({
 
       return true;
     });
-  }, [allSpecs, categoryFilters, schemaFilters, alphaFilters, searchTerm]);
+  }, [allSpecs, categoryFilters, schemaFilters, searchTerm]);
 
   const activeFilterCount =
     (categoryFilters.length < 3 ? 1 : 0) +
-    (schemaFilters.join() !== DEFAULT_SCHEMA_FILTERS.join() ? 1 : 0) +
-    (alphaFilters !== null ? 1 : 0);
+    (schemaFilters.join() !== DEFAULT_SCHEMA_FILTERS.join() ? 1 : 0);
   const categoryFilterSummary = categoryFilters.length === 3
     ? "All types"
     : categoryFilters.length === 0
       ? "No types"
       : categoryFilters.map((filter) => ({ strategies: "Strategies", templates: "Templates", catalog: "Catalog" })[filter]).join(", ");
+  // The subtitle says what the current filters hide (issue #471).
+  const legacyShown = schemaFilters.includes("legacy");
+  const v3Shown = schemaFilters.includes("v3");
+  const subtitle = !v3Shown && !legacyShown
+    ? "Every strategy is hidden: turn on Version 3 or Legacy under Filters."
+    : !v3Shown
+      ? "Older strategies saved before version 3, read-only. Turn on Version 3 under Filters to see the ones you can edit."
+      : legacyShown
+      ? "Open a strategy to edit it, or copy it to start a new one. Older strategies saved before version 3 are read-only."
+      : "Open a strategy to edit it, or copy it to start a new one. Older strategies saved before version 3 are hidden; turn on Legacy under Filters to see them.";
   if (!isOpen) return null;
 
   return (
@@ -248,12 +228,20 @@ export function SpecLibraryModal({
             <div className="min-w-0">
               <DialogTitle className="flex flex-wrap items-center gap-2 text-base font-bold text-ink">
                 Strategies
-                <span className="rounded-full bg-surface-sunk border border-line px-2 py-0.5 text-[10px] font-mono text-ink-muted">
-                  {filteredSpecs.length} / {allSpecs.length}
-                </span>
+                {chSpecsQuery.data ? (
+                  <span
+                    data-testid="library-count"
+                    title={`${filteredSpecs.length} shown of ${allSpecs.length}`}
+                    className="rounded-full bg-surface-sunk border border-line px-2 py-0.5 text-[10px] font-mono text-ink-muted"
+                  >
+                    {filteredSpecs.length} / {allSpecs.length}
+                  </span>
+                ) : chSpecsQuery.isPending ? (
+                  <span data-testid="library-count" className="text-[10px] font-normal text-ink-muted">loading</span>
+                ) : null}
               </DialogTitle>
               <DialogDescription className="mt-1 text-[11.5px] text-ink-muted">
-                Open a strategy to edit it, or copy it to start a new one. Older schema 2 items are hidden; turn on Legacy under Filters to see them.
+                {subtitle}
               </DialogDescription>
             </div>
           </div>
@@ -279,7 +267,7 @@ export function SpecLibraryModal({
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 aria-label="Search strategies"
-                placeholder="Search by name, ticker or model"
+                placeholder="Search by name or ticker"
                 className="h-10 w-full pl-8 font-mono text-xs"
               />
               <span aria-hidden="true" className="pointer-events-none absolute left-2.5 top-3 text-xs text-muted-foreground">🔍</span>
@@ -324,23 +312,11 @@ export function SpecLibraryModal({
                   Legacy <span className="ml-auto text-[10px] text-ink-muted">{counts.legacy}</span>
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuLabel className="text-[10px] uppercase tracking-wide text-ink-muted">Alpha model</DropdownMenuLabel>
-                {alphaModels.map((model) => (
-                  <DropdownMenuCheckboxItem
-                    key={model}
-                    checked={alphaFilters === null || alphaFilters.includes(model)}
-                    onSelect={(event) => event.preventDefault()}
-                    onCheckedChange={(checked) => toggleAlphaFilter(model, checked)}
-                  >
-                    <span className="truncate">{model}</span>
-                  </DropdownMenuCheckboxItem>
-                ))}
-                <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={resetFilters} className="text-xs">Reset filters</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
             <span className="hidden min-w-0 text-[10px] text-ink-muted lg:inline" aria-live="polite">
-              {categoryFilterSummary} · {schemaFilters.length === 2 ? "Any schema" : schemaFilters.length === 0 ? "No schema" : schemaFilters.map((f) => (f === "v3" ? "Version 3" : "Legacy")).join(", ")} · {alphaFilters === null ? "All alpha models" : `${alphaFilters.length} alpha models`}
+              {categoryFilterSummary} · {schemaFilters.length === 2 ? "Any schema" : schemaFilters.length === 0 ? "No schema" : schemaFilters.map((f) => (f === "v3" ? "Version 3" : "Legacy")).join(", ")}
             </span>
           </div>
         </div>
@@ -389,7 +365,7 @@ export function SpecLibraryModal({
                   ? "Close the library and start a new strategy."
                   : "Try another search, or change the filters."}
               </p>
-              {searchTerm || categoryFilters.length !== 3 || schemaFilters.join() !== DEFAULT_SCHEMA_FILTERS.join() || alphaFilters !== null ? (
+              {searchTerm || categoryFilters.length !== 3 || schemaFilters.join() !== DEFAULT_SCHEMA_FILTERS.join() ? (
                 <Button
                   type="button"
                   onClick={resetFilters}
@@ -412,130 +388,54 @@ export function SpecLibraryModal({
                     className={`flex flex-col justify-between rounded-xl border border-line p-3 transition-all sm:p-4 group ${blocked ? "bg-surface-sunk/60" : "bg-surface-raised/80 hover:border-accent/50 hover:shadow-lg"}`}
                   >
                     <div>
-                      {/* Top Badges & Title */}
-                      <div className="flex items-start justify-between gap-2 mb-2">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 flex-wrap mb-1">
-                            {spec.is_system ? (
-                              <span className="rounded bg-sky-500/15 border border-sky-500/30 px-1.5 py-0.5 text-[9.5px] font-semibold text-sky-400 uppercase tracking-wide">
-                                🌟 System Template
-                              </span>
-                            ) : spec.is_template ? (
-                              <span className="rounded bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 text-[9.5px] font-semibold text-emerald-400 uppercase tracking-wide">
-                                💾 Saved Template
-                              </span>
-                            ) : (
-                              <span className="rounded bg-surface-sunk border border-line px-1.5 py-0.5 text-[9.5px] font-semibold text-ink-muted uppercase tracking-wide">
-                                ⚙️ Custom Spec
-                              </span>
-                            )}
-                            {spec.is_shared ? (
-                              <span className="rounded bg-muted px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-wide text-muted-foreground">
-                                Shared · fork to edit
-                              </span>
-                            ) : null}
-
-                            {/* Schema Version Badge */}
-                            {spec.schema_status === "v3" ? (
-                              <span className="rounded bg-emerald-500/10 border border-emerald-500/25 px-1.5 py-0.5 text-[9.5px] font-medium text-emerald-400">
-                                Version 3
-                              </span>
-                            ) : spec.catalog_template_id ? (
-                              <span
-                                className="rounded bg-amber-500/10 border border-amber-500/25 px-1.5 py-0.5 text-[9.5px] font-medium text-amber-400"
-                                title="Schema 2 preset; schema 2 gets no fixes (ADR 0025)"
-                              >
-                                Schema 2 template
-                              </span>
-                            ) : (
-                              <span
-                                className="rounded bg-amber-500/10 border border-amber-500/25 px-1.5 py-0.5 text-[9.5px] font-medium text-amber-400"
-                                title="Stored before version 3; kept as read-only history (ADR 0025)"
-                              >
-                                Legacy · read-only
-                              </span>
-                            )}
-
-                            {spec.category ? (
-                              <span className="rounded bg-purple-500/10 border border-purple-500/20 px-1.5 py-0.5 text-[9.5px] font-medium text-purple-300">
-                                {spec.category}
-                              </span>
-                            ) : null}
-                          </div>
-
-                          <h3 className="font-semibold text-[13.5px] text-ink group-hover:text-accent transition-colors truncate">
-                            {spec.title}
-                          </h3>
-
-                          {/* Metadata row: Hash & Date */}
-                          <div className="flex items-center gap-2 mt-0.5 mb-1 text-[10px] text-ink-muted font-mono">
-                            {spec.ir_content_hash ? (
-                              <span
-                                className="rounded bg-surface-sunk border border-line px-1.5 py-0.2 text-[9.5px] text-ink-muted"
-                                title={`Immutable Content Hash: ${spec.ir_content_hash}`}
-                              >
-                                #{spec.ir_content_hash.slice(0, 8)}
-                              </span>
-                            ) : null}
-                            {spec.created_at ? (
-                              <span className="text-ink-faint text-[9.5px]">
-                                {spec.created_at.slice(0, 10)}
-                              </span>
-                            ) : null}
-                          </div>
-                        </div>
-
-                        <CopyIdBadge
-                          id={spec.ir_id}
-                          label="IR"
-                          head={6}
-                          tail={4}
-                          sqlQuery={`SELECT * FROM strategy_algorithm_specs FINAL WHERE ir_id = '${spec.ir_id}'`}
-                        />
+                      <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                        {kindLabel(spec) ? (
+                          <span className="rounded border border-sky-500/30 bg-sky-500/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-sky-400">
+                            {kindLabel(spec)}
+                          </span>
+                        ) : null}
+                        {spec.is_shared ? (
+                          <span className="rounded bg-muted px-1.5 py-0.5 text-[9.5px] font-semibold text-muted-foreground">
+                            Shared · copy to edit
+                          </span>
+                        ) : null}
+                        {spec.schema_status === "v3" ? (
+                          <span className="rounded border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0.5 text-[9.5px] font-medium text-emerald-400">
+                            Version 3
+                          </span>
+                        ) : (
+                          <span className="rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 text-[9.5px] font-medium text-amber-400">
+                            {spec.catalog_template_id ? "Older template · read-only" : "Older strategy · read-only"}
+                          </span>
+                        )}
                       </div>
 
-                      {/* Notes / Description */}
-                      <p className="text-[11.5px] text-ink-muted line-clamp-2 mb-3 min-h-[32px]">
-                        {spec.notes || "No description."}
+                      {/* The full name, wrapped: never cut off (issue #471). */}
+                      <h3
+                        data-testid="library-row-name"
+                        className="font-semibold text-[13.5px] leading-snug text-ink [overflow-wrap:anywhere] group-hover:text-accent transition-colors"
+                      >
+                        {spec.title}
+                      </h3>
+                      {describeSaved(spec) ? (
+                        <p className="mt-0.5 text-[10.5px] text-ink-faint">{describeSaved(spec)}</p>
+                      ) : null}
+
+                      <p data-testid="library-row-trades" className="mt-2 text-[11.5px] text-ink">
+                        {describeTrades(spec)}
                       </p>
+                      {spec.notes ? (
+                        <p className="mt-1 mb-3 line-clamp-2 text-[11.5px] text-ink-muted" title={spec.notes}>
+                          {spec.notes}
+                        </p>
+                      ) : (
+                        <div className="mb-3" />
+                      )}
                       {blocked ? (
                         <p data-testid="legacy-reason" className="mb-3 rounded border border-amber-500/25 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-400">
                           {blocked}
                         </p>
                       ) : null}
-
-                      {/* 5-Slot Pipeline Mini-Tags */}
-                      <div className="space-y-1.5 rounded-lg border border-line/60 bg-surface-sunk/60 p-2.5 text-[11px] mb-3">
-                        <div className="flex items-center justify-between text-ink-muted">
-                          <span className="text-[10px] text-ink-faint font-semibold uppercase">Alpha</span>
-                          <span className="font-mono text-ink font-medium truncate max-w-[170px]">
-                            {spec.alpha_type || "—"}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center justify-between text-ink-muted">
-                          <span className="text-[10px] text-ink-faint font-semibold uppercase">Universe</span>
-                          <span className="font-mono text-ink font-medium truncate max-w-[170px]">
-                            {spec.universe_type || "—"}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center justify-between text-ink-muted">
-                          <span className="text-[10px] text-ink-faint font-semibold uppercase">Risk</span>
-                          <span className="font-mono text-ink font-medium truncate max-w-[170px]">
-                            {spec.risk_type || "—"}
-                          </span>
-                        </div>
-
-                        {spec.screener_summary?.has_screener ? (
-                          <div className="mt-1 pt-1 border-t border-line/40 flex items-center justify-between text-[10.5px] text-accent">
-                            <span className="font-medium">🎯 Embedded Screener:</span>
-                            <span className="font-mono">
-                              {spec.screener_summary.rules_count} rules · Top {spec.screener_summary.limit_per_day || 50}
-                            </span>
-                          </div>
-                        ) : null}
-                      </div>
                     </div>
 
                     {/* Action Buttons */}
@@ -558,9 +458,9 @@ export function SpecLibraryModal({
                           }}
                           variant="outline"
                           className="rounded border border-line bg-surface-sunk px-2 py-1 text-[11px] font-medium text-ink hover:bg-surface hover:border-accent/40 transition-colors"
-                          title="View JSON AST"
+                          title="Show this strategy's id and saved document"
                         >
-                          JSON
+                          Details
                         </Button>
 
                         <Button
@@ -587,9 +487,9 @@ export function SpecLibraryModal({
                             }}
                             variant="outline"
                             className="rounded border border-line bg-surface-sunk px-2 py-1 text-[11px] font-medium text-ink hover:bg-surface hover:border-accent/40 transition-colors flex items-center gap-1"
-                            title="Filter Backtest Runs on this Strategy Spec"
+                            title="Show this strategy's backtest runs"
                           >
-                            <span>📊</span> Runs
+                            <span aria-hidden="true">📊</span> Runs
                           </Button>
                         )}
                       </div>
@@ -622,11 +522,17 @@ export function SpecLibraryModal({
         <Dialog open onOpenChange={(open) => !open && setInspectingJsonSpec(null)}>
           <DialogContent size="lg" className="flex max-h-[88dvh] flex-col overflow-hidden p-0">
             <DialogHeader className="border-b px-4 py-3 sm:px-5">
-              <DialogTitle className="break-all font-mono text-sm">
+              <DialogTitle className="text-sm [overflow-wrap:anywhere]">
                 {inspectingJsonSpec.title}
               </DialogTitle>
-              <DialogDescription className="break-all font-mono text-xs">
-                {inspectingJsonSpec.ir_id}
+              <DialogDescription asChild>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="text-ink-muted">ID</span>
+                  <CopyIdBadge id={inspectingJsonSpec.ir_id} truncate={false} />
+                  {describeSaved(inspectingJsonSpec) ? (
+                    <span className="text-ink-faint">{describeSaved(inspectingJsonSpec)}</span>
+                  ) : null}
+                </div>
               </DialogDescription>
             </DialogHeader>
 
@@ -634,14 +540,14 @@ export function SpecLibraryModal({
               <pre className="whitespace-pre-wrap break-words">
                 {inspectingJsonSpec.algorithm_json
                   ? JSON.stringify(JSON.parse(inspectingJsonSpec.algorithm_json), null, 2)
-                  : "// No JSON payload stored for this spec"}
+                  : "Nothing is saved for this strategy yet."}
               </pre>
             </div>
 
             <DialogFooter className="flex-col-reverse items-stretch gap-2 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
               <CopyIdBadge
                 id={inspectingJsonSpec.algorithm_json || ""}
-                label="Copy Full Spec JSON"
+                label="Copy the saved document"
                 truncate={false}
               />
               <Button

@@ -1,6 +1,0 @@
-# Delete a CRUD demo item. Requires id and tenantId. Always confirm with the user before deleting.
-mutation DeleteCrudDemoItem($input: DeleteCrudDemoItemMutationInput!) {
-  deleteCrudDemoItem(input: $input) {
-    deletedIds
-  }
-}

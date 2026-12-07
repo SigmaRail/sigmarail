@@ -10,16 +10,10 @@ The MCP Server acts as a bridge between AI models (OpenAI, Claude, etc.) and you
 
 ```
 mcp-server/
-├── config.yaml           # Main server configuration
+├── docker-entrypoint.sh  # Generates the runtime config and the MCP instructions
+├── mutation-allowlist.txt # The only mutations served
 ├── Dockerfile            # Production Dockerfile for cloud deployments
-├── operations/           # GraphQL operations exposed as MCP tools
-│   ├── projects.graphql  # Project queries
-│   ├── clients.graphql   # Client queries
-│   ├── people.graphql    # Team member queries
-│   ├── financials.graphql # Revenue, costs, profitability
-│   ├── forecasting.graphql # Forecasting and insights
-│   ├── invoices.graphql  # Invoice queries
-│   └── deals.graphql     # Sales pipeline queries
+├── operations/           # One GraphQL operation per MCP tool (SigmaRail, plus tenant and user lookup)
 └── README.md
 ```
 
@@ -78,7 +72,13 @@ canonical preset already exists.
 
 #### Strategy and backtest-review workflow
 
-Strategies are version 3 documents. Read `GetSigmaRailStrategyAuthoring` for the five slots, the
+Strategies are version 3 documents. The tools, in order: `GetSigmaRailStrategyAuthoring` →
+`ValidateSigmaRailStrategy` → `SaveSigmaRailStrategy` (or `EditSigmaRailStrategy`) →
+`SubmitSigmaRailBacktest` → `GetSigmaRailBacktestJob` → `GetSigmaRailBacktestReport` and
+`GetSigmaRailRunFacts` → `CompareSigmaRailBacktests`. The schema 2 authoring tools are not served
+([ADR 0038](../../docs/adr/0038-v3-validate-in-mcp.md)); `DiffSigmaRailStrategies`,
+`GetSigmaRailStrategyFactors` and strategy templates still read schema 2 and say so.
+Read `GetSigmaRailStrategyAuthoring` for the five slots, the
 actions each allows, expression nodes and fields, then check a draft with `ValidateSigmaRailStrategy`:
 it returns the same diagnostics as a save and whether the document is runnable, without saving. To
 persist a screen or strategy, call `SaveSigmaRailScreen` or `SaveSigmaRailStrategy` only after the

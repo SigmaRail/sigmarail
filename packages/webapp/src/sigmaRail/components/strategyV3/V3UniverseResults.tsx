@@ -22,21 +22,14 @@ import {
   formatRating,
   sectorSummariesFromServer,
 } from "../workbench/UniverseSectorSummaryTable";
+import { errorText as plainErrorText } from "../RequestState";
 import type { V3Document } from "./v3Document";
 
 const PAGE = 25;
 
-/** Error text without the request wrapper; a 400 names the document's first problem. */
+/** Plain error text; a 400's message is the server's `detail`, naming the document's first problem. */
 function errorText(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
-  const body = message.replace(/^Request failed \d+: /, "");
-  try {
-    const parsed = JSON.parse(body) as { detail?: unknown };
-    if (typeof parsed.detail === "string") return parsed.detail;
-  } catch {
-    // not JSON: show as is
-  }
-  return body;
+  return plainErrorText(error, "The preview failed.");
 }
 
 function formatValue(value: unknown): string {

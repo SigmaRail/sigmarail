@@ -1,4 +1,4 @@
-# Compare two canonical PipelineDocument or LEAN-compatible specs by strategy slot.
+# Legacy schema 2, not for version 3 strategies: compares two schema 2 PipelineDocuments or LEAN-compatible specs by slot, and rejects version 3 documents.
 query DiffSigmaRailStrategies($tenantId: ID!, $specA: GenericScalar!, $specB: GenericScalar!) {
   sigmarailStrategyDiff(tenantId: $tenantId, specA: $specA, specB: $specB)
 }

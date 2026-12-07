@@ -1,4 +1,0 @@
-# Legacy schema 2, not for new strategies: what it produces cannot be saved or run. Use GetSigmaRailStrategyAuthoring and ValidateSigmaRailStrategy instead. Retrieve the authoritative PortfolioDocument AST schema before authoring portfolio rules. Discover the available position fields, then validate or compile the document for a preview. Compilation does not save a strategy, submit a backtest, or place an order.
-query GetSigmaRailStrategyPortfolioSchema($tenantId: ID!) {
-  sigmarailStrategyPortfolioSchema(tenantId: $tenantId)
-}

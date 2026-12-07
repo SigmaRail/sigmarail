@@ -3,17 +3,14 @@
 import type { V3Authoring, V3Diagnostic, V3Document, V3RuleDescriptions } from "../components/strategyV3/v3Document";
 import type { UniverseRangeSummary, UniverseSectorMetricSummary } from "../types";
 import { authenticatedFetch } from "./authenticatedFetch";
+import { readResponse } from "./httpErrors";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   headers.set("Accept", "application/json");
   if (init?.body) headers.set("Content-Type", "application/json");
   const res = await authenticatedFetch(path, { ...init, headers });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Request failed ${res.status}: ${text}`);
-  }
-  return (await res.json()) as T;
+  return (await readResponse(res)) as T;
 }
 
 export function fetchV3Authoring(): Promise<V3Authoring> {

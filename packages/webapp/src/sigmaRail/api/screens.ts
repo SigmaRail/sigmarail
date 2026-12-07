@@ -14,6 +14,7 @@ import type {
 } from "../types";
 import { toExternalChartSymbol } from "../lib/externalChartSymbol";
 import { authenticatedFetch } from "./authenticatedFetch";
+import { readResponse } from "./httpErrors";
 
 export interface MarketContextPoint {
   date: string;
@@ -87,17 +88,6 @@ export async function fetchMarketContext(
   return Array.isArray(data) ? data : [];
 }
 
-async function parseJson(res: Response): Promise<unknown> {
-  const text = await res.text();
-  if (!text) return null;
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    const snippet = text.replace(/\s+/g, " ").slice(0, 180);
-    throw new Error(`Invalid JSON from ${res.url} (${res.status}): ${snippet}`);
-  }
-}
-
 /** Unwrap common API response envelopes when present. */
 function unwrapData(payload: unknown): unknown {
   if (payload && typeof payload === "object") {
@@ -121,15 +111,7 @@ async function request<T>(
     ...init,
     headers,
   });
-  const raw = await parseJson(res);
-  if (!res.ok) {
-    const detail =
-      raw && typeof raw === "object" && "detail" in raw
-        ? String((raw as { detail: unknown }).detail)
-        : res.statusText;
-    throw new Error(detail || `HTTP ${res.status}`);
-  }
-  return unwrapData(raw) as T;
+  return unwrapData(await readResponse(res)) as T;
 }
 
 export async function fetchPresets(): Promise<ScreenPreset[]> {

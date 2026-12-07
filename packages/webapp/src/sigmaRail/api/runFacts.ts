@@ -6,6 +6,7 @@
 
 import { getActiveTenantId } from "../lib/tenantRequest";
 import { authenticatedFetch } from "./authenticatedFetch";
+import { failedResponse } from "./httpErrors";
 
 export const RUN_FACTS_QUERY = `query GetSigmaRailRunFacts($tenantId: ID!, $run: String!, $view: String!, $from: String, $to: String, $tickers: [String!], $cursor: String) {
   runFacts(tenantId: $tenantId, run: $run, view: $view, from: $from, to: $to, tickers: $tickers, cursor: $cursor)
@@ -69,7 +70,7 @@ export async function fetchRunFacts(request: RunFactsRequest): Promise<RunFacts>
     body: JSON.stringify({ query: RUN_FACTS_QUERY, variables: runFactsVariables(tenantId, request) }),
   });
   const payload = (await response.json().catch(() => null)) as GraphQLResponse | null;
-  if (!response.ok) throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+  if (!response.ok) throw failedResponse(response, payload);
   if (payload?.errors?.length) {
     throw new Error(payload.errors.map((error) => error.message || "GraphQL request failed").join("; "));
   }

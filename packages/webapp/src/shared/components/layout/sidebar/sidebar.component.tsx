@@ -44,7 +44,10 @@ import { UserMenu } from '../header/userMenu';
 
 type MenuItem = {
   path: string;
+  /** The page's name: the link's accessible name, its tooltip and its text in the expanded sidebar. */
   label: string;
+  /** A shorter caption for the collapsed rail; it must be a word of `label` (WCAG 2.5.3, label in name). */
+  shortLabel?: string;
   icon: React.ComponentType<{ className?: string }>;
   roles: Role[];
   tenantRoles: TenantUserRole[];
@@ -153,7 +156,7 @@ export const Sidebar = (props: HTMLAttributes<HTMLDivElement>) => {
       'flex items-center rounded-md text-sm font-medium transition-colors',
       'hover:bg-accent hover:text-accent-foreground',
       {
-        'justify-center px-0 py-2.5': isSidebarCollapsed && isWideViewport,
+        'flex-col justify-center gap-0.5 px-0 py-1.5': isSidebarCollapsed && isWideViewport,
         'gap-3 px-3 py-2.5': !isSidebarCollapsed || !isWideViewport,
         'bg-accent text-accent-foreground': isActive,
         'text-muted-foreground': !isActive,
@@ -265,6 +268,7 @@ export const Sidebar = (props: HTMLAttributes<HTMLDivElement>) => {
         {
           path: RoutesConfig.tenant.settings.general,
           label: 'Organization settings',
+          shortLabel: 'Settings',
           icon: Building2,
           roles: [],
           tenantRoles: [],
@@ -282,6 +286,7 @@ export const Sidebar = (props: HTMLAttributes<HTMLDivElement>) => {
         {
           path: RoutesConfig.admin,
           label: 'Admin panel',
+          shortLabel: 'Admin',
           icon: Shield,
           roles: [Role.ADMIN],
           tenantRoles: [],
@@ -294,15 +299,30 @@ export const Sidebar = (props: HTMLAttributes<HTMLDivElement>) => {
   const renderMenuItem = (item: MenuItem) => {
     const Icon = item.icon;
     const active = isActive(item.path);
+    const isRail = isSidebarCollapsed && isWideViewport;
+    // The collapsed rail keeps a small caption under each icon, so every page is named without
+    // hovering and the current page's name stays visible; NavLink marks it aria-current="page".
     const content = (
-      <Link to={item.generatePath()} onClick={closeSidebar} navLink className={menuItemClassName({ isActive: active })}>
-        <Icon className="h-5 w-5 shrink-0" />
-        {(!isSidebarCollapsed || !isWideViewport) && <span className="truncate">{item.label}</span>}
+      <Link
+        to={item.generatePath()}
+        onClick={closeSidebar}
+        navLink
+        aria-label={item.label}
+        className={menuItemClassName({ isActive: active })}
+      >
+        <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+        {isRail ? (
+          <span className="block w-full truncate text-center text-[10px] leading-tight">
+            {item.shortLabel ?? item.label}
+          </span>
+        ) : (
+          <span className="truncate">{item.label}</span>
+        )}
       </Link>
     );
 
     const wrappedContent =
-      isSidebarCollapsed && isWideViewport ? (
+      isRail ? (
         <Tooltip delayDuration={200}>
           <TooltipTrigger asChild>{content}</TooltipTrigger>
           <TooltipContent side="right">{item.label}</TooltipContent>
@@ -502,7 +522,13 @@ export const Sidebar = (props: HTMLAttributes<HTMLDivElement>) => {
           </div>
 
           {/* Menu items */}
-          <nav className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-4">
+          <nav
+            aria-label="Main navigation"
+            className={cn('flex-1 overflow-y-auto overflow-x-hidden py-4', {
+              'px-1': isSidebarCollapsed && isWideViewport,
+              'px-3': !isSidebarCollapsed || !isWideViewport,
+            })}
+          >
             <div className="flex flex-col">
               {(() => {
                 let visibleIndex = 0;

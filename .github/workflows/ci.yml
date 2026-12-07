@@ -190,12 +190,15 @@ jobs:
           SIGMARAIL_TEST_DB_CACHE: ${{ github.workspace }}/.ci-cache/test-db
         run: python -m pytest --sigmarail-clickhouse
 
+  # Jobs below use !cancelled(), not always(), so a run replaced by a newer push stops
+  # them too (#479). always() kept a superseded run's self-hosted LEAN jobs queued and
+  # running for 40 minutes while the PR's new run waited for the concurrency group.
   lean-smoke:
     # Runs on the self-hosted workstation, which caches the 19 GB custom LEAN image.
     # Do not expose the self-hosted runner to pull requests from forks.
     needs: [changes, unit]
     if: >-
-      always()
+      !cancelled()
       && needs.changes.outputs.lean == 'true'
       && (needs.unit.result == 'success' || needs.unit.result == 'skipped')
       && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
@@ -313,7 +316,7 @@ jobs:
     # synthetic ClickHouse test database (strategy-editing.md, section 7.4).
     needs: [changes, unit]
     if: >-
-      always()
+      !cancelled()
       && needs.changes.outputs.e2e == 'true'
       && (needs.unit.result == 'success' || needs.unit.result == 'skipped')
     # Pinned: Playwright 1.57 can't install Chromium on ubuntu-latest (26.04).
@@ -367,7 +370,7 @@ jobs:
     # on the GitHub-hosted e2e job. Do not expose the self-hosted runner to forks.
     needs: [changes, unit]
     if: >-
-      always()
+      !cancelled()
       && needs.changes.outputs.e2e_lean == 'true'
       && (needs.unit.result == 'success' || needs.unit.result == 'skipped')
       && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)

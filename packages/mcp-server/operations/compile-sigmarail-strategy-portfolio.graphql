@@ -1,4 +1,0 @@
-# Legacy schema 2, not for new strategies: what it produces cannot be saved or run. Use GetSigmaRailStrategyAuthoring and ValidateSigmaRailStrategy instead. Compile a canonical PortfolioDocument AST into a LEAN-compatible spec for inspection. Retrieve GetSigmaRailStrategyPortfolioSchema first and use canonical position fields. This is a preview only; it does not persist the portfolio, start a backtest, or place orders.
-query CompileSigmaRailStrategyPortfolio($tenantId: ID!, $portfolio: GenericScalar!) {
-  sigmarailStrategyCompilePortfolio(tenantId: $tenantId, portfolio: $portfolio)
-}
