@@ -9,6 +9,8 @@ import { ApiError, SERVER_TIMEOUT, SERVER_UNREACHABLE } from "./httpErrors";
 function unreachable(error: unknown): unknown {
   const code = error && typeof error === "object" ? (error as { code?: unknown }).code : undefined;
   if (code === "ERR_CANCELED" || (error instanceof Error && error.name === "AbortError")) return error;
+  // Only a request that went out and got nothing back is "unreachable"; other errors pass on.
+  if (!error || typeof error !== "object" || !(error as { isAxiosError?: unknown }).isAxiosError) return error;
   if (code === "ECONNABORTED" || code === "ETIMEDOUT") return new ApiError(SERVER_TIMEOUT, 408, null);
   return new ApiError(SERVER_UNREACHABLE, 0, null);
 }

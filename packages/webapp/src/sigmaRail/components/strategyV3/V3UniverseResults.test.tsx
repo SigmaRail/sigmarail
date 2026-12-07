@@ -8,6 +8,7 @@ import { fetchV3UniverseHistory, fetchV3UniverseMembers, type V3UniverseMembers 
 import { V3UniverseResults } from "./V3UniverseResults";
 import type { V3Document } from "./v3Document";
 
+import { ApiError } from "../../api/httpErrors";
 jest.mock("../../api/screens", () => ({
   fetchAsOfRange: jest.fn(),
   fetchUniverseRangeSummary: jest.fn(),
@@ -136,7 +137,7 @@ test("sorting by a field reorders the rows", async () => {
 
 test("an invalid document shows the server's message", async () => {
   jest.mocked(fetchV3UniverseMembers).mockRejectedValue(
-    new Error('Request failed 400: {"detail": "where: not true/false"}'),
+    new ApiError("where: not true/false", 400, { detail: "where: not true/false" }),
   );
   renderResults();
   expect(await screen.findByRole("alert")).toHaveTextContent("where: not true/false");

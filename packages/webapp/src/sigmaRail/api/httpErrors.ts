@@ -81,7 +81,8 @@ export async function readResponse(res: Response): Promise<unknown> {
 }
 
 /** Markers of text written for developers, not people: markup, URLs, ports, server internals. */
-const INTERNALS = /<\s*\/?\s*[a-z!][^>]*>|https?:\/\/|\blocalhost\b|:\d{4,5}\b|\bDjango\b|\bnginx\b|Invalid JSON|Traceback|\bHTTP \d{3}\b|Request failed \d{3}/i;
+const INTERNALS =
+  /<\s*(?:!doctype|\/?\s*(?:html|head|body|title|center|h1|hr|pre|div|span|p)\b)|https?:\/\/|\blocalhost\b|127\.0\.0\.1|\bport \d+|\bon :\d+|\bDjango\b|\bnginx\b|Invalid JSON|Traceback \(most recent|Request failed \d{3}/i;
 
 /** `text` when it reads as a sentence for a person; null when it carries server internals. */
 export function plainText(text: string): string | null {

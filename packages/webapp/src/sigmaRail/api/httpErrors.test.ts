@@ -52,6 +52,8 @@ describe("plain API errors (issue #470)", () => {
     expect(plainText("Request failed 502: bad gateway")).toBeNull();
     expect(plainText("Is Django running on :8001?")).toBeNull();
     expect(plainText("Saved at 10:30.")).toBe("Saved at 10:30.");
+    expect(plainText("Range 2020:2024 has no trading days.")).toBe("Range 2020:2024 has no trading days.");
+    expect(plainText("Use <field> >= <number>.")).toBe("Use <field> >= <number>.");
     expect(plainText("Strategy name is required.")).toBe("Strategy name is required.");
   });
 

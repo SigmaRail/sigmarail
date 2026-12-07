@@ -340,7 +340,7 @@ function SigmaRailAppContent() {
     navigate,
     // Not location.search: a back/forward step changes it before the screener state
     // follows (the effect above), and re-running here then would push the old search.
-     
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   ]);
 
   const closeNameDialog = useCallback((value: string | null) => {
