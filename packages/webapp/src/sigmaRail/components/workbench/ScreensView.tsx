@@ -129,12 +129,14 @@ export function ScreensView({
 
   useEffect(() => {
     // The template's spec arrives after the query loads; it must not replace a loaded screen.
+    // When the loaded screen is let go (a template picked, even the one already selected), the
+    // template comes back.
     if (baseSpec && !loadedId) {
       setInlineSpec(baseSpec);
       setActiveSaved(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [baseSpec]);
+  }, [baseSpec, loadedId]);
 
   // A stable handler, so the results table's columns aren't rebuilt on every render.
   const navigateToChart = useRef(onNavigateToChart);
@@ -229,6 +231,8 @@ export function ScreensView({
     },
     onSuccess: (screen) => {
       setActiveSaved(screen);
+      // Studio keeps the saved screen loaded across tab switches and in the address.
+      onSavedScreenChange?.(screen);
       setSaveOpen(false);
       savedScreensQuery.refetch();
     },

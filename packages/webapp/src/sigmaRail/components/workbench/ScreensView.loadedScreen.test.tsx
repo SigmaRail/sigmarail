@@ -37,16 +37,20 @@ const LIQUIDITY: SavedScreen = {
   } as unknown as UniverseQueryV1,
 } as unknown as SavedScreen;
 
-function renderScreens(loadedScreen: SavedScreen | null) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={client}>
+const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function view(queryClient: QueryClient, loadedScreen: SavedScreen | null) {
+  return (
+    <QueryClientProvider client={queryClient}>
       <MemoryRouter>
         <ScreensView initialAsOfDate="2026-12-07" onNavigateToChart={jest.fn()} loadedScreen={loadedScreen} />
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
 }
+function renderScreens(loadedScreen: SavedScreen | null) {
+  return render(view(client(), loadedScreen));
+}
+const fromOf = (link: HTMLElement) => new URL(link.getAttribute("href") ?? "", "http://x").searchParams.get("from");
 
 describe("a saved screen loaded from the address or kept across a tab switch (#514)", () => {
   it("is what the screener shows, and its ticker links name it", async () => {
@@ -62,5 +66,17 @@ describe("a saved screen loaded from the address or kept across a tab switch (#5
     renderScreens(null);
     const link = await screen.findByRole("link", { name: "NTSK" });
     expect(new URL(link.getAttribute("href") ?? "", "http://x").searchParams.get("from")).toBeNull();
+  });
+
+  it("lets the loaded screen go when it is cleared, and shows the template again", async () => {
+    const queryClient = client();
+    const { rerender } = render(view(queryClient, LIQUIDITY));
+    expect(fromOf(await screen.findByRole("link", { name: "NTSK" }))).toBe("screen:a24b4986");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Picking the template that was already selected clears App's loaded screen.
+    rerender(view(queryClient, null));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(fromOf(await screen.findByRole("link", { name: "NTSK" }))).toBeNull();
+    expect(screen.queryAllByText(/dollar_volume|Dollar volume/i)).toHaveLength(0);
   });
 });
