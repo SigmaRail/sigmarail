@@ -206,4 +206,45 @@ describe("SpecLibraryModal cards (issue #471)", () => {
     expect(screen.queryByText(/turn on Legacy/)).toBeNull();
     expect(screen.getByText(/saved before version 3 are read-only/)).toBeTruthy();
   });
+
+  it("shows a catalog template without its developer notes", async () => {
+    specs.mockResolvedValue([V3]);
+    catalog.mockResolvedValue([
+      {
+        id: "minervini_sepa",
+        label: "Minervini SEPA",
+        description: "Screen then ChartMill boolean screens, setup signal, pyramid.",
+        why: "Code 33 is an Alpha gate.",
+        how: "Screens 1–4 are as_gate boolean ASTs; pcm_allow_entry requires eps_beat.",
+      },
+    ] as never);
+    renderLibrary();
+    await screen.findByText("Breakout leaders");
+    const menu = openFilters();
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: /Legacy/ }));
+    fireEvent.keyDown(menu, { key: "Escape" });
+    const card = await screen.findByRole("generic", { name: "Minervini SEPA" });
+    expect(card.textContent).not.toMatch(/AST|Alpha gate|pcm_|as_gate|ChartMill/);
+    expect(card.textContent).toMatch(/Stocks from a preset screen\./);
+  });
+
+  it("says when only older strategies are shown, and when everything is hidden", async () => {
+    specs.mockResolvedValue([V3, LEGACY]);
+    renderLibrary();
+    await screen.findByText("Breakout leaders");
+    const menu = openFilters();
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: /Legacy/ }));
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: /Version 3/ }));
+    expect(screen.getByText(/Turn on Version 3 under Filters/)).toBeTruthy();
+    expect(screen.queryByText(/Open a strategy to edit it/)).toBeNull();
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: /Legacy/ }));
+    expect(screen.getByText(/Every strategy is hidden/)).toBeTruthy();
+  });
+
+  it("shows no count when the list failed", async () => {
+    specs.mockRejectedValue(new Error("down"));
+    renderLibrary();
+    await screen.findByTestId("library-error");
+    expect(screen.queryByTestId("library-count")).toBeNull();
+  });
 });

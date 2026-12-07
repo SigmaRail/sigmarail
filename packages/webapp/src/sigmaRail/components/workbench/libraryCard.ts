@@ -33,6 +33,16 @@ function rowField(expr: unknown): string | null {
   return node?.type === "ref" && node.ns === "row" && typeof node.field === "string" ? node.field : null;
 }
 
+/** The ticker a Universe is pinned to, when its condition is just `ticker == "X"`. */
+function singleTicker(where: V3Expr | null | undefined): string | null {
+  const node = where as { type?: string; left?: unknown; right?: unknown } | null;
+  if (node?.type !== "eq") return null;
+  const [ref, lit] = rowField(node.left) === "ticker" ? [node.left, node.right] : [node.right, node.left];
+  if (rowField(ref) !== "ticker") return null;
+  const value = (lit as { type?: string; value?: unknown } | null);
+  return value?.type === "lit" && typeof value.value === "string" ? value.value : null;
+}
+
 function listTickers(symbols: string[]): string {
   const shown = symbols.slice(0, 3).join(", ");
   return symbols.length > 3 ? `${shown} and ${symbols.length - 3} more` : shown;
@@ -45,6 +55,8 @@ export function describeTrades(spec: BacktestSpecSummary): string {
   if (isV3Document(doc)) {
     const query = doc.universe?.query;
     if (!query) return "No Universe yet.";
+    const only = singleTicker(query.where);
+    if (only) return `Trades ${only}.`;
     const parts = [`Stocks from the ${words(String(query.from ?? "screener"))}`];
     const conditions = conditionCount(query.where);
     parts.push(conditions ? `that pass ${count(conditions, "condition", "conditions")}` : "with no conditions");

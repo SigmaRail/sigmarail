@@ -111,7 +111,9 @@ export function SpecLibraryModal({
         .map((row) => ({
           ir_id: `catalog:${row.id}`,
           title: row.label,
-          notes: [row.description, row.why, row.how].filter(Boolean).join(" "),
+          // The catalog's description and notes are written for developers (runtime fields,
+          // gate names): a card shows its plain summary instead (issue #471).
+          notes: "",
           category: "catalog",
           is_system: true,
           is_template: true,
@@ -203,7 +205,9 @@ export function SpecLibraryModal({
   const v3Shown = schemaFilters.includes("v3");
   const subtitle = !v3Shown && !legacyShown
     ? "Every strategy is hidden: turn on Version 3 or Legacy under Filters."
-    : legacyShown
+    : !v3Shown
+      ? "Older strategies saved before version 3, read-only. Turn on Version 3 under Filters to see the ones you can edit."
+      : legacyShown
       ? "Open a strategy to edit it, or copy it to start a new one. Older strategies saved before version 3 are read-only."
       : "Open a strategy to edit it, or copy it to start a new one. Older strategies saved before version 3 are hidden; turn on Legacy under Filters to see them.";
   if (!isOpen) return null;
