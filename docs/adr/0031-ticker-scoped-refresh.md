@@ -1,6 +1,6 @@
 # 0031. Refresh derived tables by ticker for restatements and by date for new sessions
 
-- **Status:** Accepted (2026-12-01, #106); refresh range and detection refined by [0032](0032-refresh-from-action-date.md)
+- **Status:** Accepted (2026-12-01, #106); refresh range and detection refined by [0032](0032-refresh-from-action-date.md); detection table and full-history refresh superseded by [0068](0068-lineage-fingerprints.md)
 - **Date:** 2026-12-01
 - **Context doc:** [data-sources.md, Prices](../architecture/data-sources.md#prices-sep-stocks-and-sfp-funds)
 
