@@ -93,3 +93,60 @@ def test_warehouse_failure_is_502(user, tenant, tenant_membership_factory):
                          {"document": example("spy-buy-and-hold"), "start_date": "2025-11-28",
                           "end_date": "2026-11-28"})
     assert response.status_code == 502
+
+
+def _draft_without_portfolio_allocation():
+    """A new draft: the Universe query is written; Portfolio's allocation is not (#441)."""
+    document = example("spy-buy-and-hold")
+    allocation = document["portfolio"]["allocation"]
+    for key in ("overflow", "max_positions", "max_weight"):
+        allocation[key] = None
+    return document
+
+
+def test_members_preview_a_draft_whose_portfolio_allocation_is_unset(user, tenant, tenant_membership_factory):
+    seen = {}
+
+    def execute(query_json, session, params, client=None):
+        seen.update(query=query_json, session=session, params=params)
+        return {"rows": [{"ticker": "SPY"}], "sql_hash": "sha256:x"}
+
+    with patch("apps.sigmarail_bridge.core_data._clickhouse_client", _Client), \
+            patch("sigmarail.universe_v3_results.latest_session", return_value="2026-11-27"), \
+            patch("sigmarail.universe_v3_results.execute_universe_query", execute), \
+            patch("sigmarail.universe_v3_results.sector_summary", return_value={"sectors": []}):
+        response = _post(user, tenant, tenant_membership_factory, "/api/strategy/v3/universe/members",
+                         {"document": _draft_without_portfolio_allocation(), "as_of": "2026-11-28"})
+
+    assert response.status_code == 200, response.json()
+    assert response.json()["rows"] == [{"ticker": "SPY"}]
+    assert seen["session"] == "2026-11-27"
+    assert seen["params"] == {"target": 0.95}
+
+
+def test_history_previews_a_draft_whose_portfolio_allocation_is_unset(user, tenant, tenant_membership_factory):
+    with patch("apps.sigmarail_bridge.core_data._clickhouse_client", _Client), \
+            patch("sigmarail.universe_v3_results.sessions_between", return_value=["2026-11-27"]), \
+            patch("sigmarail.universe_v3_results.sector_counts", return_value=[("Unknown", 1)]):
+        response = _post(user, tenant, tenant_membership_factory, "/api/strategy/v3/universe/history",
+                         {"document": _draft_without_portfolio_allocation(), "start_date": "2026-11-27",
+                          "end_date": "2026-11-28"})
+
+    assert response.status_code == 200, response.json()
+    assert response.json()["member_counts"] == [1]
+
+
+def test_a_query_that_cannot_run_is_a_plain_message_about_the_query(user, tenant, tenant_membership_factory):
+    document = _draft_without_portfolio_allocation()
+    fields = document["universe"]["query"]["fields"]
+    fields["symbol"] = fields.pop("ticker")  # returns the ticker under another name
+
+    with patch("apps.sigmarail_bridge.core_data._clickhouse_client", _Client):
+        response = _post(user, tenant, tenant_membership_factory, "/api/strategy/v3/universe/members",
+                         {"document": document, "as_of": "2026-11-28"})
+
+    assert response.status_code == 400
+    body = response.json()
+    assert body["diagnostics"][0]["path"] == "universe.query.fields"
+    assert "must return ticker" in body["detail"]
+    assert "pydantic" not in body["detail"] and "StrategyDocument" not in body["detail"]
