@@ -12,6 +12,7 @@ import { errorText, RequestError, RequestPending, useSlowPending } from "../Requ
 import { SpecLibraryModal } from "../workbench/SpecLibraryModal";
 import { StoredStrategyReadOnly } from "../workbench/StoredStrategyReadOnly";
 import { V3ConflictPanel } from "./V3ConflictPanel";
+import { V3NameInput } from "./V3NameInput";
 import { V3UniverseResults } from "./V3UniverseResults";
 import { V3StrategyEditor } from "./V3StrategyEditor";
 import {
@@ -412,6 +413,10 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
     setDraftOffer(null);
   }, [draftId]);
 
+  const commitName = useCallback((name: string) => {
+    setDoc((current) => (current && current.name !== name ? { ...current, name } : current));
+  }, []);
+
   const startNew = () => {
     onNavigateStrategy?.(null);
     applyDetail(null);
@@ -441,13 +446,12 @@ export function V3StrategyPanel({ initialSpec, routeStrategyIrId, onNavigateStra
         <Card className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 shadow-none">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             {doc && editable ? (
-              <input
-                type="text"
+              <V3NameInput
                 aria-label="Name of this strategy"
                 data-testid="strategy-name"
                 value={doc.name}
                 placeholder="Name this strategy"
-                onChange={(event) => setDoc({ ...doc, name: event.target.value })}
+                onCommit={commitName}
                 className="min-w-[10rem] max-w-full flex-1 basis-56 rounded border border-transparent bg-transparent px-1.5 py-0.5 text-[15px] font-semibold text-ink hover:border-line focus:border-accent focus:outline-none sm:max-w-md"
               />
             ) : isLegacy && showBody && loaded ? (

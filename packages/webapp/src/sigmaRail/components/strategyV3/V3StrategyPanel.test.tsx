@@ -2,6 +2,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { fetchBacktestSpecDetail, fetchBacktestSpecHead, saveBacktestSpec } from "../../api/backtests";
 import { fetchV3Authoring, validateV3Document } from "../../api/strategyV3";
@@ -69,6 +70,22 @@ describe("V3StrategyPanel header (issue #419)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(save).toHaveBeenCalled());
     expect(save.mock.calls[0]![0]).toMatchObject({ title: "Breakout leaders", spec: { name: "Breakout leaders" } });
+  });
+
+  it("keeps every letter of a name typed quickly, in the field, the draft and the save (issue #469)", async () => {
+    const typed = "Fast typed breakout leaders with tight stops 12345";
+    expect(typed).toHaveLength(50);
+    save.mockImplementation(async (body: { ir_id: string; title: string }) => ({ ...body, ir_content_hash: "h2" }));
+    const user = userEvent.setup({ delay: null });
+    renderPanel();
+    const input = await nameInput();
+    await user.clear(input);
+    for (const key of typed) await user.keyboard(key === " " ? "[Space]" : key);
+    expect(input.value).toBe(typed);
+    await waitFor(() => expect(readDraft(null)?.doc.name).toBe(typed), { timeout: DRAFT_WRITE_MS + 1_000 });
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls[0]![0]).toMatchObject({ title: typed, spec: { name: typed } });
   });
 
   it("shows a saved strategy's name, with its id as a copyable detail", async () => {
