@@ -190,3 +190,17 @@ test("each ticker links to its chart on the shown date, naming the saved strateg
   const link = await within(rows).findByRole("link", { name: "AAA" });
   expect(link.getAttribute("href")).toMatch(/\/stock\/AAA\/chart\?as_of=\d{4}-\d{2}-\d{2}&from=strategy%3Ars-leaders%403f2a91c0b7aa$/);
 });
+
+test("a ticker click opens the quick look over the results; Down steps, Esc closes (issue #474)", async () => {
+  renderResults();
+  const rows = await screen.findByTestId("v3-universe-rows");
+  fireEvent.click(await within(rows).findByRole("link", { name: "AAA" }));
+  const panel = await screen.findByTestId("v3-quick-look");
+  expect(panel.getAttribute("aria-label")).toBe("AAA quick look");
+  fireEvent.keyDown(window, { key: "ArrowDown" });
+  await waitFor(() => expect(screen.getByTestId("v3-quick-look").getAttribute("aria-label")).toBe("BBB quick look"));
+  fireEvent.keyDown(window, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByTestId("v3-quick-look")).toBeNull());
+  // The results are still there underneath, as they were.
+  expect(screen.getByTestId("v3-universe-rows")).toBeTruthy();
+});

@@ -15,7 +15,7 @@ import { fetchAsOfRange } from "../../api/screens";
 import { fetchV3UniverseHistory, fetchV3UniverseMembers } from "../../api/strategyV3";
 import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import type { OrderDirection } from "../../types";
-import { MembershipAsOfTable, MembershipTickerInspect } from "../MembershipWorkbench";
+import { MembershipAsOfTable } from "../MembershipWorkbench";
 import { MembershipOverTime } from "../workbench/MembershipOverTime";
 import { ScreenerMembershipHistory } from "../workbench/ScreenerMembershipHistory";
 import {
@@ -24,6 +24,7 @@ import {
   sectorSummariesFromServer,
 } from "../workbench/UniverseSectorSummaryTable";
 import { errorText as plainErrorText } from "../RequestState";
+import { V3TickerQuickLook } from "./V3TickerQuickLook";
 import type { V3Document } from "./v3Document";
 
 const PAGE = 25;
@@ -106,6 +107,10 @@ export function V3UniverseResults({
     [members],
   );
 
+  const resultTickers = useMemo(
+    () => rows.map((r) => String(r.ticker ?? "").trim().toUpperCase()).filter(Boolean),
+    [rows],
+  );
   const firstTicker = rows.length ? String(rows[0]!.ticker ?? "").trim().toUpperCase() || null : null;
   const chartTicker = selectedTicker ?? firstTicker;
 
@@ -196,7 +201,12 @@ export function V3UniverseResults({
             sortDir={sortDir}
             sortableCols={new Set(members?.fields ?? [])}
             selectedTicker={chartTicker}
-            onSelectTicker={(picked) => setSelectedTicker(picked.trim().toUpperCase())}
+            onSelectTicker={(picked) => {
+              // A click charts the ticker above and opens the quick look over the builder (#474).
+              const ticker = picked.trim().toUpperCase();
+              setSelectedTicker(ticker);
+              setReviewTicker(ticker);
+            }}
             onSort={(column) => {
               if (column === sortField) setSortDir((dir) => (dir === "asc" ? "desc" : "asc"));
               else {
@@ -226,8 +236,19 @@ export function V3UniverseResults({
       </div>
 
       {reviewTicker ? (
-        <MembershipTickerInspect ticker={reviewTicker} asOfDate={members?.as_of ?? asOf}
-          onClose={() => setReviewTicker(null)} />
+        <V3TickerQuickLook
+          ticker={reviewTicker}
+          asOf={members?.as_of ?? asOf}
+          tickers={resultTickers}
+          row={rows.find((r) => String(r.ticker ?? "").trim().toUpperCase() === reviewTicker) ?? null}
+          fields={members?.fields ?? []}
+          chartOrigin={chartOrigin}
+          onStep={(next) => {
+            setReviewTicker(next);
+            setSelectedTicker(next);
+          }}
+          onClose={() => setReviewTicker(null)}
+        />
       ) : null}
     </section>
   );
