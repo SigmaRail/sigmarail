@@ -7,8 +7,8 @@ import { useEffect, useRef, useState } from "react";
  * once, and every change is written into the document through `onCommit`. Driving the field
  * from the document let a re-render carrying an older name overwrite letters typed in between
  * ("name" kept as "nae"). While the field has focus the document can't overwrite what is being
- * typed; when the document changes while the field is idle (a restore, a merge, the Settings
- * tab), or when the field loses focus, the field shows the document's name again.
+ * typed; when the document's name changes from elsewhere (a restore, a merge, another strategy,
+ * the Settings tab), or when the field loses focus, the field shows the document's name again.
  */
 export function V3NameInput({
   value,
@@ -27,12 +27,17 @@ export function V3NameInput({
 }) {
   const [text, setText] = useState(value);
   const focused = useRef(false);
-  const valueRef = useRef(value);
-  valueRef.current = value;
+  /** Names this field wrote since it took focus; a document name not among them came from elsewhere. */
+  const committed = useRef(new Set<string>());
 
-  // Follow the document while the field is idle.
+  // Follow the document while the field is idle, and also while it has focus when the name
+  // came from elsewhere (another strategy loaded, a merged remote save): a stale field would
+  // otherwise write its old text into the new document on the next keystroke.
   useEffect(() => {
-    if (!focused.current) setText(value);
+    if (!focused.current || !committed.current.has(value)) {
+      committed.current.clear();
+      setText(value);
+    }
   }, [value]);
 
   return (
@@ -48,11 +53,13 @@ export function V3NameInput({
       }}
       onBlur={() => {
         focused.current = false;
-        setText(valueRef.current);
+        committed.current.clear();
+        setText(value);
       }}
       onChange={(event) => {
         const next = event.target.value;
         setText(next);
+        committed.current.add(next);
         onCommit(next);
       }}
     />

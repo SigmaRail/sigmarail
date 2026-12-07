@@ -80,7 +80,7 @@ describe("V3StrategyPanel header (issue #419)", () => {
     renderPanel();
     const input = await nameInput();
     await user.clear(input);
-    for (const key of typed) await user.keyboard(key === " " ? "[Space]" : key);
+    await user.type(input, typed);
     expect(input.value).toBe(typed);
     await waitFor(() => expect(readDraft(null)?.doc.name).toBe(typed), { timeout: DRAFT_WRITE_MS + 1_000 });
     await user.click(screen.getByRole("button", { name: "Save" }));
