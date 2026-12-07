@@ -205,7 +205,8 @@ def test_test_mode_infile_path_keeps_the_folder_below_the_data_root(tmp_path, mo
     import sigmarail.database as db
 
     monkeypatch.setattr(db.app_config, "mode", "test")
-    monkeypatch.setenv("SIGMARAIL_DATA_ROOT", str(tmp_path))
+    # The data config is cached for the session; patch the reader, not the environment.
+    monkeypatch.setattr(db, "get_data_config", lambda: SimpleNamespace(root=str(tmp_path)))
     monkeypatch.setenv("SIGMARAIL_TEST_CLICKHOUSE_CONTAINER", "abc123")
     monkeypatch.setenv("SIGMARAIL_TEST_CLICKHOUSE_USER_FILES", "/var/lib/clickhouse/user_files")
     nested = tmp_path / "repair-394-x" / "SHARADAR_SEP_LAB.csv"
