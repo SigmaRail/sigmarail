@@ -160,7 +160,8 @@ test('6. the Universe tab shows what the query returns: price with members over 
     await expect(rows.getByRole('columnheader')).toHaveCount(3);
     await expect(results.getByText(/[1-9][\d,]* matches/)).toBeVisible();
     // The first row is charted; selecting another row charts that ticker.
-    const tickers = rows.locator('tbody button');
+    // Tickers are links to their chart page (#473); a plain click selects the row.
+    const tickers = rows.locator('tbody a');
     const first = (await tickers.first().innerText()).trim();
     await expect(chart.getByTestId('chart-ticker')).toHaveText(first, { timeout: 60_000 });
     if ((await tickers.count()) > 1) {
