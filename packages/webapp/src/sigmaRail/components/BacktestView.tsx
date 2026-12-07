@@ -52,7 +52,7 @@ import { UnderwaterDrawdownPanel } from "./workbench/UnderwaterDrawdownPanel";
 import { AssetAllocationTreemap } from "./workbench/AssetAllocationTreemap";
 import { PortfolioExposurePanel } from "./workbench/PortfolioExposurePanel";
 import { RollingStatsMatrix } from "./workbench/RollingStatsMatrix";
-import { CopyIdBadge } from "./CopyIdBadge";
+import { RunIdDetails } from "./RunIdDetails";
 import { RunFilterBar, type RunFilters, INITIAL_RUN_FILTERS } from "./RunFilterBar";
 import { RunScreenerTable } from "./RunScreenerTable";
 import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
@@ -442,23 +442,7 @@ function ReportPanel({
       {/* Header Info */}
       <div className="mb-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <CopyIdBadge
-              id={report.run_id}
-              label="Run ID"
-              truncate={false}
-              sqlQuery={`SELECT * FROM strategy_runs FINAL WHERE run_id = '${report.run_id}'`}
-            />
-            {report.ir_id ? (
-              <CopyIdBadge
-                id={report.ir_id}
-                label="IR Spec"
-                head={12}
-                tail={8}
-                sqlQuery={`SELECT * FROM strategy_algorithm_specs FINAL WHERE ir_id = '${report.ir_id}'`}
-              />
-            ) : null}
-          </div>
+          <RunIdDetails runId={report.run_id} strategyId={report.ir_id} />
           <div className="flex items-center gap-2">
             {onEditInComposer && (
               <Button
