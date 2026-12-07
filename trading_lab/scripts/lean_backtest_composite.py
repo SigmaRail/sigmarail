@@ -15,7 +15,9 @@ When ``SIGMARAIL_LEAN_OOM_SCORE_ADJ`` is set, the LEAN container starts with tha
 ``oom_score_adj`` (#447). Docker's VM has no per-container limits, so when it runs out of
 memory the kernel kills the process with the highest score, which is mostly the largest.
 A live backtest's LEAN (1.7 GiB for a one-year wide-universe run) then loses to a test
-container started beside it. The LEAN CLI's ``--extra-docker-config`` does not pass this
+container started beside it. With ``-500`` the kernel kills containers left at the default
+(test containers, then the live services) before LEAN, unless LEAN is larger than such a
+container by more than half the VM's memory (about 3.9 GiB of 7.75). The LEAN CLI's ``--extra-docker-config`` does not pass this
 option through, so it is added where the container is started.
 """
 

@@ -140,8 +140,8 @@ services:
       # #447: Docker's VM has no per-container memory limits, so when it runs out the kernel
       # kills the largest process. A local test run's ClickHouse (up to 2.3 GiB) can start
       # beside a live LEAN (1.7 GiB for a one-year wide-universe run) without the slot; this
-      # makes the kernel kill the test container first. LEAN is still killed if it alone
-      # grows past about 6 GiB.
+      # makes the kernel kill containers left at the default first. LEAN is still killed
+      # if it is larger than such a container by more than half the VM (about 3.9 GiB).
       SIGMARAIL_LEAN_OOM_SCORE_ADJ: "-500"
       # The shared backend.env may carry an older local build identity. Pin
       # the worker to the same checkout revision as the API and UI.

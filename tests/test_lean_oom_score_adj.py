@@ -61,3 +61,55 @@ def test_live_worker_sets_it() -> None:
     adj = int(env["SIGMARAIL_LEAN_OOM_SCORE_ADJ"])
     # Below zero so a test container is killed first; above -1000 so a runaway LEAN can still be.
     assert -1000 < adj < 0
+
+
+def _stub_lean(monkeypatch: pytest.MonkeyPatch) -> type:
+    """Stand-ins for the LEAN CLI modules ``main`` patches, so it runs without Docker."""
+    import sys
+    import types
+
+    class DockerManager:
+        def run_image(self, image, **kwargs):
+            return kwargs
+
+    class LeanRunner:
+        def run_lean(self, lean_config, *args, **kwargs):
+            return lean_config
+
+    def lean_main():
+        raise SystemExit(0)
+
+    modules = {
+        "lean": types.ModuleType("lean"),
+        "lean.components": types.ModuleType("lean.components"),
+        "lean.components.docker": types.ModuleType("lean.components.docker"),
+        "lean.components.docker.docker_manager": types.ModuleType("lean.components.docker.docker_manager"),
+        "lean.components.docker.lean_runner": types.ModuleType("lean.components.docker.lean_runner"),
+        "lean.main": types.ModuleType("lean.main"),
+    }
+    modules["lean.components.docker.docker_manager"].DockerManager = DockerManager
+    modules["lean.components.docker.docker_manager"].DOCKER_NETWORK = "lean_cli"
+    modules["lean.components.docker"].docker_manager = modules["lean.components.docker.docker_manager"]
+    modules["lean.components.docker.lean_runner"].LeanRunner = LeanRunner
+    modules["lean.main"].main = lean_main
+    for name, module in modules.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    # ``main`` rewrites sys.argv for the LEAN CLI.
+    monkeypatch.setattr(sys, "argv", list(sys.argv))
+    return DockerManager
+
+
+def test_main_starts_the_lean_container_with_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    wrapper = _wrapper()
+    manager = _stub_lean(monkeypatch)
+    monkeypatch.setenv(wrapper.OOM_SCORE_ADJ_ENV, "-500")
+    assert wrapper.main(["project"]) == 0
+    assert manager().run_image("lean", name="sigmarail-lean-job")["oom_score_adj"] == -500
+
+
+def test_main_leaves_the_container_alone_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    wrapper = _wrapper()
+    manager = _stub_lean(monkeypatch)
+    monkeypatch.delenv(wrapper.OOM_SCORE_ADJ_ENV, raising=False)
+    assert wrapper.main(["project"]) == 0
+    assert "oom_score_adj" not in manager().run_image("lean")
