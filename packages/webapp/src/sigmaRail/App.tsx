@@ -49,6 +49,7 @@ import type {
   ViewMode,
   WorkbenchTab,
 } from "./types";
+import { StudioTabsHost } from "./tabs/StudioTabs";
 
 const loadBacktestView = () => import("./components/BacktestView");
 const BacktestView = lazy(() => loadBacktestView().then(({ BacktestView }) => ({ default: BacktestView })));
@@ -1133,7 +1134,8 @@ export default function SigmaRailApplication() {
   return (
     <QueryClientProvider client={queryClient}>
       <FieldPickerProvider>
-        <TenantBoundSigmaRailApp />
+        {/* In the installed app, Studio's own tabs (#475); in a browser, the app as before. */}
+        <StudioTabsHost render={() => <TenantBoundSigmaRailApp />} />
       </FieldPickerProvider>
     </QueryClientProvider>
   );
