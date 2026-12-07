@@ -50,6 +50,8 @@ Each view's `COMMENT` declares `sources`, `grain`, `lookback`, `lookahead_sessio
 | date | ticker | Every (S, date) piece in [P's date − `lookback`, P's date + `lookahead_sessions`] |
 | date | date | The same range over S's date pieces |
 
+A source read declared `by: date` in `reads` uses the date-grain rows of this table for a per-ticker T. A per-ticker transform that computes a cross-sectional column needs this, because its piece depends on other tickers' rows on the same dates.
+
 The input fingerprint for S is the hash of the sorted (piece key, `fp_cols[reads of T from S]`) pairs. A period at the year boundary mixes month and year pieces; that is fine, because the input set is computed from the keys that exist.
 
 **CI check for `reads`:** for each view, build its sources on the test ClickHouse with only the declared columns plus the keys, and run `EXPLAIN` on the view. A view that reads an undeclared column fails.
@@ -66,7 +68,7 @@ The query reads only `build_state`, one transform at a time, after the transform
    - `input:<source>`: an input fingerprint differs;
    - `orphan`: the piece has a row but is no longer expected.
 
-The driver groups stale pieces into chunks of tickers × period ranges for per-ticker transforms, and into date ranges for date-grain ones, using today's chunk settings (`scoped_chunk_size`, halving on a memory error). It runs `INSERT INTO target SELECT …, {build_id} FROM xform_…` over each chunk's range, with the lookback rows the view already reads. For orphans, it deletes the piece's rows and its state row.
+The driver groups stale pieces into chunks of tickers × period ranges for per-ticker transforms, and into date ranges for date-grain ones, using today's chunk settings (`scoped_chunk_size`, halving on a memory error). It runs `INSERT INTO target SELECT …, {build_id} FROM xform_…` over each chunk's range, with the lookback rows the view already reads. For orphans, it deletes the piece's rows in the transform's target and its state row. Source tables have no orphans: their rows are never deleted by the populate (ADR 0024).
 
 ## 5. Write order and crashes
 
