@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import type { ChartOrigin } from "../../routes";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import {
@@ -42,8 +42,12 @@ interface ScreensViewProps {
   onAsOfChange?: (date: string) => void;
   /** Applied filter chips from the address, if the screen was altered. */
   initialWhere?: IrWhereNode | null;
-  /** The loaded saved screen, which ticker links name as their origin while it is unedited (#473, #514). */
-  originScreen?: OriginScreen | null;
+  /**
+   * The saved screen Studio has loaded (App keeps it across tab switches and the address). The
+   * panel shows it, ticker links name it while it is unedited (#473, #514), and Use in strategy
+   * sends it (#515).
+   */
+  loadedScreen?: SavedScreen | null;
 }
 
 export function ScreensView({
@@ -58,7 +62,7 @@ export function ScreensView({
   onSpecChange,
   onAsOfChange,
   initialWhere,
-  originScreen = null,
+  loadedScreen = null,
 }: ScreensViewProps) {
   const [selectedTemplateId, setSelectedTemplateId] = useState(initialTemplateId);
   const [asOfDate, setAsOfDate] = useState(initialAsOfDate);
@@ -109,16 +113,43 @@ export function ScreensView({
   const baseSpec = templateDetailQuery.data?.spec || null;
 
   // inlineSpec is the live spec the panel is editing (from template or loaded screen).
-  const [inlineSpec, setInlineSpec] = useState<UniverseQueryV1 | null>(baseSpec);
+  const [inlineSpec, setInlineSpec] = useState<UniverseQueryV1 | null>(loadedScreen?.spec ?? baseSpec);
   // Which custom saved screen (if any) is loaded → Save overwrites it instead of creating new.
-  const [activeSaved, setActiveSaved] = useState<SavedScreen | null>(null);
+  const [activeSaved, setActiveSaved] = useState<SavedScreen | null>(loadedScreen);
+
+  // This view remounts on every tab switch; the screen Studio has loaded comes back with it
+  // rather than the default template (#515). A screen loaded from the address arrives the same way.
+  const loadedId = loadedScreen ? String(loadedScreen.id) : null;
+  useEffect(() => {
+    if (!loadedScreen || String(activeSaved?.id ?? "") === loadedId) return;
+    setActiveSaved(loadedScreen);
+    setInlineSpec(loadedScreen.spec);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadedId]);
 
   useEffect(() => {
-    if (baseSpec) {
+    // The template's spec arrives after the query loads; it must not replace a loaded screen.
+    if (baseSpec && !loadedId) {
       setInlineSpec(baseSpec);
       setActiveSaved(null);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [baseSpec]);
+
+  // A stable handler, so the results table's columns aren't rebuilt on every render.
+  const navigateToChart = useRef(onNavigateToChart);
+  useEffect(() => {
+    navigateToChart.current = onNavigateToChart;
+  }, [onNavigateToChart]);
+  const openTicker = useCallback(
+    (ticker: string, from: ChartOrigin | null) => navigateToChart.current(ticker, asOfDate, from),
+    [asOfDate],
+  );
+
+  const originScreen: OriginScreen | null = useMemo(
+    () => (activeSaved?.spec ? { id: String(activeSaved.id), spec: activeSaved.spec } : null),
+    [activeSaved],
+  );
 
   const handleInlineSpecChange = useCallback(
     (newSpec: UniverseQueryV1) => {
@@ -247,7 +278,7 @@ export function ScreensView({
               ? (sp) => onSendToStrategy(sp, activeSaved?.name ?? defaultSaveName)
               : undefined
           }
-          onOpenTicker={(ticker, from) => onNavigateToChart(ticker, asOfDate, from)}
+          onOpenTicker={openTicker}
           originScreen={originScreen}
           initialViewMode={initialViewMode}
           onViewModeChange={onViewModeChange}

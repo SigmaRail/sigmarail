@@ -425,12 +425,12 @@ function SigmaRailAppContent() {
     Boolean(liveSpec) &&
     liveSpecJson !== baselineSpecJson;
 
-  // The loaded saved screen. The screener names it as its ticker links' origin while the query
-  // it runs is still that screen's (issues #473, #514).
-  const originScreen = useMemo(() => {
+  // The loaded saved screen. The screener shows it after a tab switch or from the address, names
+  // it as its ticker links' origin while the query it runs is still that screen's (issues #473,
+  // #514), and sends it on Use in strategy (#515).
+  const loadedScreen = useMemo(() => {
     if (savedScreenId == null) return null;
-    const found = (savedScreensQuery.data?.screens ?? []).find((s) => String(s.id) === String(savedScreenId));
-    return found?.spec ? { id: String(savedScreenId), spec: found.spec } : null;
+    return (savedScreensQuery.data?.screens ?? []).find((s) => String(s.id) === String(savedScreenId)) ?? null;
   }, [savedScreenId, savedScreensQuery.data]);
 
   const debouncedSpec = useDebouncedValue(liveSpec, IR_DEBOUNCE_MS);
@@ -998,7 +998,7 @@ function SigmaRailAppContent() {
         <ScreensView
           initialTemplateId={templateId || (source === "preset" ? preset : undefined)}
           initialAsOfDate={asOf || todayIso}
-          originScreen={originScreen}
+          loadedScreen={loadedScreen}
           onNavigateToChart={(t, d, from) => {
             // Push so back/forward walks screener -> chart -> screener.
             setSelectedChartTicker(t);
