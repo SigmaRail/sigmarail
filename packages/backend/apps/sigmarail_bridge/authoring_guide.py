@@ -166,6 +166,8 @@ def guide() -> dict[str, Any]:
                 "literal": "every slot's rules: [{id, label, when, then, priority?, once?}]; at least one rule in "
                            "universe, alpha, portfolio and execution",
                 "when": {"expr": "true/false; only exactly true matches"},
+                "priority": {"literal": "integer, default 0; a slot runs its rules highest priority first, then in "
+                                        "list order"},
                 "then": {"literal": "[action, ...]; each action's expr inputs take expressions"},
                 "namespaces": "the slot's namespaces, below; the same for when and every action input",
             },
