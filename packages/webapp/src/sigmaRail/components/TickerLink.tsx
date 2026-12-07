@@ -59,7 +59,9 @@ export function TickerLink({
       onClick={(event) => {
         // Rows and cards that react to a click of their own don't also get this one.
         event.stopPropagation();
-        if (studioTabs && event.button === 0 && (event.metaKey || event.ctrlKey)) {
+        // In the installed app a new-tab click opens a Studio tab instead of a new app window:
+        // command/control-click in the background, with shift (or shift alone) in front.
+        if (studioTabs && event.button === 0 && (event.metaKey || event.ctrlKey || event.shiftKey)) {
           event.preventDefault();
           studioTabs.openTab(href, { activate: event.shiftKey });
           return;
@@ -67,6 +69,10 @@ export function TickerLink({
         if (!onOpen || isNewTabClick(event)) return;
         event.preventDefault();
         onOpen(ticker);
+      }}
+      onMouseDown={(event) => {
+        // Stops the middle button's autoscroll so its click can open a tab.
+        if (studioTabs && event.button === 1) event.preventDefault();
       }}
       onAuxClick={(event) => {
         if (!studioTabs || event.button !== 1) return;

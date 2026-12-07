@@ -203,8 +203,12 @@ function isEditable(target: EventTarget | null): boolean {
   return el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName);
 }
 
-/** One tab's app, with its own location while hidden so it keeps showing its own page. */
-function TabFrame({ tab, active, children }: { tab: StudioTab; active: boolean; children: ReactNode }) {
+/**
+ * One tab's app. It reads the router's location only while it is the active tab and the address
+ * has caught up with it; otherwise it sees its own address, so a hidden tab keeps its page and a
+ * tab being switched to never renders, or runs effects, against the previous tab's address.
+ */
+function TabFrame({ tab, active, live, children }: { tab: StudioTab; active: boolean; live: boolean; children: ReactNode }) {
   const real = useContext(UNSAFE_LocationContext);
   const own = useMemo(() => {
     const { pathname, search } = splitPath(tab.path);
@@ -215,7 +219,7 @@ function TabFrame({ tab, active, children }: { tab: StudioTab; active: boolean; 
   }, [tab.id, tab.path]);
   return (
     <Activity mode={active ? "visible" : "hidden"}>
-      <UNSAFE_LocationContext.Provider value={active ? real : own}>{children}</UNSAFE_LocationContext.Provider>
+      <UNSAFE_LocationContext.Provider value={active && live ? real : own}>{children}</UNSAFE_LocationContext.Provider>
     </Activity>
   );
 }
@@ -249,29 +253,26 @@ function StandaloneTabs({ render }: { render: () => ReactNode }) {
   const [recentOpen, setRecentOpen] = useState(false);
   const recent = useRef<string[]>([]);
   const scrolls = useRef(new Map<string, number>());
-  // While a switch is under way the address still shows the old tab; don't write it into the new one.
-  const switchingTo = useRef<string | null>(null);
-
   const active = state.tabs.find((t) => t.id === state.activeId) ?? null;
+  // A switch changes the active tab at once but the router applies the new address later (in a
+  // transition). Until the address changes, the active tab is shown at its own address.
+  const [switching, setSwitching] = useState(() => Boolean(active && active.path !== current));
+  // The last address seen, to notice a change during render rather than one effect later.
+  const [seen, setSeen] = useState(current);
+  if (seen !== current) {
+    // Any address change ends a switch (the router has applied it, or the app moved on), and the
+    // active tab follows it: a navigation inside a tab, or the app normalising a tab's address.
+    setSeen(current);
+    setSwitching(false);
+    setState((s) => followAddress(s, current));
+  }
 
   // On relaunch, bring the address to the restored active tab.
   useEffect(() => {
-    if (active && active.path !== current) {
-      switchingTo.current = active.path;
-      navigate(active.path, { replace: true });
-    }
+    if (active && active.path !== current) navigate(active.path, { replace: true });
     // Only on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  useEffect(() => {
-    if (switchingTo.current) {
-      if (switchingTo.current !== current) return;
-      switchingTo.current = null;
-      return;
-    }
-    setState((s) => followAddress(s, current));
-  }, [current]);
 
   useEffect(() => {
     saveTabs(window.localStorage, state);
@@ -281,25 +282,29 @@ function StandaloneTabs({ render }: { render: () => ReactNode }) {
   const scrollRoot = () => document.querySelector<HTMLElement>("[data-workbench-scroll-root]");
 
   // Each tab keeps its own place on the page's scroll container.
+  // Applied when the tab is revealed and again once the address has caught up with it.
   useLayoutEffect(() => {
-    if (!state.activeId || switchingTo.current) return;
+    if (!state.activeId) return;
     const root = scrollRoot();
     const top = scrolls.current.get(state.activeId);
-    if (root && top != null) root.scrollTop = top;
-  }, [state.activeId, current]);
+    if (root) root.scrollTop = top ?? 0;
+  }, [state.activeId, switching]);
 
   const go = useCallback(
     (next: StudioTabsState) => {
-      const root = scrollRoot();
-      if (root && state.activeId) scrolls.current.set(state.activeId, root.scrollTop);
+      if (next.activeId !== state.activeId) {
+        const root = scrollRoot();
+        if (root && state.activeId) scrolls.current.set(state.activeId, root.scrollTop);
+      }
       const target = next.tabs.find((t) => t.id === next.activeId);
-      if (target && target.path !== current) {
-        switchingTo.current = target.path;
-        navigate(target.path);
+      // While a switch is still under way the address may lag; send it again so the last pick wins.
+      if (target && (target.path !== current || switching)) {
+        setSwitching(true);
+        navigate(target.path, { replace: target.path === current });
       }
       setState(next);
     },
-    [current, navigate, state.activeId],
+    [current, navigate, state.activeId, switching],
   );
 
   const select = useCallback((id: string) => go(selectTab(state, id)), [go, state]);
@@ -315,9 +320,9 @@ function StandaloneTabs({ render }: { render: () => ReactNode }) {
   const openNew: OpenStudioTab = useCallback(
     (path, options) => {
       const activate = options?.activate ?? true;
-      const next = openTab(state, path, newTabId(), activate);
-      if (activate) go(next);
-      else setState(next);
+      const id = newTabId();
+      if (activate) go(openTab(state, path, id, true));
+      else setState((s) => openTab(s, path, id, false));
     },
     [go, state],
   );
@@ -347,9 +352,9 @@ function StandaloneTabs({ render }: { render: () => ReactNode }) {
 
   return (
     <StudioTabsContext.Provider value={context}>
-      <div className="flex h-full min-h-0 flex-col" data-testid="studio-tabs">
+      <div className="flex flex-1 flex-col" data-testid="studio-tabs">
         {narrow ? (
-          <div className="flex shrink-0 items-center justify-end border-b border-line bg-surface-sunk px-2 py-1">
+          <div className="sticky top-0 z-20 flex shrink-0 items-center justify-end border-b border-line bg-surface-sunk px-2 py-1">
             <button
               type="button"
               onClick={() => setRecentOpen(true)}
@@ -362,7 +367,7 @@ function StandaloneTabs({ render }: { render: () => ReactNode }) {
           <div
             role="tablist"
             aria-label="Open tabs"
-            className="flex shrink-0 items-end gap-0.5 overflow-x-auto border-b border-line bg-surface-sunk px-2 pt-1"
+            className="sticky top-0 z-20 flex shrink-0 items-end gap-0.5 overflow-x-auto border-b border-line bg-surface-sunk px-2 pt-1"
           >
             {state.tabs.map((tab, index) => (
               <TabButton
@@ -385,11 +390,11 @@ function StandaloneTabs({ render }: { render: () => ReactNode }) {
             </button>
           </div>
         )}
-        <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex flex-1 flex-col">
           {state.tabs
             .filter((tab) => alive.has(tab.id))
             .map((tab) => (
-              <TabFrame key={tab.id} tab={tab} active={tab.id === state.activeId}>
+              <TabFrame key={tab.id} tab={tab} active={tab.id === state.activeId} live={!switching}>
                 {render()}
               </TabFrame>
             ))}

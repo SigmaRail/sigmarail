@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { useState } from "react";
-import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { useEffect, useState, type ReactNode } from "react";
+import { MemoryRouter, Route, Router, Routes, useLocation, useNavigate, type Navigator } from "react-router-dom";
 import { TickerLink } from "../components/TickerLink";
 import { StudioTabsHost } from "./StudioTabs";
 import { STORAGE_KEY } from "./tabModel";
@@ -57,6 +57,62 @@ function renderStudio(path = "/en/screens") {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+}
+
+/**
+ * A router that applies navigation later, as BrowserRouter does inside a transition, so a tab
+ * switch's own state update commits before the new address. `rewrite` stands in for an app that
+ * changes the address it was sent to.
+ */
+function LaggingRouter({ initial, rewrite = (p) => p, children }: { initial: string; rewrite?: (path: string) => string; children: ReactNode }) {
+  const [location, setLocation] = useState(() => toLocation(initial, "init"));
+  const [navigator] = useState<Navigator>(() => {
+    let n = 0;
+    const later = (to: unknown) => {
+      const path = rewrite(typeof to === "string" ? to : `${(to as { pathname?: string }).pathname ?? ""}${(to as { search?: string }).search ?? ""}`);
+      setTimeout(() => setLocation(toLocation(path, `k${++n}`)), 10);
+    };
+    return { createHref: (to) => (typeof to === "string" ? to : to.pathname ?? ""), push: later, replace: later, go: () => {} };
+  });
+  return (
+    <Router location={location} navigator={navigator}>
+      {children}
+    </Router>
+  );
+}
+function toLocation(path: string, key: string) {
+  const q = path.indexOf("?");
+  return { pathname: q >= 0 ? path.slice(0, q) : path, search: q >= 0 ? path.slice(q) : "", hash: "", state: null, key };
+}
+
+/** Records, per app instance, every address its effects ran against. */
+const seenBy = new Map<string, string[]>();
+function RecordingStudio() {
+  const location = useLocation();
+  const where = `${location.pathname}${location.search}`;
+  const [born] = useState(where);
+  useEffect(() => {
+    seenBy.set(born, [...(seenBy.get(born) ?? []), where]);
+  }, [born, where]);
+  return <FakeStudio />;
+}
+
+function renderLagging(initial: string, rewrite?: (path: string) => string) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <LaggingRouter initial={initial} rewrite={rewrite}>
+        <Routes>
+          <Route path="*" element={<div data-workbench-scroll-root=""><StudioTabsHost render={() => <RecordingStudio />} /></div>} />
+        </Routes>
+      </LaggingRouter>
+    </QueryClientProvider>,
+  );
+}
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  });
 }
 
 /** The shown tab's app: <Activity mode="hidden"> hides the others with display: none. */
@@ -122,6 +178,28 @@ describe("Studio tabs in the installed app (#475)", () => {
     commandClickNvda(true);
     expect(tabs()[1]).toHaveAttribute("aria-selected", "true");
     expect(within(visibleStudio()).getByTestId("where")).toHaveTextContent(NVDA);
+  });
+
+  it("opens a shift-clicked ticker in a tab in front, not a new app window", () => {
+    mockDisplay({ standalone: true });
+    renderStudio();
+    const link = within(visibleStudio()).getByRole("link", { name: "NVDA" });
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, shiftKey: true });
+    act(() => {
+      fireEvent(link, click);
+    });
+    expect(click.defaultPrevented).toBe(true);
+    expect(tabs()[1]).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("stops the middle button's autoscroll on a ticker", () => {
+    mockDisplay({ standalone: true });
+    renderStudio();
+    const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 1 });
+    act(() => {
+      fireEvent(within(visibleStudio()).getByRole("link", { name: "NVDA" }), down);
+    });
+    expect(down.defaultPrevented).toBe(true);
   });
 
   it("opens a middle-clicked ticker in a new tab", () => {
@@ -203,5 +281,53 @@ describe("Studio tabs in the installed app (#475)", () => {
     expect(within(dialog).getByText(/NVDA · from/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByText(/NVDA · from/));
     expect(within(visibleStudio()).getByTestId("where")).toHaveTextContent(NVDA);
+  });
+
+  describe("while the router applies a switch later", () => {
+    beforeEach(() => seenBy.clear());
+
+    it("never runs a tab's app against another tab's address", async () => {
+      mockDisplay({ standalone: true });
+      renderLagging("/en/screens");
+      commandClickNvda(true);
+      await settle();
+      fireEvent.click(tabs()[0]);
+      await settle();
+      fireEvent.click(tabs()[1]);
+      await settle();
+      expect(within(visibleStudio()).getByTestId("where")).toHaveTextContent(NVDA);
+      expect(seenBy.get("/en/screens")).not.toContain(NVDA);
+      expect(seenBy.get(NVDA)).not.toContain("/en/screens");
+    });
+
+    it("keeps following the address when the app lands somewhere other than the tab's address", async () => {
+      mockDisplay({ standalone: true });
+      renderLagging("/en/screens", (path) => (path.includes("/stock/") ? `${path}&view=chart` : path));
+      commandClickNvda(true);
+      await settle();
+      expect(tabs()[1]).toHaveAttribute("aria-selected", "true");
+      fireEvent.click(within(visibleStudio()).getByRole("button", { name: "go AMD" }));
+      await settle();
+      expect(tabs()[1]).toHaveTextContent("AMD");
+    });
+
+    it("gives each tab back its own scroll position", async () => {
+      mockDisplay({ standalone: true });
+      renderLagging("/en/screens");
+      const root = document.querySelector("[data-workbench-scroll-root]") as HTMLElement;
+      let top = 0;
+      Object.defineProperty(root, "scrollTop", { get: () => top, set: (v: number) => (top = v), configurable: true });
+      top = 640;
+      commandClickNvda(true);
+      expect(top).toBe(0);
+      await settle();
+      top = 120;
+      fireEvent.click(tabs()[0]);
+      await settle();
+      expect(top).toBe(640);
+      fireEvent.click(tabs()[1]);
+      await settle();
+      expect(top).toBe(120);
+    });
   });
 });
