@@ -326,3 +326,80 @@ def test_the_audit_fingerprint_equals_the_recorded_one(ch):
 def test_targets_without_state_are_skipped(ch):
     report = la.audit(ch, ["audit_target"], today=TODAY)
     assert report.passed and report.skipped == {"audit_target": "no built pieces in build_state"}
+
+
+# --- populate wiring (no server) -------------------------------------------------------------
+
+
+class _Columns:
+    """A client whose system.columns query returns ``names`` for every table."""
+
+    def __init__(self, names):
+        self.names = names
+        self.queries = 0
+
+    def query(self, sql, parameters=None, settings=None):
+        self.queries += 1
+        return type("Result", (), {"result_rows": [[name] for name in self.names]})()
+
+
+def _populator(names):
+    from sigmarail.populate import DataPopulator
+
+    pop = DataPopulator.__new__(DataPopulator)
+    pop.client = _Columns(names)
+    pop.build_id = 1234
+    return pop
+
+
+def test_the_populate_writes_its_run_id_into_each_chunk():
+    pop = _populator(["ticker", "date", "doubled", "lastupdated", "build_id"])
+    sql = pop._transform_run_sql(parse_transform(VIEW_DDL), _params())
+    assert sql.startswith("INSERT INTO audit_target SELECT *, toUInt64(1234) FROM xform_audit_demo(")
+    pop._transform_run_sql(parse_transform(VIEW_DDL), _params())
+    assert pop.client.queries == 1  # the target is checked once per run
+
+
+def test_a_target_without_build_id_fails_the_run():
+    pop = _populator(["ticker", "date", "doubled", "lastupdated"])
+    with pytest.raises(RuntimeError, match="no build_id column"):
+        pop._transform_run_sql(parse_transform(VIEW_DDL), _params())
+
+
+def test_a_positional_insert_needs_build_id_last():
+    pop = _populator(["ticker", "date", "build_id", "doubled", "lastupdated"])
+    with pytest.raises(RuntimeError, match="not the target's last column"):
+        pop._transform_run_sql(parse_transform(VIEW_DDL), _params())
+    # With a column list the position does not matter.
+    named = pop._transform_run_sql(parse_transform(VIEW_WITH_COLUMNS), _params())
+    assert "(ticker, date, doubled, lastupdated, build_id) SELECT *, toUInt64(1234)" in named
+
+
+@pytest.mark.parametrize("apply", [True, False])
+def test_the_audit_command_exits_3_when_pieces_fail(monkeypatch, apply):
+    from sigmarail import populate
+
+    calls = []
+
+    def fake_audit(client, targets, *, apply):
+        calls.append((list(targets), apply))
+        report = la.AuditReport(checked={"daily_metrics": 2})
+        report.findings.append(la.Finding("daily_metrics", "ticker_period", *KEY, "build_id", "rows from outside the populate"))
+        report.deleted = 1 if apply else 0
+        return report
+
+    monkeypatch.setattr(la, "audit", fake_audit)
+    pop = _populator([])
+    pop.modules = []
+    assert populate._run_audit(pop, apply=apply) == 3
+    targets, applied = calls[0]
+    assert applied is apply and "daily_metrics" in targets and len(targets) >= 50
+
+
+def test_a_clean_audit_exits_0(monkeypatch):
+    from sigmarail import populate
+
+    monkeypatch.setattr(la, "audit", lambda client, targets, *, apply: la.AuditReport(checked={"t": 1}))
+    pop = _populator([])
+    pop.modules = []
+    assert populate._run_audit(pop, apply=True) == 0

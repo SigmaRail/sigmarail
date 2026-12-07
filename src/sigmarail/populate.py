@@ -632,32 +632,41 @@ class DataPopulator:
         """Runnable SQL for a spec/chunk: small INSERT through the view, or legacy body."""
         if isinstance(sql_or_spec, TransformSpec):
             if sql_or_spec.shape == 'view':
-                build_id = getattr(self, 'build_id', None)
-                if build_id is not None and not self._target_has_build_id(sql_or_spec.target):
-                    build_id = None
+                self._check_build_id_column(sql_or_spec)
+                build_id = self.__dict__.setdefault('build_id', new_build_id())
                 return chunk_insert_sql(sql_or_spec, params, build_id=build_id)
             return _rewrite_metric_sql_database_qualifier(sql_or_spec.body)
         return _rewrite_metric_sql_database_qualifier(Path(sql_or_spec).read_text())
 
-    def _target_has_build_id(self, target: Optional[str]) -> bool:
-        """Whether ``target`` has the ``build_id`` column (cached per run).
+    def _check_build_id_column(self, spec: TransformSpec) -> None:
+        """Fail unless ``spec``'s target can take the run's ``build_id`` (checked once per target).
 
-        Every target in the schema has it. A registered view whose target is defined in no
-        source file may not, and its INSERT then runs without the column.
+        Every target in the schema has the column (ADR 0068 rule 10); a target without it is a
+        missing migration. A view inserted without a column list takes the id by position, so
+        there the column must also be the target's last insertable one.
         """
-        cache = self.__dict__.setdefault('_build_id_targets', {})
-        if not target:
-            return False
-        if target not in cache:
-            rows = self.client.query(
-                "SELECT count() FROM system.columns WHERE database = currentDatabase() "
-                "AND table = {table:String} AND name = {column:String}",
-                parameters={'table': target, 'column': BUILD_ID_COLUMN},
+        checked = self.__dict__.setdefault('_build_id_checked', set())
+        if spec.target in checked:
+            return
+        names = [
+            row[0]
+            for row in self.client.query(
+                "SELECT name FROM system.columns WHERE database = currentDatabase() "
+                "AND table = {table:String} AND default_kind NOT IN ('MATERIALIZED', 'ALIAS', 'EPHEMERAL') "
+                "ORDER BY position",
+                parameters={'table': spec.target},
             ).result_rows
-            cache[target] = bool(rows and rows[0][0])
-            if not cache[target]:
-                logger.warning("Target %s has no %s column; its rows are written without one", target, BUILD_ID_COLUMN)
-        return cache[target]
+        ]
+        if BUILD_ID_COLUMN not in names:
+            raise RuntimeError(
+                f"{spec.target} has no {BUILD_ID_COLUMN} column; apply the schema (sigmarail-schema --apply) first"
+            )
+        if not spec.columns and names[-1] != BUILD_ID_COLUMN:
+            raise RuntimeError(
+                f"{spec.target}: {spec.view_name} inserts by position, but {BUILD_ID_COLUMN} is not the "
+                f"target's last column ({names[-1]} is)"
+            )
+        checked.add(spec.target)
 
     def _execute_transform_without_params(self, sql_or_spec) -> bool:
         """Execute a SQL transform that doesn't use parameters (like preprocessing files)."""
