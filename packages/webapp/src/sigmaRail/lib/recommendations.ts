@@ -18,9 +18,12 @@ export interface StrategyRecommendation {
   action: string;
 }
 
-/** A run of a version 3 strategy (`strategy_runs.ir_schema_version = 3`). */
-export function isVersion3Run(report: Pick<BacktestReport, "provenance">): boolean {
-  return Number(report.provenance?.ir_schema_version) === 3;
+/**
+ * A run of a version 3 strategy: `strategy_runs.ir_schema_version = 3`, or a run whose report
+ * carries its version 3 session record (some runs were written without the schema version).
+ */
+export function isVersion3Run(report: Pick<BacktestReport, "provenance"> & { v3_sessions?: unknown }): boolean {
+  return Number(report.provenance?.ir_schema_version) === 3 || Boolean(report.v3_sessions);
 }
 
 export type RecommendationSource = Pick<

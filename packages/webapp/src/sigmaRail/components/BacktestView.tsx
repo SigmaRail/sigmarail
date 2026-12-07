@@ -549,7 +549,7 @@ function ReportPanel({
 
           {/* 1b. Shifted Timeline Matrix (Day 0 Baseline) */}
           <section className="mb-4">
-            <DayZeroShiftedTimelinePanel runId={report.run_id} schemaVersion={report.provenance?.ir_schema_version ?? null} />
+            <DayZeroShiftedTimelinePanel runId={report.run_id} isV3={isVersion3Run(report)} />
           </section>
 
           {/* 2. Underwater Drawdown & Recovery Analysis */}

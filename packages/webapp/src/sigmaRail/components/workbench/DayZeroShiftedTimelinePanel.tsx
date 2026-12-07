@@ -22,28 +22,37 @@ export interface ShiftedTimelineDay {
   isInitial?: boolean;
 }
 
+function isWeekday(date: string): boolean {
+  const day = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return day !== 0 && day !== 6;
+}
+
 /**
  * The dates of a run's equity curve that were trading sessions. The curve can carry flat
  * weekend and holiday points; counting those as days misnumbers the timeline (issue #444).
- * `sessions` is the screener's session calendar; until it is known, weekends are dropped.
+ * `sessions` is the screener's session calendar. It decides only the dates it covers; dates
+ * outside it (a run newer than the screener's last load, or older than its first) and every
+ * date while it is unknown fall back to dropping weekends, so no real session is lost.
  */
 export function sessionDates(dates: string[], sessions?: Set<string> | null): string[] {
-  if (sessions && sessions.size > 0) return dates.filter((d) => sessions.has(d));
-  return dates.filter((d) => {
-    const day = new Date(`${d}T00:00:00Z`).getUTCDay();
-    return day !== 0 && day !== 6;
-  });
+  if (!sessions || sessions.size === 0) return dates.filter(isWeekday);
+  let first = "";
+  let last = "";
+  for (const d of sessions) {
+    if (!first || d < first) first = d;
+    if (!last || d > last) last = d;
+  }
+  return dates.filter((d) => (d >= first && d <= last ? sessions.has(d) : isWeekday(d)));
 }
 
 export function DayZeroShiftedTimelinePanel({
   runId,
-  schemaVersion = null,
+  isV3 = false,
 }: {
   runId: string;
-  /** The run's strategy schema. Version 3 runs count sessions and mark only their own events. */
-  schemaVersion?: number | string | null;
+  /** A version 3 run: count sessions and mark only the run's own events (issue #444). */
+  isV3?: boolean;
 }) {
-  const isV3 = Number(schemaVersion) === 3;
   const [horizonDays, setHorizonDays] = useState<number>(30);
   const [hoverDay, setHoverDay] = useState<ShiftedTimelineDay | null>(null);
 
@@ -109,13 +118,10 @@ export function DayZeroShiftedTimelinePanel({
 
     let day0DateStr = sortedDates[0];
     if (firstBuyTs !== null) {
+      // Day 0 is the first counted date on or after the first buy, never a dropped date.
       const buyDStr = new Date(firstBuyTs * 1000).toISOString().slice(0, 10);
-      if (byDate.has(buyDStr)) {
-        day0DateStr = buyDStr;
-      } else {
-        const found = sortedDates.find((d) => d >= buyDStr);
-        if (found) day0DateStr = found;
-      }
+      const found = sortedDates.find((d) => d >= buyDStr);
+      if (found) day0DateStr = found;
     }
 
     const day0Idx = sortedDates.indexOf(day0DateStr);
@@ -198,7 +204,9 @@ export function DayZeroShiftedTimelinePanel({
     };
   }, [equityQuery.data, ordersQuery.data, horizonDays, isV3, sessions]);
 
-  const isLoading = equityQuery.isLoading || ordersQuery.isLoading;
+  // A version 3 run waits for the calendar, so day numbers don't shift once it arrives;
+  // if the calendar fails, weekends are still dropped.
+  const isLoading = equityQuery.isLoading || ordersQuery.isLoading || (isV3 && sessionsQuery.isLoading);
 
   return (
     <div className="flex flex-col rounded-lg border border-line bg-surface shadow-sm overflow-hidden">

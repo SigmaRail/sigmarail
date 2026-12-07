@@ -108,5 +108,7 @@ describe("isVersion3Run (issue #444)", () => {
     expect(isVersion3Run({ provenance: { ir_schema_version: 2 } })).toBe(false);
     expect(isVersion3Run({ provenance: { ir_schema_version: null } })).toBe(false);
     expect(isVersion3Run({})).toBe(false);
+    // Some version 3 runs were written without the schema version; their session record says so.
+    expect(isVersion3Run({ provenance: { ir_schema_version: null }, v3_sessions: { kind: "sessions" } })).toBe(true);
   });
 });

@@ -325,6 +325,8 @@ export type BacktestPrefill = {
 
 export type BacktestReport = {
   run_id: string;
+  /** The version 3 session record, or an index of it; present only on version 3 runs. */
+  v3_sessions?: Record<string, unknown> | null;
   ir_id?: string | null;
   period?: { start?: string; end?: string };
   run_type?: string | null;
