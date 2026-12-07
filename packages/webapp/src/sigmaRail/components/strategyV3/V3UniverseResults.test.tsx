@@ -1,14 +1,15 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "fs";
 import { join } from "path";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { fetchTickerCandles } from "../../api/backtests";
 import { fetchAsOfRange } from "../../api/screens";
 import { fetchV3UniverseHistory, fetchV3UniverseMembers, type V3UniverseMembers } from "../../api/strategyV3";
+import { ApiError } from "../../api/httpErrors";
+import type { ChartOrigin } from "../../routes";
 import { V3UniverseResults } from "./V3UniverseResults";
 import type { V3Document } from "./v3Document";
 
-import { ApiError } from "../../api/httpErrors";
 jest.mock("../../api/screens", () => ({
   fetchAsOfRange: jest.fn(),
   fetchUniverseRangeSummary: jest.fn(),
@@ -62,11 +63,11 @@ const MEMBERS: V3UniverseMembers = {
   },
 };
 
-function renderResults() {
+function renderResults(chartOrigin: ChartOrigin | null = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <V3UniverseResults doc={doc} />
+      <V3UniverseResults doc={doc} chartOrigin={chartOrigin} />
     </QueryClientProvider>,
   );
 }
@@ -181,4 +182,11 @@ test("switching ticker keeps the chart mounted while the new prices load (#240 r
 
   resolve({ ticker: "BBB", candles: [{ date: "2026-11-27", open: 1, high: 2, low: 1, close: 2, volume: 10 }] });
   await waitFor(() => expect(screen.getByTestId("price-engine")).toHaveTextContent(/^BBB · 1 candles/));
+});
+
+test("each ticker links to its chart on the shown date, naming the saved strategy (issue #473)", async () => {
+  renderResults({ kind: "strategy", id: "rs-leaders", revision: "3f2a91c0b7aa" });
+  const rows = await screen.findByTestId("v3-universe-rows");
+  const link = await within(rows).findByRole("link", { name: "AAA" });
+  expect(link.getAttribute("href")).toMatch(/\/stock\/AAA\/chart\?as_of=\d{4}-\d{2}-\d{2}&from=strategy%3Ars-leaders%403f2a91c0b7aa$/);
 });

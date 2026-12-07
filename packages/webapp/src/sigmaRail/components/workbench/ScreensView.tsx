@@ -42,6 +42,8 @@ interface ScreensViewProps {
   onAsOfChange?: (date: string) => void;
   /** Applied filter chips from the address, if the screen was altered. */
   initialWhere?: IrWhereNode | null;
+  /** The saved screen ticker links name as their origin: set only while it is unedited (issue #473). */
+  chartOrigin?: ChartOrigin | null;
 }
 
 export function ScreensView({
@@ -56,6 +58,7 @@ export function ScreensView({
   onSpecChange,
   onAsOfChange,
   initialWhere,
+  chartOrigin: screenOrigin = null,
 }: ScreensViewProps) {
   const [selectedTemplateId, setSelectedTemplateId] = useState(initialTemplateId);
   const [asOfDate, setAsOfDate] = useState(initialAsOfDate);
@@ -109,7 +112,6 @@ export function ScreensView({
   const [inlineSpec, setInlineSpec] = useState<UniverseQueryV1 | null>(baseSpec);
   // Which custom saved screen (if any) is loaded → Save overwrites it instead of creating new.
   const [activeSaved, setActiveSaved] = useState<SavedScreen | null>(null);
-  const screenOrigin: ChartOrigin | null = activeSaved ? { kind: "screen", id: String(activeSaved.id) } : null;
 
   useEffect(() => {
     if (baseSpec) {

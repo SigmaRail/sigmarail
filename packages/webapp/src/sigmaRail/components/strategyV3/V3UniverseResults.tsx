@@ -7,10 +7,10 @@
  * table and ticker table are reused unchanged.
  */
 
-import type { ChartOrigin } from "../../routes";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
+import type { ChartOrigin } from "../../routes";
 import { fetchAsOfRange } from "../../api/screens";
 import { fetchV3UniverseHistory, fetchV3UniverseMembers } from "../../api/strategyV3";
 import { useDebouncedValue } from "../../lib/useDebouncedValue";

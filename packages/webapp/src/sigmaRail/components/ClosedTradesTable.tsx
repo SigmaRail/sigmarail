@@ -1,7 +1,4 @@
 import { useMemo, useState } from "react";
-import type { ChartOrigin } from "../routes";
-import { TickerLink } from "./TickerLink";
-import type { ClosedTradeItem } from "../types";
 import { Badge } from "@sb/webapp-core/components/ui/badge";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
@@ -16,6 +13,9 @@ import {
   TableHeader as WorkspaceTableHeader,
   TableRow as WorkspaceTableRow,
 } from "@sb/webapp-core/components/ui/table";
+import type { ClosedTradeItem } from "../types";
+import type { ChartOrigin } from "../routes";
+import { TickerLink } from "./TickerLink";
 
 type ViewTab = "closed" | "open";
 type SortKey = "time" | "symbol" | "profit_loss" | "return_pct" | "duration";
@@ -273,7 +273,7 @@ export function ClosedTradesTable({
                 <div className="min-w-0">
                   <TickerLink
                     ticker={trade.symbol}
-                    asOf={trade.entry_time?.slice(0, 10)}
+                    asOf={displayDate === "—" ? null : displayDate}
                     from={chartOrigin}
                     onOpen={onSelectTrade ? () => onSelectTrade(trade) : undefined}
                     className="block truncate text-sm font-semibold"
@@ -398,7 +398,7 @@ export function ClosedTradesTable({
                   <WorkspaceTableCell className="px-2 py-1 font-mono font-bold text-ink">
                     <TickerLink
                       ticker={t.symbol}
-                      asOf={t.entry_time?.slice(0, 10)}
+                      asOf={displayDate === "—" ? null : displayDate}
                       from={chartOrigin}
                       onOpen={onSelectTrade ? () => onSelectTrade(t) : undefined}
                     />

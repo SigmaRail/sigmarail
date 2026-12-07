@@ -5,9 +5,20 @@ import { fetchSavedScreens } from "../../api/screens";
 import { strategyPath, TAB_PATHS, type ChartOrigin } from "../../routes";
 import { useLocaleHref } from "../TickerLink";
 
+const WHEN = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+/** "7 Dec 2026, 15:30 by pat@example.com" or "… by a SigmaRail MCP agent". */
+export function describeSave(at: string | null | undefined, source?: string | null, email?: string | null): string {
+  const date = at ? new Date(at) : null;
+  const when = date && !Number.isNaN(date.getTime()) ? WHEN.format(date) : "at an unknown time";
+  const who = source === "mcp" ? "a SigmaRail MCP agent" : (email ?? (source ? `the ${source}` : null));
+  return who ? `${when} by ${who}` : when;
+}
+
 /**
- * Where this chart was opened from (issue #473): "From strategy RS leaders, saved version
- * 3f2a91c0", with a link back. It reads only the address, so a pasted link shows the same.
+ * Where this chart was opened from (issue #473): "From strategy “RS leaders”, as saved
+ * 7 Dec 2026, 15:30 by pat@example.com", with a link back. It reads only the address, so a
+ * pasted link shows the same.
  */
 export function ChartOriginBanner({ origin }: { origin: ChartOrigin }) {
   const localeHref = useLocaleHref();
@@ -26,9 +37,16 @@ export function ChartOriginBanner({ origin }: { origin: ChartOrigin }) {
   let label: string;
   let back: string;
   if (origin.kind === "strategy") {
-    const title = strategyQuery.data?.title;
+    const detail = strategyQuery.data;
+    const title = detail?.title;
     label = `From strategy ${title ? `“${title}”` : origin.id}`;
-    if (origin.revision) label += `, saved version ${origin.revision.slice(0, 8)}`;
+    const saved = detail?.last_saved;
+    if (origin.revision && detail) {
+      // There is no revision counter: a save is named by when and by whom it was made.
+      label += saved?.content_hash?.startsWith(origin.revision)
+        ? `, as saved ${describeSave(saved.at, saved.source, saved.user?.email)}`
+        : ", as saved earlier (it has been saved again since)";
+    }
     back = strategyPath(origin.id);
   } else {
     const saved = screensQuery.data?.screens.find((s) => String(s.id) === origin.id);

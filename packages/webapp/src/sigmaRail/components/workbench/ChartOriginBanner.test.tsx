@@ -20,10 +20,24 @@ function renderBanner(node: React.ReactElement) {
 
 describe("ChartOriginBanner (issue #473)", () => {
   it("names the strategy and its saved version, with a link back", async () => {
-    jest.mocked(fetchBacktestSpecDetail).mockResolvedValue({ ir_id: "rs-leaders", title: "RS leaders" } as never);
+    jest.mocked(fetchBacktestSpecDetail).mockResolvedValue({
+      ir_id: "rs-leaders",
+      title: "RS leaders",
+      last_saved: { source: "studio", user: { id: "1", email: "pat@example.com" }, at: "2026-12-07T15:30:00Z", content_hash: "3f2a91c0b7aa99" },
+    } as never);
     renderBanner(<ChartOriginBanner origin={{ kind: "strategy", id: "rs-leaders", revision: "3f2a91c0b7aa" }} />);
-    expect(await screen.findByText("From strategy “RS leaders”, saved version 3f2a91c0")).toBeTruthy();
+    expect(await screen.findByText(/^From strategy “RS leaders”, as saved .*2026.* by pat@example\.com$/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Back to the strategy" }).getAttribute("href")).toBe("/en/strategies/rs-leaders");
+  });
+
+  it("says when the strategy has been saved again since the link was made", async () => {
+    jest.mocked(fetchBacktestSpecDetail).mockResolvedValue({
+      ir_id: "rs-leaders",
+      title: "RS leaders",
+      last_saved: { source: "mcp", user: null, at: "2026-12-08T09:00:00Z", content_hash: "ffff" },
+    } as never);
+    renderBanner(<ChartOriginBanner origin={{ kind: "strategy", id: "rs-leaders", revision: "3f2a91c0b7aa" }} />);
+    expect(await screen.findByText(/as saved earlier \(it has been saved again since\)/)).toBeTruthy();
   });
 
   it("names the saved screen, with a link back", async () => {
