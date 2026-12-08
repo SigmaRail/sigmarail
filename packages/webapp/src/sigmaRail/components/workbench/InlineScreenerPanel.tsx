@@ -1017,7 +1017,8 @@ export function InlineScreenerPanel({
           </div>
         )}
 
-        {viewMode === "list" ? (
+        {/* A failed run shows no rows: not an empty "no matches" table, nor an earlier run's rows (#418). */}
+        {previewQuery.isError ? null : viewMode === "list" ? (
           <>
             <div className="min-w-0 overflow-x-auto">
               <DataTable<RankedRow>

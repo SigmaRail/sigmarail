@@ -84,6 +84,16 @@ describe("Screens request states (#418)", () => {
     }
   });
 
+  it("shows a failed template list with a Retry", async () => {
+    (fetchTemplates as jest.Mock).mockRejectedValueOnce(gatewayTimeout());
+    renderScreens();
+    const error = await screen.findByTestId("screens-error-templates");
+    expect(error).toHaveTextContent("Could not load the built-in screens");
+    fireEvent.click(within(error).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.queryByTestId("screens-error-templates")).toBeNull());
+    expect(fetchTemplates).toHaveBeenCalledTimes(2);
+  });
+
   it("shows a failed date list with a Retry", async () => {
     (fetchAsOfRange as jest.Mock).mockRejectedValueOnce(gatewayTimeout());
     renderScreens();
@@ -99,6 +109,7 @@ describe("Screens request states (#418)", () => {
     expect(error).toHaveTextContent("The screen could not run");
     expect(screen.getByText("Not run")).toBeInTheDocument();
     expect(screen.queryByText("0 matches")).toBeNull();
+    expect(screen.queryByText(/No candidates matched|No universe candidates matched/)).toBeNull();
     fireEvent.click(within(error).getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("1 matches")).toBeInTheDocument();
   });
