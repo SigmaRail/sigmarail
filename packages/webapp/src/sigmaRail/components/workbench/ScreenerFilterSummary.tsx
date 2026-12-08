@@ -71,15 +71,18 @@ export function ScreenerFilterSummary({
   editorOpen,
   onToggleEditor,
   editor,
+  emptyLabel,
 }: {
   where: unknown;
   fields: ScreenField[];
   editorOpen: boolean;
   onToggleEditor: () => void;
   editor?: ReactNode;
+  /** Said instead of "All stocks match" when there is no filter (the screener waits for one, #554). */
+  emptyLabel?: string;
 }) {
-  const description = describeScreenerFilters(where, fields);
   const count = countNodes(where);
+  const description = count === 0 && emptyLabel ? emptyLabel : describeScreenerFilters(where, fields);
   return (
     <section className="min-w-0 border-b border-line bg-surface">
       <div className="flex min-w-0 items-start gap-2 px-3 py-2">
