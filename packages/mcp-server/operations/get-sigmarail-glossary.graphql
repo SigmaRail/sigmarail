@@ -1,0 +1,7 @@
+# The glossary of strategy concepts: insight, setup, candidate, target, allocation, stop, R, cooldown, pause, raw and
+# adjusted prices, data date and decision session, unknown, terminal, priority, once, and run-result words such as
+# stopped_by, also_true, unsized, side_changed and each allocation status. Each entry has a plain definition, the
+# accepted design records that decide it, the fields and actions that express it, and related entry ids.
+query GetSigmaRailGlossary($tenantId: ID!) {
+  sigmarailGlossary(tenantId: $tenantId)
+}

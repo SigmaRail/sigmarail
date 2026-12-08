@@ -6,6 +6,7 @@
 # The version 3 tools, in order: GetSigmaRailStrategyAuthoring -> ValidateSigmaRailStrategy -> SaveSigmaRailStrategy
 # (or EditSigmaRailStrategy on a saved one, after GetSigmaRailSavedStrategy) -> SubmitSigmaRailBacktest ->
 # GetSigmaRailBacktestJob -> GetSigmaRailBacktestReport and GetSigmaRailRunFacts -> CompareSigmaRailBacktests.
+# To look up a concept such as insight, target, R or data date, read GetSigmaRailGlossary.
 query GetSigmaRailStrategyAuthoring($tenantId: ID!) {
   sigmarailStrategyAuthoring(tenantId: $tenantId)
 }
