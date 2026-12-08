@@ -4,15 +4,17 @@ import { useCurrentTenant } from "@sb/webapp-tenants/providers/currentTenantProv
 import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ErrorBanner, errorText } from "./components/RequestState";
+import {
+  SAVED_SCREENS_QUERY,
+  SCREEN_FIELDS_QUERY,
+  SCREEN_PRESETS_QUERY,
+  SCREEN_TEMPLATES_QUERY,
+} from "./lib/screenCatalogQueries";
 import { retryOnceUnlessUnavailable, SERVER_UNREADABLE } from "./api/httpErrors";
 import {
   createSavedScreen,
   deleteSavedScreen,
-  fetchFields,
-  fetchPresets,
-  fetchSavedScreens,
   fetchTemplate,
-  fetchTemplates,
   fetchTurnover,
   previewIr,
   previewScreen,
@@ -366,19 +368,29 @@ function SigmaRailAppContent() {
     [],
   );
 
+  // The screens catalog lists are for the Screens page and a screen carried into a strategy.
+  // Other pages (a run report) no longer ask for them on every load (#604).
+  const screenCatalogNeeded =
+    activeTab === "screens" ||
+    isScreenerModalOpen ||
+    pendingScreenId != null ||
+    savedScreenId != null ||
+    templateId != null ||
+    preset !== NO_PRESET;
+
   const presetsQuery = useQuery({
-    queryKey: ["presets"],
-    queryFn: fetchPresets,
+    ...SCREEN_PRESETS_QUERY,
+    enabled: screenCatalogNeeded,
   });
 
   const templatesQuery = useQuery({
-    queryKey: ["templates"],
-    queryFn: fetchTemplates,
+    ...SCREEN_TEMPLATES_QUERY,
+    enabled: screenCatalogNeeded,
   });
 
   const savedScreensQuery = useQuery({
-    queryKey: ["saved-screens"],
-    queryFn: fetchSavedScreens,
+    ...SAVED_SCREENS_QUERY,
+    enabled: screenCatalogNeeded,
   });
 
   // The screen the address named on arrival opens once the saved screens are known.
@@ -406,8 +418,7 @@ function SigmaRailAppContent() {
   }, [urlState.screen, savedScreensQuery.data]);
 
   const fieldsQuery = useQuery({
-    queryKey: ["fields"],
-    queryFn: fetchFields,
+    ...SCREEN_FIELDS_QUERY,
   });
 
   const rangeQuery = useQuery({
@@ -1079,11 +1090,9 @@ function SigmaRailAppContent() {
         <BacktestView
           activeTab={activeTab}
           onTabChange={handleTabChange}
-          savedScreens={savedScreens}
           savedScreenId={savedScreenId}
           liveSpec={liveSpec}
           backtestPrefill={backtestPrefill}
-          presets={presetsQuery.data ?? []}
           routeStrategyIrId={routeStrategyIrId}
           screenHandoff={screenHandoff}
           onScreenHandoffDone={() => setScreenHandoff(null)}

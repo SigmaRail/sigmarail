@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { compilePipeline } from "../../api/strategy";
-import { fetchFields } from "../../api/screens";
+import { SCREEN_FIELDS_QUERY } from "../../lib/screenCatalogQueries";
 import type { ScreenField } from "../../types";
 import type { FilterTree, PipelineDocument } from "./StrategyDocument";
 import { isFilterGroup, isFilterNot } from "./StrategyDocument";
@@ -71,9 +71,7 @@ export function StrategyEditorView({
   }, [initialDocument, initialHydrateKey]);
 
   const fieldsQuery = useQuery({
-    queryKey: ["screen-fields"],
-    queryFn: fetchFields,
-    staleTime: 5 * 60_000,
+    ...SCREEN_FIELDS_QUERY,
   });
   const fields: ScreenField[] = fieldsQuery.data ?? [];
 

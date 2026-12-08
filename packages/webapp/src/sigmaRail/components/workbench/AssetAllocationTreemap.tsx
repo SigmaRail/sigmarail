@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { fetchRunAssetAllocation } from "../../api/backtests";
 import type { AssetAllocationItem } from "../../types";
+import { runAssetAllocationQuery } from "../../lib/runDetailQueries";
 
 interface TreemapRect {
   item: AssetAllocationItem;
@@ -132,8 +132,7 @@ export function AssetAllocationTreemap({ runId }: { runId: string }) {
   const [hoveredSymbol, setHoveredSymbol] = useState<AssetAllocationItem | null>(null);
 
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: ["backtest-asset-allocation", runId],
-    queryFn: () => fetchRunAssetAllocation(runId),
+    ...runAssetAllocationQuery(runId),
     enabled: Boolean(runId),
   });
 

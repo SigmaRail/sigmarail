@@ -4,13 +4,15 @@ import type { ChartOrigin } from "../../routes";
 import { savedScreenNotice } from "../../lib/screenStart";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import {
-  fetchTemplates,
   fetchTemplate,
-  fetchFields,
-  fetchSavedScreens,
   createSavedScreen,
   updateSavedScreen,
 } from "../../api/screens";
+import {
+  SAVED_SCREENS_QUERY,
+  SCREEN_FIELDS_QUERY,
+  SCREEN_TEMPLATES_QUERY,
+} from "../../lib/screenCatalogQueries";
 import { InlineScreenerPanel, type OriginScreen } from "./InlineScreenerPanel";
 import { SaveScreenDialog } from "./SaveScreenDialog";
 import type {
@@ -83,9 +85,7 @@ export function ScreensView({
 
 
   const templatesQuery = useQuery({
-    queryKey: ["screen-templates"],
-    queryFn: () => fetchTemplates(),
-    staleTime: 600_000,
+    ...SCREEN_TEMPLATES_QUERY,
   });
   const templates: ScreenTemplateSummary[] = useMemo(
     () => templatesQuery.data || [],
@@ -100,15 +100,11 @@ export function ScreensView({
   });
 
   const fieldsQuery = useQuery({
-    queryKey: ["screen-fields"],
-    queryFn: fetchFields,
-    staleTime: 600_000,
+    ...SCREEN_FIELDS_QUERY,
   });
 
   const savedScreensQuery = useQuery({
-    queryKey: ["saved-screens"],
-    queryFn: fetchSavedScreens,
-    staleTime: 60_000,
+    ...SAVED_SCREENS_QUERY,
   });
   const savedScreens = savedScreensQuery.data?.screens ?? [];
 

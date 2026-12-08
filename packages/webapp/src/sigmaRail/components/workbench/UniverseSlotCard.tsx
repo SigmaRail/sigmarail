@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { fetchFields, fetchUniverseSectorSummary, previewIr } from "../../api/screens";
+import { fetchUniverseSectorSummary, previewIr } from "../../api/screens";
+import { SCREEN_FIELDS_QUERY } from "../../lib/screenCatalogQueries";
 import { AS_OF_RANGE_QUERY } from "../../lib/asOfRangeQuery";
 import type {
   OrderDirection,
@@ -180,9 +181,7 @@ export function UniverseSlotCard({
   const restoredStockReview = stockReviewFromState(location.state);
   const { openPicker } = useFieldPicker();
   const fieldsQuery = useQuery({
-    queryKey: ["screen-fields"],
-    queryFn: fetchFields,
-    staleTime: 5 * 60_000,
+    ...SCREEN_FIELDS_QUERY,
   });
   const fields: ScreenField[] = fieldsQuery.data ?? [];
   const datesQuery = useQuery({
