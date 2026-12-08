@@ -86,6 +86,21 @@ describe("An order opens the trade it belongs to (#560)", () => {
     expect(tradeForOrder(at("2024-01-10T14:30:00Z"), "AAA", [first, back])).toBeNull();
   });
 
+  it("never runs a closed trade with no exit on, and opens nothing when a partial exit leaves two trades", () => {
+    const noExit = { ...trade("t5", "2024-04-01T14:30:00Z", null), exit_time: "", status: "CLOSED" as const };
+    expect(tradeForOrder(at("2024-04-09T14:30:00Z"), "AAA", [noExit])).toBeNull();
+    const partClosed = trade("p1", "2024-05-01T14:30:00Z", "2024-05-08T14:30:00Z");
+    const partOpen = { ...trade("p2", "2024-05-01T14:30:00Z", null), status: "OPEN" as const };
+    expect(tradeForOrder(at("2024-05-01T14:30:00Z"), "AAA", [partClosed, partOpen])).toBeNull();
+    expect(tradeForOrder(at("2024-05-08T14:30:00Z"), "AAA", [partClosed, partOpen])).toBeNull();
+    expect(tradeForOrder(at("2024-05-20T14:30:00Z"), "AAA", [partClosed, partOpen])?.id).toBe("p2");
+  });
+
+  it("uses an order's fill time over the time it was placed", () => {
+    expect(orderTimeMs({ time: "2024-01-02T21:00:00Z", lastFillTime: "2024-01-03T14:30:00Z" })).toBe(1704292200000);
+    expect(tradeForOrder({ time: "2024-01-02T21:00:00Z", lastFillTime: "2024-01-03T14:30:00Z" }, "AAA", trades)?.id).toBe("t1");
+  });
+
   it("reads the order time in seconds, milliseconds or ISO", () => {
     expect(orderTimeMs({ time: 1704292200 })).toBe(1704292200000);
     expect(orderTimeMs({ time: 1704292200000 })).toBe(1704292200000);

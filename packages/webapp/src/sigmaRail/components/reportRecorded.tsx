@@ -135,9 +135,11 @@ export function OrderDetailsDialog({
   );
 }
 
-/** An order row's event time in ms: LEAN's order events carry `time` in seconds (or ms). */
+/** An order row's fill or event time in ms: LEAN's order events carry `time` in seconds (or ms). */
 export function orderTimeMs(row: Record<string, unknown>): number | null {
-  const raw = row.time;
+  // An order (not an order event) records when it was placed as `time` and when it filled as
+  // `lastFillTime`; the fill is the moment its trade opened or closed.
+  const raw = row.lastFillTime ?? row.time;
   if (typeof raw === "string" && raw.trim() && Number.isNaN(Number(raw))) {
     const parsed = Date.parse(raw);
     return Number.isFinite(parsed) ? parsed : null;
@@ -163,7 +165,9 @@ export function tradeForOrder(row: Record<string, unknown>, symbol: string, trad
     if (trade.symbol.toUpperCase() !== sym) return false;
     const entry = Date.parse(trade.entry_time);
     if (!Number.isFinite(entry)) return false;
-    const exit = trade.exit_time ? Date.parse(trade.exit_time) : Infinity;
+    // Only an open trade runs on with no exit; a closed trade without a usable exit matches nothing.
+    const isOpen = trade.status === "OPEN" || trade.exit_time == null;
+    const exit = trade.exit_time ? Date.parse(trade.exit_time) : isOpen ? Infinity : NaN;
     if (Number.isNaN(exit)) return false;
     return entry - SAME_MOMENT_MS <= t && t <= exit + SAME_MOMENT_MS;
   });
