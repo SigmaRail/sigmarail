@@ -185,6 +185,34 @@ describe("Learnable targets", () => {
     expect(document.activeElement).toBe(input);
   });
 
+  it("in Learn mode typing doesn't edit; with Learn off it does", () => {
+    const { unmount } = render(<Harness store={new MemoryStore()} initialEnabled />);
+    const typed = (el: Element) => {
+      const event = new Event("beforeinput", { bubbles: true, cancelable: true });
+      el.dispatchEvent(event);
+      return !event.defaultPrevented;
+    };
+    expect(typed(screen.getByRole("button", { name: /Risk tab/ }))).toBe(false);
+    unmount();
+    render(<Harness store={new MemoryStore()} />);
+    expect(typed(screen.getByRole("button", { name: /Risk tab/ }))).toBe(true);
+  });
+
+  it("shows the notice, not a blank panel, for a topic with no text", () => {
+    const content = learnContentFromSpec({ fields: [{ ns: "pos", name: "stop" }] });
+    render(
+      <LearnProvider content={content} storage={null} initialEnabled>
+        <LearnSurface>
+          <Learnable topic="field:pos.stop">
+            <span>stop</span>
+          </Learnable>
+        </LearnSurface>
+      </LearnProvider>,
+    );
+    fireEvent.click(screen.getByText("stop"));
+    expect(screen.getByTestId("learn-missing")).toBeTruthy();
+  });
+
   it("forgets a saved step the tour no longer has", () => {
     const store = new MemoryStore();
     store.setItem("sr-learn:u1:tour:walk", "18");

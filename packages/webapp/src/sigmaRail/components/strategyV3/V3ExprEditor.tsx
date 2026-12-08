@@ -377,7 +377,7 @@ function RefEditor({
           </option>
         ))}
       </select>
-      <Learnable topic={ns && field ? `field:${ns}.${field}` : "glossary:field"}>
+      <Learnable topic={ns === "param" ? "glossary:param" : ns === "def" ? "glossary:def" : ns && field ? `field:${ns}.${field}` : "glossary:field"}>
       <select
         aria-label="Field"
         data-path={sub(path, ":field")}

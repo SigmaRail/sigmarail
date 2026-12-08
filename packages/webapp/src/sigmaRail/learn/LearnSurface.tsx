@@ -79,11 +79,21 @@ export function LearnSurface({
         fromKeyboard();
       }
     };
+    // Reading never edits: typing into a field, and arrow keys on a select, do nothing.
+    const onBeforeInput = (event: Event) => event.preventDefault();
+    const onSelectKey = (event: KeyboardEvent) => {
+      const stepper = event.target instanceof HTMLSelectElement || (event.target instanceof HTMLInputElement && event.target.type === "number");
+      if (stepper && /^(Arrow|Home|End|Page)/.test(event.key)) event.preventDefault();
+    };
     main.addEventListener("click", onClick, true);
     main.addEventListener("keydown", onKey, true);
+    main.addEventListener("keydown", onSelectKey, true);
+    main.addEventListener("beforeinput", onBeforeInput, true);
     return () => {
       main.removeEventListener("click", onClick, true);
       main.removeEventListener("keydown", onKey, true);
+      main.removeEventListener("keydown", onSelectKey, true);
+      main.removeEventListener("beforeinput", onBeforeInput, true);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, open, learn?.openFromKeyboard]);

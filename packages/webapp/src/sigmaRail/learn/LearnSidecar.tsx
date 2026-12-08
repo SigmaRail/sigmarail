@@ -110,7 +110,7 @@ export function LearnSidecar() {
         <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold focus:outline-none" aria-live="polite">
           {topic?.title ?? (entry ? topicName(entry.topic) : "Explanation")}
         </h2>
-        {!entry ? null : !topic ? (
+        {!entry ? null : !topic || !(topic.line || topic.definition || topic.fixed?.length || topic.example) ? (
           <p className="text-[12px] text-ink-muted" data-testid="learn-missing">
             No explanation is served for this yet.
           </p>
