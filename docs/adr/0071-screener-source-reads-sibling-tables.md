@@ -1,6 +1,6 @@
 # 0071. The version 3 `screener` source reads the screener's sibling tables, so a built-in screen is a Universe query
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-08
 - **Context doc:** [strategy-expression-architecture.md §4.4 Queries](../architecture/strategy-expression-architecture.md#44-queries); [contracts.md](../architecture/contracts.md), Universe queries and Screener fields. Builds on 0003, 0004, 0014, 0015, 0021, 0039, 0047 and 0051 (rule 1: a screen and a Universe query are one mask). Issue #482.
 - **Need:** #267's Universe is the "Minervini trend template", and the built-in `minervini_trend_template` reads `technical_rating`, `setup_quality_rating` and `high_growth_momentum_rating` from `screener_ratings_daily`, which no version 3 query can read, so the MVP's Universe can't come from its screen (#482). Product spec #266 answer 5(c): ideas → screens → strategies → backtests.
