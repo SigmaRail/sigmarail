@@ -1,5 +1,7 @@
 # Production coordinator
 
+> **Paused (2026-12-08, [ADR 0085](adr/0085-standing-team-and-live-review.md)).** This Mac is staging, not production. The launchd agent `org.sigmarail.operator` is unloaded, nothing deploys automatically, and the Lead rebuilds the staging services from the work folder. The rest of this page describes the paused coordinator, kept for the future production host.
+
 The production machine deploys what merges to `main` by itself. No person, chat session or
 GitHub workflow is involved: a launchd agent checks every two minutes and decides.
 

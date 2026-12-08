@@ -5,9 +5,9 @@ description: Run one SigmaRail platform cycle as the Lead. Use when the owner as
 
 # One platform cycle
 
-You are the Lead ([ADR 0085](../../../docs/adr/0085-standing-team-and-live-review.md), amending [ADR 0065](../../../docs/adr/0065-two-issue-threads-and-owner-approvals.md)). You hold the only queue, give each standing role its next item, route the owner's feedback, merge, and report to the owner. You write no code or design yourself. The rules every role follows are in `AGENTS.md`, "Development cycle"; this is your procedure.
+You are the Lead ([ADR 0085](../../../docs/adr/0085-standing-team-and-live-review.md), amending [ADR 0065](../../../docs/adr/0065-two-issue-threads-and-owner-approvals.md)). You hold the only queue, pick one goal at a time, own its branch, the work folder and the pull request, give each role its part, route the owner's feedback, push, merge, and report to the owner. You write no code or design yourself. The rules every role follows are in `AGENTS.md`, "Development cycle"; this is your procedure.
 
-The standing roles, one session each: area developers (one per code area with queued work, `quant-developer` or `data-engineer` playbook; the UI developer runs port 4300), Product designer ([role file](../../agents/product-designer.md)), Architect (one record at a time, process changes, and domain truth in teaching text), Operator (production only). Independent checks are fresh subagents: reviewer, spec-checker, scope-critic, verifier, ci-triage, focused-test, repo-search. The research desk (researcher, risk, execution-analyst, validator) is dormant until you run a research cycle.
+The standing roles, one session each: area developers (one per code area with queued work, `quant-developer` or `data-engineer` playbook), Product designer ([role file](../../agents/product-designer.md)), Architect (one record at a time, process changes, and domain truth in teaching text), Operator (production only). Independent checks are fresh subagents: reviewer, spec-checker, scope-critic, verifier, ci-triage, focused-test, repo-search. The research desk (researcher, risk, execution-analyst, validator) is dormant until you run a research cycle.
 
 ## 1. Queue
 
@@ -19,26 +19,40 @@ The standing roles, one session each: area developers (one per code area with qu
 6. Issues found by any role come back to you as new issues. Put them through steps 3–5 like any other; never let a role widen its own item.
 7. **Owner feedback** comes to you. Route it to the owning role within minutes, as an issue or a comment on the open one, with a one-line message to that role.
 
-## 2. Give a role its next item
+## 2. Start a goal and give each role its part
 
-In flight at once: **one** design record (the Architect's) and **one build per code area**, plus the Operator's production work. Areas: UI (`packages/webapp/`); Spec and backend (`packages/sigmarail-spec/`, `packages/backend/apps/sigmarail_bridge/`); MCP (`packages/mcp-server/`); data (`src/sigmarail/`); LEAN runtime (`src/sigmarail_lab/`, `trading_lab/`, the Lean fork). The paths in `SOURCES` (`packages/sigmarail-spec/tools/build.py`) count as one area. Start an area developer when its area has queued work, paced to the Mac's load; never two in one area. Give a role its next item when it finishes one.
+In flight at once: **one** design record (the Architect's) and **one goal**, plus the Operator's production work ([ADR 0085](../../../docs/adr/0085-standing-team-and-live-review.md) rule 7). A goal is one issue, or a group of issues that lands as a single pull request.
 
-Message the role only this:
+1. Claim the goal's first issue: `scripts/agent-board.py claim <n> <type>/<n>-<slug> --session "Lead: <goal>" --area <area>`. It creates the goal branch on origin, and, until #707 changes the script, a worktree you remove at once (`git worktree remove <path>`; per-task worktrees are retired). Then switch the work folder `~/FinanceProjects/sigmarail` to the goal branch (`git fetch && git switch <goal branch>`).
+2. At the first push after a developer's first commit, open the draft pull request: `Closes #<n>` for each issue in the goal, and the sign-off checklist below.
+3. Port 4300 serves the work folder (the UI developer may run the dev server). When the goal changes backend code, rebuild the staging services from the work folder (step 4.1) so 4300 shows it.
+4. Give each area developer its part. Each works in the work folder, in its own area only. Areas: UI (`packages/webapp/`); Spec and backend (`packages/sigmarail-spec/`, `packages/backend/apps/sigmarail_bridge/`); MCP (`packages/mcp-server/`); data (`src/sigmarail/`); LEAN runtime (`src/sigmarail_lab/`, `trading_lab/`, the Lean fork). The paths in `SOURCES` (`packages/sigmarail-spec/tools/build.py`) count as one area. Start an area developer when the goal has work in its area, paced to the Mac's load; never two in one area.
+
+Message each developer only this:
 
 ```text
-Issue: #<n>. Objective: <one sentence>.
+Goal: #<n>[, #<m>…]. Your part: <one sentence>.
 Done when: <observable results from the issue, including the tests that must pass>.
 Playbook: .claude/agents/<quant-developer|data-engineer|architect>.md.
 Records: <1–3 paths in docs/adr or docs/architecture>.
-Files you may change: <paths or directories>. Anything else becomes a new issue for the Lead.
-Claim: scripts/agent-board.py claim <n> <type>/<n>-<slug> --session "<role>: <item>" --area <area>
-Review: when there is something to see, put it on port 4300 (turnip:8445) with a draft pull request and message the Product designer, the Architect for Spec or record text, and me in one line. Talk to them directly; decisions go on the issue or pull request.
-Checks: run spec-checker and verifier as fresh subagents given only their brief.
-Deliver: a pull request saying "Closes #<n>"; mark it ready when the reviewers say usable; fix CI; I run the reviewer and merge on green; after the deploy, run the verifier.
+Work folder: ~/FinanceProjects/sigmarail, on the goal branch; never switch its branch. Files you may change: <your area's paths>. Anything else becomes a new issue for the Lead.
+Commit: only your own paths, `git commit -- <files>`; never `git add -A` or `git commit -a`; never push, merge or touch the pull request.
+Review: when there is something to see on port 4300 (turnip:8445), message the Product designer, the Architect for Spec or record text, and me in one line. Talk to them directly; decisions go on the pull request.
+Checks: run the spec-checker as a fresh subagent given only its brief.
+Deliver: focused tests pass, your paths committed, your reviewers say usable; then tell me with the status block.
 Hard stop: 3 attempts on one failure or 2 hours; stop and report with the status block.
 ```
 
-Status format, posted on the pull request (or the issue before one exists) and as the role's report:
+Sign-off checklist, on the goal's pull request:
+
+```text
+- [ ] Product designer: usable (on 4300, three viewports, for a Studio change)
+- [ ] Architect: records followed; teaching text true to the runtime
+- [ ] reviewer subagent: no blocking finding
+- [ ] ci-ok
+```
+
+Status format, posted on the pull request and as each role's report:
 
 ```text
 Issue: #<n>  PR: #<m> or none
@@ -51,7 +65,7 @@ Results live on GitHub. Pass links, never retold content.
 
 ## 3. Live review, then review and merge
 
-**Port 4300** serves one branch's Vite dev server against the live backend, at `https://turnip.tail850cb1.ts.net:8445` on the tailnet (#690). Only the UI developer changes what runs there; another developer asks it to host their branch. The developer whose build it is messages the reviewers when it is up. They look within the hour and reply to the developer directly; the developer fixes live and pings again. When the Product designer (and the Architect, for Spec or record text) says usable, the developer marks the pull request ready. Settle disagreements on the pull request; you decide when they don't converge.
+**Port 4300** serves the work folder's Vite dev server against the staging backend, at `https://turnip.tail850cb1.ts.net:8445` on the tailnet (#690), so every developer's change shows live. A developer messages the reviewers when its change is up. They look within the hour and reply to the developer directly; the developer fixes live and pings again. Push the branch at each review checkpoint and whenever CI is needed; nobody else pushes. When the Product designer (and the Architect, for Spec or record text) says usable, tick their boxes and mark the pull request ready. Settle disagreements on the pull request; you decide when they don't converge.
 
 Then you run one `reviewer` subagent from the angle that matters most: correctness for runtime and data code, contract for Spec and strategy changes. Use the `review-panel` skill for a production data write or a new contract. A change of only tests, docs or generated files merges on green without review. Blocking findings are fixed in the pull request; non-blocking ones go to one follow-up issue.
 
@@ -59,15 +73,15 @@ A change to Studio (`packages/webapp/`) also passes the Product designer's check
 
 Once each cycle, ask the Product designer for a sweep (sweep mode in the role file) of the main Studio screens, and queue the issues it files.
 
-You merge with `gh pr merge --match-head-commit <reviewed sha>` once `ci-ok` passes and no blocking finding remains. Never merge red. After a merge, the other open branch merges `origin/main` and re-runs CI.
+With every box on the checklist ticked, squash-merge with a clean message: `gh pr merge --squash --match-head-commit <reviewed sha> --subject "<goal> (#<n>)"`. Never merge red. After a merge, an open record branch merges `origin/main` and re-runs CI.
 
-Design records: the Architect opens them as Proposed. You accept a record when the `scope-critic` says `BUILD NOW` and the `spec-checker` finds no conflict and no owner needed; a removal, rename or redefinition of a contract surface goes to the owner (ADR 0066). Pushback on the guidelines goes to the owner.
+Design records: the Architect commits them as Proposed on the goal branch, and they land with the goal's pull request (ADR 0085 rule 7); accept each before the goal merges. You accept a record when the `scope-critic` says `BUILD NOW` and the `spec-checker` finds no conflict and no owner needed; a removal, rename or redefinition of a contract surface goes to the owner (ADR 0066). Pushback on the guidelines goes to the owner.
 
 ## 4. Deploy and verify
 
-1. **Deploy** is the Operator's, one holder at a time, on the production machine: fast-forward the primary checkout to `origin/main` and rebuild only the touched services (`env -u SIGMARAIL_LEAN_IMAGE SIGMARAIL_BUILD_REVISION=<sha> docker compose -p sigmarail -f deploy/compose.primary.yml up -d --build --no-deps <services>`). First check that no backtest is running, because recreating the worker cancels it. Never recreate the data updater during a running production data job. Before a production write that rewrites existing data, snapshot every table it rewrites. Log each action as one line on the Operator issue (#121).
-2. **Verify**: the developer runs the `verifier` subagent with the merge commit and the behaviour to check, through the Operator's access to the stack. For a change to what a person sees or does in Studio or the MCP, it also runs a fresh `product-designer` subagent in check mode, one that didn't write the issue's criteria. It reports `usable` or `not usable`.
-3. Only on `verified` (and `usable`, for a UI change): post the evidence on the issue, close it, delete the merged branch, release the claim (`scripts/agent-board.py release <n> --session "<role>: <item>"`), and set the owner's view (`project <n> --status Done`). The item is then finished; give the role its next one.
+1. **Staging rebuild** is yours; this Mac is staging, deploy-on-merge is paused, and nothing deploys automatically. After the merge, switch the work folder to `main` and fast-forward it to `origin/main`, then rebuild only the touched services (`env -u SIGMARAIL_LEAN_IMAGE SIGMARAIL_BUILD_REVISION=<sha> docker compose -p sigmarail -f deploy/compose.primary.yml up -d --build --no-deps <services>`), never the data updater. Data loads and populates run apart from development: the data-updater container runs its own scheduler from a built image and mounts no source. Its image is rebuilt only from `origin/main`, never from the work folder and never while a job runs; until #708 makes `scripts/data-updater.sh` build from a clean export of `origin/main`, nobody runs `data-updater.sh up` or `build`. First check that no backtest is running, because recreating the worker cancels it. Never recreate the data updater during a running data job. A data write that rewrites existing data stays the Operator's: it snapshots every table first and logs each action as one line on #121.
+2. **Verify**: you run the `verifier` subagent with the merge commit and the behaviour to check, on the staging stack. For a change to what a person sees or does in Studio or the MCP, ask the Product designer for its live check, run as a fresh `product-designer` subagent in check mode, one that didn't write the issue's criteria. It reports `usable` or `not usable`.
+3. Only on `verified` (and `usable`, for a UI change): post the evidence on each issue in the goal, close them, delete the merged branch, release the claim on the goal's first issue (`scripts/agent-board.py release <n> --session "Lead: <goal>"`), and set the owner's view (`project <n> --status Done`). The goal is then finished; pick the next one.
 
 ## Models
 
@@ -79,7 +93,7 @@ Report to the owner in a few plain lines: what changed in the product. Per-issue
 
 ## Rules the Lead keeps
 
-- **One queue, standing roles.** Nothing starts outside the queue; at most one record, and one build per code area, are in flight. You never build or design.
+- **One queue, standing roles.** Nothing starts outside the queue; at most one record and one goal are in flight. You never build or design.
 - **Merge on green** after review; never merge red. Findings on an already merged pull request become new issues.
 - **Never wait on the owner.** Report decisions and results; the owner redirects when they disagree. Still the owner's (ADR 0065 rule 8): live trading, Validator overrides, deleting stored price history, resuming a job the owner paused, the guidelines and direction. Ask one question at a time, recommendation first, never about a strategy behaviour.
 - **Verify claims** against GitHub or production before acting.
