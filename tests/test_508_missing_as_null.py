@@ -78,7 +78,8 @@ def _world() -> str:
     sql += f"INSERT INTO stage_analysis (ticker,date,stage_code,stage_quality) VALUES ('AAA','{DAY}','2A',72);\n"
     sql += ("INSERT INTO daily_metrics_derived (ticker,date,breakout_signal,vcp_consolidation_days_5pct_30d,"
             "vcp_atr_compression_5d_90d,vcp_volume_dryup_5d_90d,vcp_proximity_90d) VALUES "
-            f"('AAA','{DAY}',0,6,0.3,0.5,0.95);\n")
+            f"('AAA','{DAY}',0,6,0.3,0.5,0.95),('ZRO','{DAY}',1,NULL,NULL,NULL,NULL);\n")
+    sql += f"INSERT INTO stage_analysis (ticker,date,stage_code,stage_quality) VALUES ('ZRO','{DAY}','1',45);\n"
     sql += ("INSERT INTO technical_ratings (ticker,date,technical_rating,setup_quality_rating,technical_composite) "
             f"VALUES ('AAA','{DAY}',80,60,70);\n")
     sql += ("INSERT INTO accumulation_distribution_rating (ticker,date,accumulation_distribution_rating,"
@@ -204,6 +205,8 @@ def check_missing_ratings_are_null(run):
 
     assert rows["ZRO"]["profitability_rating"] == 0.0, "a reported zero ROE rates 0"
     assert rows["ZRO"]["growth_rating"] == 0.0
+    # A breakout decides the VCP part without the consolidation count: (50 + 0 + 100) / 3.
+    assert rows["ZRO"]["minervini_score"] == pytest.approx((50 + 0 + 100) / 3)
     assert rows["NEG"]["profitability_rating"] == 0.0, "negative ROE clamps to the scale's bottom"
     gap = rows["GAP"]
     assert gap["profitability_rating"] == pytest.approx(50.0)

@@ -302,13 +302,13 @@ FROM (
         if(isNull(_stage_quality), NULL, least(100.0, _stage_quality * 100.0 / 90.0)) AS weinstein_score,
         if(isNull(_eps_cagr), NULL, least(100.0, greatest(0.0, _eps_cagr * 100))) AS oneil_score,
 
-        if(dmd.breakout_signal IS NULL OR dmd.vcp_consolidation_days_5pct_30d IS NULL, NULL,
-            CASE
-                WHEN dmd.breakout_signal = 1 THEN 100.0
-                WHEN dmd.vcp_consolidation_days_5pct_30d >= 10 THEN 75.0
-                WHEN dmd.vcp_consolidation_days_5pct_30d >= 5 THEN 50.0
-                ELSE 0.0
-            END
+        -- A breakout decides the component on its own; otherwise both inputs must be known.
+        multiIf(
+            dmd.breakout_signal = 1, 100.0,
+            dmd.breakout_signal IS NULL OR dmd.vcp_consolidation_days_5pct_30d IS NULL, NULL,
+            dmd.vcp_consolidation_days_5pct_30d >= 10, 75.0,
+            dmd.vcp_consolidation_days_5pct_30d >= 5, 50.0,
+            0.0
         ) AS _vcp_component,
         if(isNull(weinstein_score) OR isNull(oneil_score) OR isNull(_vcp_component), NULL,
             least(100.0, greatest(0.0, (weinstein_score + oneil_score + _vcp_component) / 3.0))

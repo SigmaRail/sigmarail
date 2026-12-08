@@ -1572,7 +1572,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/17-screener-ratings.sql",
-      "sql_sha256": "00eddc6e995d75b42569a064ed5dff82ebc795317d7c953883fd1032666f398e",
+      "sql_sha256": "65743c9ba4866b92c40ce7892154025a25c84784d6db8d98b25ac10d2806eb19",
       "target": "screener_ratings",
       "view": "xform_screener_ratings"
     },
