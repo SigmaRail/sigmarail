@@ -779,8 +779,11 @@ export function V3StrategyPanel({
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto bg-surface-raised">
       <div className="mx-auto w-full max-w-7xl space-y-3 px-3 py-4 sm:px-6">
-        <Card className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 shadow-none">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+        {/* Two rows: the name and the actions, then one line of status. The actions wrap under the
+            name on a narrow view (an open Learn sidecar, a tablet) instead of squeezing the
+            name and status into a thin column. */}
+        <Card className="flex flex-col gap-1.5 px-3 py-2 shadow-none" data-testid="strategy-header">
+          <div className="flex flex-wrap items-center gap-2">
             {doc && editable ? (
               <V3NameInput
                 aria-label="Name of this strategy"
@@ -795,6 +798,70 @@ export function V3StrategyPanel({
                 {loaded.title || loaded.ir_id}
               </h2>
             ) : null}
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+              {doc && editable ? (
+                <>
+                  {!canRun && runBlockedReason ? (
+                    <span data-testid="run-blocked-reason" className="text-[11px] text-ink-muted">
+                      {runBlockedReason}
+                    </span>
+                  ) : null}
+                  {problems > 0 && problemTab && !dirty ? (
+                    <Button type="button" variant="link" size="sm" className="h-auto px-0 text-[11px]" onClick={() => setActiveTab(problemTab)}>
+                      Show problems
+                    </Button>
+                  ) : null}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!canRun}
+                    title={canRun ? undefined : runBlockedReason}
+                    onClick={() => setRunOpen(true)}
+                  >
+                    Run backtest
+                  </Button>
+                  {canRerun && lastRun ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={rerun.isPending || runOpen}
+                      title={`Queue this revision from ${lastRun.start_date} to ${lastRun.end_date} with the last run's costs`}
+                      onClick={() => rerun.mutate()}
+                    >
+                      {rerun.isPending ? "Queuing…" : "Re-run with last settings"}
+                    </Button>
+                  ) : null}
+                </>
+              ) : null}
+              <Button type="button" variant="outline" size="sm" onClick={() => setLibraryOpen(true)}>
+                Strategy library
+              </Button>
+              <Button type="button" variant="outline" size="sm" onClick={startNew}>
+                New strategy
+              </Button>
+              {doc && editable ? (
+                <>
+                  {(dirty || conflictCount > 0) && !isNew ? (
+                    <Button type="button" variant="ghost" size="sm" onClick={revert}>
+                      Revert
+                    </Button>
+                  ) : null}
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => void save()}
+                    disabled={saving || conflictCount > 0 || (!dirty && !isNew)}
+                    title={conflictCount ? "Resolve every conflict before saving" : undefined}
+                  >
+                    {saving ? "Saving…" : "Save"}
+                  </Button>
+                </>
+              ) : null}
+            </div>
+          </div>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
             <Badge variant={dirty || conflictCount ? "warning" : "muted"} className="px-2 py-0.5 text-[11px]">
               {isLegacy ? "Legacy" : isNew ? "Draft" : conflictCount ? "Conflicts" : dirty ? "Unsaved changes" : "Saved"}
             </Badge>
@@ -819,68 +886,6 @@ export function V3StrategyPanel({
               <span data-testid="last-saved" className="text-[10px] text-ink-muted">
                 Last saved by {describeSaver(lastSaved)} at {formatTime(lastSaved.at)}
               </span>
-            ) : null}
-          </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {doc && editable ? (
-              <>
-                {!canRun && runBlockedReason ? (
-                  <span data-testid="run-blocked-reason" className="text-[11px] text-ink-muted">
-                    {runBlockedReason}
-                  </span>
-                ) : null}
-                {problems > 0 && problemTab && !dirty ? (
-                  <Button type="button" variant="link" size="sm" className="h-auto px-0 text-[11px]" onClick={() => setActiveTab(problemTab)}>
-                    Show problems
-                  </Button>
-                ) : null}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={!canRun}
-                  title={canRun ? undefined : runBlockedReason}
-                  onClick={() => setRunOpen(true)}
-                >
-                  Run backtest
-                </Button>
-                {canRerun && lastRun ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={rerun.isPending || runOpen}
-                    title={`Queue this revision from ${lastRun.start_date} to ${lastRun.end_date} with the last run's costs`}
-                    onClick={() => rerun.mutate()}
-                  >
-                    {rerun.isPending ? "Queuing…" : "Re-run with last settings"}
-                  </Button>
-                ) : null}
-              </>
-            ) : null}
-            <Button type="button" variant="outline" size="sm" onClick={() => setLibraryOpen(true)}>
-              Strategy library
-            </Button>
-            <Button type="button" variant="outline" size="sm" onClick={startNew}>
-              New strategy
-            </Button>
-            {doc && editable ? (
-              <>
-                {(dirty || conflictCount > 0) && !isNew ? (
-                  <Button type="button" variant="ghost" size="sm" onClick={revert}>
-                    Revert
-                  </Button>
-                ) : null}
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => void save()}
-                  disabled={saving || conflictCount > 0 || (!dirty && !isNew)}
-                  title={conflictCount ? "Resolve every conflict before saving" : undefined}
-                >
-                  {saving ? "Saving…" : "Save"}
-                </Button>
-              </>
             ) : null}
           </div>
         </Card>
