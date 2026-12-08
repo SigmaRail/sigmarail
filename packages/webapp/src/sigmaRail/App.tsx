@@ -215,7 +215,7 @@ function SigmaRailAppContent() {
   });
   const datesDesc = useMemo(() => rangeQuery.data ?? [], [rangeQuery.data]);
   // The date a plain address means (#579): the latest loaded session, not the calendar day.
-  const defaultAsOf = defaultAsOfDate(datesDesc, rangeQuery.isError, todayIso);
+  const defaultAsOf = defaultAsOfDate(datesDesc, rangeQuery.isError || rangeQuery.isSuccess, todayIso);
   useEffect(() => {
     if (!asOf && defaultAsOf) setAsOf(defaultAsOf);
   }, [asOf, defaultAsOf]);

@@ -9,7 +9,7 @@ describe("defaultAsOfDate", () => {
     expect(defaultAsOfDate(["2026-12-07", "2026-12-04"], false, "2026-12-07")).toBe("2026-12-07");
   });
 
-  it("waits while the range loads, and falls back to today if it cannot be read", () => {
+  it("waits while the range loads, and falls back to today once it settles failed or empty", () => {
     expect(defaultAsOfDate([], false, "2026-12-07")).toBeNull();
     expect(defaultAsOfDate([], true, "2026-12-07")).toBe("2026-12-07");
   });
