@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Slot 3: Portfolio, read view</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="walk.css">
+</head><body data-page="Portfolio" data-sub="strategy">
+<div class="main">
+  <div class="row between"><div class="row"><h1>3 Portfolio</h1><span class="tag blue">Example · read-only</span></div><span class="mute small">Trend template breakout with a risk ladder</span></div>
+  <p class="q">How much of each stock should you hold?</p>
+
+  <section class="coach" aria-label="Tour">
+    <div class="k">Tour · step 5 of 12</div>
+    <p>Portfolio turns setups into sizes. Its rules say what each stock should be; then an <b>allocation step</b> ranks every wish and applies the limits, because the account can't buy everything at once.</p>
+    <div class="row"><a class="btn p" href="Risk.html">Next: 4 Risk</a><a href="Alpha.html">Back</a><a href="javascript:void(0)" data-guide-off>Skip tour</a></div>
+  </section>
+
+  <section class="handoff stack" aria-label="What Portfolio receives">
+    <p class="h">Receives · from Alpha</p>
+    <p>Every stock with a live insight, as a <span class="term" data-t="candidate">candidate</span>, and every stock you hold. On 2025-06-03: 21 candidates, nothing held. <span class="tag ex">Example values</span></p>
+  </section>
+
+  <section class="stack" aria-label="Rules">
+    <h3>Rules</h3>
+    <div class="rule">
+      <span class="id">p1 · Size from account risk, unless cooling down</span>
+      <div class="s">When you don't hold the stock, no order for it is waiting, and its <span class="term" data-t="cooldown">cooldown</span> isn't running: buy enough shares that a fall of <span class="v">2</span> <span class="term" data-t="atr">ATR</span> from the close loses <span class="v">1%</span> of the account.</div>
+      <div class="small" style="background:#F5F6F7;border-radius:6px;padding:8px 10px">Worked out for RBRK on 2025-06-03, from the 06-02 close:<br>
+        risk budget = $100,000 <span class="term" data-t="equity">equity</span> × 1% = <b>$1,000</b><br>
+        risk per share = $99.74 close × 3.73% ATR × 2 = <b>$7.45</b><br>
+        shares = $1,000 ÷ $7.45 = 134.2 → <b>134</b> <span class="term" data-t="whole">whole shares</span>
+        <div class="mute" style="margin-top:4px">The ATR of 3.73% is worked back from the recorded 134.2 shares: this run doesn't record the row values a rule read (<a href="https://github.com/SigmaRail/sigmarail/issues/328">#328</a>). <span class="tag ex">Example values</span></div></div>
+      <span class="small mute">Last run: matched 663 times; 7 became buys.</span>
+    </div>
+    <h3>Allocation</h3>
+    <div class="rule">
+      <span class="id">allocation</span>
+      <div class="s">Rank new buys by <span class="term" data-t="rs">RS rating</span>, highest first, then by ticker. Hold at most <span class="v">6</span> stocks (<span class="mono small">max_names</span>), no stock over <span class="v">25%</span> of equity, at most <span class="v">100%</span> invested, with <span class="v">0%</span> kept in cash. If new buys don't fit the room, <span class="term" data-t="overflow">scale</span> them down to fit.</div>
+      <span class="small mute">Last run, 06-03: 6 added ("fits all limits"), 15 skipped ("6 stocks reached"). Across the run, the 6-stock limit turned away 656 candidate-sessions. <span class="tag ex">Example values</span></span>
+    </div>
+  </section>
+
+  <section class="own" aria-label="Happens on its own">
+    <b>Happens on its own</b>
+    <ul>
+      <li>No match means no change: a stock you hold that no rule matches is kept as it is, its weight <span class="term" data-t="drift">drifting</span> with the price.</li>
+      <li>Allocation places what you hold first and never cuts it to 25%; then new stocks in rank order. A stock with an unknown RS rating goes last.</li>
+      <li>Sizes read the previous close and the previous session's equity, and are rounded down to whole shares. RGC asked for 3.55 shares and got 3.</li>
+      <li>While entries are paused, new buys and adds are dropped. (No rule here pauses.)</li>
+    </ul>
+  </section>
+
+  <section class="truth stack" aria-label="Common mistakes" style="gap:6px">
+    <p><b>A rule that matches what you hold trades every day.</b> Each session it resizes the holding to whole shares and pays commission. p1 matches only stocks you don't hold, so this strategy never rebalances.</p>
+    <p><b>The cooldown works here, not in Risk.</b> Risk only stores it. Take "its cooldown isn't running" out of p1 and the strategy can buy a stopped-out stock back the very next session it has a live insight.</p>
+    <p><b>"Skip" skips more than one.</b> This strategy scales. With <span class="mono small">overflow: skip</span>, the first new buy that doesn't fit is dropped <i>and every one ranked after it</i>.</p>
+  </section>
+
+  <section class="handoff stack" aria-label="What Portfolio hands on">
+    <p class="h">Hands on · to Risk</p>
+    <p><b><span class="term" data-t="target">Targets</span></b>: the shares wanted for each stock after allocation. On 06-03: GRPN 360, HOOD 160, NAGE 912, RBLX 203, RBRK 134, RGC 3. <span class="tag ex">Example values</span></p>
+  </section>
+
+  <p class="source">Source: allocation <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0013-portfolio-allocation.md">ADR 0013</a>, <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0073-max-weight-overflow.md">ADR 0073</a> · no match keeps a holding <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0006-slot-no-match.md">ADR 0006</a> · previous-close sizing <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0015-timing-price-basis-stops.md">ADR 0015</a> · pause <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0033-market-regime-and-drawdown-pause.md">ADR 0033</a></p>
+</div>
+<script src="walk.js"></script>
+</body></html>

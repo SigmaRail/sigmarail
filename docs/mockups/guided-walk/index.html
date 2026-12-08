@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Guided walk through a five-slot strategy</title>
+
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: plain product tool, gets out of the way of the screens
+   IDEA: a slide viewer for app screens, one screen at a time
+   PICTURE: the screen itself, full width
+   COLOUR and TYPE: Studio's own greys and blue, Inter
+   LAYOUT: thin bar, question strip, screen fills the rest */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#16191d);--ink:light-dark(#16191d,#eef0f2);--mute:light-dark(#5f6873,#a3abb5);--line:light-dark(#dde1e6,#2c3239);--soft:light-dark(#eef0f2,#22272d);--acc:#2F5BD3;--q:light-dark(#fff4e5,#3a2c14);--qi:light-dark(#7a4100,#f5c77e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+.bar{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.bar h1{font-size:14px;font-weight:700;margin:0 6px 0 0;white-space:nowrap}
+.tabs{display:flex;gap:2px;overflow-x:auto;flex:1 1 auto;scrollbar-width:none}
+.tabs button{flex:none}
+button{font:inherit;font-size:13px;font-weight:500;min-height:36px;padding:0 12px;border-radius:6px;border:1px solid transparent;background:none;color:var(--mute);cursor:pointer;white-space:nowrap}
+button:hover{background:var(--soft);color:var(--ink)}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.tabs button[aria-selected=true]{background:var(--soft);color:var(--ink);border-color:var(--line)}
+.nav{display:flex;gap:6px;align-items:center}
+.nav .b{border-color:var(--line);color:var(--ink)}
+.nav .p{background:var(--acc);border-color:var(--acc);color:#fff}
+.nav .p:hover{background:#1F3F99}
+.count{color:var(--mute);font-size:12px;min-width:3.5em;text-align:center}
+label.h{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--mute);cursor:pointer;white-space:nowrap}
+.q{display:flex;gap:12px;align-items:baseline;padding:8px 14px;background:var(--q);color:var(--qi);font-size:13px;border-bottom:1px solid var(--line)}
+.q b{white-space:nowrap}.q[hidden]{display:none}
+.q .r{color:var(--ink);opacity:.85}
+.stage{flex:1;position:relative;background:#F5F6F7}
+iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+@media(max-width:700px){.bar h1{display:none}.q{flex-direction:column;gap:2px}}
+</style>
+</head>
+<body>
+<div class="bar">
+  <h1>Guided walk</h1>
+  <div class="tabs" role="tablist" id="tabs"></div>
+  <div class="nav">
+    <label class="h"><input type="checkbox" id="hint"> Show links</label>
+    <button class="b" id="prev" aria-label="Previous screen">← Prev</button>
+    <span class="count" id="count"></span>
+    <button class="p" id="next" aria-label="Next screen">Next →</button>
+  </div>
+</div>
+<div class="q" id="q"></div>
+<div class="stage"><iframe id="f" title="Mockup screen"></iframe></div>
+<script>
+{
+const S=[
+ {id:'home',f:'Home',t:'1 Strategies',q:'Archived and test strategies: hidden, or shown as a collapsed group?',r:'Recommendation: a collapsed group, so nothing seems lost.'},
+ {id:'overview',f:'Overview',t:'2 Overview',q:'The strip\'s counts: which session of which run?',r:'Recommendation: the last session of the latest run, with a run picker.'},
+ {id:'universe',f:'Universe',t:'3 Universe',q:'',r:''},
+ {id:'alpha',f:'Alpha',t:'4 Alpha',q:'',r:''},
+ {id:'portfolio',f:'Portfolio',t:'5 Portfolio',q:'Row values a rule read are not recorded yet (#328). Show values worked back from the result, or "not recorded"?',r:'Recommendation: "not recorded" in Studio until #328 lands; this mockup works them back only to show the sentence.'},
+ {id:'risk',f:'Risk',t:'6 Risk',q:'',r:''},
+ {id:'execution',f:'Execution',t:'7 Execution',q:'',r:''},
+ {id:'run',f:'RunCheck',t:'8 Run check',q:'"Too short": a fixed 60 sessions, or scaled to how long the strategy holds?',r:'Recommendation: a fixed 60 sessions now; scale it later.'},
+ {id:'results',f:'Results',t:'9 Results',q:'Profit by rule is joined by hand from traces today (#668).',r:'Recommendation: show rule counts now, add profit by rule when #668 lands.'},
+ {id:'trades',f:'Trades',t:'10 Trades',q:'',r:''},
+ {id:'whyloss',f:'WhyLoss',t:'11 Why? loss',q:'',r:''},
+ {id:'whywin',f:'WhyWin',t:'12 Why? win',q:'RGC\'s 38-for-1 split: 3 × 38 is 114 shares, the run records 113, and the reason isn\'t recorded.',r:'Recommendation: record what happened to the fraction, then name it in Why?.'},
+ {id:'glossary',f:'Glossary',t:'13 Glossary',q:'',r:''}
+];
+const tabs=document.getElementById('tabs'),f=document.getElementById('f'),q=document.getElementById('q'),cnt=document.getElementById('count'),hint=document.getElementById('hint');
+tabs.innerHTML=S.map((s,i)=>`<button role="tab" data-i="${i}" id="tab-${s.id}">${s.t}</button>`).join('');
+let cur=-1;
+function show(i,fromFrame){
+  i=(i+S.length)%S.length;const s=S[i];cur=i;
+  for(const b of tabs.children)b.setAttribute('aria-selected',b.dataset.i==i);
+  tabs.children[i].scrollIntoView({block:'nearest',inline:'nearest'});
+  q.hidden=!s.q;q.innerHTML=s.q?`<b>Open question</b><span>${s.q}</span><span class="r">${s.r}</span>`:'';
+  cnt.textContent=(i+1)+' / '+S.length;
+  if(location.hash!=='#'+s.id)history.replaceState(null,'','#'+s.id);
+  if(!fromFrame)f.src=s.f+'.html';
+}
+function fromHash(){const k=S.findIndex(s=>'#'+s.id===location.hash);show(k<0?0:k)}
+tabs.addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(+b.dataset.i)});
+document.getElementById('prev').onclick=()=>show(cur-1);
+document.getElementById('next').onclick=()=>show(cur+1);
+function key(e){if(e.target.closest&&e.target.closest('input,textarea,select'))return;if(e.key==='ArrowRight')show(cur+1);if(e.key==='ArrowLeft')show(cur-1)}
+addEventListener('keydown',key);
+f.addEventListener('load',()=>{
+  try{
+    const name=f.contentWindow.location.pathname.split('/').pop().replace('.html','');
+    const k=S.findIndex(s=>s.f===name);if(k>=0&&k!==cur)show(k,true);
+    f.contentWindow.addEventListener('keydown',key);
+  }catch(_){}
+  f.contentWindow.postMessage({hint:hint.checked},'*');
+});
+hint.onchange=()=>f.contentWindow.postMessage({hint:hint.checked},'*');
+addEventListener('hashchange',fromHash);
+fromHash();
+}
+</script>
+</body>
+</html>

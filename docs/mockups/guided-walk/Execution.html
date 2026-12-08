@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Slot 5: Execution, read view</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="walk.css">
+</head><body data-page="Execution" data-sub="strategy">
+<div class="main">
+  <div class="row between"><div class="row"><h1>5 Execution</h1><span class="tag blue">Example · read-only</span></div><span class="mute small">Trend template breakout with a risk ladder</span></div>
+  <p class="q">Which order carries out each change?</p>
+
+  <section class="coach" aria-label="Tour">
+    <div class="k">Tour · step 7 of 12</div>
+    <p>Execution turns each change into one order. Here every order is the simplest kind: buy or sell at the next open. Next, you'll set up a run of this strategy.</p>
+    <div class="row"><a class="btn p" href="RunCheck.html">Next: Run check</a><a href="Risk.html">Back</a><a href="javascript:void(0)" data-guide-off>Skip tour</a></div>
+  </section>
+
+  <section class="handoff stack" aria-label="What Execution receives">
+    <p class="h">Receives · from Risk</p>
+    <p>Each stock whose <span class="term" data-t="target">target</span> differs from what you hold, unless an order for it is still waiting. On 06-03: six buys. On 06-11: sell all 134 RBRK. <span class="tag ex">Example values</span></p>
+  </section>
+
+  <section class="stack" aria-label="Rules">
+    <h3>Rules</h3>
+    <div class="rule">
+      <span class="id">e1 · Market on open</span>
+      <div class="s">For every change, place a <span class="v">market</span> order for the <span class="v">open</span>.</div>
+      <span class="small mute">Last run: placed all 12 orders, 7 buys and 5 sells. <span class="tag ex">Example values</span></span>
+    </div>
+  </section>
+
+  <section class="truth stack" aria-label="Common mistakes" style="gap:6px">
+    <p><b>The fill isn't the price the rule saw.</b> Rules saw the previous close; the order fills at the open, plus <span class="term" data-t="slippage">slippage</span>. RBRK: the rule saw $99.74 on 06-02, the 06-03 open was $99.80, and the buy filled at $99.85. <span class="term" data-t="fill">Next-open fill</span></p>
+    <p><b>No order rests overnight.</b> Every order is good for one day and is cancelled before the next decision.</p>
+  </section>
+
+  <section class="own" aria-label="Happens on its own">
+    <b>Happens on its own</b>
+    <ul>
+      <li>Every change needs a rule. If no Execution rule matches a change, the run stops with an error. e1 matches everything, so it never does here.</li>
+      <li>A stock with an order still waiting is skipped this session.</li>
+      <li>Shares are whole numbers, rounded down.</li>
+      <li>SigmaRail decides 30 minutes before the open. The strategy's "minutes before open" setting isn't read yet (<a href="https://github.com/SigmaRail/sigmarail/issues/666">#666</a>).</li>
+      <li>Market at the close, and limit orders at the open or close, pass the check today but are refused during a run (<a href="https://github.com/SigmaRail/sigmarail/issues/665">#665</a>). Use market at the open, or a limit, stop or stop-limit for the day.</li>
+    </ul>
+  </section>
+
+  <section class="handoff stack" aria-label="What Execution hands on">
+    <p class="h">Hands on · to the broker simulation</p>
+    <p>Orders, each tagged with the Execution rule that placed it. They fill at the session's open; <span class="term" data-t="commission">commission</span> and slippage come from the run's settings.</p>
+  </section>
+
+  <p class="source">Source: every side covered <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0072-execution-covers-every-side.md">ADR 0072</a> · day orders <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0028-resting-session-orders.md">ADR 0028</a> · attached stops <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0078-entry-stop-lifetime-and-price.md">ADR 0078</a> · timing <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0015-timing-price-basis-stops.md">ADR 0015</a></p>
+</div>
+<script src="walk.js"></script>
+</body></html>

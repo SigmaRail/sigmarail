@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Why? RBRK, a losing trade</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="walk.css">
+<style>.sl.u{color:#5F6873}.sl.a{color:#6941C6}.sl.p{color:#1F3F99}.sl.r{color:#B42318}.sl.e{color:#1F7A4D}.sl.x{color:#7A4100}</style>
+</head><body data-page="WhyLoss" data-sub="run" data-nav="backtests">
+<div class="main" style="max-width:1100px">
+  <div class="row between">
+    <div class="stack" style="gap:2px"><div class="row"><h1>Why? RBRK</h1><span class="tag bad">Loss −$1,654</span><span class="tag ex">Example values</span></div>
+    <p class="mute">Bought 134 at $99.85 on 06-03 · sold 134 at $87.51 on 06-11 · run 4e0c5bef</p></div>
+    <a class="btn" href="Trades.html">← All trades</a>
+  </div>
+
+  <section class="coach" aria-label="Tour">
+    <div class="k">Tour · step 11 of 12</div>
+    <p>Read down each timeline. Every step names the slot and rule, the values it compared, and the setting those values came from. Orange tags are things the platform did on its own. The lesson of this trade is in the exit: the stop was $92.82, but the sale was $87.51.</p>
+    <div class="row"><a class="btn p" href="WhyWin.html">Next: a winning trade</a><a href="Trades.html">Back</a><a href="javascript:void(0)" data-guide-off>Skip tour</a></div>
+  </section>
+
+  <div class="grid2">
+  <section class="panel pad stack" aria-label="Entry">
+    <h2>Entry</h2>
+    <ol class="tl">
+      <li><span class="d">06-02 close</span><span class="sl u">Universe</span><div><b>u1 Include query rows</b> kept RBRK.<br><span class="cmp"><span class="term" data-t="rs">RS rating</span> 98.8 ≥ 80</span><br><span class="small mute">Setting: query RS 80. The RS rating is worked back from a1's confidence. Trend template, 52-week high, price and dollar volume passed; <span class="nr">their values are not recorded in this run</span>.</span><br><a class="small" href="Universe.html">Open rule</a></div></li>
+      <li><span class="d">06-03 decision</span><span class="sl a">Alpha</span><div><b>a1 Breakout</b> fired: an up <span class="term" data-t="insight">insight</span> for 5 sessions, through 06-09.<br><span class="cmp">high was a new 90-day high: yes</span><br><span class="small mute">Setting: a1 lifetime 5 sessions.</span><br><a class="small" href="Alpha.html">Open rule</a></div></li>
+      <li><span class="d">06-03 decision</span><span class="sl p">Portfolio</span><div><b>p1 Size from account risk</b> asked for 134.2 shares.<br><span class="cmp">not held ✓ · no order waiting ✓ · no cooldown ✓</span><br><span class="cmp">$100,000 × 1% ÷ ($99.74 × 3.73% × 2) = 134.2</span><br><span class="small mute">Settings: risk_pct 1%, stop_atr 2 (Parameters). ATR worked back from the shares.</span><br><a class="small" href="Portfolio.html">Open rule</a></div></li>
+      <li><span class="d">06-03 decision</span><span class="sl p">Allocation</span><div>Added: "fits all limits", 13.4% of equity, one of the 6 places.<br><span class="cmp">13.4% ≤ 25% · 6 stocks added, limit 6</span> <span class="eff">rounded down to 134 shares</span><br><span class="small mute">Settings: max_names 6, 25% cap.</span></div></li>
+      <li><span class="d">06-03 decision</span><span class="sl e">Execution</span><div><b>e1 Market on open</b>: buy 134.<br><a class="small" href="Execution.html">Open rule</a></div></li>
+      <li><span class="d">06-03 open</span><span class="sl x">Fill</span><div>Bought 134 at <b>$99.85</b>, $1 commission.<br><span class="eff">next-open fill</span> <span class="cmp">open $99.80 + 5 bps slippage</span><br><span class="small mute">The rule saw $99.74; the open was 6 cents higher. Settings: run costs.</span></div></li>
+    </ol>
+  </section>
+
+  <section class="panel pad stack" aria-label="Exit">
+    <h2>Exit</h2>
+    <ol class="tl">
+      <li><span class="d">06-04 decision</span><span class="sl r">Risk</span><div><b>r1 Initial stop</b> set the <span class="term" data-t="stop">stop</span> at <b>$92.82</b>.<br><span class="cmp">$99.85 − 2 × 3.52% × $99.85 = $92.82</span><br><span class="eff">first Risk session is the day after the buy</span><br><span class="small mute">Setting: stop_atr 2. r2 and r3 were <span class="term" data-t="unknown">unknown</span>: <span class="term" data-t="r">R</span> needs the first stop.</span><br><a class="small" href="Risk.html">Open rule</a></div></li>
+      <li><span class="d">06-04 to 06-10</span><span class="sl r">Risk</span><div><b>r0 Stopped out</b> was not true in 5 sessions.<br><span class="cmp">last closes 98.07 · 98.54 · 98.57 · 97.91 · 93.15, all above $92.82</span></div></li>
+      <li><span class="d">06-10 close</span><span class="sl x">Market</span><div>RBRK closed at <b>$87.55</b>, below the stop.<br><span class="eff">no order at the broker</span> <span class="small">The stop is a note, so nothing sold during the day.</span></div></li>
+      <li><span class="d">06-11 decision</span><span class="sl r">Risk</span><div><b>r0 Stopped out</b> fired: sell all, cool down 10 sessions.<br><span class="cmp">last close $87.55 &lt; stop $92.82</span><br><span class="small mute">r1 to r4: not checked, r0 had already sold it.</span><br><a class="small" href="Risk.html">Open rule</a></div></li>
+      <li><span class="d">06-11 decision</span><span class="sl e">Execution</span><div><b>e1 Market on open</b>: sell 134.</div></li>
+      <li><span class="d">06-11 open</span><span class="sl x">Fill</span><div>Sold 134 at <b>$87.51</b>, $1 commission.<br><span class="eff">next-open fill, below the stop</span> <span class="cmp">open $87.55 − 5 bps slippage</span></div></li>
+      <li><span class="d">06-12, 06-13</span><span class="sl p">Portfolio</span><div><b>p1</b> did not buy RBRK back, though its insight was still live.<br><span class="cmp"><span class="term" data-t="cooldown">cooldown</span> running: 10 sessions from 06-11</span></div></li>
+    </ol>
+  </section>
+  </div>
+
+  <section class="truth stack" aria-label="What this trade teaches" style="gap:6px">
+    <p><b>Why the loss was bigger than the stop.</b> The stop meant a loss of 134 × ($99.85 − $92.82) = <b>$942</b>, about 1% of the account. Because the stop is checked on the close and sold at the next open, the loss was <b>$1,654</b>.</p>
+    <p>What would change it: add <span class="mono small">attach_stop</span> to the buy in <a href="Execution.html">Execution</a>, so a real stop order rests at the broker and can fill during the day.</p>
+  </section>
+</div>
+<script src="walk.js"></script>
+</body></html>

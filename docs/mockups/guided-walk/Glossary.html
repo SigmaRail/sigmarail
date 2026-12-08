@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Glossary and the Guide switch</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="walk.css">
+</head><body data-page="Glossary" data-sub="strategy" data-glossary="open">
+<div class="main" style="max-width:820px">
+  <div class="row"><h1>Glossary and Guide</h1><span class="tag blue">Example · read-only</span></div>
+
+  <section class="coach" aria-label="Tour">
+    <div class="k">Tour · done</div>
+    <p>You've walked one strategy from its five slots to a winning and a losing trade. The <b>Glossary</b> (right) opens from <b>? Glossary</b> on every page; hovers use the same words. Turn the <b>Guide</b> off in the top bar when you don't need the tour any more.</p>
+    <div class="row"><a class="btn p" href="Home.html">Back to Strategies</a><a href="javascript:void(0)" data-guide-off>Turn the Guide off</a></div>
+  </section>
+
+  <section class="panel pad stack" aria-label="Three depths of explanation">
+    <h3>How Studio explains things</h3>
+    <table>
+      <tr><th class="td h">Depth</th><th class="td h">What you see</th><th class="td h">Guide off</th></tr>
+      <tr><td class="td"><b>Always</b></td><td class="td">The slot's question, rules as sentences, the hand-off cards and "Happens on its own". They replace the raw controls in Read view.</td><td class="td">Stays</td></tr>
+      <tr><td class="td"><b>On hover</b></td><td class="td">Dotted words, such as <span class="term" data-t="stop">stop</span>, <span class="term" data-t="r">R</span> or <span class="term" data-t="cooldown">cooldown</span>: a definition plus this strategy's value. Click one to open it here.</td><td class="td">Stays</td></tr>
+      <tr><td class="td"><b>Guide</b></td><td class="td">The blue tour steps and "new here" notes.</td><td class="td">Hidden</td></tr>
+      <tr><td class="td"><b>Tools</b></td><td class="td">Why? on every trade, and results beside settings.</td><td class="td">Stay: they're for everyone</td></tr>
+    </table>
+    <p class="small mute">The Guide is set per person: on for a new account, off once the tour is finished or skipped. Edit view shows source names (<span class="mono">closeunadj</span>, <span class="mono">pos.stop</span>) and the formulas, for people who want them.</p>
+  </section>
+
+  <p class="source">Source: the glossary and field meanings become Spec data, served to Studio and the MCP alike (<a href="https://github.com/SigmaRail/sigmarail/issues/664">#664</a>, <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0054-slot-authoring-facts.md">ADR 0054</a>). This mockup's text is a draft of that data.</p>
+</div>
+<script src="walk.js"></script>
+</body></html>

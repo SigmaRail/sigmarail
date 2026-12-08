@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Strategy overview, read view</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="walk.css">
+<style>
+.seg{display:inline-flex;border:1px solid #CBD1D8;border-radius:6px;overflow:hidden}
+.seg a{padding:7px 14px;text-decoration:none;color:#4A525C;font-weight:500}
+.seg a[aria-current]{background:#16191D;color:#FFF}
+.step .say{font-size:13px;color:#16191D}
+</style>
+</head><body data-page="Overview" data-sub="strategy">
+<div class="main">
+  <div class="row between">
+    <div class="stack" style="gap:4px">
+      <div class="row"><h1>Trend template breakout with a risk ladder</h1><span class="tag blue">Example · read-only</span></div>
+      <p class="mute">It buys strong stocks as they break out, risks 1% of the account on each trade, and manages the trade with a stop ladder.</p>
+    </div>
+    <div class="row">
+      <div class="seg" role="group" aria-label="View"><a href="Overview.html" aria-current="true">Read</a><a href="javascript:void(0)" title="Examples open in Read. Copy to edit to change one.">Edit</a></div>
+      <a class="btn p" href="javascript:void(0)" title="Not part of this mockup">Copy to edit</a>
+    </div>
+  </div>
+
+  <section class="coach" aria-label="Tour">
+    <div class="k">Tour · step 2 of 12</div>
+    <p>A strategy is five slots that run <b>in order, every session</b>, 30 minutes before the open. Each slot answers one question and hands its answer to the next. Read the strip left to right: that's one day of this strategy.</p>
+    <div class="row"><a class="btn p" href="Universe.html">Next: 1 Universe</a><a href="Home.html">Back</a><a href="javascript:void(0)" data-guide-off>Skip tour</a></div>
+  </section>
+
+  <section class="panel pad stack" aria-label="Five slots">
+    <div class="row between"><p class="h">One session, five slots · counts from the last session of the last run, 2025-06-30</p><span class="tag ex">Example values</span></div>
+    <nav class="strip" aria-label="Slots">
+      <a class="step" href="Universe.html"><span class="n">1 Universe</span><span class="say">Which stocks are eligible today?</span><span class="c">Strong uptrend stocks, top 50 by RS rating.</span><span class="c"><b>50 members</b></span></a>
+      <span class="arr" aria-hidden="true">→</span>
+      <a class="step" href="Alpha.html"><span class="n">2 Alpha</span><span class="say">Which of them show a setup?</span><span class="c">A new 90-day high: an up insight for 5 sessions.</span><span class="c"><b>26 insights</b></span></a>
+      <span class="arr" aria-hidden="true">→</span>
+      <a class="step" href="Portfolio.html"><span class="n">3 Portfolio</span><span class="say">How much of each to hold?</span><span class="c">Shares so the stop risks 1%; at most 6 stocks.</span><span class="c"><b>46 wished · 0 added</b> (6 held)</span></a>
+      <span class="arr" aria-hidden="true">→</span>
+      <a class="step" href="Risk.html"><span class="n">4 Risk</span><span class="say">What to cut or protect?</span><span class="c">Stop ladder: 2 ATR, breakeven at 2R, a third at 3R.</span><span class="c"><b>1 exit</b> (RGC)</span></a>
+      <span class="arr" aria-hidden="true">→</span>
+      <a class="step" href="Execution.html"><span class="n">5 Execution</span><span class="say">Which order carries it out?</span><span class="c">Market order at the open.</span><span class="c"><b>1 order</b></span></a>
+    </nav>
+    <p class="small mute">Over the whole run (19 decided sessions): 7 buys, 7 first stops, 5 moves to breakeven, 3 partial sells at 3R, 2 stop-outs, 12 orders. <a href="Results.html">See results beside settings</a></p>
+  </section>
+
+  <div class="grid2">
+    <section class="panel pad stack" aria-label="Parameters">
+      <h3>Parameters</h3>
+      <p class="mute small">Numbers the rules read. Change them in your copy; the range is what a test may try.</p>
+      <table>
+        <tr><th class="td h">Name</th><th class="td h">Value</th><th class="td h">Range</th><th class="td h">Read by</th></tr>
+        <tr><td class="td">Risk per trade <span class="mono mute">risk_pct</span></td><td class="td"><span class="v">1%</span> of equity</td><td class="td">0.25%–2%</td><td class="td"><a href="Portfolio.html">p1</a></td></tr>
+        <tr><td class="td">Stop distance <span class="mono mute">stop_atr</span></td><td class="td"><span class="v">2</span> <span class="term" data-t="atr">ATR</span></td><td class="td">1–4</td><td class="td"><a href="Portfolio.html">p1</a>, <a href="Risk.html">r1</a></td></tr>
+        <tr><td class="td">Most stocks held <span class="mono mute">max_names</span></td><td class="td"><span class="v">6</span></td><td class="td">2–12</td><td class="td"><a href="Portfolio.html">allocation</a></td></tr>
+      </table>
+    </section>
+    <section class="panel pad stack" aria-label="Timing and limits">
+      <h3>When it decides, and the limits</h3>
+      <ul style="margin:0;padding-left:18px">
+        <li>Decides 30 minutes before each open, on data through the previous close. Orders fill at that open. <span class="term" data-t="decision">Decision time</span></li>
+        <li>At most <span class="v">6</span> stocks, <span class="v">25%</span> of equity each, <span class="v">100%</span> invested at most, no cash kept back.</li>
+        <li>Long only, in a cash account: it never sells short or borrows.</li>
+      </ul>
+      <p class="small mute">Costs, dates and starting cash belong to a run, not to the strategy. You set them in <a href="RunCheck.html">Run check</a>.</p>
+    </section>
+  </div>
+  <p class="source">Source: <span class="mono">packages/sigmarail-spec/examples/v3/trend-template-breakout.json</span> · worked example <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/architecture/reference/trend-template-breakout.md">trend-template-breakout.md</a> · slots <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0006-slot-no-match.md">ADR 0006</a></p>
+</div>
+<script src="walk.js"></script>
+</body></html>
