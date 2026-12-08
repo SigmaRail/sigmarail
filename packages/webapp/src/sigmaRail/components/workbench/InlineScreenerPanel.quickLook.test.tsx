@@ -67,14 +67,14 @@ describe("Screens ticker click (issue #516)", () => {
     fireEvent.click(await screen.findByRole("link", { name: "AAA" }));
     const panel = await screen.findByTestId("v3-quick-look");
     expect(onOpenTicker).not.toHaveBeenCalled();
-    expect(panel).toHaveTextContent("1 of 2");
+    expect(panel).toHaveTextContent("Row 1 of 2");
     // The shown columns' values, by their labels.
     expect(within(panel).getByTestId("v3-quick-look-why")).toHaveTextContent("91");
     const advanced = within(panel).getByRole("link", { name: "Open advanced chart" });
     expect(advanced.getAttribute("href")).toContain("/en/stock/AAA/chart");
 
     fireEvent.click(within(panel).getByRole("button", { name: "Next ticker" }));
-    expect(screen.getByTestId("v3-quick-look")).toHaveTextContent("2 of 2");
+    expect(screen.getByTestId("v3-quick-look")).toHaveTextContent("Row 2 of 2");
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByTestId("v3-quick-look")).toBeNull();
   });
@@ -107,7 +107,7 @@ describe("Screens ticker click (issue #516)", () => {
     expect(link).toHaveAttribute("title", "BBB summary for 2026-12-07; open in a new tab for the full chart");
     expect(screen.getByTestId("membership-ticker")).toHaveTextContent("AAA");
     fireEvent.click(link);
-    expect(await screen.findByTestId("v3-quick-look")).toHaveTextContent("2 of 2");
+    expect(await screen.findByTestId("v3-quick-look")).toHaveTextContent("Row 2 of 2");
     expect(screen.getByTestId("membership-ticker")).toHaveTextContent("BBB");
   });
 
@@ -122,17 +122,22 @@ describe("Screens ticker click (issue #516)", () => {
     expect(document.activeElement).toBe(screen.getByRole("link", { name: "BBB" }));
   });
 
-  it("counts every shown card, so the row count matches the cards even when a ticker repeats (#586)", async () => {
+  it("steps through a repeated ticker once, with the values of its first row (#586)", async () => {
     (previewIr as jest.Mock).mockResolvedValueOnce({
       rows: [
         { ticker: "AAA", close: 10, rs_rating: 91 },
-        { ticker: "AAA", close: 11, rs_rating: 90 },
+        { ticker: "AAA", close: 11, rs_rating: 77 },
         { ticker: "BBB", close: 20, rs_rating: 85 },
       ],
       count: 3,
     });
-    renderPanel(jest.fn(), { viewMode: "grid" });
-    fireEvent.click(await screen.findByRole("link", { name: "BBB" }));
-    expect(await screen.findByTestId("v3-quick-look")).toHaveTextContent("Row 3 of 3");
+    renderPanel();
+    fireEvent.click((await screen.findAllByRole("link", { name: "AAA" }))[0]!);
+    const panel = await screen.findByTestId("v3-quick-look");
+    expect(panel).toHaveTextContent("Row 1 of 2");
+    expect(within(panel).getByTestId("v3-quick-look-why")).toHaveTextContent("91");
+    fireEvent.keyDown(window, { key: "ArrowDown" });
+    expect(screen.getByTestId("v3-quick-look")).toHaveTextContent("Row 2 of 2");
+    expect(screen.getByRole("dialog", { name: "BBB quick look" })).toBeInTheDocument();
   });
 });

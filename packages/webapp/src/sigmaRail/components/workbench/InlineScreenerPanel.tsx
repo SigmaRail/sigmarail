@@ -641,15 +641,16 @@ export function InlineScreenerPanel({
    */
   const quickLook = useMemo(() => {
     const columns = [...panelColumns, ...extraColumns].filter((c) => c.id !== "ticker" && c.accessor);
-    // Every row in its shown order, so the count is the cards' count and a ticker's place is the
-    // number on its card; a ticker's values come from its first row, the one that place names (#586).
-    const tickers = rows.map((r) => String(r.ticker ?? "").trim().toUpperCase());
+    // One entry per ticker, at its first row, holding that row's values (#586). A preview is one
+    // date, so a ticker appears once and its place is the number on its card; stepping goes by
+    // ticker, so a repeated ticker could not have a place of its own anyway.
     const byTicker = new Map<string, RankedRow>();
-    rows.forEach((r, i) => {
-      if (tickers[i] && !byTicker.has(tickers[i]!)) byTicker.set(tickers[i]!, r);
-    });
+    for (const r of rows) {
+      const key = String(r.ticker ?? "").trim().toUpperCase();
+      if (key && !byTicker.has(key)) byTicker.set(key, r);
+    }
     return {
-      tickers,
+      tickers: [...byTicker.keys()],
       fields: columns.map((c) => c.label),
       rowFor: (ticker: string): Record<string, unknown> | null => {
         const row = byTicker.get(ticker.trim().toUpperCase());
