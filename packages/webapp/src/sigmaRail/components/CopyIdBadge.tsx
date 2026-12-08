@@ -7,7 +7,6 @@ export function CopyIdBadge({
   truncate = true,
   head = 8,
   tail = 6,
-  sqlQuery,
   className = "",
 }: {
   id: string;
@@ -15,11 +14,9 @@ export function CopyIdBadge({
   truncate?: boolean;
   head?: number;
   tail?: number;
-  sqlQuery?: string;
   className?: string;
 }) {
   const [copied, setCopied] = useState(false);
-  const [copiedSql, setCopiedSql] = useState(false);
 
   if (!id) return null;
 
@@ -47,17 +44,6 @@ export function CopyIdBadge({
     }
   };
 
-  const handleCopySql = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!sqlQuery) return;
-    try {
-      await navigator.clipboard.writeText(sqlQuery);
-      setCopiedSql(true);
-      setTimeout(() => setCopiedSql(false), 2000);
-    } catch {
-      // Fallback
-    }
-  };
 
   return (
     <span
@@ -82,20 +68,6 @@ export function CopyIdBadge({
       >
         {copied ? "✓ Copied" : "📋"}
       </Button>
-
-      {sqlQuery ? (
-        <Button
-          type="button"
-          onClick={handleCopySql}
-          variant="ghost"
-          size="sm"
-          className="h-auto min-h-6 rounded px-1 py-0.5 text-[9px] font-sans font-medium text-ink-faint hover:bg-surface hover:text-accent"
-          aria-label={copiedSql ? "SQL copied" : "Copy SQL query to clipboard"}
-          title={`Copy SQL query: ${sqlQuery}`}
-        >
-          {copiedSql ? "✓ SQL" : "SQL"}
-        </Button>
-      ) : null}
     </span>
   );
 }
