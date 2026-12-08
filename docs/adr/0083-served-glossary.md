@@ -1,4 +1,4 @@
-# 0082. The Spec ships a glossary of strategy concepts; one GraphQL field and MCP tool serve it
+# 0083. The Spec ships a glossary of strategy concepts; one GraphQL field and MCP tool serve it
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
@@ -19,9 +19,9 @@
 
 ## Why
 
-Field text (0081) says what one value means; a concept such as R or "data date versus decision session" spans fields, slots and records, so it needs its own entry. One file like 0074's examples is small enough to return whole. Rejected: folding it into the authoring payload, already large, which an agent would load to look up one word; writing it in Studio, which MCP would never see.
+Field text (0082) says what one value means; a concept such as R or "data date versus decision session" spans fields, slots and records, so it needs its own entry. One file like 0074's examples is small enough to return whole. Rejected: folding it into the authoring payload, already large, which an agent would load to look up one word; writing it in Studio, which MCP would never see.
 
 ## Consequences
 
 - Build issue (to queue): the file, loader, field, MCP operation and tests; Studio's glossary page and hovers are #672.
-- Additions only. An entry that would describe a behaviour no record decides waits for that record (0080 rule 2).
+- Additions only. An entry that would describe a behaviour no record decides waits for that record (0081 rule 2).

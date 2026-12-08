@@ -1,4 +1,4 @@
-# 0083. Each order and closed trade names the rules behind it and the sessions it was decided and filled
+# 0084. Each order and closed trade names the rules behind it and the sessions it was decided and filled
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
@@ -29,7 +29,7 @@
 
 ## Why
 
-A result a person can't trace to a rule teaches nothing. Joining the trace after the run, as #668 first suggested, misattributes when several rules touch one symbol in a decision and can't see a protective stop's fill, which has no decision. Recording at the intent is exact and costs a few keys. The order key is `risk_rules`, a list, not #668's `risk_rule`, because 0080 rule 2 applies several fractions in order; a trade's `exit_rule` stays one rule.
+A result a person can't trace to a rule teaches nothing. Joining the trace after the run, as #668 first suggested, misattributes when several rules touch one symbol in a decision and can't see a protective stop's fill, which has no decision. Recording at the intent is exact and costs a few keys. The order key is `risk_rules`, a list, not #668's `risk_rule`, because 0081 rule 2 applies several fractions in order; a trade's `exit_rule` stays one rule.
 
 ## Consequences
 

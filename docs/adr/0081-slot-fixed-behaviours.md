@@ -1,4 +1,4 @@
-# 0080. What each slot does on its own is listed in the Spec's slot table, each item with its record
+# 0081. What each slot does on its own is listed in the Spec's slot table, each item with its record
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
