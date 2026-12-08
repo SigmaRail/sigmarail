@@ -65,6 +65,28 @@ tail -f ~/Library/Logs/sigmarail-operator.log
 A hand run shares the lock with the agent, so the two never overlap. To stop automatic
 deploys, run `scripts/install-operator-agent.sh uninstall`.
 
+## After a ClickHouse migration
+
+Run the part-file check after every ClickHouse schema migration, table rebuild or `EXCHANGE
+TABLES`, and after moving or restoring data directories, before releasing the data-updater
+hold:
+
+```bash
+scripts/check-part-files.sh                      # production: ssh to the ClickHouse host
+scripts/check-part-files.sh --database sigmarail # one database only
+```
+
+It checks that every file each active part's `checksums.txt` names is in the part's directory.
+On 2026-12-08 135,968 entries named hashed file names that weren't on disk, and queries failed
+with Code 107/228 (#618). It prints one line per table and each missing entry, and exits 0 when
+none are missing, 1 when some are, and 2 when a part couldn't be read or the scan failed.
+Anything but 0 holds the migration until the tables it names are repaired.
+
+The check is read-only and runs in one pass: one SELECT on `system.parts`, then a directory
+listing and a read of `checksums.txt` per part inside the `sigmarail-db-clickhouse-1`
+container, through ssh to `SIGMARAIL_CLICKHOUSE_ADDR` (default `10.77.0.2`). Use `--local`
+when the container runs on this machine, and `--help` for the rest.
+
 ## What it doesn't do yet
 
 Data jobs (backfills, registrations) and the nightly still run outside the coordinator; they
