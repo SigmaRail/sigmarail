@@ -54,7 +54,7 @@ function PortfolioSession({ row }: { row: SlotRow }) {
           </thead>
           <tbody>
             {allocation.decisions.map((d, i) => {
-              const outcome = decisionOutcome(d.status);
+              const outcome = decisionOutcome(d.status, d.weight);
               return (
                 <tr key={`${d.symbol}-${i}`} data-decision={d.symbol} className="border-t border-line/60 align-top">
                   <td className="px-2 py-1 font-mono font-semibold">{d.symbol}</td>
@@ -146,7 +146,11 @@ export function RunPortfolioTab({ runId }: { runId: string }) {
         <div className="overflow-x-auto">
           <table data-testid="run-portfolio-sessions" className="w-full min-w-[640px] text-[11px]">
             <caption className="pb-1 text-left text-ink-muted">
-              Candidates per session and the account after it closed. Pick a session for its decisions.
+              Candidates per session and the account after it closed. Pick a session for its decisions. Taken is a
+              new entry. Held is a holding kept or given a new target. Scaled is a new entry or an increase to a
+              holding that a limit cut back. Exited is a holding sold, including one retargeted to 0. Candidates
+              are the symbols with a live Alpha insight that a Portfolio rule gave a target; an insight lasts its
+              period in sessions, so Skipped can include names that have since left the Universe.
             </caption>
             <thead className="text-[10px] uppercase text-ink-muted">
               <tr>

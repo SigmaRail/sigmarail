@@ -83,7 +83,7 @@ export function RunFunnelPanel({ runId }: { runId: string }) {
         {summary.sessions ? (
           <p className="text-[11px] text-ink-muted">
             Averages per session over the {summary.sessions.toLocaleString("en-US")} loaded sessions that decided. Alpha picks
-            count members and holdings an Alpha rule matched, so a holding can be a pick again; Taken counts the candidates
+            count members and holdings an Alpha rule matched, so a holding can be a pick again; Targeted counts the candidates
             Portfolio added, increased, retargeted, scaled or kept; Positions are those held after the close.
           </p>
         ) : null}

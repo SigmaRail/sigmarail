@@ -12,7 +12,7 @@ export const FUNNEL_STAGES: Array<{ key: FunnelStage; label: string; note: strin
   { key: "rows", label: "Universe rows", note: "rows the Universe query returned" },
   { key: "members", label: "Members", note: "rows the Universe rules kept" },
   { key: "picks", label: "Alpha picks", note: "members and holdings an Alpha rule matched, so gave an insight" },
-  { key: "taken", label: "Taken", note: "candidates Portfolio added, increased, retargeted, scaled or kept" },
+  { key: "taken", label: "Targeted", note: "candidates Portfolio added, increased, retargeted, scaled or kept" },
   { key: "held", label: "Positions", note: "positions held after the session closed" },
 ];
 
