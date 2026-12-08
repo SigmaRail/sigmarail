@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-08
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.2 (the `cand` namespace). Adds a state field, as [0012](0012-strategy-state.md) requires. Builds on [0040](0040-named-setups.md) rule 2 (a new insight replaces a live one) and [0058](0058-entry-values.md) rule 7 (`pos.sessions_since_entry`). Issue #643.
-- **Need:** #33 M3, the all-slots MVP (#267): its breakout entry. An insight with `period_days` N keeps a name a candidate for N sessions (`runtime.py:303-308`). When `max_positions` frees a slot later, the backtest buys a breakout already well past its pivot, a trade a live trader skips, and no rule can tell because `cand` has no age (quant review of the slots, 2026-12-08).
+- **Need:** #33 M3, the all-slots MVP (#267): its Portfolio entry gate P4 reads "enter only a fresh breakout". Today that holds only because its Alpha insight period is 1 session (A2). An insight with `period_days` N keeps a name a candidate for N sessions (`src/sigmarail_lab/v3/runtime.py:299-309`), so any longer period, for example one M3's parameter sweep tries, lets a slot freed later buy a breakout well past its pivot, and no rule can say "fresh" because `cand` has no age (quant review of the slots, 2026-12-08). For the MVP as written the field always reads 0.
 - **Cost:** none stored; one Spec field, one integer kept with each live insight, one runtime test
 
 ## Decision
@@ -26,5 +26,5 @@ The name follows `pos.sessions_since_entry`, and says what it counts: an insight
 ## Consequences
 
 - Spec: one `FieldSpec("cand", "sessions_since_insight", "number")`, generated schemas and the authoring guide; the LEAN subset is regenerated.
-- Runtime: `_Insight` records the session it was set, `_cand_ns` returns the difference.
+- Runtime: `_Insight` records the session it was set, with a default so snapshots saved before this field still restore (`restore` builds `_Insight(**i)`); `_cand_ns` is given the current session and returns the difference. A restored insight with no recorded session has an unknown age.
 - Tests: a synthetic run reads 0 on the emitting decision, counts up while the insight lives, resets when Alpha matches again, and is unknown without an insight.
