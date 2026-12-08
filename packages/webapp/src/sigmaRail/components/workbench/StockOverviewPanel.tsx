@@ -30,8 +30,10 @@ function formatVolume(value: number | null): string {
   return String(Math.round(value));
 }
 
-function formatMarketCap(value: number | null): string {
-  if (value === null || value === 0) return "—";
+/** Market cap as the payload carries it: `as_of_kpis.marketcap` is in USD millions (daily_valuation). */
+export function formatMarketCap(usdMillions: number | null): string {
+  if (usdMillions === null || usdMillions === 0) return "—";
+  const value = usdMillions * 1e6;
   if (Math.abs(value) >= 1e12) return `$${(value / 1e12).toFixed(2)}T`;
   if (Math.abs(value) >= 1e9) return `$${(value / 1e9).toFixed(1)}B`;
   if (Math.abs(value) >= 1e6) return `$${(value / 1e6).toFixed(0)}M`;
