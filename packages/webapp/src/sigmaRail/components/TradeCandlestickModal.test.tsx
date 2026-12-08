@@ -114,3 +114,24 @@ it("keeps internal paths, table names and ids inside a closed Technical details 
   expect(text).not.toContain("daily_prices");
   expect(fold.textContent).toContain("/api/backtests/runs/run-abc/orders");
 });
+
+it("shows a closed trade without campaign fills as the trade alone", async () => {
+  mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders: [], count: 0 });
+  renderModal({
+    ...OPEN_LOT,
+    exit_time: "2024-02-21T15:00:00Z",
+    exit_price: 55,
+    current_price: null,
+    profit_loss: -100,
+    return_pct: -0.0833,
+    is_win: false,
+    status: "CLOSED",
+  });
+  await waitFor(() => expect(screen.getByText(/5 bars/)).toBeInTheDocument());
+
+  expect(screen.getByText("This trade")).toBeInTheDocument();
+  expect(screen.getByText("LOSS")).toBeInTheDocument();
+  expect(screen.queryByTestId("campaign-total")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("campaign-details")).not.toBeInTheDocument();
+  expect(within(screen.getByTestId("trade-details")).getByText("$55.00")).toBeInTheDocument();
+});

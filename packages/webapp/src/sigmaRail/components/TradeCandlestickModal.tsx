@@ -1088,7 +1088,7 @@ export function TradeCandlestickModal({
                   {hoverIndex != null && candles[hoverIndex] && hoverGainLoss != null && chartMetrics ? (() => {
                     const c = candles[hoverIndex]!;
                     const xCenter = chartMetrics.padding.left + hoverIndex * chartMetrics.slotWidth + chartMetrics.slotWidth / 2;
-                    const tooltipW = 190;
+                    const tooltipW = hoverGainLoss.isCampaign ? 230 : 190;
                     const tooltipH = 34;
                     const clampX = Math.max(
                       chartMetrics.padding.left + tooltipW / 2 + 6,
@@ -1130,7 +1130,7 @@ export function TradeCandlestickModal({
                           fontFamily="monospace"
                           fontWeight="bold"
                         >
-                          {isPositive ? "Gain: " : "Loss: "}{pnlText}
+                          {hoverGainLoss.isCampaign ? (isPositive ? "Campaign gain: " : "Campaign loss: ") : (isPositive ? "Gain: " : "Loss: ")}{pnlText}
                         </text>
                       </g>
                     );
