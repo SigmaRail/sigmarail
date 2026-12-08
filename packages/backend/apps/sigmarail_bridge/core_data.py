@@ -318,7 +318,9 @@ class AsOfDateRangeView(APIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
         try:
-            dates = universe_session_dates(through=timezone.localdate().isoformat(), limit=limit, client=client)
+            dates = universe_session_dates(
+                through=timezone.localdate().isoformat(), limit=limit, client=client, loaded_only=True,
+            )
         except Exception:
             logger.exception("SigmaRail as-of session listing failed")
             return Response(

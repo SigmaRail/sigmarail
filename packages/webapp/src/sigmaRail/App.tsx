@@ -26,6 +26,7 @@ import { HistoryNavigation } from "./components/HistoryNavigation";
 import { FieldPickerProvider } from "./components/workbench/FieldPickerProvider";
 import { chartSearch, stockChartPath, stockFromPath, type ChartOrigin, stockPath, strategyIrIdFromPath, strategyPath, tabForPath, TAB_PATHS } from "./routes";
 import { buildScreenerSearch, readScreenerState } from "./lib/screenerUrl";
+import { asOfDefaultNote, defaultAsOfDate } from "./lib/asOfDefault";
 import { whereToAst } from "./lib/screenAst";
 import {
   applyFiltersToSpec,
@@ -58,6 +59,8 @@ const BacktestView = lazy(() => loadBacktestView().then(({ BacktestView }) => ({
 
 /** Views that share one lazy component; switching between them keeps its state. */
 const BACKTEST_VIEW_TABS = new Set<WorkbenchTab>(["compose", "runs", "optimize", "deploy"]);
+// Tabs that open on a market date: with none in the address, the latest loaded session.
+const DATED_TABS = new Set<WorkbenchTab>(["screens", "charts", "market"]);
 
 const VIEW_LOADING_LABEL: Partial<Record<WorkbenchTab, string>> = {
   compose: "Opening Strategies…",
@@ -176,11 +179,12 @@ function SigmaRailAppContent() {
   const initialParams = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
     const ticker = params.get("ticker") || "";
-    const date = params.get("as_of") || todayIso;
+    // No as_of in the address: the date is the latest loaded session, set once the range loads.
+    const date = params.get("as_of") || "";
     const presetParam = params.get("preset") || null;
     const templateParam = params.get("template") || null;
     return { ticker, date, preset: presetParam, template: templateParam };
-  }, [todayIso]);
+  }, []);
 
   const location = useLocation();
   const navigate = useNavigate();
@@ -207,6 +211,16 @@ function SigmaRailAppContent() {
   const [spec, setSpec] = useState<UniverseQueryV1 | null>(null);
   const [filterRows, setFilterRows] = useState<AppliedFilterRow[]>([]);
   const [asOf, setAsOf] = useState(initialParams.date);
+  const rangeQuery = useQuery({
+    ...AS_OF_RANGE_QUERY,
+  });
+  const datesDesc = useMemo(() => rangeQuery.data ?? [], [rangeQuery.data]);
+  // The date a plain address means (#579): the latest loaded session, not the calendar day.
+  const defaultAsOf = defaultAsOfDate(datesDesc, rangeQuery.isError || rangeQuery.isSuccess, todayIso);
+  useEffect(() => {
+    if (!asOf && defaultAsOf) setAsOf(defaultAsOf);
+  }, [asOf, defaultAsOf]);
+  const asOfNote = asOf ? asOfDefaultNote(asOf, datesDesc[0] ?? null, todayIso) : null;
   const [selected, setSelected] = useState<RankedRow | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [gridVisibleCount, setGridVisibleCount] = useState(RESULTS_GRID_CHUNK);
@@ -319,11 +333,11 @@ function SigmaRailAppContent() {
           view: screenerView,
           where: altered && spec ? whereToAst(spec.where) : null,
         },
-        { today: todayIso },
+        { today: defaultAsOf ?? todayIso },
       );
       target = search ? `${path}?${search}` : path;
     } else {
-      const search = chartSearch(location.search, asOf, todayIso);
+      const search = chartSearch(location.search, asOf, defaultAsOf ?? todayIso);
       target = search ? `${path}?${search}` : path;
     }
 
@@ -333,6 +347,7 @@ function SigmaRailAppContent() {
     activeTab,
     asOf,
     todayIso,
+    defaultAsOf,
     source,
     preset,
     templateId,
@@ -421,18 +436,6 @@ function SigmaRailAppContent() {
   const fieldsQuery = useQuery({
     ...SCREEN_FIELDS_QUERY,
   });
-
-  const rangeQuery = useQuery({
-    ...AS_OF_RANGE_QUERY,
-  });
-
-  const datesDesc = rangeQuery.data ?? [];
-
-  useEffect(() => {
-    if (!asOf && datesDesc.length > 0) {
-      setAsOf(datesDesc[0]!);
-    }
-  }, [asOf, datesDesc]);
 
   useEffect(() => {
     const list = presetsQuery.data;
@@ -866,7 +869,7 @@ function SigmaRailAppContent() {
     studioAgentBridge.updateState({
       activeTab,
       selectedTicker: selectedChartTicker,
-      asOf: asOf || todayIso,
+      asOf: asOf || defaultAsOf || todayIso,
       preset,
       templateId,
       savedScreenId,
@@ -880,6 +883,7 @@ function SigmaRailAppContent() {
     selectedChartTicker,
     asOf,
     todayIso,
+    defaultAsOf,
     preset,
     templateId,
     savedScreenId,
@@ -1029,11 +1033,18 @@ function SigmaRailAppContent() {
         <ErrorBanner message={bootError} onRetry={retryBoot} retrying={bootRetrying} testId="boot-error" />
       ) : null}
 
+      {asOfNote && DATED_TABS.has(activeTab) ? (
+        <p className="px-4 py-1 text-xs text-ink-muted" data-testid="as-of-default-note">{asOfNote}</p>
+      ) : null}
+
       <Suspense key={BACKTEST_VIEW_TABS.has(activeTab) ? "backtest" : activeTab} fallback={<ViewLoading tab={activeTab} />}>
-      {activeTab === "screens" ? (
+      {DATED_TABS.has(activeTab) && !asOf ? (
+        // Waits for the latest loaded session rather than asking for a day with no data (#579).
+        <ViewLoading tab={activeTab} />
+      ) : activeTab === "screens" ? (
         <ScreensView
           initialTemplateId={templateId || (source === "preset" ? preset : undefined)}
-          initialAsOfDate={asOf || todayIso}
+          initialAsOfDate={asOf}
           loadedScreen={loadedScreen}
           onNavigateToChart={(t, d, from) => {
             // Push so back/forward walks screener -> chart -> screener.
@@ -1069,7 +1080,7 @@ function SigmaRailAppContent() {
       ) : activeTab === "charts" ? (
         <ChartsView
           initialTicker={selectedChartTicker || "UBER"}
-          initialAsOfDate={asOf || todayIso}
+          initialAsOfDate={asOf}
           onSelectTicker={(t) => navigate(withLocalePath(generateLocalePath, stockPath(t)))}
           onSelectDate={(d) => setAsOf(d)}
         />
@@ -1082,7 +1093,7 @@ function SigmaRailAppContent() {
         />
       ) : activeTab === "market" ? (
         <MarketView
-          initialAsOfDate={asOf || todayIso}
+          initialAsOfDate={asOf}
           onSelectDate={(d) => setAsOf(d)}
         />
       ) : activeTab === "monitor" ? (
