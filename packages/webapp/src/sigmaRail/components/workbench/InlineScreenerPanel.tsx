@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import type { ChartOrigin } from "../../routes";
 import { TickerLink } from "../TickerLink";
 import { V3TickerQuickLook } from "../strategyV3/V3TickerQuickLook";
+import { RequestError, useSlowPending } from "../RequestState";
 import { SCREEN_CONTROL_HINTS, screenCanRun } from "../../lib/screenStart";
 import { useQuery } from "@tanstack/react-query";
 import { UniverseTreeEditor, asGroup } from "./UniverseTreeEditor";
@@ -342,6 +343,7 @@ export function InlineScreenerPanel({
     ...AS_OF_RANGE_QUERY,
   });
   const datesDesc: string[] = datesQuery.data ?? [];
+  const slowDates = useSlowPending(datesQuery.isLoading);
   useEffect(() => {
     if (!asOf && datesDesc.length > 0) setAsOf(datesDesc[0]);
   }, [asOf, datesDesc]);
@@ -524,6 +526,8 @@ export function InlineScreenerPanel({
     enabled: canRun && Boolean(asOf) && (Boolean(activePresetId) || Boolean(querySpec)),
     staleTime: 30_000,
   });
+
+  const slowPreview = useSlowPending(previewQuery.isFetching && !previewQuery.data);
 
   // Rows as returned directly from the ClickHouse screen spec query
   const rows: RankedRow[] = useMemo(() => rankRows(previewQuery.data?.rows as RankedRow[] | undefined), [previewQuery.data?.rows]);
@@ -708,8 +712,19 @@ export function InlineScreenerPanel({
       <div className="flex flex-col gap-2 border-b border-border px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-2">
           <Badge variant="muted" className="shrink-0 px-2 py-0.5 text-[10px] tabular-nums">
-            {!canRun ? "No filter yet" : previewQuery.isFetching && !previewQuery.data ? "Loading" : `${count} matches`}
+            {!canRun
+              ? "No filter yet"
+              : previewQuery.isError && !previewQuery.isFetching
+                ? "Not run"
+                : previewQuery.isFetching && !previewQuery.data
+                  ? "Loading"
+                  : `${count} matches`}
           </Badge>
+          {slowPreview ? (
+            <span role="status" data-testid="screen-preview-slow" className="text-[11px] text-muted-foreground">
+              Still waiting for the server to run the screen.
+            </span>
+          ) : null}
           {previewQuery.isFetching && previewQuery.data && (
             <span className="text-[11px] text-muted-foreground animate-pulse">Updating…</span>
           )}
@@ -899,11 +914,46 @@ export function InlineScreenerPanel({
         </DialogContent>
       </Dialog>
 
+      {datesQuery.isError ? (
+        <div className="mx-3 mt-3">
+          <RequestError
+            testId="screen-dates-error"
+            what="Could not load the dates with data, so the screen has no date to run on"
+            error={datesQuery.error}
+            retrying={datesQuery.isFetching}
+            onRetry={() => void datesQuery.refetch()}
+          />
+        </div>
+      ) : slowDates ? (
+        <p role="status" data-testid="screen-dates-slow" className="mx-3 mt-3 text-[11px] text-muted-foreground">
+          Still waiting for the server to send the dates with data.
+        </p>
+      ) : null}
+
       {/* Candidates Results */}
       {!canRun ? (
         <section className="mx-3 my-4 rounded-lg border border-dashed border-line p-4 text-sm" data-testid="screen-start">
           <h3 className="font-semibold text-ink">Start a screen</h3>
           <p className="mt-1 text-xs text-ink-muted">Results appear once the screen has a filter.</p>
+          {presets.length > 0 ? (
+            // One click to results: an example screen, rather than a query over the whole market (#610, #416).
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs" data-testid="screen-start-examples">
+              <span className="font-medium text-ink">See results now with an example:</span>
+              {presets.slice(0, 3).map((preset) => (
+                <Button
+                  key={preset.id}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => onSelectPreset(preset.id)}
+                >
+                  {preset.label}
+                </Button>
+              ))}
+            </div>
+          ) : null}
+          <p className="mt-3 text-xs text-ink-muted">Or build your own:</p>
           <ol className="mt-3 space-y-2 text-xs text-ink">
             <li className="flex flex-wrap items-center gap-2">
               <span>1.</span>
@@ -951,8 +1001,14 @@ export function InlineScreenerPanel({
           />
         </ScreenerMembershipHistory>
         {previewQuery.isError && (
-          <div className="p-4 text-center text-[12px] text-danger">
-            The screen could not run: {(previewQuery.error as Error)?.message || "no reason was given"}
+          <div className="p-4">
+            <RequestError
+              testId="screen-preview-error"
+              what="The screen could not run"
+              error={previewQuery.error}
+              retrying={previewQuery.isFetching}
+              onRetry={() => void previewQuery.refetch()}
+            />
           </div>
         )}
         {!previewQuery.isError && rows.length === 0 && !previewQuery.isLoading && (
@@ -961,7 +1017,8 @@ export function InlineScreenerPanel({
           </div>
         )}
 
-        {viewMode === "list" ? (
+        {/* A failed run shows no rows: not an empty "no matches" table, nor an earlier run's rows (#418). */}
+        {previewQuery.isError ? null : viewMode === "list" ? (
           <>
             <div className="min-w-0 overflow-x-auto">
               <DataTable<RankedRow>
