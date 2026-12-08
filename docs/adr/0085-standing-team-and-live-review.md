@@ -1,6 +1,6 @@
 # 0085. A standing team, one agent per role, reviews work live on port 4300
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-08, #696), on the owner's request (#695), after a fresh spec-checker passed
 - **Date:** 2026-12-08
 - **Context doc:** `AGENTS.md`, "Development cycle"; the `cycle` skill. Supersedes rules 2 and 4 of [0065](0065-two-issue-threads-and-owner-approvals.md); its other rules hold. Refines [0035](0035-team-operating-model.md): roles are standing sessions again
 - **Need:** owner request, 2026-12-08 (#695): "a few agents, one in each role, hand work back and forth, bring it up live on 4300 so the others review it on the spot and give the developer feedback; more communication between each other"
