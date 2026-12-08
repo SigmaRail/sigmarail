@@ -7,6 +7,7 @@ metrics. No other ClickHouse table is read.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 
 from sigmarail.features.backtest_runs import list_backtest_runs
@@ -49,6 +50,29 @@ def _job_row(reference: WorkspaceBacktestReference) -> dict[str, Any]:
         "period_start": configuration.get("start_date"),
         "period_end": configuration.get("end_date"),
     }
+
+
+def run_time(value: Any) -> float:
+    """A run's ``run_timestamp`` as seconds since the epoch, for ordering (#607).
+
+    Job rows carry an ISO time with a zone ("2026-12-07T17:04:00+00:00"); finished rows carry
+    ClickHouse's "2026-12-07 21:19:00", which is UTC with no zone. Text order interleaves the
+    two, so both are parsed, a time with no zone read as UTC. A missing or unreadable time sorts
+    oldest.
+    """
+    if isinstance(value, datetime):
+        moment = value
+    else:
+        text = str(value or "").strip()
+        if not text:
+            return float("-inf")
+        try:
+            moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except ValueError:
+            return float("-inf")
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.timestamp()
 
 
 def _matches(run: dict[str, Any], term: str) -> bool:
@@ -126,7 +150,7 @@ def list_workspace_backtest_runs(
 
     # Running and pending jobs first, then everything else by recency.
     enriched.sort(
-        key=lambda r: (str(r.get("status") or "") in ("running", "pending"), str(r.get("run_timestamp") or "")),
+        key=lambda r: (str(r.get("status") or "") in ("running", "pending"), run_time(r.get("run_timestamp"))),
         reverse=True,
     )
     total = len(enriched) if term else completed["total"] + len(jobs)
