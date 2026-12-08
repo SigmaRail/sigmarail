@@ -28,3 +28,25 @@ describe("ChartsView loading (issue #516)", () => {
     expect(document.body.textContent).not.toMatch(/ClickHouse|candlestick/);
   });
 });
+
+describe("ChartsView calls (#546)", () => {
+  it("starts the details call alongside the chart call, not after it", async () => {
+    jest.mocked(fetchStockIntrospection).mockReset().mockReturnValue(new Promise(() => undefined));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <ChartsView initialTicker="AAPL" initialAsOfDate="2026-12-04" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await screen.findByTestId("chart-pending");
+    // The chart call never resolves here, yet both calls have been made.
+    expect(jest.mocked(fetchStockIntrospection).mock.calls).toEqual(
+      expect.arrayContaining([
+        ["AAPL", "2026-12-04", 2500, 10000, false],
+        ["AAPL", "2026-12-04", 10, 10, true],
+      ]),
+    );
+  });
+});

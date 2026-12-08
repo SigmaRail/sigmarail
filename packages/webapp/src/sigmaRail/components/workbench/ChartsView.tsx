@@ -70,7 +70,8 @@ export function ChartsView({
   const dossierQuery = useQuery({
     queryKey: ["stock-introspection-dossier", ticker, asOfDate],
     queryFn: () => fetchStockIntrospection(ticker, asOfDate, 10, 10, true),
-    enabled: !!ticker && !!asOfDate && chartQuery.isSuccess,
+    // Starts with the chart call, not after it (#546); `data` below merges it only once the chart has arrived.
+    enabled: !!ticker && !!asOfDate,
     staleTime: 300_000,
   });
 
