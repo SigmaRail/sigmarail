@@ -1914,9 +1914,9 @@ class DataPopulator:
             # The restated tickers run to end_date, as the unscoped run does,
             # though every ticker is rewritten from date_start below. Stopping
             # them the day before date_start leaves a boundary inside a
-            # calendar period: weekly_metrics reads its sources only up to
-            # the Monday of chunk_end, so the last full week before a Monday
-            # date_start was written from that Monday alone (#402).
+            # calendar period: a transform that groups by period must see the
+            # whole period at a chunk's end (#402; weekly_metrics reads to the
+            # Sunday of chunk_end's week since #487).
             scoped_end = end_date
             scoped_chunk_days = self._scoped_chunk_days(spec, chunk_size_days)
             for b in range(0, len(ticker_scope), self.SCOPED_TICKER_BATCH):
