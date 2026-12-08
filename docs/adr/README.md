@@ -60,6 +60,7 @@ Built: `yes`, `partly` or `no`, with the pull requests that built it and the iss
 | [0081](0081-slot-fixed-behaviours.md) | What each slot does on its own is listed in the Spec's slot table, each item with its record | Accepted (2026-12-08, #676) | — (#656) | the runtime's fixed slot behaviours, `SlotRules.fixed`, Studio slot headers, design §4.6, `exit_fraction` and Portfolio targets, insight lifetime, pause timing, whole-share sizing |
 | [0082](0082-field-and-action-text.md) | Every field a rule reads and every action it returns carries a title, a unit and a meaning in the Spec | Accepted (2026-12-08, #676) | — | `FieldSpec` text, field titles and units, action and allocation field text, namespace names, `mkt`/`regime` descriptions |
 | [0086](0086-coverage-requirements-served.md) | Coverage requirements are Spec data, returned beside diagnostics and never blocking | Accepted (2026-12-08, #697) | — (#667) | `sigmarail_spec.requirements`, `requirements` on Validate and Save, coverage items, editor notes about stops, cooldowns and holdings sizing |
+| [0088](0088-expression-node-text.md) | Every expression node carries a title, a meaning and an example in the Spec | Accepted (2026-12-08) | no (#728; #729, #730) | node text, `nodes` in authoring, the expression picker, Learn `node:` topics, `EXPRESSIONS.md` |
 
 ### Expressions and queries
 
