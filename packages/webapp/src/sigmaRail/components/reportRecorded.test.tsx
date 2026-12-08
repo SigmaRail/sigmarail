@@ -96,6 +96,42 @@ describe("An order opens the trade it belongs to (#560)", () => {
     expect(tradeForOrder(at("2024-05-20T14:30:00Z"), "AAA", [partClosed, partOpen])?.id).toBe("p2");
   });
 
+  it("matches lots that share one entry by the fill that closed each (run 4fdebd57, MRNA)", () => {
+    const lot = (id: string, exit: string, exitPrice: number, quantity: number) => ({
+      ...trade(id, "2026-09-03T13:30:00Z", exit),
+      symbol: "MRNA",
+      entry_price: 120.5,
+      exit_price: exitPrice,
+      quantity,
+    });
+    const lots = [
+      lot("m1", "2026-09-11T13:30:00Z", 137.84, 4),
+      lot("m2", "2026-09-14T13:30:00Z", 144.85, 6),
+    ];
+    const order = (iso: string, direction: string, fillPrice: number, quantity: number) => ({
+      lastFillTime: iso,
+      direction,
+      fillPrice,
+      quantity: direction === "sell" ? -quantity : quantity,
+    });
+    // Each sell opens the trade it closed, though both lie inside both lots' spans.
+    expect(tradeForOrder(order("2026-09-11T13:30:00Z", "sell", 137.84, 4), "MRNA", lots)?.id).toBe("m1");
+    expect(tradeForOrder(order("2026-09-14T13:30:00Z", "sell", 144.85, 6), "MRNA", lots)?.id).toBe("m2");
+    // The one buy that opened both lots: its filled quantity decides, else its own details show.
+    expect(tradeForOrder(order("2026-09-03T13:30:00Z", "buy", 120.5, 6), "MRNA", lots)?.id).toBe("m2");
+    expect(tradeForOrder(order("2026-09-03T13:30:00Z", "buy", 120.5, 10), "MRNA", lots)).toBeNull();
+    // A fill at another price is not that trade's exit, and the span rule still finds no single trade.
+    expect(tradeForOrder(order("2026-09-11T13:30:00Z", "sell", 130, 4), "MRNA", lots)).toBeNull();
+  });
+
+  it("closes a short trade with a buy and opens it with a sell", () => {
+    const short = { ...trade("s1", "2024-06-03T13:30:00Z", "2024-06-10T13:30:00Z"), direction: "sell", entry_price: 50, exit_price: 45 };
+    const sameEntry = { ...short, id: "s2", exit_time: "2024-06-12T13:30:00Z", exit_price: 44 };
+    const at = (iso: string, direction: string, fillPrice: number) => ({ lastFillTime: iso, direction, fillPrice });
+    expect(tradeForOrder(at("2024-06-10T13:30:00Z", "buy", 45), "AAA", [short, sameEntry])?.id).toBe("s1");
+    expect(tradeForOrder(at("2024-06-12T13:30:00Z", "buy", 44), "AAA", [short, sameEntry])?.id).toBe("s2");
+  });
+
   it("uses an order's fill time over the time it was placed", () => {
     expect(orderTimeMs({ time: "2024-01-02T21:00:00Z", lastFillTime: "2024-01-03T14:30:00Z" })).toBe(1704292200000);
     expect(tradeForOrder({ time: "2024-01-02T21:00:00Z", lastFillTime: "2024-01-03T14:30:00Z" }, "AAA", trades)?.id).toBe("t1");
