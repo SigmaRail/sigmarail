@@ -71,7 +71,7 @@ const TAB_COLUMNS: Record<ScreenerTabId, ColumnDef[]> = {
   ],
 };
 
-function formatCellValue(key: string, val: unknown): string {
+export function formatCellValue(key: string, val: unknown): string {
   if (val == null) return "—";
   if (key === "close" || key.startsWith("sma")) {
     const n = Number(val);
@@ -82,9 +82,11 @@ function formatCellValue(key: string, val: unknown): string {
     return isNaN(n) ? String(val) : `${n.toFixed(1)}%`;
   }
   if (key === "marketcap" || key === "market_cap") {
-    const n = Number(val);
-    if (isNaN(n)) return String(val);
-    return n >= 1e12 ? `$${(n / 1e12).toFixed(2)}T` : n >= 1e9 ? `$${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(0)}M` : `$${n}`;
+    // The screener source's marketcap (screener_price_tech_daily, from Sharadar DAILY) is in USD millions.
+    const usdMillions = Number(val);
+    if (isNaN(usdMillions)) return String(val);
+    const n = usdMillions * 1e6;
+    return n >= 1e12 ? `$${(n / 1e12).toFixed(2)}T` : n >= 1e9 ? `$${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(0)}M` : `$${n.toFixed(0)}`;
   }
   if (typeof val === "boolean") {
     return val ? "✓" : "—";
