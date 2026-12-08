@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { strategyRevision } from "../routes";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -1057,6 +1057,16 @@ function RunsTab({
     },
   });
 
+  // Search once typing pauses, not per keystroke (#576): each term was its own request, and the
+  // list blanked to "0 / 0" while each loaded.
+  const typedSearch = filters.search.trim();
+  const [search, setSearch] = useState(typedSearch);
+  useEffect(() => {
+    // Clearing the box (Reset) shows every run at once; typed terms wait for a pause.
+    const timer = setTimeout(() => setSearch(typedSearch), typedSearch ? 300 : 0);
+    return () => clearTimeout(timer);
+  }, [typedSearch]);
+
   const runsQuery = useQuery({
     queryKey: [
       "backtest-runs",
@@ -1065,7 +1075,7 @@ function RunsTab({
       filters.minSharpe,
       filters.returnTier,
       filters.maxDd,
-      filters.search,
+      search,
     ],
     queryFn: () =>
       fetchBacktestRuns({
@@ -1084,14 +1094,17 @@ function RunsTab({
               : undefined,
         maxDd:
           filters.maxDd !== "all" ? parseFloat(filters.maxDd) : undefined,
-        search: filters.search.trim() || undefined,
+        search: search || undefined,
         includeJobs: true,
       }),
     // Queued and running runs are shown once, at the top of this list (#553), so the list itself
     // refreshes while any is live. Each refresh reads the whole run list, so it is slower than the
     // jobs banner's 2.5 s.
     refetchInterval: (query) => ((query.state.data ?? []).some(isLiveRun) ? 5000 : 20_000),
+    // The last list stays on screen while another search or filter loads, marked as updating.
+    placeholderData: keepPreviousData,
   });
+  const runsUpdating = typedSearch !== search || runsQuery.isPlaceholderData;
 
   const runs = runsQuery.data ?? [];
   const jobs = jobsQuery.data ?? [];
@@ -1221,7 +1234,7 @@ function RunsTab({
           </div>
         </div>
 
-        <RunFilterBar filters={filters} onChange={setFilters} runs={runs} filteredCount={filteredRuns.length} />
+        <RunFilterBar filters={filters} onChange={setFilters} runs={runs} filteredCount={filteredRuns.length} updating={runsUpdating} />
       </header>
 
       {/* Main Body: Full Table Mode vs Split Inspector Mode */}
