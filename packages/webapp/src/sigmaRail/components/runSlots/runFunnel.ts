@@ -29,7 +29,7 @@ export function funnelSessions(portfolioRows: SlotRow[], overviewRows: Array<Rec
     const account = (o?.account ?? null) as Record<string, unknown> | null;
     const skipped = row.skipped ?? (typeof o?.skipped === "string" ? o.skipped : null);
     const portfolio = portfolioSessionSummary(row);
-    const decided = !skipped;
+    const decided = skipped == null;
     return {
       session: row.session,
       skipped,
@@ -55,7 +55,7 @@ export type FunnelSummary = {
  * count never skews the share).
  */
 export function funnelSummary(sessions: FunnelSession[]): FunnelSummary {
-  const decided = sessions.filter((s) => !s.skipped);
+  const decided = sessions.filter((s) => s.skipped == null);
   const stages = FUNNEL_STAGES.map((stage, i) => {
     const values = decided.map((s) => s[stage.key]).filter((v): v is number => v != null);
     const average = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;

@@ -200,7 +200,7 @@ describe("Execution (#330)", () => {
     expect(cells(within(table).getByRole("button", { name: "2026-11-02" }).closest("tr")!)).toEqual(["3", "1", "0", "1", "1", "2", "$1.00"]);
     fireEvent.click(within(table).getByRole("button", { name: "2026-11-02" }));
     const session = screen.getByTestId("execution-session");
-    expect(session.querySelector('[data-order="1"]')).toHaveTextContent("AAAOpen: buy 100 shares (20% of equity)+100Market on openFilled100 @ 41.25$1.00rule e1 · entry setup “breakout”");
+    expect(session.querySelector('[data-order="1"]')).toHaveTextContent("AAAOpen: buy 100 shares+100Market on openFilled100 @ 41.25$1.00rule e1 · entry setup “breakout”");
     expect(session.querySelector('[data-order="2"]')).toHaveTextContent("Limit, for the day · limit 25.00Canceled (expired at the close)");
     expect(session.querySelector('[data-order="3"]')).toHaveTextContent("EEEnot recorded-10Market on openRejected");
     expect(screen.getByTestId("run-execution-purposes")).toHaveTextContent(
@@ -220,9 +220,9 @@ describe("Execution (#330)", () => {
       reason: { target_quantity: target, target_weight: weight },
     });
     const order = { tag: "v3:e1", quantity: 0 };
-    expect(orderPurpose(order, intent(22, 22))).toEqual({ kind: "open", words: "Open: buy 22 shares (10% of equity)" });
-    expect(orderPurpose(order, intent(1, 65))).toEqual({ kind: "add", words: "Add 1 share: 64 → 65 shares (10% of equity)" });
-    expect(orderPurpose(order, intent(-158, 1154))).toEqual({ kind: "trim", words: "Trim 158 shares: 1,312 → 1,154 shares (10% of equity)" });
+    expect(orderPurpose(order, intent(22, 22))).toEqual({ kind: "open", words: "Open: buy 22 shares" });
+    expect(orderPurpose(order, intent(1, 65))).toEqual({ kind: "add", words: "Add 1 share: 64 → 65 shares" });
+    expect(orderPurpose(order, intent(-158, 1154))).toEqual({ kind: "trim", words: "Trim 158 shares: 1,312 → 1,154 shares" });
     expect(orderPurpose(order, intent(-40, 0, null))).toEqual({ kind: "close", words: "Close: sell all 40 shares" });
     expect(orderPurpose({ tag: "v3:attach_stop:7", quantity: -10 }, null)?.kind).toBe("protective_stop");
     expect(orderPurpose(order, intent(5, null))).toBeNull();

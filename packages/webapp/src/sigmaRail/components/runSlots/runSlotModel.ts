@@ -236,14 +236,14 @@ export function universeSummaries(rows: SlotRow[]): UniverseSessionSummary[] {
     let left: string[] | null = null;
     let turnover: number | null = null;
     // A skipped session decided nothing: it has no members to compare.
-    if (previous && !row.skipped) {
+    if (previous && row.skipped == null) {
       const prev: Set<string> = previous;
       entered = members.filter((s) => !prev.has(s));
       left = [...prev].filter((s) => !now.has(s)).sort();
       const base = prev.size + now.size;
       turnover = base ? (entered.length + left.length) / base : 0;
     }
-    if (!row.skipped) previous = now;
+    if (row.skipped == null) previous = now;
     return { session: row.session, skipped: row.skipped ?? null, rows: traces.length, members, entered, left, turnover };
   });
 }
@@ -334,7 +334,7 @@ export function riskRuleTotals(rows: SlotRow[]): RiskRuleTotals[] {
  * decision with no trace anywhere mean there are none.
  */
 export function noRiskRules(rows: SlotRow[]): boolean {
-  const heldIntoDecision = rows.some((r, i) => i > 0 && !r.skipped && heldOf(rows[i - 1]!).length > 0);
+  const heldIntoDecision = rows.some((r, i) => i > 0 && r.skipped == null && heldOf(rows[i - 1]!).length > 0);
   const anyTrace = rows.some((r) => asTraces(r).length > 0);
   return heldIntoDecision && !anyTrace;
 }
@@ -478,12 +478,12 @@ export function orderPurpose(order: Pick<OrderRecord, "tag" | "quantity">, inten
   const qty = num(intent?.quantity);
   if (target == null || qty == null || qty === 0) return null;
   const held = target - qty;
-  const weight = num(intent?.reason?.target_weight);
-  const goal = weight != null && target !== 0 ? ` (${parseFloat((weight * 100).toFixed(2))}% of equity)` : "";
+  // No weight is shown: a share target (a Risk partial exit, a Portfolio share count) records the
+  // weight held before it, not the weight it aims at.
   if (target === 0) return { kind: "close", words: `Close: sell all ${shares(held)}` };
-  if (held === 0) return { kind: "open", words: `Open: buy ${shares(qty)}${goal}` };
-  if (qty > 0) return { kind: "add", words: `Add ${shares(qty)}: ${held.toLocaleString("en-US")} → ${shares(target)}${goal}` };
-  return { kind: "trim", words: `Trim ${shares(-qty)}: ${held.toLocaleString("en-US")} → ${shares(target)}${goal}` };
+  if (held === 0) return { kind: "open", words: `Open: buy ${shares(qty)}` };
+  if (qty > 0) return { kind: "add", words: `Add ${shares(qty)}: ${held.toLocaleString("en-US")} → ${shares(target)}` };
+  return { kind: "trim", words: `Trim ${shares(-qty)}: ${held.toLocaleString("en-US")} → ${shares(target)}` };
 }
 
 export type PurposeCounts = Record<OrderPurposeKind | "not_recorded", number>;
