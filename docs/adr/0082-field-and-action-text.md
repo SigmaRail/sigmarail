@@ -4,7 +4,7 @@
 - **Date:** 2026-12-08
 - **Context doc:** `sigmarail_spec/lang` (`FieldSpec`), `document.py` (`STATE_FIELDS`, `MARKET_FIELDS`), `authoring_v3.py`. Builds on [0012](0012-strategy-state.md), [0015](0015-timing-price-basis-stops.md), [0021](0021-source-field-names.md), [0033](0033-market-regime-and-drawdown-pause.md), [0054](0054-slot-authoring-facts.md) rule 2 (`FieldSpec.group`). Issue #664.
 - **Need:** #33 M3, the all-slots MVP (#267), and the owner's teaching priority of 2026-12-08 (#673): a person reading its rules meets `pos.r`, `acct.cash_pct` or `exit_fraction` with no meaning. None of the 46 state fields has one; `mkt` and `regime` text is written in the backend (`authoring_guide.py:99-105`); #605's plain `row` titles stop at Screens.
-- **Cost:** none stored; three optional `FieldSpec` attributes, text for about 60 Spec entries, one Spec test
+- **Cost:** none stored; three optional `FieldSpec` attributes and one Spec test. First build: text for about 60 entries (state, `mkt`, `regime`, actions and their fields, namespaces). Second build: about 40 model and run-setting fields. The test then makes every new field carry text, a few lines each.
 
 ## Decision
 
@@ -21,5 +21,5 @@ Principle 8 rules out Studio-written labels, and 0054's Why already chose Spec t
 
 ## Consequences
 
-- Build issue (to queue): Spec text, the authoring keys and the test; remove the backend's `mkt`/`regime` text; Studio's pickers and hovers show `title` and `meaning`. Expression nodes are not covered; `docs/EXPRESSIONS.md` stays the source until a need names them.
+- Build issues (to queue), split by the scope critic: (1) BUILD NOW: rules 1, 2, 4–6 and rule 3 for actions, their fields and namespaces, which the rules-as-sentences walk reads; remove the backend's `mkt`/`regime` text; Studio's pickers and hovers show `title` and `meaning`. (2) LATER: rule 3 for `Allocation`, `GroupLimit`, `Schedule`, `ParamSpec`, `Rule` and run settings; until then the test covers only the first build's entries. Expression nodes are not covered; `docs/EXPRESSIONS.md` stays the source until a need names them.
 - Additions only: no document field, hash or behaviour changes.

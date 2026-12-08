@@ -23,5 +23,5 @@ Field text (0082) says what one value means; a concept such as R or "data date v
 
 ## Consequences
 
-- Build issue (to queue): the file, loader, field, MCP operation and tests; Studio's glossary page and hovers are #672.
+- Build issue (to queue), LATER per the scope critic: queued with #672 (walk step 7) and written after 0081 and 0082 land, so entries cite them. Studio's glossary page and hovers are #672. Serving the method catalog (0054) is a separate build issue.
 - Additions only. An entry that would describe a behaviour no record decides waits for that record (0081 rule 2).
