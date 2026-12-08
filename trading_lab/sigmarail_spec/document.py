@@ -543,6 +543,7 @@ def validate_document(doc: StrategyDocument, *, screener: FieldCatalog | None = 
 
     out += setup_diagnostics(slots)
     out += side_diagnostics(slots.get("execution", []))
+    out += runtime_diagnostics(doc)
 
     alloc = doc.portfolio.allocation
     limit_catalog = FieldCatalog(params)
@@ -598,6 +599,41 @@ def side_diagnostics(execution_rules: list[Rule]) -> list[Diagnostic]:
                 "buy_only_order", f"execution.rules[{i}].when",
                 f"rule {rule.id} places a {buy_only[0]} order, which only buys; require order.side = \"buy\" in its "
                 "condition and add a rule for sells", rule.id))
+    return out
+
+
+#: The (order type, session) pairs the v3 runtime places (ADR 0028 rule 4 states fills for
+#: market orders at the open and for day orders). The order schema accepts more; Validate
+#: refuses the rest so a run never fails on them (#665).
+RUNTIME_ORDERS = frozenset({("market", "open"), ("limit", "day"), ("stop", "day"), ("stop_limit", "day")})
+RUNTIME_ORDERS_TEXT = "a market order at the open, or a limit, stop or stop_limit order for the day"
+
+#: The v3 runtime decides this many minutes before the open (ADR 0015); the schedule must say so (#666).
+RUNTIME_DECISION_MINUTES = 30
+
+
+def runtime_diagnostics(doc: StrategyDocument) -> list[Diagnostic]:
+    """What the document asks for that the v3 runtime can't run (#665, #666).
+
+    ``unsupported_order`` at an Execution ``order`` action whose type and session the runtime
+    doesn't place, and ``unsupported_schedule`` at ``schedule.minutes`` other than the runtime's
+    fixed decision time. Each names what is supported.
+    """
+    out: list[Diagnostic] = []
+    for i, rule in enumerate(doc.execution.rules):
+        for j, action in enumerate(rule.then):
+            if getattr(action, "type", None) != "order":
+                continue
+            if (action.order_type, action.session) not in RUNTIME_ORDERS:
+                out.append(Diagnostic(
+                    "unsupported_order", f"execution.rules[{i}].then[{j}].session",
+                    f"rule {rule.id} places a {action.order_type} order at the {action.session}; the runtime places "
+                    f"{RUNTIME_ORDERS_TEXT}, and this one is not built yet (ADR 0028 rule 4)", rule.id))
+    if doc.schedule.minutes != RUNTIME_DECISION_MINUTES:
+        out.append(Diagnostic(
+            "unsupported_schedule", "schedule.minutes",
+            f"the runtime decides {RUNTIME_DECISION_MINUTES} minutes before the open; other decision times are "
+            f"not built yet, so set minutes to {RUNTIME_DECISION_MINUTES} (ADR 0015)"))
     return out
 
 
