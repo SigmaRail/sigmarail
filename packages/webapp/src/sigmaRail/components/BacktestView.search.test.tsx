@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 import { fetchBacktestRuns } from "../api/backtests";
@@ -20,7 +20,14 @@ const ALL = [
   { run_id: "82f40e7a-0000", ir_id: "ir-2", spec_title: "Other", status: "done" },
 ];
 
+let releases: Array<() => void> = [];
+const releaseAll = () => {
+  releases.forEach((r) => r());
+  releases = [];
+};
+
 beforeEach(() => {
+  releases = [];
   window.matchMedia = jest.fn().mockImplementation(() => ({
     matches: true,
     addEventListener: jest.fn(),
@@ -28,7 +35,8 @@ beforeEach(() => {
   })) as unknown as typeof window.matchMedia;
   (fetchBacktestRuns as jest.Mock).mockReset().mockImplementation(async (opts: { search?: string }) => {
     const q = opts?.search ?? "";
-    await new Promise((r) => setTimeout(r, q ? 150 : 0));
+    // A searched request answers only when the test releases it.
+    if (q) await new Promise<void>((r) => releases.push(r));
     return q ? ALL.filter((r) => r.run_id.startsWith(q) || r.spec_title.includes(q)) : ALL;
   });
 });
@@ -63,6 +71,7 @@ describe("Backtests list search (#576)", () => {
     expect(screen.getByText(/Searching…/)).toBeInTheDocument();
     expect(screen.getByText(/2 \/ 2 runs/)).toBeInTheDocument();
     expect(screen.queryByText("0 / 0 runs")).toBeNull();
+    act(releaseAll);
     expect(await screen.findByText("1 / 1 runs", {}, { timeout: 3000 })).toBeInTheDocument();
     expect(screen.queryByText(/Searching…/)).toBeNull();
     expect(searchTerms()).toEqual(["4fdebd57"]);
@@ -72,6 +81,8 @@ describe("Backtests list search (#576)", () => {
     renderList();
     expect(await screen.findByText("2 / 2 runs")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Search backtest runs"), { target: { value: "RS leaders" } });
+    await waitFor(() => expect(searchTerms()).toEqual(["RS leaders"]));
+    act(releaseAll);
     expect(await screen.findByText("1 / 1 runs", {}, { timeout: 3000 })).toBeInTheDocument();
     expect(searchTerms()).toEqual(["RS leaders"]);
   });
