@@ -53,6 +53,7 @@ Built: `yes`, `partly` or `no`, with the pull requests that built it and the iss
 | [0054](0054-slot-authoring-facts.md) | Studio's slot authoring is built from Spec facts: slot jobs, condition trees, requirements and methods | Accepted; partly deferred by 0064 | partly (#278); rest deferred | slot headers, condition display, per-condition funnels or ticker checks, required-rule checks, method or recipe catalogs, agent rule proposals |
 | [0058](0058-entry-values.md) | Positions keep values the author names, frozen at each entry | Accepted (2026-12-04, #277), by the Lead (ADR 0048) | no (#271) | `entry_values`, `first_entry`/`last_entry` namespaces, values at entry, entry pivots, `pos.sessions_since_entry` timing |
 | [0073](0073-max-weight-overflow.md) | The author chooses whether a target above `max_weight` is clipped or skipped | Accepted | — | allocation `max_weight`, `max_weight_overflow`, `capped_max_weight`, sizing above a per-name cap |
+| [0075](0075-insight-age.md) | Rules read how many sessions ago the candidate's insight was set: `cand.sessions_since_insight` | Proposed | — | `cand` fields, insight age, stale signals, `period_days`, Portfolio entry guards |
 
 ### Expressions and queries
 
@@ -116,3 +117,4 @@ Built: `yes`, `partly` or `no`, with the pull requests that built it and the iss
 | [0029](0029-application-boundaries.md) | One application service, one MCP, one library per layer | Accepted | partly (#331) | where SigmaRail code goes, backend, MCP, UI, worker, anything under `studio/` |
 | [0038](0038-v3-validate-in-mcp.md) | SigmaRail MCP validates a version 3 document without saving; the schema 2 tools are removed | Accepted | no (#123) | MCP validate or lint tools, schema 2 MCP tools, diagnostics outside Save |
 | [0069](0069-stock-summary-reader.md) | One reader returns a stock's stored summary as of a date, for one ticker or a list | Proposed | — | `sigmarailStockSummaries`, stock summary or snapshot readers, Watchlists and the summary panel's data, stock-overview |
+| [0074](0074-serve-v3-examples.md) | The Spec ships its version 3 examples; one GraphQL field and MCP tool serve them | Proposed | — | `examples/v3` and its manifest, Spec package data, `sigmarailStrategyExamples`, `GetSigmaRailStrategyExamples`, starting a strategy from an example |
