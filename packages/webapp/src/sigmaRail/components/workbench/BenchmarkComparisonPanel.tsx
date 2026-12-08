@@ -261,8 +261,17 @@ export function BenchmarkComparisonPanel({ runId }: { runId: string }) {
           <Metric label="Beta / correlation" value={`${metrics.beta.toFixed(2)} / ${metrics.correlation.toFixed(2)}`} />
           <Metric label="Up-market capture" value={`${metrics.up_market_capture.toFixed(1)}%`} />
           <Metric label="Down-market capture" value={`${metrics.down_market_capture.toFixed(1)}%`} positive={metrics.down_market_capture < 100} />
-          <Metric label="Annualized alpha" value={`${metrics.alpha_annualized >= 0 ? "+" : ""}${(metrics.alpha_annualized * 100).toFixed(1)}%`} positive={metrics.alpha_annualized >= 0} />
-          <Metric label="Information ratio" value={metrics.information_ratio.toFixed(2)} />
+          <Metric
+            label={annualisedAlphaLabel(series.length)}
+            value={`${metrics.alpha_annualized >= 0 ? "+" : ""}${(metrics.alpha_annualized * 100).toFixed(1)}%`}
+            positive={metrics.alpha_annualized >= 0}
+            definition={annualisedAlphaDefinition(currentOption.symbol, series.length)}
+          />
+          <Metric
+            label="Information ratio"
+            value={metrics.information_ratio.toFixed(2)}
+            definition={`Alpha divided by tracking error against ${currentOption.symbol}; both scaled to a year of 252 sessions from daily returns.`}
+          />
         </div>
       ) : null}
 
@@ -323,18 +332,35 @@ export function BenchmarkComparisonPanel({ runId }: { runId: string }) {
   );
 }
 
+/**
+ * Alpha here is the average daily return above the benchmark times 252 sessions (#550): marked as
+ * annualised, and with the sessions it was scaled from when the run is shorter than a year of them.
+ */
+export function annualisedAlphaLabel(sessions: number): string {
+  return sessions > 0 && sessions < 252 ? `Alpha (annualised from ${sessions} sessions)` : "Alpha (annualised)";
+}
+
+export function annualisedAlphaDefinition(benchmark: string, sessions: number): string {
+  const base = `Average daily return above ${benchmark}, multiplied by 252 sessions to a yearly rate.`;
+  return sessions > 0 && sessions < 252
+    ? `${base} Scaled up from ${sessions} sessions, so on a short run it is large and unstable.`
+    : base;
+}
+
 function Metric({
   label,
   value,
   positive,
+  definition,
 }: {
   label: string;
   value: string;
   positive?: boolean;
+  definition?: string;
 }) {
   return (
-    <div className="min-w-0 rounded-md border border-border/70 bg-card px-2.5 py-2">
-      <div className="truncate text-[10px] text-muted-foreground" title={label}>{label}</div>
+    <div className="min-w-0 rounded-md border border-border/70 bg-card px-2.5 py-2" title={definition ? `${label}. ${definition}` : label}>
+      <div className="truncate text-[10px] text-muted-foreground">{label}</div>
       <div className={`mt-1 font-mono text-xs font-semibold tabular-nums ${positive === undefined ? "text-foreground" : positive ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
         {value}
       </div>

@@ -17,15 +17,18 @@ const LOCAL_DEFINITIONS: Record<string, string> = {
   annual_return: "Total return compounded to a yearly rate.",
   max_drawdown: "The largest fall in equity from a previous high.",
   win_rate: "The share of closing fills that made money after fees.",
-  sharpe_ratio: "Return per unit of volatility, annualised, as LEAN computes it.",
-  sortino_ratio: "Like Sharpe, but counting only downside volatility.",
+  sharpe_ratio:
+    "Return per unit of volatility, as LEAN computes it: from daily returns, scaled to a year of 252 sessions. On a run shorter than a year it is an estimate from fewer sessions.",
+  sortino_ratio:
+    "Like Sharpe, but counting only downside volatility; also scaled to a year of 252 sessions, so on a run shorter than a year it is an estimate.",
   profit_factor: "Gross profit of winning trades divided by gross loss of losing trades.",
   average_win_loss_ratio: "Average winning trade divided by the average losing trade's size.",
   total_orders: "Orders the run placed, filled or not.",
   total_fees: "Fees charged over the run, separate from trade P&L.",
   start_equity: "The portfolio's value when the run started.",
   end_equity: "The portfolio's value when the run ended.",
-  alpha: "Return not explained by the benchmark, as LEAN computes it.",
+  alpha:
+    "Return not explained by the benchmark, as LEAN computes it, scaled to a yearly rate. On a run shorter than a year it is an estimate from fewer sessions.",
   beta: "How much the portfolio moved with the benchmark.",
   information_ratio: "Excess return over the benchmark per unit of tracking error.",
 };
@@ -43,10 +46,47 @@ export function runDays(report: BacktestReport): number | null {
   return Math.round((end - start) / 86_400_000) + 1;
 }
 
-/** A label for annual return that says when it is scaled up from a run shorter than a year. */
+/**
+ * Market sessions in the run, as recorded with its benchmark evidence (the sessions the portfolio
+ * and the benchmark were both checked over), or null when not recorded.
+ */
+export function runSessions(report: BacktestReport): number | null {
+  const n = report.metric_metadata?.benchmark?.observation_count;
+  return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : null;
+}
+
+const sessionsWord = (n: number) => `${n} session${n === 1 ? "" : "s"}`;
+
+/**
+ * A label for annual return that says when it is scaled up from a run shorter than a year. LEAN
+ * compounds it over calendar time, so the basis is calendar days; the run's sessions are named too
+ * when recorded, so "95 days" is not read as 95 trading days.
+ */
 export function annualReturnLabel(report: BacktestReport): string {
   const days = runDays(report);
-  return days != null && days < 365 ? `Annual return (annualised from ${days} days)` : "Annual return";
+  if (days == null || days >= 365) return "Annual return";
+  const sessions = runSessions(report);
+  return `Annual return (annualised from ${days} calendar days${sessions != null ? `, ${sessionsWord(sessions)}` : ""})`;
+}
+
+/** Metrics LEAN scales to a year of 252 sessions from daily returns. */
+const SESSION_ANNUALISED: Record<string, string> = {
+  sharpe_ratio: "Sharpe",
+  sortino_ratio: "Sortino",
+  alpha: "Alpha",
+};
+
+/**
+ * The label of a metric scaled to a yearly rate from daily returns, marked as annualised on a run
+ * shorter than a year, with the sessions it was scaled from when recorded. Null for other metrics.
+ */
+export function sessionAnnualisedLabel(report: BacktestReport, key: string): string | null {
+  const name = SESSION_ANNUALISED[key];
+  if (!name) return null;
+  const days = runDays(report);
+  if (days == null || days >= 365) return name;
+  const sessions = runSessions(report);
+  return `${name} (annualised from ${sessions != null ? sessionsWord(sessions) : "under a year"})`;
 }
 
 type Benchmark = { ticker?: string | null; status?: string | null; reason?: string | null };

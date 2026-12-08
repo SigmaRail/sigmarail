@@ -151,18 +151,67 @@ export function orderTimeMs(row: Record<string, unknown>): number | null {
 
 const SAME_MOMENT_MS = 1000;
 
+const SAME_PRICE = 0.005;
+
+function sameMoment(iso: string | null | undefined, t: number): boolean {
+  if (!iso) return false;
+  const at = Date.parse(iso);
+  return Number.isFinite(at) && Math.abs(at - t) <= SAME_MOMENT_MS;
+}
+
+function samePrice(a: number | null | undefined, b: number): boolean {
+  return a != null && Number.isFinite(a) && Math.abs(a - b) <= SAME_PRICE;
+}
+
 /**
- * The trade an order belongs to (#560): the one trade in the order's symbol whose entry and exit
- * contain the order's event time (a fill is recorded at the moment its trade opens or closes; an
- * open trade has no exit). No time, no trade, or more than one trade means no match, and the
- * order's own details are shown instead: a trade is never picked by symbol alone.
+ * Of several trades one fill fits: the one whose quantity equals the order's filled quantity. When
+ * the trades' quantities add up to it, they are all this order's lots (one buy opening several, or
+ * one sell closing several), and the earliest opened is shown. Otherwise null.
+ */
+function onlyOne(candidates: ClosedTradeItem[], row: Record<string, unknown>): ClosedTradeItem | null {
+  if (candidates.length === 1) return candidates[0]!;
+  if (candidates.length === 0) return null;
+  const qty = finite(row.fillQuantity) ?? finite(row.quantity);
+  if (qty == null) return null;
+  const same = (a: number, b: number) => Math.abs(Math.abs(a) - Math.abs(b)) < 1e-9;
+  const sized = candidates.filter((trade) => same(trade.quantity, qty));
+  if (sized.length === 1) return sized[0]!;
+  const total = candidates.reduce((sum, trade) => sum + Math.abs(trade.quantity), 0);
+  if (!same(total, qty)) return null;
+  return [...candidates].sort((a, b) => Date.parse(a.entry_time) - Date.parse(b.entry_time) || a.id.localeCompare(b.id))[0]!;
+}
+
+/**
+ * The trade an order belongs to (#560). First by its fill: a fill is recorded as the trade's entry
+ * (for an order in the trade's direction) or its exit (for the opposite order), at the same time and
+ * price. Lots that share one entry are told apart by their exits, so each sell opens the trade it
+ * closed. When the fill fits several trades, the order's filled quantity decides (see onlyOne). Only when no fill
+ * matches does the order fall back to the one trade whose entry and exit contain its time. No time,
+ * no trade, or more than one trade means no match, and the order's own details are shown instead:
+ * a trade is never picked by symbol alone.
  */
 export function tradeForOrder(row: Record<string, unknown>, symbol: string, trades: ClosedTradeItem[]): ClosedTradeItem | null {
   const t = orderTimeMs(row);
   if (t == null) return null;
   const sym = symbol.toUpperCase();
-  const matches = trades.filter((trade) => {
-    if (trade.symbol.toUpperCase() !== sym) return false;
+  const inSymbol = trades.filter((trade) => trade.symbol.toUpperCase() === sym);
+
+  const fill = finite(row.fillPrice);
+  if (fill != null && fill > 0) {
+    const dir = String(row.direction ?? row.Direction ?? "").toLowerCase();
+    const opens = (trade: ClosedTradeItem) => sameMoment(trade.entry_time, t) && samePrice(trade.entry_price, fill);
+    const closes = (trade: ClosedTradeItem) => sameMoment(trade.exit_time, t) && samePrice(trade.exit_price, fill);
+    const byFill = inSymbol.filter((trade) => {
+      const tradeDir = String(trade.direction ?? "").toLowerCase();
+      if (dir !== "buy" && dir !== "sell") return opens(trade) || closes(trade);
+      // A long trade opens with a buy and closes with a sell; a short trade the other way round.
+      const sameSide = tradeDir === "short" || tradeDir === "sell" ? dir === "sell" : dir === "buy";
+      return sameSide ? opens(trade) : closes(trade);
+    });
+    if (byFill.length > 0) return onlyOne(byFill, row);
+  }
+
+  const matches = inSymbol.filter((trade) => {
     const entry = Date.parse(trade.entry_time);
     if (!Number.isFinite(entry)) return false;
     // Only an open trade runs on with no exit; a closed trade without a usable exit matches nothing.

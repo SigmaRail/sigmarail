@@ -60,11 +60,14 @@ export function RunFilterBar({
   onChange,
   runs,
   filteredCount,
+  updating = false,
 }: {
   filters: RunFilters;
   onChange: (filters: RunFilters) => void;
   runs: BacktestRunSummary[];
   filteredCount: number;
+  /** A new search or filter is loading: the counts shown are the previous list's (#576). */
+  updating?: boolean;
 }) {
   const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(
     () => typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches,
@@ -94,15 +97,26 @@ export function RunFilterBar({
     return Array.from(set).sort();
   }, [runs]);
 
-  const uniqueSpecs = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const r of runs) {
-      if (r.ir_id) {
-        map.set(r.ir_id, r.spec_title || r.ir_id);
+  // Every strategy seen in this list so far: the runs prop is already filtered, so choosing one
+  // strategy (or a status) must not drop the others from the choice (#553).
+  const [seenSpecs, setSeenSpecs] = useState<Map<string, string>>(() => new Map());
+  useEffect(() => {
+    setSeenSpecs((prev) => {
+      let next: Map<string, string> | null = null;
+      for (const r of runs) {
+        if (!r.ir_id) continue;
+        const title = r.spec_title || r.ir_id;
+        if (prev.get(r.ir_id) === title) continue;
+        next ??= new Map(prev);
+        next.set(r.ir_id, title);
       }
-    }
-    return Array.from(map.entries()).map(([id, title]) => ({ id, title }));
+      return next ?? prev;
+    });
   }, [runs]);
+  const uniqueSpecs = useMemo(
+    () => Array.from(seenSpecs.entries()).map(([id, title]) => ({ id, title })),
+    [seenSpecs],
+  );
 
   const isFiltered =
     filters.search.trim() !== "" ||
@@ -116,7 +130,6 @@ export function RunFilterBar({
     filters.minOrders;
 
   const advancedFilterCount = [
-    filters.irId != null && filters.irId !== "all",
     filters.alphaType !== "all",
     filters.universeType !== "all",
     filters.minSharpe !== "all",
@@ -154,10 +167,21 @@ export function RunFilterBar({
           ) : null}
         </div>
 
+        {/* Strategy: a primary control, so "my last run of this strategy" is one step (#553). The
+            list is newest first, so the top row is the latest run. */}
+        {uniqueSpecs.length > 0 ? (
+          <FilterSelect
+            label="Strategy"
+            value={filters.irId ?? "all"}
+            onValueChange={(value) => onChange({ ...filters, irId: value === "all" ? undefined : value })}
+            options={[{ value: "all", label: `All strategies (${uniqueSpecs.length})` }, ...uniqueSpecs.map((s) => ({ value: s.id, label: s.title }))]}
+          />
+        ) : null}
+
         {/* Status Pill Toggles */}
         <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filter by run status">
           {[
-            { id: "all", label: "All Status" },
+            { id: "all", label: "Any status" },
             { id: "done", label: "Done", dot: "bg-emerald-400" },
             { id: "running", label: "Running", dot: "bg-sky-400 animate-pulse" },
             { id: "failed", label: "Failed", dot: "bg-rose-400" },
@@ -178,6 +202,7 @@ export function RunFilterBar({
         {/* Filter Count & Reset */}
         <div className="flex items-center gap-2">
             <span className="whitespace-nowrap text-xs text-muted-foreground">
+            {updating ? "Searching… " : ""}
             {filteredCount} / {runs.length} runs
           </span>
           {isFiltered ? (
@@ -208,21 +233,6 @@ export function RunFilterBar({
           <span aria-hidden="true" className="text-muted-foreground transition-transform group-open:rotate-180">⌄</span>
         </summary>
         <div className="mt-2 hidden flex-wrap items-center gap-2 group-open:flex md:mt-0 md:flex">
-        {/* Strategy Spec Dropdown */}
-        {uniqueSpecs.length > 0 ? (
-          <FilterSelect
-            label="Strategy"
-            value={filters.irId ?? "all"}
-            onValueChange={(value) =>
-                onChange({
-                  ...filters,
-                  irId: value === "all" ? undefined : value,
-                })
-            }
-            options={[{ value: "all", label: `All strategies (${uniqueSpecs.length})` }, ...uniqueSpecs.map((s) => ({ value: s.id, label: s.title }))]}
-          />
-        ) : null}
-
         {/* Alpha Model Dropdown */}
         {uniqueAlphas.length > 0 ? (
           <FilterSelect
@@ -244,24 +254,24 @@ export function RunFilterBar({
         ) : null}
 
         {/* Min Sharpe Filter */}
-        <FilterSelect label="Min Sharpe" value={filters.minSharpe} onValueChange={(minSharpe) => onChange({ ...filters, minSharpe })} options={[
-          { value: "all", label: "Any" }, { value: "0", label: "> 0.0" }, { value: "0.5", label: "> 0.5" }, { value: "1.0", label: "> 1.0 (Strong)" }, { value: "1.5", label: "> 1.5 (Elite)" },
+        <FilterSelect label="Sharpe at least" value={filters.minSharpe} onValueChange={(minSharpe) => onChange({ ...filters, minSharpe })} options={[
+          { value: "all", label: "Any" }, { value: "0", label: "0.0" }, { value: "0.5", label: "0.5" }, { value: "1.0", label: "1.0" }, { value: "1.5", label: "1.5" },
         ]} />
 
         {/* Return Tier Filter */}
-        <FilterSelect label="Return" value={filters.returnTier} onValueChange={(returnTier) => onChange({ ...filters, returnTier })} options={[
-          { value: "all", label: "All returns" }, { value: "positive", label: "Profitable (> 0%)" }, { value: "high", label: "High (> 10%)" }, { value: "negative", label: "Losses (< 0%)" },
+        <FilterSelect label="Total return" value={filters.returnTier} onValueChange={(returnTier) => onChange({ ...filters, returnTier })} options={[
+          { value: "all", label: "All returns" }, { value: "positive", label: "Above 0%" }, { value: "high", label: "10% or more" }, { value: "negative", label: "Below 0%" },
         ]} />
 
         {/* Max DD Filter */}
-        <FilterSelect label="Max drawdown" value={filters.maxDd} onValueChange={(maxDd) => onChange({ ...filters, maxDd })} options={[
-          { value: "all", label: "Any" }, { value: "0.05", label: "< 5%" }, { value: "0.10", label: "< 10%" }, { value: "0.20", label: "< 20%" },
+        <FilterSelect label="Worst drawdown at most" value={filters.maxDd} onValueChange={(maxDd) => onChange({ ...filters, maxDd })} options={[
+          { value: "all", label: "Any" }, { value: "0.05", label: "5%" }, { value: "0.10", label: "10%" }, { value: "0.20", label: "20%" },
         ]} />
 
         {/* Min Orders Toggle */}
         <Checkbox
           className="ml-auto"
-          label="Active trades only (> 0 orders)"
+          label="Only runs that placed orders"
           checked={filters.minOrders}
           onCheckedChange={(checked) => onChange({ ...filters, minOrders: checked === true })}
         />

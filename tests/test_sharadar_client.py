@@ -224,3 +224,81 @@ def test_the_bulk_zip_download_retries_too(mock_get, tmp_path, no_wait):
                                        params={"years": 5}, base_url="https://api.sharadar.com/v1.0")
     assert n == 1 and no_wait == [2.0, 4.0]
     assert all(call.kwargs["allow_redirects"] for call in mock_get.call_args_list)
+
+
+# --- follow-ups from the retry review (#562) -----------------------------------------------------
+
+class _BadJson(_Response):
+    def json(self):
+        raise requests.exceptions.JSONDecodeError("Expecting value", "<html>", 0)
+
+
+def _limited(retry_after: str) -> _Response:
+    response = _Response(429, reason="Too Many Requests")
+    response.headers = {"Retry-After": retry_after}
+    return response
+
+
+@patch("sigmarail.sharadar_client.requests.get")
+def test_a_429_waits_as_long_as_retry_after_asks(mock_get, tmp_path, no_wait):
+    mock_get.side_effect = [_limited("45"), _Response(200, [ROW]), _Response(200, [])]
+    assert _download(tmp_path) == 1
+    assert no_wait == [45.0]
+
+
+@patch("sigmarail.sharadar_client.requests.get")
+def test_a_429_retry_after_is_capped_and_a_date_is_read(mock_get, tmp_path, no_wait):
+    from email.utils import format_datetime
+    from datetime import datetime, timedelta, timezone
+
+    later = format_datetime(datetime.now(timezone.utc) + timedelta(seconds=61), usegmt=True)
+    naive = format_datetime(datetime.now(timezone.utc) + timedelta(seconds=40)).replace("+0000", "-0000")
+    mock_get.side_effect = [_limited("900"), _limited(later), _limited("soon"), _limited(naive),
+                            _Response(200, [ROW]), _Response(200, [])]
+    assert _download(tmp_path) == 1
+    assert no_wait[0] == sharadar_client.RETRY_AFTER_MAX_SECONDS == 120.0
+    assert 55.0 <= no_wait[1] <= 61.0
+    assert no_wait[2] == 8.0  # unreadable Retry-After: the plain backoff
+    assert 34.0 <= no_wait[3] <= 40.0  # a "-0000" date is read as UTC
+
+
+@patch("sigmarail.sharadar_client.requests.get")
+def test_a_content_decoding_error_is_retried(mock_get, tmp_path, no_wait):
+    mock_get.side_effect = [requests.exceptions.ContentDecodingError("bad gzip"),
+                            _Response(200, [ROW]), _Response(200, [])]
+    assert _download(tmp_path) == 1
+    assert no_wait == [2.0]
+
+
+@patch("sigmarail.sharadar_client.requests.get")
+def test_a_200_with_an_unreadable_body_is_retried_then_fails_without_the_key(mock_get, tmp_path, no_wait):
+    mock_get.side_effect = [_BadJson(200), _Response(200, [ROW]), _Response(200, [])]
+    assert _download(tmp_path) == 1
+    assert no_wait == [2.0]
+
+    mock_get.side_effect = None
+    mock_get.return_value = _BadJson(200)
+    with pytest.raises(SharadarDownloadError, match="HTTP 200 with an unreadable body") as failure:
+        _download(tmp_path)
+    assert "secret-key" not in str(failure.value)
+
+
+@patch("sigmarail.sharadar_client.requests.get")
+def test_a_failed_download_removes_a_csv_left_by_an_earlier_run(mock_get, tmp_path, no_wait):
+    stale = tmp_path / "SEP.csv"
+    stale.write_text("ticker,date,close\nAAPL,2026-11-01,9.0\n", encoding="utf-8")
+    mock_get.return_value = _Response(503)
+    with pytest.raises(SharadarDownloadError):
+        _download(tmp_path)
+    assert not stale.exists()
+
+
+def test_urllib3_request_logs_do_not_carry_the_key(caplog):
+    import logging
+
+    pool = logging.getLogger("urllib3.connectionpool")
+    with caplog.at_level(logging.DEBUG, logger="urllib3.connectionpool"):
+        pool.debug('%s://%s:%s "%s %s %s" %s %s', "https", "api.sharadar.com", 443, "GET",
+                   "/v1.0/data/SEP?api_key=secret-key&format=json&limit=1", "HTTP/1.1", 200, None)
+    assert "secret-key" not in caplog.text
+    assert "api_key=***&format=json" in caplog.text

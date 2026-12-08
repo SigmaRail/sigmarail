@@ -64,11 +64,16 @@ def _by_session(items: Any, key: str = "session") -> dict[str, list[dict[str, An
 
 
 def _skipped(record: Mapping[str, Any] | None, decision: Mapping[str, Any] | None) -> str | None:
-    """Why a session decided nothing, from the runtime's record or LEAN's decision record."""
+    """Why a session decided nothing, from the runtime's record or LEAN's decision record.
+
+    A string means the session was skipped and is its recorded reason; ``""`` means it was
+    skipped with no reason recorded (#574). ``None`` means it was not skipped.
+    """
     if record and isinstance(record.get("skipped"), str):
         return record["skipped"]
     if decision and decision.get("skipped") is True:
-        return str(decision.get("reason") or "skipped")
+        reason = decision.get("reason")
+        return str(reason) if reason else ""
     return None
 
 

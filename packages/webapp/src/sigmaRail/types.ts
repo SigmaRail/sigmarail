@@ -356,7 +356,9 @@ export type BacktestReport = {
     terms?: Record<string, unknown>;
     totals?: { slippage?: number; commission?: number; fees?: number };
   } | null;
-  metric_metadata?: { benchmark?: { ticker?: string | null; status?: string | null; reason?: string | null } } & Record<string, unknown>;
+  metric_metadata?: {
+    benchmark?: { ticker?: string | null; status?: string | null; reason?: string | null; observation_count?: number | null };
+  } & Record<string, unknown>;
   /** One-line definitions keyed by field path, e.g. "metrics.win_rate". */
   rate_definitions?: Record<string, string>;
   summary_statistics_keys?: string[];
