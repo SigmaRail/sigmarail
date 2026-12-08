@@ -1,6 +1,6 @@
-import { render, screen, within } from "@testing-library/react";
 import { readFileSync } from "fs";
 import { join } from "path";
+import { render, screen, within } from "@testing-library/react";
 import { V3SlotHeader } from "./V3SlotHeader";
 import { V3StrategyEditor } from "./V3StrategyEditor";
 import type { V3Authoring, V3Document, V3SlotKey } from "./v3Document";
@@ -29,7 +29,7 @@ describe("V3SlotHeader (ADR 0054 rule 1, #625)", () => {
       within(header).getByRole("complementary", { name: "What SigmaRail does on its own" }),
     ];
     for (let i = 1; i < blocks.length; i++) {
-      // eslint-disable-next-line no-bitwise
+       
       expect(blocks[i - 1]!.compareDocumentPosition(blocks[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
     expect(within(blocks[0]!).getByText(SLOT_QUESTIONS[slot])).toBeTruthy();
