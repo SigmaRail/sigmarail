@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
 
 import { fetchStockIntrospection } from "../../api/screens";
+import { TickerLink } from "../TickerLink";
 import { V3TickerQuickLook, closesUpTo, periodReturn } from "./V3TickerQuickLook";
 
 jest.mock("@sb/webapp-core/hooks", () => ({ useGenerateLocalePath: () => (path: string) => `/en/${path}` }));
@@ -221,5 +223,54 @@ describe("quick look returns", () => {
     expect(closes).toEqual([8, 10]);
     expect(periodReturn(closes, 1)).toBeCloseTo(25);
     expect(periodReturn(closes, 2)).toBeNull();
+  });
+});
+
+describe("closing on a phone (#586)", () => {
+  const width = window.innerWidth;
+  afterEach(() => {
+    window.innerWidth = width;
+  });
+
+  function Opened() {
+    const [open, setOpen] = useState<string | null>(null);
+    return (
+      <>
+        <TickerLink ticker="BBB" onOpen={setOpen} data-testid="row-bbb" />
+        {open ? (
+          <V3TickerQuickLook
+            ticker={open}
+            asOf="2026-12-04"
+            tickers={TICKERS}
+            row={{ ticker: open }}
+            fields={["ticker"]}
+            onStep={setOpen}
+            onClose={() => setOpen(null)}
+          />
+        ) : null}
+      </>
+    );
+  }
+
+  it("has a visible Close that closes it and gives focus back to the row it was opened from", () => {
+    window.innerWidth = 375;
+    renderWithClient(<Opened />);
+    // A tap: no focus beforehand, as on a touch screen.
+    fireEvent.click(screen.getByTestId("row-bbb"));
+    const dialog = screen.getByRole("dialog", { name: "BBB quick look" });
+    expect(document.activeElement).toBe(dialog);
+    const close = within(dialog).getByRole("button", { name: "Close quick look" });
+    expect(close).toHaveTextContent("Close");
+    fireEvent.click(close);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByTestId("row-bbb"));
+  });
+
+  it("counts the same list in its header and in why it is in", () => {
+    renderWithClient(<Opened />);
+    fireEvent.click(screen.getByTestId("row-bbb"));
+    const dialog = screen.getByRole("dialog", { name: "BBB quick look" });
+    expect(dialog).toHaveTextContent("Row 2 of 3");
+    expect(screen.getByTestId("v3-quick-look-why")).toHaveTextContent("row 2 of 3");
   });
 });
