@@ -325,8 +325,9 @@ export function InlineScreenerPanel({
   useEffect(() => {
     if (incomingWhere === appliedWhereRef.current) return;
     appliedWhereRef.current = incomingWhere;
-    // A pending report of the previous screen's edits would overwrite the one just loaded.
-    if (debounceRef.current) clearTimeout(debounceRef.current);
+    // A pending report of the previous screen's edits would overwrite the one just loaded. A late
+    // echo of this screen's own earlier edit leaves a newer pending edit to be reported.
+    if (debounceRef.current && editMadeOn.current.loadKey !== loadKey) clearTimeout(debounceRef.current);
     if (addressCarriesTree.current) return; // the address wins; do not adopt the echo
     editedRef.current = false;
     setWhereRoot(treeFrom(spec?.where));

@@ -146,7 +146,7 @@ describe("Loading a screen after editing another (#592)", () => {
     edit();
     await settle();
     expect(calls().some((c) => c.includes("edited_field"))).toBe(true);
-    // The echo came back and the edits stay: the editor still shows them, and nothing re-ran the old filter.
+    // The echo came back and the latest preview still runs the edits, not the old filter.
     const last = calls()[calls().length - 1]!;
     expect(last).toContain("edited_field");
   });
