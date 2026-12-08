@@ -29,6 +29,43 @@ export function rollingCell(row: Record<string, unknown> | null | undefined, win
   return value == null || value === "" || value === "—" ? "not recorded" : String(value);
 }
 
+/**
+ * The 1M trendline as polyline segments over the sessions that have a window, placed by session
+ * so a gap (a session with no value, e.g. Sharpe in a flat stretch) stays a gap instead of being
+ * joined up and shifting later points. Null when fewer than two values.
+ */
+export function sparklineSegments(
+  values: Array<number | null>,
+  w = 320,
+  h = 50,
+  pad = 4,
+): { segments: string[]; min: number; max: number; count: number } | null {
+  const first = values.findIndex((v) => v != null);
+  if (first < 0) return null;
+  let last = values.length - 1;
+  while (values[last] == null) last -= 1;
+  const span = values.slice(first, last + 1);
+  const present = span.filter((v): v is number => v != null);
+  if (present.length < 2) return null;
+  const min = Math.min(...present);
+  const max = Math.max(...present);
+  const range = max - min || 1;
+  const segments: string[] = [];
+  let current: string[] = [];
+  span.forEach((val, i) => {
+    if (val == null) {
+      if (current.length) segments.push(current.join(" "));
+      current = [];
+      return;
+    }
+    const x = pad + (span.length > 1 ? i / (span.length - 1) : 0) * (w - pad * 2);
+    const y = h - pad - ((val - min) / range) * (h - pad * 2);
+    current.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+  });
+  if (current.length) segments.push(current.join(" "));
+  return { segments, min, max, count: present.length };
+}
+
 export function RollingStatsMatrix({ runId }: { runId: string }) {
   const [selectedMetric, setSelectedMetric] = useState<MetricKey>("sharpe");
 
@@ -43,36 +80,17 @@ export function RollingStatsMatrix({ runId }: { runId: string }) {
 
   const currentMetric = METRICS.find((m) => m.key === selectedMetric) || METRICS[0];
 
-  // Mini sparkline data for 1M window
-  const sparklineData = useMemo(() => {
-    const key = `${selectedMetric}_1M`;
-    const pts = series
-      .map((p) => {
-        const val = p[key];
-        return typeof val === "number" ? val : null;
-      })
-      .filter((v): v is number => v !== null);
-
-    if (pts.length < 2) return null;
-
-    const min = Math.min(...pts);
-    const max = Math.max(...pts);
-    const range = max - min || 1;
-
-    const w = 320;
-    const h = 50;
-    const pad = 4;
-
-    const points = pts
-      .map((val, i) => {
-        const x = pad + (i / (pts.length - 1)) * (w - pad * 2);
-        const y = h - pad - ((val - min) / range) * (h - pad * 2);
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
-      })
-      .join(" ");
-
-    return { points, min, max, count: pts.length };
-  }, [series, selectedMetric]);
+  // Mini sparkline data for 1M window; a session without a value breaks the line (#598 review).
+  const sparklineData = useMemo(
+    () =>
+      sparklineSegments(
+        series.map((p) => {
+          const val = p[`${selectedMetric}_1M`];
+          return typeof val === "number" ? val : null;
+        }),
+      ),
+    [series, selectedMetric],
+  );
 
   if (isLoading) {
     return (
@@ -185,14 +203,17 @@ export function RollingStatsMatrix({ runId }: { runId: string }) {
           <div className="mt-1.5">
             {sparklineData ? (
               <svg viewBox="0 0 320 50" className="w-full overflow-visible">
-                <polyline
-                  points={sparklineData.points}
-                  fill="none"
-                  stroke={currentMetric.color}
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
+                {sparklineData.segments.map((points, i) => (
+                  <polyline
+                    key={i}
+                    points={points}
+                    fill="none"
+                    stroke={currentMetric.color}
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                ))}
               </svg>
             ) : (
               <div className="flex h-12 items-center justify-center text-[10.5px] text-ink-faint">

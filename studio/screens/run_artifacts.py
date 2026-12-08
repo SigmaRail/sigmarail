@@ -1643,7 +1643,8 @@ def get_run_rolling_statistics(client: Any, run_id: str) -> dict[str, Any]:
             "windows": ["1M (21d)", "3M (63d)", "6M (126d)"],
             "metrics": {},
             "rolling_series": [],
-            "error": "Insufficient history for rolling statistics",
+            # #598 review: say why, e.g. the benchmark wasn't available, not always "too short".
+            "error": bench_res.get("error") or "Insufficient history for rolling statistics",
         }
 
     # #598: the comparison series carries the strategy's equity and the benchmark's level as
