@@ -91,4 +91,33 @@ describe("Screens from empty (#554)", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(previewIr).not.toHaveBeenCalled();
   });
+
+  it("never queries an empty screen while a loaded template's tree catches up", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const tree = (spec: UniverseQueryV1 | null, templateSpec: UniverseQueryV1 | null) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <InlineScreenerPanel
+            spec={spec as UniverseQueryV1}
+            activePresetId={null}
+            asOf="2026-12-07"
+            presets={[]}
+            savedScreens={[]}
+            fields={[]}
+            onSpecChange={jest.fn()}
+            onSelectPreset={jest.fn()}
+            onSelectSaved={jest.fn()}
+            templateSpec={templateSpec}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(tree(null, null));
+    rerender(tree(null, FILTERED)); // the template arrived; the panel's spec has not
+    rerender(tree(FILTERED, FILTERED)); // the spec arrived; the tree re-syncs a render later
+    expect(await screen.findByText("1 matches")).toBeInTheDocument();
+    for (const [args] of (previewIr as jest.Mock).mock.calls) {
+      expect(JSON.stringify(args.spec.where)).toContain("rs_rating");
+    }
+  });
 });

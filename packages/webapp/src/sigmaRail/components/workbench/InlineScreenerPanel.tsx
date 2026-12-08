@@ -340,10 +340,12 @@ export function InlineScreenerPanel({
   const querySpecKey = JSON.stringify(querySpec);
   // An empty screen nobody loaded doesn't query the whole market (#416, #554): it waits for a
   // filter, and shows the first steps instead. A loaded screen runs as it came, even with no
-  // filter; once edited down to no filter it waits again. A template counts as loaded only once
-  // its spec has reached the panel: in the render between, the tree is still the empty one.
+  // filter; once edited down to no filter it waits again. Nothing runs while the tree still lags a
+  // newly loaded spec (the tree is re-synced in an effect, a render later): in that render the
+  // tree is the previous one, often the empty one, which would query the whole market.
+  const treeInSync = editedRef.current || Boolean(initialWhere) || incomingWhere === appliedWhereRef.current;
   const loaded = Boolean(activePresetId || originScreen || (templateSpec && spec));
-  const canRun = screenCanRun(stripIds(whereRoot), loaded && !editedRef.current);
+  const canRun = treeInSync && screenCanRun(stripIds(whereRoot), loaded && !editedRef.current);
   // Another date, screen or preset gives other results: a summary left open would describe the old ones (#528).
   useEffect(() => {
     setQuickTickerState(null);
