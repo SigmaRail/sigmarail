@@ -197,6 +197,63 @@ def test_get_run_trade_analytics() -> None:
     assert len(out["excursions"]) == 1
     assert out["excursions"][0]["symbol"] == "NVDA"
     assert out["excursions"][0]["is_win"] is True
+    # #598: streaks LEAN didn't record are unknown, not zero.
+    assert out["trade_statistics"]["max_consecutive_wins"] is None
+    assert out["trade_statistics"]["max_consecutive_losses"] is None
+
+
+def test_trade_analytics_without_backtest_results_makes_nothing_up() -> None:
+    """#598: no LEAN results means no trade statistics, not invented ones."""
+    from screens.run_artifacts import get_run_trade_analytics
+
+    client = MagicMock()
+    client.query.return_value = MagicMock(result_rows=[])
+    out = get_run_trade_analytics(client, "run-1")
+    assert out["trade_statistics"] is None
+    assert out["excursions"] == []
+    assert "not recorded" in out["error"]
+
+
+def _comparison(equity: list[float], bench: list[float]) -> dict:
+    return {
+        "series": [
+            {"date": f"2026-{1 + i // 28:02d}-{1 + i % 28:02d}", "strategy_equity": e,
+             "strategy_normalized": e / equity[0] * 100, "benchmark_price": b, "benchmark_normalized": b}
+            for i, (e, b) in enumerate(zip(equity, bench))
+        ]
+    }
+
+
+def test_rolling_statistics_read_the_comparison_series() -> None:
+    """#598: rolling statistics come from the served equity and benchmark level, not a default 100."""
+    from screens.run_artifacts import get_run_rolling_statistics
+
+    n = 70  # one 1M and one 3M window, no 6M window
+    equity = [100000.0 * (1 + 0.004 * ((-1) ** i) + 0.001 * i) for i in range(n)]
+    bench = [100.0 * (1 + 0.002 * ((-1) ** i) + 0.0005 * i) for i in range(n)]
+    with patch("screens.run_artifacts.get_run_benchmark_comparison", return_value=_comparison(equity, bench)):
+        out = get_run_rolling_statistics(MagicMock(), "run-1")
+    m = out["summary_matrix"]
+    assert m["sharpe"]["1M"] not in (None, 0.0)
+    assert m["volatility"]["1M"] not in (None, "0.0%")
+    assert m["beta"]["1M"] not in (None, 1.0)
+    assert m["sharpe"]["3M"] is not None
+    # A 6-month window is longer than this run: not recorded, never the whole run renamed.
+    assert m["sharpe"]["6M"] is None and m["volatility"]["6M"] is None and m["beta"]["6M"] is None
+
+
+def test_rolling_statistics_leave_flat_or_missing_windows_unrecorded() -> None:
+    from screens.run_artifacts import get_run_rolling_statistics
+
+    n = 30
+    equity = [100000.0] * n  # never moves: Sharpe is undefined
+    bench = [100.0] * n  # never moves: beta is undefined
+    with patch("screens.run_artifacts.get_run_benchmark_comparison", return_value=_comparison(equity, bench)):
+        out = get_run_rolling_statistics(MagicMock(), "run-1")
+    m = out["summary_matrix"]
+    assert m["sharpe"]["1M"] is None
+    assert m["beta"]["1M"] is None
+    assert m["volatility"]["1M"] == "0.0%"  # a flat portfolio really has zero volatility
 
 
 @pytest.mark.django_db

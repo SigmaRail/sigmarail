@@ -14,11 +14,20 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 type MetricKey = "sharpe" | "win_rate" | "volatility" | "beta";
 
 const METRICS: Array<{ key: MetricKey; label: string; suffix: string; color: string }> = [
-  { key: "sharpe", label: "Rolling Sharpe Ratio", suffix: "", color: "#10b981" },
-  { key: "win_rate", label: "Rolling Win Rate", suffix: "%", color: "#38bdf8" },
+  { key: "sharpe", label: "Rolling Sharpe (4% risk-free)", suffix: "", color: "#10b981" },
+  { key: "win_rate", label: "Up sessions", suffix: "%", color: "#38bdf8" },
   { key: "volatility", label: "Rolling Volatility (Ann.)", suffix: "%", color: "#fbbf24" },
   { key: "beta", label: "Rolling Market Beta (vs SPY)", suffix: "", color: "#a855f7" },
 ];
+
+/**
+ * A matrix cell (#598): the served value, or "not recorded" when the window has none (a window
+ * longer than the run, a session without equity or benchmark, or a flat window for Sharpe and beta).
+ */
+export function rollingCell(row: Record<string, unknown> | null | undefined, window: string): string {
+  const value = row?.[window];
+  return value == null || value === "" || value === "—" ? "not recorded" : String(value);
+}
 
 export function RollingStatsMatrix({ runId }: { runId: string }) {
   const [selectedMetric, setSelectedMetric] = useState<MetricKey>("sharpe");
@@ -90,8 +99,13 @@ export function RollingStatsMatrix({ runId }: { runId: string }) {
             Rolling Statistics Matrix
           </h3>
           <p className="mt-0.5 text-[11px] text-ink-muted">
-            Multi-horizon rolling windows (1M, 3M, 6M)
+            The latest 1, 3 and 6 month windows of daily returns. A window longer than the run is not recorded.
           </p>
+          {data.error ? (
+            <p data-testid="rolling-stats-error" className="mt-0.5 text-[11px] text-ink-muted">
+              Not recorded: {data.error}
+            </p>
+          ) : null}
         </div>
 
         {/* Metric Switcher */}
@@ -142,13 +156,13 @@ export function RollingStatsMatrix({ runId }: { runId: string }) {
                       <span>{m.label}</span>
                     </WorkspaceTableCell>
                     <WorkspaceTableCell className="py-2 text-center text-ink">
-                      {row ? String(row["1M"] ?? "—") : "—"}
+                      {rollingCell(row, "1M")}
                     </WorkspaceTableCell>
                     <WorkspaceTableCell className="py-2 text-center text-ink-muted">
-                      {row ? String(row["3M"] ?? "—") : "—"}
+                      {rollingCell(row, "3M")}
                     </WorkspaceTableCell>
                     <WorkspaceTableCell className="py-2 text-center text-ink-muted">
-                      {row ? String(row["6M"] ?? "—") : "—"}
+                      {rollingCell(row, "6M")}
                     </WorkspaceTableCell>
                   </WorkspaceTableRow>
                 );

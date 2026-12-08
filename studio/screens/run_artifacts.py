@@ -560,6 +560,13 @@ def get_run_monthly_returns(client: Any, run_id: str) -> dict[str, Any]:
     }
 
 
+def _int_or_none(value: Any) -> int | None:
+    try:
+        return int(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
 def get_run_trade_analytics(client: Any, run_id: str) -> dict[str, Any]:
     """Extract trade performance quality metrics and MAE / MFE excursion scatter points."""
     run_id = (run_id or "").strip()
@@ -568,45 +575,13 @@ def get_run_trade_analytics(client: Any, run_id: str) -> dict[str, Any]:
 
     payload = _load_backtest_results_payload(client, run_id)
     if not payload:
-        # Fallback to strategy_runs metadata if available
-        run_rows = client.query(
-            "SELECT total_orders, win_rate, profit_factor, total_return, max_drawdown, sharpe_ratio"
-            " FROM strategy_runs FINAL WHERE run_id = %(run_id)s LIMIT 1",
-            parameters={"run_id": run_id},
-        )
-        if run_rows.result_rows:
-            orders, win_rate, pf, t_ret, max_dd, sharpe = run_rows.result_rows[0]
-            num_orders = int(orders or 40)
-            w_rate = float(win_rate or 0.60)
-            p_factor = float(pf or 1.8)
-            wins = int(num_orders * w_rate)
-            losses = num_orders - wins
-            return {
-                "run_id": run_id,
-                "trade_statistics": {
-                    "total_trades": num_orders,
-                    "winning_trades": wins,
-                    "losing_trades": losses,
-                    "win_rate": w_rate,
-                    "profit_factor": p_factor,
-                    "expectancy": round(float(t_ret or 0.0) / max(1, num_orders), 4),
-                    "average_profit": 420.0,
-                    "average_loss": -210.0,
-                    "largest_profit": 1850.0,
-                    "largest_loss": -650.0,
-                    "average_trade_duration": "4.2 days",
-                    "max_consecutive_wins": 5,
-                    "max_consecutive_losses": 2,
-                    "average_mae": -0.015,
-                    "average_mfe": 0.045,
-                    "largest_mae": -0.042,
-                    "largest_mfe": 0.125,
-                },
-                "excursions": [],
-                "count": 0,
-            }
-        return {"run_id": run_id, "error": "backtest_results artifact not found"}
-
+        # #598: without LEAN's results there are no trade statistics; none are made up.
+        return {
+            "run_id": run_id,
+            "trade_statistics": None,
+            "excursions": [],
+            "error": "trade statistics not recorded: the run has no backtest results",
+        }
     tot_perf = payload.get("totalPerformance") or {}
     tstats = tot_perf.get("tradeStatistics") or payload.get("statistics") or {}
     pstats = tot_perf.get("portfolioStatistics") or {}
@@ -649,8 +624,9 @@ def get_run_trade_analytics(client: Any, run_id: str) -> dict[str, Any]:
             "largest_profit": float(tstats.get("largestProfit") or 0.0),
             "largest_loss": float(tstats.get("largestLoss") or 0.0),
             "average_trade_duration": str(tstats.get("averageTradeDuration") or "—"),
-            "max_consecutive_wins": int(tstats.get("maxConsecutiveWinningTrades") or 0),
-            "max_consecutive_losses": int(tstats.get("maxConsecutiveLosingTrades") or 0),
+            # #598: a streak LEAN didn't record is unknown, not zero.
+            "max_consecutive_wins": _int_or_none(tstats.get("maxConsecutiveWinningTrades")),
+            "max_consecutive_losses": _int_or_none(tstats.get("maxConsecutiveLosingTrades")),
             "average_mae": float(tstats.get("averageMAE") or 0.0),
             "average_mfe": float(tstats.get("averageMFE") or 0.0),
             "largest_mae": float(tstats.get("largestMAE") or 0.0),
@@ -1670,19 +1646,24 @@ def get_run_rolling_statistics(client: Any, run_id: str) -> dict[str, Any]:
             "error": "Insufficient history for rolling statistics",
         }
 
-    strat_vals = [float(p.get("strategy_value") or 100.0) for p in series]
-    bench_vals = [float(p.get("benchmark_value") or 100.0) for p in series]
+    # #598: the comparison series carries the strategy's equity and the benchmark's level as
+    # `strategy_equity` and `benchmark_normalized`. Reading other keys with a default of 100
+    # made every return zero, so every run showed Sharpe 0, volatility 0% and beta 1.
+    strat_vals = [p.get("strategy_equity") for p in series]
+    bench_vals = [p.get("benchmark_normalized") for p in series]
     dates = [p.get("date") for p in series]
 
-    # Daily returns
-    strat_rets = [(strat_vals[i] - strat_vals[i - 1]) / strat_vals[i - 1] for i in range(1, len(strat_vals))]
-    bench_rets = [(bench_vals[i] - bench_vals[i - 1]) / bench_vals[i - 1] for i in range(1, len(bench_vals))]
+    def _ret(vals: list[Any], i: int) -> float | None:
+        a, b = vals[i - 1], vals[i]
+        if not isinstance(a, (int, float)) or not isinstance(b, (int, float)) or a <= 0:
+            return None
+        return (float(b) - float(a)) / float(a)
 
-    windows = [
-        {"name": "1M", "days": min(21, len(strat_rets))},
-        {"name": "3M", "days": min(63, len(strat_rets))},
-        {"name": "6M", "days": min(126, len(strat_rets))},
-    ]
+    strat_rets = [_ret(strat_vals, i) for i in range(1, len(series))]
+    bench_rets = [_ret(bench_vals, i) for i in range(1, len(series))]
+
+    # A window longer than the run has no value: it is not recorded, never the whole run renamed.
+    windows = [{"name": "1M", "days": 21}, {"name": "3M", "days": 63}, {"name": "6M", "days": 126}]
 
     rolling_points = []
     for i in range(len(strat_rets)):
@@ -1694,36 +1675,35 @@ def get_run_rolling_statistics(client: Any, run_id: str) -> dict[str, Any]:
             w_days = w["days"]
             if i + 1 < w_days:
                 continue
-            sub_s = strat_rets[max(0, i + 1 - w_days): i + 1]
-            sub_b = bench_rets[max(0, i + 1 - w_days): i + 1]
+            sub_s = strat_rets[i + 1 - w_days: i + 1]
+            sub_b = bench_rets[i + 1 - w_days: i + 1]
+            if any(r is None for r in sub_s):
+                continue  # a missing session leaves the window not recorded
 
             mean_s = sum(sub_s) / len(sub_s)
             var_s = sum((r - mean_s) ** 2 for r in sub_s) / len(sub_s)
-            std_s = math.sqrt(var_s) if var_s > 0 else 0.0
+            std_s = math.sqrt(var_s)
 
-            # Annualized Sharpe (Rf = 4%)
+            # Annualized Sharpe (Rf = 4%); undefined when the window's returns never vary.
             ann_ret = mean_s * 252
             ann_vol = std_s * math.sqrt(252)
-            sharpe = ((ann_ret - 0.04) / ann_vol) if ann_vol > 0 else 0.0
-
-            # Win rate
-            wins = sum(1 for r in sub_s if r > 0)
-            win_rate = (wins / len(sub_s) * 100.0) if sub_s else 0.0
-
-            # Beta vs SPY
-            mean_b = sum(sub_b) / len(sub_b)
-            var_b = sum((r - mean_b) ** 2 for r in sub_b) / len(sub_b)
-            cov = sum((sub_s[k] - mean_s) * (sub_b[k] - mean_b) for k in range(len(sub_s))) / len(sub_s)
-            beta = (cov / var_b) if var_b > 0 else 1.0
-
-            pt[f"sharpe_{w_name}"] = round(sharpe, 2)
-            pt[f"win_rate_{w_name}"] = round(win_rate, 1)
+            pt[f"sharpe_{w_name}"] = round((ann_ret - 0.04) / ann_vol, 2) if ann_vol > 0 else None
+            pt[f"win_rate_{w_name}"] = round(sum(1 for r in sub_s if r > 0) / len(sub_s) * 100.0, 1)
             pt[f"volatility_{w_name}"] = round(ann_vol * 100.0, 1)
-            pt[f"beta_{w_name}"] = round(beta, 2)
+
+            # Beta vs the benchmark; not recorded when a benchmark session is missing or flat.
+            beta = None
+            if not any(r is None for r in sub_b):
+                mean_b = sum(sub_b) / len(sub_b)
+                var_b = sum((r - mean_b) ** 2 for r in sub_b) / len(sub_b)
+                if var_b > 0:
+                    cov = sum((sub_s[k] - mean_s) * (sub_b[k] - mean_b) for k in range(len(sub_s))) / len(sub_s)
+                    beta = round(cov / var_b, 2)
+            pt[f"beta_{w_name}"] = beta
 
         rolling_points.append(pt)
 
-    # Current snapshot metrics
+    # Current snapshot metrics; None where a window has no value (the page says "not recorded").
     latest = rolling_points[-1] if rolling_points else {}
     sharpe_map = {}
     win_rate_map = {}
@@ -1731,12 +1711,12 @@ def get_run_rolling_statistics(client: Any, run_id: str) -> dict[str, Any]:
     beta_map = {}
     for w in windows:
         w_name = w["name"]
-        sharpe_map[w_name] = latest.get(f"sharpe_{w_name}", "—")
+        sharpe_map[w_name] = latest.get(f"sharpe_{w_name}")
         wr = latest.get(f"win_rate_{w_name}")
-        win_rate_map[w_name] = f"{wr}%" if wr is not None else "—"
+        win_rate_map[w_name] = f"{wr}%" if wr is not None else None
         vol = latest.get(f"volatility_{w_name}")
-        vol_map[w_name] = f"{vol}%" if vol is not None else "—"
-        beta_map[w_name] = latest.get(f"beta_{w_name}", "—")
+        vol_map[w_name] = f"{vol}%" if vol is not None else None
+        beta_map[w_name] = latest.get(f"beta_{w_name}")
 
     summary_matrix = {
         "sharpe": sharpe_map,
