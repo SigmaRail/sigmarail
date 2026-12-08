@@ -4,9 +4,11 @@ Portfolio rules return desired targets per symbol. This fixed framework step tur
 into final target weights under the document's limits:
 
 1. holdings come first and keep their weight unless a rule set a new target or exited them;
-   an increase to a holding (an add, ADR 0044) comes with them, after the other holdings,
-   ordered like candidates, and is capped by ``max_weight`` and the room left under
-   ``max_exposure`` and ``cash_buffer``;
+   a target at or below a holding's weight is applied as asked, even above ``max_weight``,
+   since allocation doesn't reduce holdings (ADR 0045 rule 3); an increase to a holding (an
+   add, ADR 0044) comes with them, after the other holdings, ordered like candidates, and is
+   capped by ``max_weight`` and the room left under ``max_exposure`` and ``cash_buffer``; a
+   holding already at or above ``max_weight`` keeps its weight;
 2. new candidates are ordered by the ``order_by`` expressions, then ``ticker`` ascending;
 3. they are added while ``max_positions``, ``max_weight`` and ``max_exposure`` allow,
    leaving ``cash_buffer``;
@@ -266,11 +268,22 @@ def allocate(
             result.decisions.append(Decision(symbol, "exited", 0.0, "a Portfolio rule exited the holding"))
             continue
         positions += 1
-        if want is not None and want.weight is not None and min(want.weight, max_weight) > holdings[symbol] + EPS:
+        current = holdings[symbol]
+        if want is not None and want.weight is not None and want.weight > current + EPS and max_weight > current + EPS:
             increases.append(symbol)
-            weight = holdings[symbol]
+            weight = current
+        elif want is not None and want.weight is not None and want.weight > current + EPS:
+            # An increase is capped by max_weight (ADR 0044 rule 4); a holding already at or above
+            # it is neither raised nor cut (#638), and keeps its weight as if no rule changed it.
+            weight = current
+            result.decisions.append(Decision(
+                symbol, "capped_max_weight", weight,
+                f"a Portfolio rule raised the target to {want.weight:.6g}; held at {current:.6g}, already at or "
+                f"above max_weight {max_weight:.6g}, so it keeps its weight", held=current, requested=want.weight))
         elif want is not None and want.weight is not None:
-            weight = min(want.weight, max_weight)
+            # A target at or below the current weight is applied as asked, even above max_weight:
+            # allocation doesn't reduce holdings (ADR 0013, 0045 rule 3; #638).
+            weight = want.weight
             result.targets[symbol] = weight
             result.decisions.append(Decision(symbol, "retargeted", weight, "a Portfolio rule set a new target"))
         else:
