@@ -1530,7 +1530,15 @@ function RunsTab({
         open={newBacktestOpen}
         onOpenChange={setNewBacktestOpen}
         initialIrId={filters.irId === "all" ? undefined : filters.irId}
-        onQueued={(irId) => setFilters((current) => ({ ...current, irId }))}
+        onQueued={(irId, queued) => {
+          setFilters((current) => ({ ...current, irId }));
+          // Open the queued run, so the detail pane shows it rather than an older run (#436).
+          const runId = queued.run_id ?? queued.job_id;
+          if (runId) {
+            setSelectedRunId(runId);
+            setIsCompareMode(false);
+          }
+        }}
       />
     </div>
   );
