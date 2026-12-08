@@ -163,6 +163,19 @@ describe("RunAlphaTab (#330)", () => {
     expect(screen.getByTestId("alpha-session")).toHaveTextContent("The session decided nothing: no data for the session.");
   });
 
+  it("shows a skip with no recorded reason as skipped, reason not recorded (#574)", async () => {
+    // runFacts serves "" for a skip without a reason; null would mean the session was not skipped.
+    facts.mockResolvedValue(page("alpha", [ALPHA_ROWS[0]!, { ...ALPHA_ROWS[1]!, skipped: "" }]));
+    wrap(<RunAlphaTab runId="run-1" />);
+    const table = await screen.findByTestId("run-alpha-sessions");
+    const day = ALPHA_ROWS[1]!.session;
+    expect(within(table).getByRole("button", { name: day }).closest("tr")).toHaveTextContent("skipped: reason not recorded");
+    fireEvent.click(within(table).getByRole("button", { name: day }));
+    const session = screen.getByTestId("alpha-session");
+    expect(session).toHaveTextContent("The session decided nothing: reason not recorded.");
+    expect(session).not.toHaveTextContent("No tickers reached Alpha");
+  });
+
   it("loads one page of sessions and the next on request", async () => {
     facts
       .mockResolvedValueOnce(page("alpha", [ALPHA_ROWS[0]!], { sessions_total: 2, next_cursor: "2026-11-03" }))
