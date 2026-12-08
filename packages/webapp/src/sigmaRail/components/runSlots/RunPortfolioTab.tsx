@@ -146,7 +146,10 @@ export function RunPortfolioTab({ runId }: { runId: string }) {
         <div className="overflow-x-auto">
           <table data-testid="run-portfolio-sessions" className="w-full min-w-[640px] text-[11px]">
             <caption className="pb-1 text-left text-ink-muted">
-              Candidates per session and the account after it closed. Pick a session for its decisions.
+              Candidates per session and the account after it closed. Pick a session for its decisions. Taken is a
+              new entry and Held a position already held, whether or not its target changed. Candidates are every
+              symbol with a live Alpha insight, which lasts its period in sessions, so Skipped can include names
+              that have since left the Universe.
             </caption>
             <thead className="text-[10px] uppercase text-ink-muted">
               <tr>

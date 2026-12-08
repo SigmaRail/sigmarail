@@ -122,11 +122,13 @@ export type AllocationDecision = {
 
 export type Outcome = "taken" | "held" | "scaled" | "skipped" | "exited";
 
+// The allocation records kept, retargeted and increased only for a position already held
+// (ADR 0013, ADR 0044), so all three are Held; Taken is a new entry, which is "added" (#535).
 const OUTCOMES: Record<string, Outcome> = {
   added: "taken",
   kept: "held",
-  increased: "taken",
-  retargeted: "taken",
+  increased: "held",
+  retargeted: "held",
   scaled: "scaled",
   clipped: "scaled",
   capped_max_weight: "scaled",

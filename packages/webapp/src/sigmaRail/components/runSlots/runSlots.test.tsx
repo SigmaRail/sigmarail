@@ -82,8 +82,9 @@ describe("run slot model (#330)", () => {
   });
 
   it("maps recorded allocation statuses to taken, held, scaled, skipped or exited", () => {
-    expect(["added", "increased", "retargeted"].map(decisionOutcome)).toEqual(["taken", "taken", "taken"]);
-    expect(decisionOutcome("kept")).toBe("held");
+    expect(decisionOutcome("added")).toBe("taken");
+    // #535: these three are recorded only for a position already held.
+    expect(["kept", "increased", "retargeted"].map(decisionOutcome)).toEqual(["held", "held", "held"]);
     expect(["scaled", "clipped", "capped_max_weight", "capped_room"].map(decisionOutcome)).toEqual(["scaled", "scaled", "scaled", "scaled"]);
     expect(decisionOutcome("skipped")).toBe("skipped");
     expect(decisionOutcome("exited")).toBe("exited");
@@ -107,6 +108,26 @@ describe("run slot model (#330)", () => {
       held: 1,
       scaled: 1,
       skipped: 0,
+      exited: 0,
+    });
+  });
+
+  it("counts holdings whose target changed as Held, and new entries as Taken (#535)", () => {
+    // Shaped like run 4fdebd57, session 2026-12-04: five holdings, no new entry, and live
+    // insights the max_positions limit left out.
+    const decisions = [
+      { symbol: "H1", status: "retargeted", weight: 0.1, reason: "a Portfolio rule set a new target" },
+      { symbol: "H2", status: "kept", weight: 0.1, reason: "held; no rule changed it" },
+      { symbol: "H3", status: "kept", weight: 0.1, reason: "held; no rule changed it" },
+      { symbol: "H4", status: "increased", weight: 0.1, reason: "a Portfolio rule raised the target; fits all limits", held: 0.09, requested: 0.1 },
+      { symbol: "H5", status: "increased", weight: 0.1, reason: "a Portfolio rule raised the target; fits all limits", held: 0.08, requested: 0.1 },
+      ...["C1", "C2", "C3"].map((symbol) => ({ symbol, status: "skipped", weight: 0, reason: "max_positions 5 reached" })),
+    ];
+    expect(portfolioSessionSummary({ session: "2026-12-04", allocation: { decisions, targets: {} } }).outcomes).toEqual({
+      taken: 0,
+      held: 5,
+      scaled: 0,
+      skipped: 3,
       exited: 0,
     });
   });
