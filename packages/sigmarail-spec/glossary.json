@@ -1,0 +1,803 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "strategy",
+      "term": "Strategy",
+      "definition": "A version 3 strategy document: parameters, definitions, a schedule and five fixed slots, each a list of rules. Every decision runs the slots in one order: Universe, Alpha, Portfolio, Risk, Execution. There are no other slots and no hidden settings.",
+      "records": [
+        "0009",
+        "0025"
+      ],
+      "fields": [],
+      "see_also": [
+        "slot",
+        "rule",
+        "document"
+      ]
+    },
+    {
+      "id": "document",
+      "term": "Strategy document",
+      "definition": "The saved strategy: its name, schedule, parameters, definitions, an optional market regime and the rules of the five slots. People and agents edit the same document, and a run keeps its own copy, so a later edit never changes a finished run.",
+      "records": [
+        "0009",
+        "0026"
+      ],
+      "fields": [],
+      "see_also": [
+        "strategy",
+        "param",
+        "def",
+        "revision"
+      ]
+    },
+    {
+      "id": "revision",
+      "term": "Revision",
+      "definition": "One saved state of a strategy document, identified by the hash of its content. An edit is made against a revision and is refused if the document changed in between, and each run records the revision it ran.",
+      "records": [
+        "0026",
+        "0014"
+      ],
+      "fields": [],
+      "see_also": [
+        "document"
+      ]
+    },
+    {
+      "id": "slot",
+      "term": "Slot",
+      "definition": "One of the five fixed steps of every decision. Each slot answers one question, allows only its own actions, and has a fixed meaning when no rule matches. What a slot does on its own, beyond its rules, is listed with the slot.",
+      "records": [
+        "0006",
+        "0054",
+        "0081"
+      ],
+      "fields": [],
+      "see_also": [
+        "rule",
+        "action",
+        "no_match"
+      ]
+    },
+    {
+      "id": "rule",
+      "term": "Rule",
+      "definition": "A condition (when) and one or more actions (then). A slot tries its rules highest priority first, then in document order, and a rule acts only when its condition is exactly true.",
+      "records": [
+        "0005",
+        "0040"
+      ],
+      "fields": [],
+      "see_also": [
+        "condition",
+        "action",
+        "priority",
+        "once",
+        "terminal"
+      ]
+    },
+    {
+      "id": "condition",
+      "term": "Condition",
+      "definition": "The true-or-false question a rule asks, built from comparisons joined by all, any and not. The rule acts only when the answer is exactly true: false and unknown both mean it does nothing.",
+      "records": [
+        "0003",
+        "0005",
+        "0054"
+      ],
+      "fields": [],
+      "see_also": [
+        "unknown",
+        "rule"
+      ]
+    },
+    {
+      "id": "check",
+      "term": "Check",
+      "definition": "The validation every document goes through before it can run. It refuses unknown fields, actions a slot doesn't allow, comparisons across price bases and anything the runtime can't run, and names the rule. Saving still accepts a document that fails it.",
+      "records": [
+        "0027",
+        "0038",
+        "0080"
+      ],
+      "fields": [],
+      "see_also": [
+        "document",
+        "action"
+      ]
+    },
+    {
+      "id": "action",
+      "term": "Action",
+      "definition": "What a rule does when its condition is true, such as insight, target_weight, exit_fraction or order. An action returns an effect that its slot applies; it never changes state itself. Each slot allows only its own actions.",
+      "records": [
+        "0005",
+        "0006"
+      ],
+      "fields": [],
+      "see_also": [
+        "terminal",
+        "rule",
+        "slot"
+      ]
+    },
+    {
+      "id": "terminal",
+      "term": "Terminal action",
+      "definition": "An action that ends the slot's rules for that stock at that decision: later rules are skipped. insight, exit and exit_fraction 1 are terminal; set_stop, cooldown, target_weight and a partial exit_fraction are not.",
+      "records": [
+        "0040",
+        "0005"
+      ],
+      "fields": [
+        "insight",
+        "exit",
+        "exit_fraction"
+      ],
+      "see_also": [
+        "priority",
+        "stopped_by"
+      ]
+    },
+    {
+      "id": "priority",
+      "term": "Priority",
+      "definition": "A rule's number for the order its slot tries it: highest first, then document order. It matters when a terminal action stops later rules, and when several rules set the same thing.",
+      "records": [
+        "0040"
+      ],
+      "fields": [],
+      "see_also": [
+        "terminal",
+        "once",
+        "also_true"
+      ]
+    },
+    {
+      "id": "once",
+      "term": "Once",
+      "definition": "How often a rule may act: once per symbol, once per position or once per strategy, or, left out, whenever it matches. A rule that has acted is skipped later in its scope; a full close clears the once-per-position marks.",
+      "records": [
+        "0012"
+      ],
+      "fields": [],
+      "see_also": [
+        "priority",
+        "rule"
+      ]
+    },
+    {
+      "id": "no_match",
+      "term": "When no rule matches",
+      "definition": "What a slot does for a stock no rule matched: Universe leaves it out, Alpha gives no new insight, Portfolio and Risk change nothing. Execution is the exception: every target must match an order rule, or the run stops.",
+      "records": [
+        "0006",
+        "0072"
+      ],
+      "fields": [],
+      "see_also": [
+        "slot",
+        "rule"
+      ]
+    },
+    {
+      "id": "param",
+      "term": "Parameter",
+      "definition": "A named value declared once in the document and read by rules as param.name. Changing it changes every rule that reads it, and an optimization may vary it within its range.",
+      "records": [
+        "0009"
+      ],
+      "fields": [],
+      "see_also": [
+        "def",
+        "document"
+      ]
+    },
+    {
+      "id": "def",
+      "term": "Definition",
+      "definition": "A named expression written once in the document and read as def.name wherever it is used, so every rule means the same thing by it.",
+      "records": [
+        "0009"
+      ],
+      "fields": [],
+      "see_also": [
+        "param",
+        "condition"
+      ]
+    },
+    {
+      "id": "field",
+      "term": "Field",
+      "definition": "A value a rule reads, written namespace.name, such as row.close or pos.r. Each field has a title, a unit and a meaning, and fields from the data keep their source's name.",
+      "records": [
+        "0021",
+        "0082"
+      ],
+      "fields": [
+        "row.close",
+        "pos.r"
+      ],
+      "see_also": [
+        "namespace",
+        "unknown"
+      ]
+    },
+    {
+      "id": "namespace",
+      "term": "Namespace",
+      "definition": "The prefix that says where a field comes from: row for the stock's data, pos for the open position, sym for its history, order, acct for the account, cand for its insight, mkt for the market, regime, param and def. Each slot lists the namespaces its rules may read.",
+      "records": [
+        "0012",
+        "0033",
+        "0082"
+      ],
+      "fields": [],
+      "see_also": [
+        "field",
+        "slot"
+      ]
+    },
+    {
+      "id": "unknown",
+      "term": "Unknown",
+      "definition": "A value that can't be computed yet, such as a 200-day average for a stock with 100 days of history. A comparison that reads it is neither true nor false, so the rule doesn't act; is_known and coalesce say what to do instead.",
+      "records": [
+        "0003"
+      ],
+      "fields": [],
+      "see_also": [
+        "condition"
+      ]
+    },
+    {
+      "id": "universe_member",
+      "term": "Universe member",
+      "definition": "A stock the Universe query returned and the Universe rules kept for this decision. Later slots read row.in_universe to tell members from holdings that have left the universe.",
+      "records": [
+        "0006",
+        "0013",
+        "0081"
+      ],
+      "fields": [
+        "row.in_universe",
+        "include",
+        "exclude"
+      ],
+      "see_also": [
+        "slot",
+        "insight"
+      ]
+    },
+    {
+      "id": "insight",
+      "term": "Insight",
+      "definition": "Alpha's statement that a stock shows a setup today: a direction, how many decisions it lives (period_days), an optional confidence and weight, and its setup name. It buys nothing; Portfolio rules decide what to hold. When it expires, or the stock leaves the universe, nothing is sold.",
+      "records": [
+        "0040",
+        "0081"
+      ],
+      "fields": [
+        "insight",
+        "cand.period_days"
+      ],
+      "see_also": [
+        "setup",
+        "candidate"
+      ]
+    },
+    {
+      "id": "setup",
+      "term": "Setup",
+      "definition": "The name of the pattern an insight reports, such as breakout or pullback; it defaults to the Alpha rule's id. Portfolio and Risk rules read it as cand.setup and pos.entry_setup, and results are grouped by it.",
+      "records": [
+        "0040"
+      ],
+      "fields": [
+        "cand.setup",
+        "pos.entry_setup"
+      ],
+      "see_also": [
+        "insight",
+        "candidate"
+      ]
+    },
+    {
+      "id": "candidate",
+      "term": "Candidate",
+      "definition": "A symbol with a live insight, as the Portfolio slot sees it through cand. Portfolio rules set its target; allocation then adds new candidates in order_by order, then by ticker, while the limits allow.",
+      "records": [
+        "0013",
+        "0040"
+      ],
+      "fields": [
+        "cand.setup",
+        "cand.direction"
+      ],
+      "see_also": [
+        "insight",
+        "target",
+        "allocation"
+      ]
+    },
+    {
+      "id": "target",
+      "term": "Target",
+      "definition": "What Portfolio wants held of a symbol: a weight of equity (target_weight), a number of shares (target_quantity) or nothing (exit). Risk may scale it down, and Execution places an order only when it differs from what is held.",
+      "records": [
+        "0013",
+        "0050",
+        "0081"
+      ],
+      "fields": [
+        "target_weight",
+        "target_quantity",
+        "exit"
+      ],
+      "see_also": [
+        "allocation",
+        "order",
+        "side"
+      ]
+    },
+    {
+      "id": "allocation",
+      "term": "Allocation",
+      "definition": "The Portfolio step after its rules that turns wanted targets into final ones. It keeps holdings first, then adds raises and new candidates in order while max_positions, max_weight, max_exposure and the cash buffer allow; every limit is written in the document.",
+      "records": [
+        "0013",
+        "0044",
+        "0045"
+      ],
+      "fields": [],
+      "see_also": [
+        "candidate",
+        "target",
+        "allocation_skipped"
+      ]
+    },
+    {
+      "id": "stop",
+      "term": "Stop",
+      "definition": "A sell price stored on a position, pos.stop, in raw prices. An entry's attach_stop sets the first one (pos.initial_stop) and rests a sell stop order at it once the entry fills; Risk rules set or move it with set_stop. A stop that isn't resting as an order sells only through a rule, at the next session, often below the stop.",
+      "records": [
+        "0015",
+        "0028"
+      ],
+      "fields": [
+        "pos.stop",
+        "pos.initial_stop",
+        "set_stop"
+      ],
+      "see_also": [
+        "r",
+        "entry_stop",
+        "raw_price"
+      ]
+    },
+    {
+      "id": "entry_stop",
+      "term": "Entry stop",
+      "definition": "A buy stop order placed by an Execution rule at a price the author writes, such as a pivot. It rests for one session and fills when the high reaches it, at the open if the open is already above it; the rules place it again at the next decision if they still want it.",
+      "records": [
+        "0028",
+        "0078"
+      ],
+      "fields": [
+        "order"
+      ],
+      "see_also": [
+        "stop",
+        "raw_price"
+      ]
+    },
+    {
+      "id": "r",
+      "term": "R (R-multiple)",
+      "definition": "A position's gain in units of its first risk: (last price − entry price) ÷ (entry price − initial stop). It is unknown when the position has no initial stop.",
+      "records": [
+        "0012"
+      ],
+      "fields": [
+        "pos.r",
+        "pos.initial_stop"
+      ],
+      "see_also": [
+        "stop"
+      ]
+    },
+    {
+      "id": "cooldown",
+      "term": "Cooldown",
+      "definition": "A count of sessions stored for a stock after a Risk rule sets it. It blocks nothing by itself; only rules that read sym.cooldown_active behave differently.",
+      "records": [
+        "0012"
+      ],
+      "fields": [
+        "cooldown",
+        "sym.cooldown_active"
+      ],
+      "see_also": [
+        "stop"
+      ]
+    },
+    {
+      "id": "pause",
+      "term": "Entry pause",
+      "definition": "A Risk rule's pause_entries stops new positions for a number of calendar days: entries are dropped and raises held, while exits still run. When it ends, the account's peak equity resets to its current equity.",
+      "records": [
+        "0033",
+        "0081"
+      ],
+      "fields": [
+        "pause_entries",
+        "acct.paused"
+      ],
+      "see_also": [
+        "drawdown",
+        "regime"
+      ]
+    },
+    {
+      "id": "drawdown",
+      "term": "Account drawdown",
+      "definition": "How far the account has fallen from its peak equity, as a share of that peak: (peak − equity) ÷ peak, measured at each decision. Rules read it as acct.drawdown, for example to pause entries.",
+      "records": [
+        "0033"
+      ],
+      "fields": [
+        "acct.drawdown",
+        "acct.peak_equity"
+      ],
+      "see_also": [
+        "pause"
+      ]
+    },
+    {
+      "id": "regime",
+      "term": "Market regime",
+      "definition": "An optional on-or-off state of the market that the document declares from mkt fields, with weights, a threshold and confirmation days. It only computes regime.on and regime.score; what they change is written as ordinary rules.",
+      "records": [
+        "0033"
+      ],
+      "fields": [
+        "regime.on",
+        "regime.score"
+      ],
+      "see_also": [
+        "pause",
+        "namespace"
+      ]
+    },
+    {
+      "id": "order",
+      "term": "Order",
+      "definition": "What an Execution rule places for a target: its type (market, limit, stop or stop limit), session and prices. Orders last one session; a symbol with an order still pending gets no new one.",
+      "records": [
+        "0028",
+        "0072",
+        "0081"
+      ],
+      "fields": [
+        "order",
+        "order.is_pending"
+      ],
+      "see_also": [
+        "side",
+        "target",
+        "entry_stop"
+      ]
+    },
+    {
+      "id": "side",
+      "term": "Order side",
+      "definition": "Buy or sell, from the target compared with what is held: up is a buy, down or to zero is a sell. Execution rules read it as order.side, and validation requires a rule for each side.",
+      "records": [
+        "0050",
+        "0072"
+      ],
+      "fields": [
+        "order.side"
+      ],
+      "see_also": [
+        "order",
+        "side_changed"
+      ]
+    },
+    {
+      "id": "decision",
+      "term": "Decision",
+      "definition": "One run of the five slots, made before a session opens on data through the previous session's close. Orders it places fill at that session's open or close, and each data date gets at most one decision.",
+      "records": [
+        "0015",
+        "0042"
+      ],
+      "fields": [],
+      "see_also": [
+        "data_date",
+        "decision_session"
+      ]
+    },
+    {
+      "id": "data_date",
+      "term": "Data date",
+      "definition": "The last completed session a decision reads, the day before the decision session. Every row, market and regime value a rule reads is as of this date.",
+      "records": [
+        "0015",
+        "0084"
+      ],
+      "fields": [],
+      "see_also": [
+        "decision",
+        "decision_session"
+      ]
+    },
+    {
+      "id": "decision_session",
+      "term": "Decision session",
+      "definition": "The session a decision is for, whose open or close its orders fill at. A run's records show it beside the data date, so an order chosen on Monday's close and filled Tuesday shows both.",
+      "records": [
+        "0015",
+        "0084"
+      ],
+      "fields": [],
+      "see_also": [
+        "decision",
+        "data_date"
+      ]
+    },
+    {
+      "id": "raw_price",
+      "term": "Raw price",
+      "definition": "The price as traded that day, before any later split or dividend adjustment, such as closeunadj. Positions, orders, stops and account values all use raw prices.",
+      "records": [
+        "0015",
+        "0020",
+        "0043"
+      ],
+      "fields": [
+        "row.closeunadj"
+      ],
+      "see_also": [
+        "adjusted_price",
+        "stop"
+      ]
+    },
+    {
+      "id": "adjusted_price",
+      "term": "Adjusted price",
+      "definition": "A price restated for later splits (split_adjusted, such as close) or for splits and dividends (total_return, such as closeadj), used for indicators and returns. Comparing prices from different bases is refused; as_raw converts an adjusted price to the data date's raw price.",
+      "records": [
+        "0015",
+        "0043"
+      ],
+      "fields": [
+        "row.close",
+        "row.closeadj"
+      ],
+      "see_also": [
+        "raw_price"
+      ]
+    },
+    {
+      "id": "trade",
+      "term": "Trade",
+      "definition": "A position from the order that opened it to the order that closed it. The report names the rules behind both, how it ended (risk_exit, portfolio_exit or protective_stop), and the decision and fill sessions of each.",
+      "records": [
+        "0084"
+      ],
+      "fields": [],
+      "see_also": [
+        "why",
+        "order"
+      ]
+    },
+    {
+      "id": "why",
+      "term": "Why a trade happened",
+      "definition": "The rules behind a trade, as the run recorded them: the Alpha rule and session of the insight, the Portfolio rule that set the target, the Risk rules that changed it and the Execution rule that placed each order.",
+      "records": [
+        "0084",
+        "0061"
+      ],
+      "fields": [],
+      "see_also": [
+        "trade",
+        "insight",
+        "target"
+      ]
+    },
+    {
+      "id": "stopped_by",
+      "term": "Stopped by",
+      "definition": "In a rule trace, the rule whose terminal action ended the slot for that stock; the rules after it show as skipped.",
+      "records": [
+        "0040",
+        "0061"
+      ],
+      "fields": [],
+      "see_also": [
+        "terminal",
+        "priority"
+      ]
+    },
+    {
+      "id": "also_true",
+      "term": "Also true",
+      "definition": "In a rule trace, the later rules whose condition was also true when a terminal action stopped them. It shows which other setups or exits would have applied.",
+      "records": [
+        "0040",
+        "0061"
+      ],
+      "fields": [],
+      "see_also": [
+        "stopped_by",
+        "priority"
+      ]
+    },
+    {
+      "id": "unsized",
+      "term": "Unsized",
+      "definition": "A weight target the runtime couldn't turn into shares because the stock had no price on the data date, so no order was placed. Exits and share targets are still placed; the report counts unsized orders as data gaps.",
+      "records": [
+        "0042"
+      ],
+      "fields": [
+        "sym.price_known"
+      ],
+      "see_also": [
+        "target",
+        "raw_price"
+      ]
+    },
+    {
+      "id": "side_changed",
+      "term": "Side changed",
+      "definition": "An order not placed because sizing it at its stop or limit price gave zero shares or the opposite side from the one decided.",
+      "records": [
+        "0050"
+      ],
+      "fields": [],
+      "see_also": [
+        "side",
+        "order"
+      ]
+    },
+    {
+      "id": "allocation_kept",
+      "term": "Allocation: Kept",
+      "definition": "A holding no Portfolio rule changed, kept at its weight. It is one of the statuses allocation records for each symbol at each decision.",
+      "records": [
+        "0013",
+        "0061"
+      ],
+      "fields": [],
+      "see_also": [
+        "allocation"
+      ]
+    },
+    {
+      "id": "allocation_retargeted",
+      "term": "Allocation: Retargeted",
+      "definition": "A holding a Portfolio rule gave a new target at or below its weight, applied as asked. It is one of the statuses allocation records for each symbol at each decision.",
+      "records": [
+        "0013",
+        "0061"
+      ],
+      "fields": [],
+      "see_also": [
+        "allocation"
+      ]
+    },
+    {
+      "id": "allocation_increased",
+      "term": "Allocation: Increased",
+      "definition": "A holding a Portfolio rule raised, within the limits; a raise comes after holdings and before new candidates. It is one of the statuses allocation records for each symbol at each decision.",
+      "records": [
+        "0044",
+        "0061"
+      ],
+      "fields": [],
+      "see_also": [
+        "allocation"
+      ]
+    },
+    {
+      "id": "allocation_capped_room",
+      "term": "Allocation: Capped by room",
+      "definition": "A raise cut to the room left under max_exposure and the cash buffer. It is one of the statuses allocation records for each symbol at each decision.",
+      "records": [
+        "0013",
+        "0044",
+        "0061"
+      ],
+      "fields": [],
+      "see_also": [
+        "allocation"
+      ]
+    },
+    {
+      "id": "allocation_exited",
+      "term": "Allocation: Exited",
+      "definition": "A holding a Portfolio rule exited. It is one of the statuses allocation records for each symbol at each decision.",
+      "records": [
+        "0013",
+        "0061"
+      ],
+      "fields": [],
+      "see_also": [
+        "allocation"
+      ]
+    },
+    {
+      "id": "allocation_added",
+      "term": "Allocation: Added",
+      "definition": "A new candidate that fit every limit and was added. It is one of the statuses allocation records for each symbol at each decision.",
+      "records": [
+        "0013",
+        "0061"
+      ],
+      "fields": [],
+      "see_also": [
+        "allocation"
+      ]
+    },
+    {
+      "id": "allocation_capped_max_weight",
+      "term": "Allocation: Capped at max weight",
+      "definition": "A target above max_weight cut to max_weight, or a raise refused because the holding is already at it. It is one of the statuses allocation records for each symbol at each decision.",
+      "records": [
+        "0013",
+        "0044",
+        "0073",
+        "0061"
+      ],
+      "fields": [],
+      "see_also": [
+        "allocation"
+      ]
+    },
+    {
+      "id": "allocation_scaled",
+      "term": "Allocation: Scaled",
+      "definition": "New weights scaled down together to fit the room left, under overflow scale. It is one of the statuses allocation records for each symbol at each decision.",
+      "records": [
+        "0013",
+        "0061"
+      ],
+      "fields": [],
+      "see_also": [
+        "allocation"
+      ]
+    },
+    {
+      "id": "allocation_skipped",
+      "term": "Allocation: Skipped",
+      "definition": "A candidate not added: max_positions reached, a group full, or no room under overflow skip. It is one of the statuses allocation records for each symbol at each decision.",
+      "records": [
+        "0013",
+        "0045",
+        "0061"
+      ],
+      "fields": [],
+      "see_also": [
+        "allocation"
+      ]
+    },
+    {
+      "id": "allocation_clipped",
+      "term": "Allocation: Clipped",
+      "definition": "A target cut to the room left in its group under the group's max_weight. It is one of the statuses allocation records for each symbol at each decision.",
+      "records": [
+        "0045",
+        "0061"
+      ],
+      "fields": [],
+      "see_also": [
+        "allocation"
+      ]
+    }
+  ]
+}

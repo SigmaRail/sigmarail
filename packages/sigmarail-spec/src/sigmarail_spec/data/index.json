@@ -23,6 +23,13 @@
       "uri": "sigmarail-spec://v1/semantics/annotations"
     },
     {
+      "description": "Plain definitions of strategy concepts and run-result words, each with its records (ADR 0083).",
+      "id": "semantics.glossary",
+      "path": "glossary.json",
+      "title": "Glossary of strategy concepts",
+      "uri": "sigmarail-spec://v1/semantics/glossary"
+    },
+    {
       "description": "Generated xform view targets, dependencies, outputs, and SQL provenance.",
       "id": "data.transforms",
       "path": "transforms.json",
