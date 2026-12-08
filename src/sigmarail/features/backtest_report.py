@@ -428,7 +428,7 @@ def _metric_highlights(run: dict[str, Any], stats: dict[str, Any]) -> list[str]:
     if stats.get("Total Orders"):
         highlights.append(f"Orders: {stats.get('Total Orders')}")
     if run.get("ir_id"):
-        highlights.append(f"Strategy ID: {run['ir_id']}")
+        highlights.append(f"Model ir_id: {run['ir_id']}")
     return highlights
 
 

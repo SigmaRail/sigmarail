@@ -1,24 +1,39 @@
-import { createContext, useContext, useMemo, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { fetchBacktestSpecDetail } from "../../api/backtests";
 import { isV3Document, type V3Document } from "../strategyV3/v3Document";
 
+export type RuleSlot = "universe" | "alpha" | "portfolio" | "risk" | "execution";
+
 /** A rule as a person reads it: its label when known, else "rule <id>" (#536). */
 export type RuleName = (id: string) => string;
 
-const fallback: RuleName = (id) => `rule ${id}`;
-const RuleNames = createContext<RuleName>(fallback);
+type Labels = Map<RuleSlot, Map<string, string>>;
 
-export function useRuleName(): RuleName {
-  return useContext(RuleNames);
+const RuleLabels = createContext<Labels | null>(null);
+
+/**
+ * Names the rules of one slot. Rule ids are unique within a slot only (Alpha and Universe may
+ * both have `a1`), so a rule is looked up in its own slot's rules.
+ */
+export function useRuleName(slot: RuleSlot): RuleName {
+  const labels = useContext(RuleLabels);
+  return useCallback((id: string) => labels?.get(slot)?.get(id) ?? `rule ${id}`, [labels, slot]);
 }
 
-/** Each rule's label by id, across the five slots. */
-export function ruleLabels(doc: V3Document): Map<string, string> {
-  const risk = "rules" in doc.risk ? doc.risk.rules : [];
-  const rules = [...doc.universe.rules, ...doc.alpha.rules, ...doc.portfolio.rules, ...risk, ...doc.execution.rules];
-  return new Map(rules.filter((r) => r.label?.trim()).map((r) => [r.id, r.label.trim()]));
+/** Each slot's rule labels by id. */
+export function ruleLabels(doc: V3Document): Labels {
+  const bySlot: Array<[RuleSlot, V3Document["alpha"]["rules"]]> = [
+    ["universe", doc.universe.rules],
+    ["alpha", doc.alpha.rules],
+    ["portfolio", doc.portfolio.rules],
+    ["risk", "rules" in doc.risk ? doc.risk.rules : []],
+    ["execution", doc.execution.rules],
+  ];
+  return new Map(
+    bySlot.map(([slot, rules]) => [slot, new Map(rules.filter((r) => r.label?.trim()).map((r) => [r.id, r.label.trim()]))]),
+  );
 }
 
 /**
@@ -34,11 +49,10 @@ export function RunRuleNames({ irId, runHash, children }: { irId?: string | null
     enabled: Boolean(irId && runHash),
     staleTime: 60_000,
   });
-  const name = useMemo<RuleName>(() => {
+  const labels = useMemo<Labels | null>(() => {
     const data = detail.data;
-    if (!data || !runHash || data.ir_content_hash !== runHash || !isV3Document(data.spec)) return fallback;
-    const labels = ruleLabels(data.spec);
-    return (id) => labels.get(id) ?? fallback(id);
+    if (!data || !runHash || data.ir_content_hash !== runHash || !isV3Document(data.spec)) return null;
+    return ruleLabels(data.spec);
   }, [detail.data, runHash]);
-  return <RuleNames.Provider value={name}>{children}</RuleNames.Provider>;
+  return <RuleLabels.Provider value={labels}>{children}</RuleLabels.Provider>;
 }

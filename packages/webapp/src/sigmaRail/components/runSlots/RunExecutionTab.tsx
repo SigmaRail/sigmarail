@@ -36,7 +36,7 @@ function orderPrice(o: OrderRecord): string {
 function ExecutionSession({ row }: { row: SlotRow }) {
   const orders = (row.orders ?? []) as OrderRecord[];
   const unplaced = notPlaced(row);
-  const ruleName = useRuleName();
+  const ruleName = useRuleName("execution");
   return (
     <SessionDetail testId="execution-session" slot="Execution" row={row}>
       {!orders.length && !unplaced.length ? <p className="text-ink-muted">No orders were placed for this session.</p> : null}

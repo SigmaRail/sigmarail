@@ -41,7 +41,7 @@ function memberRows(traces: UniverseTrace[], summary: UniverseSessionSummary, ru
 
 function UniverseSession({ row, summary }: { row: SlotRow; summary: UniverseSessionSummary }) {
   const traces = (row.traces ?? []) as UniverseTrace[];
-  const ruleName = useRuleName();
+  const ruleName = useRuleName("universe");
   const rows = memberRows(traces, summary, ruleName);
   return (
     <SessionDetail testId="universe-session" slot="Universe" row={row}>

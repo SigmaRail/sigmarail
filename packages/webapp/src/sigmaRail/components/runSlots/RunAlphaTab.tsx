@@ -11,7 +11,7 @@ const sentenceStart = (text: string) => text.charAt(0).toUpperCase() + text.slic
 
 function AlphaTicker({ trace }: { trace: RuleTrace }) {
   const outcome = alphaTickerOutcome(trace);
-  const ruleName = useRuleName();
+  const ruleName = useRuleName("alpha");
   const details: string[] = [];
   if (outcome.insight?.direction) details.push(outcome.insight.direction);
   if (outcome.insight?.period_days != null) details.push(`${outcome.insight.period_days} days`);
@@ -76,7 +76,7 @@ export function RunAlphaTab({ runId }: { runId: string }) {
   const { query, rows } = facts;
   const [picked, setPicked] = useState<string | null>(null);
   const rules = useMemo(() => ruleIds(rows), [rows]);
-  const ruleName = useRuleName();
+  const ruleName = useRuleName("alpha");
   const summaries = useMemo(() => rows.map(alphaSessionSummary), [rows]);
   const pickedRow = rows.find((r) => r.session === picked) ?? null;
   const anyTraces = summaries.some((s) => s.traced > 0);

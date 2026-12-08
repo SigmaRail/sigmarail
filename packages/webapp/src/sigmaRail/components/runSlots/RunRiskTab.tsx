@@ -32,7 +32,7 @@ function RiskSession({ row }: { row: SlotRow }) {
   const traces = new Map(((row.traces ?? []) as RuleTrace[]).map((t) => [t.symbol, t]));
   const positions = (row.positions ?? {}) as Record<string, Position>;
   const symbols = [...new Set([...Object.keys(positions), ...stops.keys(), ...traces.keys()])].sort();
-  const ruleName = useRuleName();
+  const ruleName = useRuleName("risk");
   return (
     <SessionDetail testId="risk-session" slot="Risk" row={row}>
       {!symbols.length ? <p className="text-ink-muted">No positions were held this session.</p> : null}
@@ -91,7 +91,7 @@ export function RunRiskTab({ runId }: { runId: string }) {
   const [picked, setPicked] = useState<string | null>(null);
   const summaries = useMemo(() => rows.map(riskSessionSummary), [rows]);
   const totals = useMemo(() => riskRuleTotals(rows), [rows]);
-  const ruleName = useRuleName();
+  const ruleName = useRuleName("risk");
   const withoutRules = useMemo(() => noRiskRules(rows), [rows]);
   const pickedRow = rows.find((r) => r.session === picked) ?? null;
   const anyHeld = summaries.some((s) => s.held > 0 || s.traced > 0);

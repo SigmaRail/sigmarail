@@ -50,6 +50,12 @@ describe("Portfolio decisions in words (#536)", () => {
   it("words weights, statuses and order types", () => {
     expect(weightPct(0.125)).toBe("12.5%");
     expect(weightPct(1)).toBe("100%");
+    // Close to a limit, the difference still shows.
+    expect(reasonWords("needs 0.2004, room 0.2 (overflow=skip)")).toBe(
+      "needed 20.04% with only 20% of room left, so it and every later candidate were skipped",
+    );
+    expect(weightPct(1e-5)).toBe("0%");
+    expect(weightPct(0.0004)).toBe("0.04%");
     expect(statusWords("capped_room")).toBe("cut to the room left");
     expect(orderTypeWords("moo")).toBe("Market on open");
     expect(orderTypeWords("stop_limit_day")).toBe("Stop limit, for the day");

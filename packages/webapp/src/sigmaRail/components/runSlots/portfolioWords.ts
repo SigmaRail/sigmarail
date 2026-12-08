@@ -13,8 +13,8 @@ const NUM = String.raw`(-?[\d.]+(?:e[-+]?\d+)?)`;
 export function weightPct(value: number | string): string {
   const v = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(v)) return String(value);
-  const pct = Math.round(v * 1000) / 10;
-  return `${Number.isInteger(pct) ? pct : pct.toFixed(1)}%`;
+  // To 0.01%: a skip at the edge of a limit must not read "needed 20% with only 20% left".
+  return `${parseFloat((v * 100).toFixed(2))}%`;
 }
 
 const words = (name: string) => name.replace(/_/g, " ");

@@ -53,6 +53,7 @@ import { BenchmarkComparisonPanel } from "./workbench/BenchmarkComparisonPanel";
 import { DayZeroShiftedTimelinePanel } from "./workbench/DayZeroShiftedTimelinePanel";
 import { RecommendationsPanel } from "./RecommendationsPanel";
 import { isVersion3Run } from "../lib/recommendations";
+import { highlightWords } from "../lib/reportWords";
 import { UnderwaterDrawdownPanel } from "./workbench/UnderwaterDrawdownPanel";
 import { AssetAllocationTreemap } from "./workbench/AssetAllocationTreemap";
 import { PortfolioExposurePanel } from "./workbench/PortfolioExposurePanel";
@@ -892,7 +893,7 @@ function ReportPanel({
                 key={h}
                 className="rounded border border-line bg-surface px-2.5 py-1.5 text-[12px] text-ink"
               >
-                {h}
+                {highlightWords(h)}
               </li>
             ))}
           </ul>
