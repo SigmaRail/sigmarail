@@ -439,7 +439,10 @@ describe("V3StrategyPanel: loading another tab's edit to the Universe query (iss
     expect(screen.getByTestId("remote-notice").textContent).toMatch(/Loaded the other tab's edits into yours/);
     await waitFor(() => expect(shownLimit()).toBe("40"));
     expect(screen.getByText("Unsaved changes")).toBeTruthy();
-    await waitFor(() => expect(readDraft("strat-1")).toMatchObject({ tab: TAB_ID }), { timeout: DRAFT_WRITE_MS + 1_000 });
+    // The loaded edits are stored already, as the other tab's draft: this tab need not write them again (#533).
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, DRAFT_WRITE_MS + 200));
+    });
     expect(limitOf(readDraft("strat-1")!.doc)).toBe(40);
 
     fireEvent.click(screen.getByRole("button", { name: "Revert" }));
@@ -478,6 +481,24 @@ describe("V3StrategyPanel: loading another tab's edit to the Universe query (iss
     await waitFor(() => expect(shownLimit()).toBe("40"));
   });
 
+  it("raises the banner for a newer edit after this tab has stored the loaded one (issue #533)", async () => {
+    renderPanel("strat-1");
+    await nameInput();
+    otherTabWrites(withLimit(example, 40), "2026-12-07T11:00:00Z");
+    fireEvent.click(within(await screen.findByTestId("other-tab")).getByRole("button", { name: "Load their edits" }));
+    await waitFor(() => expect(shownLimit()).toBe("40"));
+    // The other tab writes the same edit again (as tabs did to each other before #533's fix).
+    otherTabWrites(withLimit(example, 40), "2026-12-07T11:00:05Z");
+    await act(async () => undefined);
+    expect(screen.queryByTestId("other-tab")).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, DRAFT_WRITE_MS + 200));
+
+    otherTabWrites(withLimit(example, 30), "2026-12-07T11:00:15Z");
+    const banner = await screen.findByTestId("other-tab");
+    expect(banner.textContent).toContain("limit 100 → 30");
+    expect(shownLimit()).toBe("40");
+  });
+
   it("clears the Loaded notice when a newer edit from the other tab arrives", async () => {
     renderPanel("strat-1");
     await nameInput();
@@ -487,6 +508,44 @@ describe("V3StrategyPanel: loading another tab's edit to the Universe query (iss
     otherTabWrites(withLimit(example, 30), "2026-12-07T11:01:00Z");
     await screen.findByTestId("other-tab");
     expect(screen.queryByTestId("remote-notice")).toBeNull();
+  });
+});
+
+describe("V3StrategyPanel: a newer edit after the other tab loaded this one (issue #533)", () => {
+  it("writes this tab's newer edit even after the other tab took in its earlier one", async () => {
+    // This tab is A. It edits; tab B loads that edit and stores it as its own draft;
+    // A edits again. B learns of it only from A's stored draft, so A must write it.
+    renderPanel("strat-1");
+    const input = await nameInput();
+    fireEvent.change(input, { target: { value: "Edited once" } });
+    await waitFor(() => expect(readDraft("strat-1")?.doc.name).toBe("Edited once"), { timeout: DRAFT_WRITE_MS + 1_000 });
+    const loadedByB = readDraft("strat-1")!;
+    const key = draftKey("strat-1");
+    const newValue = JSON.stringify({ ...loadedByB, savedAt: "2026-12-07T11:00:05Z", tab: "tab-b" });
+    window.localStorage.setItem(key, newValue);
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
+    });
+    // B holds nothing A lacks: no banner here, and nothing for A to write back.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, DRAFT_WRITE_MS + 200));
+    });
+    expect(screen.queryByTestId("other-tab")).toBeNull();
+    expect(readDraft("strat-1")?.tab).toBe("tab-b");
+
+    // B reverts, clearing its draft: A's edits are stored again, as A's.
+    window.localStorage.removeItem(key);
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key, newValue: null }));
+    });
+    await waitFor(() => expect(readDraft("strat-1")).toMatchObject({ tab: TAB_ID, doc: { name: "Edited once" } }), {
+      timeout: DRAFT_WRITE_MS + 1_000,
+    });
+
+    fireEvent.change(input, { target: { value: "Edited twice" } });
+    await waitFor(() => expect(readDraft("strat-1")).toMatchObject({ tab: TAB_ID, doc: { name: "Edited twice" } }), {
+      timeout: DRAFT_WRITE_MS + 1_000,
+    });
   });
 });
 

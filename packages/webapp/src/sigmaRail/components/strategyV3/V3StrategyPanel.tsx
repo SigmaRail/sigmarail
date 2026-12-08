@@ -157,6 +157,8 @@ export function V3StrategyPanel({
   const [draftOffer, setDraftOffer] = useState<V3Draft | null>(null);
   /** Edits to this strategy made in another tab, offered until the author loads or declines them (#476). */
   const [otherTab, setOtherTab] = useState<V3Draft | null>(null);
+  /** Counts the other tab clearing the stored draft, so edits this tab skipped as already stored are written (#533). */
+  const [storedCleared, setStoredCleared] = useState(0);
   /** The Run backtest dialog for this saved strategy (#506, #436). */
   const [runOpen, setRunOpen] = useState(false);
 
@@ -431,6 +433,19 @@ export function V3StrategyPanel({
       baseHash: draftId ? base.hash : null,
       savedAt: new Date().toISOString(),
     };
+    // The same edits are stored already, perhaps by the other tab after loading this one's: writing
+    // them again would only tell the other tab, which would answer in kind, over and over, and each
+    // write there would cancel a newer edit waiting here to be written (issue #533).
+    const stored = readDraft(draftId);
+    if (
+      !otherTab &&
+      stored &&
+      stored.baseHash === draft.baseHash &&
+      canonical(stored.doc) === canonical(draft.doc) &&
+      canonical(stored.base) === canonical(draft.base)
+    ) {
+      return;
+    }
     if (otherTab) {
       // While another tab's edits are on offer, this tab's are held, not written over theirs;
       // they are still written if this page goes away before the author chooses (issue #476).
@@ -439,7 +454,7 @@ export function V3StrategyPanel({
     }
     const timer = window.setTimeout(flushDraftWrite, DRAFT_WRITE_MS);
     pendingDraft.current = { id: draftId, draft, timer };
-  }, [draftOffer, otherTab, savedDoc, base, dirty, draftId, cancelDraftWrite, flushDraftWrite]);
+  }, [draftOffer, otherTab, savedDoc, base, dirty, draftId, cancelDraftWrite, flushDraftWrite, storedCleared]);
 
   const restoreDraft = useCallback(() => {
     const draft = draftOffer;
@@ -478,6 +493,7 @@ export function V3StrategyPanel({
       if (!draft) {
         // The other tab saved or discarded its edits: what it saved arrives through the head.
         setOtherTab(null);
+        setStoredCleared((n) => n + 1);
         checkHead();
         return;
       }
