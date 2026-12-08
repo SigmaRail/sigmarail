@@ -383,14 +383,27 @@ def test_a_deployment_uses_its_approval_runs_copy_after_the_strategy_changed(
                    {"expected_hash": first["ir_content_hash"], "operations": [_label("alpha", "a1", "changed")]})
     assert edited.status_code == 200
 
-    response, upstream = _deploy(client, tenant, {"ir_id": "leaders", "approval_backtest_run_id": "approval"})
+    # A version 3 deployment is gated and registered by the bridge (#616), not forwarded to Studio.
+    clickhouse = SimpleNamespace(
+        query=lambda sql, parameters=None: SimpleNamespace(
+            column_names=["run_id", "ir_id", "ir_content_hash"],
+            result_rows=[("approval", "leaders", first["ir_content_hash"])],
+        ),
+        insert=lambda *args, **kwargs: None,
+        close=lambda: None,
+    )
+    with (
+        patch("apps.sigmarail_bridge.promotion_gate._clickhouse_client", return_value=clickhouse),
+        patch("apps.sigmarail_bridge.promotion_gate._backtest_report", return_value={}),
+    ):
+        response, upstream = _deploy(client, tenant, {"ir_id": "leaders", "approval_backtest_run_id": "approval"})
 
     assert response.status_code == 201, response.json()
+    upstream.assert_not_called()
     deployment = WorkspaceDeploymentReference.objects.get(deployment_id=response.json()["deployment_id"])
     assert deployment.strategy_snapshot == document
     assert deployment.strategy_content_hash == first["ir_content_hash"]
-    forwarded = json.loads(upstream.call_args.kwargs["content"])
-    assert forwarded["strategy_snapshot"] == document
+    assert response.json()["promotion_gate"]["ir_content_hash"] == first["ir_content_hash"]
     assert "strategy_snapshot" not in deployment.configuration
 
 

@@ -1,0 +1,259 @@
+"""The version 3 promotion gate and paper deployment (#616; ADR 0026, strategy-editing.md section 4.4).
+
+A version 3 strategy lives in PostgreSQL, so the bridge answers the gate itself: the approval
+run must be done and the hash the runner recorded in ``strategy_runs`` must match the copy
+stored with the run. The strategy's current revision is not compared. Synthetic data only;
+ClickHouse is a fake.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import httpx
+import pytest
+from graphql_relay import to_global_id
+from rest_framework.test import APIClient
+
+from apps.sigmarail_bridge import strategy_store
+from apps.sigmarail_bridge.models import (
+    WorkspaceBacktestReference,
+    WorkspaceDeploymentReference,
+    WorkspaceStrategyReference,
+)
+
+from .v3_examples import example
+
+pytestmark = pytest.mark.django_db
+
+LEADERS = "liquid-rs-leaders"
+GATE = "/api/live/promotion-gate?ir_id=leaders&approval_backtest_run_id=approval"
+
+
+class FakeClickHouse:
+    """``strategy_runs`` rows keyed by run ID; records inserts and closes."""
+
+    def __init__(self, runs: dict[str, dict]):
+        self.runs = runs
+        self.queries: list[str] = []
+        self.inserts: list[tuple[str, list, list]] = []
+        self.closed = False
+
+    def query(self, sql, parameters=None):
+        self.queries.append(sql)
+        assert "strategy_algorithm_specs" not in sql
+        row = self.runs.get((parameters or {}).get("run_id"))
+        if "FROM strategy_runs" in sql and row is not None:
+            return SimpleNamespace(column_names=list(row), result_rows=[tuple(row.values())])
+        return SimpleNamespace(column_names=[], result_rows=[])
+
+    def insert(self, table, rows, column_names):
+        self.inserts.append((table, rows, column_names))
+
+    def close(self):
+        self.closed = True
+
+
+def _run_row(run_id: str, content_hash: str, ir_id: str = "leaders") -> dict:
+    return {
+        "run_id": run_id, "ir_id": ir_id, "ir_content_hash": content_hash,
+        "total_return": 0.12, "annual_return": 0.1, "sharpe_ratio": 1.4, "max_drawdown": -0.08,
+        "period_start": date(2025, 1, 2), "period_end": date(2025, 12, 31),
+        "run_timestamp": datetime(2026, 1, 2, 3, 4, 5),
+    }
+
+
+@pytest.fixture
+def client(user, tenant, tenant_membership_factory):
+    tenant_membership_factory(user=user, tenant=tenant)
+    api = APIClient()
+    api.force_authenticate(user=user)
+    api.defaults["HTTP_X_TENANT_ID"] = to_global_id("TenantType", tenant.id)
+    return api
+
+
+@pytest.fixture
+def saved(client):
+    """A saved version 3 strategy and a finished approval run on its first revision."""
+    document = example(LEADERS)
+    created = client.post("/api/backtests/specs", {"ir_id": "leaders", "title": "Leaders", "spec": document},
+                          format="json")
+    assert created.status_code == 201, created.json()
+    first_hash = created.json()["ir_content_hash"]
+    strategy = WorkspaceStrategyReference.objects.get(ir_id="leaders")
+    assert strategy_store.is_v3_reference(strategy)
+    WorkspaceBacktestReference.objects.create(
+        tenant=strategy.tenant, created_by=strategy.owner_user, ir_id="leaders", job_id="approval",
+        run_id="approval", strategy_content_hash=first_hash, strategy_snapshot=document, status="done",
+    )
+    return SimpleNamespace(document=document, first_hash=first_hash)
+
+
+def _edit(client, saved):
+    edited = client.post("/api/backtests/specs/leaders/edit", {
+        "expected_hash": saved.first_hash,
+        "operations": [{"op": "set_rule", "slot": "alpha", "rule": "a1", "field": "label", "value": "changed"}],
+    }, format="json")
+    assert edited.status_code == 200, edited.json()
+    current = WorkspaceStrategyReference.objects.get(ir_id="leaders").content_hash
+    assert current != saved.first_hash
+
+
+def _patched(fake):
+    return (
+        patch("apps.sigmarail_bridge.promotion_gate._clickhouse_client", return_value=fake),
+        patch("apps.sigmarail_bridge.promotion_gate._backtest_report",
+              return_value={"metrics": {"sharpe_ratio": 1.4}, "highlights": ["synthetic"]}),
+        patch("apps.sigmarail_bridge.views.dispatch_api_request"),
+    )
+
+
+def _get_gate(client, fake):
+    ch, report, upstream = _patched(fake)
+    with ch, report, upstream as studio:
+        response = client.get(GATE)
+    studio.assert_not_called()
+    assert fake.closed
+    return response
+
+
+# --- GET live/promotion-gate -----------------------------------------------------------------
+
+def test_a_run_on_the_current_revision_passes(client, saved):
+    fake = FakeClickHouse({"approval": _run_row("approval", saved.first_hash)})
+    response = _get_gate(client, fake)
+    assert response.status_code == 200, response.json()
+    body = response.json()
+    assert body["ok"] is True
+    assert body["run_id"] == "approval" and body["ir_id"] == "leaders"
+    assert body["ir_content_hash"] == saved.first_hash
+    assert body["metrics"] == {"sharpe_ratio": 1.4} and body["highlights"] == ["synthetic"]
+    assert body["run_summary"]["period_start"] == "2025-01-02"
+    assert body["warnings"] == []
+
+
+def test_a_run_on_an_older_revision_passes(client, saved):
+    _edit(client, saved)
+    fake = FakeClickHouse({"approval": _run_row("approval", saved.first_hash)})
+    response = _get_gate(client, fake)
+    assert response.status_code == 200, response.json()
+    assert response.json()["ok"] is True
+    assert response.json()["ir_content_hash"] == saved.first_hash
+
+
+def test_a_run_whose_recorded_hash_differs_from_its_stored_copy_is_refused(client, saved):
+    fake = FakeClickHouse({"approval": _run_row("approval", "f" * 64)})
+    response = _get_gate(client, fake)
+    assert response.status_code == 400
+    assert response.json()["ok"] is False and response.json()["code"] == "run_snapshot_mismatch"
+
+
+def test_a_run_without_a_recorded_hash_is_refused(client, saved):
+    fake = FakeClickHouse({"approval": _run_row("approval", "")})
+    response = _get_gate(client, fake)
+    assert response.status_code == 400 and response.json()["code"] == "run_strategy_hash_missing"
+
+
+def test_an_unfinished_job_is_refused_before_clickhouse(client, saved):
+    WorkspaceBacktestReference.objects.filter(job_id="approval").update(status="running")
+    fake = FakeClickHouse({"approval": _run_row("approval", saved.first_hash)})
+    response = _get_gate(client, fake)
+    assert response.status_code == 409
+    assert response.json()["code"] == "job_not_done" and response.json()["job_status"] == "running"
+    assert fake.queries == []
+
+
+def test_a_run_without_a_stored_copy_is_refused_like_a_deployment(client, saved):
+    WorkspaceBacktestReference.objects.filter(job_id="approval").update(strategy_snapshot=None)
+    fake = FakeClickHouse({"approval": _run_row("approval", saved.first_hash)})
+    response = _get_gate(client, fake)
+    assert response.status_code == 409 and response.json()["code"] == "approval_run_without_snapshot"
+    assert fake.queries == []
+
+
+def test_a_run_missing_from_strategy_runs_is_not_found(client, saved):
+    response = _get_gate(client, FakeClickHouse({}))
+    assert response.status_code == 404 and response.json()["code"] == "not_found"
+
+
+def test_a_schema_2_strategy_still_uses_studios_gate(client, user, tenant):
+    WorkspaceStrategyReference.objects.create(
+        tenant=tenant, created_by=user, owner_user=user, ir_id="legacy",
+        spec={"SchemaVersion": 2}, content_hash="c" * 64, synced=True,
+    )
+    WorkspaceBacktestReference.objects.create(
+        tenant=tenant, created_by=user, ir_id="legacy", job_id="legacy-run", run_id="legacy-run",
+        strategy_content_hash="c" * 64, strategy_snapshot={"SchemaVersion": 2}, status="done",
+    )
+    studio_response = httpx.Response(
+        200, request=httpx.Request("GET", "http://studio-api.internal:8001/api/live/promotion-gate"),
+        json={"ok": True, "run_id": "legacy-run", "ir_id": "legacy"},
+    )
+    with (
+        patch("apps.sigmarail_bridge.promotion_gate._clickhouse_client") as bridge_clickhouse,
+        patch("apps.sigmarail_bridge.views.dispatch_api_request", return_value=studio_response) as studio,
+    ):
+        response = client.get("/api/live/promotion-gate?ir_id=legacy&approval_backtest_run_id=legacy-run")
+    assert response.status_code == 200 and response.json()["ok"] is True
+    studio.assert_called_once()
+    bridge_clickhouse.assert_not_called()
+
+
+# --- POST live/deployments -------------------------------------------------------------------
+
+def _deploy(client, fake):
+    ch, report, upstream = _patched(fake)
+    with ch, report, upstream as studio:
+        response = client.post("/api/live/deployments",
+                               {"ir_id": "leaders", "approval_backtest_run_id": "approval"}, format="json")
+    studio.assert_not_called()
+    assert fake.closed
+    return response
+
+
+def test_a_run_on_an_older_revision_deploys_its_own_stored_copy(client, saved):
+    _edit(client, saved)
+    fake = FakeClickHouse({"approval": _run_row("approval", saved.first_hash)})
+
+    response = _deploy(client, fake)
+
+    assert response.status_code == 201, response.json()
+    body = response.json()
+    assert body["ir_id"] == "leaders" and body["approval_backtest_run_id"] == "approval"
+    assert body["promotion_gate"]["ok"] is True
+    assert body["promotion_gate"]["ir_content_hash"] == saved.first_hash
+    assert body["is_shared"] is False
+    deployment = WorkspaceDeploymentReference.objects.get(deployment_id=body["deployment_id"])
+    assert deployment.strategy_snapshot == saved.document
+    assert deployment.strategy_content_hash == saved.first_hash
+    assert deployment.status == "running"
+    (table, rows, columns), = fake.inserts
+    assert table == "live_deployments"
+    row = dict(zip(columns, rows[0]))
+    assert row["deployment_id"] == body["deployment_id"]
+    assert row["ir_id"] == "leaders" and row["approval_backtest_run_id"] == "approval"
+    assert not any("strategy_algorithm_specs" in sql for sql in fake.queries)
+
+
+def test_a_refused_gate_registers_no_deployment(client, saved):
+    fake = FakeClickHouse({"approval": _run_row("approval", "f" * 64)})
+    response = _deploy(client, fake)
+    assert response.status_code == 400
+    assert response.json()["code"] == "run_snapshot_mismatch"
+    assert fake.inserts == []
+    assert not WorkspaceDeploymentReference.objects.exists()
+
+
+def test_a_warehouse_failure_registers_no_deployment(client, saved):
+    fake = FakeClickHouse({})
+
+    def outage(*args, **kwargs):
+        raise ConnectionError("synthetic outage")
+
+    fake.query = outage
+    response = _deploy(client, fake)
+    assert response.status_code == 502
+    assert fake.inserts == []
+    assert not WorkspaceDeploymentReference.objects.exists()
