@@ -52,6 +52,8 @@ describe("failed runs in words (#567)", () => {
     expect(withoutLocalPaths("-v /Users/mark/data:/Users/mark/out")).toBe("-v …/data:…/out");
     expect(withoutLocalPaths("PATH=/usr/bin:/Users/mark/bin")).toBe("PATH=…/bin:…/bin");
     expect(withoutLocalPaths("path /home/mark/ is a dir")).toBe("path …/ is a dir");
+    expect(withoutLocalPaths("Cannot write to /Users/bob because disk is full")).toBe("Cannot write to …/ because disk is full");
+    expect(withoutLocalPaths("C:\\Users\\bob and /users/A B/x/f.py")).toBe("…/ and …/f.py");
     expect(withoutLocalPaths("read /Users/mark/a.csv then failed in step 2/3")).toBe("read …/a.csv then failed in step 2/3");
     expect(withoutLocalPaths("in /app/run.py line 3 and then the 1/2 ran")).toBe("in …/run.py line 3 and then the 1/2 ran");
   });

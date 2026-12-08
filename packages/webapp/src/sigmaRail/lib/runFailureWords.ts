@@ -50,12 +50,15 @@ const LOCAL_PATH = new RegExp(
   `(?<![\\w/.\\\\~])(?<!:(?=//))(?:~|[A-Za-z]:)?${SEP}` +
     `(?:(?:Users|home)${SEP}${PART}(?: ${PART})*${SEP}(?:${PART}${SEP})*|(?:${PART}${SEP})+)` +
     `(?:${PART})?`,
-  "g",
+  "gi",
 );
+// A bare user folder ("/Users/bob", "C:\\Users\\bob"): its last part is the user's name.
+const BARE_HOME = /^(?:~|[A-Za-z]:)?[\\/](?:Users|home)[\\/][^\\/]*[\\/]?$/i;
 
 /** Local file paths in an error, cut to their file name: no user or machine folders shown. */
 export function withoutLocalPaths(text: string): string {
   return text.replace(LOCAL_PATH, (path) => {
+    if (BARE_HOME.test(path)) return "…/";
     const name = path.split(/[\\/]/).pop();
     return name ? `…/${name}` : "…/";
   });
