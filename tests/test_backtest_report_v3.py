@@ -482,7 +482,7 @@ def test_every_rate_in_the_report_has_a_definition(client):
 
 def test_validity_actions_match_the_warning_details_and_name_v3_cost_settings():
     """#540: each validity warning's action is its warning_details change, and the cost action
-    names the version 3 cost model rather than the schema 2 keys."""
+    names the version 3 cost settings rather than the old per-share commission keys."""
     unstated = {**V3_SESSIONS, "run_spec": {**V3_SESSIONS["run_spec"], "costs": None}}
     report = get_backtest_report(_Client({"v3_sessions": json.dumps(unstated)}, benchmark_closes={}), RUN_ID)
 
@@ -497,4 +497,4 @@ def test_validity_actions_match_the_warning_details_and_name_v3_cost_settings():
 
 def test_win_rate_metadata_says_lean_subtracts_twice_the_closing_fee(client):
     basis = get_backtest_report(client, RUN_ID)["metric_metadata"]["win_rate"]["pnl_basis"]
-    assert "twice" in basis and "fees separate" not in basis
+    assert "twice" in basis and "closing fill" in basis and "fees separate" not in basis

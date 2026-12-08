@@ -924,7 +924,7 @@ WARNING_GUIDE: dict[str, tuple[str, str]] = {
         "Re-run the backtest; the run then captures its benchmark."),
     "costs_unstated": (
         'The run stated no fees or slippage, so its returns are before trading costs.',
-        'Submit the run with costAssumptions in the version 3 cost model (ADR 0046): slippage_bps, commission, fees and max_fill_quantity, with schema_version 2 (SubmitSigmaRailBacktest).'),
+        'Submit the run with costAssumptions stating commission and slippage; for a version 3 strategy, the shape SubmitSigmaRailBacktest describes ({schema_version: 2, max_fill_quantity, slippage_bps, commission, fees}).'),
     "price_gaps": (
         'Some orders could not be sized or were rejected, or a held symbol had sessions without a price, so those trades did not happen as decided; data_quality.price_gaps lists them.',
         'For entries, add a Universe where line that keeps only priced, traded names, for example minimums on closeunadj and adv20_dollar. For positions that lose their price, add Portfolio or Risk rules that read sym.price_known and acct.stale_positions (ADR 0042).'),
