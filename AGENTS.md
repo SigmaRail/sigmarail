@@ -67,10 +67,10 @@ A small standing team, one session per role ([ADR 0085](docs/adr/0085-standing-t
 amending [ADR 0065](docs/adr/0065-two-issue-threads-and-owner-approvals.md)):
 
 - **Lead:** holds the only queue, runs the `cycle` and `research-cycle` skills, gives each role its
-  next item, routes owner feedback, merges. Never builds.
+  next item, owns the goal's branch, worktree and pull request, pushes and merges. Never builds.
 - **Area developers:** one per code area, never two in one area: UI (`packages/webapp/`); Spec and backend (`packages/sigmarail-spec/`, `packages/backend/apps/sigmarail_bridge/`); MCP (`packages/mcp-server/`); data (`src/sigmarail/`); LEAN runtime (`src/sigmarail_lab/`, `trading_lab/`, the Lean fork). The paths in `SOURCES` (`packages/sigmarail-spec/tools/build.py`) count as one area. The Lead starts
   one when that area has queued work, paced to the Mac's load. Each follows the `quant-developer`
-  or `data-engineer` playbook. The UI developer runs port 4300.
+  or `data-engineer` playbook.
 - **Product designer:** UI quality; reviews on 4300.
 - **Architect:** one design record at a time, process changes, and domain truth: teaching text says
   what the runtime really does (checked with a `lean-quant-expert` subagent when in doubt).
@@ -79,8 +79,15 @@ amending [ADR 0065](docs/adr/0065-two-issue-threads-and-owner-approvals.md)):
 Fresh subagents do the independent checks: reviewer, spec-checker, scope-critic, verifier,
 ci-triage, focused-test, repo-search. The research desk (researcher, risk, execution-analyst,
 validator) is dormant until the Lead runs a research cycle. In flight at once: one design record
-and one build per area. Every role follows these rules:
+and one goal. Every role follows these rules:
 
+- **One goal at a time** (ADR 0085 rule 7). The Lead picks one issue, or a group that lands as one
+  pull request, claims its first issue (which creates the goal branch and the shared worktree
+  `~/FinanceProjects/.worktrees/sigmarail-<goal branch>`), and opens the draft pull request.
+  Developers on the goal work in that folder, each only in its own area's files. Commit only your
+  own paths (`git commit -- <your files>`; never `git add -A` or `git commit -a`). Developers never
+  push, merge or touch the pull request; the Lead pushes at review checkpoints and when CI is
+  needed, and squash-merges when the sign-off checklist is complete.
 - **One item, end to end.** Its done criteria are the contract. Anything found outside them
   becomes a new issue for the Lead to queue, not extra work. Don't start work or open a design
   record the Lead didn't give you.
@@ -88,22 +95,24 @@ and one build per area. Every role follows these rules:
   checks as fresh subagents given only their brief; never check your own work in your own
   context.
 - **Review live on port 4300.** It serves one branch's Vite dev server against the live backend,
-  at turnip:8445 on the tailnet (#690). Only the UI developer changes what runs there; other developers ask it to host their branch. When a build has something to see, put it there with a draft pull request and message the
-  reviewers: the Product designer always, the Architect for Spec or record text, the Lead in one
-  line. Reviewers reply to the developer within the hour; fix live and ping again.
+  at turnip:8445 on the tailnet (#690). It serves the goal worktree, so every change shows live.
+  When a change has something to see, message the reviewers: the Product designer always, the
+  Architect for Spec or record text, the Lead in one line. Reviewers reply to the developer within
+  the hour; fix live and ping again. The pull request's sign-off checklist: the designer's usable,
+  the Architect's record and domain truth, the reviewer subagent, `ci-ok`.
 - **Everyone talks to everyone directly** about the item at hand, in short messages with links. Decisions
   go on the issue or pull request. Owner feedback goes to the Lead, who routes it to the owning
   role within minutes; the Lead never builds.
 - **No one waits on the owner.** Decide, act, and report what you did. Never end a turn waiting:
   record what is held and why, and carry on.
-- **Claim before you start.** Run `scripts/agent-board.py claim <issue> <type>/<issue>-<slug>
-  --session "<role>: <item>" --area <area>`. It creates the branch and fails if the issue is
-  taken. Session names stay out of issues, pull requests and commits, because the repository is
+- **Claim before you start.** The Lead claims a goal, and the Architect a record, with
+  `scripts/agent-board.py claim <issue> <type>/<issue>-<slug> --session "<role>: <item>" --area
+  <area>`. It creates the branch and worktree and fails if the issue is taken. Session names stay out of issues, pull requests and commits, because the repository is
   public.
-- **Deliver a pull request** that says `Closes #<n>` or `Part of #<n>`, once focused tests pass
-  locally. Mark it ready when the live reviewers say usable (or at once, when there is nothing to
-  see). The Lead runs the reviewer subagent and merges on green at the reviewed head. Post the
-  status block from the `cycle` skill on the pull request, with links, never retold content.
+- **Deliver to the goal.** A developer is done with its part when focused tests pass locally,
+  its paths are committed, and its reviewers say usable; it tells the Lead with the status block.
+  The goal's pull request says `Closes #<n>` for each issue. Post status blocks on it with links,
+  never retold content.
 - **Hard stop** at 3 attempts on one failure or 2 hours: stop and report with the status block.
 - **Production** belongs to the Operator. It snapshots the tables a write rewrites first, and
   logs every production action as one line on the Operator issue (#121).
