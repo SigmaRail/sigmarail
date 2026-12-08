@@ -30,7 +30,7 @@ The step reports why each candidate was added, capped, scaled or skipped.
 
 Interpretation recorded for review: a candidate whose desired weight exceeds
 ``max_weight`` is capped to ``max_weight`` (reason ``capped_max_weight``) rather than
-skipped; ADR 0013 does not say which.
+skipped; ADR 0013 does not say which. A holding is never cut to ``max_weight`` (step 1).
 """
 
 from __future__ import annotations
