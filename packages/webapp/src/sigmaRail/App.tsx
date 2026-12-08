@@ -421,19 +421,15 @@ function SigmaRailAppContent() {
 
   // The screen the address named on arrival opens once the saved screens are known.
   useEffect(() => {
-    if (!pendingScreenId) return;
-    // The saved screens failed to load: let it go. (Choosing another screen clears it too.)
-    if (savedScreensQuery.isError) {
-      setPendingScreenId(null);
-      return;
-    }
-    if (!savedScreensQuery.data) return;
+    // Held until the saved screens load. If they fail, the address keeps the screen while the
+    // page offers a Retry (#417); choosing another screen lets it go.
+    if (!pendingScreenId || !savedScreensQuery.data) return;
     const found = savedScreensQuery.data.screens.find((s) => String(s.id) === pendingScreenId);
     // A tree the address carries alongside stays the screen; the saved one is its origin (#417).
     if (found && savedScreenId == null) selectSavedScreen(found, { addressTree: Boolean(urlState.where ?? urlState.filters) });
     setPendingScreenId(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingScreenId, savedScreensQuery.data, savedScreensQuery.isError]);
+  }, [pendingScreenId, savedScreensQuery.data]);
 
   // Going back/forward onto a ?screen= entry re-opens that saved screen (spec + baseline).
   useEffect(() => {

@@ -297,17 +297,22 @@ export function ScreensView({
   // The screen shown, by name and kind (#417), and the one still loading, if any (#416).
   const templateLabel = (id: string) =>
     templates.find((t) => t.id === id)?.label ??
-    (templateDetailQuery.data?.id === id ? templateDetailQuery.data.label : undefined) ??
+    (id === selectedTemplateId ? templateDetailQuery.data?.label : undefined) ??
     savedScreens.find((s) => s.is_system && String(s.id) === id)?.name ??
     id;
   const shownSaved = activeSaved ?? loadedScreen;
+  // The chosen template's definition has not arrived (still loading, or failed).
+  const templateMissing = !shownSaved && Boolean(selectedTemplateId) && inlineFrom !== templateSource(selectedTemplateId);
   const loadingScreen = savedLoading
     ? "the saved screen"
     : loadedScreen && inlineFrom !== savedSource(loadedScreen.id)
       ? loadedScreen.name
-      : !shownSaved && selectedTemplateId && inlineFrom !== templateSource(selectedTemplateId) && !templateDetailQuery.isError
+      : templateMissing && !templateDetailQuery.isError
         ? templateLabel(selectedTemplateId)
         : null;
+  // A template that failed to load shows no spec, never the previous screen's under its name: the
+  // page says what failed with a Retry, and only a tree the address carries can run (#416).
+  const panelSpec = templateMissing && templateDetailQuery.isError ? null : inlineSpec;
   const screenName = shownSaved ? shownSaved.name : selectedTemplateId ? templateLabel(selectedTemplateId) : null;
   const screenKind = shownSaved ? (shownSaved.is_shared ? "Shared screen" : "Saved screen") : screenName ? "System template" : null;
 
@@ -354,7 +359,7 @@ export function ScreensView({
           </div>
         ) : null}
         <InlineScreenerPanel
-          spec={inlineSpec}
+          spec={panelSpec}
           activePresetId={null}
           asOf={asOfDate}
           onAsOfChange={(d) => {

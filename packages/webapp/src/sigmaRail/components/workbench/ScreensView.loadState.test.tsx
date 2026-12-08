@@ -127,6 +127,24 @@ describe("Screens runs nothing until the screen's definition is known (#416)", (
     expect(screen.getByTestId("screen-name")).toHaveTextContent("CANSLIM");
   });
 
+  it("shows no screen under a template's name when that template fails to load", async () => {
+    (fetchTemplate as jest.Mock).mockImplementation(async (id: string) => {
+      if (id === "canslim") throw new Error("Gateway Timeout");
+      return { id, label: id, spec: HIGH_RS };
+    });
+    const client = newClient();
+    const { rerender } = render(view(client));
+    await screen.findByText("1 matches");
+
+    rerender(view(client, { initialTemplateId: "canslim" }));
+    expect(await screen.findByTestId("screens-error-template")).toHaveTextContent("Could not load the chosen screen");
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+    // The previous template is not run, nor shown, as CANSLIM.
+    expect(previewedFields()).toEqual([JSON.stringify(HIGH_RS.where)]);
+    expect(screen.queryByTestId("membership-history")).toBeNull();
+    expect(screen.queryByText("1 matches")).toBeNull();
+  });
+
   it("runs nothing, not even the default template, while a saved screen named by the address loads", async () => {
     const client = newClient();
     const { rerender } = render(view(client, { initialTemplateId: undefined, savedScreenPending: true }));
