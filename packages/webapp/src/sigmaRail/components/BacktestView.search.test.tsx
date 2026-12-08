@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
-import { fetchBacktestRuns } from "../api/backtests";
+import { fetchBacktestReport, fetchBacktestRuns } from "../api/backtests";
 import { BacktestView } from "./BacktestView";
 
 jest.mock("@sb/webapp-core/hooks", () => ({ useGenerateLocalePath: () => (path: string) => `/en/${path}` }));
@@ -59,7 +59,7 @@ describe("Backtests list search (#576)", () => {
   it("finds a run by id prefix with one request once typing pauses, never blanking to 0 / 0", async () => {
     renderList();
     expect(await screen.findByText("2 / 2 runs")).toBeInTheDocument();
-    const box = screen.getByLabelText("Search backtest runs");
+    const box = screen.getByLabelText("Search runs");
     for (const v of ["4", "4f", "4fd", "4fde", "4fdeb", "4fdebd", "4fdebd5", "4fdebd57"]) {
       fireEvent.change(box, { target: { value: v } });
     }
@@ -80,7 +80,7 @@ describe("Backtests list search (#576)", () => {
   it("finds a run by strategy name", async () => {
     renderList();
     expect(await screen.findByText("2 / 2 runs")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Search backtest runs"), { target: { value: "RS leaders" } });
+    fireEvent.change(screen.getByLabelText("Search runs"), { target: { value: "RS leaders" } });
     await waitFor(() => expect(searchTerms()).toEqual(["RS leaders"]));
     act(releaseAll);
     expect(await screen.findByText("1 / 1 runs", {}, { timeout: 3000 })).toBeInTheDocument();
@@ -90,13 +90,16 @@ describe("Backtests list search (#576)", () => {
   it("asks for a run the list still shows when a search hides the open one (#596)", async () => {
     renderList();
     expect(await screen.findByText("2 / 2 runs")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Search backtest runs"), { target: { value: "RS leaders" } });
+    fireEvent.change(screen.getByLabelText("Search runs"), { target: { value: "RS leaders" } });
     await waitFor(() => expect(searchTerms()).toEqual(["RS leaders"]));
     act(releaseAll);
     const hidden = await screen.findByTestId("run-hidden", {}, { timeout: 3000 });
+    // The hidden run's report isn't asked for again while it is hidden.
+    const reportCalls = (fetchBacktestReport as jest.Mock).mock.calls.length;
     expect(hidden).toHaveTextContent("The open run isn't in the list: your search or filters hide it.");
     expect(screen.getByRole("button", { name: "Open RS leaders" })).toBeInTheDocument();
     expect(screen.queryByText(/Unable to load/)).toBeNull();
+    expect((fetchBacktestReport as jest.Mock).mock.calls.length).toBe(reportCalls);
 
     fireEvent.click(screen.getByRole("button", { name: "Clear search and filters" }));
     expect(await screen.findByText("2 / 2 runs", {}, { timeout: 3000 })).toBeInTheDocument();
@@ -106,6 +109,20 @@ describe("Backtests list search (#576)", () => {
   it("names the search box where it can be seen (#596)", () => {
     renderList();
     expect(screen.getByText("Search runs")).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Search backtest runs" })).toHaveAttribute("placeholder", "Run ID or strategy name");
+    const box = screen.getByRole("textbox", { name: "Search runs" });
+    expect(box).toHaveAttribute("placeholder", "Run ID or strategy name");
+    // The visible words name the box itself.
+    expect(box.closest("label")).toHaveTextContent("Search runs");
+  });
+
+  it("opens the run the list still shows from the hidden-run prompt (#596)", async () => {
+    renderList();
+    expect(await screen.findByText("2 / 2 runs")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Search runs"), { target: { value: "RS leaders" } });
+    await waitFor(() => expect(searchTerms()).toEqual(["RS leaders"]));
+    act(releaseAll);
+    fireEvent.click(await screen.findByRole("button", { name: "Open RS leaders" }, { timeout: 3000 }));
+    await waitFor(() => expect(fetchBacktestReport).toHaveBeenCalledWith("4fdebd57-a919"));
+    expect(screen.queryByTestId("run-hidden")).toBeNull();
   });
 });

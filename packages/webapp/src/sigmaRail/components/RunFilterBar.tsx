@@ -148,26 +148,26 @@ export function RunFilterBar({
         <label className="flex w-full min-w-0 basis-full flex-col gap-1 sm:w-auto sm:flex-1 sm:basis-auto sm:min-w-[200px]">
           <span className="text-[11px] font-medium text-ink-muted">Search runs</span>
           <span className="relative block">
-          <Input
-            type="text"
-            value={filters.search}
-            onChange={(e) => onChange({ ...filters, search: e.target.value })}
-            placeholder="Run ID or strategy name"
-            aria-label="Search backtest runs"
-            className="h-9 w-full pr-8 text-sm"
-          />
-          {filters.search ? (
-            <Button
-              type="button"
-              onClick={() => onChange({ ...filters, search: "" })}
-              variant="ghost"
-              size="icon"
-              aria-label="Clear search"
-              className="absolute right-0 top-0 h-9 w-9"
-            >
-              ✕
-            </Button>
-          ) : null}
+            <Input
+              type="text"
+              value={filters.search}
+              onChange={(e) => onChange({ ...filters, search: e.target.value })}
+              placeholder="Run ID or strategy name"
+              aria-label="Search runs"
+              className="h-9 w-full pr-8 text-sm"
+            />
+            {filters.search ? (
+              <Button
+                type="button"
+                onClick={() => onChange({ ...filters, search: "" })}
+                variant="ghost"
+                size="icon"
+                aria-label="Clear search"
+                className="absolute right-0 top-0 h-9 w-9"
+              >
+                ✕
+              </Button>
+            ) : null}
           </span>
         </label>
 
