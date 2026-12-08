@@ -49,6 +49,11 @@ describe("failed runs in words (#567)", () => {
     expect(withoutLocalPaths("~/code/a.py /LeanCLI/main.py /data/equity/x.csv")).toBe("…/a.py …/main.py …/x.csv");
     expect(withoutLocalPaths("in /Lean/Launcher/Program.cs:line 12")).toBe("in …/Program.cs:line 12");
     expect(withoutLocalPaths("see https://host/home/x and/or rc=1")).toBe("see https://host/home/x and/or rc=1");
+    expect(withoutLocalPaths("-v /Users/mark/data:/Users/mark/out")).toBe("-v …/data:…/out");
+    expect(withoutLocalPaths("PATH=/usr/bin:/Users/mark/bin")).toBe("PATH=…/bin:…/bin");
+    expect(withoutLocalPaths("path /home/mark/ is a dir")).toBe("path …/ is a dir");
+    expect(withoutLocalPaths("read /Users/mark/a.csv then failed in step 2/3")).toBe("read …/a.csv then failed in step 2/3");
+    expect(withoutLocalPaths("in /app/run.py line 3 and then the 1/2 ran")).toBe("in …/run.py line 3 and then the 1/2 ran");
   });
 });
 

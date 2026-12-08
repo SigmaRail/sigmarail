@@ -40,17 +40,24 @@ const KINDS: Array<{ test: RegExp; sentence: string | ((m: RegExpMatchArray) => 
   },
 ];
 
-// An absolute path: optional `~` or drive letter, a separator, then at least one folder. Folder
-// names may hold spaces (they end at a separator); the last part stops at a space, quote or colon.
-// The lookbehind keeps URLs and words like "and/or" untouched.
-const LOCAL_PATH =
-  /(?<![\w:/.\\~])(?:~|[A-Za-z]:)?[\\/](?:[^\s"'()<>,:\\/]+(?: [^\s"'()<>,:\\/]+)*[\\/])+[^\s"'()<>,:]*/g;
+// An absolute path: optional `~` or drive letter, a separator, then at least one folder. Only a
+// user folder (after Users/ or home/) may hold spaces; other parts stop at a space, quote or
+// colon. The lookbehinds keep words like "and/or" and URLs ("https://…") untouched, while a path
+// after a colon (a Docker mount "a:/b", a PATH list) is still caught.
+const PART = `[^\\s"'()<>,:\\\\/]+`;
+const SEP = `[\\\\/]`;
+const LOCAL_PATH = new RegExp(
+  `(?<![\\w/.\\\\~])(?<!:(?=//))(?:~|[A-Za-z]:)?${SEP}` +
+    `(?:(?:Users|home)${SEP}${PART}(?: ${PART})*${SEP}(?:${PART}${SEP})*|(?:${PART}${SEP})+)` +
+    `(?:${PART})?`,
+  "g",
+);
 
 /** Local file paths in an error, cut to their file name: no user or machine folders shown. */
 export function withoutLocalPaths(text: string): string {
   return text.replace(LOCAL_PATH, (path) => {
-    const name = path.split(/[\\/]/).filter(Boolean).pop();
-    return name ? `…/${name}` : "…";
+    const name = path.split(/[\\/]/).pop();
+    return name ? `…/${name}` : "…/";
   });
 }
 
