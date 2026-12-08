@@ -31,11 +31,20 @@ def test_no_job_but_the_gate_runs_after_its_run_is_cancelled() -> None:
         assert "always()" not in condition, f"{name}: use !cancelled(), not always()"
 
 
+def test_lean_jobs_run_on_github_hosted_runners_when_unit_is_skipped() -> None:
+    # Since the slim LEAN image (#214) the LEAN jobs leave the staging workstation.
+    jobs = _jobs()
+    for name in ("lean-smoke", "e2e-lean"):
+        assert jobs[name]["runs-on"] == "ubuntu-24.04", name
+        condition = " ".join(str(jobs[name].get("if", "")).split())
+        assert "!cancelled()" in condition, name
+        assert "needs.unit.result == 'success' || needs.unit.result == 'skipped'" in condition, name
+
+
 def test_self_hosted_jobs_still_run_when_unit_is_skipped() -> None:
-    hosted = {name: job for name, job in _jobs().items() if _self_hosted(job)}
-    assert {"lean-smoke", "e2e-lean"} <= set(hosted)
-    for name, job in hosted.items():
-        assert "!cancelled()" in str(job.get("if", "")), name
+    for name, job in _jobs().items():
+        if _self_hosted(job):
+            assert "!cancelled()" in str(job.get("if", "")), name
 
 
 def test_a_cancelled_lean_job_gives_back_the_docker_slot() -> None:
