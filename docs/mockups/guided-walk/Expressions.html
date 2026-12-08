@@ -36,7 +36,7 @@
         <td class="td"><i>is_known(x)</i>: true or false, never unknown. <i>coalesce(x, y)</i>: the first that is known. <i>if c then a otherwise b</i>.</td>
         <td class="td">r0 starts with <span class="mono">is_known(pos.stop)</span>; r1 is <span class="mono">not is_known(pos.stop)</span>, "no stop yet".</td></tr>
       <tr><td class="td"><b>Parameters</b><div class="mono small mute">param.name</div></td>
-        <td class="td">A number declared once at the top of the strategy, with a range. Change it in one place; tests may vary it inside the range.</td>
+        <td class="td">A named value, a number, true/false or text, declared once at the top of the strategy; a number can have a range. Change it in one place; tests may vary it inside the range.</td>
         <td class="td"><span class="mono">param.stop_atr = 2</span> (range 1–4), read by p1 and by <span class="mono">def.stop_distance</span>. <span class="mono">param.risk_pct = 0.01</span>, read by p1.</td></tr>
       <tr><td class="td"><b>Definitions</b><div class="mono small mute">def.name</div></td>
         <td class="td">A named expression, written once and read by any rule that may read what it reads. Check pastes it in, so it means the same everywhere.</td>

@@ -3,6 +3,7 @@
 <title>Rule language 1: the parts of a rule</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
 <link rel="stylesheet" href="walk.css">
+<style>#source .src{white-space:pre-wrap;overflow-wrap:anywhere}</style>
 </head><body data-page="Anatomy" data-sub="strategy" data-lang="1">
 <div class="main">
   <div class="row between"><div class="row"><h1>The parts of a rule</h1><span class="tag blue">Example · read-only</span></div><span class="mute small">Trend template breakout with a risk ladder · Risk rule r0</span></div>
@@ -23,6 +24,10 @@
         <div class="rule">
           <span class="id"><span data-part="id">r0</span> · <span data-part="label">Stopped out: sell all and cool down</span> · <span data-part="priority">priority 40</span></span>
           <div class="s"><span data-part="when">When <span data-part="c1">a <span class="term" data-t="stop">stop</span> is set</span> <span data-part="all">and</span> <span data-part="c2">the last close is below it</span></span>, <span data-part="then"><span data-part="a1">sell <span class="v">all</span> the shares</span> and <span data-part="a2">start a <span class="term" data-t="cooldown">cooldown</span> of <span class="v">10</span> sessions</span></span>.</div>
+        </div>
+        <div class="rule" style="opacity:.9">
+          <span class="id">r2 · Breakeven at 2R · priority 20 · <span data-part="once">once per position</span></span>
+          <div class="s" style="font-size:13px">For comparison: r2 sets <span class="mono">once</span>, so it moves the stop at most once in each position's life.</div>
         </div>
         <p class="small mute">Check's own wording of the same rule: <span class="mono">when position stop is known and position last_price is below position stop: exit 1 of the position; start a cooldown of 10 sessions</span></p>
       </div>
@@ -46,7 +51,9 @@
     <span data-part="a2">{ <span class="k">"type"</span>: <span class="str">"cooldown"</span>, <span class="k">"sessions"</span>: { <span class="k">"type"</span>: <span class="str">"lit"</span>, <span class="k">"value"</span>: <span class="n">10</span> } }</span>
   ]</span>,
   <span data-part="priority"><span class="k">"priority"</span>: <span class="n">40</span></span>
-}</pre>
+}
+<span style="color:#8A939E">// r2, for comparison: the same place holds</span>
+  <span data-part="once"><span class="k">"once"</span>: <span class="str">"position"</span></span></pre>
         <p class="small mute" style="margin-top:6px">This JSON is the stored form today. A shorter written form is proposed (<a href="https://github.com/SigmaRail/sigmarail/pull/372">ADR 0067</a>, not decided), so this mockup doesn't use it.</p>
       </div>
       <p class="small" id="partnote" aria-live="polite" style="background:#FFF4E5;border-radius:6px;padding:8px 10px;color:#7A4100">Pick a part to see what it is.</p>
@@ -84,7 +91,7 @@
 <script src="walk.js"></script>
 <script>
 {
-const note={id:'id: the rule\'s name, r0.',label:'label: "Stopped out: sell all and cool down".',when:'when: the whole condition.',c1:'Check 1: is_known(pos.stop).',all:'and: the "all" that joins the two checks.',c2:'Check 2: pos.last_price is below pos.stop.',then:'then: both actions.',a1:'Action 1: exit_fraction, fraction 1. Terminal.',a2:'Action 2: cooldown, sessions 10.',priority:'priority: 40.',once:'once: not set on r0, so nothing lights up. It would sit beside priority.'};
+const note={id:'id: the rule\'s name, r0.',label:'label: "Stopped out: sell all and cool down".',when:'when: the whole condition.',c1:'Check 1: is_known(pos.stop).',all:'and: the "all" that joins the two checks.',c2:'Check 2: pos.last_price is below pos.stop.',then:'then: both actions.',a1:'Action 1: exit_fraction, fraction 1. Terminal.',a2:'Action 2: cooldown, sessions 10.',priority:'priority: 40.',once:'once: not set on r0. Lit on r2 below it, which sets "once": "position".'};
 const parts=document.getElementById('parts');let cur=null;
 function pick(p){cur=p;
   for(const e of document.querySelectorAll('[data-part]'))e.classList.toggle('on',e.dataset.part===p);

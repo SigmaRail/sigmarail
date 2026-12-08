@@ -1,5 +1,6 @@
 /* Guided walk mockup: shared look for every screen. Studio's greys and blue, Inter. */
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{margin:0;background:#F5F6F7;font-family:Inter,system-ui,sans-serif;color:#16191D;font-size:13px;line-height:1.5}
 a{color:#2F5BD3}a:hover{color:#1F3F99}
 h1{margin:0;font-size:20px;font-weight:600;letter-spacing:-.01em}

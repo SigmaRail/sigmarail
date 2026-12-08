@@ -34,7 +34,7 @@
       <table>
         <tr><th class="td h">Situation</th><th class="td h">What happens</th></tr>
         <tr><td class="td">The field doesn't exist, such as a typo</td><td class="td"><b>Check refuses the strategy</b> before any run.</td></tr>
-        <tr><td class="td">The value can't be computed yet: too little history, no stop yet</td><td class="td"><b>Unknown.</b> Never a shorter average under the longer name.</td></tr>
+        <tr><td class="td">The value doesn't exist yet or the data has none that day: no stop yet, no first stop for R, a missing data value</td><td class="td"><b>Unknown.</b> ADR 0003 also asks that an average without enough history be unknown. Today the 50-day and similar averages in the data still average whatever sessions exist (listed in ADR 0003's consequences), so a recently listed stock gets a known <span class="mono">row.price_above_sma50d</span>, and r4 can fire for it.</td></tr>
         <tr><td class="td">Data that should be there is missing for a trading day</td><td class="td"><b>A data error</b>, found by a coverage check before the run.</td></tr>
       </table>
       <p class="small mute">Every unknown is counted in the rule trace by field, so it is visible, never silent.</p>
