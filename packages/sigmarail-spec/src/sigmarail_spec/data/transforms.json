@@ -1056,7 +1056,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/15-schema-daily_fundamentals.sql",
-      "sql_sha256": "2673dabec6fb0da4e1723c99eef5b5cf07040f68e7a070252cb5f9a66054fe08",
+      "sql_sha256": "0038cdf1a58564833cbb93c94d5e660351af52f59f7ecd4275f0c028fb86437e",
       "target": "daily_fundamentals",
       "view": "xform_daily_fundamentals"
     },
@@ -1572,7 +1572,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/17-screener-ratings.sql",
-      "sql_sha256": "5707b0d7fd302c571cfd86d3fcf8ea15403b43182e0bfa02ac8feb19d40a7153",
+      "sql_sha256": "65743c9ba4866b92c40ce7892154025a25c84784d6db8d98b25ac10d2806eb19",
       "target": "screener_ratings",
       "view": "xform_screener_ratings"
     },
@@ -2136,7 +2136,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/177-schema-screener_fundamentals_daily.sql",
-      "sql_sha256": "ed6120655aea590ad0a1aaa319b8afcf3824798af2979aa3920f716d9d368621",
+      "sql_sha256": "598d65b0b369ba8a10b628790ce772d0fd32569a3b9c8ee6e516335fd8f2ecff",
       "target": "screener_fundamentals_daily",
       "view": "xform_screener_fundamentals_daily"
     },
@@ -2196,7 +2196,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/178-schema-screener_ratings_daily.sql",
-      "sql_sha256": "eda97aba6501362c495de2b81b7cd5da02d667e4c9084e138ae9ca5608731186",
+      "sql_sha256": "6bab1be6ac50875c52b71aebade138b1c7a64fe58f9ec54954d1239065199d85",
       "target": "screener_ratings_daily",
       "view": "xform_screener_ratings_daily"
     },

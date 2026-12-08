@@ -12,38 +12,38 @@ CREATE TABLE IF NOT EXISTS screener_ratings_daily
     `ticker` String COMMENT 'Stock ticker symbol',
     `date` Date COMMENT 'Trading date',
     `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'ReplacingMergeTree version column',
-    `technical_rating` Float32 COMMENT 'From technical_ratings',
-    `setup_quality_rating` Float32 COMMENT 'From technical_ratings',
-    `technical_composite` Float32 COMMENT 'From technical_ratings',
-    `growth_rating` Float32 COMMENT 'From screener_ratings',
-    `valuation_rating` Float32 COMMENT 'From screener_ratings',
-    `health_rating` Float32 COMMENT 'From screener_ratings',
-    `profitability_rating` Float32 COMMENT 'From screener_ratings',
-    `dividend_rating` Float32 COMMENT 'From screener_ratings',
-    `high_growth_momentum_rating` Float32 COMMENT 'From screener_ratings',
-    `fundamental_composite` Float32 COMMENT 'From screener_ratings',
-    `weinstein_score` Float32 COMMENT 'From screener_ratings',
-    `oneil_score` Float32 COMMENT 'From screener_ratings',
-    `minervini_score` Float32 COMMENT 'From screener_ratings',
+    `technical_rating` Nullable(Float32) COMMENT 'From technical_ratings',
+    `setup_quality_rating` Nullable(Float32) COMMENT 'From technical_ratings',
+    `technical_composite` Nullable(Float32) COMMENT 'From technical_ratings',
+    `growth_rating` Nullable(Float32) COMMENT 'From screener_ratings',
+    `valuation_rating` Nullable(Float32) COMMENT 'From screener_ratings',
+    `health_rating` Nullable(Float32) COMMENT 'From screener_ratings',
+    `profitability_rating` Nullable(Float32) COMMENT 'From screener_ratings',
+    `dividend_rating` Nullable(Float32) COMMENT 'From screener_ratings',
+    `high_growth_momentum_rating` Nullable(Float32) COMMENT 'From screener_ratings',
+    `fundamental_composite` Nullable(Float32) COMMENT 'From screener_ratings',
+    `weinstein_score` Nullable(Float32) COMMENT 'From screener_ratings',
+    `oneil_score` Nullable(Float32) COMMENT 'From screener_ratings',
+    `minervini_score` Nullable(Float32) COMMENT 'From screener_ratings',
     `overall_score` Nullable(Float32) COMMENT 'From screener_ratings',
-    `classification` Enum8('STRONG_BUY' = 1, 'BUY' = 2, 'WATCHLIST' = 3, 'MONITOR' = 4, 'AVOID' = 5) COMMENT 'From screener_ratings',
-    `screen_eps_yearly` Bool COMMENT 'From screener_ratings',
-    `screen_eps_quarterly` Bool COMMENT 'From screener_ratings',
-    `screen_revenue_yearly` Bool COMMENT 'From screener_ratings',
-    `screen_revenue_quarterly` Bool COMMENT 'From screener_ratings',
-    `screen_combo_yearly` Bool COMMENT 'From screener_ratings',
-    `screen_combo_quarterly` Bool COMMENT 'From screener_ratings',
+    `classification` Nullable(Enum8('STRONG_BUY' = 1, 'BUY' = 2, 'WATCHLIST' = 3, 'MONITOR' = 4, 'AVOID' = 5)) COMMENT 'From screener_ratings',
+    `screen_eps_yearly` Nullable(Bool) COMMENT 'From screener_ratings',
+    `screen_eps_quarterly` Nullable(Bool) COMMENT 'From screener_ratings',
+    `screen_revenue_yearly` Nullable(Bool) COMMENT 'From screener_ratings',
+    `screen_revenue_quarterly` Nullable(Bool) COMMENT 'From screener_ratings',
+    `screen_combo_yearly` Nullable(Bool) COMMENT 'From screener_ratings',
+    `screen_combo_quarterly` Nullable(Bool) COMMENT 'From screener_ratings',
     `screens_passed` UInt8 COMMENT 'From screener_ratings',
-    `has_vcp_setup` Bool COMMENT 'From screener_ratings',
-    `has_vcp_breakout` Bool COMMENT 'From screener_ratings',
-    `is_bull_market` Bool COMMENT 'From screener_ratings',
-    `is_leading_industry` Bool COMMENT 'From screener_ratings',
-    `is_stage_2_advancing` Bool COMMENT 'From screener_ratings',
-    `accumulation_distribution_rating` UInt8 COMMENT 'From accumulation_distribution_rating',
-    `volume_score` Float32 COMMENT 'ADR volume_score',
-    `pocket_pivot_score` Float32 COMMENT 'ADR pocket_pivot_score',
-    `volume_ratio_score` Float32 COMMENT 'ADR volume_ratio_score',
-    `obv_score` Float32 COMMENT 'ADR obv_score',
+    `has_vcp_setup` Nullable(Bool) COMMENT 'From screener_ratings',
+    `has_vcp_breakout` Nullable(Bool) COMMENT 'From screener_ratings',
+    `is_bull_market` Nullable(Bool) COMMENT 'From screener_ratings',
+    `is_leading_industry` Nullable(Bool) COMMENT 'From screener_ratings',
+    `is_stage_2_advancing` Nullable(Bool) COMMENT 'From screener_ratings',
+    `accumulation_distribution_rating` Nullable(UInt8) COMMENT 'From accumulation_distribution_rating',
+    `volume_score` Nullable(Float32) COMMENT 'ADR volume_score',
+    `pocket_pivot_score` Nullable(Float32) COMMENT 'ADR pocket_pivot_score',
+    `volume_ratio_score` Nullable(Float32) COMMENT 'ADR volume_ratio_score',
+    `obv_score` Nullable(Float32) COMMENT 'ADR obv_score',
     `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
@@ -58,6 +58,9 @@ COMMENT 'L7 delivery_projection: ratings slice for daily_screener_v2 (Episode A2
 -- =============================================================================
 -- Sparse: inserts only when screener_ratings has rows in the chunk.
 -- Empty source → 0-row insert (valid).
+-- A ticker-date with no technical_ratings or accumulation_distribution_rating row gets NULL
+-- for those columns, not 0 (ADR 0003, #508). The joins run with join_use_nulls = 0, so the
+-- missing row is told by its empty key.
 --
 -- =============================================================================
 DROP VIEW IF EXISTS xform_screener_ratings_daily;
@@ -105,9 +108,9 @@ SELECT
     sr.ticker AS ticker,
     sr.date AS date,
     now() AS lastupdated,
-    coalesce(tr.technical_rating, 0) AS technical_rating,
-    coalesce(tr.setup_quality_rating, 0) AS setup_quality_rating,
-    coalesce(tr.technical_composite, 0) AS technical_composite,
+    if(tr.ticker = '', NULL, tr.technical_rating) AS technical_rating,
+    if(tr.ticker = '', NULL, tr.setup_quality_rating) AS setup_quality_rating,
+    if(tr.ticker = '', NULL, tr.technical_composite) AS technical_composite,
     sr.growth_rating,
     sr.valuation_rating,
     sr.health_rating,
@@ -132,11 +135,11 @@ SELECT
     sr.is_bull_market,
     sr.is_leading_industry,
     sr.is_stage_2_advancing,
-    coalesce(adr.accumulation_distribution_rating, 0) AS accumulation_distribution_rating,
-    coalesce(adr.volume_score, 0) AS volume_score,
-    coalesce(adr.pocket_pivot_score, 0) AS pocket_pivot_score,
-    coalesce(adr.volume_ratio_score, 0) AS volume_ratio_score,
-    coalesce(adr.obv_score, 0) AS obv_score
+    if(adr.ticker = '', NULL, adr.accumulation_distribution_rating) AS accumulation_distribution_rating,
+    if(adr.ticker = '', NULL, adr.volume_score) AS volume_score,
+    if(adr.ticker = '', NULL, adr.pocket_pivot_score) AS pocket_pivot_score,
+    if(adr.ticker = '', NULL, adr.volume_ratio_score) AS volume_ratio_score,
+    if(adr.ticker = '', NULL, adr.obv_score) AS obv_score
 FROM screener_ratings AS sr FINAL
 LEFT JOIN technical_ratings AS tr FINAL
     ON sr.ticker = tr.ticker AND sr.date = tr.date
