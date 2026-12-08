@@ -151,3 +151,61 @@ def test_the_snapshot_reads_only_the_tickers_classification():
     assert "FROM ticker_classification_daily" in classification
     assert "WHERE ticker = %(ticker)s" in classification
     assert parameters["ticker"] == "AAPL"
+
+
+class _OverviewClient:
+    """Answers the snapshot with one row and every other query with no rows."""
+
+    def __init__(self, snapshot_columns, snapshot_row):
+        self.snapshot_columns = snapshot_columns
+        self.snapshot_row = snapshot_row
+        self.calls = []
+
+    def query(self, sql, parameters=None):
+        self.calls.append((sql, parameters))
+        if "SELECT\n        p.ticker" in sql:
+            rows, columns = [self.snapshot_row], self.snapshot_columns
+        else:
+            rows, columns = [], []
+        return type("Result", (), {"result_rows": rows, "column_names": columns})()
+
+
+def test_the_snapshot_names_the_valuation_columns_it_reads():
+    """#568: screener_price_tech_daily also has a marketcap column, so ClickHouse named the joined
+    one "dv.marketcap" and as_of_kpis had no marketcap. The snapshot names each one."""
+    import datetime
+
+    client = _OverviewClient(
+        ["ticker", "date", "close", "marketcap", "pe", "ps"],
+        ("AAPL", datetime.date(2026, 12, 4), 345.87, 5026245.8, 38.0, 10.5),
+    )
+    out = stock_introspection.get_stock_introspection(
+        client, "AAPL", "2026-12-04", history_days=10, include_dossier=False
+    )
+    snapshot_sql = next(sql for sql, _ in client.calls if "SELECT\n        p.ticker" in sql)
+    assert "dv.marketcap AS marketcap, dv.pe AS pe, dv.ps AS ps" in snapshot_sql
+    kpis = out["as_of_kpis"]
+    assert (kpis["marketcap"], kpis["pe"], kpis["ps"]) == (5026245.8, 38.0, 10.5)
+
+
+def test_peers_take_each_tickers_latest_classification_without_grouping_its_history():
+    """#568: the peers query grouped every ticker's classification history by date for an ASOF
+    join (1-4 s). Each ticker's latest snapshot on or before as_of, by (date, lastupdated), is the
+    same row, grouped by ticker alone."""
+    import datetime
+
+    client = _OverviewClient(["ticker", "date", "close"], ("AAPL", datetime.date(2026, 12, 4), 345.87))
+    stock_introspection.get_stock_introspection(
+        client, "AAPL", "2026-12-04", history_days=10, include_dossier=True
+    )
+    peers = [sql for sql, _ in client.calls if "ORDER BY (p.close * p.avg_vol_20d) DESC" in sql]
+    assert len(peers) == 2  # no peers came back, so the sector fallback ran too
+    for sql in peers:
+        joined = sql[sql.index("JOIN (\n"):sql.index(") c ON")]
+        assert "ASOF" not in sql[: sql.index("JOIN (\n")].split("\n")[-1]
+        assert "argMax(industry, (date, lastupdated)) AS industry" in joined
+        assert "argMax(sector, (date, lastupdated)) AS sector" in joined
+        assert "GROUP BY ticker\n" in joined
+        assert "date <= toDate(%(as_of)s)" in joined
+        assert "lastupdated <= toDateTime64" in joined
+        assert ") c ON c.ticker = p.ticker\n" in sql
