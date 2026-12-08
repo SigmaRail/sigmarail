@@ -32,6 +32,18 @@ export function openLotsWords(lots: number, positions: number): string {
   return `${lots} purchase ${lotWord} still held in ${positions} ${positionWord}; sales use the oldest shares first`;
 }
 
+/**
+ * The closed trades' win rate in words (#577): wins of closed trades, by closed trade before fees,
+ * as LEAN marks a trade a win (profit above $0 before fees). LEAN closes a trade each time a fill
+ * reduces a position (fill to fill, oldest shares first), so a trim closes one too. When only part
+ * of the run's trades are loaded it says so.
+ */
+export function closedWinRateWords(wins: number, loaded: number, total?: number | null): string {
+  const pct = loaded ? Math.round((wins / loaded) * 100) : 0;
+  const ofWhat = total != null && total > loaded ? `${loaded} loaded of ${total} closed trades` : `${loaded} closed trades`;
+  return `${wins} of ${ofWhat} won (${pct}%): win rate by closed trade, before fees`;
+}
+
 export function ClosedTradesTable({
   trades,
   openTrades = [],
@@ -190,7 +202,13 @@ export function ClosedTradesTable({
                 Losses ({lossCount})
               </Button>
             </div>
-          ) : (
+          ) : null}
+          {activeTab === "closed" && trades.length ? (
+            <span data-testid="closed-trades-win-rate" className="text-[10.5px] text-ink-muted">
+              {closedWinRateWords(winCount, trades.length, total)}
+            </span>
+          ) : null}
+          {activeTab !== "closed" ? (
             <div className="flex items-center gap-2">
               <div className="flex gap-1 rounded bg-surface-sunk p-0.5 text-[10px]">
                 <Button
@@ -232,7 +250,7 @@ export function ClosedTradesTable({
                 {openLotsWords(openTotal ?? openTrades.length, openPositions)}
               </span>
             </div>
-          )}
+          ) : null}
         </div>
 
         {/* Right: Search Filter */}

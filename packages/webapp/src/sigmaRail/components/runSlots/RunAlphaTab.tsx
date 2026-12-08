@@ -123,14 +123,21 @@ export function RunAlphaTab({ runId }: { runId: string }) {
             <thead className="text-[10px] uppercase text-ink-muted">
               <tr>
                 <th className="px-2 py-1 text-left font-medium">Session</th>
-                <th className={`${cell} font-medium`}>Traced</th>
+                <th className={`${cell} font-medium`} title="Tickers the Alpha rules were checked against that session">
+                  Tickers checked
+                </th>
                 {rules.map((id) => (
                   <th key={id} title={`rule ${id}`} className={`${cell} max-w-[12rem] font-medium normal-case`}>
                     {ruleName(id)}
                   </th>
                 ))}
                 <th className={`${cell} font-medium`}>No rule matched</th>
-                <th className={`${cell} font-medium`}>Shadowed</th>
+                <th
+                  className={`${cell} font-medium`}
+                  title="Tickers where another rule was also true, but the first matching rule set the signal"
+                >
+                  Another rule also true
+                </th>
               </tr>
             </thead>
             <tbody>

@@ -8,14 +8,13 @@ import {
 } from "@sb/webapp-core/components/ui/table";
 import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { fetchRunDrawdowns } from "../../api/backtests";
+import { runDrawdownsQuery } from "../../lib/runDetailQueries";
 
 export function UnderwaterDrawdownPanel({ runId }: { runId: string }) {
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
 
   const query = useQuery({
-    queryKey: ["run-drawdowns", runId],
-    queryFn: () => fetchRunDrawdowns(runId),
+    ...runDrawdownsQuery(runId),
     enabled: Boolean(runId),
   });
 

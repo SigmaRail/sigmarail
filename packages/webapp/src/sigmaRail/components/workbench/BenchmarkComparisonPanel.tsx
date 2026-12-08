@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { fetchRunBenchmarkComparison } from "../../api/backtests";
 import { fetchBenchmarkPreferences, saveBenchmarkPreferences } from "../../api/preferences";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Input } from "@sb/webapp-core/components/ui/input";
@@ -14,6 +13,7 @@ import {
   SelectValue,
 } from "@sb/webapp-core/components/ui/select";
 import { ChartContainer, ChartTooltip, Area, AreaChart, CartesianGrid, Line, ResponsiveContainer, XAxis, YAxis, axisDefaults, gridDefaults } from "@sb/webapp-core/components/ui/chart";
+import { runBenchmarkComparisonQuery } from "../../lib/runDetailQueries";
 
 export interface BenchmarkOption {
   symbol: string;
@@ -164,8 +164,7 @@ export function BenchmarkComparisonPanel({ runId }: { runId: string }) {
   }, [benchmark]);
 
   const query = useQuery({
-    queryKey: ["benchmark-comparison", runId, benchmark],
-    queryFn: () => fetchRunBenchmarkComparison(runId, benchmark),
+    ...runBenchmarkComparisonQuery(runId, benchmark),
     enabled: Boolean(runId),
   });
   const series = query.data?.series ?? [];

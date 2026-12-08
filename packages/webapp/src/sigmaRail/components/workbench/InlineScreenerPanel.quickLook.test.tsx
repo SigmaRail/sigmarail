@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
+import { previewIr } from "../../api/screens";
 import type { UniverseQueryV1 } from "../../types";
 import { InlineScreenerPanel } from "./InlineScreenerPanel";
 
@@ -71,14 +72,14 @@ describe("Screens ticker click (issue #516)", () => {
     fireEvent.click(await screen.findByRole("link", { name: "AAA" }));
     const panel = await screen.findByTestId("v3-quick-look");
     expect(onOpenTicker).not.toHaveBeenCalled();
-    expect(panel).toHaveTextContent("1 of 2");
+    expect(panel).toHaveTextContent("Row 1 of 2");
     // The shown columns' values, by their labels.
     expect(within(panel).getByTestId("v3-quick-look-why")).toHaveTextContent("91");
     const advanced = within(panel).getByRole("link", { name: "Open advanced chart" });
     expect(advanced.getAttribute("href")).toContain("/en/stock/AAA/chart");
 
     fireEvent.click(within(panel).getByRole("button", { name: "Next ticker" }));
-    expect(screen.getByTestId("v3-quick-look")).toHaveTextContent("2 of 2");
+    expect(screen.getByTestId("v3-quick-look")).toHaveTextContent("Row 2 of 2");
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByTestId("v3-quick-look")).toBeNull();
   });
@@ -111,7 +112,37 @@ describe("Screens ticker click (issue #516)", () => {
     expect(link).toHaveAttribute("title", "BBB summary for 2026-12-07; open in a new tab for the full chart");
     expect(screen.getByTestId("membership-ticker")).toHaveTextContent("AAA");
     fireEvent.click(link);
-    expect(await screen.findByTestId("v3-quick-look")).toHaveTextContent("2 of 2");
+    expect(await screen.findByTestId("v3-quick-look")).toHaveTextContent("Row 2 of 2");
     expect(screen.getByTestId("membership-ticker")).toHaveTextContent("BBB");
+  });
+
+  it("closes with Close and gives focus back to the card it was opened from (#586)", async () => {
+    renderPanel(jest.fn(), { viewMode: "grid" });
+    const link = await screen.findByRole("link", { name: "BBB" });
+    fireEvent.click(link);
+    const panel = await screen.findByTestId("v3-quick-look");
+    expect(panel).toHaveTextContent("Row 2 of 2");
+    fireEvent.click(within(panel).getByRole("button", { name: "Close quick look" }));
+    expect(screen.queryByTestId("v3-quick-look")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("link", { name: "BBB" }));
+  });
+
+  it("steps through a repeated ticker once, with the values of its first row (#586)", async () => {
+    (previewIr as jest.Mock).mockResolvedValueOnce({
+      rows: [
+        { ticker: "AAA", close: 10, rs_rating: 91 },
+        { ticker: "AAA", close: 11, rs_rating: 77 },
+        { ticker: "BBB", close: 20, rs_rating: 85 },
+      ],
+      count: 3,
+    });
+    renderPanel();
+    fireEvent.click((await screen.findAllByRole("link", { name: "AAA" }))[0]!);
+    const panel = await screen.findByTestId("v3-quick-look");
+    expect(panel).toHaveTextContent("Row 1 of 2");
+    expect(within(panel).getByTestId("v3-quick-look-why")).toHaveTextContent("91");
+    fireEvent.keyDown(window, { key: "ArrowDown" });
+    expect(screen.getByTestId("v3-quick-look")).toHaveTextContent("Row 2 of 2");
+    expect(screen.getByRole("dialog", { name: "BBB quick look" })).toBeInTheDocument();
   });
 });

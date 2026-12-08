@@ -979,26 +979,38 @@ def _warning_details(items: list[tuple[str, str]]) -> list[dict[str, Any]]:
 
 # #452: one definition per rate the report returns, keyed by its path in the report.
 RATE_DEFINITIONS: dict[str, str] = {
+    # #577: plain words with units, no field names; the keys stay as they are.
     "metrics.win_rate": (
-        "LEAN's portfolio win rate, by closing fill: the share of closing fills whose realized "
-        "P&L, less twice that fill's fee, is above zero. A position closed in several fills "
-        "counts once per fill. Stored to two decimals in strategy_runs."),
+        "Win rate by closing fill, after fees, as LEAN counts it: the percentage of closing fills "
+        "whose profit in dollars, less twice that fill's fee, is above $0. A position sold in "
+        "several fills counts once per fill. Recorded to the nearest whole percent."),
     "metrics.closed_record_win_rate": (
-        "By closed trade: the share of LEAN's closed trades (totalPerformance.closedTrades) with "
-        "gross P&L above zero, before fees; trades with zero P&L count in the total. Differs "
-        "from win_rate, which counts closing fills net of fees."),
+        "Win rate by closed trade, before fees: the percentage of LEAN's closed trades whose "
+        "profit in dollars, before fees, is above $0. LEAN closes a trade each time a fill "
+        "reduces a position, matched to the shares bought oldest first, so a trim closes one "
+        "too. A trade that broke even counts in the total but not as a win. It differs from the win rate by closing fill, which counts "
+        "each closing fill and takes fees off."),
     "trades_by_setup.by_setup[].win_rate": (
-        "By closed trade within one setup: winning trades over closed trades, from SigmaRail's "
-        "own trades (opening fill to flat, average cost, gross before fees). A trade with zero "
-        "P&L counts as closed but neither a win nor a loss. Open trades are not counted."),
+        "Win rate by setup trade, before fees: winning trades as a percentage of closed trades "
+        "within one setup. These are SigmaRail's own trades, each running from its opening fill "
+        "until the position is flat, at average cost, so a trim does not close one; they can be "
+        "fewer than LEAN's closed trades. A trade that broke even counts in the total but is neither a win nor a "
+        "loss. Open trades are not counted."),
     "trades_by_setup.by_entry_setup[].win_rate": (
-        "As trades_by_setup.by_setup[].win_rate, grouped by entry_setup."),
-    "metrics.total_return": "The portfolio's net return over the run, after fees: end equity over start equity, minus 1.",
-    "metrics.annual_return": "total_return compounded to a yearly rate, as LEAN computes it.",
-    "metrics.max_drawdown": "The largest fall in equity from a previous high, as a positive fraction.",
-    "metrics.benchmark_return": "The benchmark's total return (dividends included) over the run's sessions.",
-    "metrics.relative_return": "total_return minus benchmark_return, over the same sessions.",
-    "metrics.spy_return": "benchmark_return when the benchmark is SPY, else null.",
+        "As the win rate by setup, grouped by the setup that opened the trade."),
+    "metrics.total_return": (
+        "The portfolio's return over the run, after fees, in percent: ending equity in dollars "
+        "over starting equity, minus 1."),
+    "metrics.annual_return": "The total return compounded to a yearly rate, in percent, as LEAN computes it.",
+    "metrics.max_drawdown": "The largest fall in equity from a previous high, as a percentage of that high.",
+    "metrics.benchmark_return": (
+        "The benchmark's total return over the run's sessions, in percent, with dividends reinvested."),
+    "metrics.relative_return": (
+        "The portfolio's total return minus the benchmark's, over the same sessions, in "
+        "percentage points."),
+    "metrics.spy_return": (
+        "The benchmark's total return when the benchmark is SPY, in percent; empty for any "
+        "other benchmark."),
 }
 
 

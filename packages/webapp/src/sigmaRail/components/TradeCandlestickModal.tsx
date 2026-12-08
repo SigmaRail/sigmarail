@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { fetchRunOrders, fetchTickerCandles } from "../api/backtests";
+import { fetchTickerCandles } from "../api/backtests";
 import {
   CAMPAIGN_FILL_COLORS,
   campaignFillsForSymbol,
@@ -28,6 +28,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@sb/webapp-core/components/ui/dialog";
+import { runOrdersQuery } from "../lib/runDetailQueries";
 
 function formatCurrency(val: number | null | undefined): string {
   if (val == null || Number.isNaN(val)) return "—";
@@ -93,8 +94,7 @@ export function TradeCandlestickModal({
   const currentOrExitPrice = trade.current_price ?? trade.exit_price ?? trade.entry_price;
 
   const ordersQuery = useQuery({
-    queryKey: ["backtest-orders", runId, "campaign"],
-    queryFn: () => fetchRunOrders(runId!, 2000),
+    ...runOrdersQuery(runId ?? ""),
     enabled: Boolean(runId),
   });
   const fills = useMemo(
@@ -130,10 +130,14 @@ export function TradeCandlestickModal({
     event.as_of.slice(0, 10) <= latestBound,
   );
   const meta = candlesQuery.data?.meta;
-  const markPrice =
-    candles.length > 0
-      ? candles[candles.length - 1]!.close
-      : (trade.current_price ?? trade.exit_price ?? null);
+  // An open trade's P&L is valued at LEAN's last price for the run, so the mark is that same
+  // price (#597). Otherwise the last close on the chart, named by its date.
+  const lastCandle = candles.length > 0 ? candles[candles.length - 1]! : null;
+  const markFromRun = isOpen && trade.current_price != null;
+  const markPrice = markFromRun
+    ? trade.current_price!
+    : (lastCandle?.close ?? trade.current_price ?? trade.exit_price ?? null);
+  const markNote = markFromRun ? "the run's last price" : lastCandle ? `close on ${lastCandle.date}` : "last price";
   const campaign = useMemo(
     () => campaignPerformance(fills, markPrice),
     [fills, markPrice],
@@ -347,27 +351,8 @@ export function TradeCandlestickModal({
               >
                 {isLong ? "LONG" : "SHORT"}
               </span>
-              {campaign ? (
-                <span className="rounded border border-line bg-surface-sunk px-2 py-0.5 font-mono text-[11px] font-bold text-ink-muted">
-                  CAMPAIGN
-                </span>
-              ) : null}
-              {campaign && campaign.remaining > 0 ? (
+              {isOpen ? (
                 <span className="rounded border border-cyan-500/30 bg-cyan-500/20 px-2 py-0.5 font-mono text-[11px] font-bold text-cyan-300">
-                  RUNNER {campaign.remaining.toLocaleString()} sh
-                </span>
-              ) : campaign ? (
-                <span
-                  className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${
-                    campaign.totalPnl >= 0
-                      ? "bg-emerald-500/20 text-emerald-400"
-                      : "bg-rose-500/20 text-rose-400"
-                  }`}
-                >
-                  {campaign.totalPnl >= 0 ? "CAMPAIGN WIN" : "CAMPAIGN LOSS"}
-                </span>
-              ) : isOpen ? (
-                <span className="rounded border border-cyan-500/30 bg-cyan-500/20 px-2 py-0.5 font-mono text-[11px] font-bold text-cyan-300 animate-pulse">
                   OPEN
                 </span>
               ) : (
@@ -381,13 +366,10 @@ export function TradeCandlestickModal({
                   {trade.is_win ? "WIN" : "LOSS"}
                 </span>
               )}
-              {trade.id ? (
-                <CopyIdBadge
-                  id={trade.id}
-                  label="Trade"
-                  head={6}
-                  tail={4}
-                />
+              {campaign ? (
+                <span className="rounded border border-line bg-surface-sunk px-2 py-0.5 text-[11px] text-ink-muted">
+                  Part of a {trade.symbol} campaign
+                </span>
               ) : null}
             </div>
             {meta?.name ? (
@@ -400,33 +382,19 @@ export function TradeCandlestickModal({
           <div className="flex items-center gap-4">
             <div className="text-right">
               <span className="text-[10px] uppercase font-semibold text-ink-faint">
-                {campaign ? "Campaign P&L" : isOpen ? "Unrealized PnL" : "Trade PnL"}
+                {isOpen ? "This trade, still open" : "This trade"}
               </span>
-              <p
-                className={`font-mono text-base font-bold ${
-                  (campaign ? campaign.totalPnl : trade.profit_loss) >= 0
-                    ? "text-accent"
-                    : "text-danger"
-                }`}
-              >
-                {formatCurrency(campaign ? campaign.totalPnl : trade.profit_loss)}
+              <p className={`font-mono text-base font-bold ${trade.profit_loss >= 0 ? "text-accent" : "text-danger"}`}>
+                {formatCurrency(trade.profit_loss)}
               </p>
-              <span
-                className={`font-mono text-[11px] font-semibold ${
-                  (campaign ? campaign.returnPct : trade.return_pct) >= 0
-                    ? "text-accent"
-                    : "text-danger"
-                }`}
-              >
-                {(campaign ? campaign.returnPct : trade.return_pct) >= 0 ? "+" : ""}
-                {formatPct(campaign ? campaign.returnPct : trade.return_pct)}
+              <span className={`font-mono text-[11px] font-semibold ${trade.return_pct >= 0 ? "text-accent" : "text-danger"}`}>
+                {trade.return_pct >= 0 ? "+" : ""}
+                {formatPct(trade.return_pct)}
               </span>
               {campaign ? (
-                <p className="mt-0.5 font-mono text-[9.5px] text-ink-muted">
-                  Realized {formatCurrency(campaign.realizedPnl)}
-                  {campaign.remaining > 0
-                    ? ` · leftover ${formatCurrency(campaign.unrealizedPnl)}`
-                    : ""}
+                <p data-testid="campaign-total" className="mt-0.5 font-mono text-[9.5px] text-ink-muted">
+                  Whole campaign {formatCurrency(campaign.totalPnl)} ({campaign.returnPct >= 0 ? "+" : ""}
+                  {formatPct(campaign.returnPct)})
                 </p>
               ) : null}
             </div>
@@ -455,65 +423,9 @@ export function TradeCandlestickModal({
           Price chart and trade details for {trade.symbol}.
         </DialogDescription>
 
-        {/* Campaign / lot details */}
-        <div className="grid grid-cols-2 gap-2 border-b border-line/60 bg-surface-sunk/50 px-5 py-2.5 sm:grid-cols-6 text-[11px]">
-          {campaign ? (
-            <>
-              <div>
-                <span className="text-[10px] text-ink-faint">Avg cost</span>
-                <p className="font-mono font-semibold text-ink">
-                  ${campaign.avgEntry.toFixed(2)}
-                </p>
-                <span className="font-mono text-[9.5px] text-ink-muted">
-                  {campaign.firstDate ?? "—"}
-                </span>
-              </div>
-              <div>
-                <span className="text-[10px] text-ink-faint">
-                  {campaign.remaining > 0 ? "Mark (last bar)" : "Last sell"}
-                </span>
-                <p className="font-mono font-semibold text-ink">
-                  ${(campaign.markPrice ?? campaign.cashOut / Math.max(campaign.sold, 1)).toFixed(2)}
-                </p>
-                <span className="font-mono text-[9.5px] text-ink-muted">
-                  {campaign.remaining > 0 ? "runner still open" : campaign.lastFillDate}
-                </span>
-              </div>
-              <div>
-                <span className="text-[10px] text-ink-faint">Shares</span>
-                <p className="font-mono font-semibold text-ink">
-                  {campaign.bought.toLocaleString()} in / {campaign.sold.toLocaleString()} out
-                </p>
-                <span className="font-mono text-[9.5px] text-ink-muted">
-                  {campaign.remaining.toLocaleString()} left · ${campaign.cashIn.toLocaleString(undefined, { maximumFractionDigits: 0 })} in
-                </span>
-              </div>
-              <div>
-                <span className="text-[10px] text-ink-faint">Campaign window</span>
-                <p className="font-mono font-semibold text-ink">
-                  {campaign.firstDate ?? "—"} → {campaign.remaining > 0 ? "open" : campaign.lastFillDate}
-                </p>
-                <span className="text-[9.5px] text-ink-muted">all fills, not one FIFO lot</span>
-              </div>
-              <div>
-                <span className="text-[10px] text-ink-faint">Realized</span>
-                <p className={`font-mono font-semibold ${campaign.realizedPnl >= 0 ? "text-accent" : "text-danger"}`}>
-                  {formatCurrency(campaign.realizedPnl)}
-                </p>
-                <span className="font-mono text-[9.5px] text-ink-muted">from sells vs avg cost</span>
-              </div>
-              <div>
-                <span className="text-[10px] text-ink-faint">Leftover mark</span>
-                <p className={`font-mono font-semibold ${campaign.unrealizedPnl >= 0 ? "text-accent" : "text-danger"}`}>
-                  {campaign.remaining > 0 ? formatCurrency(campaign.unrealizedPnl) : "—"}
-                </p>
-                <span className="font-mono text-[9.5px] text-ink-muted">
-                  {campaign.remaining > 0 ? "not a stop — test ended" : "flat"}
-                </span>
-              </div>
-            </>
-          ) : (
-            <>
+        {/* The clicked trade first (#597); the whole campaign below it, labelled. */}
+        <div data-testid="trade-details" className="grid grid-cols-2 gap-2 border-b border-line/60 bg-surface-sunk/50 px-5 py-2.5 sm:grid-cols-6 text-[11px]">
+
           <div>
             <span className="text-[10px] text-ink-faint">
               {isLong ? "Entry Level (Buy)" : "Entry Level (Short)"}
@@ -528,13 +440,13 @@ export function TradeCandlestickModal({
 
           <div>
             <span className="text-[10px] text-ink-faint">
-              {isOpen ? "Current Price (Mark)" : (isLong ? "Exit Level (Sell)" : "Exit Level (Cover)")}
+              {isOpen ? "Mark" : (isLong ? "Exit Level (Sell)" : "Exit Level (Cover)")}
             </span>
             <p className="font-mono font-semibold text-ink">
               ${(currentOrExitPrice ?? 0).toFixed(2)}
             </p>
             <span className="font-mono text-[9.5px] text-ink-muted">
-              {isOpen ? "Active / Open" : exitDate}
+              {isOpen ? (trade.current_price != null ? "the run's last price" : "no price yet; entry shown") : exitDate}
             </span>
           </div>
 
@@ -579,15 +491,68 @@ export function TradeCandlestickModal({
                 : "—"}
             </span>
           </div>
-            </>
-          )}
         </div>
         {campaign ? (
-          <p className="border-b border-line/40 bg-surface px-5 py-1.5 font-mono text-[10px] text-ink-muted">
-            Clicked table row is one LEAN FIFO lot: {formatCurrency(trade.profit_loss)} (
-            {trade.return_pct >= 0 ? "+" : ""}
-            {formatPct(trade.return_pct)}). Numbers above are the whole campaign.
-          </p>
+          <section data-testid="campaign-details" aria-label={`Whole ${trade.symbol} campaign`} className="border-b border-line/60 px-5 py-2.5 text-[11px]">
+            <h3 className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-ink-faint">
+              Whole {trade.symbol} campaign: every fill, of which this trade is one part
+            </h3>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
+
+              <div>
+                <span className="text-[10px] text-ink-faint">Avg cost</span>
+                <p className="font-mono font-semibold text-ink">
+                  ${campaign.avgEntry.toFixed(2)}
+                </p>
+                <span className="font-mono text-[9.5px] text-ink-muted">
+                  {campaign.firstDate ?? "—"}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] text-ink-faint">
+                  {campaign.remaining > 0 ? "Mark" : "Last sell"}
+                </span>
+                <p className="font-mono font-semibold text-ink">
+                  ${(campaign.markPrice ?? campaign.cashOut / Math.max(campaign.sold, 1)).toFixed(2)}
+                </p>
+                <span className="font-mono text-[9.5px] text-ink-muted">
+                  {campaign.remaining > 0 ? `${markNote}; still open` : campaign.lastFillDate}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] text-ink-faint">Shares</span>
+                <p className="font-mono font-semibold text-ink">
+                  {campaign.bought.toLocaleString()} in / {campaign.sold.toLocaleString()} out
+                </p>
+                <span className="font-mono text-[9.5px] text-ink-muted">
+                  {campaign.remaining.toLocaleString()} left · ${campaign.cashIn.toLocaleString(undefined, { maximumFractionDigits: 0 })} in
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] text-ink-faint">Campaign window</span>
+                <p className="font-mono font-semibold text-ink">
+                  {campaign.firstDate ?? "—"} → {campaign.remaining > 0 ? "open" : campaign.lastFillDate}
+                </p>
+                <span className="text-[9.5px] text-ink-muted">every fill of the ticker</span>
+              </div>
+              <div>
+                <span className="text-[10px] text-ink-faint">Realized</span>
+                <p className={`font-mono font-semibold ${campaign.realizedPnl >= 0 ? "text-accent" : "text-danger"}`}>
+                  {formatCurrency(campaign.realizedPnl)}
+                </p>
+                <span className="font-mono text-[9.5px] text-ink-muted">from sells vs avg cost</span>
+              </div>
+              <div>
+                <span className="text-[10px] text-ink-faint">Still open, at the mark</span>
+                <p className={`font-mono font-semibold ${campaign.unrealizedPnl >= 0 ? "text-accent" : "text-danger"}`}>
+                  {campaign.remaining > 0 ? formatCurrency(campaign.unrealizedPnl) : "—"}
+                </p>
+                <span className="font-mono text-[9.5px] text-ink-muted">
+                  {campaign.remaining > 0 ? "not a stop — test ended" : "flat"}
+                </span>
+              </div>
+            </div>
+          </section>
         ) : null}
 
         {/* Educational Callout for Short Trades */}
@@ -600,7 +565,7 @@ export function TradeCandlestickModal({
         {/* Notice for Mock / Synthetic Price Divergence */}
         {candles.length > 0 && (trade.entry_price < Math.min(...candles.map(c => c.low)) * 0.85 || trade.entry_price > Math.max(...candles.map(c => c.high)) * 1.15) ? (
           <div className="mx-5 mt-2 rounded border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-300">
-            <span className="font-semibold">⚠️ Synthetic Test Record:</span> This trade record is from an earlier simulated/mock sweep with test prices (${trade.entry_price.toFixed(2)} → ${(currentOrExitPrice ?? 0).toFixed(2)}) that differ from the actual ClickHouse historical market candles (${Math.min(...candles.map(c => c.low)).toFixed(2)}–${Math.max(...candles.map(c => c.high)).toFixed(2)}). Real LEAN execution backtests execute against ClickHouse candle prices directly.
+            <span className="font-semibold">⚠️ Synthetic Test Record:</span> This trade record is from an earlier simulated/mock sweep with test prices (${trade.entry_price.toFixed(2)} → ${(currentOrExitPrice ?? 0).toFixed(2)}) that differ from the market's daily prices (${Math.min(...candles.map(c => c.low)).toFixed(2)}–${Math.max(...candles.map(c => c.high)).toFixed(2)}). Real backtests fill at those daily prices.
           </div>
         ) : null}
 
@@ -609,7 +574,7 @@ export function TradeCandlestickModal({
         <div className="min-h-0 overflow-y-auto p-5">
           {candlesQuery.isLoading ? (
             <div className="flex h-72 items-center justify-center text-[12px] text-ink-muted">
-              Fetching daily OHLCV candles from ClickHouse <code className="font-mono ml-1">sep</code>…
+              Loading daily prices…
             </div>
           ) : candlesQuery.isError ? (
             <div className="flex h-72 items-center justify-center text-[12px] text-danger">
@@ -1123,7 +1088,7 @@ export function TradeCandlestickModal({
                   {hoverIndex != null && candles[hoverIndex] && hoverGainLoss != null && chartMetrics ? (() => {
                     const c = candles[hoverIndex]!;
                     const xCenter = chartMetrics.padding.left + hoverIndex * chartMetrics.slotWidth + chartMetrics.slotWidth / 2;
-                    const tooltipW = 190;
+                    const tooltipW = hoverGainLoss.isCampaign ? 230 : 190;
                     const tooltipH = 34;
                     const clampX = Math.max(
                       chartMetrics.padding.left + tooltipW / 2 + 6,
@@ -1165,7 +1130,7 @@ export function TradeCandlestickModal({
                           fontFamily="monospace"
                           fontWeight="bold"
                         >
-                          {isPositive ? "Gain: " : "Loss: "}{pnlText}
+                          {hoverGainLoss.isCampaign ? (isPositive ? "Campaign gain: " : "Campaign loss: ") : (isPositive ? "Gain: " : "Loss: ")}{pnlText}
                         </text>
                       </g>
                     );
@@ -1218,7 +1183,7 @@ export function TradeCandlestickModal({
                           Bought {shareTotals.bought.toLocaleString()} · sold{" "}
                           {shareTotals.sold.toLocaleString()}
                           {shareTotals.remaining > 0
-                            ? ` · runner still open ${shareTotals.remaining.toLocaleString()} sh (LEAN FIFO lots hide this)`
+                            ? ` · runner still open ${shareTotals.remaining.toLocaleString()} sh not yet sold`
                             : " · flat"}
                         </WorkspaceTableCell>
                         <WorkspaceTableCell className="px-2 py-1.5 text-right tabular-nums" colSpan={3}>
@@ -1253,9 +1218,11 @@ export function TradeCandlestickModal({
 
         {/* Modal Footer */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface-raised px-5 py-2.5 text-[11px] text-ink-muted font-mono">
-          <div className="flex items-center gap-3">
+          <details data-testid="trade-technical-details" className="min-w-0">
+            <summary className="cursor-pointer select-none">Technical details</summary>
+            <div className="mt-1.5 flex flex-wrap items-center gap-3">
             <span>
-              ClickHouse source:{" "}
+              Price source:{" "}
               <code className="text-ink font-semibold">
                 {candlesQuery.data?.source || "daily_prices"}
               </code>
@@ -1282,7 +1249,9 @@ export function TradeCandlestickModal({
                 />
               </>
             ) : null}
-          </div>
+              <CopyIdBadge id={trade.id} label="Trade" />
+            </div>
+          </details>
           <Button type="button" variant="outline" size="sm" onClick={onClose}>
             Close Chart (Esc)
           </Button>

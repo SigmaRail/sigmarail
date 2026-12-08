@@ -62,10 +62,13 @@ function describeQueryChange(before: unknown, after: unknown): string[] {
   return parts.length ? parts : ["Universe query"];
 }
 
-/** "min_rs 80 → 85, limit 50 → 40, Alpha rule a2": what the other tab changed that this tab does not have. */
+/**
+ * "min_rs 80 → 85, limit 50 → 40, Alpha rule a2": what the other tab changed that this tab does
+ * not have. Each change reads from the value this tab holds now, saved or not, to theirs (#548).
+ */
 export function describeTabChanges(theirBase: V3Document, theirs: V3Document, mine: V3Document, limit = 3): string {
   const keys = otherTabEdits(theirBase, theirs, mine).filter((k) => !k.endsWith(".order"));
-  const before = items(theirBase);
+  const before = items(mine);
   const after = items(theirs);
   const all = keys.flatMap((key) => {
     if (key.startsWith("params.")) {

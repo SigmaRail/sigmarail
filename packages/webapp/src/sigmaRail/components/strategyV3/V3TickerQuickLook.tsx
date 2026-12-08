@@ -84,7 +84,8 @@ function typingIn(target: EventTarget | null): boolean {
  * are. It shows the query's values that put the ticker in the results, a sparkline, returns
  * over several periods and the ticker's technical and fundamental values on that date. The full
  * chart is the separate advanced chart, opened in its own tab. Up and Down step through the
- * results in their shown order; Esc closes the panel.
+ * results in their shown order; Close or Esc closes the panel, and focus goes back to where it
+ * was opened from. The header's row count and "Why it is in" count the same list.
  */
 export function V3TickerQuickLook({
   ticker,
@@ -203,7 +204,7 @@ export function V3TickerQuickLook({
             ↓
           </Button>
           <span className="text-ink-muted">
-            {index >= 0 ? `${index + 1} of ${tickers.length}` : "Not in the results"}
+            {index >= 0 ? `Row ${index + 1} of ${tickers.length}` : "Not in the results"}
           </span>
           <a
             href={localeHref(stockChartPath(ticker, { asOf, from: chartOrigin }))}
@@ -213,6 +214,17 @@ export function V3TickerQuickLook({
           >
             Open advanced chart
           </a>
+          {/* On a phone the panel fills the screen: no outside to tap and no Esc key (#586). */}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={onClose}
+            aria-label="Close quick look"
+            title="Close (Esc)"
+          >
+            Close
+          </Button>
         </div>
         {/* Keyed by ticker, so stepping starts the next ticker at its top. */}
         <div key={ticker} className="min-h-0 flex-1 overflow-y-auto">

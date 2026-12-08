@@ -42,9 +42,10 @@ entities:
     binds: {symbol: average_win_loss_ratio}
     computability: vera_native
     definition: >
-      Finite summary.statistics Profit-Loss Ratio, the LEAN average win divided
-      by absolute average loss. This is separate from gross profit factor and
-      retains LEAN portfolio statistics semantics; missing values are null.
+      The average winning trade in dollars divided by the average losing trade's
+      size in dollars, as LEAN reports it in its summary statistics. It is not the
+      profit factor (total profit over total loss); when LEAN reports none, it is
+      empty.
     related: [vera.backtest.profit_factor, vera.backtest.win_rate]
   - id: vera.backtest.win_rate
     kind: concept
@@ -52,10 +53,10 @@ entities:
     binds: {symbol: win_rate}
     computability: vera_native
     definition: >
-      Existing strategy_runs.win_rate unit fraction from LEAN portfolio statistics.
-      Retains the source population and outcome classification; it is not the
-      positive-gross-PnL closed-record fraction. LEAN counts each closing fill as a win
-      when its realized P&L less twice that fill's fee is above zero.
+      Win rate by closing fill, after fees, as LEAN counts it: the percentage of
+      closing fills whose profit in dollars, less twice that fill's fee, is above
+      $0. It is not the win rate by closed trade, which counts whole trades before
+      fees.
     narrative: >
       The sanitized reference has approximately 26 percent portfolio wins versus
       31 of 101 closed records (approximately 30.69 percent). Do not compare these
@@ -67,10 +68,10 @@ entities:
     binds: {symbol: closed_record_win_rate}
     computability: vera_native
     definition: >
-      Positive gross profitLoss closed records divided by all closed records,
-      including zero-PnL records, as a unit fraction. Requires a complete finite
-      closedTrades list matching totalNumberOfTrades. Aggregate-only or missing
-      evidence is unavailable. Fee amounts are not subtracted from profitLoss.
+      Win rate by closed trade, before fees: the percentage of LEAN's closed trades
+      whose profit in dollars, before fees, is above $0. A trade that broke even
+      counts in the total but not as a win. It needs LEAN's full list of closed
+      trades; with only totals, or no list, it is unavailable.
     related: [vera.backtest.win_rate, vera.backtest.profit_factor]
   - id: vera.backtest.total_fees
     kind: concept
