@@ -97,8 +97,10 @@ export function V3StrategyEditor({
   return (
     <V3ExprViewProvider descriptions={expressionDescriptions}>
     <Tabs value={activeTab} onValueChange={onTabChange} className="space-y-3">
+      {/* Six tabs in a row, or rows of three when the editor is narrow (the Learn sidecar takes
+          part of a tablet's width): at least 84px each, so 1024px wide fits six and 768px three. */}
       <Learnable topic="glossary:slot" id="pipeline" value={slotCounts(doc)}>
-      <TabsList className="grid w-full grid-cols-6 gap-1">
+      <TabsList className="grid h-auto w-full grid-cols-[repeat(auto-fit,minmax(5.25rem,1fr))] gap-1">
         {TABS.map(([key, label]) => {
           const count = countFor(key);
           return (

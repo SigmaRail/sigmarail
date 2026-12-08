@@ -14,7 +14,7 @@ import "../../index.css";
 import { Learnable } from "../Learnable";
 import { LearnProvider, useLearn } from "../LearnProvider";
 import { LearnSurface } from "../LearnSurface";
-import { LearnToolbar } from "../LearnToolbar";
+import { LearnButton } from "../LearnButton";
 import { learnContentFromSpec, mergeLearnContent, specTeachingFromAuthoring } from "../specContent";
 import { EXAMPLE_WALK_ID, exampleWalkTour } from "../tours";
 import { CLOSED_TRADES, OPEN_TRADES, RUN_ID, RUN_REPORT, WALK_TEACHING } from "./walk.fixtures";
@@ -67,7 +67,7 @@ function Nav({ route, go }: { route: string; go: (route: string) => void }) {
         {link("Backtests", ROUTES.results, route.startsWith("backtests"))}
       </nav>
       <span className="flex-1" />
-      <LearnToolbar tourId={EXAMPLE_WALK_ID} />
+      <LearnButton />
     </header>
   );
 }

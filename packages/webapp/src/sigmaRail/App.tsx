@@ -27,7 +27,6 @@ import { FieldPickerProvider } from "./components/workbench/FieldPickerProvider"
 import { fetchV3Authoring } from "./api/strategyV3";
 import { LearnProvider } from "./learn/LearnProvider";
 import { LearnSurface } from "./learn/LearnSurface";
-import { LearnToolbar } from "./learn/LearnToolbar";
 import { slotTeachingFromFacts } from "./components/strategyV3/v3SlotFacts";
 import { learnContentFromSpec, specTeachingFromAuthoring } from "./learn/specContent";
 import { useCommonQuery } from "@sb/webapp-api-client/providers";
@@ -1080,9 +1079,6 @@ function SigmaRailAppContent() {
 
   return (
     <div className={activeTab === "charts" ? "flex min-h-full flex-col" : "flex h-full min-h-0 flex-col"}>
-      <div className="flex justify-end border-b border-line bg-surface-raised px-3 py-1">
-        <LearnToolbar />
-      </div>
       <LearnSurface>
       <HistoryNavigation />
       <NameDialog

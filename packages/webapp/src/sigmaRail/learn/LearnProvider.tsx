@@ -4,9 +4,16 @@ import type { LearnContent, LearnEntry, LearnTopic, LearnTour, LearnTourStep } f
 type KeyValueStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 export type LearnApi = {
-  /** Learn mode: targets outline on hover and open their topic on click. */
+  /** Learn mode, which is the sidecar being open: targets outline on hover and open their topic on click. */
   enabled: boolean;
   setEnabled: (on: boolean) => void;
+  /** The sidecar's ✕: Learn off, and focus goes back to where it came from. */
+  turnOff: () => void;
+  /** Whether this user has seen the sidecar's intro; remembered per user. */
+  introSeen: boolean;
+  markIntroSeen: () => void;
+  /** Moves focus to the sidecar's heading. */
+  requestFocus: () => void;
   topic: (id: string) => LearnTopic | undefined;
   /** The topic open in the sidecar, or null when it is closed. */
   entry: LearnEntry | null;
@@ -99,6 +106,7 @@ export function LearnProvider({
   const [active, setActive] = useState<{ id: string; step: number } | null>(null);
   const [, setSavedTick] = useState(0);
   const [focusRequest, setFocusRequest] = useState(0);
+  const [introSeen, setIntroSeen] = useState<boolean>(() => read(store, `${prefix}:intro`) === "seen");
   const origin = useRef<HTMLElement | null>(null);
 
   // A different user (or store) reads its own setting.
@@ -108,6 +116,7 @@ export function LearnProvider({
     firstPrefix.current = prefix;
     // Another user's topic and tour don't carry over.
     setEnabledState(read(store, `${prefix}:on`) === "on");
+    setIntroSeen(read(store, `${prefix}:intro`) === "seen");
     setHistory({ entries: [], index: -1 });
     setActive(null);
   }, [prefix, store]);
@@ -141,6 +150,21 @@ export function LearnProvider({
       return { entries: entries.map((e, i) => (i === index ? { ...e, value } : e)), index };
     });
   }, []);
+
+  const markIntroSeen = useCallback(() => {
+    setIntroSeen(true);
+    write(store, `${prefix}:intro`, "seen");
+  }, [store, prefix]);
+
+  const requestFocus = useCallback(() => setFocusRequest((n) => n + 1), []);
+
+  const turnOff = useCallback(() => {
+    setEnabled(false);
+    const back = origin.current;
+    origin.current = null;
+    if (back?.isConnected) back.focus();
+    else if (typeof document !== "undefined") document.querySelector<HTMLElement>("[data-learn-button]")?.focus();
+  }, [setEnabled]);
 
   const close = useCallback(() => {
     setHistory({ entries: [], index: -1 });
@@ -205,10 +229,11 @@ export function LearnProvider({
     if (!tour) return;
     if (active.step + 1 < tour.steps.length) goTo(active.id, active.step + 1);
     else {
-      // Finished: nothing left to resume.
+      // Finished: nothing left to resume, and the sidecar goes back to its intro.
       write(store, `${prefix}:tour:${active.id}`, null);
       setSavedTick((n) => n + 1);
       setActive(null);
+      setHistory({ entries: [], index: -1 });
     }
   }, [active, tourById, goTo, store, prefix]);
 
@@ -230,6 +255,10 @@ export function LearnProvider({
     () => ({
       enabled,
       setEnabled,
+      turnOff,
+      introSeen,
+      markIntroSeen,
+      requestFocus,
       topic: (id) => content.topics[id],
       entry: history.entries[history.index] ?? null,
       open,
@@ -250,7 +279,7 @@ export function LearnProvider({
       focusRequest,
       openFromKeyboard,
     }),
-    [focusRequest, openFromKeyboard, enabled, setEnabled, content, history, open, setValue, close, back, forward, tours, activeTour, startTour, savedStep, nextStep, prevStep, skipTour],
+    [focusRequest, openFromKeyboard, enabled, setEnabled, turnOff, introSeen, markIntroSeen, requestFocus, content, history, open, setValue, close, back, forward, tours, activeTour, startTour, savedStep, nextStep, prevStep, skipTour],
   );
 
   return <LearnContext.Provider value={api}>{children}</LearnContext.Provider>;

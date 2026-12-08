@@ -31,8 +31,8 @@ function findTarget(root: HTMLElement, target: string): HTMLElement | null {
 }
 
 /**
- * The page with Learn mode around it (#684): the real UI on the left and, when a topic is open
- * or a tour runs, the explanation sidecar on the right. The sidecar pushes the content aside;
+ * The page with Learn mode around it (#684): the real UI on the left and, while Learn is on,
+ * the explanation sidecar on the right. The sidecar pushes the content aside;
  * it never covers it. Outside Learn mode this renders the content and nothing else.
  */
 export function LearnSurface({
@@ -170,7 +170,8 @@ export function LearnSurface({
     };
   }, [step, setValue]);
 
-  const sidecarOpen = Boolean(learn && (learn.entry || learn.activeTour));
+  // The sidecar is Learn mode: open while Learn is on, closed by its ✕.
+  const sidecarOpen = enabled;
   return (
     <div className={cn("flex min-h-0 w-full flex-1", className)}>
       <style>{LEARN_CSS}</style>

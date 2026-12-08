@@ -20,6 +20,49 @@ function topicName(id: string): string {
   return id.slice(id.indexOf(":") + 1).replace(/_/g, " ");
 }
 
+/**
+ * How to use Learn. This is the only place Learn's instructions appear: in the sidecar's body
+ * the first time and whenever no topic is open, and behind the header's "?" after that.
+ */
+function LearnIntro({ id }: { id?: string }) {
+  return (
+    <ul id={id} className="list-disc space-y-1 pl-4 text-[12px]" data-testid="learn-intro">
+      <li>Click any tab, field or action to read what it means here.</li>
+      <li>On a focused control, press F1.</li>
+      <li>While this panel is open, clicks read and don&apos;t edit; tabs still switch.</li>
+      <li>Close with ✕ to turn Learn off.</li>
+    </ul>
+  );
+}
+
+/** The tour's start or resume buttons, shown with the intro. */
+function TourStart() {
+  const learn = useLearn();
+  const tour = learn?.tours[0];
+  if (!learn || !tour) return null;
+  const saved = learn.savedStep(tour.id);
+  const button =
+    "inline-flex h-8 items-center rounded border border-line bg-surface px-3 text-[12px] font-semibold text-ink hover:bg-surface-sunk focus:outline-none focus-visible:ring-2 focus-visible:ring-accent";
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {saved != null && saved > 0 ? (
+        <>
+          <button type="button" className={button} onClick={() => learn.startTour(tour.id, saved)}>
+            Resume tour (step {saved + 1} of {tour.steps.length})
+          </button>
+          <button type="button" className="h-8 rounded px-2 text-[12px] text-ink-muted hover:text-ink" onClick={() => learn.startTour(tour.id, 0)}>
+            Start over
+          </button>
+        </>
+      ) : (
+        <button type="button" className={button} onClick={() => learn.startTour(tour.id, 0)}>
+          Take the tour
+        </button>
+      )}
+    </div>
+  );
+}
+
 const navButton =
   "inline-flex h-8 items-center rounded border border-line bg-surface px-2.5 text-[12px] text-ink hover:bg-surface-sunk disabled:cursor-not-allowed disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
@@ -32,13 +75,21 @@ const navButton =
 export function LearnSidecar() {
   const learn = useLearn();
   const headingId = useId();
+  const helpId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const focusRequest = learn?.focusRequest ?? 0;
   useEffect(() => {
     if (focusRequest) headingRef.current?.focus();
   }, [focusRequest]);
+  const { entry, activeTour } = learn ?? { entry: null, activeTour: null };
+  // The intro fills the body whenever no topic is open, so the first open always shows it;
+  // after that it waits behind the header's "?".
+  const showIntro = !entry && !activeTour;
+  const markIntroSeen = learn?.markIntroSeen;
+  useEffect(() => {
+    if (showIntro) markIntroSeen?.();
+  }, [showIntro, markIntroSeen]);
   if (!learn) return null;
-  const { entry, activeTour } = learn;
   const topic = entry ? learn.topic(entry.topic) : undefined;
   const related = (topic?.related ?? []).map((id) => ({ id, topic: learn.topic(id) })).filter((r) => r.topic);
 
@@ -46,7 +97,7 @@ export function LearnSidecar() {
     if (event.key === "Escape") {
       event.stopPropagation();
       if (activeTour) learn.skipTour();
-      learn.close();
+      learn.turnOff();
     }
   };
 
@@ -55,7 +106,7 @@ export function LearnSidecar() {
       aria-labelledby={headingId}
       data-testid="learn-sidecar"
       onKeyDown={onKeyDown}
-      className="flex w-[22rem] max-w-[45vw] shrink-0 flex-col border-l border-line bg-surface-raised text-[13px] leading-snug text-ink"
+      className="flex w-[22rem] max-w-[40vw] shrink-0 flex-col border-l border-line bg-surface-raised text-[13px] leading-snug text-ink"
     >
       <div className="flex items-center gap-1.5 border-b border-line px-3 py-2">
         {/* During a tour its own Back and Next move between explanations. */}
@@ -70,13 +121,27 @@ export function LearnSidecar() {
           </>
         )}
         <span className="flex-1" />
+        {showIntro || !learn.introSeen ? null : (
+          <span className="group relative">
+            <button type="button" className={navButton} aria-label="How Learn works" aria-describedby={helpId}>
+              ?
+            </button>
+            <span
+              role="tooltip"
+              className="invisible absolute right-0 top-9 z-50 w-72 rounded border border-line bg-surface p-2.5 shadow-lg group-focus-within:visible group-hover:visible"
+            >
+              <LearnIntro id={helpId} />
+            </span>
+          </span>
+        )}
         <button
           type="button"
           className={navButton}
-          aria-label="Close the explanation"
+          aria-label="Close Learn"
+          title="Close Learn"
           onClick={() => {
             if (activeTour) learn.skipTour();
-            learn.close();
+            learn.turnOff();
           }}
         >
           ✕
@@ -107,9 +172,22 @@ export function LearnSidecar() {
       ) : null}
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
-        <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold focus:outline-none" aria-live="polite">
-          {topic?.title ?? (entry ? topicName(entry.topic) : "Explanation")}
-        </h2>
+        {showIntro ? (
+          <section aria-label="How Learn works" className="space-y-2 rounded border border-line bg-surface p-2.5">
+            {entry ? null : (
+              <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold focus:outline-none">
+                Learn
+              </h2>
+            )}
+            <LearnIntro />
+            {activeTour ? null : <TourStart />}
+          </section>
+        ) : null}
+        {entry ? (
+          <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold focus:outline-none" aria-live="polite">
+            {topic?.title ?? topicName(entry.topic)}
+          </h2>
+        ) : null}
         {!entry ? null : !topic || !(topic.line || topic.definition || topic.fixed?.length || topic.example) ? (
           <p className="text-[12px] text-ink-muted" data-testid="learn-missing">
             No explanation is served for this yet.
