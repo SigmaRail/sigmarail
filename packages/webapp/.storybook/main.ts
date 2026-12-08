@@ -18,6 +18,10 @@ const config: StorybookConfig = {
   core: {},
   async viteFinal(config, options) {
     return mergeConfig(config, {
+      // vite.config.mts defines process.env.<KEY> only for keys a .env file sets; any other key
+      // (and PUBLIC_URL, which has no VITE_ prefix) would stay a bare `process` reference and
+      // crash the page in the browser (#684). Undefined keys fall back to their defaults in env.ts.
+      define: { 'process.env': {} },
       resolve: {
         alias: {
           // Resolve stitches.config imports from radix-ui stories to dummy file

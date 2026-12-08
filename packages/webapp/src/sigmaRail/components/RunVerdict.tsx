@@ -1,4 +1,5 @@
 import type { BacktestReport } from "../types";
+import { Learnable } from "../learn/Learnable";
 
 /**
  * The top of a run's Overview (#550): the result in words and numbers, then the settings that
@@ -142,8 +143,9 @@ export function totalCosts(report: BacktestReport): { value: number; title: stri
   return fees != null ? { value: fees, title: "Fees", label: "Fees charged over the run; slippage and commission are not included." } : null;
 }
 
-function Metric({ label, value, definition, note }: { label: string; value: string; definition?: string; note?: string }) {
+function Metric({ label, value, definition, note, topic }: { label: string; value: string; definition?: string; note?: string; topic: string }) {
   return (
+    <Learnable topic={topic} value={value}>
     <div className="min-w-0" title={definition}>
       <div className="text-[10px] text-ink-muted">
         {label}
@@ -152,6 +154,7 @@ function Metric({ label, value, definition, note }: { label: string; value: stri
       <div className="text-[14px] font-semibold tabular-nums text-ink">{value}</div>
       {note ? <div className="text-[10px] text-ink-muted">{note}</div> : null}
     </div>
+    </Learnable>
   );
 }
 
@@ -178,34 +181,48 @@ export function RunVerdict({ report, trades }: { report: BacktestReport; trades:
   else
     sentence = `Returned ${pct(total)}. ${ticker ? `${ticker} as benchmark` : "The benchmark"} isn't available for this run${bench?.reason ? ` (${bench.reason.replace(/_/g, " ")})` : ""}.`;
 
-  const settings: string[] = [];
-  if (report.period?.start || report.period?.end) settings.push(`${report.period?.start || "?"} → ${report.period?.end || "?"}`);
+  // Each run setting is a Learn target (#684); the line reads the same either way.
+  const settings: [string, string][] = [];
+  if (report.period?.start || report.period?.end) settings.push(["model:run.period", `${report.period?.start || "?"} → ${report.period?.end || "?"}`]);
   const start = num(m.start_equity);
-  settings.push(start != null ? `starting equity ${money(start)}` : "starting equity not recorded");
-  settings.push(costsPhrase(report));
-  settings.push(ticker ? `benchmark ${ticker}` : "no benchmark recorded");
+  settings.push(["model:run.start_equity", start != null ? `starting equity ${money(start)}` : "starting equity not recorded"]);
+  settings.push(["model:run.costs", costsPhrase(report)]);
+  settings.push(["model:run.benchmark", ticker ? `benchmark ${ticker}` : "no benchmark recorded"]);
   const hash = report.provenance?.ir_content_hash;
-  settings.push(hash ? `strategy revision ${hash.slice(0, 12)}` : "strategy revision not recorded");
+  settings.push(["glossary:revision", hash ? `strategy revision ${hash.slice(0, 12)}` : "strategy revision not recorded"]);
 
   return (
     <section data-testid="run-verdict" className="mb-4 space-y-2 rounded border border-line bg-surface px-3 py-2.5">
-      <p data-testid="run-verdict-sentence" className="text-[13px] font-medium text-ink">{sentence}</p>
+      <Learnable topic="glossary:total_return" value={sentence}>
+        <p data-testid="run-verdict-sentence" className="text-[13px] font-medium text-ink">{sentence}</p>
+      </Learnable>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Metric label="Worst drawdown" value={drawdown != null ? pct(Math.abs(drawdown)) : "not recorded"} definition={metricDefinition(report, "max_drawdown")} />
-        <Metric label="Trades" value={trades === "loading" ? "loading…" : trades != null ? String(trades) : "not recorded"} definition="Closed trades the run recorded, each from entry to exit." />
+        <Metric topic="glossary:max_drawdown" label="Worst drawdown" value={drawdown != null ? pct(Math.abs(drawdown)) : "not recorded"} definition={metricDefinition(report, "max_drawdown")} />
+        <Metric topic="glossary:trade" label="Trades" value={trades === "loading" ? "loading…" : trades != null ? String(trades) : "not recorded"} definition="Closed trades the run recorded, each from entry to exit." />
         <Metric
+          topic="glossary:win_rate"
           label="Win rate"
           value={winRate != null ? pct(winRate, 0) : "not recorded"}
           note={WIN_RATE_BASIS.win_rate}
           definition={metricDefinition(report, "win_rate")}
         />
         <Metric
+          topic="model:run.costs"
           label={costs?.title ?? "Costs"}
           value={costs ? money(costs.value) : "not recorded"}
           definition={costs?.label}
         />
       </div>
-      <p data-testid="run-settings" className="text-[11px] text-ink-muted">{settings.join(" · ")}</p>
+      <p data-testid="run-settings" className="text-[11px] text-ink-muted">
+        {settings.map(([topic, text], i) => (
+          <span key={topic}>
+            {i ? " · " : null}
+            <Learnable topic={topic} value={text}>
+              <span>{text}</span>
+            </Learnable>
+          </span>
+        ))}
+      </p>
     </section>
   );
 }

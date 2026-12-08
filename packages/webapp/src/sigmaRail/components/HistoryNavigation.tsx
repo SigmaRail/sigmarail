@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { Button } from "@sb/webapp-core/components/ui/button";
+import { LearnButton } from "../learn/LearnButton";
 import { RuntimeStatus } from "./RuntimeStatus";
 
 function currentHistoryIndex(): number {
@@ -60,6 +61,7 @@ export function HistoryNavigation() {
         <ArrowRight className="h-4 w-4" />
       </Button>
       <RuntimeStatus />
+      <LearnButton />
     </header>
   );
 }

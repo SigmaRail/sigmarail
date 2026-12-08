@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useCurrentTenant } from "@sb/webapp-tenants/providers/currentTenantProvider/currentTenantProvider.hook";
 import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -24,6 +24,12 @@ import { AS_OF_RANGE_QUERY } from "./lib/asOfRangeQuery";
 import { NameDialog } from "./components/NameDialog";
 import { HistoryNavigation } from "./components/HistoryNavigation";
 import { FieldPickerProvider } from "./components/workbench/FieldPickerProvider";
+import { fetchV3Authoring } from "./api/strategyV3";
+import { LearnProvider } from "./learn/LearnProvider";
+import { LearnSurface } from "./learn/LearnSurface";
+import { slotTeachingFromFacts } from "./components/strategyV3/v3SlotFacts";
+import { learnContentFromSpec, specTeachingFromAuthoring } from "./learn/specContent";
+import { useCommonQuery } from "@sb/webapp-api-client/providers";
 import { chartSearch, stockChartPath, stockFromPath, type ChartOrigin, stockPath, strategyIrIdFromPath, strategyPath, tabForPath, TAB_PATHS } from "./routes";
 import { buildScreenerSearch, readScreenerState } from "./lib/screenerUrl";
 import { arrivalSelection, selectionAddress } from "./lib/screenerSelection";
@@ -160,7 +166,40 @@ function TenantBoundSigmaRailApp() {
     );
   }
 
-  return <SigmaRailAppContent />;
+  return (
+    <LearnHost>
+      <SigmaRailAppContent />
+    </LearnHost>
+  );
+}
+
+
+/**
+ * Learn mode for the whole Studio (#684), remembered per user. Its topics are the Spec text the
+ * server serves: today the field and action text of the authoring payload; the glossary and
+ * slot facts join when #680, #682 and #656 serve them (ADR 0081–0083). Studio adds none.
+ */
+function LearnHost({ children }: { children: ReactNode }) {
+  const { data: common } = useCommonQuery();
+  // The fragment-masked user still carries its id (commonQueryCurrentUserFragment).
+  const userId = (common?.currentUser as { id?: string } | null | undefined)?.id ?? null;
+  const location = useLocation();
+  const navigate = useNavigate();
+  const authoringQuery = useQuery({ queryKey: ["strategy-v3-authoring"], queryFn: fetchV3Authoring, staleTime: Infinity });
+  const content = useMemo(
+    () =>
+      learnContentFromSpec({
+        ...(authoringQuery.data ? specTeachingFromAuthoring(authoringQuery.data) : {}),
+        // Slot topics from the header copy until #656 serves them.
+        slots: slotTeachingFromFacts(),
+      }),
+    [authoringQuery.data],
+  );
+  return (
+    <LearnProvider content={content} userId={userId} route={location.pathname} navigate={navigate}>
+      {children}
+    </LearnProvider>
+  );
 }
 
 function SigmaRailAppContent() {
@@ -1040,6 +1079,7 @@ function SigmaRailAppContent() {
 
   return (
     <div className={activeTab === "charts" ? "flex min-h-full flex-col" : "flex h-full min-h-0 flex-col"}>
+      <LearnSurface>
       <HistoryNavigation />
       <NameDialog
         open={nameDialog != null}
@@ -1200,6 +1240,7 @@ function SigmaRailAppContent() {
         }
         />
       ) : null}
+      </LearnSurface>
     </div>
   );
 }
