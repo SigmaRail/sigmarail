@@ -31,6 +31,7 @@ import type {
 } from "../types";
 import { V3StrategyPanel } from "./strategyV3/V3StrategyPanel";
 import { BacktestRunSetupDialog } from "./BacktestRunSetupDialog";
+import { RunFunnelPanel } from "./runSlots/RunFunnelPanel";
 import { RunAlphaTab } from "./runSlots/RunAlphaTab";
 import { RunExecutionTab } from "./runSlots/RunExecutionTab";
 import { RunPortfolioTab } from "./runSlots/RunPortfolioTab";
@@ -568,6 +569,13 @@ function ReportPanel({
           <section className="mb-4">
             <BenchmarkComparisonPanel runId={report.run_id} />
           </section>
+
+          {/* 1a. The run as a funnel: Universe, Alpha picks, Portfolio (issue #439). */}
+          {isV3 ? (
+            <section className="mb-4">
+              <RunFunnelPanel runId={report.run_id} />
+            </section>
+          ) : null}
 
           {/* 1b. Shifted Timeline Matrix (Day 0 Baseline) */}
           <section className="mb-4">
