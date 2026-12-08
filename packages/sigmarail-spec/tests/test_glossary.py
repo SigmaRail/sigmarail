@@ -26,7 +26,9 @@ def test_entries_are_complete_and_ids_unique():
     ids = [e["id"] for e in ENTRIES]
     assert len(ids) == len(set(ids))
     for entry in ENTRIES:
-        assert set(entry) == {"id", "term", "definition", "records", "fields", "see_also"}, entry["id"]
+        required = {"id", "term", "definition", "records", "fields", "see_also"}
+        assert required <= set(entry) <= required | {"example"}, entry["id"]
+        assert entry.get("example", "x").strip(), f"{entry['id']}: empty example"
         assert re.fullmatch(r"[a-z][a-z0-9_]*", entry["id"]), entry["id"]
         assert entry["term"].strip() and entry["definition"].strip(), entry["id"]
         assert entry["records"], f"{entry['id']}: no record"

@@ -3,7 +3,8 @@
 ``glossary.json`` at the package root is the source; ``tools/build.py`` ships it as
 ``data/glossary.json``. Each entry is ``{id, term, definition, records, fields, see_also}``:
 two or three plain sentences for a person, the accepted records that decide the concept,
-the ``ns.name`` fields and action types that express it, and related entry ids.
+the ``ns.name`` fields and action types that express it, and related entry ids. An entry
+may also carry ``example``, one or two sentences with illustrative numbers (0083 rule 6).
 """
 
 from __future__ import annotations

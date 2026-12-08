@@ -278,7 +278,7 @@ class Query(graphene.ObjectType):
     sigmarail_glossary = GenericScalar(
         tenant_id=graphene.ID(required=True),
         description=(
-            "The glossary of strategy concepts (ADR 0083): {entries: [{id, term, definition, records, fields, see_also}]}. "
+            "The glossary of strategy concepts (ADR 0083): {entries: [{id, term, definition, records, fields, see_also, example?}]}. "
             "Each entry defines one concept, such as insight, target, R, data date or a run-result word, in plain sentences, "
             "with the accepted records that decide it, the fields and actions that express it, and related entry ids."
         ),

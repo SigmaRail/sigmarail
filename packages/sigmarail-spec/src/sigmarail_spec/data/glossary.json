@@ -124,6 +124,7 @@
     },
     {
       "definition": "An action that ends the slot's rules for that stock at that decision: later rules are skipped. insight, exit and exit_fraction 1 are terminal; set_stop, cooldown, target_weight and a partial exit_fraction are not.",
+      "example": "An Alpha rule that gives a breakout insight is terminal, so a lower pullback rule that also matches gives no insight for that stock; the trace lists it under also_true.",
       "fields": [
         "insight",
         "exit",
@@ -142,6 +143,7 @@
     },
     {
       "definition": "A rule's number for the order its slot tries it: highest first, then document order. It matters when a terminal action stops later rules, and when several rules set the same thing.",
+      "example": "Risk rules r0 (priority 40, sell all below the stop) and r1 (priority 30, sell a third at 2R): when both are true, r0 runs first, its exit is terminal, and r1 is skipped.",
       "fields": [],
       "id": "priority",
       "records": [
@@ -156,6 +158,7 @@
     },
     {
       "definition": "How often a rule may act: once per symbol, once per position or once per strategy, or, left out, whenever it matches. A rule that has acted is skipped later in its scope; a full close clears the once-per-position marks.",
+      "example": "A rule that moves the stop to the entry price once per position fires the first time pos.r reaches 1 and not again until a new position opens.",
       "fields": [],
       "id": "once",
       "records": [
@@ -241,6 +244,7 @@
     },
     {
       "definition": "A value that can't be computed yet, such as a 200-day average for a stock with 100 days of history. A comparison that reads it is neither true nor false, so the rule doesn't act; is_known and coalesce say what to do instead.",
+      "example": "A stock listed 120 sessions ago has no 200-day average, so row.close > row.sma200d is unknown and the rule doesn't act. is_known(row.sma200d) lets a rule say what to do instead.",
       "fields": [],
       "id": "unknown",
       "records": [
@@ -272,6 +276,7 @@
     },
     {
       "definition": "Alpha's statement that a stock shows a setup today: a direction, how many decisions it lives (period_days), an optional confidence and weight, and its setup name. It buys nothing; Portfolio rules decide what to hold. When it expires, or the stock leaves the universe, nothing is sold.",
+      "example": "An Alpha rule gives an up insight with period_days 5. It counts the decision that made it, so it lasts five decisions unless a new insight replaces it; when it ends, nothing is sold.",
       "fields": [
         "insight",
         "cand.period_days"
@@ -359,6 +364,7 @@
     },
     {
       "definition": "A sell price stored on a position, pos.stop, in raw prices. An entry's attach_stop sets the first one (pos.initial_stop) and rests a sell stop order at it once the entry fills; Risk rules set or move it with set_stop. A stop that isn't resting as an order sells only through a rule, at the next session, often below the stop.",
+      "example": "A position bought at $50 gets set_stop 46. If it closes at $45.60, a Risk rule that reads pos.stop sells it at the next open, which may be lower still.",
       "fields": [
         "pos.stop",
         "pos.initial_stop",
@@ -394,6 +400,7 @@
     },
     {
       "definition": "A position's gain in units of its first risk: (last price − entry price) ÷ (entry price − initial stop). It is unknown when the position has no initial stop.",
+      "example": "Bought at $100 with a first stop at $92: the risk is $8 a share. At a close of $116, pos.r is 2.",
       "fields": [
         "pos.r",
         "pos.initial_stop"
@@ -409,6 +416,7 @@
     },
     {
       "definition": "A count of sessions stored for a stock after a Risk rule sets it. It blocks nothing by itself; only rules that read sym.cooldown_active behave differently.",
+      "example": "A Risk rule exits and sets cooldown 10. Entry rules that require not sym.cooldown_active skip the stock for 10 sessions; rules that don't read it can buy it back the next day.",
       "fields": [
         "cooldown",
         "sym.cooldown_active"
@@ -441,6 +449,7 @@
     },
     {
       "definition": "How far the account has fallen from its peak equity, as a share of that peak: (peak − equity) ÷ peak, measured at each decision. Rules read it as acct.drawdown, for example to pause entries.",
+      "example": "Equity peaked at $120,000 and is now $102,000: acct.drawdown is 0.15. A Risk rule with acct.drawdown > 0.1 and pause_entries 30 stops new positions for 30 days.",
       "fields": [
         "acct.drawdown",
         "acct.peak_equity"
@@ -521,6 +530,7 @@
     },
     {
       "definition": "The last completed session a decision reads, the day before the decision session. Every row, market and regime value a rule reads is as of this date.",
+      "example": "A decision made before Tuesday's open reads Monday's close: Monday is the data date, Tuesday the decision session.",
       "fields": [],
       "id": "data_date",
       "records": [
