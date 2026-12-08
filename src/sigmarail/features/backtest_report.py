@@ -832,35 +832,29 @@ def _validity_warnings(
     """Return fixed, actionable warnings for unresolved validity dimensions."""
     warnings: list[dict[str, str]] = []
 
-    def add(code: str, message: str, action: str) -> None:
-        warnings.append({"code": code, "message": message, "action": action})
+    def add(code: str, message: str) -> None:
+        # #540: the action is the warning's "change" text, the same one warning_details carries.
+        warnings.append({"code": code, "message": message, "action": WARNING_GUIDE[code][1]})
 
-    add("quality_unverified", "Backtest quality has not been certified.",
-        "Review applicable data-quality and point-in-time evidence; keep this run exploratory until an authorized certification exists.")
+    add("quality_unverified", "Backtest quality has not been certified.")
     if accounting.get("status") != "reconciled":
-        add("accounting_unreconciled", "Accounting evidence is incomplete or does not reconcile.",
-            "Review accounting_reconciliation.missing_artifacts and unresolved_reasons; complete the accounting evidence contract and reconcile it.")
+        add("accounting_unreconciled", "Accounting evidence is incomplete or does not reconcile.")
     if benchmark.get("status") != "available":
-        add("benchmark_invalid_or_unavailable", "Benchmark-relative metrics are unavailable.",
-            "Review metric_metadata.benchmark.reason and provide valid, aligned benchmark evidence for the run period.")
+        add("benchmark_invalid_or_unavailable", "Benchmark-relative metrics are unavailable.")
     if benchmark.get("status") == "available" and benchmark.get("captured_with_run") is False:
         add("benchmark_read_at_report_time",
             f"Benchmark: {benchmark.get('ticker')} total return from {benchmark.get('source')}, "
-            f"read {benchmark.get('read_on')}; {BENCHMARK_READ_AT_REPORT_TIME}.",
-            "Treat benchmark-relative metrics as indicative; a re-run captures the benchmark with the run.")
+            f"read {benchmark.get('read_on')}; {BENCHMARK_READ_AT_REPORT_TIME}.")
     if costs is not None and costs.get("stated") is not True:
-        add("costs_unstated", "The run did not state fees and slippage; results are not cost-adjusted.",
-            "Re-run with explicit costAssumptions (commission_per_share, commission_minimum, slippage_bps).")
+        add("costs_unstated", "The run did not state fees and slippage; results are not cost-adjusted.")
     if price_gaps and (price_gaps.get("unsized_orders") or price_gaps.get("rejected_orders")
                        or price_gaps.get("symbols_without_price")):
         add("price_gaps",
             f"{price_gaps['unsized_orders']} order(s) could not be sized, "
             f"{price_gaps['rejected_orders']} order(s) were rejected by LEAN and "
-            f"{len(price_gaps['symbols_without_price'])} symbol(s) had sessions without a price.",
-            "Review data_quality.price_gaps: a capture row without a LEAN bar is a coverage gap (ADR 0042).")
+            f"{len(price_gaps['symbols_without_price'])} symbol(s) had sessions without a price.")
     if lineage.get("exact_reproduction_available") is not True:
-        add("historical_snapshot_incomplete", "Historical strategy or data-version evidence is incomplete.",
-            "Review provenance.strategy_lineage.missing_evidence and preserve a verified run-bound snapshot with frozen data versions.")
+        add("historical_snapshot_incomplete", "Historical strategy or data-version evidence is incomplete.")
     return warnings
 
 
@@ -1502,7 +1496,7 @@ def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
         "metric_metadata": {
             "profit_factor": derived,
             "win_rate": {"population": "LEAN portfolio statistics", "source": "strategy_runs.win_rate",
-                         "pnl_basis": "LEAN portfolio outcome classification; fees separate"},
+                         "pnl_basis": "per closing fill: realized P&L less twice that fill's fee (LEAN SecurityPortfolioModel)"},
             "closed_record_win_rate": {"population": "all closed records including zero P&L",
                                        "pnl_basis": "gross_before_fees", "source": derived["source"]},
             "average_win_loss_ratio": {"source": "summary.statistics.Profit-Loss Ratio",
