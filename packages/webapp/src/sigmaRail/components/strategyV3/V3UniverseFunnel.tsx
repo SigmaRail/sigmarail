@@ -100,6 +100,12 @@ export function V3UniverseFunnel({
           <p data-testid="v3-universe-funnel-matched" className="border-t border-line/60 py-1 text-[11px] font-semibold text-ink">
             {describeMatched(funnel)}
           </p>
+          {funnel.lines.length > 1 ? (
+            <p data-testid="v3-universe-funnel-note" className="py-1 text-[10px] text-ink-muted">
+              “Removes alone” counts the tickers that only this condition rules out, with every other condition in place, so
+              it can change when another condition changes, even one that removes none.
+            </p>
+          ) : null}
         </div>
       ) : null}
     </section>

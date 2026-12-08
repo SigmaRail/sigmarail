@@ -9,6 +9,7 @@ import {
   type AllocationDecision,
   type SlotRow,
 } from "./runSlotModel";
+import { limitWords, reasonWords, statusWords } from "./portfolioWords";
 import { useRunFactsPages } from "./useRunFactsPages";
 
 const cell = "px-2 py-1 text-right tabular-nums";
@@ -24,7 +25,7 @@ function PortfolioSession({ row }: { row: SlotRow }) {
     decisions?: AllocationDecision[];
     targets?: Record<string, number>;
   } | null;
-  const limits = Object.entries(allocation?.limits ?? {}).filter(([, v]) => v != null && typeof v !== "object");
+  const limits = limitWords(allocation?.limits);
   const targets = Object.entries(allocation?.targets ?? {}).sort((a, b) => b[1] - a[1]);
   return (
     <section data-testid="portfolio-session" aria-label={`Portfolio on ${row.session}`} className="space-y-2 rounded border border-line bg-surface px-3 py-2">
@@ -32,14 +33,8 @@ function PortfolioSession({ row }: { row: SlotRow }) {
       {row.skipped ? <p className="text-ink-muted">The session decided nothing: {row.skipped}.</p> : null}
       {!row.skipped && !allocation ? <p className="text-ink-muted">No allocation was recorded this session.</p> : null}
       {limits.length ? (
-        <p className="text-[11px] text-ink-muted">
-          Limits:{" "}
-          {limits.map(([k, v], i) => (
-            <span key={k}>
-              {i ? " · " : ""}
-              {k.replace(/_/g, " ")} <span className="font-mono text-ink">{String(v)}</span>
-            </span>
-          ))}
+        <p data-testid="portfolio-limits" className="text-[11px] text-ink-muted">
+          Limits: {limits.join("; ")}.
         </p>
       ) : null}
       {allocation?.decisions?.length ? (
@@ -61,13 +56,13 @@ function PortfolioSession({ row }: { row: SlotRow }) {
                   <td className="px-2 py-1">
                     {outcome ? OUTCOME_WORDS[outcome] : d.status}
                     {outcome && d.status !== "added" && d.status !== "skipped" && d.status !== "exited" ? (
-                      <span className="text-ink-muted"> ({d.status.replace(/_/g, " ")})</span>
+                      <span className="text-ink-muted"> ({statusWords(d.status)})</span>
                     ) : null}
                   </td>
                   <td className={cell}>{pct(d.weight)}</td>
                   <td className="px-2 py-1 text-ink-muted">
-                    {d.reason}
-                    {d.limit ? ` · limit ${d.limit.replace(/_/g, " ")}` : ""}
+                    {reasonWords(d.reason)}
+                    {d.limit === "group_limit" ? " (a group limit)" : d.limit ? ` (${d.limit.replace(/_/g, " ")})` : ""}
                   </td>
                 </tr>
               );

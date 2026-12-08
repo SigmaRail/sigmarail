@@ -3,12 +3,15 @@ import { useMemo, useState } from "react";
 import { RequestError, RequestPending } from "../RequestState";
 import { NotRecorded, RunFactsProgress } from "./RunFactsProgress";
 import { alphaSessionSummary, alphaTickerOutcome, ruleIds, type RuleTrace, type SlotRow } from "./runSlotModel";
+import { useRuleName } from "./ruleNames";
 import { useRunFactsPages } from "./useRunFactsPages";
 
 const cell = "px-2 py-1 text-right tabular-nums";
+const sentenceStart = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 function AlphaTicker({ trace }: { trace: RuleTrace }) {
   const outcome = alphaTickerOutcome(trace);
+  const ruleName = useRuleName("alpha");
   const details: string[] = [];
   if (outcome.insight?.direction) details.push(outcome.insight.direction);
   if (outcome.insight?.period_days != null) details.push(`${outcome.insight.period_days} days`);
@@ -19,7 +22,7 @@ function AlphaTicker({ trace }: { trace: RuleTrace }) {
         <span className="font-mono font-semibold text-ink">{trace.symbol}</span>
         {outcome.signalRule ? (
           <span>
-            signal from rule <span className="font-mono">{outcome.signalRule}</span>
+            signal from <span title={`rule ${outcome.signalRule}`}>{ruleName(outcome.signalRule)}</span>
             {details.length ? ` · ${details.join(" · ")}` : ""}
           </span>
         ) : (
@@ -28,13 +31,13 @@ function AlphaTicker({ trace }: { trace: RuleTrace }) {
       </div>
       {outcome.alsoTrue.length ? (
         <p className="text-[11px] text-warn">
-          Also true, shadowed by <span className="font-mono">{outcome.signalRule}</span>:{" "}
-          <span className="font-mono">{outcome.alsoTrue.join(", ")}</span>
+          Also true, shadowed by {outcome.signalRule ? ruleName(outcome.signalRule) : "the signal"}:{" "}
+          {outcome.alsoTrue.map(ruleName).join(", ")}
         </p>
       ) : null}
       {outcome.unknown.map((u) => (
         <p key={u.id} className="text-[11px] text-ink-muted">
-          Rule <span className="font-mono">{u.id}</span> could not be decided
+          <span title={`rule ${u.id}`}>{sentenceStart(ruleName(u.id))}</span> could not be decided
           {u.paths.length ? `: no value for ${u.paths.join(", ")}` : ""}.
         </p>
       ))}
@@ -73,6 +76,7 @@ export function RunAlphaTab({ runId }: { runId: string }) {
   const { query, rows } = facts;
   const [picked, setPicked] = useState<string | null>(null);
   const rules = useMemo(() => ruleIds(rows), [rows]);
+  const ruleName = useRuleName("alpha");
   const summaries = useMemo(() => rows.map(alphaSessionSummary), [rows]);
   const pickedRow = rows.find((r) => r.session === picked) ?? null;
   const anyTraces = summaries.some((s) => s.traced > 0);
@@ -121,8 +125,8 @@ export function RunAlphaTab({ runId }: { runId: string }) {
                 <th className="px-2 py-1 text-left font-medium">Session</th>
                 <th className={`${cell} font-medium`}>Traced</th>
                 {rules.map((id) => (
-                  <th key={id} className={`${cell} font-mono font-medium normal-case`}>
-                    {id}
+                  <th key={id} title={`rule ${id}`} className={`${cell} max-w-[12rem] font-medium normal-case`}>
+                    {ruleName(id)}
                   </th>
                 ))}
                 <th className={`${cell} font-medium`}>No rule matched</th>
