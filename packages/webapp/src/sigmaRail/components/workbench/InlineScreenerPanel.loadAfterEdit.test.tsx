@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 
 import { previewIr } from "../../api/screens";
@@ -115,5 +116,38 @@ describe("Loading a screen after editing another (#592)", () => {
     const after = calls().slice(before);
     expect(after.some((c) => c.includes('"limit_per_day":7') && c.includes("rs_rating"))).toBe(true);
     expect(after.filter((c) => c.includes("edited_field"))).toEqual([]);
+  });
+
+  it("keeps previewing normal edits when the parent echoes them back", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function Echoing() {
+      const [spec, setSpec] = useState(SCREEN_A);
+      return (
+        <QueryClientProvider client={client}>
+          <MemoryRouter>
+            <InlineScreenerPanel
+              spec={spec}
+              activePresetId={null}
+              asOf="2026-12-07"
+              presets={[]}
+              savedScreens={[]}
+              fields={[]}
+              onSpecChange={setSpec}
+              onSelectPreset={jest.fn()}
+              onSelectSaved={jest.fn()}
+              templateSpec={SCREEN_A}
+            />
+          </MemoryRouter>
+        </QueryClientProvider>
+      );
+    }
+    render(<Echoing />);
+    await screen.findByText("1 matches");
+    edit();
+    await settle();
+    expect(calls().some((c) => c.includes("edited_field"))).toBe(true);
+    // The echo came back and the edits stay: the editor still shows them, and nothing re-ran the old filter.
+    const last = calls()[calls().length - 1]!;
+    expect(last).toContain("edited_field");
   });
 });

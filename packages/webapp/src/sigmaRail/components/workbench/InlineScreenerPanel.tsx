@@ -325,9 +325,9 @@ export function InlineScreenerPanel({
   useEffect(() => {
     if (incomingWhere === appliedWhereRef.current) return;
     appliedWhereRef.current = incomingWhere;
-    if (addressCarriesTree.current) return; // the address wins; do not adopt the echo
     // A pending report of the previous screen's edits would overwrite the one just loaded.
     if (debounceRef.current) clearTimeout(debounceRef.current);
+    if (addressCarriesTree.current) return; // the address wins; do not adopt the echo
     editedRef.current = false;
     setWhereRoot(treeFrom(spec?.where));
     // A load can bring the same filter text the edits started from, so a new screen re-syncs too.
@@ -374,6 +374,8 @@ export function InlineScreenerPanel({
   useEffect(() => {
     addressCarriesTree.current = Boolean(initialWhere);
     if (!initialWhere) return;
+    // The address's screen replaces any edits still waiting to be reported (#592).
+    if (debounceRef.current) clearTimeout(debounceRef.current);
     appliedWhereRef.current = incomingWhereProp;
     editedRef.current = false;
     setWhereRoot(treeFrom(initialWhere));
