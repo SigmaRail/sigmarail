@@ -1,0 +1,174 @@
+"""The promotion gate and paper deployment registration for version 3 strategies (#616).
+
+ADR 0026 and strategy-editing.md section 4.4: a deployment runs the exact document its
+approval run used, stored in PostgreSQL on the run's ``WorkspaceBacktestReference``. So the
+gate checks that run, not the strategy's current revision, which may have changed since.
+Version 3 strategies have no row in ClickHouse's ``strategy_algorithm_specs``; Studio's
+schema 2 gate (``screens.live_promotion.check_promotion_gate``) reads that table and stays
+the path for every other strategy (ADR 0029: one service function per operation).
+
+PostgreSQL holds the run's job status and its stored copy and hash. ClickHouse's
+``strategy_runs`` holds the hash the runner recorded for the completed run and its metrics.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from django.http import JsonResponse
+
+from .in_process_api import InProcessResponse
+from .models import WorkspaceBacktestReference, WorkspaceStrategyReference
+
+logger = logging.getLogger(__name__)
+
+_RUN_COLUMNS = (
+    "SELECT run_id, ir_id, trimRight(CAST(ir_content_hash AS Nullable(String)), '\\0') AS ir_content_hash,"
+    "       total_return, annual_return, sharpe_ratio, max_drawdown,"
+    "       period_start, period_end, run_timestamp"
+    " FROM strategy_runs FINAL WHERE run_id = %(run_id)s LIMIT 1"
+)
+
+
+def _denied(code: str, error: str, **extra: Any) -> dict[str, Any]:
+    return {"ok": False, "code": code, "error": error, **extra}
+
+
+def _clickhouse_client():
+    from .core_data import _clickhouse_client as client
+
+    return client()
+
+
+def _backtest_report(client: Any, run_id: str) -> dict[str, Any]:
+    from sigmarail.features.backtest_report import get_backtest_report
+
+    return get_backtest_report(client, run_id)
+
+
+def _register_paper_deployment(client: Any, **kwargs: Any) -> dict[str, Any]:
+    from screens.live_promotion import register_paper_deployment
+
+    return register_paper_deployment(client, **kwargs)
+
+
+def check_v3_promotion_gate(
+    client: Any,
+    *,
+    strategy: WorkspaceStrategyReference,
+    run: WorkspaceBacktestReference,
+) -> dict[str, Any]:
+    """Whether ``run`` may approve a paper deployment of ``strategy``; same result shape as Studio's gate.
+
+    The run must belong to the strategy, its job must be done, and the hash the runner recorded
+    in ``strategy_runs`` must equal the hash of the copy stored with the run, which is the
+    document a deployment runs. The strategy's current revision is not compared.
+    """
+    run_id = (run.run_id or run.job_id or "").strip()
+    ir_id = strategy.ir_id
+    if run.ir_id != ir_id:
+        return _denied("ir_mismatch", f"run ir_id {run.ir_id!r} does not match requested {ir_id!r}")
+    if run.status != "done":
+        return _denied("job_not_done", f"backtest job status is {run.status!r}; must be 'done'",
+                       job_status=run.status)
+    stored_hash = (run.strategy_content_hash or "").strip()
+    if not stored_hash or not isinstance(run.strategy_snapshot, dict):
+        return _denied("approval_run_without_snapshot", "the approval run has no stored copy of its strategy")
+
+    rows = client.query(_RUN_COLUMNS, parameters={"run_id": run_id})
+    if not rows.result_rows:
+        return _denied("not_found", f"backtest run not found: {run_id}")
+    row = dict(zip(rows.column_names, rows.result_rows[0]))
+    if str(row.get("ir_id") or "").strip() != ir_id:
+        return _denied("ir_mismatch", f"run ir_id {row.get('ir_id')!r} does not match requested {ir_id!r}")
+    run_hash = str(row.get("ir_content_hash") or "").strip()
+    if not run_hash:
+        return _denied("run_strategy_hash_missing",
+                       "backtest run has no strategy content hash; rerun the backtest before promotion")
+    if run_hash != stored_hash:
+        return _denied("run_snapshot_mismatch",
+                       "the backtest's recorded strategy hash differs from the copy stored with the run; "
+                       "rerun the backtest before promotion")
+
+    report = _backtest_report(client, run_id)
+    report = report if isinstance(report, dict) else {}
+    return {
+        "ok": True,
+        "run_id": run_id,
+        "ir_id": ir_id,
+        "ir_content_hash": run_hash,
+        "run_summary": {
+            key: row.get(key)
+            for key in ("period_start", "period_end", "run_timestamp", "total_return",
+                        "annual_return", "sharpe_ratio", "max_drawdown")
+        },
+        "metrics": report.get("metrics"),
+        "highlights": report.get("highlights") or [],
+        # Studio's lineage warnings read the schema 2 spec stamp; a version 3 run has none.
+        "warnings": [],
+    }
+
+
+def _gate_status(code: str) -> int:
+    if code == "not_found":
+        return 404
+    if code in {"job_not_done", "ir_mismatch"}:
+        return 409
+    return 400
+
+
+def _response(payload: dict[str, Any], status: int) -> InProcessResponse:
+    return InProcessResponse(JsonResponse(payload, status=status))
+
+
+def promotion_gate_response(strategy: WorkspaceStrategyReference, run: WorkspaceBacktestReference) -> InProcessResponse:
+    """``GET live/promotion-gate`` for a version 3 strategy, answered by the bridge."""
+    try:
+        client = _clickhouse_client()
+    except RuntimeError as exc:
+        return _response({"detail": str(exc)}, 503)
+    try:
+        gate = check_v3_promotion_gate(client, strategy=strategy, run=run)
+    except Exception as exc:  # noqa: BLE001 - a warehouse failure must not read as a refusal
+        logger.exception("Promotion gate failed")
+        return _response({"detail": f"ClickHouse error: {exc}"}, 502)
+    finally:
+        client.close()
+    return _response(gate, 200 if gate.get("ok") else _gate_status(str(gate.get("code"))))
+
+
+def register_deployment_response(
+    strategy: WorkspaceStrategyReference,
+    run: WorkspaceBacktestReference,
+    *,
+    deployment_id: str,
+) -> InProcessResponse:
+    """``POST live/deployments`` for a version 3 strategy: gate the approval run, then register.
+
+    The gate result is passed to the registration, so Studio's schema 2 lookup never runs.
+    """
+    try:
+        client = _clickhouse_client()
+    except RuntimeError as exc:
+        return _response({"detail": str(exc)}, 503)
+    try:
+        gate = check_v3_promotion_gate(client, strategy=strategy, run=run)
+        if not gate.get("ok"):
+            code = str(gate.get("code"))
+            return _response({"detail": f"{code}: {gate.get('error')}", "code": code}, _gate_status(code))
+        registered = _register_paper_deployment(
+            client,
+            deployment_id=deployment_id,
+            ir_id=strategy.ir_id,
+            approval_backtest_run_id=gate["run_id"],
+            promotion_gate=gate,
+        )
+    except ValueError as exc:
+        return _response({"detail": str(exc)}, 400)
+    except Exception as exc:  # noqa: BLE001 - same mapping as Studio's deployment view
+        logger.exception("Paper deployment registration failed")
+        return _response({"detail": f"ClickHouse error: {exc}"}, 502)
+    finally:
+        client.close()
+    return _response(registered, 201)

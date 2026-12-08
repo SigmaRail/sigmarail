@@ -8,6 +8,7 @@ import re
 import socket
 import uuid
 from datetime import date
+from functools import partial
 
 from django.db import IntegrityError
 from django.db import transaction
@@ -33,7 +34,7 @@ from .models import (
     WorkspaceStrategyReference,
 )
 from .in_process_api import InProcessDispatchError, dispatch_api_request
-from . import stored_screens, strategy_store
+from . import promotion_gate, stored_screens, strategy_store
 
 logger = logging.getLogger(__name__)
 
@@ -796,6 +797,8 @@ class DomainAPIRouteView(APIView):
         broker_account_reference = None
         broker_account_created = False
         request_payload = None
+        # A version 3 promotion gate or deployment is answered here, not by Studio (#616).
+        local_upstream = None
 
         job_match = re.match(r"^backtests/jobs/([^/]+)(?:/(.*))?$", path)
         run_match = re.match(r"^backtests/runs/([^/]+)(?:/|$)", path)
@@ -882,6 +885,14 @@ class DomainAPIRouteView(APIView):
                 return Response({"detail": "Backtest record not found."}, status=status.HTTP_404_NOT_FOUND)
             if run_id and run_reference is None:
                 return Response({"detail": "Backtest record not found."}, status=status.HTTP_404_NOT_FOUND)
+            if (
+                strategy_reference is not None
+                and run_reference is not None
+                and isinstance(strategy_reference.spec, dict)
+                and is_v3_strategy(strategy_reference)
+            ):
+                # ADR 0026: the gate checks the approval run's stored copy, not the current revision.
+                local_upstream = partial(promotion_gate.promotion_gate_response, strategy_reference, run_reference)
 
         # Backtest submission, optimizer launch, and paper deployment accept a
         # strategy ID in the request body instead of the URL. Keep those write
@@ -1202,6 +1213,13 @@ class DomainAPIRouteView(APIView):
                             status=status.HTTP_409_CONFLICT,
                         )
                     forwarded_content = json.dumps(request_payload, separators=(",", ":")).encode("utf-8")
+                    if is_v3_strategy(strategy_reference):
+                        local_upstream = partial(
+                            promotion_gate.register_deployment_response,
+                            strategy_reference,
+                            approval_run_reference,
+                            deployment_id=deployment_id,
+                        )
 
         strategy_match = re.match(r"^/api/backtests/specs/([^/]+)(?:/|$)", request.path_info)
         if strategy_match:
@@ -1235,7 +1253,7 @@ class DomainAPIRouteView(APIView):
 
         headers = {name: value for name in self.request_headers if (value := request.headers.get(name)) is not None}
         try:
-            upstream = dispatch_api_request(
+            upstream = local_upstream() if local_upstream is not None else dispatch_api_request(
                 request.method,
                 request.get_full_path().split("?", 1)[0],
                 query=request.META.get("QUERY_STRING", ""),
@@ -1253,6 +1271,8 @@ class DomainAPIRouteView(APIView):
             backtest_reference.delete()
         if deployment_reference_created and deployment_reference is not None and upstream.status_code >= 400:
             deployment_reference.delete()
+            # A refused registration leaves no record to update below.
+            deployment_reference = None
         if broker_account_reference is not None and request.method == "POST" and upstream.status_code >= 400:
             if broker_account_created:
                 broker_account_reference.delete()
