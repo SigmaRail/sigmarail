@@ -1,0 +1,149 @@
+import type { BacktestReport } from "../types";
+
+/**
+ * The top of a run's Overview (#550): the result in words and numbers, then the settings that
+ * decide whether two runs can be compared. Every value is one the report served; a value the
+ * run didn't record reads as not recorded, never as zero (principles: missing is unknown).
+ */
+
+const pct = (v: number, digits = 1) => `${(v * 100).toFixed(digits)}%`;
+const signedPts = (v: number) => `${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)} points`;
+const money = (v: number, digits = 2) => `$${v.toLocaleString(undefined, { maximumFractionDigits: digits })}`;
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+/** One-line definitions for metrics the report serves no definition for. */
+const LOCAL_DEFINITIONS: Record<string, string> = {
+  total_return: "The portfolio's net return over the run, after fees.",
+  annual_return: "Total return compounded to a yearly rate.",
+  max_drawdown: "The largest fall in equity from a previous high.",
+  win_rate: "The share of closing fills that made money after fees.",
+  sharpe_ratio: "Return per unit of volatility, annualised, as LEAN computes it.",
+  sortino_ratio: "Like Sharpe, but counting only downside volatility.",
+  profit_factor: "Gross profit of winning trades divided by gross loss of losing trades.",
+  average_win_loss_ratio: "Average winning trade divided by the average losing trade's size.",
+  total_orders: "Orders the run placed, filled or not.",
+  total_fees: "Fees charged over the run, separate from trade P&L.",
+  start_equity: "The portfolio's value when the run started.",
+  end_equity: "The portfolio's value when the run ended.",
+  alpha: "Return not explained by the benchmark, as LEAN computes it.",
+  beta: "How much the portfolio moved with the benchmark.",
+  information_ratio: "Excess return over the benchmark per unit of tracking error.",
+};
+
+/** The definition of a headline metric: the report's own, else a plain local one. */
+export function metricDefinition(report: BacktestReport, key: string): string | undefined {
+  return report.rate_definitions?.[`metrics.${key}`] ?? LOCAL_DEFINITIONS[key];
+}
+
+/** Calendar days the run's period spans, or null when it has no full period. */
+export function runDays(report: BacktestReport): number | null {
+  const start = report.period?.start ? Date.parse(report.period.start) : NaN;
+  const end = report.period?.end ? Date.parse(report.period.end) : NaN;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
+  return Math.round((end - start) / 86_400_000) + 1;
+}
+
+/** A label for annual return that says when it is scaled up from a run shorter than a year. */
+export function annualReturnLabel(report: BacktestReport): string {
+  const days = runDays(report);
+  return days != null && days < 365 ? `Annual return (annualised from ${days} days)` : "Annual return";
+}
+
+type Benchmark = { ticker?: string | null; status?: string | null; reason?: string | null };
+
+function benchmarkOf(report: BacktestReport): Benchmark | null {
+  const b = report.metric_metadata?.benchmark;
+  return b && typeof b === "object" ? (b as Benchmark) : null;
+}
+
+/** What the run's costs were, in one phrase, from the recorded cost model. */
+export function costsPhrase(report: BacktestReport): string {
+  const costs = report.costs;
+  if (!costs) return "costs not reported";
+  if (costs.stated !== true) return "no cost model recorded: fees and slippage unknown";
+  if (costs.terms) return "costs as stated expressions (commission, fees, slippage)";
+  const parts: string[] = [];
+  const perShare = num(costs.commission_per_share);
+  const minimum = num(costs.commission_minimum);
+  const slip = num(costs.slippage_bps);
+  if (perShare != null) parts.push(`commission ${money(perShare, 4)}/share${minimum != null ? `, ${money(minimum)} minimum` : ""}`);
+  if (slip != null) parts.push(`slippage ${slip} bps`);
+  return parts.length ? parts.join("; ") : "costs stated";
+}
+
+/** Total costs charged over the run, as recorded: the cost totals, else the fees. */
+export function totalCosts(report: BacktestReport): { value: number; label: string } | null {
+  const totals = report.costs?.totals;
+  if (totals) {
+    const sum = (num(totals.slippage) ?? 0) + (num(totals.commission) ?? 0) + (num(totals.fees) ?? 0);
+    return { value: sum, label: "total costs (slippage, commission and fees)" };
+  }
+  const fees = num(report.metrics?.total_fees);
+  return fees != null ? { value: fees, label: "fees" } : null;
+}
+
+function Metric({ label, value, definition }: { label: string; value: string; definition?: string }) {
+  return (
+    <div className="min-w-0" title={definition}>
+      <div className="text-[10px] text-ink-muted">
+        {label}
+        {definition ? <span className="ml-1 cursor-help text-ink-faint" aria-label={`${label}: ${definition}`}>ⓘ</span> : null}
+      </div>
+      <div className="text-[14px] font-semibold tabular-nums text-ink">{value}</div>
+    </div>
+  );
+}
+
+export function RunVerdict({ report, tradeCount }: { report: BacktestReport; tradeCount?: number | null }) {
+  if (report.status === "failed") {
+    const cause = report.failure?.cause ?? report.failure?.error_message;
+    return (
+      <section data-testid="run-verdict" className="mb-4 rounded border border-danger/30 bg-danger-soft px-3 py-2.5 text-[12px]">
+        <p className="font-semibold text-danger">This run failed, so it has no results.</p>
+        {cause ? <p className="mt-1 text-ink">{String(cause)}</p> : null}
+      </section>
+    );
+  }
+  const m = report.metrics ?? {};
+  const total = num(m.total_return);
+  const benchReturn = num(m.benchmark_return);
+  const relative = num(m.relative_return);
+  const drawdown = num(m.max_drawdown);
+  const winRate = num(m.win_rate);
+  const bench = benchmarkOf(report);
+  const ticker = bench?.ticker ?? null;
+  const costs = totalCosts(report);
+
+  let sentence: string;
+  if (total == null) sentence = "The run recorded no total return.";
+  else if (benchReturn != null && relative != null)
+    sentence = `Returned ${pct(total)} against ${pct(benchReturn)} for ${ticker ?? "the benchmark"} over the same sessions (${signedPts(relative)}).`;
+  else
+    sentence = `Returned ${pct(total)}. ${ticker ? `${ticker} as benchmark` : "The benchmark"} isn't available for this run${bench?.reason ? ` (${bench.reason.replace(/_/g, " ")})` : ""}.`;
+
+  const settings: string[] = [];
+  if (report.period?.start || report.period?.end) settings.push(`${report.period?.start || "?"} → ${report.period?.end || "?"}`);
+  const start = num(m.start_equity);
+  settings.push(start != null ? `starting equity ${money(start)}` : "starting equity not recorded");
+  settings.push(costsPhrase(report));
+  settings.push(ticker ? `benchmark ${ticker}` : "no benchmark recorded");
+  const hash = report.provenance?.ir_content_hash;
+  settings.push(hash ? `strategy revision ${hash.slice(0, 12)}` : "strategy revision not recorded");
+
+  return (
+    <section data-testid="run-verdict" className="mb-4 space-y-2 rounded border border-line bg-surface px-3 py-2.5">
+      <p data-testid="run-verdict-sentence" className="text-[13px] font-medium text-ink">{sentence}</p>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Metric label="Worst drawdown" value={drawdown != null ? pct(Math.abs(drawdown)) : "not recorded"} definition={metricDefinition(report, "max_drawdown")} />
+        <Metric label="Trades" value={tradeCount != null ? String(tradeCount) : "not recorded"} definition="Closed trades the run recorded, each from entry to exit." />
+        <Metric label="Win rate" value={winRate != null ? pct(winRate, 0) : "not recorded"} definition={metricDefinition(report, "win_rate")} />
+        <Metric
+          label="Costs"
+          value={costs ? money(costs.value) : "not recorded"}
+          definition={costs ? `The run's ${costs.label}.` : undefined}
+        />
+      </div>
+      <p data-testid="run-settings" className="text-[11px] text-ink-muted">{settings.join(" · ")}</p>
+    </section>
+  );
+}
