@@ -30,27 +30,42 @@ function isLater(next: Row, current: Row): boolean {
 }
 
 /**
- * One row per order, in the order each first appears, holding its latest event. A row with no
+ * One row per order, in the order each first appears, holding its latest event (its status). When
+ * the order filled in more than one event, or was cancelled after a partial fill, the row carries
+ * all its fills: the summed filled quantity, the quantity-weighted fill price, and the last fill's
+ * time (as `time` and `lastFillTime`), so the fill is not lost behind a later status. A row with no
  * order id is kept as it is (it can't be grouped, so it is not merged with anything).
  */
 export function latestOrderEvents(rows: unknown[]): Row[] {
-  const out: Row[] = [];
+  const latest: Row[] = [];
+  const fills: { qty: number; cost: number; time: number | null }[] = [];
   const at = new Map<string, number>();
   for (const raw of rows) {
     if (!raw || typeof raw !== "object") continue;
     const row = raw as Row;
     const key = orderKey(row);
-    if (key == null) {
-      out.push(row);
-      continue;
-    }
-    const i = at.get(key);
+    let i = key == null ? undefined : at.get(key);
     if (i == null) {
-      at.set(key, out.length);
-      out.push(row);
-    } else if (isLater(row, out[i]!)) {
-      out[i] = row;
+      i = latest.length;
+      if (key != null) at.set(key, i);
+      latest.push(row);
+      fills.push({ qty: 0, cost: 0, time: null });
+    } else if (isLater(row, latest[i]!)) {
+      latest[i] = row;
+    }
+    const qty = num(row.fillQuantity);
+    const price = num(row.fillPrice);
+    if (qty != null && qty !== 0 && price != null && price > 0) {
+      const f = fills[i]!;
+      f.qty += qty;
+      f.cost += Math.abs(qty) * price;
+      const t = num(row.time);
+      if (t != null && (f.time == null || t > f.time)) f.time = t;
     }
   }
-  return out;
+  return latest.map((row, i) => {
+    const f = fills[i]!;
+    if (f.qty === 0) return row;
+    return { ...row, fillQuantity: f.qty, fillPrice: f.cost / Math.abs(f.qty), time: f.time ?? row.time, lastFillTime: f.time ?? row.time };
+  });
 }

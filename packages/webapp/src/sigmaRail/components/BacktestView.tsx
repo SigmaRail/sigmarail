@@ -395,11 +395,17 @@ function ReportPanel({
   // One row per order with its latest status, not one per order event (#578).
   const orderRows = useMemo(() => latestOrderEvents(ordersQuery.data?.orders ?? []), [ordersQuery.data?.orders]);
   /** What clicking an order opens: its trade when one matches, else the order's own details. */
-  const orderOpensLabel = (row: Record<string, unknown>, sym: string) => {
-    if (!sym || sym === "—") return "No details";
+  const orderLabels = useMemo(() => {
     const allTrades = [...(closedTradesQuery.data?.trades ?? []), ...(closedTradesQuery.data?.open_trades ?? [])];
-    return tradeForOrder(row, sym, allTrades) ? "Open trade" : "Open order details";
-  };
+    return new Map(
+      orderRows.map((row) => {
+        const sym = String(row.symbolValue ?? row.Symbol ?? row.symbol ?? "—");
+        const label = !sym || sym === "—" ? "No details" : tradeForOrder(row, sym, allTrades) ? "Open trade" : "Open order details";
+        return [row, label] as const;
+      }),
+    );
+  }, [orderRows, closedTradesQuery.data]);
+  const orderOpensLabel = (row: Record<string, unknown>, _sym: string) => orderLabels.get(row) ?? "Open order details";
 
   const selectOrder = (
     row: Record<string, unknown>,

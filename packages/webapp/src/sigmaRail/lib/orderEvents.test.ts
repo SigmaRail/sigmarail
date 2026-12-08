@@ -38,4 +38,15 @@ describe("orders log, one row per order (#578)", () => {
     expect(rows.map((r) => r.status)).toEqual(["filled", "filled"]);
     expect(rows).toHaveLength(2);
   });
+
+  it("keeps a partial fill behind a later status: summed quantity, weighted price, last fill time", () => {
+    const part = (eventId: number, status: string, time: number, fillQuantity: number, fillPrice: number) => ({
+      ...ev(5, eventId, status, time, fillPrice),
+      fillQuantity,
+    });
+    const [filled] = latestOrderEvents([part(1, "submitted", 100, 0, 0), part(2, "partiallyFilled", 200, 50, 10), part(3, "filled", 300, 50, 11)]);
+    expect(filled).toMatchObject({ status: "filled", fillQuantity: 100, fillPrice: 10.5, time: 300, lastFillTime: 300 });
+    const [cancelled] = latestOrderEvents([part(1, "submitted", 100, 0, 0), part(2, "partiallyFilled", 200, -40, 20), part(3, "canceled", 400, 0, 0)]);
+    expect(cancelled).toMatchObject({ status: "canceled", fillQuantity: -40, fillPrice: 20, time: 200 });
+  });
 });
