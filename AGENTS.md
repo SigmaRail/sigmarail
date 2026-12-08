@@ -107,9 +107,9 @@ and one goal. Every role follows these rules:
   record what is held and why, and carry on.
 - **Claim before you start.** The Lead claims a goal with `scripts/agent-board.py claim <issue>
   <type>/<issue>-<slug> --session "Lead: <goal>" --area <area>`. It creates the branch and fails if
-  the issue is taken; until #707, remove the worktree it also creates (per-task worktrees are retired) and
-  run `git switch <branch>` in the work folder. Session names stay out of issues, pull requests and commits, because the repository is
-  public.
+  the issue is taken. Until #707, remove the worktree it also creates (per-task worktrees are
+  retired) and run `git switch <branch>` in the work folder. Session names stay out of issues,
+  pull requests and commits, because the repository is public.
 - **Deliver to the goal.** A developer is done with its part when focused tests pass locally,
   its paths are committed, and its reviewers say usable; it tells the Lead with the status block.
   The goal's pull request says `Closes #<n>` for each issue. Post status blocks on it with links,

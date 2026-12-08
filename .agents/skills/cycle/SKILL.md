@@ -75,7 +75,7 @@ Once each cycle, ask the Product designer for a sweep (sweep mode in the role fi
 
 With every box on the checklist ticked, squash-merge with a clean message: `gh pr merge --squash --match-head-commit <reviewed sha> --subject "<goal> (#<n>)"`. Never merge red. After a merge, an open record branch merges `origin/main` and re-runs CI.
 
-Design records: the Architect opens them as Proposed. You accept a record when the `scope-critic` says `BUILD NOW` and the `spec-checker` finds no conflict and no owner needed; a removal, rename or redefinition of a contract surface goes to the owner (ADR 0066). Pushback on the guidelines goes to the owner.
+Design records: the Architect commits them as Proposed on the goal branch, and they land with the goal's pull request (ADR 0085 rule 7); accept each before the goal merges. You accept a record when the `scope-critic` says `BUILD NOW` and the `spec-checker` finds no conflict and no owner needed; a removal, rename or redefinition of a contract surface goes to the owner (ADR 0066). Pushback on the guidelines goes to the owner.
 
 ## 4. Deploy and verify
 
