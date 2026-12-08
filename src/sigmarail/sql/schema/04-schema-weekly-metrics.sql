@@ -62,6 +62,10 @@ SETTINGS index_granularity = 8192;
 -- is <= max(trading date) in daily_price_sequence. This avoids publishing a partial in-flight
 -- week that would change every session (US equities: Mon+4 targets end-of-week bar).
 --
+-- WHOLE WEEKS AT CHUNK EDGES: the view writes weeks up to toMonday(chunk_end_date), so it reads
+-- source rows to that week's Sunday (Monday + 6 days). A chunk ending mid-week still writes the
+-- week from all of its sessions, not from those up to chunk_end_date (#487).
+--
 DROP VIEW IF EXISTS xform_weekly_metrics;
 
 CREATE VIEW IF NOT EXISTS xform_weekly_metrics (
@@ -126,13 +130,13 @@ source_freshness_check AS (
         SELECT p.ticker, p.lastupdated
         FROM sep AS p FINAL
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
-        WHERE p.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date'))
+        WHERE p.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date')) + INTERVAL 6 DAY
           AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
         UNION ALL
         SELECT p.ticker, p.lastupdated
         FROM sfp AS p FINAL
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
-        WHERE p.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date'))
+        WHERE p.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date')) + INTERVAL 6 DAY
           AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
     ) s
     GROUP BY ticker
@@ -169,14 +173,14 @@ price_data_with_adjustments AS (
             p.ticker, p.date, p.open, p.high, p.low, p.close, p.volume, p.closeadj
         FROM sep AS p FINAL
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
-        WHERE p.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date'))
+        WHERE p.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date')) + INTERVAL 6 DAY
           AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
         UNION ALL
         SELECT
             p.ticker, p.date, p.open, p.high, p.low, p.close, p.volume, p.closeadj
         FROM sfp AS p FINAL
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
-        WHERE p.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date'))
+        WHERE p.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date')) + INTERVAL 6 DAY
           AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
     ) p
     -- NEW: Only process tickers that need updating
