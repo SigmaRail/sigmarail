@@ -68,8 +68,9 @@ amending [ADR 0065](docs/adr/0065-two-issue-threads-and-owner-approvals.md)):
 
 - **Lead:** holds the only queue, runs the `cycle` and `research-cycle` skills, gives each role its
   next item, routes owner feedback, merges. Never builds.
-- **Developer:** all code, following the `quant-developer` or `data-engineer` playbook by area; runs
-  port 4300.
+- **Area developers:** one per code area, never two in one area: UI (`packages/webapp/`); Spec and backend (`packages/sigmarail-spec/`, `packages/backend/apps/sigmarail_bridge/`); MCP (`packages/mcp-server/`); data (`src/sigmarail/`); LEAN runtime (`src/sigmarail_lab/`, `trading_lab/`, the Lean fork). The paths in `SOURCES` (`packages/sigmarail-spec/tools/build.py`) count as one area. The Lead starts
+  one when that area has queued work, paced to the Mac's load. Each follows the `quant-developer`
+  or `data-engineer` playbook. The UI developer runs port 4300.
 - **Product designer:** UI quality; reviews on 4300.
 - **Architect:** one design record at a time, process changes, and domain truth: teaching text says
   what the runtime really does (checked with a `lean-quant-expert` subagent when in doubt).
@@ -78,7 +79,7 @@ amending [ADR 0065](docs/adr/0065-two-issue-threads-and-owner-approvals.md)):
 Fresh subagents do the independent checks: reviewer, spec-checker, scope-critic, verifier,
 ci-triage, focused-test, repo-search. The research desk (researcher, risk, execution-analyst,
 validator) is dormant until the Lead runs a research cycle. In flight at once: one design record
-and one build. Every role follows these rules:
+and one build per area. Every role follows these rules:
 
 - **One item, end to end.** Its done criteria are the contract. Anything found outside them
   becomes a new issue for the Lead to queue, not extra work. Don't start work or open a design
@@ -87,7 +88,7 @@ and one build. Every role follows these rules:
   checks as fresh subagents given only their brief; never check your own work in your own
   context.
 - **Review live on port 4300.** It serves one branch's Vite dev server against the live backend,
-  at turnip:8445 on the tailnet (#690). The Developer runs it. When a build has something to see, put it there with a draft pull request and message the
+  at turnip:8445 on the tailnet (#690). Only the UI developer changes what runs there; other developers ask it to host their branch. When a build has something to see, put it there with a draft pull request and message the
   reviewers: the Product designer always, the Architect for Spec or record text, the Lead in one
   line. Reviewers reply to the developer within the hour; fix live and ping again.
 - **Everyone talks to everyone directly** about the item at hand, in short messages with links. Decisions

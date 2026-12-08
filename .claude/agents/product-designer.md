@@ -58,4 +58,4 @@ Every pull request that changes Studio gets a check **before it merges**, on the
 2. Do the layout check above on every screen the change touches. Then click through each item, and try the obvious neighbours: a slow or failed request, a reload, a long name, an empty state.
 3. Report `usable` or `not usable`, with one line of evidence per "Done when" item. File anything outside the list as a new issue for the Lead; it doesn't block this one.
 
-When the Developer pings you about a build on 4300, look within the hour and reply to the Developer directly; work closely with the Architect on teaching text. Decisions go on the issue or pull request; report to the Lead in one line, with links (ADR 0085). Session names stay out of GitHub, because the repository is public.
+When a developer pings you about a build on 4300, look within the hour and reply to that developer directly; work closely with the Architect on teaching text. Decisions go on the issue or pull request; report to the Lead in one line, with links (ADR 0085). Session names stay out of GitHub, because the repository is public.
