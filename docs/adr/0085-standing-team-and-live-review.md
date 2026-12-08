@@ -8,13 +8,19 @@
 
 ## Decision
 
-1. **Standing roles, not a session per issue.** One session each: Lead, Developer, Product designer, Architect, Operator. The Lead gives each role its next item from the one queue (0065 rule 1). In flight at once: one design record and one build.
-   - The **Developer** writes all code, following the `quant-developer` or `data-engineer` playbook by area. One developer means one writer on 4300 and no conflicting branches.
-   - The **Architect** writes one record at a time and the team's process changes, and owns domain truth: every piece of teaching text says what the runtime really does, checked with a `lean-quant-expert` subagent when in doubt.
-   - **Fresh subagents** do the independent checks: reviewer, spec-checker, scope-critic, verifier, ci-triage, focused-test, repo-search.
-   - The **research desk** (researcher, risk, execution-analyst, validator) is dormant until the Lead runs a research cycle.
-2. **Port 4300 is the live review slot** (#690): a branch's Vite dev server against the live backend, served on the tailnet at turnip:8445. One branch holds it, and the Developer runs it.
-3. **Review on the spot.** When a build has something to see, the developer puts it on 4300 with a draft pull request and messages the reviewers directly: the Product designer always, the Architect for Spec or record text, the Lead in one line. Reviewers look within the hour and reply to the developer. The developer fixes live and pings again. When the reviewers say usable, the developer marks the pull request ready; the Lead runs the reviewer subagent and merges on green. A change with nothing to see skips 4300 and goes straight to ready.
+1. **Standing roles, not a session per issue.** The Lead gives each role its next item from the one queue (0065 rule 1). In flight at once: one design record and one build. Who covers what:
+
+   | Kind | Who | Duty |
+   |---|---|---|
+   | Standing role (one session each) | Lead | queue, routing, merge; never builds or designs |
+   | | Developer | all code, by the `quant-developer` or `data-engineer` playbook by area; the only writer on 4300 |
+   | | Product designer | UI quality; reviews on 4300 |
+   | | Architect | one record at a time, process changes, and domain truth: teaching text says what the runtime really does, checked with a `lean-quant-expert` subagent when in doubt |
+   | | Operator | production only |
+   | Fresh subagent, for independent checks | reviewer, spec-checker, scope-critic, verifier, ci-triage, focused-test, repo-search | one brief each, never the author's context |
+   | Research desk, dormant until a research cycle | researcher, risk, execution-analyst, validator | per the `research-cycle` skill |
+2. **Port 4300 is the live review slot** (#690): a branch's Vite dev server against the live backend, served on the tailnet at turnip:8445. One branch holds it. The Developer runs it; there is no hand-over between developers.
+3. **Review on the spot.** When a build has something to see, the Developer puts it on 4300 with a draft pull request and messages the reviewers directly: the Product designer always, the Architect for Spec or record text, the Lead in one line. Reviewers look within the hour and reply to the Developer. The Developer fixes live and pings again. When the reviewers say usable, the Developer marks the pull request ready; the Lead runs the reviewer subagent and merges on green. A change with nothing to see skips 4300 and goes straight to ready.
 4. **Everyone talks to everyone directly** about the item at hand, the designer and Architect closely, in short messages with links. Decisions go on the issue or pull request, never only in a message.
 5. **Owner feedback goes to the Lead,** who routes it to the owning role within minutes. The Lead never builds or designs.
 
