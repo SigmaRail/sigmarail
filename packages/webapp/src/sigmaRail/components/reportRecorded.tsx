@@ -6,6 +6,7 @@ import {
   DialogTitle,
 } from "@sb/webapp-core/components/ui/dialog";
 
+import type { ClosedTradeItem } from "../types";
 import type { CandidateItem } from "./workbench/UniversalCandidateExplorer";
 
 const DECISIONS = new Set<NonNullable<CandidateItem["decision"]>>(["bought", "rejected_risk", "passed_rank", "holding", "none"]);
@@ -132,4 +133,39 @@ export function OrderDetailsDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+/** An order row's event time in ms: LEAN's order events carry `time` in seconds (or ms). */
+export function orderTimeMs(row: Record<string, unknown>): number | null {
+  const raw = row.time;
+  if (typeof raw === "string" && raw.trim() && Number.isNaN(Number(raw))) {
+    const parsed = Date.parse(raw);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  const n = finite(raw);
+  if (n == null || n <= 0) return null;
+  return n > 1e12 ? n : n * 1000;
+}
+
+const SAME_MOMENT_MS = 1000;
+
+/**
+ * The trade an order belongs to (#560): the one trade in the order's symbol whose entry and exit
+ * contain the order's event time (a fill is recorded at the moment its trade opens or closes; an
+ * open trade has no exit). No time, no trade, or more than one trade means no match, and the
+ * order's own details are shown instead: a trade is never picked by symbol alone.
+ */
+export function tradeForOrder(row: Record<string, unknown>, symbol: string, trades: ClosedTradeItem[]): ClosedTradeItem | null {
+  const t = orderTimeMs(row);
+  if (t == null) return null;
+  const sym = symbol.toUpperCase();
+  const matches = trades.filter((trade) => {
+    if (trade.symbol.toUpperCase() !== sym) return false;
+    const entry = Date.parse(trade.entry_time);
+    if (!Number.isFinite(entry)) return false;
+    const exit = trade.exit_time ? Date.parse(trade.exit_time) : Infinity;
+    if (Number.isNaN(exit)) return false;
+    return entry - SAME_MOMENT_MS <= t && t <= exit + SAME_MOMENT_MS;
+  });
+  return matches.length === 1 ? matches[0]! : null;
 }
