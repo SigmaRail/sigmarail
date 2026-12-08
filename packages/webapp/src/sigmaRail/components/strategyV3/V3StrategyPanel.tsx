@@ -42,6 +42,11 @@ import { clearDraft, clearOwnDraft, draftKey, parseDraft, readDraft, TAB_ID, wri
 import { describeTabChanges, mergeOtherTab, otherTabEdits } from "./v3Tabs";
 import { currentDescriptions, currentDiagnostics } from "./v3Descriptions";
 
+/** What a draft holds, whichever tab wrote it and when. */
+function draftContent(draft: V3Draft): string {
+  return canonical({ doc: draft.doc, base: draft.base, baseHash: draft.baseHash });
+}
+
 const LOADED_NOTICE = "Loaded the other tab's edits";
 const LOADED_INTO_YOURS = `${LOADED_NOTICE} into yours.`;
 
@@ -157,6 +162,10 @@ export function V3StrategyPanel({
   const [draftOffer, setDraftOffer] = useState<V3Draft | null>(null);
   /** Edits to this strategy made in another tab, offered until the author loads or declines them (#476). */
   const [otherTab, setOtherTab] = useState<V3Draft | null>(null);
+  /** Counts the other tab clearing the stored draft, so edits this tab skipped as already stored are written (#533). */
+  const [storedCleared, setStoredCleared] = useState(0);
+  /** The stored draft this tab took as its own instead of writing the same edits again (#533). */
+  const adoptedDraft = useRef<string | null>(null);
   /** The Run backtest dialog for this saved strategy (#506, #436). */
   const [runOpen, setRunOpen] = useState(false);
 
@@ -421,8 +430,15 @@ export function V3StrategyPanel({
     cancelDraftWrite();
     if (draftOffer || !savedDoc || !base) return;
     if (!dirty) {
-      // Another tab's unsaved edits may be stored under the same key: leave those (issue #476).
-      if (!otherTab) clearOwnDraft(draftId);
+      // Another tab's unsaved edits may be stored under the same key: leave those (issue #476),
+      // unless this tab took that draft as its own. Should that tab still be open, it writes its
+      // edits again when the draft goes, and this tab is offered them (issue #533).
+      if (!otherTab) {
+        clearOwnDraft(draftId);
+        const stored = readDraft(draftId);
+        if (stored && adoptedDraft.current === draftContent(stored)) clearDraft(draftId);
+      }
+      adoptedDraft.current = null;
       return;
     }
     const draft: V3Draft = {
@@ -431,6 +447,18 @@ export function V3StrategyPanel({
       baseHash: draftId ? base.hash : null,
       savedAt: new Date().toISOString(),
     };
+    // The same edits are stored already, perhaps by the other tab after loading this one's: writing
+    // them again would only tell the other tab, which would answer in kind, over and over, and each
+    // write there would cancel a newer edit waiting here to be written (issue #533).
+    // This tab takes that draft as its own, so reverting here clears it even if the tab that
+    // wrote it (or an earlier load of this page) is gone. Only for a saved strategy, whose key
+    // this tab hears cleared.
+    const stored = draftId ? readDraft(draftId) : null;
+    if (!otherTab && stored && draftContent(stored) === draftContent(draft)) {
+      adoptedDraft.current = draftContent(stored);
+      return;
+    }
+    adoptedDraft.current = null;
     if (otherTab) {
       // While another tab's edits are on offer, this tab's are held, not written over theirs;
       // they are still written if this page goes away before the author chooses (issue #476).
@@ -439,7 +467,7 @@ export function V3StrategyPanel({
     }
     const timer = window.setTimeout(flushDraftWrite, DRAFT_WRITE_MS);
     pendingDraft.current = { id: draftId, draft, timer };
-  }, [draftOffer, otherTab, savedDoc, base, dirty, draftId, cancelDraftWrite, flushDraftWrite]);
+  }, [draftOffer, otherTab, savedDoc, base, dirty, draftId, cancelDraftWrite, flushDraftWrite, storedCleared]);
 
   const restoreDraft = useCallback(() => {
     const draft = draftOffer;
@@ -478,6 +506,7 @@ export function V3StrategyPanel({
       if (!draft) {
         // The other tab saved or discarded its edits: what it saved arrives through the head.
         setOtherTab(null);
+        setStoredCleared((n) => n + 1);
         checkHead();
         return;
       }

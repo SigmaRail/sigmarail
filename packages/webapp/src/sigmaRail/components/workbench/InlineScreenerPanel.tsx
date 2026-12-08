@@ -334,6 +334,10 @@ export function InlineScreenerPanel({
   // Current query spec derived from the screen tree, sort terms, and limit
   const querySpec = buildSpec(spec, stripIds(whereRoot), sortBy, activeLimit);
   const querySpecKey = JSON.stringify(querySpec);
+  // Another date, screen or preset gives other results: a summary left open would describe the old ones (#528).
+  useEffect(() => {
+    setQuickTickerState(null);
+  }, [asOf, querySpecKey, activePresetId]);
   const chartOrigin = useMemo(
     () => screenLinkOrigin(querySpec, originScreen),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -902,6 +906,7 @@ export function InlineScreenerPanel({
                   tickerLink={{
                     asOf,
                     from: chartOrigin,
+                    title: `${r.ticker} summary for ${asOf}; open in a new tab for the full chart`,
                     // The card is selected for the membership chart, as a click on it does, and its summary opens.
                     onOpen: (ticker) => {
                       setSelectedTicker(ticker.trim().toUpperCase());

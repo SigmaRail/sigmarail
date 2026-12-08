@@ -193,3 +193,29 @@ def test_value_reads_of_replacing_tables_are_deduplicated():
                 reads += 1
                 assert "FINAL" in match.group(1), f"{table} read without FINAL: {match.group(0)}"
     assert reads >= 8
+
+
+def test_the_snapshot_reads_only_the_tickers_classification():
+    """#524: the as-of snapshot's classification subquery is filtered to the one ticker. Unfiltered,
+    it grouped every ticker's classification history (about 12 million rows) into the ASOF join
+    on every chart open, which took about 7 s."""
+    class Client:
+        def __init__(self):
+            self.snapshot = None
+
+        def query(self, sql, parameters=None):
+            if "SELECT\n        p.ticker" in sql:
+                self.snapshot = (sql, parameters)
+                return type("Result", (), {"result_rows": [], "column_names": []})()
+            return type("Result", (), {"result_rows": []})()
+
+    client = Client()
+    with pytest.raises(ValueError, match="No market data found"):
+        stock_introspection.get_stock_introspection(
+            client, "aapl", "2026-12-04", history_days=30, include_dossier=False
+        )
+    sql, parameters = client.snapshot
+    classification = sql[sql.index("ASOF LEFT JOIN ("):sql.index(") cls ON")]
+    assert "FROM ticker_classification_daily" in classification
+    assert "WHERE ticker = %(ticker)s" in classification
+    assert parameters["ticker"] == "AAPL"

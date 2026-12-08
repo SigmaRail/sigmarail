@@ -139,7 +139,8 @@ def get_stock_introspection(
         SELECT ticker, date, argMax(sector, lastupdated) AS sector,
                argMax(industry, lastupdated) AS industry
         FROM ticker_classification_daily
-        WHERE date != toDate('1970-01-01')
+        WHERE ticker = %(ticker)s
+          AND date != toDate('1970-01-01')
           AND date <= toDate(%(as_of)s)
           AND lastupdated <= toDateTime64(concat(toString(toDate(%(as_of)s)), ' 15:59:59.999'), 3, 'America/New_York')
         GROUP BY ticker, date
