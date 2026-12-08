@@ -29,4 +29,20 @@ describe("Backtests filters (#553)", () => {
     expect(strategy.closest("details")).toBeNull();
     expect(screen.getByText("Sharpe at least").closest("details")).not.toBeNull();
   });
+
+  it("keeps every strategy seen as a choice when the list narrows", () => {
+    const props = { filters: INITIAL_RUN_FILTERS, onChange: () => undefined, filteredCount: 1 };
+    const { rerender } = render(
+      <RunFilterBar
+        {...props}
+        runs={[
+          { run_id: "r-1", ir_id: "ir-1", spec_title: "Breakout v2" },
+          { run_id: "r-2", ir_id: "ir-2", spec_title: "Pullback" },
+        ]}
+      />,
+    );
+    expect(screen.getByText("All strategies (2)")).toBeInTheDocument();
+    rerender(<RunFilterBar {...props} runs={[{ run_id: "r-1", ir_id: "ir-1", spec_title: "Breakout v2" }]} />);
+    expect(screen.getByText("All strategies (2)")).toBeInTheDocument();
+  });
 });

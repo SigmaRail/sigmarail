@@ -162,7 +162,8 @@ function RunListItem({
   onViewLog?: (jobId: string, irId?: string | null, status?: string) => void;
 }) {
   const isDone = run.status === "done";
-  const isFailed = run.status === "failed" || run.status === "cancelled";
+  const isFailed = run.status === "failed";
+  const hasLog = isFailed || run.status === "cancelled";
   const status = runStatusWord(run.status);
   const revision = runRevision(run);
   const headline = runHeadline(run);
@@ -229,7 +230,7 @@ function RunListItem({
           <span className="min-w-0 truncate" title={`Run ${run.run_id}`}>
             {run.run_timestamp ? `${run.run_timestamp.slice(0, 16)} · ` : ""}run {truncateId(run.run_id)}
           </span>
-          {isFailed && onViewLog ? (
+          {hasLog && onViewLog ? (
             <Button
               type="button"
               variant="ghost"
@@ -1056,8 +1057,9 @@ function RunsTab({
         includeJobs: true,
       }),
     // Queued and running runs are shown once, at the top of this list (#553), so the list itself
-    // refreshes while any is live.
-    refetchInterval: (query) => ((query.state.data ?? []).some(isLiveRun) ? 2500 : 20_000),
+    // refreshes while any is live. Each refresh reads the whole run list, so it is slower than the
+    // jobs banner's 2.5 s.
+    refetchInterval: (query) => ((query.state.data ?? []).some(isLiveRun) ? 5000 : 20_000),
   });
 
   const runs = runsQuery.data ?? [];

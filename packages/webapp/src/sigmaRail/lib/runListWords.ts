@@ -48,8 +48,10 @@ export function runHeadline(run: BacktestRunSummary): string {
         : "Running: progress not recorded";
     case "pending":
       return "Waiting to start: what it waits for is not recorded";
-    case "failed":
     case "cancelled":
+      // Cancelling records no message (only the status), so a cancelled run is not an error.
+      return "This run was cancelled.";
+    case "failed":
       return failureWords(run.error_message).sentence;
     default:
       return "";

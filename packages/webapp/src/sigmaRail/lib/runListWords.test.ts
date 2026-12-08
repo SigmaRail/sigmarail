@@ -38,7 +38,8 @@ describe("Backtests list rows in words (#553)", () => {
     expect(runHeadline(run({ status: "running", progress_pct: 0.456 }))).toBe("Running: 46% done");
     expect(runHeadline(run({ status: "running" }))).toBe("Running: progress not recorded");
     expect(runHeadline(run({ status: "failed", error_message: "lean exited rc=1" }))).not.toMatch(/rc=1|lean exited/);
-    expect(runHeadline(run({ status: "cancelled", error_message: "Cancelled by user" }))).toMatch(/cancel/i);
+    expect(runHeadline(run({ status: "cancelled", error_message: "Cancelled by user" }))).toBe("This run was cancelled.");
+    expect(runHeadline(run({ status: "cancelled", error_message: null }))).toBe("This run was cancelled.");
   });
 
   it("treats only queued and running runs as live", () => {

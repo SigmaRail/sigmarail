@@ -94,15 +94,26 @@ export function RunFilterBar({
     return Array.from(set).sort();
   }, [runs]);
 
-  const uniqueSpecs = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const r of runs) {
-      if (r.ir_id) {
-        map.set(r.ir_id, r.spec_title || r.ir_id);
+  // Every strategy seen in this list so far: the runs prop is already filtered, so choosing one
+  // strategy (or a status) must not drop the others from the choice (#553).
+  const [seenSpecs, setSeenSpecs] = useState<Map<string, string>>(() => new Map());
+  useEffect(() => {
+    setSeenSpecs((prev) => {
+      let next: Map<string, string> | null = null;
+      for (const r of runs) {
+        if (!r.ir_id) continue;
+        const title = r.spec_title || r.ir_id;
+        if (prev.get(r.ir_id) === title) continue;
+        next ??= new Map(prev);
+        next.set(r.ir_id, title);
       }
-    }
-    return Array.from(map.entries()).map(([id, title]) => ({ id, title }));
+      return next ?? prev;
+    });
   }, [runs]);
+  const uniqueSpecs = useMemo(
+    () => Array.from(seenSpecs.entries()).map(([id, title]) => ({ id, title })),
+    [seenSpecs],
+  );
 
   const isFiltered =
     filters.search.trim() !== "" ||
