@@ -1,4 +1,4 @@
-"""What each of the five slots allows in its rules (design section 4.6, ADR 0006).
+"""What each of the five slots allows in its rules (ADR 0006, ADR 0081).
 
 This is data, so validators, the UI and MCP read one table. Each slot also carries the
 question it answers (ADR 0054 rule 1) and what the runtime does in it on its own, each item
@@ -200,7 +200,7 @@ SLOT_RULES: MappingProxyType[Slot, SlotRules] = MappingProxyType({
         ),
     ),
 })
-"""Slot to rule contract, from the table in design section 4.6."""
+"""Slot to rule contract, with its question and fixed behaviours (ADR 0081)."""
 
 @dataclass(frozen=True)
 class NamespaceText:
