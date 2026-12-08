@@ -26,8 +26,21 @@ _IDENTIFIER = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
 _MAX_QUERY_LIMIT = 1000
 
 
+# #604: the lineage manifest is about 1 MB and one screen compile looked it up hundreds of times,
+# parsing the file each time (2.4 s of CPU for the template list). Each file is parsed once per
+# version on disk. Callers read these documents and never change them.
+_JSON_CACHE: dict[str, tuple[int, dict[str, Any]]] = {}
+
+
 def _read_json(name: str) -> dict[str, Any]:
-    return json.loads((_SPEC_DIR / name).read_text(encoding="utf-8"))
+    path = _SPEC_DIR / name
+    version = path.stat().st_mtime_ns
+    cached = _JSON_CACHE.get(name)
+    if cached is not None and cached[0] == version:
+        return cached[1]
+    document = json.loads(path.read_text(encoding="utf-8"))
+    _JSON_CACHE[name] = (version, document)
+    return document
 
 
 def _core_tables() -> dict[str, dict[str, Any]]:
