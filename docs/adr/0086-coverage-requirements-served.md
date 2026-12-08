@@ -1,6 +1,6 @@
 # 0086. Coverage requirements are Spec data, returned beside diagnostics and never blocking
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-08, #697), by the Lead (ADR 0065 rule 8)
 - **Date:** 2026-12-08
 - **Context doc:** [slot-authoring.md](../architecture/slot-authoring.md). Builds [0054](0054-slot-authoring-facts.md) rule 4's `coverage` kind and "Validate's result gains `requirements`", resumed under [0064](0064-defer-unneeded-scope.md) rule 1. Keeps [0027](0027-save-incomplete-run-valid.md) rule 3 and [0038](0038-v3-validate-in-mcp.md) rules 2–3. Issue #667
 - **Need:** #673, the owner's priority (2026-12-08), finding 2: a newcomer assumes the runtime enforces stops and cooldowns, and "the teaching has to say so, at the point where it matters"
