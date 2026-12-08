@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Strategies home</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="walk.css">
+<style>
+.card{display:flex;flex-direction:column;gap:10px;padding:14px 16px}
+.card table td{padding:3px 0;vertical-align:top}
+.card table td:first-child{width:92px;color:#5F6873;font-size:12px;font-weight:600}
+.groups a{padding:8px 12px;border-radius:6px;text-decoration:none;color:#4A525C;font-weight:500}
+.groups a[aria-current]{background:#16191D;color:#FFF}
+</style>
+</head><body data-page="Home" data-nav="strategies">
+<div class="main">
+  <div class="row between">
+    <div class="stack" style="gap:4px"><h1>Strategies</h1><p class="mute">Learn from an example, then copy it to make your own. Examples can't be changed.</p></div>
+    <a class="btn" href="javascript:void(0)" title="Not part of this mockup">+ New strategy</a>
+  </div>
+
+  <section class="coach" aria-label="Tour">
+    <div class="k">Tour · step 1 of 12</div>
+    <p><b>New here? Take a 10-minute tour of one strategy.</b> You'll read its five slots as plain sentences, see a run's results next to the settings that caused them, and open one winning and one losing trade to see <i>why</i> they happened. Nothing runs and nothing is saved.</p>
+    <div class="row"><a class="btn p" href="Overview.html">Take the tour</a><a href="javascript:void(0)" data-guide-off>Skip tour</a><a href="javascript:void(0)" data-guide-off>Don't show again</a><span class="mute small">Leave at any step; the tour resumes where you stopped.</span></div>
+  </section>
+
+  <nav class="row groups" aria-label="Strategy groups" style="gap:4px">
+    <a href="Home.html" aria-current="page">Examples · 5</a>
+    <a href="javascript:void(0)" title="Not part of this mockup">Mine · 3</a>
+    <a href="javascript:void(0)" title="Not part of this mockup">Archived and test · 32</a>
+  </nav>
+
+  <div class="grid2">
+    <article class="panel card" style="border-color:#2F5BD3;box-shadow:0 0 0 1px #2F5BD3">
+      <div class="row between"><h2>Trend template breakout with a risk ladder</h2><span class="tag blue">Example · read-only</span></div>
+      <p class="mute">Buys strong stocks as they break out, risks 1% of the account on each, and manages every trade with a stop ladder.</p>
+      <table>
+        <tr><td>1 Universe</td><td>Stocks in a long-term uptrend with an <span class="term" data-t="rs">RS rating</span> of 80 or more, priced $10 or more, trading $10M a day: the top 50.</td></tr>
+        <tr><td>2 Alpha</td><td>A stock making a new 90-day high gets an up <span class="term" data-t="insight">insight</span> for 5 <span class="term" data-t="session">sessions</span>.</td></tr>
+        <tr><td>3 Portfolio</td><td>Buy enough shares that a fall to the stop loses 1% of the account; at most 6 stocks, 25% each.</td></tr>
+        <tr><td>4 Risk</td><td>Stop 2 <span class="term" data-t="atr">ATR</span> below entry; breakeven at 2<span class="term" data-t="r">R</span>; sell a third at 3R; sell all below the stop or the 50-day average.</td></tr>
+        <tr><td>5 Execution</td><td>Every order is a market order at the open.</td></tr>
+      </table>
+      <div class="row between"><span class="mute small">Last run: 2025-06-02 to 2025-06-30 · <span class="tag ex">Example values</span></span><div class="row"><a class="btn" href="Overview.html">Open</a><a class="btn p" href="Overview.html">Take the tour</a></div></div>
+    </article>
+
+    <article class="panel card">
+      <div class="row between"><h2>Liquid relative-strength leaders</h2><span class="tag blue">Example · read-only</span></div>
+      <table>
+        <tr><td>1 Universe</td><td>Liquid stocks with an RS rating of 80 or more, top 100.</td></tr>
+        <tr><td>2 Alpha</td><td>Long while above the 200-day average, renewed each session.</td></tr>
+        <tr><td>3 Portfolio</td><td>Exit leaders whose RS rating falls below 70; buy others at an equal weight, up to 10.</td></tr>
+        <tr><td>4 Risk</td><td>No rules: nothing is cut or protected.</td></tr>
+        <tr><td>5 Execution</td><td>Market order at the open.</td></tr>
+      </table>
+      <div class="row" style="justify-content:flex-end"><a class="btn" href="javascript:void(0)" title="Not part of this mockup">Open</a></div>
+    </article>
+
+    <article class="panel card">
+      <div class="row between"><h2>Pullback in an uptrend</h2><span class="tag blue">Example · read-only</span></div>
+      <table>
+        <tr><td>1 Universe</td><td>Stocks in an uptrend that have pulled back 5% or more.</td></tr>
+        <tr><td>2 Alpha</td><td>Expect a rebound: an up insight for 5 sessions.</td></tr>
+        <tr><td>3 Portfolio</td><td>Exit on time or recovery; smaller size for volatile stocks, up to 8.</td></tr>
+        <tr><td>4 Risk</td><td>Sell all at a loss of 8%.</td></tr>
+        <tr><td>5 Execution</td><td>Market order at the open.</td></tr>
+      </table>
+      <div class="row" style="justify-content:flex-end"><a class="btn" href="javascript:void(0)" title="Not part of this mockup">Open</a></div>
+    </article>
+
+    <article class="panel card">
+      <div class="row between"><h2>ETF momentum rotation</h2><span class="tag blue">Example · read-only</span></div>
+      <table>
+        <tr><td>1 Universe</td><td>ETFs trading $50M a day, top 20.</td></tr>
+        <tr><td>2 Alpha</td><td>Hold for a month (21 sessions), weighted by 3-month momentum.</td></tr>
+        <tr><td>3 Portfolio</td><td>Exit ETFs that left the universe; hold the top 3 at equal weight.</td></tr>
+        <tr><td>4 Risk</td><td>No rules.</td></tr>
+        <tr><td>5 Execution</td><td>Market order at the open.</td></tr>
+      </table>
+      <div class="row" style="justify-content:flex-end"><a class="btn" href="javascript:void(0)" title="Not part of this mockup">Open</a></div>
+    </article>
+
+    <article class="panel card">
+      <div class="row between"><h2>SPY buy and hold</h2><span class="tag blue">Example · read-only</span></div>
+      <table>
+        <tr><td>1 Universe</td><td>SPY only.</td></tr>
+        <tr><td>2 Alpha</td><td>Always long.</td></tr>
+        <tr><td>3 Portfolio</td><td>Hold 95% in SPY.</td></tr>
+        <tr><td>4 Risk</td><td>No rules.</td></tr>
+        <tr><td>5 Execution</td><td>Market order at the open.</td></tr>
+      </table>
+      <div class="row" style="justify-content:flex-end"><a class="btn" href="javascript:void(0)" title="Not part of this mockup">Open</a></div>
+    </article>
+  </div>
+  <p class="mute small">Your own strategies are under <b>Mine</b>. Test leftovers and frozen copies are under <b>Archived and test</b>, out of the way. Examples are the Spec's <span class="mono">examples/v3</span> documents.</p>
+</div>
+<script src="walk.js"></script>
+</body></html>

@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Slot 1: Universe, read view</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="walk.css">
+</head><body data-page="Universe" data-sub="strategy">
+<div class="main">
+  <div class="row between"><div class="row"><h1>1 Universe</h1><span class="tag blue">Example · read-only</span></div><span class="mute small">Trend template breakout with a risk ladder</span></div>
+  <p class="q">Which stocks are eligible today?</p>
+
+  <section class="coach" aria-label="Tour">
+    <div class="k">Tour · step 3 of 12</div>
+    <p>Universe is the first filter. It doesn't buy anything: it only decides which stocks the other slots may look at today. Hover any dotted word for its meaning and this strategy's value.</p>
+    <div class="row"><a class="btn p" href="Alpha.html">Next: 2 Alpha</a><a href="Overview.html">Back</a><a href="javascript:void(0)" data-guide-off>Skip tour</a></div>
+  </section>
+
+  <section class="handoff stack" aria-label="What Universe receives">
+    <p class="h">Receives · from the data</p>
+    <p>Every stock's values at the <b>previous session's close</b>. For the 2025-06-03 decision, that is the close of 2025-06-02. <span class="term" data-t="decision">Why the previous close?</span></p>
+  </section>
+
+  <section class="stack" aria-label="Query and rules">
+    <h3>The query</h3>
+    <div class="rule">
+      <span class="id">query · screener</span>
+      <div class="s">Keep a stock when, at the previous close,
+        <ul style="margin:6px 0 6px;padding-left:20px">
+          <li>it meets every condition of the trend template, a test for a long-term uptrend,</li>
+          <li>its <span class="term" data-t="rs">RS rating</span> is <span class="v">80</span> or more,</li>
+          <li>its close is within <span class="v">25%</span> of its 52-week high,</li>
+          <li>its close, not adjusted for splits, is <span class="v">$10</span> or more,</li>
+          <li>and it trades <span class="v">$10,000,000</span> or more a day, averaged over 20 sessions.</li>
+        </ul>
+        Rank them by RS rating, highest first, then by ticker, and keep the first <span class="v">50</span>.</div>
+      <span class="small mute">Shown in source names in Edit: <span class="mono">minervini_tt_all_conditions_full</span>, <span class="mono">rs_rating ≥ 80</span>, <span class="mono">price_within_25pct_52w_high</span>, <span class="mono">closeunadj ≥ 10</span>, <span class="mono">adv20_dollar ≥ 10000000</span>, <span class="mono">limit 50</span></span>
+    </div>
+    <h3>Rules</h3>
+    <div class="rule">
+      <span class="id">u1 · Include query rows</span>
+      <div class="s">Include every stock the query keeps.</div>
+      <span class="small mute">Last run: matched 50 stocks in each of the 19 decided sessions. <span class="tag ex">Example values</span></span>
+    </div>
+  </section>
+
+  <section class="own" aria-label="Happens on its own">
+    <b>Happens on its own</b>
+    <ul>
+      <li>A stock no rule includes is left out. If one rule includes a stock and another excludes it, it's left out.</li>
+      <li>The query keeps its 50 <b>before</b> the rules run. A rule that excludes 5 of them leaves 45; it doesn't bring in the 51st.</li>
+      <li>A stock you hold stays in front of the other slots even after the query drops it, marked "not in the universe", so Risk and Portfolio can still act on it.</li>
+    </ul>
+  </section>
+
+  <section class="truth" aria-label="A common mistake">
+    <b>Leaving the universe doesn't sell.</b> When a held stock drops out of the query, nothing happens to it. Only a Portfolio exit or a Risk sell closes it. This strategy sells on the stop or on a close below the 50-day average (<a href="Risk.html">Risk</a>).
+  </section>
+
+  <section class="handoff stack" aria-label="What Universe hands on">
+    <p class="h">Hands on · to Alpha</p>
+    <p><b>50 <span class="term" data-t="member">members</span></b> and every stock you hold, each with its row: RS rating, <span class="term" data-t="atr">ATR</span>, close, whether the high is a new 90-day high, whether the close is above the 50-day average. <span class="tag ex">Example values</span></p>
+  </section>
+
+  <p class="source">Source: rows and no-match <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0006-slot-no-match.md">ADR 0006</a> · the query <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0071-screener-source-reads-sibling-tables.md">ADR 0071</a> · held stocks keep their row <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0041-holding-ranks.md">ADR 0041</a></p>
+</div>
+<script src="walk.js"></script>
+</body></html>

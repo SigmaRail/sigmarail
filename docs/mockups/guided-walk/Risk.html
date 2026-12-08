@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Slot 4: Risk, read view</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="walk.css">
+</head><body data-page="Risk" data-sub="strategy">
+<div class="main">
+  <div class="row between"><div class="row"><h1>4 Risk</h1><span class="tag blue">Example · read-only</span></div><span class="mute small">Trend template breakout with a risk ladder</span></div>
+  <p class="q">Which positions should you cut or protect?</p>
+
+  <section class="coach" aria-label="Tour">
+    <div class="k">Tour · step 6 of 12</div>
+    <p>Risk manages what you already own. This strategy's five rules make a <b>ladder</b>: a first stop, a stop raised to breakeven, a partial sale into strength, and two ways out. Read the stop note below carefully: it's the most common surprise.</p>
+    <div class="row"><a class="btn p" href="Execution.html">Next: 5 Execution</a><a href="Portfolio.html">Back</a><a href="javascript:void(0)" data-guide-off>Skip tour</a></div>
+  </section>
+
+  <section class="handoff stack" aria-label="What Risk receives">
+    <p class="h">Receives · from Portfolio</p>
+    <p>The <span class="term" data-t="target">targets</span>, and every position that was <b>open before this session</b>. RBRK, bought at the 06-03 open, first reached Risk on 06-04. <span class="tag ex">Example values</span></p>
+  </section>
+
+  <section class="stack" aria-label="Rules">
+    <h3>Rules, highest <span class="term" data-t="priority">priority</span> first</h3>
+    <div class="rule">
+      <span class="id">r0 · Stopped out: sell all and cool down · priority 40</span>
+      <div class="s">When a <span class="term" data-t="stop">stop</span> is set and the last close is below it, sell <span class="v">all</span> the shares and start a <span class="term" data-t="cooldown">cooldown</span> of <span class="v">10</span> sessions.</div>
+      <span class="small mute">Last run: fired 2 times (RBRK 06-11, RGC 06-30).</span>
+    </div>
+    <div class="rule">
+      <span class="id">r1 · Initial stop · priority 30</span>
+      <div class="s">When no stop is set yet, set it <span class="v">2</span> <span class="term" data-t="atr">ATR</span> below the entry price.</div>
+      <span class="small mute">Last run: fired 7 times, once for each buy. RBRK: $99.85 − 2 × 3.52% × $99.85 = <b>$92.82</b>, with the 06-03 ATR worked back from the recorded stop. <span class="tag ex">Example values</span></span>
+    </div>
+    <div class="rule">
+      <span class="id">r2 · Breakeven at 2R · priority 20 · <span class="term" data-t="once">once per position</span></span>
+      <div class="s">When the gain reaches <span class="v">2</span><span class="term" data-t="r">R</span>, move the stop up to the entry price.</div>
+      <span class="small mute">Last run: fired 5 times.</span>
+    </div>
+    <div class="rule">
+      <span class="id">r3 · Sell a third at 3R · priority 10 · once per position</span>
+      <div class="s">When the gain reaches <span class="v">3</span>R, sell <span class="v">33%</span> of the shares.</div>
+      <span class="small mute">Last run: fired 3 times (RGC, RBLX, AEVA).</span>
+    </div>
+    <div class="rule">
+      <span class="id">r4 · Exit below the 50-day average · priority 0</span>
+      <div class="s">When the close is not above its <span class="v">50-day</span> average, sell <span class="v">all</span> the shares and start a cooldown of <span class="v">10</span> sessions.</div>
+      <span class="small mute">Last run: never fired.</span>
+    </div>
+  </section>
+
+  <section class="truth stack" aria-label="Common mistakes" style="gap:6px">
+    <p><b>This stop is a note, not an order at the broker.</b> r0 compares the <i>previous close</i> with the stop, and the sale fills at the next open, below the stop if the price kept falling. RBRK's stop was $92.82; it closed at $87.55 on 06-10 and sold at $87.51 on 06-11. The stop implied a loss of $942; the trade lost $1,654. <a href="WhyLoss.html">See RBRK's Why?</a></p>
+    <p>For a stop that can fill during the day, the buy order needs <span class="mono small">attach_stop</span> in <a href="Execution.html">Execution</a>. This strategy doesn't use it.</p>
+    <p><b>The cooldown blocks nothing here.</b> Risk only stores it. Portfolio rule <a href="Portfolio.html">p1</a> reads it and won't buy the stock back while it runs. A pause, if you add one, counts calendar days; a cooldown counts sessions.</p>
+  </section>
+
+  <section class="own" aria-label="Happens on its own">
+    <b>Happens on its own</b>
+    <ul>
+      <li>A stock bought at today's open gets its first stop next session, because Risk sees only positions open before today.</li>
+      <li>Selling everything stops the lower rules for that stock today: on 06-11, r1 to r4 were "not checked: r0 already sold it".</li>
+      <li>A newly set stop is checked against the previous close in the same session.</li>
+      <li><span class="term" data-t="r">R</span> needs the first stop, so on the session r1 sets it, r2 and r3 are <span class="term" data-t="unknown">unknown</span> and don't fire.</li>
+      <li>A sale here overrides Portfolio's target. Part sales round down: <span class="term" data-t="whole">33% of 113 shares is 37</span>.</li>
+      <li>Stops are actual traded prices. A <span class="term" data-t="split">split</span> adjusts the stop and the entry price.</li>
+    </ul>
+  </section>
+
+  <section class="handoff stack" aria-label="What Risk hands on">
+    <p class="h">Hands on · to Execution</p>
+    <p>The targets after Risk's sales, plus the stops and cooldowns it stored for later sessions. On 06-11: RBRK target 0 shares. <span class="tag ex">Example values</span></p>
+  </section>
+
+  <p class="source">Source: stored state <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0012-strategy-state.md">ADR 0012</a> · stops on the previous close, raw prices <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0015-timing-price-basis-stops.md">ADR 0015</a>, <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0043-as-raw-conversion.md">ADR 0043</a> · broker stops <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0078-entry-stop-lifetime-and-price.md">ADR 0078</a> · pause <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0033-market-regime-and-drawdown-pause.md">ADR 0033</a> · sale beside a target: record pending (<a href="https://github.com/SigmaRail/sigmarail/issues/656">#656</a>)</p>
+</div>
+<script src="walk.js"></script>
+</body></html>

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Why? RGC, a winning trade</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="walk.css">
+<style>.sl.u{color:#5F6873}.sl.a{color:#6941C6}.sl.p{color:#1F3F99}.sl.r{color:#B42318}.sl.e{color:#1F7A4D}.sl.x{color:#7A4100}</style>
+</head><body data-page="WhyWin" data-sub="run" data-nav="backtests">
+<div class="main" style="max-width:1100px">
+  <div class="row between">
+    <div class="stack" style="gap:2px"><div class="row"><h1>Why? RGC</h1><span class="tag ok">Win +$1,781</span><span class="tag ex">Example values</span></div>
+    <p class="mute">Bought 3 at $748.36 on 06-03 · split to 113 · sold 37 at $74.59 on 06-17 and 76 at $16.66 on 06-30 · run 4e0c5bef</p></div>
+    <a class="btn" href="Trades.html">← All trades</a>
+  </div>
+
+  <section class="coach" aria-label="Tour">
+    <div class="k">Tour · step 12 of 12</div>
+    <p>This trade shows the whole ladder: a tiny position because the stock was so volatile, a split, a stop raised to breakeven, a third sold at 3R, and the rest stopped out. The 3R sale made the profit; the breakeven stop still sold below the entry.</p>
+    <div class="row"><a class="btn p" href="Glossary.html">Finish: the Glossary</a><a href="WhyLoss.html">Back</a><a href="javascript:void(0)" data-guide-off>End tour, Guide off</a></div>
+  </section>
+
+  <div class="grid2">
+  <section class="panel pad stack" aria-label="Entry">
+    <h2>Entry</h2>
+    <ol class="tl">
+      <li><span class="d">06-02 close</span><span class="sl u">Universe</span><div><b>u1</b> kept RGC.<br><span class="cmp"><span class="term" data-t="rs">RS rating</span> 99.99 ≥ 80</span><br><span class="small mute">Worked back from a1's confidence; the query's other values are <span class="nr">not recorded in this run</span>.</span><br><a class="small" href="Universe.html">Open rule</a></div></li>
+      <li><span class="d">06-03 decision</span><span class="sl a">Alpha</span><div><b>a1 Breakout</b> fired: up insight for 5 sessions, through 06-09.<br><span class="cmp">new 90-day high: yes</span><br><a class="small" href="Alpha.html">Open rule</a></div></li>
+      <li><span class="d">06-03 decision</span><span class="sl p">Portfolio</span><div><b>p1</b> asked for 3.55 shares.<br><span class="cmp">$100,000 × 1% ÷ ($747.99 × 18.8% × 2) = 3.55</span><br><span class="small mute">An <span class="term" data-t="atr">ATR</span> of 18.8% of the price is huge, so risk sizing asked for only 2.7% of the account; the 3 shares bought were $2,245, about 2.2%. Settings: risk_pct 1%, stop_atr 2. ATR worked back from the shares.</span><br><a class="small" href="Portfolio.html">Open rule</a></div></li>
+      <li><span class="d">06-03 decision</span><span class="sl e">Execution</span><div><b>e1</b>: buy 3 at the open. <span class="eff">rounded down from 3.55</span></div></li>
+      <li><span class="d">06-03 open</span><span class="sl x">Fill</span><div>Bought 3 at <b>$748.36</b>, $1 commission. <span class="eff">next-open fill</span></div></li>
+    </ol>
+  </section>
+
+  <section class="panel pad stack" aria-label="Holding and exit">
+    <h2>Holding and exit</h2>
+    <ol class="tl">
+      <li><span class="d">06-04 decision</span><span class="sl r">Risk</span><div><b>r1 Initial stop</b>: stop <b>$428.36</b>.<br><span class="cmp">$748.36 − 2 × 21.4% × $748.36 = $428.36</span><br><span class="small mute">So 1<span class="term" data-t="r">R</span> = $320 a share. Setting: stop_atr 2.</span></div></li>
+      <li><span class="d">06-10 to 06-16</span><span class="sl a">Alpha</span><div>The insight ran out after 06-09. <b>RGC stayed held</b>: an expired insight sells nothing, and no rule sold it.</div></li>
+      <li><span class="d">06-16</span><span class="sl x">Split</span><div><span class="eff">38-for-1 split</span> 3 shares became <b>113</b>; entry price $748.36 → $19.69; stop $428.36 → $11.27; 1R → $8.42 a share.<br><span class="small mute">3 × 38 is 114. <span class="nr">Why the record shows 113 is not recorded</span>; the cost of the 3 shares, $2,245, is spread over 113, an average of $19.87.</span></div></li>
+      <li><span class="d">06-17 decision</span><span class="sl r">Risk</span><div><b>r2 Breakeven at 2R</b> and <b>r3 Sell a third at 3R</b> both fired.<br><span class="cmp">R = ($60.00 − $19.69) ÷ $8.42 = 4.79 ≥ 2 and ≥ 3</span><br>Stop raised to $19.69. Sell floor(113 × 33%) = <b>37</b>. <span class="eff">rounded down</span><br><span class="small mute">Settings: r2 2R, r3 3R and 33%; both <span class="term" data-t="once">once per position</span>.</span><br><a class="small" href="Risk.html">Open rule</a></div></li>
+      <li><span class="d">06-17 open</span><span class="sl x">Fill</span><div>Sold 37 at <b>$74.59</b>: +$2,025. <span class="eff">next-open fill</span> <span class="small">The rule saw $60.00; the stock opened higher.</span></div></li>
+      <li><span class="d">06-18 to 06-27</span><span class="sl r">Risk</span><div><b>r0</b> not true in 7 sessions as the price fell.<br><span class="cmp">last closes 78.00 · 63.35 · 38.01 · 23.70 · 22.95 · 21.73 · 20.19, all above $19.69</span><br><span class="small mute">r2, r3: not checked, already fired for this position. r4: not true; <span class="nr">the 50-day average is not recorded</span>.</span></div></li>
+      <li><span class="d">06-30 decision</span><span class="sl r">Risk</span><div><b>r0 Stopped out</b>: sell all 76, cool down 10 sessions.<br><span class="cmp">last close $17.40 &lt; stop $19.69</span></div></li>
+      <li><span class="d">06-30 open</span><span class="sl x">Fill</span><div>Sold 76 at <b>$16.66</b>: −$244. <span class="eff">next-open fill, below the stop</span></div></li>
+    </ol>
+  </section>
+  </div>
+
+  <section class="truth stack" aria-label="What this trade teaches" style="gap:6px">
+    <p><b>The 3R sale made the trade.</b> +$2,025 on 37 shares, −$244 on the last 76: +$1,781 before $3 of fees. Without r3, all 113 shares would have sold at $16.66.</p>
+    <p><b>"Breakeven" still sold below the entry</b>, for the same reason as RBRK: the stop is checked on the close and the sale fills at the next open.</p>
+  </section>
+</div>
+<script src="walk.js"></script>
+</body></html>

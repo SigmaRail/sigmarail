@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Run check</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="walk.css">
+<style>
+.set{display:grid;grid-template-columns:180px 200px minmax(0,1fr);gap:14px;padding:12px 0;border-bottom:1px solid #EEF0F2;align-items:start}
+.set input,.set select{font:inherit;width:100%;padding:7px 9px;border:1px solid #CBD1D8;border-radius:6px;background:#FFF}
+.warn{border:1px solid #F2C94C;background:#FFF8E1;border-radius:8px;padding:12px 14px}
+@media(max-width:800px){.set{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head><body data-page="RunCheck" data-sub="strategy">
+<div class="main" style="max-width:1000px">
+  <div class="row between"><div class="row"><h1>Run a backtest</h1><span class="tag blue">Example · read-only</span></div><span class="mute small">Trend template breakout with a risk ladder · revision e44ba8b1</span></div>
+
+  <section class="coach" aria-label="Tour">
+    <div class="k">Tour · step 8 of 12</div>
+    <p>A backtest replays the strategy over past sessions. These settings belong to the <b>run</b>, not the strategy, so two runs only compare fairly when they match. The tour doesn't run anything: next you'll open a run that already exists.</p>
+    <div class="row"><a class="btn p" href="Results.html">Next: Results</a><a href="Execution.html">Back</a><a href="javascript:void(0)" data-guide-off>Skip tour</a></div>
+  </section>
+
+  <section class="warn stack" role="alert" style="gap:6px">
+    <b>20 sessions is too short to judge this strategy.</b>
+    <p>Under 60 sessions, a few trades decide everything, and annual return and Sharpe are scaled up from a few weeks. This strategy holds trades for weeks, so a useful run covers at least a year. <a href="javascript:void(0)" title="Not part of this mockup">Use 2023-06-01 to 2025-06-30</a></p>
+  </section>
+
+  <section class="panel pad" aria-label="Run settings">
+    <div class="row between"><h3>Run settings</h3><span class="tag ex">Example values</span></div>
+    <div class="set"><b>Dates</b><input value="2025-06-02 → 2025-06-30" aria-label="Dates"><span class="mute">20 <span class="term" data-t="session">sessions</span>. Each session decides on the previous close, so the first one needs the session before it: a session without that data is skipped.</span></div>
+    <div class="set"><b>Starting cash</b><input value="$100,000" aria-label="Starting cash"><span class="mute">Sizing reads <span class="term" data-t="equity">equity</span>, so 1% risk is $1,000 at the start. A cash account: no borrowing, no short sales.</span></div>
+    <div class="set"><b>Commission</b><input value="$0.005 a share, $1 minimum" aria-label="Commission"><span class="mute">Charged on every order. <span class="term" data-t="commission">Commission</span> isn't part of the strategy, so set the same value for runs you'll compare.</span></div>
+    <div class="set"><b>Slippage</b><input value="5 bps (0.05%)" aria-label="Slippage"><span class="mute">Taken off every fill, against you: buys fill a little above the open, sells a little below. <span class="term" data-t="slippage">Slippage</span></span></div>
+    <div class="set"><b>Benchmark</b><select aria-label="Benchmark"><option>SPY, dividends reinvested</option></select><span class="mute">What the results are compared against. It doesn't change any trade.</span></div>
+    <div class="set" style="border-bottom:0"><b>Data</b><span>As of each session</span><span class="mute">The query runs again for every session on the data known then, so a stock can't qualify on numbers from the future.</span></div>
+  </section>
+
+  <section class="panel pad stack" aria-label="Check">
+    <div class="row between"><h3>Check</h3><span class="tag ok">Runnable · 0 problems</span></div>
+    <ul style="margin:0;padding-left:18px">
+      <li>Every slot has rules; Execution covers buys and sells.</li>
+      <li>Parameters are inside their ranges: risk 1%, stop 2 ATR, 6 stocks.</li>
+      <li class="mute">Note: Alpha sets a confidence that no rule reads. That's allowed; it just has no effect.</li>
+    </ul>
+  </section>
+
+  <div class="row" style="justify-content:flex-end"><a class="btn" href="Execution.html">Back to the strategy</a><a class="btn p" href="Results.html">Run anyway</a></div>
+</div>
+<script src="walk.js"></script>
+</body></html>

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Slot 2: Alpha, read view</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="walk.css">
+</head><body data-page="Alpha" data-sub="strategy">
+<div class="main">
+  <div class="row between"><div class="row"><h1>2 Alpha</h1><span class="tag blue">Example · read-only</span></div><span class="mute small">Trend template breakout with a risk ladder</span></div>
+  <p class="q">Which stocks show a setup today?</p>
+
+  <section class="coach" aria-label="Tour">
+    <div class="k">Tour · step 4 of 12</div>
+    <p>Alpha spots the moment to act. Its answer is an <span class="term" data-t="insight">insight</span>: a note that lasts a few sessions. An insight never buys or sells on its own; it only puts the stock in front of Portfolio.</p>
+    <div class="row"><a class="btn p" href="Portfolio.html">Next: 3 Portfolio</a><a href="Universe.html">Back</a><a href="javascript:void(0)" data-guide-off>Skip tour</a></div>
+  </section>
+
+  <section class="handoff stack" aria-label="What Alpha receives">
+    <p class="h">Receives · from Universe</p>
+    <p>The 50 members and every stock you hold, each with its row. On 2025-06-03 that was 50 members and no holdings. <span class="tag ex">Example values</span></p>
+  </section>
+
+  <section class="stack" aria-label="Rules">
+    <h3>Rules</h3>
+    <div class="rule">
+      <span class="id">a1 · Breakout</span>
+      <div class="s">When the stock's high is a new <span class="v">90-day</span> high, give it an <span class="v">up</span> insight that lives <span class="v">5</span> <span class="term" data-t="session">sessions</span>, with a confidence of its <span class="term" data-t="rs">RS rating</span> ÷ <span class="v">100</span>.</div>
+      <span class="small mute">Last run: gave 369 insights over 19 sessions. RBRK's first came on 2025-06-03, from the 06-02 close, confidence 0.99. <span class="tag ex">Example values</span></span>
+    </div>
+  </section>
+
+  <section class="own" aria-label="Happens on its own">
+    <b>Happens on its own</b>
+    <ul>
+      <li>Rules run highest <span class="term" data-t="priority">priority</span> first. The first rule that gives an insight wins; any later rule that was also true is listed, not applied.</li>
+      <li>An insight lives the session it's given and the next 4. Its "days" are <b>sessions</b>: a lifetime of 1 means today only.</li>
+      <li>A session where no rule matches leaves the stock's live insight alone until it runs out. A new insight replaces the old one.</li>
+    </ul>
+  </section>
+
+  <section class="truth stack" aria-label="Common mistakes" style="gap:6px">
+    <p><b>When the insight runs out, nothing is sold.</b> RGC's insight from 06-03 ran out after 06-09, and a1 didn't fire for it again until 06-17. RGC was held all through those five sessions. Only Portfolio and Risk sell.</p>
+    <p><b>Confidence changes nothing here.</b> Direction, confidence and weight are inputs a Portfolio rule may read. No rule in this strategy reads confidence, and allocation can't rank by it, so the 0.99 has no effect.</p>
+  </section>
+
+  <section class="handoff stack" aria-label="What Alpha hands on">
+    <p class="h">Hands on · to Portfolio, as the candidate</p>
+    <table>
+      <tr><th class="td h">Portfolio can read</th><th class="td h">In this strategy</th></tr>
+      <tr><td class="td">Direction</td><td class="td">up</td></tr>
+      <tr><td class="td">Lifetime</td><td class="td">5 sessions</td></tr>
+      <tr><td class="td">Confidence</td><td class="td">RS rating ÷ 100, read by no rule</td></tr>
+      <tr><td class="td">Weight</td><td class="td">not set; a rule reading it sees <span class="term" data-t="unknown">unknown</span></td></tr>
+      <tr><td class="td"><span class="term" data-t="setup">Setup</span></td><td class="td">a1, the rule id, because the rule names none. It stays with the position as its entry setup.</td></tr>
+    </table>
+  </section>
+
+  <p class="source">Source: insights and setups <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0040-named-setups.md">ADR 0040</a> · no-match <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0006-slot-no-match.md">ADR 0006</a> · insight lifetime in sessions: runtime behaviour, record pending (<a href="https://github.com/SigmaRail/sigmarail/issues/656">#656</a>)</p>
+</div>
+<script src="walk.js"></script>
+</body></html>

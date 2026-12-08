@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Results beside settings</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="walk.css">
+<style>
+.kpi{display:flex;flex-direction:column;gap:2px;padding:12px 14px}
+.kpi b{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+.kpi.dim b{color:#8A939E;text-decoration:line-through;text-decoration-color:#CBD1D8}
+.kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+@media(max-width:1000px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.bs td{padding:10px 12px;border-bottom:1px solid #EEF0F2;vertical-align:top}
+.bs td.l{width:38%;background:#FAFBFC}
+.bs td.l .mono{color:#8A939E}
+.warn{border:1px solid #F2C94C;background:#FFF8E1;border-radius:8px;padding:12px 14px}
+</style>
+</head><body data-page="Results" data-sub="run" data-nav="backtests">
+<div class="main">
+  <div class="row between">
+    <div class="stack" style="gap:2px"><div class="row"><h1>Run 4e0c5bef</h1><span class="tag ex">Example values</span></div><p class="mute">Trend template breakout with a risk ladder · 2025-06-02 to 2025-06-30 · <a href="Overview.html">open the strategy at this run's revision e44ba8b1</a> · same as today's example</p></div>
+    <a class="btn" href="javascript:void(0)" title="Not part of this mockup">Compare with another run</a>
+  </div>
+
+  <section class="coach" aria-label="Tour">
+    <div class="k">Tour · step 9 of 12</div>
+    <p>Read results <b>beside the settings that caused them</b>. Each setting on the left sits next to what it did in this run; each rule shows how often it fired. Start with the warning: this run is too short to judge.</p>
+    <div class="row"><a class="btn p" href="Trades.html">Next: Trades</a><a href="RunCheck.html">Back</a><a href="javascript:void(0)" data-guide-off>Skip tour</a></div>
+  </section>
+
+  <section class="warn stack" role="alert" style="gap:4px">
+    <b>Too short to judge: 20 sessions, 2 closed trades.</b>
+    <span>The annual return (406%) and Sharpe (7.86) are a 13.6% month scaled up to a year. They're crossed out below until a run covers at least 60 sessions. <span class="term" data-t="short">Why?</span></span>
+  </section>
+
+  <div class="kpis">
+    <div class="panel kpi"><span class="h">Total return</span><b>+13.58%</b><span class="small mute">$100,000 → $113,585</span></div>
+    <div class="panel kpi"><span class="h">SPY, same sessions</span><b>+4.55%</b><span class="small mute">+9.03 points ahead</span></div>
+    <div class="panel kpi"><span class="h">Worst fall</span><b>3.0%</b><span class="small mute">from a previous high</span></div>
+    <div class="panel kpi"><span class="h">Closed trades</span><b>1 won · 1 lost</b><span class="small mute">5 still open at the end · <a href="Trades.html">Trades</a></span></div>
+    <div class="panel kpi dim"><span class="h">Annual return</span><b>406%</b><span class="small mute">not meaningful yet</span></div>
+    <div class="panel kpi dim"><span class="h">Sharpe</span><b>7.86</b><span class="small mute">not meaningful yet</span></div>
+  </div>
+
+  <section class="panel" aria-label="Results beside settings">
+    <div class="pad row between" style="border-bottom:1px solid #DDE1E6"><h3>Results beside settings</h3><span class="small mute">Left: the strategy at this run. Right: what each did here.</span></div>
+    <table class="bs">
+      <tr><td class="l" colspan="2" style="background:#F5F6F7"><span class="h">Parameters</span></td></tr>
+      <tr><td class="l">Risk per trade <span class="v">1%</span> <span class="mono">risk_pct</span></td><td>Planned loss at the stop: about $1,000 a trade. The one full stop-out lost <b>$1,654</b> (RBRK), because the stop is checked on the close and sold at the next open. <a href="WhyLoss.html">Why?</a></td></tr>
+      <tr><td class="l">Stop distance <span class="v">2</span> <span class="term" data-t="atr">ATR</span> <span class="mono">stop_atr</span></td><td>7 first stops, 2 hit. It also set every size: positions were 3% to 18% of equity, never near the 25% cap.</td></tr>
+      <tr><td class="l">Most stocks held <span class="v">6</span> <span class="mono">max_names</span></td><td>Held 6 for 17 of 19 sessions. <b>Turned away 656 candidate-sessions.</b> When RBRK sold on 06-11, its place went to AEVA on 06-12. The binding limit of this run.</td></tr>
+      <tr><td class="l" colspan="2" style="background:#F5F6F7"><span class="h">Allocation limits</span></td></tr>
+      <tr><td class="l">At most <span class="v">25%</span> in one stock</td><td>Never reached. The largest buy was RBLX at 18.3%.</td></tr>
+      <tr><td class="l">At most <span class="v">100%</span> invested, <span class="v">0%</span> cash kept</td><td>Never reached: at most 68% invested. With 6 stocks sized by risk, about a third of the account stayed in cash.</td></tr>
+      <tr><td class="l"><span class="term" data-t="overflow">Overflow</span>: <span class="v">scale</span></td><td>Never acted: the 6-stock limit bound first.</td></tr>
+      <tr><td class="l" colspan="2" style="background:#F5F6F7"><span class="h">Rules: how often each fired, and what its sales made</span></td></tr>
+      <tr><td class="l"><a href="Universe.html">u1</a> Include query rows</td><td>50 members in each of 19 sessions.</td></tr>
+      <tr><td class="l"><a href="Alpha.html">a1</a> Breakout</td><td>369 insights. Setup of all 7 buys.</td></tr>
+      <tr><td class="l"><a href="Portfolio.html">p1</a> Size from account risk</td><td>Matched 663 times; 7 became buys, the rest were turned away by the 6-stock limit.</td></tr>
+      <tr><td class="l"><a href="Risk.html">r0</a> Stopped out</td><td>2 sales: RBRK all 134 shares, −$1,654; RGC's last 76 shares, −$244.</td></tr>
+      <tr><td class="l"><a href="Risk.html">r1</a> Initial stop</td><td>7 stops set, one per buy.</td></tr>
+      <tr><td class="l"><a href="Risk.html">r2</a> Breakeven at 2R</td><td>5 stops raised to the entry price.</td></tr>
+      <tr><td class="l"><a href="Risk.html">r3</a> Sell a third at 3R</td><td>3 sales: RGC 37 shares +$2,025; RBLX 66 shares +$970; AEVA 94 shares +$1,039.</td></tr>
+      <tr><td class="l"><a href="Risk.html">r4</a> Exit below the 50-day average</td><td>Never fired.</td></tr>
+      <tr><td class="l"><a href="Execution.html">e1</a> Market on open</td><td>All 12 orders.</td></tr>
+      <tr><td class="l" colspan="2" style="background:#F5F6F7"><span class="h">Run conditions</span></td></tr>
+      <tr><td class="l">Costs: $0.005 a share ($1 minimum), 5 bps slippage</td><td>$16.81 commission over 12 orders. Compare only with runs that use the same costs.</td></tr>
+      <tr><td class="l">Benchmark SPY</td><td>Read when this report was built, not captured with the run: re-run to capture it.</td></tr>
+      <tr><td class="l">Data quality</td><td>Not certified, like every run today; the results are exploratory.</td></tr>
+    </table>
+    <p class="pad small mute" style="border-top:1px solid #DDE1E6">Profit by rule is worked out here by matching each order to the rule that sold, in that session's trace. Runs don't record it on the order yet (<a href="https://github.com/SigmaRail/sigmarail/issues/668">#668</a>). <span class="tag ex">Example values</span></p>
+  </section>
+</div>
+<script src="walk.js"></script>
+</body></html>
