@@ -55,6 +55,10 @@ Results live on GitHub. Pass links, never retold content.
 
 Then you run one `reviewer` subagent from the angle that matters most: correctness for runtime and data code, contract for Spec and strategy changes. Use the `review-panel` skill for a production data write or a new contract. A change of only tests, docs or generated files merges on green without review. Blocking findings are fixed in the pull request; non-blocking ones go to one follow-up issue.
 
+A change to Studio (`packages/webapp/`) also passes the Product designer's check mode before merge: the live review above, on 4300 (turnip:8445), at the role's three viewports. A layout break it reports blocks the merge, like a reviewer's finding.
+
+Once each cycle, ask the Product designer for a sweep (sweep mode in the role file) of the main Studio screens, and queue the issues it files.
+
 You merge with `gh pr merge --match-head-commit <reviewed sha>` once `ci-ok` passes and no blocking finding remains. Never merge red. After a merge, the other open branch merges `origin/main` and re-runs CI.
 
 Design records: the Architect opens them as Proposed. You accept a record when the `scope-critic` says `BUILD NOW` and the `spec-checker` finds no conflict and no owner needed; a removal, rename or redefinition of a contract surface goes to the owner (ADR 0066). Pushback on the guidelines goes to the owner.
