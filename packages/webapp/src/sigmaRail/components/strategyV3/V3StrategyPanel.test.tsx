@@ -498,7 +498,8 @@ describe("V3StrategyPanel: loading another tab's edit to the Universe query (iss
 
     otherTabWrites(withLimit(example, 30), "2026-12-07T11:00:15Z");
     const banner = await screen.findByTestId("other-tab");
-    expect(banner.textContent).toContain("limit 100 → 30");
+    // Against what this tab holds (the loaded 40), not the saved 100 (#548).
+    expect(banner.textContent).toContain("limit 40 → 30");
     expect(shownLimit()).toBe("40");
   });
 

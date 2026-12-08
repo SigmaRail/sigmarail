@@ -12,10 +12,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { fetchAsOfRange, fetchUniverseRangeSummary, fetchUniverseSectorRangeSummary } from "../../api/screens";
+import { ownChartHeight } from "../../lib/chartHeight";
 import { RANGE_PRESETS, clampWindow, membershipHistoryStart, presetWindow } from "../../lib/rangePresets";
 import type { UniverseQueryV1, UniverseRangeSummary } from "../../types";
 import { ProbeRangeChart } from "../ProbeRangeChart";
-import { MembershipPriceChart } from "./MembershipPriceChart";
+import { MembershipPriceChart, PRICE_CHART_HEIGHT_KEY } from "./MembershipPriceChart";
 import { SectorMembershipAreaChart } from "./SectorMembershipAreaChart";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Input } from "@sb/webapp-core/components/ui/input";
@@ -159,6 +160,16 @@ export function MembershipOverTime({
       {rangeQuery.error && (
         <p className="font-mono text-[10px] text-danger">{(rangeQuery.error as Error).message}</p>
       )}
+      {asOf && !rangeQuery.data && !rangeQuery.error ? (
+        // Holds the chart's space while the history loads, so the results below don't move (#548).
+        <div
+          data-testid="membership-chart-reserve"
+          aria-busy="true"
+          style={{ height: (priceTicker ? ownChartHeight(PRICE_CHART_HEIGHT_KEY) : height) + 40 }}
+        >
+          <p className="font-mono text-[10px] text-ink-faint">Loading membership history…</p>
+        </div>
+      ) : null}
       {rangeQuery.data && (
         <>
           <p className="font-mono text-[10px] text-ink-muted">

@@ -12,9 +12,13 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { fetchTickerCandles } from "../../api/backtests";
+import { ownChartHeight } from "../../lib/chartHeight";
 import type { ChartCandlePoint, UniverseRangeSummary } from "../../types";
 import { compareSectorNames, sectorColor } from "./sectorColors";
 import { StockChartEngine, type ChartExtraPane } from "./StockChartEngine";
+
+/** Where the chart keeps its height; a loading chart holds the same space (#548). */
+export const PRICE_CHART_HEIGHT_KEY = "sigmarail.membershipPriceChart.height";
 
 /** Calendar days of history loaded before the window, so the moving averages start filled. */
 const LOOKBACK_DAYS = 400;
@@ -186,18 +190,23 @@ export function MembershipPriceChart({
           </Button>
         ) : null}
       </div>
-      {candlesQuery.isError ? (
-        <p role="alert" className="font-mono text-[10px] text-danger">
-          {candlesQuery.error instanceof Error ? candlesQuery.error.message : "Unable to load prices."}
-        </p>
-      ) : candlesQuery.isLoading ? (
-        <p className="font-mono text-[10px] text-ink-faint">Loading {ticker} prices…</p>
-      ) : candles.length === 0 ? (
-        <p className="font-mono text-[10px] text-ink-faint">No prices found for {ticker}.</p>
+      {candlesQuery.isError || candlesQuery.isLoading || candles.length === 0 ? (
+        // Holds the chart's space, so what sits below doesn't move when the chart arrives (#548).
+        <div data-testid="membership-price-reserve" style={{ height: ownChartHeight(PRICE_CHART_HEIGHT_KEY) }}>
+          {candlesQuery.isError ? (
+            <p role="alert" className="font-mono text-[10px] text-danger">
+              {candlesQuery.error instanceof Error ? candlesQuery.error.message : "Unable to load prices."}
+            </p>
+          ) : candlesQuery.isLoading ? (
+            <p className="font-mono text-[10px] text-ink-faint">Loading {ticker} prices…</p>
+          ) : (
+            <p className="font-mono text-[10px] text-ink-faint">No prices found for {ticker}.</p>
+          )}
+        </div>
       ) : (
         <StockChartEngine
           ticker={shownTicker}
-          heightStorageKey="sigmarail.membershipPriceChart.height"
+          heightStorageKey={PRICE_CHART_HEIGHT_KEY}
           compact
           onHoverDate={setHoverDate}
           candles={candles}
