@@ -63,32 +63,41 @@ The root `spec/` contains SigmaRail implementation manifests. The package's
 
 ## Development cycle
 
-The Lead holds the only queue and runs the `cycle` and `research-cycle` skills
-([ADR 0065](docs/adr/0065-two-issue-threads-and-owner-approvals.md), refining
-[ADR 0035](docs/adr/0035-team-operating-model.md)). At most two issue threads work at once, plus one
-Operator. Every issue thread follows these rules:
+A small standing team, one session per role: Lead, Studio developer, Platform developer, Product
+designer, Architect and Operator ([ADR 0085](docs/adr/0085-standing-team-and-live-review.md),
+amending [ADR 0065](docs/adr/0065-two-issue-threads-and-owner-approvals.md)). The Lead holds the
+only queue, runs the `cycle` and `research-cycle` skills, and gives each role its next item. In
+flight at once: one design record and at most two builds, one Studio and one Platform. Every role
+follows these rules:
 
-- **One issue, end to end.** Its done criteria are the contract. Anything found outside them
+- **One item, end to end.** Its done criteria are the contract. Anything found outside them
   becomes a new issue for the Lead to queue, not extra work. Don't start work or open a design
-  record the Lead didn't queue.
-- **Role files are playbooks.** Follow the `.claude/agents/` file for the step you are on
-  (architect, quant-developer, data-engineer, researcher, product-designer). Run checks
-  (scope-critic, spec-checker, reviewer, verifier, product-designer, risk, execution-analyst,
-  validator) as fresh subagents given only their brief; never check your own work in your
-  own context.
+  record the Lead didn't give you.
+- **Role files are playbooks.** Follow your `.claude/agents/` file (architect, quant-developer,
+  data-engineer, researcher, product-designer). Run checks (scope-critic, spec-checker, reviewer,
+  verifier, risk, execution-analyst, validator) as fresh subagents given only their brief; never
+  check your own work in your own context.
+- **Review live on port 4300.** It serves one branch's Vite dev server against the live backend,
+  at turnip:8445 on the tailnet (#690). The Studio developer runs it and hands it over on request.
+  When a build has something to see, put it there with a draft pull request and message the
+  reviewers: the Product designer always, the Architect for Spec or record text, the Lead in one
+  line. Reviewers reply to the developer within the hour; fix live and ping again.
+- **Talk to each other directly** about the item at hand, in short messages with links. Decisions
+  go on the issue or pull request. Owner feedback goes to the Lead, who routes it to the owning
+  role within minutes; the Lead never builds.
 - **No one waits on the owner.** Decide, act, and report what you did. Never end a turn waiting:
   record what is held and why, and carry on.
 - **Claim before you start.** Run `scripts/agent-board.py claim <issue> <type>/<issue>-<slug>
-  --session "<thread title>" --area <area>`. It creates the branch and fails if the issue is
+  --session "<role>: <item>" --area <area>`. It creates the branch and fails if the issue is
   taken. Session names stay out of issues, pull requests and commits, because the repository is
   public.
-- **Deliver a pull request**, not a draft, that says `Closes #<n>` or `Part of #<n>`, once
-  focused tests pass locally. Fix CI and reviewer findings until `ci-ok` passes, then merge it at
-  the reviewed head when the reviewer left no blocking finding. Post the status block from the
-  `cycle` skill on the pull request, with links, never retold content.
+- **Deliver a pull request** that says `Closes #<n>` or `Part of #<n>`, once focused tests pass
+  locally. Mark it ready when the live reviewers say usable (or at once, when there is nothing to
+  see). The Lead runs the reviewer subagent and merges on green at the reviewed head. Post the
+  status block from the `cycle` skill on the pull request, with links, never retold content.
 - **Hard stop** at 3 attempts on one failure or 2 hours: stop and report with the status block.
-- **Production** belongs to the one Operator thread. It snapshots the tables a write rewrites
-  first, and logs every production action as one line on the Operator issue (#121).
+- **Production** belongs to the Operator. It snapshots the tables a write rewrites first, and
+  logs every production action as one line on the Operator issue (#121).
 - **Done means verified live**: merged, deployed, and the behaviour observed on the running stack.
 
 ## Test containers
