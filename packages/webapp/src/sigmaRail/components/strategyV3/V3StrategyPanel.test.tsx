@@ -452,6 +452,9 @@ describe("V3StrategyPanel: loading another tab's edit to the Universe query (iss
     await waitFor(() => expect(validate).toHaveBeenLastCalledWith(expect.objectContaining({ name: example.name })));
     expect(shownLimit()).toBe("100");
     expect(screen.queryByTestId("remote-notice")).toBeNull();
+    // This tab took the other tab's stored draft as its own, so the revert clears it even if
+    // that tab is gone; were it still open, it would write its edits again (issue #533).
+    await waitFor(() => expect(readDraft("strat-1")).toBeNull());
   });
 
   it("shows the loaded value at once, before the next check answers", async () => {
@@ -548,7 +551,7 @@ describe("V3StrategyPanel: a newer edit after the other tab loaded this one (iss
     });
   });
 
-  it("takes over a restored draft left by an earlier page load, so Revert clears it", async () => {
+  it("clears a restored draft left by an earlier page load on Revert", async () => {
     const saveForm = (doc: V3Document) => documentForSave(documentForEditing(doc));
     const key = draftKey("strat-1");
     window.localStorage.setItem(
@@ -564,7 +567,9 @@ describe("V3StrategyPanel: a newer edit after the other tab loaded this one (iss
     renderPanel("strat-1");
     fireEvent.click(within(await screen.findByTestId("draft-offer")).getByRole("button", { name: "Restore" }));
     expect((await nameInput()).value).toBe("Kept from before");
-    await waitFor(() => expect(readDraft("strat-1")?.tab).toBe(TAB_ID), { timeout: DRAFT_WRITE_MS + 1_000 });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, DRAFT_WRITE_MS + 200));
+    });
     fireEvent.click(screen.getByRole("button", { name: "Revert" }));
     await waitFor(() => expect(readDraft("strat-1")).toBeNull());
   });
