@@ -150,7 +150,7 @@ verify() {
     if [ "$state" = running ] && [ "$restarts" = 0 ] && [ "$label" = "$rev" ]; then
       case "$svc" in
         backend) http_ok http://127.0.0.1:5001/ && return 0 ;;
-        frontend) http_ok http://127.0.0.1:4300/ && return 0 ;;
+        frontend) http_ok http://127.0.0.1:4301/ && return 0 ;;
         mcp-gateway) http_ok http://127.0.0.1:8003/health && return 0 ;;
         *) return 0 ;;
       esac
