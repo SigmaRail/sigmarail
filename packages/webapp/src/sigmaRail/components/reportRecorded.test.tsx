@@ -35,6 +35,12 @@ describe("Run report shows only what the run recorded (#551)", () => {
     expect(orderFacts({}, "—", "—")).toEqual([]);
   });
 
+  it("reads the order-events row's flat fee and filled quantity", () => {
+    const facts = orderFacts({ status: "Filled", fillQuantity: 7, fillPrice: 3, orderFeeAmount: 0.35, orderFeeCurrency: "USD" }, "2024-01-02", "buy");
+    expect(facts).toContainEqual({ label: "Filled quantity", value: "7" });
+    expect(facts).toContainEqual({ label: "Fees", value: "$0.35" });
+  });
+
   it("renders the order details without a trade's result", () => {
     render(<OrderDetailsDialog symbol="AAA" facts={orderFacts({ quantity: 5 }, "2024-01-02", "sell")} onClose={() => undefined} />);
     const dialog = screen.getByTestId("order-details");

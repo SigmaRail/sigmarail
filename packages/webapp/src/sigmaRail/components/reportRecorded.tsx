@@ -60,7 +60,8 @@ export function scrubberCandidates(snapshot: { candidates?: unknown; holdings?: 
 /** One order as recorded, with only the fields it has (#551). */
 export type OrderFact = { label: string; value: string };
 
-const ORDER_FEE_KEYS = ["orderFee", "fee", "fees", "fee_amount"] as const;
+/** `orderFeeAmount` is the order-events artifact's field; `orderFee` is LEAN's nested order fee. */
+const ORDER_FEE_KEYS = ["orderFeeAmount", "orderFee", "fee", "fees", "fee_amount"] as const;
 
 function feeOf(row: Record<string, unknown>): number | undefined {
   for (const key of ORDER_FEE_KEYS) {
@@ -91,6 +92,8 @@ export function orderFacts(row: Record<string, unknown>, timeStr: string, dir: s
   add("Order type", type == null ? undefined : String(type));
   const qty = finite(row.quantity);
   add("Quantity", qty == null ? undefined : qty.toLocaleString());
+  const filled = finite(row.fillQuantity);
+  add("Filled quantity", filled == null ? undefined : filled.toLocaleString());
   const fill = finite(row.fillPrice);
   add("Fill price", fill != null && fill > 0 ? `$${fill.toFixed(2)}` : undefined);
   const fee = feeOf(row);
