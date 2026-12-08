@@ -498,7 +498,8 @@ describe("V3StrategyPanel: loading another tab's edit to the Universe query (iss
 
     otherTabWrites(withLimit(example, 30), "2026-12-07T11:00:15Z");
     const banner = await screen.findByTestId("other-tab");
-    expect(banner.textContent).toContain("limit 100 → 30");
+    // Against what this tab holds (the loaded 40), not the saved 100 (#548).
+    expect(banner.textContent).toContain("limit 40 → 30");
     expect(shownLimit()).toBe("40");
   });
 
@@ -751,7 +752,7 @@ describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
   it("can start a new draft from the screen instead", async () => {
     writeDraft(null, { doc: documentForSave(blankV3Document("My draft")), base: null, baseHash: null, savedAt: "2026-12-07T10:00:00Z" });
     renderWithScreen(HIGH_RS);
-    fireEvent.click(within(await screen.findByTestId("screen-handoff-choice")).getByRole("button", { name: "Start a new draft" }));
+    fireEvent.click(within(await screen.findByTestId("screen-handoff-choice")).getByRole("button", { name: "Start a new draft and discard the unsaved one" }));
     await waitFor(async () => expect((await nameInput()).value).toBe("High Relative Strength"));
     const body = await savedQuery();
     expect(body.spec.universe.query.limit).toEqual({ type: "lit", value: 50 });

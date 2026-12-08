@@ -67,3 +67,32 @@ export function runStrategyName(run: BacktestRunSummary): string {
 export function runRevision(run: BacktestRunSummary): string | null {
   return run.ir_content_hash ? `revision #${run.ir_content_hash.slice(0, 8)}` : null;
 }
+
+/**
+ * When a run was made, as an instant (#596). The list carries two forms: queued and failed rows
+ * give the job's ISO time with its zone ("2026-12-07T17:04:20+00:00"), finished rows the
+ * results' time with none ("2026-12-07 21:19:05"), which is UTC too. Null when not recorded.
+ */
+export function runTime(timestamp: string | null | undefined): Date | null {
+  const text = String(timestamp ?? "").trim();
+  if (!text) return null;
+  const iso = text.replace(" ", "T");
+  const zoned = /(Z|[+-]\d{2}:?\d{2})$/.test(iso) ? iso : `${iso}Z`;
+  const date = new Date(zoned);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+const two = (n: number) => String(n).padStart(2, "0");
+
+/** A run's time in one form for every row, in the viewer's time zone: "2026-12-07 13:19". */
+export function runTimeLabel(timestamp: string | null | undefined): string | null {
+  const date = runTime(timestamp);
+  if (!date) return null;
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`;
+}
+
+/** Live runs first, then newest first by when each was made; a run with no time goes last. */
+export function byRunTime<T extends Pick<BacktestRunSummary, "status" | "run_timestamp">>(runs: T[]): T[] {
+  const at = (run: T) => runTime(run.run_timestamp)?.getTime() ?? -Infinity;
+  return [...runs].sort((a, b) => Number(isLiveRun(b)) - Number(isLiveRun(a)) || at(b) - at(a));
+}

@@ -825,17 +825,18 @@ export function V3StrategyPanel({
                 Replace its Universe query
               </Button>
               <Button type="button" size="sm" variant="outline" onClick={() => setPendingScreen({ ...pendingScreen, mode: "new" })}>
-                Start a new draft
+                {/* What the choice costs sits on the button that costs it (#548). */}
+                {loaded?.ir_id ? "Start a new draft" : "Start a new draft and discard the unsaved one"}
               </Button>
               <Button type="button" size="sm" variant="ghost" onClick={declineScreen}>
                 Cancel
               </Button>
             </div>
-            <p className="text-[11px] text-ink-muted">
-              {loaded?.ir_id
-                ? "A new draft leaves this strategy's unsaved changes kept in this browser."
-                : "A new draft discards the unsaved draft."}
-            </p>
+            {loaded?.ir_id ? (
+              <p className="text-[11px] text-ink-muted">
+                A new draft leaves this strategy&apos;s unsaved changes kept in this browser.
+              </p>
+            ) : null}
           </div>
         ) : null}
         {draftOffer && showBody && !choosingScreen ? (

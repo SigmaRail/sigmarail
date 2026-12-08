@@ -44,6 +44,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Slider } from "@sb/webapp-core/components/ui/slider";
 import { useTheme } from "@sb/webapp-core/hooks/useTheme";
 import { Themes } from "@sb/webapp-core/providers/themeProvider";
+import { INLINE_CHART_HEIGHT, ownChartHeight } from "../../lib/chartHeight";
 
 /** One series in an extra pane: a line, or an area filled down to the pane's bottom. */
 export type ChartPaneSeries = {
@@ -121,9 +122,6 @@ type IndicatorOption = {
   description: string;
   weeklyOnly?: boolean;
 };
-
-/** Starting height of a chart that keeps its own height (``heightStorageKey``). */
-const INLINE_CHART_HEIGHT = 460;
 
 /** Price, relative strength and volume use separate panes and scales. */
 const PRICE_PANE_MARGINS = { top: 0.05, bottom: 0.04 } as const;
@@ -506,15 +504,9 @@ export function StockChartEngine({
     );
   });
 
-  const [ownHeight, setOwnHeight] = useState<number | null>(() => {
-    if (!heightStorageKey) return null;
-    try {
-      const saved = Number(window.localStorage.getItem(heightStorageKey));
-      return Number.isFinite(saved) && saved >= 320 ? Math.min(850, Math.round(saved)) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [ownHeight, setOwnHeight] = useState<number | null>(() =>
+    heightStorageKey ? ownChartHeight(heightStorageKey) : null,
+  );
   const chartHeight = heightStorageKey ? (ownHeight ?? INLINE_CHART_HEIGHT) : settings.chartHeight;
   const [isCompactViewport, setIsCompactViewport] = useState(() =>
     typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches,

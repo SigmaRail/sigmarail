@@ -30,6 +30,9 @@ describe("failed runs in words (#567)", () => {
     ).toBe("Submit the backtest again.");
     expect(failureWords("Queued version 3 backtest is missing its run spec.").next).toBe("Submit it again from the strategy.");
     expect(failureWords("Backtest result persistence failed: timeout").sentence).toMatch(/could not be saved/);
+    // There is no support desk: the next step is something the person can do (#596).
+    expect(failureWords("Backtest result persistence failed: timeout").next).not.toMatch(/support/i);
+    expect(failureWords("Backtest result persistence failed: timeout").next).toMatch(/execution log/);
   });
 
   it("falls back to a plain sentence, and says when nothing was recorded", () => {

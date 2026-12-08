@@ -28,6 +28,13 @@ describe("describeTabChanges (issue #476)", () => {
     const theirs = withParam(withParam(example, "min_rs", 85), "exit_rs", 60);
     expect(describeTabChanges(example, theirs, withParam(example, "min_rs", 85))).toBe("exit_rs 70 → 60");
   });
+
+  it("reads from the value this tab holds, saved or not (#548)", () => {
+    // This tab holds an unsaved 82; the other tab changed the saved 80 to 85.
+    expect(describeTabChanges(example, withParam(example, "min_rs", 85), withParam(example, "min_rs", 82))).toBe(
+      "min_rs 82 → 85",
+    );
+  });
 });
 
 describe("mergeOtherTab (issue #476)", () => {
