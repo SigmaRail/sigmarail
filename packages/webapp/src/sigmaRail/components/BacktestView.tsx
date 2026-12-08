@@ -48,7 +48,8 @@ import { ActiveBacktestBanner } from "./ActiveBacktestBanner";
 import { LiveLogDrawer } from "./LiveLogDrawer";
 import { PromotePanel } from "./PromotePanel";
 import { OptimizerView } from "./OptimizerView";
-import { UniversalCandidateExplorer, type CandidateItem } from "./workbench/UniversalCandidateExplorer";
+import { UniversalCandidateExplorer } from "./workbench/UniversalCandidateExplorer";
+import { OrderDetailsDialog, orderFacts, scrubberCandidates, type OrderFact } from "./reportRecorded";
 import { BenchmarkComparisonPanel } from "./workbench/BenchmarkComparisonPanel";
 import { DayZeroShiftedTimelinePanel } from "./workbench/DayZeroShiftedTimelinePanel";
 import { RecommendationsPanel } from "./RecommendationsPanel";
@@ -311,6 +312,7 @@ function ReportPanel({
   const isV3 = Boolean(report.v3_sessions);
   const [snapshotIndex, setSnapshotIndex] = useState(0);
   const [selectedTradeModal, setSelectedTradeModal] = useState<ClosedTradeItem | null>(null);
+  const [selectedOrder, setSelectedOrder] = useState<{ symbol: string; facts: OrderFact[] } | null>(null);
 
   const handleSelectTrade = useCallback((trade: ClosedTradeItem | null) => {
     setSelectedTradeModal(trade);
@@ -411,7 +413,7 @@ function ReportPanel({
 
   const selectOrder = (
     row: Record<string, unknown>,
-    idx: number,
+    _idx: number,
     timeStr: string,
     dir: string,
     sym: string,
@@ -428,18 +430,7 @@ function ReportPanel({
       handleSelectTrade(match);
       return;
     }
-    handleSelectTrade({
-      id: String(row.id ?? `order_${idx}`),
-      symbol: sym,
-      entry_time: timeStr !== "—" ? timeStr : new Date().toISOString().slice(0, 10),
-      entry_price: row.fillPrice != null && Number(row.fillPrice) > 0 ? Number(row.fillPrice) : 0,
-      direction: dir,
-      quantity: row.quantity != null ? Number(row.quantity) : 0,
-      profit_loss: 0,
-      return_pct: 0,
-      is_win: true,
-      status: "OPEN",
-    });
+    setSelectedOrder({ symbol: sym, facts: orderFacts(row, timeStr, dir) });
   };
 
   return (
@@ -499,9 +490,11 @@ function ReportPanel({
               Trades & Excursions{closedTradesQuery.data?.total ? ` (${closedTradesQuery.data.total})` : ""}
             </TabsTrigger>
             <TabsTrigger value="attribution" className="h-9 rounded-none px-3 text-xs">Attribution & Macro</TabsTrigger>
-            <TabsTrigger value="scrubber" className="h-9 rounded-none px-3 text-xs">
-              Day Scrubber{snapshots.length > 0 ? ` (${snapshots.length}d)` : ""}
-            </TabsTrigger>
+            {isV3 ? null : (
+              <TabsTrigger value="scrubber" className="h-9 rounded-none px-3 text-xs">
+                Day Scrubber{snapshots.length > 0 ? ` (${snapshots.length}d)` : ""}
+              </TabsTrigger>
+            )}
             {isV3 ? (
               <>
                 <TabsTrigger value="universe" className="h-9 rounded-none px-3 text-xs">Universe</TabsTrigger>
@@ -745,7 +738,12 @@ function ReportPanel({
 
       {/* DAY SCRUBBER SUBTAB */}
       {runSubTab === "scrubber" ? (
-        snapshots.length > 0 ? (
+        isV3 ? (
+          <p data-testid="scrubber-v3" className="text-[12px] text-ink-muted">
+            A version 3 run records each day&apos;s decisions, reasons and target weights per ticker: see the Universe,
+            Alpha and Portfolio tabs.
+          </p>
+        ) : snapshots.length > 0 ? (
           <section className="mb-4 space-y-3">
             <Card className="space-y-3.5 p-3.5 shadow-none">
               <div className="flex items-center justify-between">
@@ -784,7 +782,7 @@ function ReportPanel({
                   <div>
                     <span className="text-[9.5px] text-ink-faint block uppercase font-bold">Active Holdings</span>
                     <span className="font-mono font-bold text-ink">
-                      {Array.isArray(activeSnapshot.holdings) ? `${activeSnapshot.holdings.length} positions` : "0 positions"}
+                      {Array.isArray(activeSnapshot.holdings) ? `${activeSnapshot.holdings.length} positions` : "—"}
                     </span>
                   </div>
                 </div>
@@ -793,28 +791,7 @@ function ReportPanel({
 
             {activeSnapshot && (
               <UniversalCandidateExplorer
-                candidates={(() => {
-                  const holdingTickers = new Set(
-                    (activeSnapshot.holdings || []).map((h: any) =>
-                      typeof h === "string" ? h : h.ticker || h.symbol
-                    )
-                  );
-                  return (activeSnapshot.candidates || []).map((c: any) => {
-                    const ticker = typeof c === "string" ? c : c.ticker;
-                    const isHolding = holdingTickers.has(ticker);
-                    return {
-                      ticker,
-                      price: c.price ?? c.close,
-                      rs_rating: c.rs_rating,
-                      technical_rating: c.technical_rating,
-                      setup_quality_rating: c.setup_quality_rating,
-                      atr_pct: c.atr_pct,
-                      sector: c.sector,
-                      decision: isHolding ? "bought" : "passed_rank",
-                      target_weight: isHolding ? 0.08 : undefined,
-                    } as CandidateItem;
-                  });
-                })()}
+                candidates={scrubberCandidates(activeSnapshot)}
                 mode="historical"
                 asOfDate={String(activeSnapshot.date ?? activeSnapshot.as_of ?? "")}
                 title="Point-in-Time Universe & Attribution"
@@ -934,6 +911,10 @@ function ReportPanel({
               ))}
           </dl>
         </section>
+      ) : null}
+
+      {selectedOrder ? (
+        <OrderDetailsDialog symbol={selectedOrder.symbol} facts={selectedOrder.facts} onClose={() => setSelectedOrder(null)} />
       ) : null}
 
       {selectedTradeModal ? (

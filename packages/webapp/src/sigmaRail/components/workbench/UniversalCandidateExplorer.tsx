@@ -14,6 +14,14 @@ import {
   TableRow,
 } from "@sb/webapp-core/components/ui/table";
 
+/** What a recorded decision reads as; a candidate with none recorded shows a dash (#551). */
+const DECISION_WORDS: Record<"bought" | "rejected_risk" | "passed_rank" | "holding", string> = {
+  bought: "Bought",
+  rejected_risk: "Rejected",
+  passed_rank: "Passed",
+  holding: "Held",
+};
+
 export interface CandidateItem {
   ticker: string;
   price?: number;
@@ -205,9 +213,13 @@ export function UniversalCandidateExplorer({
                         <TableCell className="max-w-[100px] truncate px-2 py-1.5 text-[10px] text-ink-muted">{candidate.sector || "—"}</TableCell>
                         {mode === "historical" && (
                           <TableCell className="px-2 py-1.5">
-                            <Badge variant={candidate.decision === "bought" ? "default" : "secondary"}>
-                              {candidate.decision === "bought" ? "Bought" : candidate.decision === "rejected_risk" ? "Rejected" : "Passed"}
-                            </Badge>
+                            {candidate.decision && candidate.decision !== "none" ? (
+                              <Badge variant={candidate.decision === "bought" ? "default" : "secondary"}>
+                                {DECISION_WORDS[candidate.decision]}
+                              </Badge>
+                            ) : (
+                              <span className="text-ink-faint" title="No decision was recorded for this candidate">—</span>
+                            )}
                           </TableCell>
                         )}
                       </TableRow>
