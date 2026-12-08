@@ -23,20 +23,24 @@ jest.mock("./ScreenerMembershipHistory", () => ({
 // The editor is a button that applies one edit: a filter on a field no loaded screen uses.
 jest.mock("./UniverseTreeEditor", () => ({
   ...jest.requireActual("./UniverseTreeEditor"),
-  UniverseTreeEditor: ({ onChange }: { onChange: (node: unknown) => void }) => (
-    <button
-      type="button"
-      onClick={() =>
-        onChange({
-          id: "g1",
-          type: "all",
-          items: [{ id: "f1", type: "gte", left: { type: "col", name: "edited_field" }, right: { type: "lit", value: 1 } }],
-        })
-      }
-    >
-      Apply edit
-    </button>
-  ),
+  UniverseTreeEditor: ({ onChange }: { onChange: (node: unknown) => void }) => {
+    const apply = (value: number) =>
+      onChange({
+        id: "g1",
+        type: "all",
+        items: [{ id: "f1", type: "gte", left: { type: "col", name: "edited_field" }, right: { type: "lit", value } }],
+      });
+    return (
+      <>
+        <button type="button" onClick={() => apply(1)}>
+          Apply edit
+        </button>
+        <button type="button" onClick={() => apply(2)}>
+          Apply second edit
+        </button>
+      </>
+    );
+  },
 }));
 
 const where = (name: string) => ({
@@ -149,5 +153,41 @@ describe("Loading a screen after editing another (#592)", () => {
     // The echo came back and the latest preview still runs the edits, not the old filter.
     const last = calls()[calls().length - 1]!;
     expect(last).toContain("edited_field");
+  });
+
+  it("still reports a newer edit when the echo of an earlier one arrives late", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const reported: string[] = [];
+    function SlowEcho() {
+      const [spec, setSpec] = useState(SCREEN_A);
+      return (
+        <QueryClientProvider client={client}>
+          <MemoryRouter>
+            <InlineScreenerPanel
+              spec={spec}
+              activePresetId={null}
+              asOf="2026-12-07"
+              presets={[]}
+              savedScreens={[]}
+              fields={[]}
+              onSpecChange={(next) => {
+                reported.push(JSON.stringify(next.where));
+                setTimeout(() => setSpec(next), 200);
+              }}
+              onSelectPreset={jest.fn()}
+              onSelectSaved={jest.fn()}
+              templateSpec={SCREEN_A}
+            />
+          </MemoryRouter>
+        </QueryClientProvider>
+      );
+    }
+    render(<SlowEcho />);
+    await screen.findByText("1 matches");
+    edit(); // reported at 350 ms, echoed at 550 ms
+    await new Promise((r) => setTimeout(r, 400));
+    fireEvent.click(screen.getByRole("button", { name: "Apply second edit" })); // pending until ~750 ms
+    await new Promise((r) => setTimeout(r, 700));
+    expect(reported.some((w) => w.includes('"value":2'))).toBe(true);
   });
 });

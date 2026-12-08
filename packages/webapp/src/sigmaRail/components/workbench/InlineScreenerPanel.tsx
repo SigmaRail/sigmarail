@@ -322,12 +322,14 @@ export function InlineScreenerPanel({
   const templateKey = useMemo(() => (templateSpec ? JSON.stringify(templateSpec) : ""), [templateSpec]);
   const loadKey = `${activePresetId ?? ""}|${originScreen?.id ?? ""}|${templateKey}`;
   const editMadeOn = useRef({ loadKey, incomingWhere });
+  /** The screen the pending report (filters, sort or limit) was scheduled on. */
+  const reportFor = useRef(loadKey);
   useEffect(() => {
     if (incomingWhere === appliedWhereRef.current) return;
     appliedWhereRef.current = incomingWhere;
     // A pending report of the previous screen's edits would overwrite the one just loaded. A late
     // echo of this screen's own earlier edit leaves a newer pending edit to be reported.
-    if (debounceRef.current && editMadeOn.current.loadKey !== loadKey) clearTimeout(debounceRef.current);
+    if (debounceRef.current && reportFor.current !== loadKey) clearTimeout(debounceRef.current);
     if (addressCarriesTree.current) return; // the address wins; do not adopt the echo
     editedRef.current = false;
     setWhereRoot(treeFrom(spec?.where));
@@ -388,12 +390,13 @@ export function InlineScreenerPanel({
   const updateSpecAndNotify = useCallback(
     (where: IrWhereNode, sorts: SortSpec[], limit: number) => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
+      reportFor.current = loadKey;
       debounceRef.current = setTimeout(() => {
         const nextSpec = buildSpec(spec, where, sorts, limit);
         report(nextSpec);
       }, 350);
     },
-    [spec, report]
+    [spec, report, loadKey]
   );
 
   const handleWhereChange = useCallback(
