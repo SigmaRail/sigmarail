@@ -61,6 +61,7 @@ import { AssetAllocationTreemap } from "./workbench/AssetAllocationTreemap";
 import { PortfolioExposurePanel } from "./workbench/PortfolioExposurePanel";
 import { RollingStatsMatrix } from "./workbench/RollingStatsMatrix";
 import { RunIdDetails } from "./RunIdDetails";
+import { annualReturnLabel, metricDefinition, RunVerdict } from "./RunVerdict";
 import { RunFilterBar, type RunFilters, INITIAL_RUN_FILTERS } from "./RunFilterBar";
 import { RunScreenerTable } from "./RunScreenerTable";
 import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
@@ -537,27 +538,22 @@ function ReportPanel({
       {/* OVERVIEW SUBTAB */}
       {runSubTab === "overview" ? (
         <>
-          {/* 0. Actionable Recommendations. They speak in schema 2 settings (alpha model type,
-              trailing stops, breakeven ratchet, tranche targets), which a version 3 strategy
-              doesn't have, so they are hidden for version 3 runs until they can name the run's
-              own rules (issue #444). */}
-          {isVersion3Run(report) ? null : <RecommendationsPanel report={report} />}
+          {/* The result and the run's settings come first (#550); the detail panels follow in the
+              order a person asks: against the benchmark, drawdown, where the result came from. */}
+          <RunVerdict
+            report={report}
+            trades={
+              closedTradesQuery.isLoading
+                ? "loading"
+                : closedTradesQuery.data && !closedTradesQuery.data.error
+                  ? closedTradesQuery.data.total
+                  : null
+            }
+          />
 
           {/* 1. Benchmark Comparison & Active Risk Card */}
           <section className="mb-4">
             <BenchmarkComparisonPanel runId={report.run_id} />
-          </section>
-
-          {/* 1a. The run as a funnel: Universe, Alpha picks, Portfolio (issue #439). */}
-          {isV3 ? (
-            <section className="mb-4">
-              <RunFunnelPanel runId={report.run_id} />
-            </section>
-          ) : null}
-
-          {/* 1b. Shifted Timeline Matrix (Day 0 Baseline) */}
-          <section className="mb-4">
-            <DayZeroShiftedTimelinePanel runId={report.run_id} isV3={isVersion3Run(report)} />
           </section>
 
           {/* 2. Underwater Drawdown & Recovery Analysis */}
@@ -565,17 +561,34 @@ function ReportPanel({
             <UnderwaterDrawdownPanel runId={report.run_id} />
           </section>
 
-          {/* 3. QuantConnect-Style Asset Volume Treemap & Capital Concentration */}
+          {/* 3. The run as a funnel: Universe, Alpha picks, Portfolio (issue #439). */}
+          {isV3 ? (
+            <section className="mb-4">
+              <RunFunnelPanel runId={report.run_id} />
+            </section>
+          ) : null}
+
+          {/* Recommendations speak in schema 2 settings (alpha model type, trailing stops,
+              breakeven ratchet, tranche targets), which a version 3 strategy doesn't have, so
+              they are hidden for version 3 runs until they can name the run's own rules (#444). */}
+          {isVersion3Run(report) ? null : <RecommendationsPanel report={report} />}
+
+          {/* Shifted Timeline Matrix (Day 0 Baseline) */}
+          <section className="mb-4">
+            <DayZeroShiftedTimelinePanel runId={report.run_id} isV3={isVersion3Run(report)} />
+          </section>
+
+          {/* Asset Volume Treemap & Capital Concentration */}
           <section className="mb-4">
             <AssetAllocationTreemap runId={report.run_id} />
           </section>
 
-          {/* 4. Portfolio Exposure Ribbon & Strategy Capacity */}
+          {/* Portfolio Exposure Ribbon & Strategy Capacity */}
           <section className="mb-4">
             <PortfolioExposurePanel runId={report.run_id} />
           </section>
 
-          {/* 5. Rolling Performance Statistics Matrix */}
+          {/* Rolling Performance Statistics Matrix */}
           <section className="mb-4">
             <RollingStatsMatrix runId={report.run_id} />
           </section>
@@ -597,9 +610,10 @@ function ReportPanel({
                   <div
                     key={key}
                     className="rounded border border-line bg-surface px-2.5 py-2"
+                    title={metricDefinition(report, key)}
                   >
                     <div className="text-[10px] text-ink-muted">
-                      {metricLabel(key)}
+                      {key === "annual_return" ? annualReturnLabel(report) : metricLabel(key)}
                     </div>
                     <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-ink">
                       {formatMetricValue(key, value)}

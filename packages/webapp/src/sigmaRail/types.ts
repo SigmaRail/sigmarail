@@ -309,6 +309,8 @@ export type BacktestReportMetrics = {
   total_fees?: number | null;
   start_equity?: number | null;
   end_equity?: number | null;
+  benchmark_return?: number | null;
+  relative_return?: number | null;
 };
 
 /** Handoff from Screen mode → Backtest compose (inline, saved, or L7 preset). */
@@ -341,6 +343,22 @@ export type BacktestReport = {
   trigger?: string | null;
   run_timestamp?: string | null;
   metrics?: BacktestReportMetrics;
+  /** "completed", or "failed" with the failure record (#550). */
+  status?: string | null;
+  failure?: { cause?: string | null; error_message?: string | null } | null;
+  /** The cost model the run recorded, or `stated: false` when it recorded none. */
+  costs?: {
+    stated?: boolean;
+    reason?: string;
+    commission_per_share?: number;
+    commission_minimum?: number;
+    slippage_bps?: number;
+    terms?: Record<string, unknown>;
+    totals?: { slippage?: number; commission?: number; fees?: number };
+  } | null;
+  metric_metadata?: { benchmark?: { ticker?: string | null; status?: string | null; reason?: string | null } } & Record<string, unknown>;
+  /** One-line definitions keyed by field path, e.g. "metrics.win_rate". */
+  rate_definitions?: Record<string, string>;
   summary_statistics_keys?: string[];
   highlights?: string[];
   warnings?: string[];
