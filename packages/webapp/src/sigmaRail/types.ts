@@ -975,8 +975,8 @@ export type TradeStatistics = {
   largest_profit: number;
   largest_loss: number;
   average_trade_duration: string;
-  max_consecutive_wins: number;
-  max_consecutive_losses: number;
+  max_consecutive_wins: number | null;
+  max_consecutive_losses: number | null;
   average_mae: number;
   average_mfe: number;
   largest_mae: number;
@@ -1599,20 +1599,20 @@ export interface PortfolioExposureResponse {
 }
 
 export interface RollingStatsSummaryMatrix {
-  sharpe: Record<string, number | string>;
-  win_rate: Record<string, string>;
-  volatility: Record<string, string>;
-  beta: Record<string, number | string>;
+  sharpe: Record<string, number | string | null>;
+  win_rate: Record<string, string | null>;
+  volatility: Record<string, string | null>;
+  beta: Record<string, number | string | null>;
 }
 
 export interface RollingStatsPoint {
   date: string;
-  [key: string]: string | number;
+  [key: string]: string | number | null;
 }
 
 export interface RollingStatsResponse {
   run_id: string;
-  summary_matrix: RollingStatsSummaryMatrix;
+  summary_matrix?: RollingStatsSummaryMatrix;
   rolling_series: RollingStatsPoint[];
   count: number;
   error?: string | null;

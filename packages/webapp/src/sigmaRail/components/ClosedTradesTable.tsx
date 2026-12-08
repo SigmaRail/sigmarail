@@ -23,6 +23,16 @@ type ClosedFilterMode = "all" | "wins" | "losses";
 type OpenFilterMode = "all" | "gains" | "drawdowns";
 
 /**
+ * What the open rows count (#598): purchase lots still held, not positions. A position built by
+ * several buys holds several lots; sales use the oldest shares first, as LEAN matches them.
+ */
+export function openLotsWords(lots: number, positions: number): string {
+  const lotWord = lots === 1 ? "lot" : "lots";
+  const positionWord = positions === 1 ? "position" : "positions";
+  return `${lots} purchase ${lotWord} still held in ${positions} ${positionWord}; sales use the oldest shares first`;
+}
+
+/**
  * The closed trades' win rate in words (#577): wins of closed trades, by closed trade before fees,
  * as LEAN marks a trade a win (profit above $0 before fees). LEAN closes a trade each time a fill
  * reduces a position (fill to fill, oldest shares first), so a trim closes one too. When only part
@@ -63,7 +73,8 @@ export function ClosedTradesTable({
   const winCount = useMemo(() => trades.filter((t) => t.is_win).length, [trades]);
   const lossCount = useMemo(() => trades.filter((t) => !t.is_win).length, [trades]);
 
-  // Open metrics
+  // Open metrics: each row is a purchase lot still held; a position can hold several (#598).
+  const openPositions = useMemo(() => new Set(openTrades.map((t) => t.symbol)).size, [openTrades]);
   const openGainCount = useMemo(() => openTrades.filter((t) => t.profit_loss >= 0).length, [openTrades]);
   const openLossCount = useMemo(() => openTrades.filter((t) => t.profit_loss < 0).length, [openTrades]);
   const totalOpenPnL = useMemo(
@@ -152,7 +163,7 @@ export function ClosedTradesTable({
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
                 <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500"></span>
               </span>
-              <span>Open Trades</span>
+              <span>Open lots</span>
               <span className="rounded-full bg-surface-sunk px-1.5 py-0.2 font-mono text-[10px] text-ink-faint">
                 {openTotal ?? openTrades.length}
               </span>
@@ -207,7 +218,7 @@ export function ClosedTradesTable({
                   size="sm"
                   className="h-8 px-2 text-xs"
                 >
-                  All Open ({openTrades.length})
+                  All lots ({openTrades.length})
                 </Button>
                 <Button
                   type="button"
@@ -235,6 +246,9 @@ export function ClosedTradesTable({
                   {totalOpenPnL >= 0 ? "+" : ""}${totalOpenPnL.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
+              <span data-testid="open-lots-words" className="text-[10.5px] text-ink-muted">
+                {openLotsWords(openTotal ?? openTrades.length, openPositions)}
+              </span>
             </div>
           ) : null}
         </div>

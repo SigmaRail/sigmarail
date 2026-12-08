@@ -22,6 +22,12 @@ function formatDuration(dur: string): string {
   return dur;
 }
 
+/** A streak in words (#598): "63 won in a row", or not recorded when LEAN didn't record it. */
+export function streakWords(count: number | null | undefined, outcome: "won" | "lost"): string {
+  if (count == null) return `${outcome}: not recorded`;
+  return `${count} ${outcome} in a row`;
+}
+
 export function TradeAnalyticsPanel({
   data,
   isLoading,
@@ -116,12 +122,16 @@ export function TradeAnalyticsPanel({
           </div>
         </div>
 
-        <div className="rounded border border-line bg-surface px-3 py-2">
-          <div className="text-[10px] text-ink-muted">Win / Loss Streaks</div>
+        <div
+          className="rounded border border-line bg-surface px-3 py-2"
+          data-testid="trade-streaks"
+          title="The most closed trades in a row that won, and that lost, in the order they closed. A sale that closes several purchase lots closes one trade per lot, so one sale can add several to a streak."
+        >
+          <div className="text-[10px] text-ink-muted">Longest streaks</div>
           <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-ink">
-            <span className="text-emerald-400">{stats.max_consecutive_wins} wins</span>
+            <span className="text-emerald-400">{streakWords(stats.max_consecutive_wins, "won")}</span>
             <span className="text-ink-faint"> · </span>
-            <span className="text-rose-400">{stats.max_consecutive_losses} loss</span>
+            <span className="text-rose-400">{streakWords(stats.max_consecutive_losses, "lost")}</span>
           </div>
         </div>
 
