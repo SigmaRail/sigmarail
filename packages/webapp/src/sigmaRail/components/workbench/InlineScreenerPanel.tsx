@@ -883,6 +883,25 @@ export function InlineScreenerPanel({
         <section className="mx-3 my-4 rounded-lg border border-dashed border-line p-4 text-sm" data-testid="screen-start">
           <h3 className="font-semibold text-ink">Start a screen</h3>
           <p className="mt-1 text-xs text-ink-muted">Results appear once the screen has a filter.</p>
+          {presets.length > 0 ? (
+            // One click to results: an example screen, rather than a query over the whole market (#610, #416).
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs" data-testid="screen-start-examples">
+              <span className="font-medium text-ink">See results now with an example:</span>
+              {presets.slice(0, 3).map((preset) => (
+                <Button
+                  key={preset.id}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => onSelectPreset(preset.id)}
+                >
+                  {preset.label}
+                </Button>
+              ))}
+            </div>
+          ) : null}
+          <p className="mt-3 text-xs text-ink-muted">Or build your own:</p>
           <ol className="mt-3 space-y-2 text-xs text-ink">
             <li className="flex flex-wrap items-center gap-2">
               <span>1.</span>
