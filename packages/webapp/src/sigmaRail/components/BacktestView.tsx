@@ -5,6 +5,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { backtestRunFromPath, backtestRunPath, strategyPath, type BacktestSection } from "../routes";
 import { defaultRunId, failureWords } from "../lib/runFailureWords";
+import { isLiveRun, runHeadline, runRevision, runStatusWord, runStrategyName } from "../lib/runListWords";
 import {
   fetchBacktestReport,
   fetchBacktestSpecDetail,
@@ -19,7 +20,6 @@ import {
   fetchRunTradeAnalytics,
 } from "../api/backtests";
 import type {
-  BacktestJobListItem,
   BacktestPrefill,
   ScreenHandoff,
   BacktestReport,
@@ -162,13 +162,16 @@ function RunListItem({
   onViewLog?: (jobId: string, irId?: string | null, status?: string) => void;
 }) {
   const isDone = run.status === "done";
-  const isRunning = run.status === "running";
-  const isFailed = run.status === "failed";
-  const isProfit = (run.total_return ?? 0) >= 0;
+  const isFailed = run.status === "failed" || run.status === "cancelled";
+  const status = runStatusWord(run.status);
+  const revision = runRevision(run);
+  const headline = runHeadline(run);
+  const strategy = runStrategyName(run);
 
   return (
     <div
       onClick={onSelect}
+      data-testid="run-list-item"
       className={`group relative flex w-full cursor-pointer items-start gap-2.5 border-b border-line px-3 py-2.5 text-left transition-colors ${
         selected
           ? "border-l-2 border-l-accent bg-accent-soft/60"
@@ -185,64 +188,21 @@ function RunListItem({
         />
       </div>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center justify-between gap-1">
-          <div className="flex items-center gap-1.5 min-w-0">
-            {isDone ? (
-              <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" title="Completed run" />
-            ) : isRunning ? (
-              <span className="h-2 w-2 shrink-0 rounded-full bg-sky-400 animate-pulse" title="Running backtest" />
-            ) : isFailed ? (
-              <span className="h-2 w-2 shrink-0 rounded-full bg-rose-400" title={failureWords(run.error_message).sentence} />
-            ) : (
-              <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400" />
-            )}
-            <span className="font-mono text-[11px] font-semibold text-ink truncate">
-              {truncateId(run.run_id)}
-            </span>
-          </div>
-
-          {isFailed && onViewLog ? (
-          <Button
-              type="button"
-            variant="ghost"
-            size="icon"
-              onClick={(e) => {
-                e.stopPropagation();
-                onViewLog(run.run_id, run.ir_id, run.status);
-              }}
-            className="h-7 w-7"
-              title="View error log"
-            aria-label="View error log"
-            >
-            Log
-          </Button>
-          ) : isRunning && run.progress_pct ? (
-            <span className="font-mono text-[9px] font-bold text-sky-400">
-              {Math.round(run.progress_pct * 100)}%
-            </span>
-          ) : null}
+        <div className="flex items-start justify-between gap-1.5">
+          <span className="min-w-0 truncate text-[12px] font-semibold text-ink" title={strategy}>
+            {strategy}
+          </span>
+          <span
+            className={`shrink-0 rounded border px-1.5 py-px text-[9.5px] font-semibold ${RUN_STATUS_STYLE[run.status ?? ""] ?? "border-line text-ink-muted"}`}
+          >
+            {status}
+          </span>
         </div>
 
-        {run.spec_title ? (
-          <div className="mt-0.5 truncate text-[11px] font-medium text-ink" title={run.spec_title}>
-            {run.spec_title}
-          </div>
-        ) : null}
-
         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[9.5px] text-ink-muted font-mono">
-          {run.alpha_type ? (
-            <span className="rounded bg-surface-sunk px-1.5 py-0.2 text-[9px] text-accent-ink border border-line/60">
-              {run.alpha_type}
-            </span>
-          ) : null}
-          {run.ir_schema_version ? (
-            <span className="rounded bg-surface px-1 py-0.2 text-[8.5px] text-ink-muted border border-line" title={`Strategy version ${run.ir_schema_version}`}>
-              v{run.ir_schema_version}
-            </span>
-          ) : null}
-          {run.ir_content_hash ? (
-            <span className="rounded bg-surface px-1 py-0.2 text-[8.5px] text-ink-faint border border-line" title={`Immutable Content Hash: ${run.ir_content_hash}`}>
-              #{run.ir_content_hash.slice(0, 8)}
+          {revision ? (
+            <span className="text-ink-muted" title={`Strategy revision ${run.ir_content_hash}`}>
+              {revision}
             </span>
           ) : null}
           {run.revision_stale ? (
@@ -256,42 +216,48 @@ function RunListItem({
           <span>{formatPeriod(run)}</span>
         </div>
 
-        {isDone ? (
-          <div className="mt-1.5 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[10px] font-mono">
-            <span className="text-ink-muted">
-              ret{" "}
-              <span className={`font-semibold ${isProfit ? "text-emerald-400" : "text-rose-400"}`}>
-                {isProfit ? "+" : ""}{formatPct(run.total_return)}
-              </span>
-            </span>
-            <span className="text-ink-muted">
-              sharpe{" "}
-              <span className="font-semibold text-ink">
-                {formatNum(run.sharpe_ratio)}
-              </span>
-            </span>
-            <span className="text-ink-muted">
-              dd{" "}
-              <span className="font-semibold text-rose-400/90">
-                {formatPct(run.max_drawdown)}
-              </span>
-            </span>
-          </div>
-        ) : isFailed ? (
-          <div className="mt-1 text-[9.5px] text-rose-400 truncate" title={failureWords(run.error_message).sentence}>
-            {failureWords(run.error_message).sentence}
+        {headline ? (
+          <div
+            className={`mt-1 truncate text-[10.5px] ${isFailed ? "text-rose-400" : "text-ink"}`}
+            title={headline}
+          >
+            {headline}
           </div>
         ) : null}
 
-        {run.run_timestamp ? (
-          <div className="mt-1 font-mono text-[9px] text-ink-faint">
-            {run.run_timestamp.slice(0, 16)}
-          </div>
-        ) : null}
+        <div className="mt-1 flex items-center justify-between gap-1 font-mono text-[9px] text-ink-faint">
+          <span className="min-w-0 truncate" title={`Run ${run.run_id}`}>
+            {run.run_timestamp ? `${run.run_timestamp.slice(0, 16)} · ` : ""}run {truncateId(run.run_id)}
+          </span>
+          {isFailed && onViewLog ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={(e) => {
+                e.stopPropagation();
+                onViewLog(run.run_id, run.ir_id, run.status);
+              }}
+              className="h-6 px-1.5 text-[10px]"
+              title="View error log"
+              aria-label="View error log"
+            >
+              Log
+            </Button>
+          ) : null}
+        </div>
       </div>
     </div>
   );
 }
+
+const RUN_STATUS_STYLE: Record<string, string> = {
+  done: "border-emerald-500/40 text-emerald-500",
+  running: "border-sky-500/40 text-sky-500",
+  pending: "border-amber-500/40 text-amber-500",
+  failed: "border-rose-500/40 text-rose-500",
+  cancelled: "border-line text-ink-muted",
+};
 
 function ReportPanel({
   report,
@@ -969,172 +935,6 @@ function ReportPanel({
   );
 }
 
-function JobsStrip({
-  onViewLog,
-  onSelectRun,
-  selectedRunId,
-}: {
-  onViewLog?: (jobId: string, irId?: string | null, status?: string) => void;
-  onSelectRun?: (runId: string) => void;
-  selectedRunId?: string | null;
-}) {
-  const jobsQuery = useQuery({
-    queryKey: ["backtest-jobs", "recent"],
-    queryFn: () => fetchBacktestJobs(15),
-    refetchInterval: (query) => {
-      const jobs = query.state.data ?? [];
-      const live = jobs.some(
-        (j) => j.status === "pending" || j.status === "running",
-      );
-      return live ? 2500 : 20_000;
-    },
-  });
-  const jobs: BacktestJobListItem[] = jobsQuery.data ?? [];
-  const liveJobs = jobs.filter(
-    (j) => j.status === "pending" || j.status === "running",
-  );
-  const visibleJobs = jobs.slice(0, 5);
-
-  if (jobsQuery.isLoading && jobs.length === 0) {
-    return (
-      <div className="border-b border-line px-3 py-2 text-[11px] text-ink-muted">
-        Loading jobs…
-      </div>
-    );
-  }
-  if (jobsQuery.isError) {
-    return (
-      <div className="border-b border-line p-2">
-        <Alert variant="destructive" className="p-2">
-          <AlertTitle className="text-[11px]">Job status is unavailable</AlertTitle>
-          <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
-            <span>{(jobsQuery.error as Error).message}</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-7"
-              onClick={() => void jobsQuery.refetch()}
-              disabled={jobsQuery.isFetching}
-            >
-              Retry
-            </Button>
-          </AlertDescription>
-        </Alert>
-      </div>
-    );
-  }
-  if (visibleJobs.length === 0) return null;
-
-  return (
-    <div className="border-b border-line bg-surface px-3 py-2">
-      <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
-        <span>Queue / jobs</span>
-        {liveJobs.length > 0 ? (
-          <span className="flex items-center gap-1 text-accent-ink font-bold">
-            <span className="inline-block h-1.5 w-1.5 rounded-full bg-accent animate-pulse" />
-            {liveJobs.length} active
-          </span>
-        ) : null}
-      </div>
-      <ul className="mt-1.5 max-h-36 space-y-1.5 overflow-y-auto">
-        {visibleJobs.map((j) => {
-          const isRunning = j.status === "running";
-          const pct = Math.min(100, Math.max(0, Math.round((j.progress_pct ?? 0) * 100)));
-          const isSelected = j.job_id === selectedRunId;
-          const summary = j.result_summary ?? {};
-          const metrics: string[] = [];
-          if (typeof summary.total_return === "number") {
-            metrics.push(`Return ${(summary.total_return * 100).toFixed(1)}%`);
-          }
-          if (typeof summary.sharpe_ratio === "number") {
-            metrics.push(`Sharpe ${summary.sharpe_ratio.toFixed(2)}`);
-          }
-          if (typeof summary.max_drawdown === "number") {
-            metrics.push(`Drawdown ${(summary.max_drawdown * 100).toFixed(1)}%`);
-          }
-          if (metrics.length === 0 && typeof summary.total_orders === "number") {
-            metrics.push(`${summary.total_orders} orders`);
-          }
-          return (
-            <li
-              key={j.job_id}
-              onClick={() => onSelectRun?.(j.job_id)}
-              className={`cursor-pointer rounded border p-1.5 font-mono text-[10px] transition-colors ${
-                isSelected
-                  ? "border-accent/40 bg-accent/15"
-                  : "border-line/50 bg-surface-sunk/60 hover:bg-surface-sunk"
-              }`}
-            >
-              <div className="flex items-baseline justify-between gap-1">
-                <span className="min-w-0 truncate font-semibold text-ink" title={j.job_id}>
-                  {truncateId(j.job_id, 6, 4)}
-                </span>
-                <div className="flex items-center gap-1.5">
-                  {onViewLog ? (
-                    <Button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onViewLog(j.job_id, j.ir_id, j.status);
-                      }}
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7"
-                      title="View live log"
-                      aria-label="View live log"
-                    >
-                      Log
-                    </Button>
-                  ) : null}
-                  <span
-                    className={
-                      j.status === "done"
-                        ? "text-accent font-semibold"
-                        : j.status === "failed"
-                          ? "text-danger font-semibold"
-                          : j.status === "cancelled"
-                            ? "text-ink-muted"
-                            : "text-accent-ink font-bold"
-                    }
-                  >
-                    {isRunning && pct > 0 ? `${pct}%` : j.status}
-                  </span>
-                </div>
-              </div>
-              {isRunning ? (
-                <div className="mt-1 space-y-0.5">
-                  <div className="h-1 w-full overflow-hidden rounded-full bg-surface-raised">
-                    <div
-                      className="h-full bg-accent transition-all duration-300"
-                      style={{ width: `${Math.max(pct, 5)}%` }}
-                    />
-                  </div>
-                  {j.current_sim_date ? (
-                    <div className="text-[8.5px] text-ink-muted truncate">
-                      sim: {j.current_sim_date}
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-              {metrics.length > 0 ? (
-                <div className="mt-1 truncate text-[9px] text-ink-muted" title={metrics.join(" · ")}>
-                  {metrics.join(" · ")}
-                </div>
-              ) : null}
-              {j.status === "failed" ? (
-                <div className="mt-1 truncate text-[9px] text-danger" title={failureWords(j.error_message).sentence}>
-                  {failureWords(j.error_message).sentence}
-                </div>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
-}
-
 function RunsTab({
   onPromoteRun,
   onEditInComposer,
@@ -1255,6 +1055,9 @@ function RunsTab({
         search: filters.search.trim() || undefined,
         includeJobs: true,
       }),
+    // Queued and running runs are shown once, at the top of this list (#553), so the list itself
+    // refreshes while any is live.
+    refetchInterval: (query) => ((query.state.data ?? []).some(isLiveRun) ? 2500 : 20_000),
   });
 
   const runs = runsQuery.data ?? [];
@@ -1412,13 +1215,6 @@ function RunsTab({
         <div className="flex min-h-0 flex-1 flex-col bg-background lg:flex-row">
           {/* Left Filtered Runs Sidebar */}
           <aside className="flex h-36 w-full shrink-0 flex-col border-b bg-background lg:h-auto lg:w-80 lg:border-b-0 lg:border-r">
-            <JobsStrip
-              onSelectRun={setSelectedRunId}
-              selectedRunId={selectedRunId}
-              onViewLog={(jobId, irId, status) =>
-                setLogModalJob({ jobId, irId, status })
-              }
-            />
             <div className="min-h-0 flex-1 overflow-y-auto divide-y divide-line/60">
               {runsQuery.isLoading ? (
                 <div className="px-3 py-6 text-[12px] text-ink-muted">Loading runs…</div>
