@@ -30,7 +30,7 @@ def test_stock_introspection_uses_publication_time_and_dated_classification():
     assert "available_at <= toDateTime64" in source
     assert "ASOF LEFT JOIN ticker_classification_daily" not in source
     assert "argMax(industry, lastupdated)" in source
-    assert "cls.sector, cls.industry" in source
+    assert "cls.sector AS sector, cls.industry AS industry" in source
     assert "date != toDate('1970-01-01')" in source
     assert "lastupdated <= toDateTime64" in source
 
@@ -170,20 +170,24 @@ class _OverviewClient:
         return type("Result", (), {"result_rows": rows, "column_names": columns})()
 
 
-def test_the_snapshot_names_the_valuation_columns_it_reads():
-    """#568: screener_price_tech_daily also has a marketcap column, so ClickHouse named the joined
-    one "dv.marketcap" and as_of_kpis had no marketcap. The snapshot names each one."""
+def test_the_snapshot_names_the_joined_columns_it_reads():
+    """#568: screener_price_tech_daily also has marketcap, sector and industry columns, so
+    ClickHouse named the joined ones "dv.marketcap", "cls.sector" and "cls.industry"; as_of_kpis
+    had no marketcap and the overview showed "General". The snapshot names each one."""
     import datetime
 
     client = _OverviewClient(
-        ["ticker", "date", "close", "marketcap", "pe", "ps"],
-        ("AAPL", datetime.date(2026, 12, 4), 345.87, 5026245.8, 38.0, 10.5),
+        ["ticker", "date", "sector", "industry", "close", "marketcap", "pe", "ps"],
+        ("AAPL", datetime.date(2026, 12, 4), "Technology", "Consumer Electronics",
+         345.87, 5026245.8, 38.0, 10.5),
     )
     out = stock_introspection.get_stock_introspection(
         client, "AAPL", "2026-12-04", history_days=10, include_dossier=False
     )
     snapshot_sql = next(sql for sql, _ in client.calls if "SELECT\n        p.ticker" in sql)
     assert "dv.marketcap AS marketcap, dv.pe AS pe, dv.ps AS ps" in snapshot_sql
+    assert "cls.sector AS sector, cls.industry AS industry" in snapshot_sql
+    assert (out["sector"], out["industry"]) == ("Technology", "Consumer Electronics")
     kpis = out["as_of_kpis"]
     assert (kpis["marketcap"], kpis["pe"], kpis["ps"]) == (5026245.8, 38.0, 10.5)
 

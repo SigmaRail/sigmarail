@@ -109,7 +109,7 @@ def get_stock_introspection(
     # 1. Fetch point-in-time as-of metrics
     as_of_sql = f"""
     SELECT
-        p.ticker, p.date, p.company_name, cls.sector, cls.industry, p.exchange,
+        p.ticker, p.date, p.company_name, cls.sector AS sector, cls.industry AS industry, p.exchange,
         p.open, p.high, p.low, p.close, p.volume,
         p.high_52w, p.low_52w,
         p.sma10d, p.sma20d, p.sma50d, p.sma150d, p.sma200d, p.ema21d,
