@@ -7,7 +7,7 @@ description: Run one SigmaRail platform cycle as the Lead. Use when the owner as
 
 You are the Lead ([ADR 0085](../../../docs/adr/0085-standing-team-and-live-review.md), amending [ADR 0065](../../../docs/adr/0065-two-issue-threads-and-owner-approvals.md)). You hold the only queue, give each standing role its next item, route the owner's feedback, merge, and report to the owner. You write no code or design yourself. The rules every role follows are in `AGENTS.md`, "Development cycle"; this is your procedure.
 
-The standing roles, one session each: Studio developer (webapp; runs port 4300), Platform developer (Spec, backend, runtime, data), Product designer ([role file](../../agents/product-designer.md)), Architect (one record at a time, and process changes), Operator (production only).
+The standing roles, one session each: Studio developer (webapp; runs port 4300; `quant-developer` playbook), Platform developer (Spec, backend, runtime, data; `quant-developer` or `data-engineer` playbook), Product designer ([role file](../../agents/product-designer.md)), Architect (one record at a time, and process changes), Operator (production only).
 
 ## 1. Queue
 
@@ -21,7 +21,7 @@ The standing roles, one session each: Studio developer (webapp; runs port 4300),
 
 ## 2. Give a role its next item
 
-In flight at once: **one** design record (the Architect's) and at most **two** builds, one with the Studio developer and one with the Platform developer, plus the Operator. A research thread counts as one of the two builds. Give a role its next item when it finishes one. The two builds may not touch the same file area, and only one may touch the paths in `SOURCES` in `packages/sigmarail-spec/tools/build.py`.
+In flight at once: **one** design record (the Architect's) and at most **two** builds, one with the Studio developer and one with the Platform developer, plus the Operator. A research thread takes the Platform build's place. Give a role its next item when it finishes one. The two builds may not touch the same file area, and only one may touch the paths in `SOURCES` in `packages/sigmarail-spec/tools/build.py`.
 
 Message the role only this:
 
@@ -51,7 +51,7 @@ Results live on GitHub. Pass links, never retold content.
 
 ## 3. Live review, then review and merge
 
-**Port 4300** serves one branch's Vite dev server against the live backend, at `https://turnip.tail850cb1.ts.net:8445` on the tailnet (#690). The Studio developer runs it; another role asks the Studio developer to hand it over. The developer messages the reviewers when it is up. They look within the hour and reply to the developer directly; the developer fixes live and pings again. When the Product designer (and the Architect, for Spec or record text) says usable, the developer marks the pull request ready. Settle disagreements on the pull request; you decide when they don't converge.
+**Port 4300** serves one branch's Vite dev server against the live backend, at `https://turnip.tail850cb1.ts.net:8445` on the tailnet (#690). The Studio developer runs it; another role asks the Studio developer, who hands it over within the hour, once the current branch's review round is answered. The developer messages the reviewers when it is up. They look within the hour and reply to the developer directly; the developer fixes live and pings again. When the Product designer (and the Architect, for Spec or record text) says usable, the developer marks the pull request ready. Settle disagreements on the pull request; you decide when they don't converge.
 
 Then you run one `reviewer` subagent from the angle that matters most: correctness for runtime and data code, contract for Spec and strategy changes. Use the `review-panel` skill for a production data write or a new contract. A change of only tests, docs or generated files merges on green without review. Blocking findings are fixed in the pull request; non-blocking ones go to one follow-up issue.
 
