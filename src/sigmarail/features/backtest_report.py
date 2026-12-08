@@ -195,6 +195,33 @@ BENCHMARK_READ_AT_REPORT_TIME = "benchmark read at report time, not captured wit
 def v3_benchmark_metrics(
     client: Any, v3_sessions: Any, portfolio_return: Any = None, *, read_on: Any = None,
 ) -> dict[str, Any]:
+    """Benchmark evidence for a version 3 run; see ``_v3_benchmark``."""
+    return _v3_benchmark(client, v3_sessions, portfolio_return, read_on=read_on)[0]
+
+
+def v3_captured_benchmark(client: Any, run_id: str) -> dict[str, Any] | None:
+    """A version 3 run's captured benchmark, for readers that chart it beside the equity curve.
+
+    ``None`` when the run has no captured benchmark (no ``v3_sessions``, or one recorded before
+    the capture). Otherwise ``metrics`` is exactly what the run report shows
+    (``v3_benchmark_metrics``) and ``index`` is the same chained total return per captured close
+    (``value``, 1.0 on the run's first session) with that session's raw ``close``; it is empty
+    when the metrics are unavailable.
+    """
+    v3_sessions = _read_v3_sessions(client, run_id, ["v3_sessions"])
+    if not isinstance(v3_sessions, dict) or not isinstance(v3_sessions.get("benchmark"), dict):
+        return None
+    metrics, index = _v3_benchmark(client, v3_sessions)
+    closes = {str(row.get("session"))[:10]: row.get("close")
+              for row in v3_sessions["benchmark"].get("closes") or [] if isinstance(row, dict)}
+    return {"ticker": metrics.get("ticker"), "metrics": metrics,
+            "index": [{"date": day.isoformat(), "close": closes.get(day.isoformat()), "value": value}
+                      for day, value in index]}
+
+
+def _v3_benchmark(
+    client: Any, v3_sessions: Any, portfolio_return: Any = None, *, read_on: Any = None,
+) -> tuple[dict[str, Any], list[tuple[Any, float]]]:
     """Benchmark evidence for a version 3 run, for the run spec's benchmark ticker.
 
     The interval is the run's own sessions (``v3_sessions``), from the first run session's close
@@ -222,7 +249,7 @@ def v3_benchmark_metrics(
     ticker = run_spec.get("benchmark") if isinstance(run_spec, dict) else None
     if not isinstance(ticker, str) or not ticker.strip():
         result["reason"] = "invalid_series"
-        return result
+        return result, []
     ticker = ticker.strip()
     result["ticker"] = ticker
     try:
@@ -230,10 +257,10 @@ def v3_benchmark_metrics(
                            for s in v3_sessions.get("sessions") or [] if isinstance(s, dict)})
     except (KeyError, TypeError, ValueError):
         result["reason"] = "invalid_market_observations"
-        return result
+        return result, []
     if len(sessions) < 2:
         result["reason"] = "short_series"
-        return result
+        return result, []
 
     def finish(growth: float) -> dict[str, Any]:
         benchmark_return = growth - 1.0
@@ -264,7 +291,7 @@ def v3_benchmark_metrics(
         result.update(source="v3_sessions.benchmark", captured_with_run=True)
         if captured.get("symbol") != ticker or captured.get("price_basis") != "raw":
             result["reason"] = "invalid_series"
-            return result
+            return result, []
         try:
             closes = {date.fromisoformat(str(row["session"])[:10]): float(row["close"])
                       for row in captured.get("closes") or []}
@@ -278,13 +305,13 @@ def v3_benchmark_metrics(
                     split_factors[day] = split_factors.get(day, 1.0) * float(action["split_factor"])
         except (KeyError, TypeError, ValueError):
             result["reason"] = "invalid_observation"
-            return result
+            return result, []
         reason = check(closes)
         if reason is None and any(not math.isfinite(f) or f <= 0 for f in split_factors.values()):
             reason = "invalid_observation"
         if reason:
             result["reason"] = reason
-            return result
+            return result, []
         # Chain over every captured benchmark close in the interval, not only run sessions: a
         # session record needs a bar for a strategy symbol, the benchmark close does not.
         days = sorted(day for day in closes if sessions[0] <= day <= sessions[-1])
@@ -294,17 +321,19 @@ def v3_benchmark_metrics(
             # An action with no close that day cannot be placed in the chain.
             result["reason"] = "corporate_action_without_close"
             result["unmatched_actions"] = [day.isoformat() for day in unmatched]
-            return result
+            return result, []
         if any(not math.isfinite(closes[day]) or closes[day] <= 0 for day in days):
             result["reason"] = "invalid_price"
-            return result
+            return result, []
         growth = 1.0
+        index = [(days[0], growth)]
         for previous, day in zip(days, days[1:]):
             # A split's factor (old/new shares) restates the previous close to the new basis.
             growth *= (closes[day] + dividends.get(day, 0.0)) / (closes[previous] * split_factors.get(day, 1.0))
+            index.append((day, growth))
         result["dividends_applied"] = sum(1 for day in dividends if sessions[0] < day <= sessions[-1])
         result["splits_applied"] = sum(1 for day in split_factors if sessions[0] < day <= sessions[-1])
-        return finish(growth)
+        return finish(growth), index
 
     read_on = read_on or datetime.now(timezone.utc).date()
     result.update(source="daily_prices.closeadj", captured_with_run=False,
@@ -317,7 +346,7 @@ def v3_benchmark_metrics(
         )
     except Exception:  # noqa: BLE001 - a failed read leaves the benchmark unavailable, not the report
         result["reason"] = "benchmark_read_failed"
-        return result
+        return result, []
     closes = {}
     for day, close in rows.result_rows:
         try:
@@ -327,8 +356,8 @@ def v3_benchmark_metrics(
     reason = check(closes)
     if reason:
         result["reason"] = reason
-        return result
-    return finish(closes[sessions[-1]] / closes[sessions[0]])
+        return result, []
+    return finish(closes[sessions[-1]] / closes[sessions[0]]), []
 
 
 def closed_trade_metrics(artifact: Any) -> dict[str, Any]:

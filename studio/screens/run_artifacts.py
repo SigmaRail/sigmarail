@@ -1337,54 +1337,81 @@ def get_run_benchmark_comparison(
     start_date = sorted_dates[0]
     end_date = sorted_dates[-1]
 
-    # Query benchmark from ClickHouse (try screener_price_tech_daily first, fallback to sep)
-    bench_rows = client.query(
-        "SELECT date, close FROM screener_price_tech_daily"
-        " WHERE ticker = %(sym)s AND date >= %(s)s AND date <= %(e)s"
-        " ORDER BY date",
-        parameters={"sym": benchmark, "s": start_date, "e": end_date},
-    ).result_rows
+    # A version 3 run captured its benchmark with the run (ADR 0014). Chart and total return come
+    # from the reader the run report uses, so the two show one number for one period and basis.
+    from sigmarail.features.backtest_report import v3_captured_benchmark
 
-    if not bench_rows:
+    captured = v3_captured_benchmark(client, run_id)
+    captured_metrics: dict[str, Any] | None = None
+    if captured is not None and captured.get("ticker") == benchmark:
+        captured_metrics = captured["metrics"]
+        if captured_metrics.get("status") != "available":
+            return {
+                "run_id": run_id,
+                "benchmark": benchmark,
+                "series": [],
+                "metrics": None,
+                "count": 0,
+                "error": f"The run's captured {benchmark} benchmark is unavailable: {captured_metrics.get('reason')}.",
+            }
+        bench_map = {row["date"]: float(row["close"]) for row in captured["index"] if row.get("close") is not None}
+        bench_level = {row["date"]: float(row["value"]) for row in captured["index"]}
+    else:
+        # Runs without a captured benchmark (and other benchmarks than the run's) read the
+        # warehouse's raw close: a price return, without dividends.
         bench_rows = client.query(
-            "SELECT date, close FROM sep"
+            "SELECT date, close FROM screener_price_tech_daily"
             " WHERE ticker = %(sym)s AND date >= %(s)s AND date <= %(e)s"
             " ORDER BY date",
             parameters={"sym": benchmark, "s": start_date, "e": end_date},
         ).result_rows
 
-    if not bench_rows:
-        return {
-            "run_id": run_id,
-            "benchmark": benchmark,
-            "series": [],
-            "metrics": None,
-            "count": 0,
-            "error": f"No daily price history found for benchmark '{benchmark}' between {start_date} and {end_date}. Please verify the ticker symbol.",
-        }
+        if not bench_rows:
+            bench_rows = client.query(
+                "SELECT date, close FROM sep"
+                " WHERE ticker = %(sym)s AND date >= %(s)s AND date <= %(e)s"
+                " ORDER BY date",
+                parameters={"sym": benchmark, "s": start_date, "e": end_date},
+            ).result_rows
 
-    bench_map: dict[str, float] = {str(r[0]): float(r[1]) for r in bench_rows if r[1] is not None}
+        if not bench_rows:
+            return {
+                "run_id": run_id,
+                "benchmark": benchmark,
+                "series": [],
+                "metrics": None,
+                "count": 0,
+                "error": f"No daily price history found for benchmark '{benchmark}' between {start_date} and {end_date}. Please verify the ticker symbol.",
+            }
+
+        bench_map = {str(r[0]): float(r[1]) for r in bench_rows if r[1] is not None}
+        bench_level = dict(bench_map)
 
     # Align dates
     aligned: list[dict[str, Any]] = []
     strat_start_eq = strat_map[sorted_dates[0]]
-    bench_start_px = bench_map.get(sorted_dates[0]) or (list(bench_map.values())[0] if bench_map else 1.0)
+    bench_start_px = bench_level.get(sorted_dates[0]) or (list(bench_level.values())[0] if bench_level else 1.0)
+    aligned_levels: list[float] = []
 
     for d in sorted_dates:
         s_eq = strat_map[d]
         b_px = bench_map.get(d)
-        if b_px is not None:
+        b_level = bench_level.get(d)
+        if b_px is not None and b_level is not None:
             aligned.append({
                 "date": d,
                 "strategy_equity": round(s_eq, 2),
                 "strategy_normalized": round((s_eq / strat_start_eq) * 100.0, 2),
                 "benchmark_price": round(b_px, 2),
-                "benchmark_normalized": round((b_px / bench_start_px) * 100.0, 2),
+                "benchmark_normalized": round((b_level / bench_start_px) * 100.0, 2),
             })
+            aligned_levels.append(b_level)
 
     # Compute Active Risk & Return Metrics
     bench_tot_ret = 0.0
-    if aligned:
+    if captured_metrics is not None:
+        bench_tot_ret = round(float(captured_metrics["benchmark_return"]), 4)
+    elif aligned:
         b_start = aligned[0]["benchmark_price"]
         b_end = aligned[-1]["benchmark_price"]
         if b_start > 0:
@@ -1392,7 +1419,6 @@ def get_run_benchmark_comparison(
 
     metrics: dict[str, Any] = {
         "strategy_total_return": round((strat_map[sorted_dates[-1]] - strat_start_eq) / strat_start_eq, 4),
-        "benchmark_total_return": round((bench_map.get(sorted_dates[-1], bench_start_px) - bench_start_px) / bench_start_px, 4) if bench_start_px > 0 else 0.0,
         "benchmark_total_return": bench_tot_ret,
         "beta": 1.0,
         "alpha_annualized": 0.0,
@@ -1410,7 +1436,7 @@ def get_run_benchmark_comparison(
         bench_rets = []
         for i in range(1, len(aligned)):
             s_r = (aligned[i]["strategy_equity"] - aligned[i - 1]["strategy_equity"]) / aligned[i - 1]["strategy_equity"]
-            b_r = (aligned[i]["benchmark_price"] - aligned[i - 1]["benchmark_price"]) / aligned[i - 1]["benchmark_price"]
+            b_r = (aligned_levels[i] - aligned_levels[i - 1]) / aligned_levels[i - 1]
             strat_rets.append(s_r)
             bench_rets.append(b_r)
 
