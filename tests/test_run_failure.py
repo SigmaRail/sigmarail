@@ -223,6 +223,9 @@ def test_a_strategy_runtime_error_is_not_retried_and_a_data_error_is():
 
     data = failure_reason("failed", "lean exited rc=1: ClickHouseDataProvider.Fetch(): Connection refused")
     assert (data["code"], data["retry_may_help"]) == ("data_service_error", True)
+    # A strategy's own exception that mentions a timeout stays the strategy's.
+    for cause in ("Python.Runtime.PythonException: Timeout waiting for fill", "KeyError: 'timed out'"):
+        assert failure_reason("failed", f"lean exited rc=1: {cause}")["code"] == "strategy_error"
 
 
 def test_bare_exits_saving_failures_and_submissions_have_their_own_reasons():
@@ -233,7 +236,11 @@ def test_bare_exits_saving_failures_and_submissions_have_their_own_reasons():
     assert (saving["code"], saving["retry_may_help"]) == ("result_not_saved", True)
     assert saving["details"] == "Backtest result persistence failed: No *-summary.json found in …/x"
     worker = failure_reason("failed", "Backtest worker failed: ValueError: bad snapshot")
-    assert worker["code"] == "worker_error"
+    assert (worker["code"], worker["retry_may_help"]) == ("worker_error", False)
+    docker = failure_reason("failed", "Backtest worker failed: docker.errors.APIError: 500 Server Error")
+    assert (docker["code"], docker["retry_may_help"]) == ("worker_error", True)
+    network = failure_reason("failed", "Backtest worker failed: OperationalError: connection timed out")
+    assert (network["code"], network["retry_may_help"]) == ("data_service_error", True)
     queued = failure_reason("failed", "Queued version 3 backtest is missing its run spec.")
     assert (queued["code"], queued["retry_may_help"]) == ("invalid_submission", False)
 

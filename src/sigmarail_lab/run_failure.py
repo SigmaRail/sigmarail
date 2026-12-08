@@ -222,11 +222,19 @@ FAILURE_REASONS: dict[str, str] = {
 _SMALLER_RUN = "Shorten the date range or narrow the universe, then run it again."
 _OPEN_LOG = "Open the execution log to see the error, then run it again."
 
-# ClickHouse, or the connection to it, failed: the data service, not the strategy.
+# ClickHouse failed: the data service, not the strategy. Only these markers count inside a LEAN
+# run, where a strategy's own exception may say "timeout" or "connection".
+_CLICKHOUSE = re.compile(r"Received ClickHouse|ClickHouse(?:DataProvider|Error|Exception)|clickhouse_connect",
+                         re.IGNORECASE)
+# Outside LEAN (the worker, saving the results), a dropped connection or a timeout is the service's.
 _DATA_SERVICE = re.compile(
-    r"Received ClickHouse|ClickHouse(?:Data|Error|Exception)|clickhouse_connect|DatabaseError|OperationalError|"
-    r"Connection refused|Connection reset|timed out|Timeout|ServiceUnavailable",
+    _CLICKHOUSE.pattern + r"|DatabaseError|OperationalError|Connection refused|Connection reset|timed out|Timeout",
     re.IGNORECASE,
+)
+# A worker exception that running again may clear: the host, Docker or the network, not the job.
+_TRANSIENT_WORKER = re.compile(
+    r"Backtest worker failed: (?:\w+\.)*(?:ConnectionError|ConnectionResetError|ConnectionRefusedError|TimeoutError|"
+    r"OSError|DockerException|APIError|ReadTimeout|ConnectTimeout)\b"
 )
 
 
@@ -267,8 +275,11 @@ def _classify(text: str) -> dict[str, Any]:
         if _DATA_SERVICE.search(text):
             return _reason("data_service_error", "The data service failed before the backtest could run.",
                            "Run it again in a few minutes.", True)
-        return _reason("worker_error", "The backtest worker failed before the run could finish.",
-                       "Run it again. If it fails the same way, open the execution log.", True)
+        if _TRANSIENT_WORKER.match(text):
+            return _reason("worker_error", "The backtest worker failed before the run could finish.",
+                           "Run it again. If it fails the same way, open the execution log.", True)
+        return _reason("worker_error", "The backtest worker could not run this job.",
+                       "See the details, then submit it again from the strategy.", False)
     if re.search(r"LEAN stopped without a runtime error", text):
         if re.search(r"likely killed|a process in it was killed for memory", text):
             return _reason("engine_stopped",
@@ -286,7 +297,7 @@ def _classify(text: str) -> dict[str, Any]:
                                _SMALLER_RUN, True)
             return _reason("engine_error", f"The backtest engine stopped with an error (exit code {lean.group(1)}).",
                            _OPEN_LOG, True)
-        if _DATA_SERVICE.search(cause):
+        if _CLICKHOUSE.search(cause):
             return _reason("data_service_error", "The data service failed while the backtest ran.",
                            "Run it again in a few minutes.", True)
         return _reason("strategy_error", "The strategy stopped with an error while the backtest ran.",
