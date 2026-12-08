@@ -1,4 +1,4 @@
-# 0074. An entry stop rests one session at an authored raw price, and the trace states gap fills
+# 0078. An entry stop rests one session at an authored raw price, and the trace states gap fills
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
@@ -18,7 +18,7 @@
 0028 already places a buy stop at a pivot for a day, and the MVP fixture's `buy_pivot` rule uses it. The gap-up fills come from two sources. One is entries written as a market order at the open after a close above the pivot. The other is a pivot that is already below the open. Neither is a missing order type. A breakout gap is physical: a resting stop fills at the open too. What authors lack is the size of that cost on each entry, so rule 4 records it.
 
 Rejected:
-- **Good-till-canceled entry stops.** Decisions are daily (0011), so re-placing each morning reaches the same broker state. It also re-sizes the stop to the day's equity and applies split rescaling. A GTC order would make pending orders normal at every decision, which #630 / 0075 would then have to handle for every entry.
+- **Good-till-canceled entry stops.** Decisions are daily (0011), so re-placing each morning reaches the same broker state. It also re-sizes the stop to the day's equity and applies split rescaling. A GTC order would make pending orders normal at every decision, which #630 / 0079 would then have to handle for every entry.
 - **A platform pivot.** Which high counts as the pivot is a setup choice (principle 3).
 
 ## Consequences

@@ -1,4 +1,4 @@
-# 0075. Execution rules decide what happens to a pending order
+# 0079. Execution rules decide what happens to a pending order
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
@@ -26,11 +26,11 @@
 
 ## Why
 
-Skipping a symbol with a pending order is a runtime choice, not a physical limit (principle 4). The same skip moved to rules in 0042. With day orders (0028, 0074), an order is pending at a decision only when the market hasn't traded it: a halted symbol's market order (0042), or a live order the broker hasn't closed yet. Then the author may want to wait, cancel, or re-price it. Rejected: keeping the skip and adding facts, which leaves cancel and replace unwritable. Out of scope: a resting sell limit shrinks the protective stop at decision time (`_sync_protective_stops`), which leaves those shares unprotected; that is a separate issue against 0028 rule 4, which assumes both rest in one bar.
+Skipping a symbol with a pending order is a runtime choice, not a physical limit (principle 4). The same skip moved to rules in 0042. With day orders (0028, 0078), an order is pending at a decision only when the market hasn't traded it: a halted symbol's market order (0042), or a live order the broker hasn't closed yet. Then the author may want to wait, cancel, or re-price it. Rejected: keeping the skip and adding facts, which leaves cancel and replace unwritable. Out of scope: a resting sell limit shrinks the protective stop at decision time (`_sync_protective_stops`), which leaves those shares unprotected; that is a separate issue against 0028 rule 4, which assumes both rest in one bar.
 
 ## Consequences
 
 - Spec: the fields, the two actions in Execution only, the coverage update to 0072's check, and regenerated documents and LEAN subset. Runtime: remove the skip, and cancel then replace. Synthetic tests: a halted market order kept, cancelled and replaced; a replace whose old order fills first.
 - Section 4.7's Portfolio pattern ("buy when no order is pending") is unchanged.
 - **Owner's yes needed** (ADR 0066): this redefines the runtime's pending skip as an author rule, the kind of change contracts.md cites with 0042, and migrates saved documents. The fallback without it adds only the facts of rule 1 and keeps the skip.
-- Scope critic: LATER. Pending orders are rare under day orders (0074), and #267 needs no cancel or replace yet. Accept when a strategy needs it, or with the owner's yes.
+- Scope critic: LATER. Pending orders are rare under day orders (0078), and #267 needs no cancel or replace yet. Accept when a strategy needs it, or with the owner's yes.
