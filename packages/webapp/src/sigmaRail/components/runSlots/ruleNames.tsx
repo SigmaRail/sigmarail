@@ -22,6 +22,26 @@ export function useRuleName(slot: RuleSlot): RuleName {
   return useCallback((id: string) => labels?.get(slot)?.get(id) ?? `rule ${id}`, [labels, slot]);
 }
 
+/**
+ * Names a rule whose id may come from any of several slots. A stop in force is recorded with
+ * the rule that set it, which is a Risk rule or the Execution rule whose order attached it, so
+ * the label is used only when exactly one of those slots has a rule with that id.
+ */
+export function useRuleNameFrom(slots: readonly RuleSlot[]): RuleName {
+  const labels = useContext(RuleLabels);
+  const key = slots.join(",");
+  return useCallback(
+    (id: string) => {
+      const found = key
+        .split(",")
+        .map((slot) => labels?.get(slot as RuleSlot)?.get(id))
+        .filter((label): label is string => label != null);
+      return found.length === 1 ? found[0] : `rule ${id}`;
+    },
+    [labels, key],
+  );
+}
+
 /** Each slot's rule labels by id. */
 export function ruleLabels(doc: V3Document): Labels {
   const bySlot: Array<[RuleSlot, V3Document["alpha"]["rules"]]> = [

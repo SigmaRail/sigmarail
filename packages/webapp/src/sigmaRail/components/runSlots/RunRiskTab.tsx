@@ -12,8 +12,11 @@ import {
   type SlotRow,
   type StopInForce,
 } from "./runSlotModel";
-import { useRuleName, type RuleName } from "./ruleNames";
+import { useRuleName, useRuleNameFrom, type RuleName, type RuleSlot } from "./ruleNames";
 import { useRunFactsPages } from "./useRunFactsPages";
+
+/** A stop is set by a Risk rule or attached by an Execution rule's order. */
+const STOP_RULE_SLOTS: readonly RuleSlot[] = ["risk", "execution"];
 
 const price = (v: number | null | undefined) => (v == null ? "—" : v.toFixed(2));
 
@@ -33,6 +36,7 @@ function RiskSession({ row }: { row: SlotRow }) {
   const positions = (row.positions ?? {}) as Record<string, Position>;
   const symbols = [...new Set([...Object.keys(positions), ...stops.keys(), ...traces.keys()])].sort();
   const ruleName = useRuleName("risk");
+  const stopRuleName = useRuleNameFrom(STOP_RULE_SLOTS);
   return (
     <SessionDetail testId="risk-session" slot="Risk" row={row}>
       {!symbols.length ? <p className="text-ink-muted">No positions were held this session.</p> : null}
@@ -62,7 +66,7 @@ function RiskSession({ row }: { row: SlotRow }) {
                     {stop?.stop != null ? (
                       <>
                         {price(stop.stop)}
-                        {stop.rule ? <span className="text-ink-muted"> ({ruleName(stop.rule)})</span> : null}
+                        {stop.rule ? <span className="text-ink-muted"> ({stopRuleName(stop.rule)})</span> : null}
                       </>
                     ) : (
                       "none"
