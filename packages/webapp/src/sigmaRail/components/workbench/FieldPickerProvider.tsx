@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { fetchFields } from "../../api/screens";
+import { SCREEN_FIELDS_QUERY } from "../../lib/screenCatalogQueries";
 import type { ScreenField } from "../../types";
 import type { ExpressionRecipe, FieldPick } from "../../lib/fieldPick";
 import { studioAgentBridge, getPathValue } from "../../lib/studioAgentBridge";
@@ -73,9 +73,7 @@ export function FieldPickerProvider({
   recipes?: ExpressionRecipe[];
 }) {
   const fieldsQuery = useQuery({
-    queryKey: ["field-catalog"],
-    queryFn: fetchFields,
-    staleTime: 5 * 60_000,
+    ...SCREEN_FIELDS_QUERY,
   });
   const fields = fieldsQuery.data ?? [];
 

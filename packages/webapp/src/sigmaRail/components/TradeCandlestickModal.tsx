@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { fetchRunOrders, fetchTickerCandles } from "../api/backtests";
+import { fetchTickerCandles } from "../api/backtests";
 import {
   CAMPAIGN_FILL_COLORS,
   campaignFillsForSymbol,
@@ -28,6 +28,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@sb/webapp-core/components/ui/dialog";
+import { runOrdersQuery } from "../lib/runDetailQueries";
 
 function formatCurrency(val: number | null | undefined): string {
   if (val == null || Number.isNaN(val)) return "—";
@@ -93,8 +94,7 @@ export function TradeCandlestickModal({
   const currentOrExitPrice = trade.current_price ?? trade.exit_price ?? trade.entry_price;
 
   const ordersQuery = useQuery({
-    queryKey: ["backtest-orders", runId, "campaign"],
-    queryFn: () => fetchRunOrders(runId!, 2000),
+    ...runOrdersQuery(runId ?? ""),
     enabled: Boolean(runId),
   });
   const fills = useMemo(

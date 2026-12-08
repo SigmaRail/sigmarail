@@ -23,3 +23,9 @@ def test_the_worker_checks_where_sigmarail_lab_comes_from_at_startup():
     check = entrypoint.index('"/workspace/src/sigmarail_lab"')
     assert check < entrypoint.index("exec python -m sigmarail_studio_mcp.backtest_runner.worker")
     assert "import sigmarail_lab.docker_slot" in entrypoint
+
+
+def test_the_live_backend_runs_four_workers_even_in_debug():
+    """#604: debug mode alone would give gunicorn 2 workers, and page requests queued."""
+    compose = yaml.safe_load((ROOT / "deploy" / "compose.primary.yml").read_text())
+    assert compose["services"]["backend"]["environment"]["WEB_CONCURRENCY"] == "4"

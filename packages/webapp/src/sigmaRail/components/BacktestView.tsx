@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { strategyRevision } from "../routes";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -14,12 +14,6 @@ import {
   fetchBacktestRuns,
   fetchBacktestJobs,
   fetchRunArtifactPreview,
-  fetchRunArtifacts,
-  fetchRunClosedTrades,
-  fetchRunDaySnapshots,
-  fetchRunMonthlyReturns,
-  fetchRunOrders,
-  fetchRunTradeAnalytics,
 } from "../api/backtests";
 import type {
   BacktestPrefill,
@@ -28,8 +22,6 @@ import type {
   BacktestRunSummary,
   BacktestSpecSummary,
   ClosedTradeItem,
-  SavedScreen,
-  ScreenPreset,
   UniverseQueryV1,
   WorkbenchTab,
 } from "../types";
@@ -87,6 +79,15 @@ import {
   TableHeader as WorkspaceTableHeader,
   TableRow as WorkspaceTableRow,
 } from "@sb/webapp-core/components/ui/table";
+import {
+  prefetchRunDetails,
+  runArtifactsQuery,
+  runClosedTradesQuery,
+  runDaySnapshotsQuery,
+  runMonthlyReturnsQuery,
+  runOrdersQuery,
+  runTradeAnalyticsQuery,
+} from "../lib/runDetailQueries";
 
 function truncateId(id: string, head = 8, tail = 6): string {
   if (id.length <= head + tail + 1) return id;
@@ -317,14 +318,12 @@ function ReportPanel({
   }, []);
 
   const monthlyReturnsQuery = useQuery({
-    queryKey: ["backtest-monthly-returns", report.run_id],
-    queryFn: () => fetchRunMonthlyReturns(report.run_id),
+    ...runMonthlyReturnsQuery(report.run_id),
     enabled: Boolean(report.run_id),
   });
 
   const tradeAnalyticsQuery = useQuery({
-    queryKey: ["backtest-trade-analytics", report.run_id],
-    queryFn: () => fetchRunTradeAnalytics(report.run_id),
+    ...runTradeAnalyticsQuery(report.run_id),
     enabled: Boolean(report.run_id),
   });
 
@@ -341,8 +340,7 @@ function ReportPanel({
   const developerNotes = (report.warnings ?? []).flatMap((w) => developerWarning(w) ?? []);
 
   const artifactsQuery = useQuery({
-    queryKey: ["backtest-artifacts", report.run_id],
-    queryFn: () => fetchRunArtifacts(report.run_id),
+    ...runArtifactsQuery(report.run_id),
     enabled: Boolean(report.run_id),
   });
 
@@ -353,15 +351,12 @@ function ReportPanel({
   });
 
   const ordersQuery = useQuery({
-    // Order events: two or more per order, so the log reads as many as the trade chart does (#578).
-    queryKey: ["backtest-orders", report.run_id, 2000],
-    queryFn: () => fetchRunOrders(report.run_id, 2000),
+    ...runOrdersQuery(report.run_id),
     enabled: Boolean(report.run_id),
   });
 
   const closedTradesQuery = useQuery({
-    queryKey: ["backtest-closed-trades", report.run_id],
-    queryFn: () => fetchRunClosedTrades(report.run_id, 500),
+    ...runClosedTradesQuery(report.run_id),
     enabled: Boolean(report.run_id),
   });
 
@@ -397,8 +392,7 @@ function ReportPanel({
   }, [closedTradesQuery.data, selectedTradeModal]);
 
   const snapshotsQuery = useQuery({
-    queryKey: ["backtest-day-snapshots", report.run_id],
-    queryFn: () => fetchRunDaySnapshots(report.run_id),
+    ...runDaySnapshotsQuery(report.run_id),
     enabled: Boolean(report.run_id),
   });
 
@@ -1203,11 +1197,24 @@ function RunsTab({
   );
   const nextVisibleRun = defaultRunId(filteredRuns) ?? filteredRuns[0]?.run_id ?? null;
 
+  const reportEnabled = Boolean(selectedRunId && !isCompareMode && viewMode === "split" && !openRunHidden);
   const reportQuery = useQuery({
     queryKey: ["backtest-report", selectedRunId],
     queryFn: () => fetchBacktestReport(selectedRunId!),
-    enabled: Boolean(selectedRunId && !isCompareMode && viewMode === "split" && !openRunHidden),
+    enabled: reportEnabled,
   });
+
+  // The run id comes from the address, so the detail panels' requests start with the report's
+  // instead of queueing until it answers (#604). A run the list shows as failed or running gets
+  // a placeholder rather than the panels, so nothing is fetched for it, and nothing unfinished
+  // is cached as its result.
+  const queryClient = useQueryClient();
+  const selectedRunStatus = runs.find((r) => r.run_id === selectedRunId)?.status;
+  const runUnfinished = selectedRunStatus === "failed" || selectedRunStatus === "running";
+  useEffect(() => {
+    if (!reportEnabled || !selectedRunId || runUnfinished) return;
+    prefetchRunDetails(queryClient, selectedRunId, section === "overview");
+  }, [queryClient, reportEnabled, selectedRunId, section, runUnfinished]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
@@ -1547,22 +1554,18 @@ function RunsTab({
 export function BacktestView({
   activeTab,
   onTabChange,
-  savedScreens,
   savedScreenId,
   liveSpec,
   backtestPrefill,
-  presets = [],
   routeStrategyIrId = null,
   screenHandoff = null,
   onScreenHandoffDone,
 }: {
   activeTab: WorkbenchTab;
   onTabChange: (tab: WorkbenchTab) => void;
-  savedScreens: SavedScreen[];
   savedScreenId: number | string | null;
   liveSpec: UniverseQueryV1 | null;
   backtestPrefill?: BacktestPrefill | null;
-  presets?: ScreenPreset[];
   /** From `/strategies/:irId` — null when untitled draft. */
   routeStrategyIrId?: string | null;
   /** A screen sent from Screens, for the strategy editor's Universe query (issue #429). */

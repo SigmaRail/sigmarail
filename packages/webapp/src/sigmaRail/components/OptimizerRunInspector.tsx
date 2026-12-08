@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { fetchBacktestReport, fetchRunEquityCurve, fetchRunMonthlyReturns } from "../api/backtests";
+import { fetchBacktestReport } from "../api/backtests";
 import { EquityCurveChart } from "./EquityCurveChart";
 import { MonthlyReturnsHeatmap } from "./MonthlyReturnsHeatmap";
 import { CopyIdBadge } from "./CopyIdBadge";
 import type { OptimizerRunPoint } from "../types";
 import { Button } from "@sb/webapp-core/components/ui/button";
+import { runEquityQuery, runMonthlyReturnsQuery } from "../lib/runDetailQueries";
 
 export function OptimizerRunInspector({
   runPoint,
@@ -28,14 +29,12 @@ export function OptimizerRunInspector({
   });
 
   const equityQuery = useQuery({
-    queryKey: ["run-equity", runId],
-    queryFn: () => fetchRunEquityCurve(runId),
+    ...runEquityQuery(runId),
     enabled: Boolean(runId),
   });
 
   const monthlyQuery = useQuery({
-    queryKey: ["run-monthly", runId],
-    queryFn: () => fetchRunMonthlyReturns(runId),
+    ...runMonthlyReturnsQuery(runId),
     enabled: Boolean(runId),
   });
 

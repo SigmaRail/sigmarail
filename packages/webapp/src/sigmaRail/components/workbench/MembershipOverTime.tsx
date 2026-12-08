@@ -11,7 +11,8 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { fetchAsOfRange, fetchUniverseRangeSummary, fetchUniverseSectorRangeSummary } from "../../api/screens";
+import { fetchUniverseRangeSummary, fetchUniverseSectorRangeSummary } from "../../api/screens";
+import { AS_OF_RANGE_QUERY } from "../../lib/asOfRangeQuery";
 import { ownChartHeight } from "../../lib/chartHeight";
 import { RANGE_PRESETS, clampWindow, membershipHistoryStart, presetWindow } from "../../lib/rangePresets";
 import type { UniverseQueryV1, UniverseRangeSummary } from "../../types";
@@ -70,9 +71,7 @@ export function MembershipOverTime({
   const defaultFrom = membershipHistoryStart(asOf, startDate);
   /** Earliest session the service can serve — what `Max` should reach for. */
   const rangeFloor = useQuery({
-    queryKey: ["backtest-as-of-range-floor"],
-    queryFn: () => fetchAsOfRange(10000),
-    staleTime: 60 * 60_000,
+    ...AS_OF_RANGE_QUERY,
   }).data?.slice(-1)[0];
 
   const [rangeFrom, setRangeFrom] = useState(defaultFrom);

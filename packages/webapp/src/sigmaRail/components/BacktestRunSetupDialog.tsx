@@ -5,7 +5,7 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@sb/webapp-core/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@sb/webapp-core/components/ui/dialog";
 import { fetchBacktestSpecs, submitBacktest } from "../api/backtests";
-import { fetchAsOfRange } from "../api/screens";
+import { AS_OF_RANGE_QUERY } from "../lib/asOfRangeQuery";
 import type { EvaluationConfig, SubmitBacktestResponse } from "../types";
 import { evaluationExtraEnv, stampEvaluation } from "../lib/evaluationSpec";
 import { EMPTY_RUN_COSTS, RUN_COST_FIELDS, parseRunCosts, type RunCostsDraft } from "../lib/runCosts";
@@ -43,9 +43,7 @@ export function BacktestRunSetupDialog({
     enabled: open,
   });
   const datesQuery = useQuery({
-    queryKey: ["as-of-range-compose"],
-    queryFn: () => fetchAsOfRange(10000),
-    staleTime: 5 * 60_000,
+    ...AS_OF_RANGE_QUERY,
     enabled: open,
   });
 

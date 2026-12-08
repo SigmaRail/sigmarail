@@ -1,13 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { fetchRunPortfolioExposure } from "../../api/backtests";
+import { runExposureQuery } from "../../lib/runDetailQueries";
 
 export function PortfolioExposurePanel({ runId }: { runId: string }) {
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
 
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: ["backtest-portfolio-exposure", runId],
-    queryFn: () => fetchRunPortfolioExposure(runId),
+    ...runExposureQuery(runId),
     enabled: Boolean(runId),
   });
 

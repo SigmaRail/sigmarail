@@ -141,3 +141,24 @@ def test_core_query_reads_synthetic_rows_and_declared_join(global_client) -> Non
     assert result["rows"][0]["ticker"] == "AAPL"
     assert result["rows"][0]["date"] == "2024-12-31"
     assert result["rows"][0]["close"] is not None
+
+
+def test_read_json_parses_once_and_reloads_when_the_file_changes(tmp_path, monkeypatch) -> None:
+    """Issue #604: the manifest is parsed once per file version, not once per lookup."""
+    import os
+
+    from sigmarail import query
+
+    monkeypatch.setattr(query, "_SPEC_DIR", tmp_path)
+    monkeypatch.setattr(query, "_JSON_CACHE", {})
+    target = tmp_path / "doc.json"
+    target.write_text('{"v": 1}', encoding="utf-8")
+
+    first = query._read_json("doc.json")
+    assert first == {"v": 1}
+    assert query._read_json("doc.json") is first
+
+    target.write_text('{"v": 2}', encoding="utf-8")
+    stat = target.stat()
+    os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+    assert query._read_json("doc.json") == {"v": 2}
