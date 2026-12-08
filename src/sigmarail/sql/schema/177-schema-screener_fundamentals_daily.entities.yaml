@@ -3,7 +3,7 @@ source: 177-schema-screener_fundamentals_daily.sql
 entities:
 - id: sigmarail.mart.screener_fundamentals_daily.ticker
   kind: concept
-  title: ticker
+  title: Ticker (text)
   definition: Stock ticker symbol
   binds:
     column: ticker
@@ -11,7 +11,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.date
   kind: concept
-  title: date
+  title: Date (date)
   definition: Trading date
   binds:
     column: date
@@ -19,7 +19,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.lastupdated
   kind: concept
-  title: lastupdated
+  title: Time the row was written (date and time)
   definition: ReplacingMergeTree version column
   binds:
     column: lastupdated
@@ -27,7 +27,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.company_name
   kind: concept
-  title: company name
+  title: Company name (text)
   definition: Company name
   binds:
     column: company_name
@@ -35,7 +35,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.sector
   kind: concept
-  title: sector
+  title: Sector (text)
   definition: Sector
   binds:
     column: sector
@@ -43,7 +43,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.industry
   kind: concept
-  title: industry
+  title: Industry (text)
   definition: Industry
   binds:
     column: industry
@@ -51,7 +51,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_roa
   kind: concept
-  title: mrt roa
+  title: Return on assets, trailing 12 months, restated (fraction)
   definition: Return on Assets (TTM)
   binds:
     column: mrt_roa
@@ -59,7 +59,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_roe
   kind: concept
-  title: mrt roe
+  title: Return on equity, trailing 12 months, restated (fraction)
   definition: Return on Equity (TTM)
   binds:
     column: mrt_roe
@@ -67,7 +67,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_roic
   kind: concept
-  title: mrt roic
+  title: Return on invested capital, trailing 12 months, restated (fraction)
   definition: Return on Invested Capital (TTM)
   binds:
     column: mrt_roic
@@ -75,7 +75,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_revenue
   kind: concept
-  title: mrt revenue
+  title: Revenue, trailing 12 months, restated (reporting currency)
   definition: Revenue (TTM)
   binds:
     column: mrt_revenue
@@ -83,7 +83,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_gp
   kind: concept
-  title: mrt gp
+  title: Gross profit, trailing 12 months, restated (reporting currency)
   definition: Gross Profit (TTM)
   binds:
     column: mrt_gp
@@ -91,7 +91,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_ebit
   kind: concept
-  title: mrt ebit
+  title: EBIT, earnings before interest and taxes, trailing 12 months, restated (reporting currency)
   definition: EBIT (TTM)
   binds:
     column: mrt_ebit
@@ -99,7 +99,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_ebitda
   kind: concept
-  title: mrt ebitda
+  title: EBITDA, earnings before interest, taxes, depreciation and amortization, trailing 12 months, restated (reporting currency)
   definition: EBITDA (TTM)
   binds:
     column: mrt_ebitda
@@ -107,7 +107,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_netinccmn
   kind: concept
-  title: mrt netinccmn
+  title: Net income to common shareholders, trailing 12 months, restated (reporting currency)
   definition: Net Income Common (TTM)
   binds:
     column: mrt_netinccmn
@@ -115,7 +115,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_epsdil
   kind: concept
-  title: mrt epsdil
+  title: Diluted earnings per share, trailing 12 months, restated (reporting currency per share)
   definition: Diluted EPS (TTM)
   binds:
     column: mrt_epsdil
@@ -123,7 +123,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_fcf
   kind: concept
-  title: mrt fcf
+  title: Free cash flow, trailing 12 months, restated (reporting currency)
   definition: Free Cash Flow (TTM)
   binds:
     column: mrt_fcf
@@ -131,7 +131,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_assetsavg
   kind: concept
-  title: mrt assetsavg
+  title: Average total assets, trailing 12 months, restated (reporting currency)
   definition: Average Assets (TTM)
   binds:
     column: mrt_assetsavg
@@ -139,7 +139,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_equityavg
   kind: concept
-  title: mrt equityavg
+  title: Average shareholders' equity, trailing 12 months, restated (reporting currency)
   definition: Average Equity (TTM)
   binds:
     column: mrt_equityavg
@@ -147,7 +147,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_invcapavg
   kind: concept
-  title: mrt invcapavg
+  title: Average invested capital, trailing 12 months, restated (reporting currency)
   definition: Average Invested Capital (TTM)
   binds:
     column: mrt_invcapavg
@@ -155,7 +155,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_currentratio
   kind: concept
-  title: mrt currentratio
+  title: Current ratio, trailing 12 months, restated (ratio)
   definition: Current Ratio (TTM)
   binds:
     column: mrt_currentratio
@@ -163,7 +163,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_de
   kind: concept
-  title: mrt de
+  title: Debt to equity, trailing 12 months, restated (ratio)
   definition: Debt to Equity (TTM)
   binds:
     column: mrt_de
@@ -171,7 +171,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_grossmargin
   kind: concept
-  title: mrt grossmargin
+  title: Gross margin, trailing 12 months, restated (fraction)
   definition: Gross Margin (TTM)
   binds:
     column: mrt_grossmargin
@@ -179,7 +179,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_netmargin
   kind: concept
-  title: mrt netmargin
+  title: Net margin, trailing 12 months, restated (fraction)
   definition: Net Margin (TTM)
   binds:
     column: mrt_netmargin
@@ -187,7 +187,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_roa_yoy_growth
   kind: concept
-  title: mrt roa yoy growth
+  title: Return on assets, change from a year earlier, trailing 12 months, restated (fraction)
   definition: YoY ROA growth (TTM)
   binds:
     column: mrt_roa_yoy_growth
@@ -195,7 +195,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_roe_yoy_growth
   kind: concept
-  title: mrt roe yoy growth
+  title: Return on equity, change from a year earlier, trailing 12 months, restated (fraction)
   definition: YoY ROE growth (TTM)
   binds:
     column: mrt_roe_yoy_growth
@@ -203,7 +203,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_roic_yoy_growth
   kind: concept
-  title: mrt roic yoy growth
+  title: Return on invested capital, change from a year earlier, trailing 12 months, restated (fraction)
   definition: YoY ROIC growth (TTM)
   binds:
     column: mrt_roic_yoy_growth
@@ -211,7 +211,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_roa_industry_rank
   kind: concept
-  title: mrt roa industry rank
+  title: Return on assets, trailing 12 months, restated, rank within industry (percentile 0-100)
   definition: Industry rank TTM ROA
   binds:
     column: mrt_roa_industry_rank
@@ -219,7 +219,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_roe_industry_rank
   kind: concept
-  title: mrt roe industry rank
+  title: Return on equity, trailing 12 months, restated, rank within industry (percentile 0-100)
   definition: Industry rank TTM ROE
   binds:
     column: mrt_roe_industry_rank
@@ -227,7 +227,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_roic_industry_rank
   kind: concept
-  title: mrt roic industry rank
+  title: Return on invested capital, trailing 12 months, restated, rank within industry (percentile 0-100)
   definition: Industry rank TTM ROIC
   binds:
     column: mrt_roic_industry_rank
@@ -235,7 +235,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_roa_sector_rank
   kind: concept
-  title: mrt roa sector rank
+  title: Return on assets, trailing 12 months, restated, rank within sector (percentile 0-100)
   definition: Sector rank TTM ROA
   binds:
     column: mrt_roa_sector_rank
@@ -243,7 +243,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_roe_sector_rank
   kind: concept
-  title: mrt roe sector rank
+  title: Return on equity, trailing 12 months, restated, rank within sector (percentile 0-100)
   definition: Sector rank TTM ROE
   binds:
     column: mrt_roe_sector_rank
@@ -251,7 +251,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_roic_sector_rank
   kind: concept
-  title: mrt roic sector rank
+  title: Return on invested capital, trailing 12 months, restated, rank within sector (percentile 0-100)
   definition: Sector rank TTM ROIC
   binds:
     column: mrt_roic_sector_rank
@@ -259,7 +259,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_ncfo
   kind: concept
-  title: mrt ncfo
+  title: Operating cash flow, trailing 12 months, restated (reporting currency)
   definition: Net Cash Flow from Operations (TTM)
   binds:
     column: mrt_ncfo
@@ -267,7 +267,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_capex
   kind: concept
-  title: mrt capex
+  title: Capital spending, negative when spent, trailing 12 months, restated (reporting currency)
   definition: CapEx (TTM)
   binds:
     column: mrt_capex
@@ -275,7 +275,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_depamor
   kind: concept
-  title: mrt depamor
+  title: Depreciation and amortization, trailing 12 months, restated (reporting currency)
   definition: Depreciation/Amortization (TTM)
   binds:
     column: mrt_depamor
@@ -283,7 +283,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_fxusd
   kind: concept
-  title: mrt fxusd
+  title: Exchange rate to US dollars, trailing 12 months, restated (USD per unit of reporting currency)
   definition: FXUSD (TTM)
   binds:
     column: mrt_fxusd
@@ -291,7 +291,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_capex_abs
   kind: concept
-  title: mrt capex abs
+  title: Capital spending, absolute amount, trailing 12 months, restated (reporting currency)
   definition: abs(capex) TTM
   binds:
     column: mrt_capex_abs
@@ -299,7 +299,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_ocf_margin
   kind: concept
-  title: mrt ocf margin
+  title: Operating cash flow margin, trailing 12 months, restated (fraction)
   definition: OCF margin TTM
   binds:
     column: mrt_ocf_margin
@@ -307,7 +307,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_fcf_margin
   kind: concept
-  title: mrt fcf margin
+  title: Free cash flow margin, trailing 12 months, restated (fraction)
   definition: FCF margin TTM
   binds:
     column: mrt_fcf_margin
@@ -315,7 +315,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_capex_to_ocf
   kind: concept
-  title: mrt capex to ocf
+  title: Capital spending to operating cash flow, trailing 12 months, restated (ratio)
   definition: CapEx/OCF TTM
   binds:
     column: mrt_capex_to_ocf
@@ -323,7 +323,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_fcf_to_ocf
   kind: concept
-  title: mrt fcf to ocf
+  title: Free cash flow to operating cash flow, trailing 12 months, restated (ratio)
   definition: FCF/OCF TTM
   binds:
     column: mrt_fcf_to_ocf
@@ -331,7 +331,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_capex_to_da
   kind: concept
-  title: mrt capex to da
+  title: Capital spending to depreciation and amortization, trailing 12 months, restated (ratio)
   definition: CapEx/DA TTM
   binds:
     column: mrt_capex_to_da
@@ -339,7 +339,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_fcf_recon_gap
   kind: concept
-  title: mrt fcf recon gap
+  title: Free cash flow minus operating cash flow and capital spending, trailing 12 months, restated (reporting currency)
   definition: FCF recon gap TTM
   binds:
     column: mrt_fcf_recon_gap
@@ -347,7 +347,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_capex_yoy_growth
   kind: concept
-  title: mrt capex yoy growth
+  title: Capital spending growth from a year earlier, trailing 12 months, restated (fraction)
   definition: CapEx YoY TTM
   binds:
     column: mrt_capex_yoy_growth
@@ -355,7 +355,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_capex_vs_5y
   kind: concept
-  title: mrt capex vs 5y
+  title: Capital spending to its 5-year average, trailing 12 months, restated (ratio)
   definition: CapEx vs 5y avg TTM
   binds:
     column: mrt_capex_vs_5y
@@ -363,7 +363,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_capex_to_ocf_industry_rank
   kind: concept
-  title: mrt capex to ocf industry rank
+  title: Capital spending to operating cash flow, trailing 12 months, restated, rank within industry (percentile 0-100)
   definition: Industry rank CapEx/OCF
   binds:
     column: mrt_capex_to_ocf_industry_rank
@@ -371,7 +371,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_capex_to_ocf_sector_rank
   kind: concept
-  title: mrt capex to ocf sector rank
+  title: Capital spending to operating cash flow, trailing 12 months, restated, rank within sector (percentile 0-100)
   definition: Sector rank CapEx/OCF
   binds:
     column: mrt_capex_to_ocf_sector_rank
@@ -379,7 +379,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_cash_posture
   kind: concept
-  title: mrt cash posture
+  title: 'Cash posture, capital spending share of operating cash flow: 0 under 20%, 1 from 20%, 2 from 50%, trailing 12 months, restated (code 0-2)'
   definition: Cash posture TTM
   binds:
     column: mrt_cash_posture
@@ -387,7 +387,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrq_revenue
   kind: concept
-  title: mrq revenue
+  title: Revenue, quarter, restated (reporting currency)
   definition: Revenue (MRQ)
   binds:
     column: mrq_revenue
@@ -395,7 +395,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrq_gp
   kind: concept
-  title: mrq gp
+  title: Gross profit, quarter, restated (reporting currency)
   definition: Gross Profit (MRQ)
   binds:
     column: mrq_gp
@@ -403,7 +403,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrq_ebit
   kind: concept
-  title: mrq ebit
+  title: EBIT, earnings before interest and taxes, quarter, restated (reporting currency)
   definition: EBIT (MRQ)
   binds:
     column: mrq_ebit
@@ -411,7 +411,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrq_ebitda
   kind: concept
-  title: mrq ebitda
+  title: EBITDA, earnings before interest, taxes, depreciation and amortization, quarter, restated (reporting currency)
   definition: EBITDA (MRQ)
   binds:
     column: mrq_ebitda
@@ -419,7 +419,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrq_netinccmn
   kind: concept
-  title: mrq netinccmn
+  title: Net income to common shareholders, quarter, restated (reporting currency)
   definition: Net Income Common (MRQ)
   binds:
     column: mrq_netinccmn
@@ -427,7 +427,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrq_epsdil
   kind: concept
-  title: mrq epsdil
+  title: Diluted earnings per share, quarter, restated (reporting currency per share)
   definition: Diluted EPS (MRQ)
   binds:
     column: mrq_epsdil
@@ -435,7 +435,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrq_grossmargin
   kind: concept
-  title: mrq grossmargin
+  title: Gross margin, quarter, restated (fraction)
   definition: Gross Margin (MRQ)
   binds:
     column: mrq_grossmargin
@@ -443,7 +443,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrq_netmargin
   kind: concept
-  title: mrq netmargin
+  title: Net margin, quarter, restated (fraction)
   definition: Net Margin (MRQ)
   binds:
     column: mrq_netmargin
@@ -451,7 +451,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrq_ebitdamargin
   kind: concept
-  title: mrq ebitdamargin
+  title: EBITDA margin, quarter, restated (fraction)
   definition: EBITDA Margin (MRQ)
   binds:
     column: mrq_ebitdamargin
@@ -459,7 +459,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrq_currentratio
   kind: concept
-  title: mrq currentratio
+  title: Current ratio, quarter, restated (ratio)
   definition: Current Ratio (MRQ)
   binds:
     column: mrq_currentratio
@@ -467,7 +467,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrq_de
   kind: concept
-  title: mrq de
+  title: Debt to equity, quarter, restated (ratio)
   definition: Debt to Equity (MRQ)
   binds:
     column: mrq_de
@@ -475,7 +475,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrq_fcf
   kind: concept
-  title: mrq fcf
+  title: Free cash flow, quarter, restated (reporting currency)
   definition: Free Cash Flow (MRQ)
   binds:
     column: mrq_fcf
@@ -483,7 +483,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrq_grossmargin_industry_rank
   kind: concept
-  title: mrq grossmargin industry rank
+  title: Gross margin, quarter, restated, rank within industry (percentile 0-100)
   definition: Industry rank MRQ gross margin
   binds:
     column: mrq_grossmargin_industry_rank
@@ -491,7 +491,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrq_grossmargin_sector_rank
   kind: concept
-  title: mrq grossmargin sector rank
+  title: Gross margin, quarter, restated, rank within sector (percentile 0-100)
   definition: Sector rank MRQ gross margin
   binds:
     column: mrq_grossmargin_sector_rank
@@ -499,7 +499,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrq_netmargin_industry_rank
   kind: concept
-  title: mrq netmargin industry rank
+  title: Net margin, quarter, restated, rank within industry (percentile 0-100)
   definition: Industry rank MRQ net margin
   binds:
     column: mrq_netmargin_industry_rank
@@ -507,7 +507,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrq_netmargin_sector_rank
   kind: concept
-  title: mrq netmargin sector rank
+  title: Net margin, quarter, restated, rank within sector (percentile 0-100)
   definition: Sector rank MRQ net margin
   binds:
     column: mrq_netmargin_sector_rank
@@ -515,7 +515,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrq_ebitdamargin_industry_rank
   kind: concept
-  title: mrq ebitdamargin industry rank
+  title: EBITDA margin, quarter, restated, rank within industry (percentile 0-100)
   definition: Industry rank MRQ EBITDA margin
   binds:
     column: mrq_ebitdamargin_industry_rank
@@ -523,7 +523,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrq_ebitdamargin_sector_rank
   kind: concept
-  title: mrq ebitdamargin sector rank
+  title: EBITDA margin, quarter, restated, rank within sector (percentile 0-100)
   definition: Sector rank MRQ EBITDA margin
   binds:
     column: mrq_ebitdamargin_sector_rank
@@ -531,7 +531,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_revenue
   kind: concept
-  title: arq revenue
+  title: Revenue, quarter as reported (reporting currency)
   definition: Revenue (ARQ)
   binds:
     column: arq_revenue
@@ -539,7 +539,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_gp
   kind: concept
-  title: arq gp
+  title: Gross profit, quarter as reported (reporting currency)
   definition: Gross Profit (ARQ)
   binds:
     column: arq_gp
@@ -547,7 +547,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_ebit
   kind: concept
-  title: arq ebit
+  title: EBIT, earnings before interest and taxes, quarter as reported (reporting currency)
   definition: EBIT (ARQ)
   binds:
     column: arq_ebit
@@ -555,7 +555,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_ebitda
   kind: concept
-  title: arq ebitda
+  title: EBITDA, earnings before interest, taxes, depreciation and amortization, quarter as reported (reporting currency)
   definition: EBITDA (ARQ)
   binds:
     column: arq_ebitda
@@ -563,7 +563,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_netinccmn
   kind: concept
-  title: arq netinccmn
+  title: Net income to common shareholders, quarter as reported (reporting currency)
   definition: Net Income Common (ARQ)
   binds:
     column: arq_netinccmn
@@ -571,7 +571,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_epsdil
   kind: concept
-  title: arq epsdil
+  title: Diluted earnings per share, quarter as reported (reporting currency per share)
   definition: Diluted EPS (ARQ)
   binds:
     column: arq_epsdil
@@ -579,7 +579,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_fcf
   kind: concept
-  title: arq fcf
+  title: Free cash flow, quarter as reported (reporting currency)
   definition: Free Cash Flow (ARQ)
   binds:
     column: arq_fcf
@@ -587,7 +587,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_grossmargin
   kind: concept
-  title: arq grossmargin
+  title: Gross margin, quarter as reported (fraction)
   definition: Gross Margin (ARQ)
   binds:
     column: arq_grossmargin
@@ -595,7 +595,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_netmargin
   kind: concept
-  title: arq netmargin
+  title: Net margin, quarter as reported (fraction)
   definition: Net Margin (ARQ)
   binds:
     column: arq_netmargin
@@ -603,7 +603,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_ebitdamargin
   kind: concept
-  title: arq ebitdamargin
+  title: EBITDA margin, quarter as reported (fraction)
   definition: EBITDA Margin (ARQ)
   binds:
     column: arq_ebitdamargin
@@ -611,7 +611,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_currentratio
   kind: concept
-  title: arq currentratio
+  title: Current ratio, quarter as reported (ratio)
   definition: Current Ratio (ARQ)
   binds:
     column: arq_currentratio
@@ -619,7 +619,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_de
   kind: concept
-  title: arq de
+  title: Debt to equity, quarter as reported (ratio)
   definition: Debt to Equity (ARQ)
   binds:
     column: arq_de
@@ -627,7 +627,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_revenue_growth_yoy
   kind: concept
-  title: arq revenue growth yoy
+  title: Revenue growth from a year earlier, quarter as reported (fraction)
   definition: YoY revenue growth (ARQ)
   binds:
     column: arq_revenue_growth_yoy
@@ -635,7 +635,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_eps_growth_yoy
   kind: concept
-  title: arq eps growth yoy
+  title: Diluted EPS growth from a year earlier, quarter as reported (fraction)
   definition: YoY EPS growth (ARQ)
   binds:
     column: arq_eps_growth_yoy
@@ -643,7 +643,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_fcf_growth_yoy
   kind: concept
-  title: arq fcf growth yoy
+  title: Free cash flow growth from a year earlier, quarter as reported (fraction)
   definition: YoY FCF growth (ARQ)
   binds:
     column: arq_fcf_growth_yoy
@@ -651,7 +651,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_netincome_growth_yoy
   kind: concept
-  title: arq netincome growth yoy
+  title: Net income growth from a year earlier, quarter as reported (fraction)
   definition: YoY net income growth (ARQ)
   binds:
     column: arq_netincome_growth_yoy
@@ -659,7 +659,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_eps_growth_qoq
   kind: concept
-  title: arq eps growth qoq
+  title: Diluted EPS growth from the prior quarter, quarter as reported (fraction)
   definition: QoQ EPS growth (ARQ)
   binds:
     column: arq_eps_growth_qoq
@@ -667,7 +667,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_eps_acceleration_qoq
   kind: concept
-  title: arq eps acceleration qoq
+  title: EPS growth from the prior quarter is faster than a quarter earlier, quarter as reported (yes/no)
   definition: EPS acceleration QoQ (ARQ)
   binds:
     column: arq_eps_acceleration_qoq
@@ -675,7 +675,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_revenue_growth_qoq
   kind: concept
-  title: arq revenue growth qoq
+  title: Revenue growth from the prior quarter, quarter as reported (fraction)
   definition: QoQ revenue growth (ARQ)
   binds:
     column: arq_revenue_growth_qoq
@@ -683,7 +683,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_revenue_acceleration_qoq
   kind: concept
-  title: arq revenue acceleration qoq
+  title: Revenue growth from the prior quarter is faster than a quarter earlier, quarter as reported (yes/no)
   definition: Revenue acceleration QoQ (ARQ)
   binds:
     column: arq_revenue_acceleration_qoq
@@ -691,7 +691,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_eps_acceleration_q2
   kind: concept
-  title: arq eps acceleration q2
+  title: Year-over-year EPS growth rose 2 quarters in a row, quarter as reported (yes/no)
   definition: 'ChartMill s_epsaQ2: YoY EPS acceleration (2 consecutive increases); NULL if incomplete'
   binds:
     column: arq_eps_acceleration_q2
@@ -699,7 +699,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_eps_acceleration_q3
   kind: concept
-  title: arq eps acceleration q3
+  title: Year-over-year EPS growth rose 3 quarters in a row, quarter as reported (yes/no)
   definition: 'ChartMill s_epsaQ3: YoY EPS acceleration (3 consecutive increases); NULL if incomplete'
   binds:
     column: arq_eps_acceleration_q3
@@ -707,7 +707,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_revenue_acceleration_q2
   kind: concept
-  title: arq revenue acceleration q2
+  title: Year-over-year revenue growth rose 2 quarters in a row, quarter as reported (yes/no)
   definition: 'ChartMill s_revaQ2: YoY revenue acceleration (2 consecutive increases); NULL if incomplete'
   binds:
     column: arq_revenue_acceleration_q2
@@ -715,7 +715,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_revenue_acceleration_q3
   kind: concept
-  title: arq revenue acceleration q3
+  title: Year-over-year revenue growth rose 3 quarters in a row, quarter as reported (yes/no)
   definition: 'ChartMill s_revaQ3: YoY revenue acceleration (3 consecutive increases); NULL if incomplete'
   binds:
     column: arq_revenue_acceleration_q3
@@ -723,7 +723,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_pmi_up_q2
   kind: concept
-  title: arq pmi up q2
+  title: Net margin rose 2 quarters in a row, quarter as reported (yes/no)
   definition: 'ChartMill s_pmiQ2: ARQ net-margin up 2 consecutive quarters; NULL if incomplete'
   binds:
     column: arq_pmi_up_q2
@@ -731,7 +731,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_pmi_up_q3
   kind: concept
-  title: arq pmi up q3
+  title: Net margin rose 3 quarters in a row, quarter as reported (yes/no)
   definition: 'ChartMill s_pmiQ3: ARQ net-margin up 3 consecutive quarters; NULL if incomplete'
   binds:
     column: arq_pmi_up_q3
@@ -739,7 +739,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mry_revenue
   kind: concept
-  title: mry revenue
+  title: Revenue, fiscal year, restated (reporting currency)
   definition: Revenue (MRY)
   binds:
     column: mry_revenue
@@ -747,7 +747,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mry_gp
   kind: concept
-  title: mry gp
+  title: Gross profit, fiscal year, restated (reporting currency)
   definition: Gross Profit (MRY)
   binds:
     column: mry_gp
@@ -755,7 +755,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mry_ebit
   kind: concept
-  title: mry ebit
+  title: EBIT, earnings before interest and taxes, fiscal year, restated (reporting currency)
   definition: EBIT (MRY)
   binds:
     column: mry_ebit
@@ -763,7 +763,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mry_ebitda
   kind: concept
-  title: mry ebitda
+  title: EBITDA, earnings before interest, taxes, depreciation and amortization, fiscal year, restated (reporting currency)
   definition: EBITDA (MRY)
   binds:
     column: mry_ebitda
@@ -771,7 +771,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mry_netinccmn
   kind: concept
-  title: mry netinccmn
+  title: Net income to common shareholders, fiscal year, restated (reporting currency)
   definition: Net Income Common (MRY)
   binds:
     column: mry_netinccmn
@@ -779,7 +779,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mry_epsdil
   kind: concept
-  title: mry epsdil
+  title: Diluted earnings per share, fiscal year, restated (reporting currency per share)
   definition: Diluted EPS (MRY)
   binds:
     column: mry_epsdil
@@ -787,7 +787,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mry_fcf
   kind: concept
-  title: mry fcf
+  title: Free cash flow, fiscal year, restated (reporting currency)
   definition: Free Cash Flow (MRY)
   binds:
     column: mry_fcf
@@ -795,7 +795,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mry_dps
   kind: concept
-  title: mry dps
+  title: Dividends per share, fiscal year, restated (reporting currency per share)
   definition: Dividends Per Share (MRY)
   binds:
     column: mry_dps
@@ -803,7 +803,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mry_grossmargin
   kind: concept
-  title: mry grossmargin
+  title: Gross margin, fiscal year, restated (fraction)
   definition: Gross Margin (MRY)
   binds:
     column: mry_grossmargin
@@ -811,7 +811,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mry_netmargin
   kind: concept
-  title: mry netmargin
+  title: Net margin, fiscal year, restated (fraction)
   definition: Net Margin (MRY)
   binds:
     column: mry_netmargin
@@ -819,7 +819,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mry_ebitdamargin
   kind: concept
-  title: mry ebitdamargin
+  title: EBITDA margin, fiscal year, restated (fraction)
   definition: EBITDA Margin (MRY)
   binds:
     column: mry_ebitdamargin
@@ -827,7 +827,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mry_revenue_yoy_growth
   kind: concept
-  title: mry revenue yoy growth
+  title: Revenue growth from a year earlier, fiscal year, restated (fraction)
   definition: YoY revenue growth (MRY)
   binds:
     column: mry_revenue_yoy_growth
@@ -835,7 +835,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mry_revenue_yoy_growth_industry_rank
   kind: concept
-  title: mry revenue yoy growth industry rank
+  title: Revenue growth from a year earlier, fiscal year, restated, rank within industry (percentile 0-100)
   definition: Industry rank MRY revenue YoY
   binds:
     column: mry_revenue_yoy_growth_industry_rank
@@ -843,7 +843,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mry_revenue_yoy_growth_sector_rank
   kind: concept
-  title: mry revenue yoy growth sector rank
+  title: Revenue growth from a year earlier, fiscal year, restated, rank within sector (percentile 0-100)
   definition: Sector rank MRY revenue YoY
   binds:
     column: mry_revenue_yoy_growth_sector_rank
@@ -851,7 +851,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mry_netmargin_industry_rank
   kind: concept
-  title: mry netmargin industry rank
+  title: Net margin, fiscal year, restated, rank within industry (percentile 0-100)
   definition: Industry rank MRY net margin
   binds:
     column: mry_netmargin_industry_rank
@@ -859,7 +859,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mry_netmargin_sector_rank
   kind: concept
-  title: mry netmargin sector rank
+  title: Net margin, fiscal year, restated, rank within sector (percentile 0-100)
   definition: Sector rank MRY net margin
   binds:
     column: mry_netmargin_sector_rank
@@ -867,7 +867,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mry_ebitdamargin_industry_rank
   kind: concept
-  title: mry ebitdamargin industry rank
+  title: EBITDA margin, fiscal year, restated, rank within industry (percentile 0-100)
   definition: Industry rank MRY EBITDA margin
   binds:
     column: mry_ebitdamargin_industry_rank
@@ -875,7 +875,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mry_ebitdamargin_sector_rank
   kind: concept
-  title: mry ebitdamargin sector rank
+  title: EBITDA margin, fiscal year, restated, rank within sector (percentile 0-100)
   definition: Sector rank MRY EBITDA margin
   binds:
     column: mry_ebitdamargin_sector_rank
@@ -883,7 +883,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.ary_revenue
   kind: concept
-  title: ary revenue
+  title: Revenue, fiscal year as reported (reporting currency)
   definition: Revenue (ARY)
   binds:
     column: ary_revenue
@@ -891,7 +891,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.ary_gp
   kind: concept
-  title: ary gp
+  title: Gross profit, fiscal year as reported (reporting currency)
   definition: Gross Profit (ARY)
   binds:
     column: ary_gp
@@ -899,7 +899,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.ary_ebit
   kind: concept
-  title: ary ebit
+  title: EBIT, earnings before interest and taxes, fiscal year as reported (reporting currency)
   definition: EBIT (ARY)
   binds:
     column: ary_ebit
@@ -907,7 +907,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.ary_ebitda
   kind: concept
-  title: ary ebitda
+  title: EBITDA, earnings before interest, taxes, depreciation and amortization, fiscal year as reported (reporting currency)
   definition: EBITDA (ARY)
   binds:
     column: ary_ebitda
@@ -915,7 +915,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.ary_netinccmn
   kind: concept
-  title: ary netinccmn
+  title: Net income to common shareholders, fiscal year as reported (reporting currency)
   definition: Net Income Common (ARY)
   binds:
     column: ary_netinccmn
@@ -923,7 +923,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.ary_epsdil
   kind: concept
-  title: ary epsdil
+  title: Diluted earnings per share, fiscal year as reported (reporting currency per share)
   definition: Diluted EPS (ARY)
   binds:
     column: ary_epsdil
@@ -931,7 +931,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.ary_fcf
   kind: concept
-  title: ary fcf
+  title: Free cash flow, fiscal year as reported (reporting currency)
   definition: Free Cash Flow (ARY)
   binds:
     column: ary_fcf
@@ -939,7 +939,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.ary_dps
   kind: concept
-  title: ary dps
+  title: Dividends per share, fiscal year as reported (reporting currency per share)
   definition: Dividends Per Share (ARY)
   binds:
     column: ary_dps
@@ -947,7 +947,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.ary_grossmargin
   kind: concept
-  title: ary grossmargin
+  title: Gross margin, fiscal year as reported (fraction)
   definition: Gross Margin (ARY)
   binds:
     column: ary_grossmargin
@@ -955,7 +955,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.ary_netmargin
   kind: concept
-  title: ary netmargin
+  title: Net margin, fiscal year as reported (fraction)
   definition: Net Margin (ARY)
   binds:
     column: ary_netmargin
@@ -963,7 +963,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.ary_ebitdamargin
   kind: concept
-  title: ary ebitdamargin
+  title: EBITDA margin, fiscal year as reported (fraction)
   definition: EBITDA Margin (ARY)
   binds:
     column: ary_ebitdamargin
@@ -971,7 +971,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.ary_currentratio
   kind: concept
-  title: ary currentratio
+  title: Current ratio, fiscal year as reported (ratio)
   definition: Current Ratio (ARY)
   binds:
     column: ary_currentratio
@@ -979,7 +979,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.ary_de
   kind: concept
-  title: ary de
+  title: Debt to equity, fiscal year as reported (ratio)
   definition: Debt to Equity (ARY)
   binds:
     column: ary_de
@@ -987,7 +987,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.ary_revenue_yoy_growth
   kind: concept
-  title: ary revenue yoy growth
+  title: Revenue growth from a year earlier, fiscal year as reported (fraction)
   definition: YoY revenue growth (ARY)
   binds:
     column: ary_revenue_yoy_growth
@@ -995,7 +995,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.ary_revenue_yoy_growth_industry_rank
   kind: concept
-  title: ary revenue yoy growth industry rank
+  title: Revenue growth from a year earlier, fiscal year as reported, rank within industry (percentile 0-100)
   definition: Industry rank ARY revenue YoY
   binds:
     column: ary_revenue_yoy_growth_industry_rank
@@ -1003,7 +1003,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.ary_revenue_yoy_growth_sector_rank
   kind: concept
-  title: ary revenue yoy growth sector rank
+  title: Revenue growth from a year earlier, fiscal year as reported, rank within sector (percentile 0-100)
   definition: Sector rank ARY revenue YoY
   binds:
     column: ary_revenue_yoy_growth_sector_rank
@@ -1011,7 +1011,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.ary_netmargin_industry_rank
   kind: concept
-  title: ary netmargin industry rank
+  title: Net margin, fiscal year as reported, rank within industry (percentile 0-100)
   definition: Industry rank ARY net margin
   binds:
     column: ary_netmargin_industry_rank
@@ -1019,7 +1019,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.ary_netmargin_sector_rank
   kind: concept
-  title: ary netmargin sector rank
+  title: Net margin, fiscal year as reported, rank within sector (percentile 0-100)
   definition: Sector rank ARY net margin
   binds:
     column: ary_netmargin_sector_rank
@@ -1027,7 +1027,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.ary_ebitdamargin_industry_rank
   kind: concept
-  title: ary ebitdamargin industry rank
+  title: EBITDA margin, fiscal year as reported, rank within industry (percentile 0-100)
   definition: Industry rank ARY EBITDA margin
   binds:
     column: ary_ebitdamargin_industry_rank
@@ -1035,7 +1035,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.ary_ebitdamargin_sector_rank
   kind: concept
-  title: ary ebitdamargin sector rank
+  title: EBITDA margin, fiscal year as reported, rank within sector (percentile 0-100)
   definition: Sector rank ARY EBITDA margin
   binds:
     column: ary_ebitdamargin_sector_rank
@@ -1043,7 +1043,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.ary_eps_growth_yoy
   kind: concept
-  title: ary eps growth yoy
+  title: Diluted EPS growth from a year earlier, fiscal year as reported (fraction)
   definition: YoY EPS growth (ARY)
   binds:
     column: ary_eps_growth_yoy
@@ -1051,7 +1051,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.ary_eps_growth_3y_cagr
   kind: concept
-  title: ary eps growth 3y cagr
+  title: Diluted EPS growth, 3-year annual rate, fiscal year as reported (fraction)
   definition: 3y EPS CAGR (ARY)
   binds:
     column: ary_eps_growth_3y_cagr
@@ -1059,7 +1059,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.ary_eps_acceleration_fy
   kind: concept
-  title: ary eps acceleration fy
+  title: EPS growth from the prior year is faster than a year earlier, fiscal year as reported (yes/no)
   definition: EPS acceleration FY (ARY)
   binds:
     column: ary_eps_acceleration_fy
@@ -1067,7 +1067,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.ary_revenue_growth_3y_cagr
   kind: concept
-  title: ary revenue growth 3y cagr
+  title: Revenue growth, 3-year annual rate, fiscal year as reported (fraction)
   definition: 3y revenue CAGR (ARY)
   binds:
     column: ary_revenue_growth_3y_cagr
@@ -1075,7 +1075,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.ary_revenue_acceleration_fy
   kind: concept
-  title: ary revenue acceleration fy
+  title: Revenue growth from the prior year is faster than a year earlier, fiscal year as reported (yes/no)
   definition: Revenue acceleration FY (ARY)
   binds:
     column: ary_revenue_acceleration_fy
@@ -1083,7 +1083,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.art_ncfo
   kind: concept
-  title: art ncfo
+  title: Operating cash flow, trailing 12 months as reported (reporting currency)
   definition: Net Cash Flow from Operations (ART)
   binds:
     column: art_ncfo
@@ -1091,7 +1091,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.art_capex
   kind: concept
-  title: art capex
+  title: Capital spending, negative when spent, trailing 12 months as reported (reporting currency)
   definition: CapEx (ART)
   binds:
     column: art_capex
@@ -1099,7 +1099,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.art_depamor
   kind: concept
-  title: art depamor
+  title: Depreciation and amortization, trailing 12 months as reported (reporting currency)
   definition: Depreciation/Amortization (ART)
   binds:
     column: art_depamor
@@ -1107,7 +1107,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.art_fxusd
   kind: concept
-  title: art fxusd
+  title: Exchange rate to US dollars, trailing 12 months as reported (USD per unit of reporting currency)
   definition: FXUSD (ART)
   binds:
     column: art_fxusd
@@ -1115,7 +1115,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.art_capex_abs
   kind: concept
-  title: art capex abs
+  title: Capital spending, absolute amount, trailing 12 months as reported (reporting currency)
   definition: abs(capex) ART
   binds:
     column: art_capex_abs
@@ -1123,7 +1123,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.art_fcf
   kind: concept
-  title: art fcf
+  title: Free cash flow, trailing 12 months as reported (reporting currency)
   definition: Free Cash Flow (ART)
   binds:
     column: art_fcf
@@ -1131,7 +1131,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.art_revenue
   kind: concept
-  title: art revenue
+  title: Revenue, trailing 12 months as reported (reporting currency)
   definition: Revenue (ART)
   binds:
     column: art_revenue
@@ -1139,7 +1139,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.art_roic
   kind: concept
-  title: art roic
+  title: Return on invested capital, trailing 12 months as reported (fraction)
   definition: ROIC (ART)
   binds:
     column: art_roic
@@ -1147,7 +1147,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.art_ocf_margin
   kind: concept
-  title: art ocf margin
+  title: Operating cash flow margin, trailing 12 months as reported (fraction)
   definition: OCF margin ART
   binds:
     column: art_ocf_margin
@@ -1155,7 +1155,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.art_fcf_margin
   kind: concept
-  title: art fcf margin
+  title: Free cash flow margin, trailing 12 months as reported (fraction)
   definition: FCF margin ART
   binds:
     column: art_fcf_margin
@@ -1163,7 +1163,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.art_capex_to_ocf
   kind: concept
-  title: art capex to ocf
+  title: Capital spending to operating cash flow, trailing 12 months as reported (ratio)
   definition: CapEx/OCF ART
   binds:
     column: art_capex_to_ocf
@@ -1171,7 +1171,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.art_fcf_to_ocf
   kind: concept
-  title: art fcf to ocf
+  title: Free cash flow to operating cash flow, trailing 12 months as reported (ratio)
   definition: FCF/OCF ART
   binds:
     column: art_fcf_to_ocf
@@ -1179,7 +1179,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.art_capex_to_da
   kind: concept
-  title: art capex to da
+  title: Capital spending to depreciation and amortization, trailing 12 months as reported (ratio)
   definition: CapEx/DA ART
   binds:
     column: art_capex_to_da
@@ -1187,7 +1187,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.art_fcf_recon_gap
   kind: concept
-  title: art fcf recon gap
+  title: Free cash flow minus operating cash flow and capital spending, trailing 12 months as reported (reporting currency)
   definition: FCF recon gap ART
   binds:
     column: art_fcf_recon_gap
@@ -1195,7 +1195,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.art_capex_yoy_growth
   kind: concept
-  title: art capex yoy growth
+  title: Capital spending growth from a year earlier, trailing 12 months as reported (fraction)
   definition: CapEx YoY ART
   binds:
     column: art_capex_yoy_growth
@@ -1203,7 +1203,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.art_capex_vs_5y
   kind: concept
-  title: art capex vs 5y
+  title: Capital spending to its 5-year average, trailing 12 months as reported (ratio)
   definition: CapEx vs 5y ART
   binds:
     column: art_capex_vs_5y
@@ -1211,7 +1211,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.art_capex_to_ocf_industry_rank
   kind: concept
-  title: art capex to ocf industry rank
+  title: Capital spending to operating cash flow, trailing 12 months as reported, rank within industry (percentile 0-100)
   definition: Industry rank ART CapEx/OCF
   binds:
     column: art_capex_to_ocf_industry_rank
@@ -1219,7 +1219,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.art_capex_to_ocf_sector_rank
   kind: concept
-  title: art capex to ocf sector rank
+  title: Capital spending to operating cash flow, trailing 12 months as reported, rank within sector (percentile 0-100)
   definition: Sector rank ART CapEx/OCF
   binds:
     column: art_capex_to_ocf_sector_rank
@@ -1227,7 +1227,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.art_cash_posture
   kind: concept
-  title: art cash posture
+  title: 'Cash posture, capital spending share of operating cash flow: 0 under 20%, 1 from 20%, 2 from 50%, trailing 12 months as reported (code 0-2)'
   definition: Cash posture ART
   binds:
     column: art_cash_posture
@@ -1235,9 +1235,17 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.art_cash_posture_disagree
   kind: concept
-  title: art cash posture disagree
+  title: Cash posture differs between as-reported and restated figures, trailing 12 months as reported (yes/no)
   definition: ART vs MRT cash_posture disagree
   binds:
     column: art_cash_posture_disagree
+    table: screener_fundamentals_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.screener_fundamentals_daily.build_id
+  kind: concept
+  title: Populate run that wrote the row (id)
+  definition: Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate
+  binds:
+    column: build_id
     table: screener_fundamentals_daily
   computability: sigmarail_native

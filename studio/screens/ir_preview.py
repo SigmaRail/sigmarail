@@ -317,6 +317,7 @@ def _load_ch_column_meta() -> dict[str, dict[str, str]]:
             "type": str(field["type"]),
             "comment": str(field.get("description") or ""),
             "prefix": str(field["prefix"]),
+            "label": str(field.get("label") or ""),
         }
     if not meta:
         raise RuntimeError("SigmaRail core registry returned no universe fields")
@@ -355,7 +356,8 @@ def list_screen_fields() -> list[dict[str, Any]]:
                 "name": name,
                 "prefixed_name": prefixed_name,
                 "prefix": prefix,
-                "label": _humanize_label(name),
+                # #605: the catalog's plain-words label and unit; the name stays the id.
+                "label": meta.get("label") or _humanize_label(name),
                 "category": cat,
                 "category_label": _CATEGORY_LABELS.get(cat, cat.title()),
                 "type": meta["type"],

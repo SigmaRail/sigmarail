@@ -3,7 +3,7 @@ source: 179-schema-screener_stage_weekly_daily.sql
 entities:
 - id: sigmarail.mart.screener_stage_weekly_daily.ticker
   kind: concept
-  title: ticker
+  title: Ticker (text)
   definition: Stock ticker symbol
   binds:
     column: ticker
@@ -11,7 +11,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.date
   kind: concept
-  title: date
+  title: Date (date)
   definition: Trading date
   binds:
     column: date
@@ -19,7 +19,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.lastupdated
   kind: concept
-  title: lastupdated
+  title: Time the row was written (date and time)
   definition: ReplacingMergeTree version column
   binds:
     column: lastupdated
@@ -27,7 +27,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.stage_primary
   kind: concept
-  title: legacy primary stage
+  title: Broad stage (stage 1-4)
   definition: 'Legacy broad-stage value projected from stage_analysis for existing daily-keyed allocation/screen consumers. This compatibility field is not the canonical detailed daily or completed-week stage output; weekly stage_code and stage_duration remain on weekly_metrics_derived at weekly grain. See the SigmaRail core compatibility contract.'
   binds:
     column: stage_primary
@@ -35,7 +35,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.stage_quality
   kind: concept
-  title: stage quality
+  title: Stage quality (score 0-100)
   definition: Stage quality 0-100
   binds:
     column: stage_quality
@@ -43,7 +43,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.allocation_fraction
   kind: concept
-  title: allocation fraction
+  title: Allocation implied by the stage (fraction)
   definition: 'Legacy allocation fraction projected from stage_analysis for existing consumers. This compatibility surface does not change allocation behavior. See the SigmaRail core compatibility contract.'
   binds:
     column: allocation_fraction
@@ -51,7 +51,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.sma30w_slope
   kind: concept
-  title: sma30w slope
+  title: 30-week moving average change over 1 week (fraction)
   definition: 30w SMA slope from stage_analysis
   binds:
     column: sma30w_slope
@@ -59,7 +59,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.sma50w_slope
   kind: concept
-  title: sma50w slope
+  title: 50-week moving average change over 1 week (fraction)
   definition: 50w SMA slope from stage_analysis
   binds:
     column: sma50w_slope
@@ -67,7 +67,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.sma50d_slope_20d
   kind: concept
-  title: sma50d slope 20d
+  title: 50-day moving average change over 20 sessions (fraction)
   definition: 50d SMA slope ~20d from stage_analysis
   binds:
     column: sma50d_slope_20d
@@ -75,7 +75,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.sma10w_slope
   kind: concept
-  title: sma10w slope
+  title: 10-week moving average change over 1 week (fraction)
   definition: 10w SMA slope from stage_analysis
   binds:
     column: sma10w_slope
@@ -83,7 +83,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.sma200d_trend
   kind: concept
-  title: sma200d trend
+  title: Close distance from the 200-day moving average (fraction)
   definition: 200d trend from stage_analysis
   binds:
     column: sma200d_trend
@@ -91,7 +91,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.price_vs_sma30w
   kind: concept
-  title: price vs sma30w
+  title: Close distance from the 30-week moving average (fraction)
   definition: Price vs 30w SMA
   binds:
     column: price_vs_sma30w
@@ -99,7 +99,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.price_vs_sma50w
   kind: concept
-  title: price vs sma50w
+  title: Close distance from the 50-week moving average (fraction)
   definition: Price vs 50w SMA
   binds:
     column: price_vs_sma50w
@@ -107,7 +107,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.price_vs_sma50d
   kind: concept
-  title: price vs sma50d
+  title: Close distance from the 50-day moving average (fraction)
   definition: Price vs 50d SMA
   binds:
     column: price_vs_sma50d
@@ -115,7 +115,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.price_vs_sma10w
   kind: concept
-  title: price vs sma10w
+  title: Close distance from the 10-week moving average (fraction)
   definition: Price vs 10w SMA
   binds:
     column: price_vs_sma10w
@@ -123,7 +123,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.volume_trend
   kind: concept
-  title: volume trend
+  title: Volume against its 20-day average, from distribution to accumulation (signal -1 to 1)
   definition: Volume trend
   binds:
     column: volume_trend
@@ -131,7 +131,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.volume_sma_ratio
   kind: concept
-  title: volume sma ratio
+  title: Volume to its 20-day average (ratio)
   definition: Volume vs MA ratio
   binds:
     column: volume_sma_ratio
@@ -139,7 +139,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.volume_breakout_ratio
   kind: concept
-  title: volume breakout ratio
+  title: Volume to its 20-day average, banded (1, 1.5 or 2)
   definition: Breakout volume ratio
   binds:
     column: volume_breakout_ratio
@@ -147,7 +147,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.volume_accumulation
   kind: concept
-  title: volume accumulation
+  title: Heavy-volume up day or down day (-1, 0 or 1)
   definition: Volume accumulation
   binds:
     column: volume_accumulation
@@ -155,7 +155,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.volume_divergence
   kind: concept
-  title: volume divergence
+  title: Volume diverging from the day's price move (-1, 0 or 1)
   definition: Volume divergence
   binds:
     column: volume_divergence
@@ -163,7 +163,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.volume_breakout_strength
   kind: concept
-  title: volume breakout strength
+  title: Volume surge strength (0 to 3)
   definition: Breakout strength
   binds:
     column: volume_breakout_strength
@@ -171,7 +171,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.relative_strength_vs_spy
   kind: concept
-  title: relative strength vs spy
+  title: Relative strength against the market (0-100)
   definition: RS vs SPY (stage_analysis)
   binds:
     column: relative_strength_vs_spy
@@ -179,7 +179,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.relative_strength_vs_sector
   kind: concept
-  title: relative strength vs sector
+  title: 3-month performance rank within sector (percentile 0-100)
   definition: RS vs sector (stage_analysis)
   binds:
     column: relative_strength_vs_sector
@@ -187,7 +187,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.days_in_stage
   kind: concept
-  title: legacy days in stage
+  title: Sessions in the current stage (sessions)
   definition: 'Legacy stage_analysis duration field retained for compatibility. It is not the canonical daily stage_duration or completed-week stage_duration.'
   binds:
     column: days_in_stage
@@ -195,7 +195,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.days_in_substage
   kind: concept
-  title: legacy days in substage
+  title: Sessions in the current substage (sessions)
   definition: 'Legacy stage_analysis duration field retained for compatibility. It is not the canonical daily stage_duration or completed-week stage_duration.'
   binds:
     column: days_in_substage
@@ -203,7 +203,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.stage_transition
   kind: concept
-  title: stage transition
+  title: Stage transition, new or continuing (category)
   definition: Stage transition label
   binds:
     column: stage_transition
@@ -211,7 +211,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.trend_duration_weeks
   kind: concept
-  title: trend duration weeks
+  title: Weeks in the current trend (weeks)
   definition: 'Legacy stage_analysis trend-duration field retained for compatibility. It is not the canonical completed-week stage_duration.'
   binds:
     column: trend_duration_weeks
@@ -219,7 +219,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.ma_alignment_score
   kind: concept
-  title: ma alignment score
+  title: Moving average alignment (score 0-100)
   definition: MA alignment score
   binds:
     column: ma_alignment_score
@@ -227,7 +227,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.trend_consistency
   kind: concept
-  title: trend consistency
+  title: Trend consistency (0, 0.5 or 1)
   definition: Trend consistency
   binds:
     column: trend_consistency
@@ -235,7 +235,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.risk_level
   kind: concept
-  title: risk level
+  title: Risk level from average true range (category)
   definition: Risk level
   binds:
     column: risk_level
@@ -243,7 +243,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.volatility_regime
   kind: concept
-  title: volatility regime
+  title: Volatility regime (category)
   definition: Volatility regime
   binds:
     column: volatility_regime
@@ -251,7 +251,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.trend_regime
   kind: concept
-  title: trend regime
+  title: Trend regime from the 50-week moving average (category)
   definition: Trend regime
   binds:
     column: trend_regime
@@ -259,9 +259,17 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.breakout_strength
   kind: concept
-  title: breakout strength
+  title: Up-day volume breakout strength (0 to 3)
   definition: Breakout strength
   binds:
     column: breakout_strength
+    table: screener_stage_weekly_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.screener_stage_weekly_daily.build_id
+  kind: concept
+  title: Populate run that wrote the row (id)
+  definition: Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate
+  binds:
+    column: build_id
     table: screener_stage_weekly_daily
   computability: sigmarail_native
