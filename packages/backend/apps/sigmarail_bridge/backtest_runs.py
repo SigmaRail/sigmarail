@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from sigmarail.features.backtest_runs import list_backtest_runs
+from sigmarail_lab.run_failure import failure_reason
 
 from . import strategy_store
 from .models import WorkspaceBacktestReference, WorkspaceStrategyReference
@@ -45,6 +46,7 @@ def _job_row(reference: WorkspaceBacktestReference) -> dict[str, Any]:
         "ir_id": reference.ir_id,
         "status": reference.status,
         "error_message": reference.error_message or None,
+        "failure": failure_reason(reference.status, reference.error_message),
         "progress_pct": progress.get("progress_pct"),
         "run_timestamp": reference.created_at.isoformat() if reference.created_at else None,
         "period_start": configuration.get("start_date"),

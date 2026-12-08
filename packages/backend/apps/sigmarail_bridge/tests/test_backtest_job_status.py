@@ -38,3 +38,43 @@ def test_job_status_shows_the_capture_stage_and_dates_done_of_total(user, tenant
     job = next(j for j in listed["jobs"] if j["job_id"] == "job-capturing")
     progress = job["progress"]
     assert (progress["stage"], progress["capture_dates_done"], progress["capture_dates_total"]) == ("capture", 120, 470)
+
+
+PERSISTENCE_TRACEBACK = (
+    "Backtest result persistence failed: insert_strategy_run.py failed (rc=1): Traceback (most recent call last):\n"
+    '  File "/Users/someone/sigmarail/trading_lab/scripts/insert_strategy_run.py", line 301, in <module>\n'
+    "RuntimeError: Artifact too large (> 15000000 bytes): /Users/someone/backtests/x/sigmarail-v3-sessions.json"
+)
+
+
+def test_a_failed_job_says_why_in_words_with_a_next_step_and_whether_a_retry_may_help(user, tenant):
+    """Issue #445: GraphQL (and so the MCP) serves a failed job's reason, not only its traceback."""
+    WorkspaceBacktestReference.objects.create(
+        tenant=tenant, created_by=user, ir_id="spy-v3", job_id="job-too-large", run_id="job-too-large",
+        status="failed", error_message=PERSISTENCE_TRACEBACK,
+        configuration={"start_date": "2025-01-02", "end_date": "2026-11-10", "strategy_schema_version": 3},
+    )
+    WorkspaceBacktestReference.objects.create(
+        tenant=tenant, created_by=user, ir_id="spy-v3", job_id="job-running", run_id="job-running",
+        status="running", configuration={"start_date": "2025-01-02", "end_date": "2026-11-10"},
+    )
+    info = SimpleNamespace(context=SimpleNamespace(user=user))
+    with patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=tenant):
+        one = Query.resolve_sigmarail_backtest_job(None, info, "job-too-large", "tenant")
+        listed = Query.resolve_sigmarail_backtest_jobs(None, info, "tenant")
+        runs = Query.resolve_sigmarail_backtest_runs(None, info, "tenant")
+
+    failure = one["failure"]
+    assert failure["code"] == "result_too_large"
+    assert failure["label"] == "Result too large to store"
+    assert failure["sentence"] == "The backtest finished, but its results were too large to store."
+    assert failure["retry_may_help"] is False
+    assert "date range" in failure["next_step"]
+    assert "Artifact too large" in failure["details"] and "/Users/" not in failure["details"]
+    # The recorded error is unchanged: the reason is read from it.
+    assert one["error_message"] == PERSISTENCE_TRACEBACK
+
+    by_id = {job["job_id"]: job for job in listed["jobs"]}
+    assert by_id["job-too-large"]["failure"] == failure
+    assert by_id["job-running"]["failure"] is None
+    assert {run["job_id"]: run["failure"] for run in runs["runs"]} == {"job-too-large": failure, "job-running": None}
