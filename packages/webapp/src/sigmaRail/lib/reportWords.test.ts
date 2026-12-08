@@ -1,5 +1,5 @@
 import { BACKTEST_SECTIONS } from "../routes";
-import { highlightWords, provenanceName, provenanceValue, RESULT_SECTIONS, SECTION_NAMES, SLOT_SECTIONS } from "./reportWords";
+import { developerWarning, highlightWords, provenanceName, provenanceValue, RESULT_SECTIONS, SECTION_NAMES, SLOT_SECTIONS } from "./reportWords";
 
 describe("report highlights in words (#536, #552)", () => {
   it("names the strategy by its title, not its internal id", () => {
@@ -35,5 +35,17 @@ describe("report sections, grouped (#552)", () => {
     expect(SLOT_SECTIONS).toEqual(["universe", "alpha", "portfolio", "risk", "execution"]);
     expect([...RESULT_SECTIONS, ...SLOT_SECTIONS].sort()).toEqual([...BACKTEST_SECTIONS].sort());
     for (const section of BACKTEST_SECTIONS) expect(SECTION_NAMES[section]).toMatch(/^[A-Z][a-z ]+$/);
+  });
+});
+
+describe("developer warnings move to Technical details (#548)", () => {
+  it("turns the local-checkout line into a sentence for Technical details", () => {
+    expect(developerWarning("git_commit is local — MCP path did not record repo SHA")).toBe(
+      "The code version this run used wasn't recorded: it was submitted from a local checkout.",
+    );
+  });
+
+  it("leaves every other warning in Warnings", () => {
+    expect(developerWarning("Benchmark data ends before the run's last session.")).toBeNull();
   });
 });

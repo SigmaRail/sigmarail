@@ -16,6 +16,18 @@ export function highlightWords(highlight: string, strategyTitle?: string | null)
   return highlight;
 }
 
+/**
+ * Report warnings meant for developers, as a sentence for Technical details (#548). The report
+ * keeps the line as it returns it to every client; Studio moves it out of Warnings, which are for
+ * the person reading the results. Returns null for a warning that stays in Warnings.
+ */
+export function developerWarning(warning: string): string | null {
+  if (/^git_commit is local\b/.test(warning)) {
+    return "The code version this run used wasn't recorded: it was submitted from a local checkout.";
+  }
+  return null;
+}
+
 /** Plain names for the report's provenance keys (#552); an unknown key reads with spaces. */
 const PROVENANCE_NAMES: Record<string, string> = {
   git_commit: "Code commit",
