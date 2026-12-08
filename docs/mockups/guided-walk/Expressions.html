@@ -36,13 +36,13 @@
         <td class="td"><i>is_known(x)</i>: true or false, never unknown. <i>coalesce(x, y)</i>: the first that is known. <i>if c then a otherwise b</i>.</td>
         <td class="td">r0 starts with <span class="mono">is_known(pos.stop)</span>; r1 is <span class="mono">not is_known(pos.stop)</span>, "no stop yet".</td></tr>
       <tr><td class="td"><b>Parameters</b><div class="mono small mute">param.name</div></td>
-        <td class="td">A number declared once at the top of the strategy, with a range. Change it in one place; tests may vary it inside the range.</td>
+        <td class="td">A named value, a number, true/false or text, declared once at the top of the strategy; a number can have a range. Change it in one place; tests may vary it inside the range.</td>
         <td class="td"><span class="mono">param.stop_atr = 2</span> (range 1–4), read by p1 and by <span class="mono">def.stop_distance</span>. <span class="mono">param.risk_pct = 0.01</span>, read by p1.</td></tr>
       <tr><td class="td"><b>Definitions</b><div class="mono small mute">def.name</div></td>
         <td class="td">A named expression, written once and read by any rule that may read what it reads. Check pastes it in, so it means the same everywhere.</td>
         <td class="td"><span class="mono">def.stop_distance = pos.entry_price × (row.atr_14_pct × param.stop_atr ÷ 100)</span>, read by r1. p1 writes its own version from the close, because before a buy there is no entry price: <span class="mono">pos.entry_price</span> is unknown there.</td></tr>
       <tr><td class="td"><b>History</b><div class="mono small mute">lag window count since value_at</div></td>
-        <td class="td">A value N sessions ago; the average, highest, lowest, total or spread over the last N sessions; how many of them a condition held; sessions since it last held; a value on the last session it held. N is 1 to 504, a whole number or a parameter.</td>
+        <td class="td">A value N sessions ago; the average, highest, lowest, total or standard deviation over the last N sessions; how many of them a condition held; sessions since it last held; a value on the last session it held. N is 1 to 504, a whole number or a parameter.</td>
         <td class="td"><b>Not used here.</b> History is worked out in the Universe query only. To use it, add a query field, then read the field in a rule:
           <div class="cmp mono small" style="display:block;margin-top:6px">query field rs_avg_10 = window(mean, row.rs_rating, 10)<br>→ "the average of rs_rating over the last 10 sessions"<br>a rule reads it as row.rs_avg_10</div>
           Unknown when the stock has fewer than 10 sessions.</td></tr>
