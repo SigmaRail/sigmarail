@@ -250,20 +250,20 @@ function RunListItem({
       </a>
       {hasLog && onViewLog ? (
         <div className="self-end">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={(e) => {
-                e.stopPropagation();
-                onViewLog(run.run_id, run.ir_id, run.status);
-              }}
-              className="h-6 px-1.5 text-[10px]"
-              title="View error log"
-              aria-label="View error log"
-            >
-              Log
-            </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={(e) => {
+              e.stopPropagation();
+              onViewLog(run.run_id, run.ir_id, run.status);
+            }}
+            className="h-6 px-1.5 text-[10px]"
+            title="View error log"
+            aria-label="View error log"
+          >
+            Log
+          </Button>
         </div>
       ) : null}
     </div>

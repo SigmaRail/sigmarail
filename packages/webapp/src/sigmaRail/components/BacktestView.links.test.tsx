@@ -79,6 +79,13 @@ describe("Backtests list rows are links to their run (#610)", () => {
   });
 });
 
+it("keeps the comparison checkbox from opening the run", async () => {
+  renderList();
+  const row = await rowFor("RS leaders");
+  fireEvent.click(within(row).getByRole("checkbox", { name: "Select for comparison" }));
+  expect(screen.getByTestId("where")).toHaveTextContent("/en/backtests/run-bbb-222/overview");
+});
+
 describe("isPlainClick", () => {
   const base = { button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false };
   it("is true only for an unmodified primary click", () => {
