@@ -1,11 +1,21 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { Badge } from "@sb/webapp-core/components/ui/badge";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
-import { strategyRevision } from "../../routes";
-import { ApiError, fetchBacktestSpecDetail, fetchBacktestSpecHead, saveBacktestSpec } from "../../api/backtests";
+import { backtestRunPath, strategyRevision } from "../../routes";
+import {
+  ApiError,
+  fetchBacktestJob,
+  fetchBacktestRuns,
+  fetchBacktestSpecDetail,
+  fetchBacktestSpecHead,
+  saveBacktestSpec,
+  submitBacktest,
+} from "../../api/backtests";
+import { firstProblemTab, lastRunSettings, type LastRunSettings } from "../../lib/strategyRun";
 import { fetchV3Authoring, validateV3Document } from "../../api/strategyV3";
 import { screenToV3Query } from "../../lib/screenToV3Query";
 import type { BacktestSpecSummary, ScreenHandoff, StrategyLastSaved } from "../../types";
@@ -168,6 +178,9 @@ export function V3StrategyPanel({
   const adoptedDraft = useRef<string | null>(null);
   /** The Run backtest dialog for this saved strategy (#506, #436). */
   const [runOpen, setRunOpen] = useState(false);
+  /** The run this page last queued, linked from the notice (#436). */
+  const [queuedRunId, setQueuedRunId] = useState<string | null>(null);
+  const generateLocalePath = useGenerateLocalePath();
 
   // Async callbacks read the latest state through refs, never a stale closure.
   const baseRef = useRef(base);
@@ -685,6 +698,56 @@ export function V3StrategyPanel({
   };
 
   const problems = diagnostics?.length ?? 0;
+  const canRun = Boolean(loaded?.ir_id && !dirty && diagnostics && !validating && !validateError && problems === 0);
+  const runBlockedReason = !loaded?.ir_id
+    ? "Save the strategy to run it."
+    : dirty
+      ? "Save your edits to run them."
+      : validateError
+        ? "The strategy could not be checked; retry the check to run it."
+        : !diagnostics || validating
+          ? "Checking the strategy…"
+          : problems
+            ? `Fix ${problems === 1 ? "the problem" : `the ${problems} problems`} to run it.`
+            : undefined;
+  const problemTab = diagnostics ? firstProblemTab(diagnostics) : null;
+
+  // The strategy's last run, any revision: its dates and costs fill the dialog and "Re-run" (#436).
+  // Keyed under "backtest-runs" so queuing a run anywhere refreshes it.
+  const lastRunQuery = useQuery({
+    queryKey: ["backtest-runs", "last-settings", loaded?.ir_id ?? null],
+    enabled: Boolean(loaded?.ir_id),
+    queryFn: async (): Promise<LastRunSettings | null> => {
+      const runs = await fetchBacktestRuns({ irId: loaded!.ir_id!, limit: 1 });
+      const last = runs[0];
+      if (!last) return null;
+      const job = await fetchBacktestJob(last.run_id).catch(() => null);
+      return (
+        lastRunSettings(job) ??
+        lastRunSettings({ run_id: last.run_id, start_date: last.period_start, end_date: last.period_end })
+      );
+    },
+  });
+  const lastRun = lastRunQuery.data ?? null;
+  const queued = (runId: string | null | undefined) => {
+    setQueuedRunId(runId ?? null);
+    if (!runId) setRemoteNotice("Backtest queued. Its results are in Backtests.");
+  };
+  const rerun = useMutation({
+    mutationFn: () =>
+      submitBacktest({
+        ir_id: loaded!.ir_id!,
+        start_date: lastRun!.start_date,
+        end_date: lastRun!.end_date,
+        cost_assumptions: lastRun!.costs!,
+        extra_env: lastRun!.extraEnv,
+      }),
+    onSuccess: (response) => {
+      void queryClient.invalidateQueries({ queryKey: ["backtest-jobs"] });
+      void queryClient.invalidateQueries({ queryKey: ["backtest-runs"] });
+      queued(response.run_id ?? response.job_id);
+    },
+  });
   const isLegacy = Boolean(loaded?.ir_id) && !doc;
   const conflictCount = pending?.conflicts.length ?? 0;
   const lastSaved = loaded?.last_saved;
@@ -748,7 +811,43 @@ export function V3StrategyPanel({
               </span>
             ) : null}
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {doc && editable ? (
+              <>
+                {!canRun && runBlockedReason ? (
+                  <span data-testid="run-blocked-reason" className="text-[11px] text-ink-muted">
+                    {runBlockedReason}
+                  </span>
+                ) : null}
+                {problems > 0 && problemTab && !dirty ? (
+                  <Button type="button" variant="link" size="sm" className="h-auto px-0 text-[11px]" onClick={() => setActiveTab(problemTab)}>
+                    Show problems
+                  </Button>
+                ) : null}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!canRun}
+                  title={canRun ? undefined : runBlockedReason}
+                  onClick={() => setRunOpen(true)}
+                >
+                  Run backtest
+                </Button>
+                {canRun && lastRun?.costs ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={rerun.isPending}
+                    title={`Queue this revision from ${lastRun.start_date} to ${lastRun.end_date} with the last run's costs`}
+                    onClick={() => rerun.mutate()}
+                  >
+                    {rerun.isPending ? "Queuing…" : "Re-run with last settings"}
+                  </Button>
+                ) : null}
+              </>
+            ) : null}
             <Button type="button" variant="outline" size="sm" onClick={() => setLibraryOpen(true)}>
               Strategy library
             </Button>
@@ -897,6 +996,26 @@ export function V3StrategyPanel({
           />
         ) : null}
 
+        {queuedRunId ? (
+          <div
+            role="status"
+            data-testid="run-queued"
+            className="flex flex-wrap items-center gap-2 rounded border border-accent/40 bg-accent-soft px-3 py-2 text-[12px] text-ink"
+          >
+            <span>Backtest queued. It runs in turn; follow it in Backtests.</span>
+            <Link
+              to={generateLocalePath(backtestRunPath(queuedRunId).replace(/^\/+/, ""))}
+              className="font-medium text-accent underline"
+            >
+              Open the run
+            </Link>
+          </div>
+        ) : null}
+        {rerun.isError ? (
+          <div role="alert" data-testid="rerun-error" className="rounded border border-danger/30 bg-danger-soft px-3 py-2 text-[12px] text-danger">
+            Could not queue the re-run: {errorText(rerun.error, "the server did not accept it.")}
+          </div>
+        ) : null}
         {remoteNotice ? (
           <div
             role="status"
@@ -940,20 +1059,8 @@ export function V3StrategyPanel({
             runNote={(slot) => (
               <V3RunAfterBacktest
                 slot={slot}
-                canRun={Boolean(loaded?.ir_id && !dirty && diagnostics && !validating && !validateError && problems === 0)}
-                reason={
-                  !loaded?.ir_id
-                    ? "Save the strategy to run it."
-                    : dirty
-                      ? "Save your edits to run them."
-                      : validateError
-                        ? "The strategy could not be checked; retry the check to run it."
-                        : !diagnostics || validating
-                          ? "Checking the strategy…"
-                          : problems
-                            ? `Fix ${problems === 1 ? "the problem" : `the ${problems} problems`} to run it.`
-                            : undefined
-                }
+                canRun={canRun}
+                reason={runBlockedReason}
                 onRun={() => setRunOpen(true)}
               />
             )}
@@ -986,7 +1093,9 @@ export function V3StrategyPanel({
           open={runOpen}
           onOpenChange={setRunOpen}
           initialIrId={loaded.ir_id}
-          onQueued={() => setRemoteNotice("Backtest queued. Its results are in Backtests.")}
+          lastRun={lastRun}
+          runNotes={problems > 0 && loaded.ir_id ? { [loaded.ir_id]: `not runnable: ${problems} problem${problems === 1 ? "" : "s"}` } : {}}
+          onQueued={(_irId, response) => queued(response.run_id ?? response.job_id)}
         />
       ) : null}
       <SpecLibraryModal

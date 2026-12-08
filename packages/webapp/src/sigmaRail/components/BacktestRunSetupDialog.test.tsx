@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
-import { fetchBacktestSpecs } from "../api/backtests";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fetchBacktestSpecs, submitBacktest } from "../api/backtests";
 import { BacktestRunSetupDialog } from "./BacktestRunSetupDialog";
 
 jest.mock("../api/backtests", () => ({ fetchBacktestSpecs: jest.fn(), submitBacktest: jest.fn() }));
@@ -44,5 +44,79 @@ describe("BacktestRunSetupDialog (issue #443)", () => {
       expect(input.className).toMatch(/\bw-full\b/);
       expect(input.className).toMatch(/\bmin-w-0\b/);
     }
+  });
+});
+
+describe("BacktestRunSetupDialog from a strategy (#436)", () => {
+  const LAST = {
+    runId: "run-1",
+    start_date: "2025-01-02",
+    end_date: "2025-12-31",
+    costs: { commission_per_share: 0.005, commission_minimum: 1, slippage_bps: 5 },
+    extraEnv: {},
+  };
+
+  function renderDialog(props: Partial<React.ComponentProps<typeof BacktestRunSetupDialog>> = {}) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+      <QueryClientProvider client={client}>
+        <BacktestRunSetupDialog open onOpenChange={() => undefined} initialIrId="strat-1" {...props} />
+      </QueryClientProvider>,
+    );
+  }
+
+  beforeEach(() => {
+    (fetchBacktestSpecs as jest.Mock).mockResolvedValue([
+      { ir_id: "strat-1", title: "Leaders", schema_status: "v3" },
+      { ir_id: "old-1", title: "Old breakout", schema_status: "legacy" },
+    ]);
+    (submitBacktest as jest.Mock).mockReset().mockResolvedValue({ job_id: "job-9", run_id: "job-9", status: "pending" });
+  });
+
+  it("fills the last run's dates and costs, and queues them as they are", async () => {
+    const onQueued = jest.fn();
+    renderDialog({ lastRun: LAST, onQueued });
+    expect(await screen.findByTestId("backtest-setup-filled")).toHaveTextContent(
+      "Dates and costs from the last run (2025-01-02 to 2025-12-31).",
+    );
+    expect(screen.getByLabelText("Commission / share ($)")).toHaveValue(0.005);
+    expect(screen.getByLabelText("Min commission / order ($)")).toHaveValue(1);
+    expect(screen.getByLabelText("Slippage (bps)")).toHaveValue(5);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Queue backtest" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Queue backtest" }));
+    await waitFor(() => expect(submitBacktest).toHaveBeenCalled());
+    expect((submitBacktest as jest.Mock).mock.calls[0]![0]).toMatchObject({
+      ir_id: "strat-1",
+      start_date: "2025-01-02",
+      end_date: "2025-12-31",
+      cost_assumptions: LAST.costs,
+    });
+    await waitFor(() => expect(onQueued).toHaveBeenCalledWith("strat-1", expect.objectContaining({ run_id: "job-9" })));
+  });
+
+  it("asks for the costs when the last run's costs can't be entered here", async () => {
+    renderDialog({ lastRun: { ...LAST, costs: null } });
+    expect(await screen.findByTestId("backtest-setup-filled")).toHaveTextContent("enter its costs");
+    expect(screen.getByLabelText("Slippage (bps)")).toHaveValue(null);
+  });
+
+  it("does not overwrite costs a person already typed", async () => {
+    const { rerender } = renderDialog({ lastRun: null });
+    fireEvent.change(screen.getByLabelText("Slippage (bps)"), { target: { value: "9" } });
+    const client = new QueryClient();
+    rerender(
+      <QueryClientProvider client={client}>
+        <BacktestRunSetupDialog open onOpenChange={() => undefined} initialIrId="strat-1" lastRun={LAST} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByLabelText("Slippage (bps)")).toHaveValue(9);
+    expect(screen.queryByTestId("backtest-setup-filled")).toBeNull();
+  });
+
+  it("marks the open strategy's problems and legacy strategies", async () => {
+    renderDialog({ runNotes: { "strat-1": "not runnable: 2 problems" } });
+    await waitFor(() =>
+      expect(screen.getByTestId("backtest-setup-strategy")).toHaveTextContent("Leaders · strat-1 (not runnable: 2 problems)"),
+    );
   });
 });

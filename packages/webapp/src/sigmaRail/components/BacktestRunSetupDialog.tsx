@@ -1,31 +1,42 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetchBacktestSpecs, submitBacktest } from "../api/backtests";
-import { fetchAsOfRange } from "../api/screens";
-import type { EvaluationConfig } from "../types";
-import { INITIAL_EVALUATION_CONFIG, EvaluationSettingsPanel } from "./workbench/EvaluationSettingsPanel";
-import { evaluationExtraEnv, stampEvaluation } from "../lib/evaluationSpec";
-import { EMPTY_RUN_COSTS, RUN_COST_FIELDS, parseRunCosts, type RunCostsDraft } from "../lib/runCosts";
 import { Input } from "@sb/webapp-core/components/ui/input";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@sb/webapp-core/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@sb/webapp-core/components/ui/dialog";
+import { fetchBacktestSpecs, submitBacktest } from "../api/backtests";
+import { fetchAsOfRange } from "../api/screens";
+import type { EvaluationConfig, SubmitBacktestResponse } from "../types";
+import { evaluationExtraEnv, stampEvaluation } from "../lib/evaluationSpec";
+import { EMPTY_RUN_COSTS, RUN_COST_FIELDS, parseRunCosts, type RunCostsDraft } from "../lib/runCosts";
+import { costsDraft, strategyRunNote, type LastRunSettings } from "../lib/strategyRun";
+import { INITIAL_EVALUATION_CONFIG, EvaluationSettingsPanel } from "./workbench/EvaluationSettingsPanel";
 
 export function BacktestRunSetupDialog({
   open,
   onOpenChange,
   initialIrId,
+  lastRun = null,
+  runNotes = {},
   onQueued,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialIrId?: string;
-  onQueued?: (irId: string) => void;
+  /** The last run of `initialIrId`: its dates and costs fill the form (#436). */
+  lastRun?: LastRunSettings | null;
+  /** Why a listed strategy can't run, by id, when the caller knows (#436). */
+  runNotes?: Record<string, string>;
+  onQueued?: (irId: string, queued: SubmitBacktestResponse) => void;
 }) {
   const queryClient = useQueryClient();
   const [irId, setIrId] = useState(initialIrId ?? "");
   const [config, setConfig] = useState<EvaluationConfig>(INITIAL_EVALUATION_CONFIG);
   const [costs, setCosts] = useState<RunCostsDraft>(EMPTY_RUN_COSTS);
+  // The last run's settings fill the form once per opening, unless the person already typed (#436).
+  const filledFrom = useRef<string | null>(null);
+  const touched = useRef(false);
+  const [filledNote, setFilledNote] = useState<string | null>(null);
   const specsQuery = useQuery({
     queryKey: ["strategy-specs-library", "backtest-setup"],
     queryFn: () => fetchBacktestSpecs({ limit: 200, is_template: false }),
@@ -58,6 +69,24 @@ export function BacktestRunSetupDialog({
     if (open && initialIrId) setIrId(initialIrId);
   }, [open, initialIrId]);
 
+  useEffect(() => {
+    if (!open) {
+      filledFrom.current = null;
+      touched.current = false;
+      setFilledNote(null);
+      return;
+    }
+    if (!lastRun || irId !== initialIrId || touched.current || filledFrom.current === lastRun.runId) return;
+    filledFrom.current = lastRun.runId;
+    setConfig((current) => ({ ...current, start_date: lastRun.start_date, end_date: lastRun.end_date }));
+    if (lastRun.costs) setCosts(costsDraft(lastRun.costs));
+    setFilledNote(
+      lastRun.costs
+        ? `Dates and costs from the last run (${lastRun.start_date} to ${lastRun.end_date}).`
+        : `Dates from the last run (${lastRun.start_date} to ${lastRun.end_date}); enter its costs.`,
+    );
+  }, [open, lastRun, irId, initialIrId]);
+
   const queueMutation = useMutation({
     mutationFn: () => {
       if (!irId) throw new Error("Choose a saved strategy.");
@@ -72,18 +101,22 @@ export function BacktestRunSetupDialog({
         cost_assumptions: parsedCosts.costs,
       });
     },
-    onSuccess: () => {
+    onSuccess: (queued) => {
       // The job is queued once the submit returns. Refresh the lists without waiting for
       // them: a slow or failing run list must not hold the dialog open on "Queuing…".
       void queryClient.invalidateQueries({ queryKey: ["backtest-jobs"] });
       void queryClient.invalidateQueries({ queryKey: ["backtest-runs"] });
-      onQueued?.(irId);
+      onQueued?.(irId, queued);
       onOpenChange(false);
     },
   });
 
   const selected = (specsQuery.data ?? []).find((spec) => spec.ir_id === irId);
-  const selectedLabel = selected ? `${selected.title} · ${selected.ir_id}` : irId || undefined;
+  const noteFor = (spec: { ir_id: string; schema_status?: unknown }) => runNotes[spec.ir_id] ?? strategyRunNote(spec);
+  const selectedNote = selected ? noteFor(selected) : null;
+  const selectedLabel = selected
+    ? `${selected.title} · ${selected.ir_id}${selectedNote ? ` (${selectedNote})` : ""}`
+    : irId || undefined;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -108,6 +141,9 @@ export function BacktestRunSetupDialog({
                 {(specsQuery.data ?? []).map((spec) => (
                   <SelectItem key={spec.ir_id} value={spec.ir_id} title={`${spec.title} · ${spec.ir_id}`} className="[overflow-wrap:anywhere]">
                     {spec.title} · {spec.ir_id}
+                    {noteFor(spec) ? (
+                      <span data-testid="backtest-setup-strategy-note" className="ml-1 text-ink-muted">({noteFor(spec)})</span>
+                    ) : null}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -115,7 +151,18 @@ export function BacktestRunSetupDialog({
           </label>
           {specsQuery.isError ? <p role="alert" className="text-xs text-danger">Could not load saved strategies: {(specsQuery.error as Error).message}</p> : null}
           {specsQuery.data?.length === 0 && !specsQuery.isLoading ? <p className="text-xs text-ink-muted">Save a strategy before starting a backtest.</p> : null}
-          <EvaluationSettingsPanel config={config} onChangeConfig={setConfig} compact baselineOnly />
+          {filledNote ? (
+            <p data-testid="backtest-setup-filled" className="text-xs text-ink-muted">{filledNote}</p>
+          ) : null}
+          <EvaluationSettingsPanel
+            config={config}
+            onChangeConfig={(next) => {
+              touched.current = true;
+              setConfig(next);
+            }}
+            compact
+            baselineOnly
+          />
           <fieldset className="space-y-1">
             <legend className="text-[11px] font-bold uppercase text-ink-muted">Trading costs (required; 0 for none)</legend>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -130,7 +177,10 @@ export function BacktestRunSetupDialog({
                     step={step}
                     className="h-9 w-full min-w-0 px-2.5 py-1.5 text-xs font-mono"
                     value={costs[key]}
-                    onChange={(e) => setCosts((current) => ({ ...current, [key]: e.target.value }))}
+                    onChange={(e) => {
+                      touched.current = true;
+                      setCosts((current) => ({ ...current, [key]: e.target.value }));
+                    }}
                   />
                 </label>
               ))}
