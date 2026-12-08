@@ -47,7 +47,8 @@ The root `spec/` contains SigmaRail implementation manifests. The package's
 - This Mac is staging, not production. The main checkout (`~/FinanceProjects/sigmarail`) is the
   one shared work folder: it holds the current goal's branch, and the staging stack and port 4300
   run from it ([ADR 0085](docs/adr/0085-standing-team-and-live-review.md) rule 7). Only the Lead
-  switches its branch. Per-task worktrees are retired.
+  switches its branch. When a goal needs it, the Lead may give a developer an individual branch,
+  merged into the goal branch; the main checkout stays the default work folder.
 - Change `main` only through a pull request; `main` requires the `ci-ok` check.
 - No absolute paths into the work folder are committed.
 - The work folder is shared. Do not use `git stash`, `git add -A`, `git commit -a`, `git reset`
@@ -153,10 +154,11 @@ containers must be recognisable and removable without touching the live stack.
   `system.tables` as well as the repository.
 - This Mac runs staging; production will run later on another host. The deploy-on-merge agent
   (`org.sigmarail.operator`, [`docs/PRODUCTION_COORDINATOR.md`](docs/PRODUCTION_COORDINATOR.md))
-  is paused. The Lead rebuilds the staging services from the work folder when a goal changes
-  backend code, after checking that no backtest is running:
+  is paused, and staging has no automatic deploy. The Lead rebuilds the staging services from the
+  work folder when a goal changes backend code, after checking that no backtest is running:
   `env -u SIGMARAIL_LEAN_IMAGE SIGMARAIL_BUILD_REVISION=<sha> docker compose -p sigmarail -f
-  deploy/compose.primary.yml up -d --build --no-deps <services>`.
+  deploy/compose.primary.yml up -d --build --no-deps <services>`. Never the data updater.
+- Data loads and populates run apart from development: the data-updater container runs its own scheduler from a built image and mounts no source. Its image is rebuilt only from `origin/main`, never from the work folder and never while a job runs; until #708 makes `scripts/data-updater.sh` build from a clean export of `origin/main`, nobody runs `data-updater.sh up` or `build`.
 - Run the lean-smoke tests locally with `scripts/lean-smoke-local.sh [image]`. It uses CI's exact
   command and refuses to start while a test container or LEAN container is running.
 - The LEAN runtime is the fork `SigmaRail/Lean`. Its working branch is `SigmaRail/master`; `master`
