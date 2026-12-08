@@ -599,3 +599,65 @@ def test_a_buy_only_order_needs_a_buy_side_condition():
     assert codes({"type": "all", "items": [TRUE, {"type": "eq", "left": lit("buy"), "right": ref("order", "side")}]}) == []
     # order.side is a string fact of the order namespace.
     assert codes({"type": "all", "items": [buy, {"type": "neq", "left": ref("order", "side"), "right": lit("x")}]}) == []
+
+
+# ----- #665, #666: Validate refuses what the v3 runtime can't run --------------------------------
+
+
+def _spy():
+    import json
+    from pathlib import Path
+
+    return json.loads((Path(__file__).parents[2] / "examples/v3/spy-buy-and-hold.json").read_text())
+
+
+@pytest.mark.parametrize("action", [
+    _order("market", "close"), _order("limit", "open", limit=lit(10)), _order("limit", "close", limit=lit(10)),
+])
+def test_validate_refuses_orders_the_runtime_does_not_place(action):
+    from sigmarail_spec.document import parse_document, validate_document
+    from sigmarail_spec.edits import diagnose
+
+    doc = _spy()
+    doc["execution"]["rules"] = [{"id": "e1", "label": "Order", "when": TRUE, "then": [action]}]
+    found = [d for d in validate_document(parse_document(doc)) if d.code == "unsupported_order"]
+    assert [(d.path, d.rule_id) for d in found] == [("execution.rules[0].then[0].session", "e1")]
+    assert f"{action['order_type']} order at the {action['session']}" in found[0].message
+    assert "market order at the open" in found[0].message and "for the day" in found[0].message
+    # Check (the editor's diagnose) reports it at the rule.
+    assert [d.code for d in diagnose(doc) if d.rule_id == "e1"] == ["unsupported_order"]
+
+
+@pytest.mark.parametrize("action", [
+    _order("market", "open"), _order("limit", "day", limit=lit(10)),
+])
+def test_validate_accepts_orders_the_runtime_places(action):
+    from sigmarail_spec.document import parse_document, validate_document
+
+    doc = _spy()
+    doc["execution"]["rules"] = [{"id": "e1", "label": "Order", "when": TRUE, "then": [action]}]
+    assert [d.code for d in validate_document(parse_document(doc))] == []
+
+
+@pytest.mark.parametrize("minutes", [1, 29, 31, 360])
+def test_validate_refuses_a_schedule_other_than_the_runtime_decision_time(minutes):
+    from sigmarail_spec.document import parse_document, validate_document
+    from sigmarail_spec.edits import diagnose
+
+    doc = _spy()
+    doc["schedule"]["minutes"] = minutes
+    found = validate_document(parse_document(doc))
+    assert [(d.code, d.path) for d in found] == [("unsupported_schedule", "schedule.minutes")]
+    assert "30 minutes before the open" in found[0].message
+    assert [d.code for d in diagnose(doc)] == ["unsupported_schedule"]
+
+
+def test_examples_use_only_what_the_runtime_runs():
+    from pathlib import Path
+
+    from sigmarail_spec.document import load_document
+
+    for path in sorted((Path(__file__).parents[2] / "examples/v3").glob("*.json")):
+        import json
+
+        load_document(json.loads(path.read_text()))
