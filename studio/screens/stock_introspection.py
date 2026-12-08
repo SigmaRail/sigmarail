@@ -234,8 +234,8 @@ def get_stock_introspection(
             as_of_dt = datetime.date.fromisoformat(as_of_date)
             chart_params["min_date"] = (as_of_dt - datetime.timedelta(days=history_days)).isoformat()
             min_date_clause = "AND date >= toDate(%(min_date)s)"
-        except ValueError:
-            pass
+        except (ValueError, OverflowError):
+            pass  # an unreadable date or a bound before year 1: no lower bound, as before
 
     chart_sql = f"""
     SELECT

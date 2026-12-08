@@ -166,6 +166,13 @@ def test_the_chart_series_without_a_history_bound_reads_every_date():
     sql, params = next((s, p) for s, p in _overview_calls(history_days=10000, include_dossier=False)
                        if "AS rs_line" in s)
     assert "min_date" not in sql and params == {"ticker": "ODD'T"}
+    assert "ODD" not in sql
+
+
+def test_an_out_of_range_history_bound_reads_every_date_instead_of_failing():
+    sql, params = next((s, p) for s, p in _overview_calls(history_days=-3000000, include_dossier=False)
+                       if "AS rs_line" in s)
+    assert "min_date" not in sql and params == {"ticker": "ODD'T"}
 
 
 def test_value_reads_of_replacing_tables_are_deduplicated():
