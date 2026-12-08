@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import type { ChartOrigin } from "../../routes";
 import { TickerLink } from "../TickerLink";
+import { V3TickerQuickLook } from "../strategyV3/V3TickerQuickLook";
 import { useQuery } from "@tanstack/react-query";
 import { UniverseTreeEditor, asGroup } from "./UniverseTreeEditor";
 import { MembershipOverTime } from "./MembershipOverTime";
@@ -235,6 +236,9 @@ export function InlineScreenerPanel({
   // picked); the stock review opens from the chart.
   const [selectedTicker, setSelectedTicker] = useState<string | null>(null);
   const [reviewTicker, setReviewTicker] = useState<string | null>(null);
+  /** The ticker whose summary slides out: a plain ticker click opens it (#516, the owner's choice in #474). */
+  const [quickTicker, setQuickTickerState] = useState<string | null>(null);
+  const setQuickTicker = useCallback((ticker: string | null) => setQuickTickerState(ticker ? ticker.trim().toUpperCase() : null), []);
   const [viewMode, setViewMode] = useState<"list" | "grid">(() =>
     initialViewMode ?? "list",
   );
@@ -487,7 +491,7 @@ export function InlineScreenerPanel({
   });
 
   // Rows as returned directly from the ClickHouse screen spec query
-  const rows: RankedRow[] = rankRows(previewQuery.data?.rows as RankedRow[] | undefined);
+  const rows: RankedRow[] = useMemo(() => rankRows(previewQuery.data?.rows as RankedRow[] | undefined), [previewQuery.data?.rows]);
   const firstTicker = rows.length ? String(rows[0]!.ticker ?? "").trim().toUpperCase() || null : null;
   const chartTicker = selectedTicker ?? firstTicker;
   const count = previewQuery.data?.count ?? rows.length;
@@ -542,9 +546,9 @@ export function InlineScreenerPanel({
             ticker={r.ticker}
             asOf={asOf}
             from={chartOrigin}
-            onOpen={onOpenTicker ? openTicker : undefined}
+            onOpen={setQuickTicker}
             className="text-left"
-            title={`Open ${r.ticker} chart for ${asOf}`}
+            title={`${r.ticker} summary for ${asOf}; open in a new tab for the full chart`}
           />
         ),
       },
@@ -622,7 +626,24 @@ export function InlineScreenerPanel({
       },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [asOf, fields, chartOrigin, openTicker]);
+  }, [asOf, fields, chartOrigin]);
+
+  /**
+   * What the summary slide-out shows for a result: the shown columns' values by their labels, and
+   * the results' tickers in their shown order for stepping with Up and Down.
+   */
+  const quickLook = useMemo(() => {
+    const columns = [...panelColumns, ...extraColumns].filter((c) => c.id !== "ticker" && c.accessor);
+    const byTicker = new Map(rows.map((r) => [String(r.ticker ?? "").trim().toUpperCase(), r]));
+    return {
+      tickers: [...byTicker.keys()],
+      fields: columns.map((c) => c.label),
+      rowFor: (ticker: string): Record<string, unknown> | null => {
+        const row = byTicker.get(ticker.trim().toUpperCase());
+        return row ? Object.fromEntries(columns.map((c) => [c.label, c.accessor!(row)])) : null;
+      },
+    };
+  }, [panelColumns, extraColumns, rows]);
 
   return (
     <div className="min-w-0 w-full flex flex-col bg-card text-card-foreground">
@@ -878,12 +899,32 @@ export function InlineScreenerPanel({
                   sparklineLoading={sparklinesQuery.isLoading}
                   sparklineError={sparklinesQuery.error instanceof Error ? sparklinesQuery.error.message : null}
                   onClick={() => setSelectedTicker(String(r.ticker ?? "").toUpperCase())}
-                  tickerLink={{ asOf, from: chartOrigin }}
+                  tickerLink={{
+                    asOf,
+                    from: chartOrigin,
+                    // The card is selected for the membership chart, as a click on it does, and its summary opens.
+                    onOpen: (ticker) => {
+                      setSelectedTicker(ticker.trim().toUpperCase());
+                      setQuickTicker(ticker);
+                    },
+                  }}
                 />
               ))}
             </div>
           )
         )}
+        {quickTicker && asOf ? (
+          <V3TickerQuickLook
+            ticker={quickTicker}
+            asOf={asOf}
+            tickers={quickLook.tickers}
+            row={quickLook.rowFor(quickTicker)}
+            fields={quickLook.fields}
+            chartOrigin={chartOrigin}
+            onStep={setQuickTicker}
+            onClose={() => setQuickTicker(null)}
+          />
+        ) : null}
         {reviewTicker ? (
           <MembershipTickerInspect
             ticker={reviewTicker}
