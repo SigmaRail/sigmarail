@@ -3,13 +3,15 @@ import type { BacktestSection } from "../routes";
 /**
  * A backtest report highlight as Studio shows it (#536, #552). The report keeps
  * "Model ir_id: <id>" as it returns it to every client, MCP included; Studio names the strategy
- * by its title instead, and leaves the line out when the title isn't known (the id is under the
+ * by its title instead, and leaves the line out when the title isn't known or is the id itself (the id is under the
  * run header's Details). Returns null for a line not to show.
  */
 export function highlightWords(highlight: string, strategyTitle?: string | null): string | null {
-  if (/^Model ir_id:/.test(highlight)) {
+  const id = /^Model ir_id:\s*(.*)$/.exec(highlight);
+  if (id) {
+    // A strategy saved without a title is served with its id as the title: that is still an id.
     const title = strategyTitle?.trim();
-    return title ? `Strategy: ${title}` : null;
+    return title && title !== id[1]!.trim() ? `Strategy: ${title}` : null;
   }
   return highlight;
 }

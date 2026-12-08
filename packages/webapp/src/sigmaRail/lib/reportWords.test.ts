@@ -9,6 +9,7 @@ describe("report highlights in words (#536, #552)", () => {
   it("leaves the id line out when the title isn't known, and other highlights alone", () => {
     expect(highlightWords("Model ir_id: 3f9c-uuid", null)).toBeNull();
     expect(highlightWords("Model ir_id: 3f9c-uuid", "  ")).toBeNull();
+    expect(highlightWords("Model ir_id: 3f9c-uuid", "3f9c-uuid")).toBeNull();
     expect(highlightWords("Sharpe: 1.20")).toBe("Sharpe: 1.20");
   });
 });
