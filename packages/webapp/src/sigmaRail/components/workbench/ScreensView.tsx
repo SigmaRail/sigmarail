@@ -163,8 +163,12 @@ export function ScreensView({
     [onSpecChange],
   );
 
+  // Said once a save succeeds: the name it was saved under and where to find it again (#554).
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+
   const handleSelectTemplate = useCallback(
     (id: string) => {
+      setSavedNotice(null);
       setActiveSaved(null);
       setSelectedTemplateId(id);
       onSavedScreenChange?.(null);
@@ -176,6 +180,7 @@ export function ScreensView({
   // ---- Load a saved screen (system template or custom) ----
   const handleSelectSaved = useCallback(
     (screen: SavedScreen) => {
+      setSavedNotice(null);
       if (screen.is_system) {
         // A system screen id matches a template id → load via template detail.
         setActiveSaved(null);
@@ -203,8 +208,6 @@ export function ScreensView({
   const [saveName, setSaveName] = useState("");
   const [saveSpec, setSaveSpec] = useState<UniverseQueryV1 | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
-  // Said once a save succeeds: the name it was saved under and where to find it again (#554).
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
   const defaultSaveName = useMemo(() => {
     if (activeSaved) return activeSaved.name;

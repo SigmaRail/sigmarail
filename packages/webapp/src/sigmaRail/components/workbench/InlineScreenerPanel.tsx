@@ -339,8 +339,12 @@ export function InlineScreenerPanel({
   const querySpec = buildSpec(spec, stripIds(whereRoot), sortBy, activeLimit);
   const querySpecKey = JSON.stringify(querySpec);
   // An empty screen nobody loaded doesn't query the whole market (#416, #554): it waits for a
-  // filter, and shows the first steps instead.
-  const canRun = screenCanRun(stripIds(whereRoot), Boolean(activePresetId || templateSpec || originScreen));
+  // filter, and shows the first steps instead. A loaded screen runs as it came, even with no
+  // filter; once edited down to no filter it waits again.
+  const canRun = screenCanRun(
+    stripIds(whereRoot),
+    Boolean(activePresetId || templateSpec || originScreen) && !editedRef.current,
+  );
   // Another date, screen or preset gives other results: a summary left open would describe the old ones (#528).
   useEffect(() => {
     setQuickTickerState(null);
