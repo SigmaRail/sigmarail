@@ -4,8 +4,13 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from apps.sigmarail_bridge import backtest_runs
 from apps.sigmarail_bridge.backtest_runs import run_time
+
+# The suite's autouse fixtures (a free plan price) write to the database, so every test needs it.
+pytestmark = pytest.mark.django_db
 
 
 def test_run_time_reads_both_stored_forms_as_utc():
