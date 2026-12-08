@@ -86,8 +86,9 @@ export function V3ExprEditor(props: V3ExprEditorProps) {
   const learn = useLearn();
   if (!view || depth !== 0 || !path) return <ExprForm {...props} />;
   const name = label ?? "expression";
-  // In Learn mode a condition of several checks shows its source, so each check can be clicked (#684).
-  const showParts = Boolean(learn?.enabled && value && CONNECTIVES.has(value.type) && value.type !== "not");
+  // In Learn mode an expression shows its source, so each check, namespace and field in it can be
+  // clicked; the collapsed sentence has none of them (#684).
+  const showParts = Boolean(learn?.enabled && value);
   if (value && !view.isOpen(path) && !showParts) {
     return (
       <button
@@ -363,6 +364,7 @@ function RefEditor({
   return (
     <span className="inline-flex max-w-full flex-wrap items-center gap-1">
       {typeSelect}
+      <Learnable topic={ns ? `namespace:${ns}` : "glossary:namespace"}>
       <select
         aria-label="Namespace"
         data-path={sub(path, ":ns")}
@@ -377,7 +379,8 @@ function RefEditor({
           </option>
         ))}
       </select>
-      <Learnable topic={ns === "param" ? "glossary:param" : ns === "def" ? "glossary:def" : ns && field ? `field:${ns}.${field}` : "glossary:field"}>
+      </Learnable>
+      <Learnable topic={ns === "param" || ns === "def" ? `namespace:${ns}` : ns && field ? `field:${ns}.${field}` : "glossary:field"}>
       <select
         aria-label="Field"
         data-path={sub(path, ":field")}

@@ -10,6 +10,7 @@
  * Each fixed item states what `src/sigmarail_lab/v3/runtime.py` and `allocation.py` do today,
  * with the record that decides it, or `null` when no record does yet.
  */
+import type { SpecSlotText } from "../../learn/specContent";
 import type { V3SlotKey } from "./v3Document";
 
 const REPO = "https://github.com/SigmaRail/sigmarail";
@@ -160,3 +161,32 @@ export const FIXED_BEHAVIOUR: Record<V3SlotKey, FixedBehaviour[]> = {
     },
   ],
 };
+
+const SLOT_NAMES: Record<V3SlotKey, string> = {
+  universe: "Universe",
+  alpha: "Alpha",
+  portfolio: "Portfolio",
+  risk: "Risk",
+  execution: "Execution",
+};
+
+/** A record as Learn cites it: the ADR number, or the label for any other record. */
+const learnRecord = (record: SlotRecord): string => record.label.match(/^ADR (\d{4})/)?.[1] ?? record.label;
+
+/**
+ * Learn mode's slot topics (#684), built from the same copy the slot headers show. This moves
+ * to #656: once the Spec serves each slot's question and fixed behaviours (ADR 0081), Learn
+ * reads them from the authoring payload and this goes.
+ */
+export function slotTeachingFromFacts(): SpecSlotText[] {
+  return (Object.keys(SLOT_QUESTIONS) as V3SlotKey[]).map((slot) => ({
+    slot,
+    title: SLOT_NAMES[slot],
+    question: SLOT_QUESTIONS[slot],
+    fixed: FIXED_BEHAVIOUR[slot].map((item, i) => ({
+      id: `${slot}.${i}`,
+      text: item.change ? `${item.text} ${item.change.text}` : item.text,
+      records: item.record ? [learnRecord(item.record)] : [],
+    })),
+  }));
+}

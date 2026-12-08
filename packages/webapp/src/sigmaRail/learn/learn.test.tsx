@@ -14,6 +14,7 @@ const SPEC: SpecTeaching = {
   glossary: [
     { id: "priority", term: "Priority", definition: "D-priority", records: ["0006"], see_also: ["once"], example: "E-priority" },
     { id: "once", term: "Once", definition: "D-once", records: ["0012"] },
+    { id: "rule", term: "Rule", definition: "D-rule", records: [] },
   ],
   fields: [{ ns: "pos", name: "r", title: "Return in R", unit: "ratio", meaning: "M-r", records: ["0012"] }],
 };
@@ -53,6 +54,9 @@ function Page({ route }: { route: string }) {
         </Learnable>
         <Learnable topic="glossary:once" value="none">
           <span>once</span>
+        </Learnable>
+        <Learnable topic="glossary:check" id="rule:r0.when[0]">
+          <span>unserved check</span>
         </Learnable>
       </article>
     </Learnable>
@@ -97,6 +101,28 @@ describe("Spec content (ADR 0081–0083 shapes)", () => {
     expect(served.topics["field:pos.r"]!.definition).toBe("served meaning");
     expect(served.topics["action:set_stop"]!.definition).toBe("served doc");
     expect(mergeLearnContent(served, CONTENT).topics["field:pos.r"]!.title).toBe("Return in R");
+  });
+
+  it("reads the titles, units and meanings authoring serves (ADR 0082)", () => {
+    const authoring = {
+      namespaces: [{ ns: "pos", title: "Position", meaning: "M-pos" }],
+      fields: [{ ns: "pos", name: "stop", type: "number", basis: "raw", description: "old", title: "Stop", unit: "price", meaning: "M-stop" }],
+      actions: [
+        {
+          type: "set_stop",
+          terminal: false,
+          doc: "old doc",
+          title: "Set the stop",
+          meaning: "M-set_stop",
+          fields: [{ name: "price", required: true, kind: "expr", title: "Stop price", unit: "price", meaning: "M-price" }],
+        },
+      ],
+    } as unknown as V3Authoring;
+    const { topics } = learnContentFromSpec(specTeachingFromAuthoring(authoring));
+    expect(topics["namespace:pos"]).toMatchObject({ title: "Position", definition: "M-pos" });
+    expect(topics["field:pos.stop"]).toMatchObject({ title: "Stop", line: "Unit: price", definition: "M-stop" });
+    expect(topics["action:set_stop"]).toMatchObject({ title: "Set the stop", definition: "M-set_stop" });
+    expect(topics["action:set_stop.price"]).toMatchObject({ title: "Stop price", definition: "M-price", related: ["action:set_stop"] });
   });
 });
 
@@ -198,18 +224,18 @@ describe("Learnable targets", () => {
     expect(typed(screen.getByRole("button", { name: /Risk tab/ }))).toBe(true);
   });
 
-  it("shows the notice, not a blank panel, for a topic with no text", () => {
+  it("shows the notice, not a blank panel, when a tour step's topic has no text", () => {
     const content = learnContentFromSpec({ fields: [{ ns: "pos", name: "stop" }] });
+    const tour: LearnTour = { id: "t", steps: [{ target: "stop", topic: "field:pos.stop" }] };
     render(
-      <LearnProvider content={content} storage={null} initialEnabled>
+      <LearnProvider content={content} tours={[tour]} storage={null} initialEnabled>
+        <LearnToolbar />
         <LearnSurface>
-          <Learnable topic="field:pos.stop">
-            <span>stop</span>
-          </Learnable>
+          <span data-learn-id="stop">stop</span>
         </LearnSurface>
       </LearnProvider>,
     );
-    fireEvent.click(screen.getByText("stop"));
+    fireEvent.click(screen.getByRole("button", { name: "Take the tour" }));
     expect(screen.getByTestId("learn-missing")).toBeTruthy();
   });
 
@@ -220,13 +246,25 @@ describe("Learnable targets", () => {
     expect(screen.getByRole("button", { name: "Take the tour" })).toBeTruthy();
   });
 
-  it("shows a plain notice for a topic the Spec doesn't serve yet", () => {
+  it("makes no target for a topic with no served text, but keeps its tour anchor", () => {
     render(<Harness store={new MemoryStore()} initialEnabled />);
     fireEvent.click(screen.getByRole("button", { name: "Take the tour" }));
     fireEvent.click(within(sidecar()!).getByRole("button", { name: "Next" }));
     fireEvent.click(within(sidecar()!).getByRole("button", { name: "Skip tour" }));
-    fireEvent.click(screen.getByRole("article", { name: "Rule r0" }));
-    expect(screen.getByTestId("learn-missing")).toBeTruthy();
+    const unserved = screen.getByText("unserved check");
+    expect(unserved.hasAttribute("data-learn")).toBe(false);
+    expect(unserved.getAttribute("data-learn-id")).toBe("rule:r0.when[0]");
+    fireEvent.click(unserved);
+    // The click falls through to the rule around it, which has text.
+    expect(screen.getByTestId("probe").textContent).toBe("b|glossary:rule|");
+  });
+
+  it("says so on hover: every target shows a label in Learn mode, none with Learn off", () => {
+    render(<Harness store={new MemoryStore()} initialEnabled />);
+    fireEvent.mouseOver(screen.getByRole("button", { name: /Risk tab/ }));
+    expect(screen.getByTestId("learn-hover-label").textContent).toBe("Click to explain: Risk");
+    fireEvent.click(learnSwitch());
+    expect(screen.queryByTestId("learn-hover-label")).toBeNull();
   });
 });
 

@@ -28,6 +28,7 @@ import { fetchV3Authoring } from "./api/strategyV3";
 import { LearnProvider } from "./learn/LearnProvider";
 import { LearnSurface } from "./learn/LearnSurface";
 import { LearnToolbar } from "./learn/LearnToolbar";
+import { slotTeachingFromFacts } from "./components/strategyV3/v3SlotFacts";
 import { learnContentFromSpec, specTeachingFromAuthoring } from "./learn/specContent";
 import { useCommonQuery } from "@sb/webapp-api-client/providers";
 import { chartSearch, stockChartPath, stockFromPath, type ChartOrigin, stockPath, strategyIrIdFromPath, strategyPath, tabForPath, TAB_PATHS } from "./routes";
@@ -173,7 +174,6 @@ function TenantBoundSigmaRailApp() {
   );
 }
 
-const NO_LEARN_CONTENT = { topics: {} };
 
 /**
  * Learn mode for the whole Studio (#684), remembered per user. Its topics are the Spec text the
@@ -188,7 +188,12 @@ function LearnHost({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const authoringQuery = useQuery({ queryKey: ["strategy-v3-authoring"], queryFn: fetchV3Authoring, staleTime: Infinity });
   const content = useMemo(
-    () => (authoringQuery.data ? learnContentFromSpec(specTeachingFromAuthoring(authoringQuery.data)) : NO_LEARN_CONTENT),
+    () =>
+      learnContentFromSpec({
+        ...(authoringQuery.data ? specTeachingFromAuthoring(authoringQuery.data) : {}),
+        // Slot topics from the header copy until #656 serves them.
+        slots: slotTeachingFromFacts(),
+      }),
     [authoringQuery.data],
   );
   return (

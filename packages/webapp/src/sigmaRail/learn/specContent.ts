@@ -95,14 +95,26 @@ export function learnContentFromSpec(spec: SpecTeaching): LearnContent {
 }
 
 /**
- * The text today's authoring payload already serves: each field's `description` and each
- * action's `doc`. Field and action titles, units and meanings replace these once ADR 0082's
- * build (#680) serves them.
+ * The text the authoring payload serves (ADR 0082, #680): each field's, action's, action
+ * field's and namespace's `title`, `unit` and `meaning`. An older server without them falls
+ * back to the field `description` and the action `doc`.
  */
 export function specTeachingFromAuthoring(authoring: V3Authoring): SpecTeaching {
   return {
-    fields: authoring.fields.map((f) => ({ ns: f.ns, name: f.name, meaning: f.description })),
-    actions: authoring.actions.map((a) => ({ type: a.type, meaning: a.doc ?? undefined })),
+    namespaces: (authoring.namespaces ?? []).map((n) => ({ ns: n.ns, title: n.title, meaning: n.meaning })),
+    fields: authoring.fields.map((f) => ({
+      ns: f.ns,
+      name: f.name,
+      title: f.title,
+      unit: f.unit,
+      meaning: f.meaning ?? f.description,
+    })),
+    actions: authoring.actions.map((a) => ({
+      type: a.type,
+      title: a.title,
+      meaning: a.meaning ?? a.doc ?? undefined,
+      fields: a.fields.map((f) => ({ name: f.name, title: f.title, unit: f.unit, meaning: f.meaning })),
+    })),
   };
 }
 

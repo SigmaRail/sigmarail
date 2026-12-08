@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "../lib/utils";
 import { LearnSidecar } from "./LearnSidecar";
 import { useLearn } from "./LearnProvider";
@@ -6,7 +6,7 @@ import { useLearn } from "./LearnProvider";
 /** Hover outline (innermost target only), the tour's spotlight, and a visible focus ring. */
 const LEARN_CSS = `
 [data-learn-surface="on"] [data-learn]{cursor:help}
-[data-learn-surface="on"] [data-learn]:hover:not(:has([data-learn]:hover)){outline:2px dashed rgb(47 91 211 / .7);outline-offset:2px;border-radius:4px}
+[data-learn-surface="on"] [data-learn]:hover:not(:has([data-learn]:hover)){outline:2px solid rgb(47 91 211);outline-offset:2px;border-radius:4px;background-color:rgb(47 91 211 / .06)}
 [data-learn-surface="on"] [data-learn]:focus-visible{outline:2px solid rgb(47 91 211);outline-offset:2px}
 [data-learn-spot]{outline:3px solid rgb(47 91 211) !important;outline-offset:3px;border-radius:6px;box-shadow:0 0 0 6px rgb(47 91 211 / .15);transition:outline-color .2s}
 [data-learn-surface="on"] tr[data-learn]:hover:not(:has([data-learn]:hover))>td{background:rgb(47 91 211 / .08)}
@@ -15,6 +15,9 @@ tr[data-learn-spot]>td{background:rgb(47 91 211 / .12);box-shadow:inset 0 3px 0 
 tr[data-learn-spot]>td:first-child{box-shadow:inset 3px 3px 0 rgb(47 91 211),inset 0 -3px 0 rgb(47 91 211)}
 tr[data-learn-spot]>td:last-child{box-shadow:inset -3px 3px 0 rgb(47 91 211),inset 0 -3px 0 rgb(47 91 211)}
 `;
+
+/** Where the hover label sits: above the hovered target, or below it near the top edge. */
+type HoverLabel = { top: number; left: number; title: string };
 
 const NATIVE = new Set(["A", "BUTTON", "INPUT", "SELECT", "TEXTAREA", "SUMMARY"]);
 const SPOT_WAIT_MS = 4000;
@@ -48,6 +51,40 @@ export function LearnSurface({
   const open = learn?.open;
   const setValue = learn?.setValue;
   const step = learn?.activeStep ?? null;
+  const topicOf = learn?.topic;
+  const [hover, setHover] = useState<HoverLabel | null>(null);
+
+  // In Learn mode every target says so on hover: an outline (CSS above) and a short label.
+  useEffect(() => {
+    const main = mainRef.current;
+    if (!main || !enabled) {
+      setHover(null);
+      return;
+    }
+    const onOver = (event: MouseEvent) => {
+      const el = event.target instanceof Element ? (event.target.closest("[data-learn]") as HTMLElement | null) : null;
+      if (!el || !main.contains(el)) {
+        setHover(null);
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      const title = topicOf?.(el.dataset.learn!)?.title;
+      setHover({
+        top: rect.top >= 28 ? rect.top - 26 : rect.bottom + 6,
+        left: Math.max(4, rect.left),
+        title: title ? `Click to explain: ${title}` : "Click to explain",
+      });
+    };
+    const clear = () => setHover(null);
+    main.addEventListener("mouseover", onOver);
+    main.addEventListener("mouseleave", clear);
+    window.addEventListener("scroll", clear, true);
+    return () => {
+      main.removeEventListener("mouseover", onOver);
+      main.removeEventListener("mouseleave", clear);
+      window.removeEventListener("scroll", clear, true);
+    };
+  }, [enabled, topicOf]);
 
   useEffect(() => {
     const main = mainRef.current;
@@ -145,6 +182,16 @@ export function LearnSurface({
       >
         {children}
       </div>
+      {hover ? (
+        <div
+          aria-hidden="true"
+          data-testid="learn-hover-label"
+          className="pointer-events-none fixed z-50 max-w-xs truncate rounded px-1.5 py-0.5 text-xs font-medium text-white shadow"
+          style={{ top: hover.top, left: hover.left, background: "rgb(47 91 211)" }}
+        >
+          {hover.title}
+        </div>
+      ) : null}
       {sidecarOpen ? <LearnSidecar /> : null}
     </div>
   );
