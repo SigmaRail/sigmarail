@@ -70,7 +70,7 @@ export function TickerLink({
         event.preventDefault();
         // Safari and touch taps don't focus a clicked link; focus it so a panel it opens can
         // give focus back to it on close (#586).
-        event.currentTarget.focus();
+        event.currentTarget.focus({ preventScroll: true });
         onOpen(ticker);
       }}
       onMouseDown={(event) => {

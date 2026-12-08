@@ -226,12 +226,9 @@ describe("quick look returns", () => {
   });
 });
 
+// On a phone the panel fills the screen (CSS, which jsdom doesn't apply), so Close is the only way
+// out there; it shows at every width, so these tests don't depend on one.
 describe("closing on a phone (#586)", () => {
-  const width = window.innerWidth;
-  afterEach(() => {
-    window.innerWidth = width;
-  });
-
   function Opened() {
     const [open, setOpen] = useState<string | null>(null);
     return (
@@ -253,7 +250,6 @@ describe("closing on a phone (#586)", () => {
   }
 
   it("has a visible Close that closes it and gives focus back to the row it was opened from", () => {
-    window.innerWidth = 375;
     renderWithClient(<Opened />);
     // A tap: no focus beforehand, as on a touch screen.
     fireEvent.click(screen.getByTestId("row-bbb"));
