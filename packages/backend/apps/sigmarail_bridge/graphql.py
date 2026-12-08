@@ -271,7 +271,8 @@ class Query(graphene.ObjectType):
         description=(
             "Start here to write a version 3 strategy. Everything a version 3 document can contain: the five "
             "slots and the actions each allows, expression nodes, and fields with their types and descriptions. "
-            "Then validate, save or edit, submit a backtest, read its job, report and run facts, and compare runs."
+            "Each slot also gives the question it answers and what SigmaRail does in it on its own (fixed), "
+            "each with its records. Then validate, save or edit, submit a backtest, read its job, report and run facts, and compare runs."
         ),
     )
     sigmarail_strategy_validate = GenericScalar(
