@@ -23,6 +23,7 @@ from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from sigmarail_lab.run_failure import failure_reason
 
 from apps.multitenancy.middleware import get_current_tenant_with_membership_check
 from .models import (
@@ -669,6 +670,7 @@ class DomainAPIRouteView(APIView):
                     "progress": progress,
                     **progress,
                     "error_message": job.error_message,
+                    "failure": failure_reason(job.status, job.error_message),
                     "result_summary": job.result_summary,
                     "lean_output_path": progress.get("lean_output_path", ""),
                     "is_shared": False,
@@ -694,6 +696,7 @@ class DomainAPIRouteView(APIView):
                 **progress,
                 "progress": progress,
                 "error_message": job.error_message,
+                "failure": failure_reason(job.status, job.error_message),
                 "strategy_content_hash": job.strategy_content_hash,
                 "result_summary": job.result_summary,
                 "is_shared": False,

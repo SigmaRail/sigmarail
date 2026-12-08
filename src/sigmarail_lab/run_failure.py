@@ -194,3 +194,160 @@ def recorder_arguments(
     if v3_sessions_json is not None and v3_sessions_json.is_file():
         args += ["--v3-sessions-json", str(v3_sessions_json)]
     return args
+
+
+# --- A failed job's reason in words (#445) -----------------------------------------------------
+#
+# A failed job keeps the worker's error text (``error_message``): a LEAN exit with its first
+# runtime error, a traceback from saving the results, a worker restart. ``failure_reason`` reads
+# that text and says, in plain words, what kind of failure it was, what to do next and whether
+# running it again may help. The text stays the evidence; the reason is read from it, so jobs that
+# failed before this existed get one too. Local file paths are cut from the details.
+
+#: Every reason code ``failure_reason`` returns, with its short label.
+FAILURE_REASONS: dict[str, str] = {
+    "out_of_memory": "Ran out of memory",
+    "engine_stopped": "Engine stopped without an error",
+    "result_too_large": "Result too large to store",
+    "result_not_saved": "Result could not be saved",
+    "worker_restarted": "Worker restarted",
+    "data_service_error": "Data service error",
+    "strategy_error": "Strategy error",
+    "engine_error": "Engine error",
+    "worker_error": "Worker error",
+    "invalid_submission": "Submission incomplete",
+    "unknown": "Failed",
+}
+
+_SMALLER_RUN = "Shorten the date range or narrow the universe, then run it again."
+_OPEN_LOG = "Open the execution log to see the error, then run it again."
+
+# ClickHouse failed: the data service, not the strategy. Only these markers count inside a LEAN
+# run, where a strategy's own exception may say "timeout" or "connection".
+_CLICKHOUSE = re.compile(r"Received ClickHouse|ClickHouse(?:DataProvider|Error|Exception)|clickhouse_connect",
+                         re.IGNORECASE)
+# Outside LEAN (the worker, saving the results), a dropped connection or a timeout is the service's.
+_DATA_SERVICE = re.compile(
+    _CLICKHOUSE.pattern + r"|DatabaseError|OperationalError|Connection refused|Connection reset|timed out|Timeout",
+    re.IGNORECASE,
+)
+# A worker exception that running again may clear: the host, Docker or the network, not the job.
+_TRANSIENT_WORKER = re.compile(
+    r"Backtest worker failed: (?:\w+\.)*(?:ConnectionError|ConnectionResetError|ConnectionRefusedError|TimeoutError|"
+    r"OSError|DockerException|APIError|ReadTimeout|ConnectTimeout)\b"
+)
+
+
+def _reason(code: str, sentence: str, next_step: str, retry_may_help: bool) -> dict[str, Any]:
+    return {
+        "code": code,
+        "label": FAILURE_REASONS[code],
+        "sentence": sentence,
+        "next_step": next_step,
+        "retry_may_help": retry_may_help,
+    }
+
+
+def _classify(text: str) -> dict[str, Any]:
+    if re.search(r"worker restarted while this job was running", text, re.IGNORECASE):
+        return _reason("worker_restarted",
+                       "The backtest worker restarted while this run was in progress, so it was stopped.",
+                       "Run it again.", True)
+    if re.match(r"Queued .*is missing its", text, re.IGNORECASE):
+        return _reason("invalid_submission",
+                       "The run was queued without its strategy, date range or run settings.",
+                       "Submit it again from the strategy.", False)
+    # Docker's own report of a memory kill (#197, #204): a fact, not a guess.
+    if re.search(r"killed for memory \(OOMKilled|reported an out-of-memory kill", text, re.IGNORECASE):
+        return _reason("out_of_memory", "The backtest ran out of memory and was stopped.", _SMALLER_RUN, True)
+    if re.search(r"Artifact too large|too large \(>|Field value too long|TOO_LARGE|Request Entity Too Large",
+                 text, re.IGNORECASE):
+        return _reason("result_too_large",
+                       "The backtest finished, but its results were too large to store.", _SMALLER_RUN, False)
+    if text.startswith("Backtest result persistence failed"):
+        if _DATA_SERVICE.search(text):
+            return _reason("data_service_error",
+                           "The backtest finished, but the data service failed while its results were saved.",
+                           "Run it again in a few minutes.", True)
+        return _reason("result_not_saved", "The backtest finished, but its results could not be saved.",
+                       "Run it again. If it fails the same way, open the execution log and keep the run ID.", True)
+    if text.startswith("Backtest worker failed"):
+        if _DATA_SERVICE.search(text):
+            return _reason("data_service_error", "The data service failed before the backtest could run.",
+                           "Run it again in a few minutes.", True)
+        if _TRANSIENT_WORKER.match(text):
+            return _reason("worker_error", "The backtest worker failed before the run could finish.",
+                           "Run it again. If it fails the same way, open the execution log.", True)
+        return _reason("worker_error", "The backtest worker could not run this job.",
+                       "See the details, then submit it again from the strategy.", False)
+    if re.search(r"LEAN stopped without a runtime error", text):
+        if re.search(r"likely killed|a process in it was killed for memory", text):
+            return _reason("engine_stopped",
+                           "The backtest engine stopped without reporting an error, most likely because it ran "
+                           "out of memory.", _SMALLER_RUN, True)
+        return _reason("engine_stopped", "The backtest engine stopped without reporting an error.",
+                       "Open the execution log to see its last step, then run it again.", True)
+    lean = re.match(r"lean exited rc=(-?\d+)(?::\s*(?P<cause>.*))?", text, re.IGNORECASE | re.DOTALL)
+    if lean is not None:
+        cause = (lean["cause"] or "").strip()
+        if not cause:
+            if lean.group(1) == "137":
+                return _reason("engine_stopped",
+                               "The backtest engine was killed (exit code 137), often because it ran out of memory.",
+                               _SMALLER_RUN, True)
+            return _reason("engine_error", f"The backtest engine stopped with an error (exit code {lean.group(1)}).",
+                           _OPEN_LOG, True)
+        if _CLICKHOUSE.search(cause):
+            return _reason("data_service_error", "The data service failed while the backtest ran.",
+                           "Run it again in a few minutes.", True)
+        return _reason("strategy_error", "The strategy stopped with an error while the backtest ran.",
+                       "Open the execution log to see where, fix the strategy, and run it again.", False)
+    if re.search(r"Traceback \(most recent call last\)|\bRuntime Error\b|Exception:", text):
+        return _reason("strategy_error", "The strategy stopped with an error while the backtest ran.",
+                       "Open the execution log to see where, fix the strategy, and run it again.", False)
+    return _reason("unknown", "The run stopped with an error.", "See the details or open the execution log.", False)
+
+
+def failure_reason(status: str | None, error_message: str | None) -> dict[str, Any] | None:
+    """A failed job's reason: code, label, sentence, next step, whether a retry may help, details.
+
+    None unless ``status`` is ``failed``. ``details`` is the recorded error with local file paths
+    cut to their file name, for a "Show details" control; None when nothing was recorded.
+    """
+    if str(status or "").strip().lower() != "failed":
+        return None
+    raw = str(error_message or "").strip()
+    if not raw:
+        reason = _reason("unknown", "The run stopped with an error, and no error message was recorded.",
+                         "Open the execution log.", False)
+        return reason | {"details": None}
+    return _classify(raw) | {"details": without_local_paths(raw)}
+
+
+# An absolute path: optional ``~`` or drive letter, a separator, then at least one folder. Only a
+# user folder (after Users/ or home/) may hold spaces; other parts stop at a space, quote or
+# colon. The lookbehinds keep words like "and/or" and URLs ("https://...") untouched, while a path
+# after a colon (a Docker mount "a:/b", a PATH list) is still caught. Studio's
+# ``runFailureWords.ts`` uses the same pattern.
+_PART = r"""[^\s"'()<>,:\\/]+"""
+_SEP = r"[\\/]"
+_LOCAL_PATH = re.compile(
+    rf"(?<![\w/.\\~])(?!(?<=:)//)(?:~|[A-Za-z]:)?{_SEP}"
+    rf"(?:(?:Users|home){_SEP}{_PART}(?: {_PART})*{_SEP}(?:{_PART}{_SEP})*|(?:{_PART}{_SEP})+)"
+    rf"(?:{_PART})?",
+    re.IGNORECASE,
+)
+# A bare user folder ("/Users/bob", "C:\\Users\\bob"): its last part is the user's name.
+_BARE_HOME = re.compile(r"^(?:~|[A-Za-z]:)?[\\/](?:Users|home)[\\/][^\\/]*[\\/]?$", re.IGNORECASE)
+
+
+def without_local_paths(text: str) -> str:
+    """Local file paths in an error, cut to their file name: no user or machine folders shown."""
+    def cut(match: re.Match[str]) -> str:
+        path = match.group(0)
+        if _BARE_HOME.match(path):
+            return "…/"
+        name = re.split(r"[\\/]", path)[-1]
+        return f"…/{name}" if name else "…/"
+
+    return _LOCAL_PATH.sub(cut, text)

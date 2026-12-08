@@ -14,6 +14,7 @@ from django.conf import settings
 from django.utils import timezone
 from graphql_relay import from_global_id, to_global_id
 from rest_framework.exceptions import ValidationError
+from sigmarail_lab.run_failure import failure_reason
 
 from apps.multitenancy.middleware import get_current_tenant_with_membership_check
 from .core_data import _clickhouse_client, _preview_json_value
@@ -1164,6 +1165,7 @@ class Query(graphene.ObjectType):
                 "updated_at": row.updated_at.isoformat() if row.updated_at else None,
                 "progress": progress,
                 "error_message": row.error_message,
+                "failure": failure_reason(row.status, row.error_message),
                 "result_summary": row.result_summary,
             })
         return {"jobs": jobs, "count": len(jobs)}
@@ -1187,6 +1189,7 @@ class Query(graphene.ObjectType):
             "configuration": row.configuration if isinstance(row.configuration, dict) else {},
             "progress": row.progress if isinstance(row.progress, dict) else {},
             "error_message": row.error_message,
+            "failure": failure_reason(row.status, row.error_message),
             "strategy_content_hash": row.strategy_content_hash,
             "result_summary": row.result_summary,
             "created_at": row.created_at.isoformat() if row.created_at else None,
@@ -1217,6 +1220,7 @@ class Query(graphene.ObjectType):
                 "configuration": row.configuration if isinstance(row.configuration, dict) else {},
                 "result_summary": row.result_summary,
                 "strategy_content_hash": row.strategy_content_hash,
+                "failure": failure_reason(row.status, row.error_message),
             })
         return {"runs": runs, "count": len(runs)}
 

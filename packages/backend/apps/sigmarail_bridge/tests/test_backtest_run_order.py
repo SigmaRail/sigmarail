@@ -68,3 +68,20 @@ def test_list_orders_mixed_forms_by_time_before_taking_the_newest():
 
     assert [run["run_id"] for run in result["runs"]] == ["run-evening", "job-morning"]
     assert result["total"] == 3
+
+
+def test_a_failed_job_row_in_the_run_list_carries_its_reason():
+    """Issue #445: Studio's run list gets the failure's reason beside the recorded error."""
+    failed = _job("job-restarted", "failed", "2026-12-07T09:00:00+00:00")
+    failed.error_message = "Stopped because the backtest worker restarted while this job was running (worker w1)."
+    with (
+        patch.object(backtest_runs.WorkspaceBacktestReference, "objects", _Manager([failed])),
+        patch.object(backtest_runs.WorkspaceStrategyReference, "objects", _Manager([])),
+        patch.object(backtest_runs, "list_backtest_runs", return_value={"runs": [], "total": 0}),
+    ):
+        result = backtest_runs.list_workspace_backtest_runs(object(), object(), limit=5)
+
+    (row,) = result["runs"]
+    assert row["failure"]["code"] == "worker_restarted"
+    assert row["failure"]["retry_may_help"] is True
+    assert row["error_message"].startswith("Stopped because the backtest worker restarted")

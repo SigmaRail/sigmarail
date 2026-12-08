@@ -146,3 +146,133 @@ def test_the_record_is_written_from_a_results_folder_and_recorded_with_its_artif
         "--run-id", "r", "--repo-name", "s", "--period-start", "2025-01-02", "--period-end", "2025-12-31",
         "--failure-json", str(path), "--order-events-json", str(tmp_path / "1-order-events.json"),
         "--v3-sessions-json", str(sessions)]
+
+
+# --- A failed job's reason in words (#445) -----------------------------------------------------
+
+from sigmarail_lab.run_failure import FAILURE_REASONS, failure_reason, without_local_paths  # noqa: E402
+
+# The four errors #445 found in the live run list, as the worker stored them.
+PERSISTENCE_TRACEBACK = (
+    "Backtest result persistence failed: insert_strategy_run.py failed (rc=1): Traceback (most recent call last):\n"
+    '  File "/Users/someone/FinanceProjects/sigmarail/trading_lab/scripts/insert_strategy_run.py", line 301, in <module>\n'
+    "    raise SystemExit(main())\n"
+    "RuntimeError: Artifact too large (> 15000000 bytes): "
+    "/Users/someone/FinanceProjects/sigmarail/trading_lab/backtests/x/sigmarail-v3-sessions.json"
+)
+SILENT_STOP = (
+    "lean exited rc=1: LEAN stopped without a runtime error after: ClickHouseDataProvider.Fetch(): cache MISS live. "
+    "The process was likely killed, for example out of memory."
+)
+ORPHAN = (
+    "Stopped because the backtest worker restarted while this job was running (worker w1 started at "
+    "2026-12-07T10:00:00; the job's last update was 2026-12-07T09:58:00). Nothing follows a LEAN run after its "
+    "worker restarts, so the run was stopped. Submit the backtest again."
+)
+WORKER_DATABASE = "Backtest worker failed: DatabaseError: Received ClickHouse exception, code: 241, MEMORY_LIMIT_EXCEEDED"
+
+
+def test_each_failure_the_issue_found_has_a_reason_a_sentence_and_a_retry_answer():
+    cases = {
+        PERSISTENCE_TRACEBACK: ("result_too_large", "Result too large to store", False),
+        SILENT_STOP: ("engine_stopped", "Engine stopped without an error", True),
+        ORPHAN: ("worker_restarted", "Worker restarted", True),
+        WORKER_DATABASE: ("data_service_error", "Data service error", True),
+    }
+    for error, (code, label, retry) in cases.items():
+        reason = failure_reason("failed", error)
+        assert (reason["code"], reason["label"], reason["retry_may_help"]) == (code, label, retry), error
+        assert reason["sentence"].endswith(".") and "Traceback" not in reason["sentence"]
+        assert reason["next_step"]
+        assert reason["code"] in FAILURE_REASONS
+
+
+def test_the_details_keep_the_error_without_local_paths():
+    reason = failure_reason("failed", PERSISTENCE_TRACEBACK)
+    assert "Artifact too large (> 15000000 bytes)" in reason["details"]
+    assert "…/insert_strategy_run.py" in reason["details"]
+    assert "…/sigmarail-v3-sessions.json" in reason["details"]
+    assert "/Users/" not in reason["details"] and "someone" not in reason["details"]
+
+
+def test_docker_s_memory_kill_is_out_of_memory_and_a_silent_stop_says_most_likely():
+    oom = build_failure_record(returncode=1, error_message="lean exited rc=1",
+                               engine_log="2026-12-01T22:43:10Z TRACE:: step one",
+                               container={"oom_killed": True, "oom_event": True, "exit_code": 137})
+    reason = failure_reason("failed", failure_message(oom))
+    assert reason["code"] == "out_of_memory"
+    assert reason["label"] == "Ran out of memory"
+    assert "Shorten the date range" in reason["next_step"]
+
+    assert "most likely because it ran out of memory" in failure_reason("failed", SILENT_STOP)["sentence"]
+    # The container exited, not killed for memory: no guess about memory.
+    not_oom = build_failure_record(returncode=1, error_message="lean exited rc=1",
+                                   engine_log="2026-12-01T22:43:10Z TRACE:: step one",
+                                   container={"oom_killed": False, "oom_event": False, "exit_code": 1})
+    reason = failure_reason("failed", failure_message(not_oom))
+    assert reason["code"] == "engine_stopped"
+    assert "memory" not in reason["sentence"]
+
+
+def test_a_strategy_runtime_error_is_not_retried_and_a_data_error_is():
+    record = build_failure_record(returncode=1, error_message="lean exited rc=1", engine_log=ENGINE_LOG,
+                                  algorithm_log=ALGORITHM_LOG, summary=SUMMARY)
+    reason = failure_reason("failed", failure_message(record))
+    assert (reason["code"], reason["retry_may_help"]) == ("strategy_error", False)
+    assert "fix the strategy" in reason["next_step"]
+
+    data = failure_reason("failed", "lean exited rc=1: ClickHouseDataProvider.Fetch(): Connection refused")
+    assert (data["code"], data["retry_may_help"]) == ("data_service_error", True)
+    # A strategy's own exception that mentions a timeout stays the strategy's.
+    for cause in ("Python.Runtime.PythonException: Timeout waiting for fill", "KeyError: 'timed out'"):
+        assert failure_reason("failed", f"lean exited rc=1: {cause}")["code"] == "strategy_error"
+
+
+def test_bare_exits_saving_failures_and_submissions_have_their_own_reasons():
+    assert failure_reason("failed", "lean exited rc=3")["sentence"] == (
+        "The backtest engine stopped with an error (exit code 3).")
+    assert failure_reason("failed", "lean exited rc=137")["code"] == "engine_stopped"
+    saving = failure_reason("failed", "Backtest result persistence failed: No *-summary.json found in /tmp/x")
+    assert (saving["code"], saving["retry_may_help"]) == ("result_not_saved", True)
+    assert saving["details"] == "Backtest result persistence failed: No *-summary.json found in …/x"
+    worker = failure_reason("failed", "Backtest worker failed: ValueError: bad snapshot")
+    assert (worker["code"], worker["retry_may_help"]) == ("worker_error", False)
+    docker = failure_reason("failed", "Backtest worker failed: docker.errors.APIError: 500 Server Error")
+    assert (docker["code"], docker["retry_may_help"]) == ("worker_error", True)
+    network = failure_reason("failed", "Backtest worker failed: OperationalError: connection timed out")
+    assert (network["code"], network["retry_may_help"]) == ("data_service_error", True)
+    queued = failure_reason("failed", "Queued version 3 backtest is missing its run spec.")
+    assert (queued["code"], queued["retry_may_help"]) == ("invalid_submission", False)
+
+
+def test_only_failed_jobs_have_a_reason_and_an_empty_error_says_so():
+    assert failure_reason("cancelled", "Cancelled by user") is None
+    assert failure_reason("done", "") is None
+    assert failure_reason("running", None) is None
+    empty = failure_reason("failed", "")
+    assert (empty["code"], empty["details"]) == ("unknown", None)
+    assert "no error message was recorded" in empty["sentence"]
+    odd = failure_reason("FAILED", "something odd")
+    assert (odd["code"], odd["details"]) == ("unknown", "something odd")
+
+
+def test_local_paths_of_every_kind_are_cut_to_their_file_name():
+    # The same cases as Studio's runFailureWords.test.ts.
+    cases = {
+        "at /home/runner/work/x/algo.py and C:\\Users\\a\\b.cs": "at …/algo.py and …/b.cs",
+        "see /private/tmp/lean/out/log.txt.": "see …/log.txt.",
+        'File "/Users/Mark Diggory/code/a.py", line 3': 'File "…/a.py", line 3',
+        "at C:\\Users\\Bob Smith\\a.cs": "at …/a.cs",
+        "~/code/a.py /LeanCLI/main.py /data/equity/x.csv": "…/a.py …/main.py …/x.csv",
+        "in /Lean/Launcher/Program.cs:line 12": "in …/Program.cs:line 12",
+        "see https://host/home/x and/or rc=1": "see https://host/home/x and/or rc=1",
+        "-v /Users/mark/data:/Users/mark/out": "-v …/data:…/out",
+        "PATH=/usr/bin:/Users/mark/bin": "PATH=…/bin:…/bin",
+        "path /home/mark/ is a dir": "path …/ is a dir",
+        "Cannot write to /Users/bob because disk is full": "Cannot write to …/ because disk is full",
+        "C:\\Users\\bob and /users/A B/x/f.py": "…/ and …/f.py",
+        "read /Users/mark/a.csv then failed in step 2/3": "read …/a.csv then failed in step 2/3",
+        "in /app/run.py line 3 and then the 1/2 ran": "in …/run.py line 3 and then the 1/2 ran",
+    }
+    for text, expected in cases.items():
+        assert without_local_paths(text) == expected, text
