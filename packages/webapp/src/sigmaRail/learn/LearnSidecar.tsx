@@ -15,6 +15,11 @@ function RecordLink({ record }: { record: LearnRecord }) {
   return <span>{record}</span>;
 }
 
+/** A readable name for a topic the Spec doesn't serve yet: its id without the kind, e.g. `insight.setup`. */
+function topicName(id: string): string {
+  return id.slice(id.indexOf(":") + 1).replace(/_/g, " ");
+}
+
 const navButton =
   "inline-flex h-8 items-center rounded border border-line bg-surface px-2.5 text-[12px] text-ink hover:bg-surface-sunk disabled:cursor-not-allowed disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
@@ -53,12 +58,17 @@ export function LearnSidecar() {
       className="flex w-[22rem] max-w-[45vw] shrink-0 flex-col border-l border-line bg-surface-raised text-[13px] leading-snug text-ink"
     >
       <div className="flex items-center gap-1.5 border-b border-line px-3 py-2">
-        <button type="button" className={navButton} onClick={learn.back} disabled={!learn.canBack} aria-label="Back to the previous explanation">
-          ←
-        </button>
-        <button type="button" className={navButton} onClick={learn.forward} disabled={!learn.canForward} aria-label="Forward to the next explanation">
-          →
-        </button>
+        {/* During a tour its own Back and Next move between explanations. */}
+        {activeTour ? null : (
+          <>
+            <button type="button" className={navButton} onClick={learn.back} disabled={!learn.canBack} aria-label="Back to the previous explanation">
+              ←
+            </button>
+            <button type="button" className={navButton} onClick={learn.forward} disabled={!learn.canForward} aria-label="Forward to the next explanation">
+              →
+            </button>
+          </>
+        )}
         <span className="flex-1" />
         <button
           type="button"
@@ -98,7 +108,7 @@ export function LearnSidecar() {
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
         <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold focus:outline-none" aria-live="polite">
-          {topic?.title ?? (entry ? entry.topic : "Explanation")}
+          {topic?.title ?? (entry ? topicName(entry.topic) : "Explanation")}
         </h2>
         {!entry ? null : !topic ? (
           <p className="text-[12px] text-ink-muted" data-testid="learn-missing">

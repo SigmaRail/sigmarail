@@ -74,7 +74,7 @@ export const WALK_TEACHING: SpecTeaching = {
     { id: "action", term: "Action (then)", definition: "What a rule does when its condition is true. Each slot allows its own actions; Check refuses any other.", records: ["0005", "0054"], see_also: ["terminal", "rule"], example: "r0 has two: exit_fraction 1 (sell all) and cooldown 10." },
     { id: "terminal", term: "Terminal action", definition: "An action that ends the slot's rules for that stock in that session: lower rules are skipped. An insight, an exit, and selling a fraction of 1 are terminal; setting a stop, a cooldown, a target or selling part are not.", records: ["0040"], see_also: ["priority", "action"] },
     { id: "priority", term: "Priority", definition: "Rules run highest priority first. A terminal action stops the lower rules for that stock in that session.", records: ["0006"], see_also: ["terminal", "once"], example: "Risk: r0 40, r1 30, r2 20, r3 10, r4 0. On 06-11 r0 sold RBRK, so r1 to r4 were skipped." },
-    { id: "once", term: "Once per position", definition: "A rule that fires at most once in the life of each position. Later sessions skip it.", records: ["0012"], see_also: ["priority", "rule"], example: "r2 moves the stop to breakeven once; r3 sells a third once." },
+    { id: "once", term: "Once", definition: "How often a rule may fire: once per symbol, once per position, once per strategy, or with none, whenever it matches. A rule that has fired is skipped later.", records: ["0012"], see_also: ["priority", "rule"], example: "r2 moves the stop to breakeven once per position; r3 sells a third once per position; r0 has none." },
     { id: "no_match", term: "When no rule matches", definition: "What a slot does for a stock no rule matched. Execution is the exception: every target must match an order rule, or the run stops.", records: ["0006", "0054"], see_also: ["rule"] },
     { id: "param", term: "Parameter", definition: "A named number declared once for the strategy, with a range a test may try. Rules read it as param.name; it is never unknown.", records: ["0009"], see_also: ["def"] },
     { id: "def", term: "Definition", definition: "A named expression written once and used by any rule as def.name. Check pastes it in where it is used, so it means the same in every rule.", records: ["0009"], see_also: ["param"] },
@@ -87,7 +87,7 @@ export const WALK_TEACHING: SpecTeaching = {
     { id: "decision", term: "Decision time", definition: "SigmaRail decides before each session's open, on data through the previous session's close. Orders placed then fill at that session's open.", records: ["0015"], see_also: ["document"], example: "RBRK was chosen on the 06-02 close and bought at the 06-03 open." },
     { id: "total_return", term: "Total return", definition: "How much the account grew over the run, after costs, next to the benchmark over the same sessions.", records: ["0042"], see_also: ["max_drawdown", "revision"], example: "$100,000 became $113,585 (+13.58%), against +4.55% for SPY. 20 sessions is too short to judge." },
     { id: "max_drawdown", term: "Worst drawdown", definition: "The largest fall of the account from a previous high, as a share of that high.", records: ["0042"], see_also: ["total_return"] },
-    { id: "win_rate", term: "Win rate", definition: "The share of closed trades that made money, before fees. Open positions don't count.", records: ["0042"], see_also: ["trade"] },
+    { id: "win_rate", term: "Win rate", definition: "The share of closed trades that made money. Open positions don't count.", records: ["0042"], see_also: ["trade"] },
     { id: "revision", term: "Strategy revision", definition: "The fingerprint of the strategy as it ran. Two runs compare only when their revisions and settings match.", records: ["0042"], see_also: ["total_return"] },
     { id: "trade", term: "Trade", definition: "One purchase and the sales that closed it. A partial sale closes part of a trade; the rest stays open.", records: ["0042"], see_also: ["why", "win_rate"] },
     { id: "why", term: "Why?", definition: "A trade walked back through the five slots: the rule that bought, the rule that sold, the values each compared and the setting each came from.", records: ["0042", "0061"], see_also: ["trade", "stop", "priority"], example: "RBRK: p1 bought 134 shares at the 06-03 open; r0 sold them at the 06-11 open, $87.51, below the $92.82 stop, because the close on 06-10 was under it." },
@@ -119,7 +119,36 @@ export const WALK_TEACHING: SpecTeaching = {
     { model: "run", name: "benchmark", title: "Benchmark", meaning: "The fund the run is compared with over the same sessions.", records: ["0042"] },
   ],
   actions: [
-    { type: "insight", title: "Insight", meaning: "Gives the stock an insight: a direction and how many sessions it lives. Terminal: lower Alpha rules don't run for it.", records: ["0040"], see_also: ["glossary:insight", "glossary:terminal"] },
+    {
+      type: "insight", title: "Insight", meaning: "Gives the stock an insight: a direction and how many sessions it lives. Terminal: lower Alpha rules don't run for it.", records: ["0040"], see_also: ["glossary:insight", "glossary:terminal"],
+      fields: [
+        { name: "direction", title: "Direction", unit: "text", meaning: "up, down or flat: which way the setup points.", records: ["0040"] },
+        { name: "period_days", title: "Lifetime", unit: "sessions", meaning: "How many decisions the insight lives, counting the one that made it.", records: ["0081", "0040"] },
+        { name: "confidence", title: "Confidence", unit: "fraction", meaning: "An optional score from 0 to 1 that Portfolio rules can read as cand.confidence.", records: ["0040"] },
+        { name: "weight", title: "Weight", unit: "fraction", meaning: "An optional suggested weight that Portfolio rules can read as cand.weight.", records: ["0040"] },
+        { name: "setup", title: "Setup", unit: "text", meaning: "The name of the pattern. Left empty, the rule's id is the setup.", records: ["0040"] },
+      ],
+    },
+    { type: "include", title: "Include", meaning: "Keeps the row in the universe for this session.", records: ["0006"] },
+    { type: "exclude", title: "Exclude", meaning: "Leaves the row out of the universe for this session, even if another rule includes it.", records: ["0081", "0006"] },
+    { type: "exit", title: "Exit", meaning: "Targets no position in the stock. Terminal.", records: ["0013"] },
+    { type: "target_quantity", title: "Target shares", meaning: "Asks allocation to hold this many shares.", records: ["0013"], fields: [{ name: "quantity", title: "Shares", unit: "shares", meaning: "The number of shares wanted; allocation may scale it to the limits.", records: ["0013"] }] },
+    { type: "target_weight", title: "Target weight", meaning: "Asks allocation to hold this share of equity.", records: ["0013"], fields: [{ name: "weight", title: "Weight", unit: "fraction", meaning: "The share of equity wanted; allocation may scale it to the limits.", records: ["0013"] }] },
+    { type: "exit_fraction", title: "Sell a fraction", meaning: "Sells part of the position. A fraction of 1 sells everything and is terminal.", records: ["0081"], fields: [{ name: "fraction", title: "Fraction", unit: "fraction", meaning: "The part of the shares to sell, from 0 to 1, rounded down to whole shares.", records: ["0081"] }] },
+    { type: "cooldown", title: "Cooldown", meaning: "Stores a count of sessions for the stock; only rules that read sym.cooldown_active change.", records: ["0012"], fields: [{ name: "sessions", title: "Sessions", unit: "sessions", meaning: "How many sessions the cooldown lasts.", records: ["0012"] }] },
+    { type: "set_stop", title: "Set stop", meaning: "Stores a stop price for the position. Risk rules compare the previous close with it.", records: ["0015"], fields: [{ name: "price", title: "Stop price", unit: "price", meaning: "A raw traded price.", records: ["0015"] }] },
+    { type: "pause_entries", title: "Pause entries", meaning: "Stops new buys and adds for a number of calendar days. Exits still run.", records: ["0033"], fields: [{ name: "days", title: "Days", unit: "calendar_days", meaning: "How many calendar days the pause lasts.", records: ["0033"] }] },
+    {
+      type: "order", title: "Order", meaning: "How a target reaches the market.", records: ["0028"],
+      fields: [
+        { name: "order_type", title: "Order type", unit: "text", meaning: "market, limit, stop or stop_limit.", records: ["0028"] },
+        { name: "session", title: "When", unit: "text", meaning: "Which part of the session the order is for: open, close or day.", records: ["0028"] },
+        { name: "limit", title: "Limit price", unit: "price", meaning: "The worst price a limit order accepts.", records: ["0028"] },
+        { name: "tif", title: "Time in force", unit: "text", meaning: "How long the order stays working.", records: ["0028"] },
+        { name: "stop", title: "Stop price", unit: "price", meaning: "The price that triggers a stop order.", records: ["0028"] },
+        { name: "attach_stop", title: "Attached stop", unit: "price", meaning: "A stop order placed with the entry, which can fill during the day.", records: ["0078"] },
+      ],
+    },
   ],
 };
 
@@ -150,7 +179,8 @@ const trade = (t: Partial<ClosedTradeItem> & Pick<ClosedTradeItem, "id" | "symbo
 
 export const CLOSED_TRADES: ClosedTradeItem[] = [
   trade({ id: "rbrk-1", symbol: "RBRK", entry_time: "2025-06-03T13:30:00Z", exit_time: "2025-06-11T13:30:00Z", entry_price: 99.85, exit_price: 87.51, quantity: 134, profit_loss: -1654, return_pct: -0.124, duration: "8" }),
-  trade({ id: "rgc-1", symbol: "RGC", entry_time: "2025-06-03T13:30:00Z", exit_time: "2025-06-30T13:30:00Z", entry_price: 19.69, exit_price: 16.66, quantity: 113, profit_loss: 1781, return_pct: 0.79, duration: "27" }),
+  // 3 shares at $748.36 became 113 after a 38-for-1 split; 37 sold at $74.59, 76 at $16.66.
+  trade({ id: "rgc-1", symbol: "RGC", entry_time: "2025-06-03T13:30:00Z", exit_time: "2025-06-30T13:30:00Z", entry_price: 19.87, exit_price: 35.63, quantity: 113, profit_loss: 1781, return_pct: 0.79, duration: "27" }),
 ];
 
 export const OPEN_TRADES: ClosedTradeItem[] = [

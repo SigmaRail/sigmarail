@@ -9,6 +9,11 @@ const LEARN_CSS = `
 [data-learn-surface="on"] [data-learn]:hover:not(:has([data-learn]:hover)){outline:2px dashed rgb(47 91 211 / .7);outline-offset:2px;border-radius:4px}
 [data-learn-surface="on"] [data-learn]:focus-visible{outline:2px solid rgb(47 91 211);outline-offset:2px}
 [data-learn-spot]{outline:3px solid rgb(47 91 211) !important;outline-offset:3px;border-radius:6px;box-shadow:0 0 0 6px rgb(47 91 211 / .15);transition:outline-color .2s}
+[data-learn-surface="on"] tr[data-learn]:hover:not(:has([data-learn]:hover))>td{background:rgb(47 91 211 / .08)}
+tr[data-learn-spot]{outline:none !important;box-shadow:none}
+tr[data-learn-spot]>td{background:rgb(47 91 211 / .12);box-shadow:inset 0 3px 0 rgb(47 91 211),inset 0 -3px 0 rgb(47 91 211)}
+tr[data-learn-spot]>td:first-child{box-shadow:inset 3px 3px 0 rgb(47 91 211),inset 0 -3px 0 rgb(47 91 211)}
+tr[data-learn-spot]>td:last-child{box-shadow:inset -3px 3px 0 rgb(47 91 211),inset 0 -3px 0 rgb(47 91 211)}
 `;
 
 const NATIVE = new Set(["A", "BUTTON", "INPUT", "SELECT", "TEXTAREA", "SUMMARY"]);

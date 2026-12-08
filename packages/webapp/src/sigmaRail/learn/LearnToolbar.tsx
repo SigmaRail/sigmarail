@@ -29,8 +29,10 @@ export function LearnToolbar({ tourId, className }: { tourId?: string; className
         <span aria-hidden="true" className={cn("h-2 w-2 rounded-full", learn.enabled ? "bg-white" : "bg-ink-faint")} />
         Learn
       </button>
-      <span id={hintId} className="sr-only">
-        When Learn is on, click a control or press F1 on it to read its explanation in the panel on the right.
+      <span id={hintId} className={learn.enabled ? "text-[11px] text-ink-muted" : "sr-only"}>
+        {learn.enabled
+          ? "Click a control, or press F1 on it, to read it on the right. Clicks explain and tabs still switch; turn Learn off to edit."
+          : "When Learn is on, click a control or press F1 on it to read its explanation in the panel on the right."}
       </span>
       {tour && !running ? (
         saved != null && saved > 0 ? (

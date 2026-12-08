@@ -373,7 +373,9 @@ function UniverseQueryEditor({
         <p className="font-mono text-[11px] text-ink-muted">ticker (always returned)</p>
         {extraFields.map(([name, expr]) => (
           <div key={name} className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono text-[11px] [overflow-wrap:anywhere]">{name}</span>
+            <Learnable topic={`field:row.${name}`} value={`row.${name}`}>
+              <span className="font-mono text-[11px] [overflow-wrap:anywhere]">{name}</span>
+            </Learnable>
             <V3ExprEditor
               label={`Field ${name}`}
               path={`universe.query.fields.${name}`}
