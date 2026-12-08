@@ -1,6 +1,6 @@
 # 0072. Validation checks that Execution always matches a buy and a sell; a rule places one order
 
-- **Status:** Proposed. Needs the owner's yes (ADR 0066 rule 5): see Consequences.
+- **Status:** Accepted. The owner said yes on 2026-12-08 (ADR 0066 rule 5).
 - **Date:** 2026-12-08
 - **Context doc:** [slot-authoring.md §4](../architecture/slot-authoring.md#4-requirements-adr-0054-rule-4) (Execution row). Enforces 0006's Execution row before a run. Refines 0054 rule 4, which left this diagnostic to #262: Execution's `coverage` item becomes a `run` diagnostic. Builds on 0003, 0027 and 0050.
 - **Need:** #33 M3, the all-slots MVP (#267) paper trading. Its Execution slot is a conditional buy stop at the pivot plus sell rules (0028, 0050). Today a document with that shape passes Validate, saves and is admitted, then fails the run with `NotRunnable` (`runtime.py:441`) on the first target its rules don't match. In paper trading, that failure would stop the deployment on the day of an exit.

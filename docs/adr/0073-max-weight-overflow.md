@@ -1,6 +1,6 @@
 # 0073. The author chooses whether a target above `max_weight` is clipped or skipped
 
-- **Status:** Proposed. Needs the owner's yes (ADR 0066 rule 5): see Consequences.
+- **Status:** Accepted. The owner said yes on 2026-12-08 (ADR 0066 rule 5), with the migration below.
 - **Date:** 2026-12-08
 - **Context doc:** [contracts.md](../architecture/contracts.md), Portfolio allocation. Refines 0013, whose text is silent on this, 0027 rule 1 for this field, and 0044 rule 4 and 0045 rule 3, which state the cap for increases and candidates. Issue #628.
 - **Need:** #33 M3, the all-slots MVP (#267): its Portfolio sizes risk-based (1% of equity ÷ (entry − stop)) with a "cap of 20% of equity per position". When a stop is tight, the size goes over the cap. The cap or the skip that follows is fixed in `allocation.py:29` as an "interpretation recorded for review", and the slot review (#625) lists it as fixed runtime behaviour.
@@ -21,6 +21,10 @@
 The runtime has two legitimate answers and no physical reason to pick one (principles 3–4). A capped position takes more risk per point of stop than the sizing rule asked for, and a skipped one gives up the trade. That is the author's choice, as 0013's `overflow` and 0045's group `overflow` already are. Rejected alternatives:
 - an optional field whose absence means `clip`, which keeps saved documents runnable but is a default the document doesn't state;
 - writing `clip` into saved documents, which is the platform choosing for the authors.
+
+## Migration (owner, 2026-12-08)
+
+When this is built, a one-time migration writes `max_weight_overflow: clip` into every saved version 3 strategy document, and every Spec example states it too. Each document then states today's behaviour, no strategy stops being runnable, and the runtime still has no default. Documents written after the build must set the field themselves.
 
 ## Consequences
 
