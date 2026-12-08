@@ -19667,7 +19667,7 @@
         "definition": "From accumulation_distribution_rating",
         "id": "sigmarail.mart.screener_ratings_daily.accumulation_distribution_rating",
         "kind": "concept",
-        "title": "accumulation distribution rating"
+        "title": "Accumulation/distribution rating (score 1-99)"
       },
       "name": "accumulation_distribution_rating",
       "sql": "screener_ratings_daily.accumulation_distribution_rating",
@@ -19679,7 +19679,13 @@
       "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
       "id": "sigmarail.field.screener_ratings_daily.build_id.build_id",
       "lineage_roots": [],
-      "metadata": {},
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+        "id": "sigmarail.mart.screener_ratings_daily.build_id",
+        "kind": "concept",
+        "title": "Populate run that wrote the row (id)"
+      },
       "name": "build_id",
       "sql": "screener_ratings_daily.build_id",
       "table": "screener_ratings_daily",
@@ -19702,7 +19708,7 @@
         "definition": "From screener_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.classification",
         "kind": "concept",
-        "title": "classification"
+        "title": "Overall classification, strong buy to avoid (category)"
       },
       "name": "classification",
       "sql": "screener_ratings_daily.classification",
@@ -19726,7 +19732,7 @@
         "definition": "Trading date",
         "id": "sigmarail.mart.screener_ratings_daily.date",
         "kind": "concept",
-        "title": "date"
+        "title": "Date (date)"
       },
       "name": "date",
       "sql": "screener_ratings_daily.date",
@@ -19750,7 +19756,7 @@
         "definition": "From screener_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.dividend_rating",
         "kind": "concept",
-        "title": "dividend rating"
+        "title": "Dividend rating, not computed yet (score 0-100)"
       },
       "name": "dividend_rating",
       "sql": "screener_ratings_daily.dividend_rating",
@@ -19774,7 +19780,7 @@
         "definition": "From screener_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.fundamental_composite",
         "kind": "concept",
-        "title": "fundamental composite"
+        "title": "Fundamental composite rating (score 0-100)"
       },
       "name": "fundamental_composite",
       "sql": "screener_ratings_daily.fundamental_composite",
@@ -19798,7 +19804,7 @@
         "definition": "From screener_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.growth_rating",
         "kind": "concept",
-        "title": "growth rating"
+        "title": "Growth rating (score 0-100)"
       },
       "name": "growth_rating",
       "sql": "screener_ratings_daily.growth_rating",
@@ -19822,7 +19828,7 @@
         "definition": "From screener_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.has_vcp_breakout",
         "kind": "concept",
-        "title": "has vcp breakout"
+        "title": "Volatility contraction pattern breakout (yes/no)"
       },
       "name": "has_vcp_breakout",
       "sql": "screener_ratings_daily.has_vcp_breakout",
@@ -19846,7 +19852,7 @@
         "definition": "From screener_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.has_vcp_setup",
         "kind": "concept",
-        "title": "has vcp setup"
+        "title": "Volatility contraction pattern setup (yes/no)"
       },
       "name": "has_vcp_setup",
       "sql": "screener_ratings_daily.has_vcp_setup",
@@ -19870,7 +19876,7 @@
         "definition": "From screener_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.health_rating",
         "kind": "concept",
-        "title": "health rating"
+        "title": "Financial health rating (score 0-100)"
       },
       "name": "health_rating",
       "sql": "screener_ratings_daily.health_rating",
@@ -19894,7 +19900,7 @@
         "definition": "From screener_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.high_growth_momentum_rating",
         "kind": "concept",
-        "title": "high growth momentum rating"
+        "title": "High-growth momentum rating (score 0-100)"
       },
       "name": "high_growth_momentum_rating",
       "sql": "screener_ratings_daily.high_growth_momentum_rating",
@@ -19918,7 +19924,7 @@
         "definition": "From screener_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.is_bull_market",
         "kind": "concept",
-        "title": "is bull market"
+        "title": "Market in a bull regime (yes/no)"
       },
       "name": "is_bull_market",
       "sql": "screener_ratings_daily.is_bull_market",
@@ -19942,7 +19948,7 @@
         "definition": "From screener_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.is_leading_industry",
         "kind": "concept",
-        "title": "is leading industry"
+        "title": "In a leading industry group (yes/no)"
       },
       "name": "is_leading_industry",
       "sql": "screener_ratings_daily.is_leading_industry",
@@ -19966,7 +19972,7 @@
         "definition": "From screener_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.is_stage_2_advancing",
         "kind": "concept",
-        "title": "is stage 2 advancing"
+        "title": "Stage 2 advancing (yes/no)"
       },
       "name": "is_stage_2_advancing",
       "sql": "screener_ratings_daily.is_stage_2_advancing",
@@ -19983,7 +19989,7 @@
         "definition": "ReplacingMergeTree version column",
         "id": "sigmarail.mart.screener_ratings_daily.lastupdated",
         "kind": "concept",
-        "title": "lastupdated"
+        "title": "Time the row was written (date and time)"
       },
       "name": "lastupdated",
       "sql": "screener_ratings_daily.lastupdated",
@@ -20007,7 +20013,7 @@
         "definition": "From screener_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.minervini_score",
         "kind": "concept",
-        "title": "minervini score"
+        "title": "Minervini SEPA score (score 0-100)"
       },
       "name": "minervini_score",
       "sql": "screener_ratings_daily.minervini_score",
@@ -20031,7 +20037,7 @@
         "definition": "ADR obv_score",
         "id": "sigmarail.mart.screener_ratings_daily.obv_score",
         "kind": "concept",
-        "title": "obv score"
+        "title": "On-balance volume trend score (points, -10 to 10)"
       },
       "name": "obv_score",
       "sql": "screener_ratings_daily.obv_score",
@@ -20055,7 +20061,7 @@
         "definition": "From screener_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.oneil_score",
         "kind": "concept",
-        "title": "oneil score"
+        "title": "O'Neil CAN SLIM score (score 0-100)"
       },
       "name": "oneil_score",
       "sql": "screener_ratings_daily.oneil_score",
@@ -20079,7 +20085,7 @@
         "definition": "From screener_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.overall_score",
         "kind": "concept",
-        "title": "overall score"
+        "title": "Overall quality score (score 0-100)"
       },
       "name": "overall_score",
       "sql": "screener_ratings_daily.overall_score",
@@ -20103,7 +20109,7 @@
         "definition": "ADR pocket_pivot_score",
         "id": "sigmarail.mart.screener_ratings_daily.pocket_pivot_score",
         "kind": "concept",
-        "title": "pocket pivot score"
+        "title": "Pocket pivot score (points, 0 or 30)"
       },
       "name": "pocket_pivot_score",
       "sql": "screener_ratings_daily.pocket_pivot_score",
@@ -20127,7 +20133,7 @@
         "definition": "From screener_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.profitability_rating",
         "kind": "concept",
-        "title": "profitability rating"
+        "title": "Profitability rating (score 0-100)"
       },
       "name": "profitability_rating",
       "sql": "screener_ratings_daily.profitability_rating",
@@ -20151,7 +20157,7 @@
         "definition": "From screener_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.screen_combo_quarterly",
         "kind": "concept",
-        "title": "screen combo quarterly"
+        "title": "Passes both quarterly EPS and revenue screens (yes/no)"
       },
       "name": "screen_combo_quarterly",
       "sql": "screener_ratings_daily.screen_combo_quarterly",
@@ -20175,7 +20181,7 @@
         "definition": "From screener_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.screen_combo_yearly",
         "kind": "concept",
-        "title": "screen combo yearly"
+        "title": "Passes both yearly EPS and revenue screens (yes/no)"
       },
       "name": "screen_combo_yearly",
       "sql": "screener_ratings_daily.screen_combo_yearly",
@@ -20199,7 +20205,7 @@
         "definition": "From screener_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.screen_eps_quarterly",
         "kind": "concept",
-        "title": "screen eps quarterly"
+        "title": "Passes the quarterly EPS growth screen (yes/no)"
       },
       "name": "screen_eps_quarterly",
       "sql": "screener_ratings_daily.screen_eps_quarterly",
@@ -20223,7 +20229,7 @@
         "definition": "From screener_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.screen_eps_yearly",
         "kind": "concept",
-        "title": "screen eps yearly"
+        "title": "Passes the yearly EPS growth screen (yes/no)"
       },
       "name": "screen_eps_yearly",
       "sql": "screener_ratings_daily.screen_eps_yearly",
@@ -20247,7 +20253,7 @@
         "definition": "From screener_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.screen_revenue_quarterly",
         "kind": "concept",
-        "title": "screen revenue quarterly"
+        "title": "Passes the quarterly revenue growth screen (yes/no)"
       },
       "name": "screen_revenue_quarterly",
       "sql": "screener_ratings_daily.screen_revenue_quarterly",
@@ -20271,7 +20277,7 @@
         "definition": "From screener_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.screen_revenue_yearly",
         "kind": "concept",
-        "title": "screen revenue yearly"
+        "title": "Passes the yearly revenue growth screen (yes/no)"
       },
       "name": "screen_revenue_yearly",
       "sql": "screener_ratings_daily.screen_revenue_yearly",
@@ -20295,7 +20301,7 @@
         "definition": "From screener_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.screens_passed",
         "kind": "concept",
-        "title": "screens passed"
+        "title": "Fundamental growth screens passed (count of 6)"
       },
       "name": "screens_passed",
       "sql": "screener_ratings_daily.screens_passed",
@@ -20319,7 +20325,7 @@
         "definition": "From technical_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.setup_quality_rating",
         "kind": "concept",
-        "title": "setup quality rating"
+        "title": "Setup quality rating (score 0-100)"
       },
       "name": "setup_quality_rating",
       "sql": "screener_ratings_daily.setup_quality_rating",
@@ -20343,7 +20349,7 @@
         "definition": "From technical_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.technical_composite",
         "kind": "concept",
-        "title": "technical composite"
+        "title": "Technical composite, average of technical and setup ratings (score 0-100)"
       },
       "name": "technical_composite",
       "sql": "screener_ratings_daily.technical_composite",
@@ -20367,7 +20373,7 @@
         "definition": "From technical_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.technical_rating",
         "kind": "concept",
-        "title": "technical rating"
+        "title": "Technical rating (score 0-100)"
       },
       "name": "technical_rating",
       "sql": "screener_ratings_daily.technical_rating",
@@ -20391,7 +20397,7 @@
         "definition": "Stock ticker symbol",
         "id": "sigmarail.mart.screener_ratings_daily.ticker",
         "kind": "concept",
-        "title": "ticker"
+        "title": "Ticker (text)"
       },
       "name": "ticker",
       "sql": "screener_ratings_daily.ticker",
@@ -20415,7 +20421,7 @@
         "definition": "From screener_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.valuation_rating",
         "kind": "concept",
-        "title": "valuation rating"
+        "title": "Valuation rating (score 0-100)"
       },
       "name": "valuation_rating",
       "sql": "screener_ratings_daily.valuation_rating",
@@ -20439,7 +20445,7 @@
         "definition": "ADR volume_ratio_score",
         "id": "sigmarail.mart.screener_ratings_daily.volume_ratio_score",
         "kind": "concept",
-        "title": "volume ratio score"
+        "title": "Up/down volume ratio score, 50 days (points)"
       },
       "name": "volume_ratio_score",
       "sql": "screener_ratings_daily.volume_ratio_score",
@@ -20463,7 +20469,7 @@
         "definition": "ADR volume_score",
         "id": "sigmarail.mart.screener_ratings_daily.volume_score",
         "kind": "concept",
-        "title": "volume score"
+        "title": "Up-day versus down-day volume score (points, up to 40)"
       },
       "name": "volume_score",
       "sql": "screener_ratings_daily.volume_score",
@@ -20487,7 +20493,7 @@
         "definition": "From screener_ratings",
         "id": "sigmarail.mart.screener_ratings_daily.weinstein_score",
         "kind": "concept",
-        "title": "weinstein score"
+        "title": "Weinstein stage analysis score (score 0-100)"
       },
       "name": "weinstein_score",
       "sql": "screener_ratings_daily.weinstein_score",
