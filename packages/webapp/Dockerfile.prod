@@ -65,6 +65,8 @@ ARG SIGMARAIL_BUILD_TREE=unknown
 ARG SIGMARAIL_FRONTEND_HOST_PORT=unknown
 ARG SIGMARAIL_TAILSCALE_HOST=unknown
 ARG SIGMARAIL_TAILSCALE_PORT=unknown
+# The local port the tailnet address forwards to; empty means this build's published port.
+ARG SIGMARAIL_TAILSCALE_TARGET_PORT=
 
 # Copy nginx configuration
 COPY packages/webapp/nginx.conf /etc/nginx/nginx.conf
@@ -72,10 +74,12 @@ COPY packages/webapp/nginx.conf /etc/nginx/nginx.conf
 # Copy built files
 COPY --from=builder /app/packages/webapp/build /usr/share/nginx/html
 
-RUN printf '{"service":"sigmarail-ui","revision":"%s","branch":"%s","source_tree":"%s","process":{"container":"nginx","container_port":"80","published_port":"%s"},"tailscale":{"host":"%s","port":"%s","target":"http://localhost:%s"}}\n' \
+RUN target_port="${SIGMARAIL_TAILSCALE_TARGET_PORT:-$SIGMARAIL_FRONTEND_HOST_PORT}"; \
+    if [ "$target_port" = "$SIGMARAIL_FRONTEND_HOST_PORT" ]; then serves=true; else serves=false; fi; \
+    printf '{"service":"sigmarail-ui","revision":"%s","branch":"%s","source_tree":"%s","process":{"container":"nginx","container_port":"80","published_port":"%s"},"tailscale":{"host":"%s","port":"%s","target":"http://localhost:%s","serves_this_build":%s}}\n' \
     "$SIGMARAIL_BUILD_REVISION" "$SIGMARAIL_BUILD_BRANCH" "$SIGMARAIL_BUILD_TREE" \
     "$SIGMARAIL_FRONTEND_HOST_PORT" "$SIGMARAIL_TAILSCALE_HOST" "$SIGMARAIL_TAILSCALE_PORT" \
-    "$SIGMARAIL_FRONTEND_HOST_PORT" > /usr/share/nginx/html/runtime-identity.json
+    "$target_port" "$serves" > /usr/share/nginx/html/runtime-identity.json
 
 # Security: Run as non-root user
 RUN chown -R nginx:nginx /usr/share/nginx/html && \

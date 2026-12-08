@@ -330,6 +330,8 @@ services:
         SIGMARAIL_FRONTEND_HOST_PORT: "4301"
         SIGMARAIL_TAILSCALE_HOST: turnip.tail850cb1.ts.net
         SIGMARAIL_TAILSCALE_PORT: "8445"
+        # 8445 forwards to the Studio build under test on 4300, not to this build (#690).
+        SIGMARAIL_TAILSCALE_TARGET_PORT: "4300"
     ports:
       - "127.0.0.1:4301:80"
     healthcheck:
