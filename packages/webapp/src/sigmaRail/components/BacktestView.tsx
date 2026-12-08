@@ -546,7 +546,16 @@ function ReportPanel({
         <>
           {/* The result and the run's settings come first (#550); the detail panels follow in the
               order a person asks: against the benchmark, drawdown, where the result came from. */}
-          <RunVerdict report={report} tradeCount={closedTradesQuery.data?.total} />
+          <RunVerdict
+            report={report}
+            trades={
+              closedTradesQuery.isLoading
+                ? "loading"
+                : closedTradesQuery.data && !closedTradesQuery.data.error
+                  ? closedTradesQuery.data.total
+                  : null
+            }
+          />
 
           {/* 1. Benchmark Comparison & Active Risk Card */}
           <section className="mb-4">

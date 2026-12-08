@@ -61,7 +61,13 @@ export function costsPhrase(report: BacktestReport): string {
   const costs = report.costs;
   if (!costs) return "costs not reported";
   if (costs.stated !== true) return "no cost model recorded: fees and slippage unknown";
-  if (costs.terms) return "costs as stated expressions (commission, fees, slippage)";
+  if (costs.terms) {
+    const terms = Object.entries(costs.terms).map(([term, v]) => {
+      const said = v && typeof v === "object" ? (v as { describe?: unknown }).describe : undefined;
+      return typeof said === "string" && said.trim() ? `${term.replace(/_/g, " ")}: ${said.trim()}` : term.replace(/_/g, " ");
+    });
+    return `costs as stated expressions (${terms.join("; ")})`;
+  }
   const parts: string[] = [];
   const perShare = num(costs.commission_per_share);
   const minimum = num(costs.commission_minimum);
@@ -72,14 +78,15 @@ export function costsPhrase(report: BacktestReport): string {
 }
 
 /** Total costs charged over the run, as recorded: the cost totals, else the fees. */
-export function totalCosts(report: BacktestReport): { value: number; label: string } | null {
+export function totalCosts(report: BacktestReport): { value: number; title: string; label: string } | null {
   const totals = report.costs?.totals;
   if (totals) {
     const sum = (num(totals.slippage) ?? 0) + (num(totals.commission) ?? 0) + (num(totals.fees) ?? 0);
-    return { value: sum, label: "total costs (slippage, commission and fees)" };
+    return { value: sum, title: "Costs", label: "The run's total costs: slippage, commission and fees." };
   }
+  // Without recorded cost totals only the fees are known; slippage and commission are not.
   const fees = num(report.metrics?.total_fees);
-  return fees != null ? { value: fees, label: "fees" } : null;
+  return fees != null ? { value: fees, title: "Fees", label: "Fees charged over the run; slippage and commission are not included." } : null;
 }
 
 function Metric({ label, value, definition }: { label: string; value: string; definition?: string }) {
@@ -94,16 +101,12 @@ function Metric({ label, value, definition }: { label: string; value: string; de
   );
 }
 
-export function RunVerdict({ report, tradeCount }: { report: BacktestReport; tradeCount?: number | null }) {
-  if (report.status === "failed") {
-    const cause = report.failure?.cause ?? report.failure?.error_message;
-    return (
-      <section data-testid="run-verdict" className="mb-4 rounded border border-danger/30 bg-danger-soft px-3 py-2.5 text-[12px]">
-        <p className="font-semibold text-danger">This run failed, so it has no results.</p>
-        {cause ? <p className="mt-1 text-ink">{String(cause)}</p> : null}
-      </section>
-    );
-  }
+/**
+ * `trades` is the closed-trades count: a number once read, "loading" while the request is
+ * pending, and null when the run's trades could not be read (unknown, not zero).
+ * A failed or running run never reaches the report: its status card takes this place.
+ */
+export function RunVerdict({ report, trades }: { report: BacktestReport; trades: number | "loading" | null }) {
   const m = report.metrics ?? {};
   const total = num(m.total_return);
   const benchReturn = num(m.benchmark_return);
@@ -135,12 +138,12 @@ export function RunVerdict({ report, tradeCount }: { report: BacktestReport; tra
       <p data-testid="run-verdict-sentence" className="text-[13px] font-medium text-ink">{sentence}</p>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Metric label="Worst drawdown" value={drawdown != null ? pct(Math.abs(drawdown)) : "not recorded"} definition={metricDefinition(report, "max_drawdown")} />
-        <Metric label="Trades" value={tradeCount != null ? String(tradeCount) : "not recorded"} definition="Closed trades the run recorded, each from entry to exit." />
+        <Metric label="Trades" value={trades === "loading" ? "loading…" : trades != null ? String(trades) : "not recorded"} definition="Closed trades the run recorded, each from entry to exit." />
         <Metric label="Win rate" value={winRate != null ? pct(winRate, 0) : "not recorded"} definition={metricDefinition(report, "win_rate")} />
         <Metric
-          label="Costs"
+          label={costs?.title ?? "Costs"}
           value={costs ? money(costs.value) : "not recorded"}
-          definition={costs ? `The run's ${costs.label}.` : undefined}
+          definition={costs?.label}
         />
       </div>
       <p data-testid="run-settings" className="text-[11px] text-ink-muted">{settings.join(" · ")}</p>
