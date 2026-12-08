@@ -16,6 +16,7 @@ import {
 import type { ClosedTradeItem } from "../types";
 import type { ChartOrigin } from "../routes";
 import { TickerLink } from "./TickerLink";
+import { Learnable } from "../learn/Learnable";
 
 type ViewTab = "closed" | "open";
 type SortKey = "time" | "symbol" | "profit_loss" | "return_pct" | "duration";
@@ -42,6 +43,14 @@ export function closedWinRateWords(wins: number, loaded: number, total?: number 
   const pct = loaded ? Math.round((wins / loaded) * 100) : 0;
   const ofWhat = total != null && total > loaded ? `${loaded} loaded of ${total} closed trades` : `${loaded} closed trades`;
   return `${wins} of ${ofWhat} won (${pct}%): win rate by closed trade, before fees`;
+}
+
+/** A trade row's value for Learn mode: what it bought and sold, at which prices. */
+function tradeValue(t: ClosedTradeItem, closed: boolean): string {
+  const entry = `bought ${t.quantity.toLocaleString()} ${t.symbol} at $${t.entry_price.toFixed(2)} on ${t.entry_time.slice(0, 10)}`;
+  if (!closed || t.exit_price == null) return entry;
+  const sign = t.profit_loss >= 0 ? "+" : "-";
+  return `${entry}; sold at $${t.exit_price.toFixed(2)}${t.exit_time ? ` on ${t.exit_time.slice(0, 10)}` : ""} (${sign}$${Math.abs(t.profit_loss).toFixed(2)})`;
 }
 
 export function ClosedTradesTable({
@@ -300,7 +309,8 @@ export function ClosedTradesTable({
             : trade.current_price ?? trade.exit_price ?? trade.entry_price;
           const side = isLong ? "LONG" : "SHORT";
           return (
-            <Card key={trade.id || index} data-testid={`trade-card-${trade.id || index}`} className="space-y-3 p-3 shadow-none">
+            <Learnable key={trade.id || index} topic="glossary:trade" id={`trade-card:${trade.symbol}`} value={tradeValue(trade, activeTab === "closed")}>
+            <Card data-testid={`trade-card-${trade.id || index}`} className="space-y-3 p-3 shadow-none">
               <div className="flex min-w-0 items-start justify-between gap-2">
                 <div className="min-w-0">
                   <TickerLink
@@ -343,6 +353,7 @@ export function ClosedTradesTable({
                 View chart
               </Button>
             </Card>
+            </Learnable>
           );
         })}
         {filtered.length === 0 ? (
@@ -419,8 +430,8 @@ export function ClosedTradesTable({
                   : t.current_price ?? t.exit_price ?? t.entry_price;
 
               return (
+                <Learnable key={t.id || idx} topic="glossary:trade" id={`trade:${t.symbol}`} value={tradeValue(t, activeTab === "closed")}>
                 <WorkspaceTableRow
-                  key={t.id || idx}
                   onClick={() => onSelectTrade?.(t)}
                   className="border-t border-line/60 transition-colors hover:bg-surface-sunk/50 cursor-pointer"
                 >
@@ -506,6 +517,7 @@ export function ClosedTradesTable({
                     </Button>
                   </WorkspaceTableCell>
                 </WorkspaceTableRow>
+                </Learnable>
               );
             })}
           </WorkspaceTableBody>

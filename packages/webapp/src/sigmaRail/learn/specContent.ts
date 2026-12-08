@@ -1,0 +1,112 @@
+/**
+ * Turns Spec teaching data into Learn topics. The input shapes follow the accepted records, so
+ * the GraphQL fields that serve them (#680, #682, #656) plug in without a second copy:
+ *
+ * - ADR 0082: `FieldSpec` and action text, `{title, unit, meaning}` (served on `v3_authoring()`).
+ * - ADR 0083: glossary entries, `{id, term, definition, records, fields, see_also}`.
+ * - ADR 0081: each slot's `fixed` behaviours, `{id, text, records}`, beside its `question`.
+ *
+ * Topic ids: `slot:<slot>`, `field:<ns>.<name>`, `action:<type>`, `action:<type>.<field>`,
+ * `namespace:<ns>`, `model:<model>.<field>` and `glossary:<id>`.
+ */
+import type { V3Authoring } from "../components/strategyV3/v3Document";
+import type { LearnContent, LearnFixed, LearnRecord, LearnTopic } from "./types";
+
+export type SpecText = { title?: string; unit?: string; meaning?: string; records?: LearnRecord[] };
+export type SpecFieldText = SpecText & { ns: string; name: string; see_also?: string[] };
+export type SpecActionText = SpecText & { type: string; fields?: (SpecText & { name: string })[]; see_also?: string[] };
+export type SpecNamespaceText = SpecText & { ns: string };
+export type SpecModelFieldText = SpecText & { model: string; name: string; see_also?: string[] };
+export type SpecGlossaryEntry = {
+  id: string;
+  term: string;
+  definition: string;
+  records: LearnRecord[];
+  fields?: string[];
+  see_also?: string[];
+  /** Fixture-only until a record serves worked examples. */
+  example?: string;
+};
+export type SpecSlotText = {
+  slot: string;
+  title: string;
+  question: string;
+  fixed: LearnFixed[];
+  records?: LearnRecord[];
+  see_also?: string[];
+};
+
+export type SpecTeaching = {
+  fields?: SpecFieldText[];
+  actions?: SpecActionText[];
+  namespaces?: SpecNamespaceText[];
+  models?: SpecModelFieldText[];
+  glossary?: SpecGlossaryEntry[];
+  slots?: SpecSlotText[];
+};
+
+const unitLine = (text: SpecText) => (text.unit ? `Unit: ${text.unit}` : undefined);
+
+function textTopic(id: string, fallbackTitle: string, text: SpecText, related: string[] = []): LearnTopic {
+  return {
+    id,
+    title: text.title ?? fallbackTitle,
+    line: unitLine(text),
+    definition: text.meaning,
+    records: text.records ?? [],
+    related,
+  };
+}
+
+/** Topics from served Spec text. Later sources win over earlier ones for the same id. */
+export function learnContentFromSpec(spec: SpecTeaching): LearnContent {
+  const topics: Record<string, LearnTopic> = {};
+  const put = (topic: LearnTopic) => {
+    topics[topic.id] = topic;
+  };
+  for (const ns of spec.namespaces ?? []) put(textTopic(`namespace:${ns.ns}`, ns.ns, ns));
+  for (const f of spec.fields ?? []) put(textTopic(`field:${f.ns}.${f.name}`, `${f.ns}.${f.name}`, f, f.see_also));
+  for (const a of spec.actions ?? []) {
+    put(textTopic(`action:${a.type}`, a.type, a, a.see_also));
+    for (const f of a.fields ?? []) put(textTopic(`action:${a.type}.${f.name}`, f.name, f, [`action:${a.type}`]));
+  }
+  for (const m of spec.models ?? []) put(textTopic(`model:${m.model}.${m.name}`, m.name, m, m.see_also));
+  for (const s of spec.slots ?? []) {
+    put({
+      id: `slot:${s.slot}`,
+      title: s.title,
+      line: s.question,
+      fixed: s.fixed,
+      records: s.records ?? [...new Set(s.fixed.flatMap((f) => f.records))],
+      related: s.see_also ?? [],
+    });
+  }
+  for (const g of spec.glossary ?? []) {
+    put({
+      id: `glossary:${g.id}`,
+      title: g.term,
+      definition: g.definition,
+      example: g.example,
+      records: g.records,
+      related: [...(g.see_also ?? []).map((id) => `glossary:${id}`), ...(g.fields ?? []).map((f) => (f.includes(".") ? `field:${f}` : `action:${f}`))],
+    });
+  }
+  return { topics };
+}
+
+/**
+ * The text today's authoring payload already serves: each field's `description` and each
+ * action's `doc`. Field and action titles, units and meanings replace these once ADR 0082's
+ * build (#680) serves them.
+ */
+export function specTeachingFromAuthoring(authoring: V3Authoring): SpecTeaching {
+  return {
+    fields: authoring.fields.map((f) => ({ ns: f.ns, name: f.name, meaning: f.description })),
+    actions: authoring.actions.map((a) => ({ type: a.type, meaning: a.doc ?? undefined })),
+  };
+}
+
+/** Merges content; later content wins for the same topic id. */
+export function mergeLearnContent(...contents: (LearnContent | null | undefined)[]): LearnContent {
+  return { topics: Object.assign({}, ...contents.map((c) => c?.topics ?? {})) };
+}

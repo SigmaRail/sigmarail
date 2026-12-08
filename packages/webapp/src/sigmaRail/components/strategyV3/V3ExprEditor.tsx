@@ -1,5 +1,6 @@
 import { useMemo, type ReactElement } from "react";
 import { cn } from "../../lib/utils";
+import { Learnable } from "../../learn/Learnable";
 import type { V3Authoring, V3Document, V3Expr } from "./v3Document";
 import { fallbackDescription, useExprView } from "./V3ExprView";
 
@@ -114,6 +115,7 @@ export function V3ExprEditor(props: V3ExprEditorProps) {
 }
 
 function ExprForm({ value, onChange, expect, namespaces, authoring, doc, label, depth = 0, path }: V3ExprEditorProps) {
+  const view = useExprView();
   const nodes = useMemo(() => authoring.nodes.filter((n) => fits(n, expect)), [authoring.nodes, expect]);
   const meta = value ? authoring.nodes.find((n) => n.type === value.type) : undefined;
 
@@ -212,11 +214,13 @@ function ExprForm({ value, onChange, expect, namespaces, authoring, doc, label, 
           const items = Array.isArray(current) ? (current as (V3Expr | null)[]) : [];
           return (
             <span key={field.name} className="flex w-full flex-col gap-1 pl-3">
-              {items.map((item, i) => (
+              {items.map((item, i) => {
+                const itemPath = sub(childPath, `[${i}]`);
+                const row = (
                 <span key={i} className="inline-flex min-w-0 max-w-full items-start gap-1">
                   <V3ExprEditor
                     {...childProps}
-                    path={sub(childPath, `[${i}]`)}
+                    path={itemPath}
                     label={`${field.name} ${i + 1}`}
                     value={item}
                     onChange={(next) => update(items.map((x, j) => (j === i ? next : x)))}
@@ -232,7 +236,21 @@ function ExprForm({ value, onChange, expect, namespaces, authoring, doc, label, 
                     </button>
                   ) : null}
                 </span>
-              ))}
+                );
+                // Each check of a rule's top-level all/any is a part of the rule (#684).
+                return depth === 0 && CONNECTIVES.has(value.type) && item ? (
+                  <Learnable
+                    key={i}
+                    topic="glossary:check"
+                    id={itemPath}
+                    value={(itemPath && view?.descriptions[itemPath]) || fallbackDescription(item)}
+                  >
+                    {row}
+                  </Learnable>
+                ) : (
+                  row
+                );
+              })}
               <button
                 type="button"
                 data-path={sub(childPath, ":add")}
@@ -344,6 +362,7 @@ function RefEditor({
           </option>
         ))}
       </select>
+      <Learnable topic={ns && field ? `field:${ns}.${field}` : "glossary:field"}>
       <select
         aria-label="Field"
         data-path={sub(path, ":field")}
@@ -361,6 +380,7 @@ function RefEditor({
           </option>
         ))}
       </select>
+      </Learnable>
       {selected && (selected.description || (selected.basis && selected.basis !== "none")) ? (
         <span className="max-w-full text-[10px] leading-tight text-ink-muted sm:max-w-72" data-testid="field-description">
           {selected.basis && selected.basis !== "none" ? <strong className="font-semibold">{selected.basis.replace(/_/g, "-")} · </strong> : null}

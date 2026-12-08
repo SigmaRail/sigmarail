@@ -1,4 +1,5 @@
 import { cn } from "../../lib/utils";
+import { Learnable } from "../../learn/Learnable";
 import type { V3Authoring, V3Document, V3SlotKey } from "./v3Document";
 import { FIXED_BEHAVIOUR, SLOT_QUESTIONS, namespaceName } from "./v3SlotFacts";
 
@@ -36,14 +37,15 @@ export function V3SlotHeader({ slot, authoring, doc }: V3SlotHeaderProps) {
         <div className="flex flex-wrap items-center gap-1">
           <span className="text-[11px] font-semibold text-ink-muted">Rules can read</span>
           {meta.namespaces.map((ns) => (
+            <Learnable key={ns} topic={`namespace:${ns}`}>
             <span
-              key={ns}
               data-ns={ns}
               title={`${ns}.<field>`}
               className="rounded border border-line bg-surface px-1.5 py-0.5 text-[11px] text-ink"
             >
               {namespaceName(ns)}
             </span>
+            </Learnable>
           ))}
         </div>
         {meta.namespaces.includes("row") ? (
@@ -65,15 +67,17 @@ export function V3SlotHeader({ slot, authoring, doc }: V3SlotHeaderProps) {
         <div className="flex flex-wrap items-center gap-1">
           <span className="text-[11px] font-semibold text-ink-muted">Actions</span>
           {meta.actions.map((action) => (
+            <Learnable key={action} topic={`action:${action}`}>
             <code
-              key={action}
               title={actionDocs.get(action)}
               className="rounded bg-surface-sunk px-1.5 py-0.5 text-[11px] text-ink"
             >
               {action}
             </code>
+            </Learnable>
           ))}
         </div>
+        <Learnable topic="glossary:no_match" value={meta.no_match}>
         <p
           data-testid="no-match"
           data-stops-run={stops ? "true" : undefined}
@@ -82,8 +86,10 @@ export function V3SlotHeader({ slot, authoring, doc }: V3SlotHeaderProps) {
           When no rule matches: <strong>{meta.no_match}</strong>
           {stops ? ". The run stops." : "."}
         </p>
+        </Learnable>
       </section>
 
+      <Learnable topic={`slot:${slot}`} id={`fixed:${slot}`}>
       <aside
         aria-label="What SigmaRail does on its own"
         className="space-y-1 rounded-md bg-surface-sunk p-2.5 text-[11px] text-ink-muted"
@@ -117,6 +123,7 @@ export function V3SlotHeader({ slot, authoring, doc }: V3SlotHeaderProps) {
           ))}
         </ul>
       </aside>
+      </Learnable>
     </header>
   );
 }

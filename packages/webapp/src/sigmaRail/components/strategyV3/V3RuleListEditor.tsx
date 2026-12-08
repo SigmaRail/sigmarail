@@ -1,6 +1,9 @@
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Input } from "@sb/webapp-core/components/ui/input";
 import { cn } from "../../lib/utils";
+import { Learnable } from "../../learn/Learnable";
+import { useExprView } from "./V3ExprView";
+import { actionValue, exprValue } from "./v3LearnValues";
 import { V3DiagnosticList } from "./V3DiagnosticList";
 import { V3ExprEditor } from "./V3ExprEditor";
 import {
@@ -48,12 +51,14 @@ export function V3RuleListEditor({
   descriptions = {},
   highlighted = new Set<string>(),
 }: V3RuleListEditorProps) {
+  const view = useExprView();
   const slotMeta = authoring.slots.find((s) => s.slot === slot);
   if (!slotMeta) return null;
   const ruleFields = authoring.rule?.fields ?? [];
   const priorityMeta = ruleFields.find((f) => f.name === "priority");
   const onceMeta = ruleFields.find((f) => f.name === "once");
   const actionMetas = authoring.actions.filter((a) => slotMeta.actions.includes(a.type));
+  const exprDescriptions = view?.descriptions ?? {};
 
   const updateRule = (index: number, rule: V3Rule) => onChange(rules.map((r, i) => (i === index ? rule : r)));
 
@@ -69,9 +74,10 @@ export function V3RuleListEditor({
         const itemKey = `${slot}.rule.${rule.id}`;
         const changedElsewhere = highlighted.has(itemKey);
         const description = descriptions[itemKey];
+        const priority = rule.priority ?? (priorityMeta?.default as number | undefined) ?? 0;
         return (
+          <Learnable key={`${rule.id}-${index}`} topic="glossary:rule" id={`rule:${rule.id}`} value={description ?? rule.label}>
           <article
-            key={`${rule.id}-${index}`}
             aria-label={`Rule ${rule.id}`}
             data-changed-elsewhere={changedElsewhere ? "true" : undefined}
             className={cn(
@@ -94,6 +100,7 @@ export function V3RuleListEditor({
                 onChange={(e) => updateRule(index, { ...rule, label: e.target.value })}
               />
               {priorityMeta ? (
+                <Learnable topic="glossary:priority" id={`rule:${rule.id}.priority`} value={`${rule.id} has priority ${priority}`}>
                 <label className="inline-flex items-center gap-1 text-[10px] text-ink-muted">
                   priority
                   <Input
@@ -101,7 +108,7 @@ export function V3RuleListEditor({
                     type="number"
                     step={1}
                     className="h-7 w-16 text-[11px]"
-                    value={rule.priority ?? (priorityMeta.default as number | undefined) ?? 0}
+                    value={priority}
                     onChange={(e) => {
                       const next: V3Rule = { ...rule };
                       const value = Number.parseInt(e.target.value, 10);
@@ -111,8 +118,10 @@ export function V3RuleListEditor({
                     }}
                   />
                 </label>
+                </Learnable>
               ) : null}
               {onceMeta ? (
+                <Learnable topic="glossary:once" id={`rule:${rule.id}.once`} value={rule.once ? `${rule.id}: once per ${rule.once}` : `${rule.id}: no limit`}>
                 <label className="inline-flex items-center gap-1 text-[10px] text-ink-muted">
                   once
                   <select
@@ -134,6 +143,7 @@ export function V3RuleListEditor({
                     ))}
                   </select>
                 </label>
+                </Learnable>
               ) : null}
               <Button type="button" variant="ghost" size="sm" className="h-7 px-2" aria-label="Move rule up"
                 disabled={index === 0} onClick={() => onChange(moveItem(rules, index, -1))}>↑</Button>
@@ -150,6 +160,7 @@ export function V3RuleListEditor({
             ) : null}
             {changedElsewhere ? <p className="text-[10px] font-semibold text-accent">Changed by another author</p> : null}
 
+            <Learnable topic="glossary:condition" id={`rule:${rule.id}.when`} value={exprDescriptions[`${path}[id=${rule.id}].when`]}>
             <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
               <span className="mt-1.5 w-10 shrink-0 text-[11px] font-semibold text-ink-muted">when</span>
               <V3ExprEditor
@@ -163,13 +174,16 @@ export function V3RuleListEditor({
                 doc={doc}
               />
             </div>
+            </Learnable>
 
+            <Learnable topic="glossary:action" id={`rule:${rule.id}.then`} value={rule.then.map((a) => a.type).join(", ") || undefined}>
             <div className="flex items-start gap-2">
               <span className="mt-1.5 w-10 shrink-0 text-[11px] font-semibold text-ink-muted">then</span>
               <div className="flex flex-1 flex-col gap-1.5">
                 {rule.then.map((action, ai) => (
                   <ActionCard
                     key={ai}
+                    learnId={`rule:${rule.id}.then[${ai}]`}
                     path={`${path}[id=${rule.id}].then[${ai}]`}
                     action={action}
                     meta={actionMetas.find((m) => m.type === action.type)}
@@ -201,8 +215,10 @@ export function V3RuleListEditor({
                 </select>
               </div>
             </div>
+            </Learnable>
             <V3DiagnosticList diagnostics={diagnosticsForRule(diagnostics, slot, rule.id)} />
           </article>
+          </Learnable>
         );
       })}
 
@@ -221,6 +237,7 @@ export function V3RuleListEditor({
 }
 
 function ActionCard({
+  learnId,
   path,
   action,
   meta,
@@ -231,6 +248,7 @@ function ActionCard({
   onChange,
   onRemove,
 }: {
+  learnId: string;
   path: string;
   action: V3Action;
   meta: V3Authoring["actions"][number] | undefined;
@@ -242,6 +260,7 @@ function ActionCard({
   onRemove: () => void;
 }) {
   return (
+    <Learnable topic={`action:${action.type}`} id={learnId} value={actionValue(action, doc)}>
     <div className="flex flex-wrap items-center gap-2 rounded border border-line/70 bg-surface-raised/40 px-2 py-1.5">
       <span className="font-mono text-[11px] font-semibold text-ink">{action.type}</span>
       {!meta ? <span className="text-[11px] text-danger">not allowed in this slot</span> : null}
@@ -255,7 +274,8 @@ function ActionCard({
         };
         if (field.kind === "enum") {
           return (
-            <label key={field.name} className="inline-flex items-center gap-1 text-[10px] text-ink-muted">
+            <Learnable key={field.name} topic={`action:${action.type}.${field.name}`} value={current == null ? undefined : String(current)}>
+            <label className="inline-flex items-center gap-1 text-[10px] text-ink-muted">
               {field.name}
               <select
                 aria-label={field.name}
@@ -272,12 +292,14 @@ function ActionCard({
                 ))}
               </select>
             </label>
+            </Learnable>
           );
         }
         if (field.kind === "string") {
           // An insight's setup defaults to the rule id (ADR 0040), so the id is the placeholder.
           return (
-            <label key={field.name} className="inline-flex items-center gap-1 text-[10px] text-ink-muted">
+            <Learnable key={field.name} topic={`action:${action.type}.${field.name}`} value={current == null ? undefined : String(current)}>
+            <label className="inline-flex items-center gap-1 text-[10px] text-ink-muted">
               {field.name}
               <Input
                 aria-label={field.name}
@@ -288,12 +310,14 @@ function ActionCard({
                 onChange={(e) => set(e.target.value === "" && !field.required ? undefined : e.target.value)}
               />
             </label>
+            </Learnable>
           );
         }
         if (field.kind === "expr") {
           const present = field.required || current != null;
           return (
-            <span key={field.name} className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1 text-[10px] text-ink-muted">
+            <Learnable key={field.name} topic={`action:${action.type}.${field.name}`} value={exprValue(current, doc)}>
+            <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1 text-[10px] text-ink-muted">
               {field.name}
               {present ? (
                 <V3ExprEditor
@@ -317,6 +341,7 @@ function ActionCard({
                 </button>
               )}
             </span>
+            </Learnable>
           );
         }
         return null;
@@ -325,5 +350,6 @@ function ActionCard({
         ×
       </button>
     </div>
+    </Learnable>
   );
 }
