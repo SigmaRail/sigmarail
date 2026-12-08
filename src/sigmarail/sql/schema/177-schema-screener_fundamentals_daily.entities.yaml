@@ -187,7 +187,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_roa_yoy_growth
   kind: concept
-  title: Return on assets, change from a year earlier, trailing 12 months, restated (fraction)
+  title: Growth in return on assets from a year earlier, trailing 12 months, restated (fraction)
   definition: YoY ROA growth (TTM)
   binds:
     column: mrt_roa_yoy_growth
@@ -195,7 +195,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_roe_yoy_growth
   kind: concept
-  title: Return on equity, change from a year earlier, trailing 12 months, restated (fraction)
+  title: Growth in return on equity from a year earlier, trailing 12 months, restated (fraction)
   definition: YoY ROE growth (TTM)
   binds:
     column: mrt_roe_yoy_growth
@@ -203,7 +203,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.mrt_roic_yoy_growth
   kind: concept
-  title: Return on invested capital, change from a year earlier, trailing 12 months, restated (fraction)
+  title: Growth in return on invested capital from a year earlier, trailing 12 months, restated (fraction)
   definition: YoY ROIC growth (TTM)
   binds:
     column: mrt_roic_yoy_growth

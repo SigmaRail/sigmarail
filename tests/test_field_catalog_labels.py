@@ -77,6 +77,40 @@ def test_units_match_the_column_type() -> None:
     assert problems == []
 
 
+# Scales read from each family's SQL (#393): a family's unit must not drift to another scale.
+_UNIT_BY_NAME = [
+    (re.compile(r"_(industry|sector)_rank$"), "percentile 0-100"),
+    (re.compile(r"^(perf|total_return)_\w+$"), "fraction"),  # close / close_n_ago - 1
+    (re.compile(r"^(arq|mrq|ary|mry|art|mrt)_(gross|net|ebitda|ocf_|fcf_)margin$"), "fraction"),
+    (re.compile(r"^(arq|mrq|ary|mry|art|mrt)_\w*growth\w*$"), "fraction"),
+    (re.compile(r"^(arq|mrq|ary|mry|art|mrt)_(roa|roe|roic)$"), "fraction"),
+    (re.compile(r"^sma\d+d_trend$"), "fraction"),  # (close - sma) / sma
+    (re.compile(r"^price_vs_(sma\d+|52w_high|52w_low)$"), "percent"),  # close / x * 100
+    (re.compile(r"^price_vs_sma\d+[dw]$"), "fraction"),  # stage table: (close - sma) / sma
+    (re.compile(r"^(atr_14_pct|inst_shrholders_qoq_pct)$"), "percent"),  # * 100 in the SQL
+    (re.compile(r"^rs_rating(_\d+m)?$"), "percentile 0-100"),
+    (re.compile(r"^(sma\d+d|ema\d+d|(high|low)_\d+[dw]|atr_\d+|open|high|low|close)$"), "price"),
+    (re.compile(r"^avg_vol_\d+d$"), "shares"),
+    (re.compile(r"^marketcap$"), "USD millions"),
+    (re.compile(r"^(arq|mrq|ary|mry|art|mrt)_(revenue|gp|ebit|ebitda|netinccmn|fcf)$"), "reporting currency"),
+]
+
+
+def test_unit_families_keep_their_scale() -> None:
+    problems = []
+    checked = 0
+    for row in _catalog():
+        unit = _LABEL.match(row["label"]).group("unit")
+        for pattern, expected in _UNIT_BY_NAME:
+            if pattern.search(row["name"]):
+                checked += 1
+                if unit != expected:
+                    problems.append(f"{row['table']}.{row['name']}: {unit!r}, expected {expected!r}")
+                break
+    assert checked > 150
+    assert problems == []
+
+
 @pytest.mark.parametrize(
     ("table", "name", "label"),
     [

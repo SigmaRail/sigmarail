@@ -21796,7 +21796,7 @@
         "definition": "YoY ROA growth (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roa_yoy_growth",
         "kind": "concept",
-        "title": "Return on assets, change from a year earlier, trailing 12 months, restated (fraction)"
+        "title": "Growth in return on assets from a year earlier, trailing 12 months, restated (fraction)"
       },
       "name": "mrt_roa_yoy_growth",
       "sql": "screener_fundamentals_daily.mrt_roa_yoy_growth",
@@ -21884,7 +21884,7 @@
         "definition": "YoY ROE growth (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roe_yoy_growth",
         "kind": "concept",
-        "title": "Return on equity, change from a year earlier, trailing 12 months, restated (fraction)"
+        "title": "Growth in return on equity from a year earlier, trailing 12 months, restated (fraction)"
       },
       "name": "mrt_roe_yoy_growth",
       "sql": "screener_fundamentals_daily.mrt_roe_yoy_growth",
@@ -21972,7 +21972,7 @@
         "definition": "YoY ROIC growth (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roic_yoy_growth",
         "kind": "concept",
-        "title": "Return on invested capital, change from a year earlier, trailing 12 months, restated (fraction)"
+        "title": "Growth in return on invested capital from a year earlier, trailing 12 months, restated (fraction)"
       },
       "name": "mrt_roic_yoy_growth",
       "sql": "screener_fundamentals_daily.mrt_roic_yoy_growth",
