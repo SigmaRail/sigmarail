@@ -53,3 +53,75 @@ def test_main_reports_download_failure_even_when_existing_csvs_load(monkeypatch)
         assert main() == 1
 
     loader.load_csv_files.assert_called_once_with(tables=["sep"])
+
+
+def test_the_load_exits_1_when_a_download_runs_out_of_retries(monkeypatch, tmp_path) -> None:
+    """#562: through the real DataLoader.download_data and Sharadar client, a vendor that keeps
+    answering 503 ends the load with exit code 1 once the retries run out."""
+    from types import SimpleNamespace
+
+    from sigmarail import sharadar_client
+
+    class Unavailable:
+        status_code, reason = 503, "Service Unavailable"
+
+    calls = []
+    monkeypatch.setattr(sharadar_client, "_sleep", lambda seconds: None)
+    monkeypatch.setattr(sharadar_client.requests, "get", lambda *a, **k: calls.append(k) or Unavailable())
+    monkeypatch.setattr(sys, "argv", ["sigmarail-load", "--download", "--tables", "SEP", "--no-splice",
+                                      "--start-date", "2026-12-04", "--end-date", "2026-12-04"])
+    loaded = []
+    stale = tmp_path / "data" / "SHARADAR_SEP_2026-12-04.csv"
+    stale.parent.mkdir()
+    stale.write_text("ticker,date\nOLD,2026-12-04\n", encoding="utf-8")
+
+    with (
+        patch("sigmarail.load.get_client", return_value=MagicMock()),
+        patch("sigmarail.load.get_project_root", return_value=str(tmp_path)),
+        patch("sigmarail.load.get_data_config", return_value=SimpleNamespace(root="data")),
+        patch("sigmarail.load.get_sharadar_config",
+              return_value=SimpleNamespace(api_key="secret-key", base_url="https://api.sharadar.com/v1.0")),
+        patch("sigmarail.load.DataLoader.load_csv_files", side_effect=lambda **k: loaded.append(k) or True),
+        patch("sigmarail.load.process_shared_args"),
+        patch("sigmarail.load.optimize_tables", return_value=True),
+        patch("sigmarail.load._print_event_summary"),
+    ):
+        assert main() == 1
+
+    assert len(calls) == sharadar_client.RETRY_ATTEMPTS
+    assert loaded == [{"tables": ["sep"]}]
+    assert not stale.exists()  # the earlier run's file is not loaded as this run's download
+
+
+def _loader(tmp_path):
+    from sigmarail.load import DataLoader
+
+    loader = DataLoader.__new__(DataLoader)
+    loader.api_key, loader.base_url, loader.data_dir = "secret-key", "https://api.sharadar.com/v1.0", tmp_path
+    return loader
+
+
+def test_a_failed_download_removes_the_joined_csv_of_an_earlier_run(tmp_path) -> None:
+    """#562: the per-ticker and TICKERS paths join parts into one CSV; when a part fails, a file an
+    earlier run left under that name is removed, so it is not loaded as this run's download."""
+    import pytest
+
+    from sigmarail.sharadar_client import SharadarDownloadError
+
+    def second_part_fails(**kwargs):
+        if kwargs["params"].get("ticker") == "MSFT" or kwargs["params"].get("table") == "funds":
+            raise SharadarDownloadError("HTTP 503")
+        pd.DataFrame([{"ticker": "AAPL"}]).to_csv(kwargs["output_path"], index=False)
+        return 1
+
+    scoped = tmp_path / "SHARADAR_SEP_AAPL-MSFT_2026-12-04.csv"
+    tickers = tmp_path / "SHARADAR_TICKERS_2026-12-04.csv"
+    loader = _loader(tmp_path)
+    with patch("sigmarail.load.download_table_with_pagination", side_effect=second_part_fails), \
+            patch("sigmarail.load._ticker_slug", return_value="AAPL-MSFT"):
+        for path, table, kwargs in ((scoped, "SEP", {"tickers": ["AAPL", "MSFT"]}), (tickers, "TICKERS", {})):
+            path.write_text("ticker\nOLD\n", encoding="utf-8")
+            with pytest.raises(SharadarDownloadError):
+                loader.download_data(table, "2026-12-04", "2026-12-04", incremental=False, **kwargs)
+            assert not path.exists(), path.name
+            assert list(tmp_path.iterdir()) == []

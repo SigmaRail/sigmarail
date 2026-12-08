@@ -311,6 +311,7 @@ class DataLoader:
             params[f"{date_field}.gte"] = start_date
             params[f"{date_field}.lte"] = end_date
 
+        output_path: Optional[Path] = None
         try:
             if ticker_list:
                 output_path = self._scoped_ticker_output_path(
@@ -346,6 +347,10 @@ class DataLoader:
             earliest = earliest_date_from_csv(output_path, date_field)
             return output_path, record_count, earliest
         except Exception as e:
+            # A CSV an earlier run left under this name must not be loaded as this run's
+            # download (#562); the scoped and TICKERS paths join parts into this file.
+            if output_path is not None:
+                output_path.unlink(missing_ok=True)
             logger.error(
                 "Failed to download and process %s: %s",
                 table_name,
