@@ -1,0 +1,39 @@
+name: mockups-pages
+
+# Publishes docs/mockups/ (click-through Studio mockups, example data only) to
+# GitHub Pages at https://sigmarail.github.io/sigmarail/mockups/ (#661).
+on:
+  push:
+    branches: [main]
+    paths: ["docs/mockups/**", ".github/workflows/mockups-pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble the site
+        run: |
+          mkdir -p _site
+          cp -R docs/mockups _site/mockups
+          cp docs/mockups/index.html _site/index.html
+          sed -i 's#href="\([a-z0-9-]*\)/"#href="mockups/\1/"#g' _site/index.html
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

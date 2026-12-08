@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Strategy editor: Execution tab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F5F6F7}
+a{color:#2F5BD3}a:hover{color:#1F3F99}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
+.h{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#5F6873;margin:0}
+.panel{background:#FFFFFF;border:1px solid #DDE1E6;border-radius:8px}
+.btn{font:inherit;font-weight:500;font-size:13px;min-height:36px;padding:0 14px;border-radius:6px;border:1px solid #CBD1D8;background:#FFFFFF;color:#16191D;display:inline-flex;align-items:center;gap:8px;text-decoration:none;cursor:pointer;box-sizing:border-box}
+.tag{display:inline-block;padding:1px 6px;border-radius:4px;font-size:11px;font-weight:500;background:#EEF0F2;color:#4A525C;white-space:nowrap}
+.ns{display:inline-block;padding:1px 6px;border-radius:4px;background:#E8EEFB;color:#1F3F99;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;white-space:nowrap}
+.navlink{color:#4A525C;text-decoration:none;padding:6px 10px;border-radius:6px;font-weight:500}
+.chip{flex:1 1 170px;min-width:0;display:flex;flex-direction:column;gap:4px;padding:10px 12px;border:1px solid #DDE1E6;border-radius:8px;background:#FFFFFF;text-decoration:none;color:#16191D}
+.arrow{flex:0 0 96px;display:flex;flex-direction:column;align-items:stretch;gap:2px;text-decoration:none;color:#4A525C;font-size:12px;text-align:center;padding:0 4px}
+.arrow:hover{color:#1F3F99}
+.td{padding:7px 10px;border-bottom:1px solid #EEF0F2;vertical-align:top;text-align:left}
+</style>
+
+<style>a[href^="javascript"]{cursor:default}a[href$=".html"],a[href*=".html#"]{outline:2px dashed transparent;transition:outline-color .2s}body.hint a[href$=".html"],body.hint a[href*=".html#"]{outline-color:#F2A900;outline-offset:2px}</style>
+</head><body>
+<div style="font-family: Inter, system-ui, sans-serif; color: #16191D; font-size: 13px; line-height: 1.45; background: #F5F6F7; min-height: 1400px; display: flex; flex-direction: column">
+
+<header style="background: #FFFFFF; border-bottom: 1px solid #DDE1E6; display: flex; align-items: center; gap: 24px; padding: 8px 20px; flex-wrap: wrap">
+<strong style="font-size: 14px; font-weight: 700; letter-spacing: -0.01em">SigmaRail Studio</strong>
+<nav aria-label="Studio pages" style="display: flex; gap: 2px; flex-wrap: wrap; align-items: center">
+<a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Market</a><a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Screens</a><a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Charts</a><a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Watchlists</a>
+<span aria-hidden="true" style="width: 1px; height: 18px; background: #DDE1E6; margin: 0 6px"></span>
+<a class="navlink" href="NewStrategy.html" target="_self" aria-current="page" style="color: #16191D; background: #EEF0F2">Strategies</a><a class="navlink" href="Trace.html" target="_self">Backtests</a><a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Optimize</a>
+<span aria-hidden="true" style="width: 1px; height: 18px; background: #DDE1E6; margin: 0 6px"></span>
+<a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Deploy</a><a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Monitor</a>
+</nav>
+</header>
+
+<section style="display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 16px 24px 12px">
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+<div style="font-size: 12px; color: #5F6873"><a href="NewStrategy.html" target="_self">Strategies</a> / version 3</div>
+<div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
+<h1 style="margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em">Breakout with buy stops</h1>
+<span class="tag">Draft, saved</span>
+</div>
+</div>
+<div style="display: flex; gap: 8px; flex-wrap: wrap">
+<button class="btn" type="button">Check</button>
+<button class="btn" type="button">Save</button>
+<a class="btn" href="RunCheck.html" target="_self" style="background: #2F5BD3; border-color: #2F5BD3; color: #FFFFFF">Run backtest <span style="background: #FFFFFF; color: #B42318; border-radius: 10px; padding: 0 7px; font-size: 11px; font-weight: 600">2 problems</span></a>
+</div>
+</section>
+
+<section aria-label="Strategy pipeline" style="padding: 0 24px 16px">
+<div class="panel" style="padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap">
+<p class="h">Pipeline: each slot hands the next one its output</p>
+<div style="display: flex; align-items: center; gap: 10px; font-size: 12px; color: #5F6873; flex-wrap: wrap"><span>Counts from the last run on 2025-03-14</span><span class="tag" style="background: #FFF4E5; color: #7A4100">Example values</span><a href="Trace.html" target="_self">Open last run</a></div>
+</div>
+<nav aria-label="Slots" style="display: flex; align-items: center; flex-wrap: wrap; row-gap: 10px">
+<a class="chip" href="#universe"><span style="display: flex; justify-content: space-between"><span style="font-weight: 600">1 Universe</span><span style="color: #1F7A4D; font-size: 12px; font-weight: 500">Ready</span></span><span style="font-size: 12px; color: #5F6873">41 members</span></a>
+<a class="arrow" href="#handoff-members"><span>members</span><span style="display: flex; align-items: center"><span style="flex: 1; height: 2px; background: #8A939E"></span><svg width="8" height="10" viewBox="0 0 8 10" aria-hidden="true"><path d="M0 0 L8 5 L0 10 Z" fill="#8A939E"></path></svg></span></a>
+<a class="chip" href="#alpha"><span style="display: flex; justify-content: space-between"><span style="font-weight: 600">2 Alpha</span><span style="color: #1F7A4D; font-size: 12px; font-weight: 500">Ready</span></span><span style="font-size: 12px; color: #5F6873">3 insights</span></a>
+<a class="arrow" href="HandOff.html" target="_self"><span>insights</span><span style="display: flex; align-items: center"><span style="flex: 1; height: 2px; background: #8A939E"></span><svg width="8" height="10" viewBox="0 0 8 10" aria-hidden="true"><path d="M0 0 L8 5 L0 10 Z" fill="#8A939E"></path></svg></span></a>
+<a class="chip" href="Main.html" target="_self"><span style="display: flex; justify-content: space-between"><span style="font-weight: 600">3 Portfolio</span><span style="color: #B42318; font-size: 12px; font-weight: 600">1 problem</span></span><span style="font-size: 12px; color: #5F6873">3 targets</span></a>
+<a class="arrow" href="#handoff-targets"><span>targets</span><span style="display: flex; align-items: center"><span style="flex: 1; height: 2px; background: #8A939E"></span><svg width="8" height="10" viewBox="0 0 8 10" aria-hidden="true"><path d="M0 0 L8 5 L0 10 Z" fill="#8A939E"></path></svg></span></a>
+<a class="chip" href="#risk"><span style="display: flex; justify-content: space-between"><span style="font-weight: 600">4 Risk</span><span style="color: #1F7A4D; font-size: 12px; font-weight: 500">Ready</span></span><span style="font-size: 12px; color: #5F6873">2 stops set, 1 exit</span></a>
+<a class="arrow" href="#handoff-stops"><span>stops/exits</span><span style="display: flex; align-items: center"><span style="flex: 1; height: 2px; background: #8A939E"></span><svg width="8" height="10" viewBox="0 0 8 10" aria-hidden="true"><path d="M0 0 L8 5 L0 10 Z" fill="#8A939E"></path></svg></span></a>
+<a class="chip" href="Execution.html" target="_self" aria-current="page" style="border: 2px solid #2F5BD3; background: #F3F6FD"><span style="display: flex; justify-content: space-between"><span style="font-weight: 600">5 Execution</span><span style="color: #B42318; font-size: 12px; font-weight: 600">1 problem</span></span><span style="font-size: 12px; color: #5F6873">3 orders</span></a>
+<a class="arrow" href="#handoff-orders" style="flex-basis: 80px"><span>orders</span><span style="display: flex; align-items: center"><span style="flex: 1; height: 2px; background: #8A939E"></span><svg width="8" height="10" viewBox="0 0 8 10" aria-hidden="true"><path d="M0 0 L8 5 L0 10 Z" fill="#8A939E"></path></svg></span></a>
+</nav>
+</div>
+</section>
+
+<main style="padding: 0 24px 32px; display: flex; flex-direction: column; gap: 16px">
+
+<section class="panel" aria-labelledby="slot-q" style="padding: 18px 22px; display: flex; gap: 24px; flex-wrap: wrap; justify-content: space-between; align-items: flex-start">
+<div style="flex: 999 1 560px; min-width: 0">
+<p class="h">5 Execution: what this slot decides</p>
+<h2 id="slot-q" style="margin: 4px 0 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em">How should each change to a position be ordered?</h2>
+<p style="margin: 6px 0 0; color: #4A525C; max-width: 820px">Runs for every target that differs from what you hold, once Risk has finished. Each target needs one order. How it went comes back next session as <span class="mono">order.last_status</span>.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; align-items: flex-start; flex: 1 1 200px">
+<a href="Trace.html" target="_self">See this slot in the last run</a>
+<a href="#adr-0028">How orders work (ADR 0028)</a>
+</div>
+</section>
+
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start">
+
+<section class="panel" aria-labelledby="reads-h" style="padding: 16px 18px; display: flex; flex-direction: column; gap: 10px">
+<h3 id="reads-h" class="h">Your rules can read</h3>
+<div style="display: grid; grid-template-columns: 76px 1fr; gap: 8px 10px; align-items: baseline">
+<span class="ns">order</span><span>This order: side (buy or sell), is_pending, last_status</span>
+<span class="ns">row</span><span>Only the 6 fields your Universe query declares, plus in_universe</span>
+<span class="ns">acct</span><span>The account: equity, drawdown</span>
+<span class="ns">param</span><span>Also readable in every slot: param, def, mkt, regime</span>
+</div>
+<p style="margin: 0; font-size: 12px; color: #5F6873; border-top: 1px solid #EEF0F2; padding-top: 10px">Execution can't read the position or the insight. Decide sizes in Portfolio and Risk.</p>
+</section>
+
+<section class="panel" aria-labelledby="acts-h" style="padding: 16px 18px; display: flex; flex-direction: column; gap: 10px">
+<h3 id="acts-h" class="h">Action: order</h3>
+<table style="border-collapse: collapse; width: 100%">
+<thead><tr><th class="td h" scope="col">Type</th><th class="td h" scope="col">Rests for</th><th class="td h" scope="col">Needs</th></tr></thead>
+<tbody>
+<tr><td class="td mono">market</td><td class="td">open or close</td><td class="td">nothing</td></tr>
+<tr><td class="td mono">limit</td><td class="td">open, close or day</td><td class="td">a limit price</td></tr>
+<tr><td class="td mono">stop</td><td class="td">day</td><td class="td">a stop price; buys only</td></tr>
+<tr><td class="td mono">stop_limit</td><td class="td">day</td><td class="td">both prices; buys only</td></tr>
+</tbody>
+</table>
+<p style="margin: 0; font-size: 12px; color: #5F6873">Optional <span class="mono">attach_stop</span>: a protective sell stop that rests once the buy fills.</p>
+<div role="alert" style="background: #FDECEA; border: 1px solid #F1B8B2; border-radius: 6px; padding: 10px 12px">
+<div style="font-weight: 600; color: #8A1C12">If no rule matches a target, the run stops</div>
+<div style="color: #4A525C">Check now finds this before you run, for buys and for sells (ADR 0072).</div>
+</div>
+</section>
+
+<section aria-labelledby="own-h" style="background: #EEF0F2; border-radius: 8px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px">
+<h3 id="own-h" class="h" style="color: #4A525C">What SigmaRail does on its own</h3>
+<div style="display: flex; gap: 10px"><span style="font-weight: 600; color: #5F6873; width: 14px">1</span><div style="flex: 1"><div>Only the first order counts. When several rules match, the highest-priority one places it; the run's trace lists the others.</div><a href="#adr-0072" style="font-size: 12px">ADR 0072</a></div></div>
+<div style="display: flex; gap: 10px"><span style="font-weight: 600; color: #5F6873; width: 14px">2</span><div style="flex: 1"><div>A symbol with an order still working is skipped before any rule runs.</div></div></div>
+<div style="display: flex; gap: 10px"><span style="font-weight: 600; color: #5F6873; width: 14px">3</span><div style="flex: 1"><div>A resting order's size is fixed at its stop or limit price. If the side changes, the order is dropped.</div><a href="#adr-0050" style="font-size: 12px">ADR 0050</a></div></div>
+<div style="display: flex; gap: 10px"><span style="font-weight: 600; color: #5F6873; width: 14px">4</span><div style="flex: 1"><div>Sell stops are Risk's <span class="mono">set_stop</span>, not Execution orders.</div><a href="#adr-0028" style="font-size: 12px">ADR 0028</a></div></div>
+<p style="margin: 0; font-size: 12px; color: #4A525C; border-top: 1px solid #DDE1E6; padding-top: 10px">Items leave this box as they become settings or rules you write.</p>
+</section>
+
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+
+<section class="panel" aria-labelledby="rules-h" style="flex: 999 1 640px; min-width: 0; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap">
+<h3 id="rules-h" class="h">Rules</h3>
+<div style="display: flex; gap: 8px; flex-wrap: wrap"><button class="btn" type="button">Add a method</button><button class="btn" type="button">Add rule</button></div>
+</div>
+<article style="border: 1px solid #DDE1E6; border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
+<span class="tag mono" style="font-size: 12px">e1</span>
+<strong style="font-size: 14px">Buy stop 1% above the last close</strong>
+<span style="font-size: 12px; color: #5F6873">Priority: none (list order 1)</span>
+<span class="tag" style="background: #E6F4EC; color: #17603C">Covers every buy</span>
+</div>
+<div style="display: grid; grid-template-columns: 64px 1fr; gap: 6px 12px; align-items: baseline">
+<span class="h">When</span>
+<div style="display: flex; gap: 10px; flex-wrap: wrap"><span>The order is a buy</span><span class="mono" style="color: #5F6873">order.side = "buy"</span></div>
+<span class="h">Then</span>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<div><span class="mono" style="font-weight: 600">order</span> stop, rests for the day, stop price = last close × 1.01</div>
+<div class="mono" style="color: #5F6873">order_type: stop, session: day, stop: row.closeunadj × 1.01</div>
+</div>
+</div>
+</article>
+<div style="border: 1px dashed #D9534A; background: #FFF8F7; border-radius: 8px; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap">
+<div>
+<div style="font-weight: 600; color: #8A1C12">Sell orders: no rule matches</div>
+<div style="color: #4A525C">The first sell target would stop the run.</div>
+</div>
+<button class="btn" type="button" style="border-color: #B42318; color: #B42318">Add a catch-all sell rule</button>
+</div>
+</section>
+
+<section class="panel" aria-labelledby="checks-h" style="flex: 1 1 380px; min-width: 0; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 8px"><h3 id="checks-h" class="h">Checks</h3><span style="font-size: 12px; color: #5F6873">1 blocks runs, 2 met</span></div>
+<div style="border: 1px solid #F1B8B2; background: #FDECEA; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap"><strong style="color: #8A1C12">No Execution rule for sell orders</strong><span style="font-size: 12px; font-weight: 600; color: #B42318">Blocks runs</span></div>
+<div style="color: #4A525C">Sells come from Portfolio <a href="Main.html" target="_self">p1</a> (target_quantity can size down) and Risk <a href="#r0">r0</a>, <a href="#r3">r3</a>, <a href="#r4">r4</a> (exit_fraction). No rule here matches every sell.</div>
+<div style="background: #FFFFFF; border: 1px solid #DDE1E6; border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px">
+<div style="font-size: 12px; color: #5F6873">Adds rule e2, lowest priority:</div>
+<div class="mono">when order.side = "sell" → market order at the open</div>
+</div>
+<div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
+<button class="btn" type="button" style="background: #2F5BD3; border-color: #2F5BD3; color: #FFFFFF">Add a catch-all sell rule</button>
+<button class="btn" type="button">Write my own</button>
+<a href="#adr-0072" style="font-size: 12px">ADR 0072</a>
+</div>
+</div>
+<div style="display: flex; gap: 10px; padding: 4px 0"><svg width="16" height="16" viewBox="0 0 16 16" role="img" aria-label="Met" style="flex: none; margin-top: 2px"><path d="M3 8.5 L6.5 12 L13 4.5" fill="none" stroke="#1F7A4D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg><div>Every buy has a rule: <a href="#e1">e1</a> matches every buy</div></div>
+<div style="display: flex; gap: 10px; padding: 4px 0"><svg width="16" height="16" viewBox="0 0 16 16" role="img" aria-label="Met" style="flex: none; margin-top: 2px"><path d="M3 8.5 L6.5 12 L13 4.5" fill="none" stroke="#1F7A4D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg><div>Each rule places one order</div></div>
+</section>
+
+</div>
+</main>
+</div>
+
+<script>{addEventListener('message',e=>{if(e.data&&e.data.hint!==undefined)document.body.classList.toggle('hint',!!e.data.hint)});}</script>
+</body></html>

@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Run: Portfolio tab with Trace</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F5F6F7}
+a{color:#2F5BD3}a:hover{color:#1F3F99}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
+.h{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#5F6873;margin:0}
+.panel{background:#FFFFFF;border:1px solid #DDE1E6;border-radius:8px}
+.btn{font:inherit;font-weight:500;font-size:13px;min-height:36px;padding:0 14px;border-radius:6px;border:1px solid #CBD1D8;background:#FFFFFF;color:#16191D;display:inline-flex;align-items:center;gap:8px;text-decoration:none;cursor:pointer;box-sizing:border-box}
+.tag{display:inline-block;padding:1px 6px;border-radius:4px;font-size:11px;font-weight:500;background:#EEF0F2;color:#4A525C;white-space:nowrap}
+.navlink{color:#4A525C;text-decoration:none;padding:6px 10px;border-radius:6px;font-weight:500}
+.tab{padding:10px 14px;color:#4A525C;text-decoration:none;font-weight:500;border-bottom:2px solid transparent}
+.tab:hover{color:#16191D}
+.td{padding:10px 12px;border-bottom:1px solid #EEF0F2;vertical-align:top;text-align:left}
+.step{flex:1 1 200px;min-width:0;display:flex;flex-direction:column;gap:4px;background:#FFFFFF;border:1px solid #DDE1E6;border-radius:8px;padding:10px 12px}
+.sep{flex:0 0 18px;display:flex;align-items:center;justify-content:center;color:#8A939E}
+</style>
+
+<style>a[href^="javascript"]{cursor:default}a[href$=".html"],a[href*=".html#"]{outline:2px dashed transparent;transition:outline-color .2s}body.hint a[href$=".html"],body.hint a[href*=".html#"]{outline-color:#F2A900;outline-offset:2px}</style>
+</head><body>
+<div style="font-family: Inter, system-ui, sans-serif; color: #16191D; font-size: 13px; line-height: 1.45; background: #F5F6F7; min-height: 1200px; display: flex; flex-direction: column">
+
+<header style="background: #FFFFFF; border-bottom: 1px solid #DDE1E6; display: flex; align-items: center; gap: 24px; padding: 8px 20px; flex-wrap: wrap">
+<strong style="font-size: 14px; font-weight: 700; letter-spacing: -0.01em">SigmaRail Studio</strong>
+<nav aria-label="Studio pages" style="display: flex; gap: 2px; flex-wrap: wrap; align-items: center">
+<a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Market</a><a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Screens</a><a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Charts</a><a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Watchlists</a>
+<span aria-hidden="true" style="width: 1px; height: 18px; background: #DDE1E6; margin: 0 6px"></span>
+<a class="navlink" href="NewStrategy.html" target="_self">Strategies</a><a class="navlink" href="Trace.html" target="_self" aria-current="page" style="color: #16191D; background: #EEF0F2">Backtests</a><a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Optimize</a>
+<span aria-hidden="true" style="width: 1px; height: 18px; background: #DDE1E6; margin: 0 6px"></span>
+<a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Deploy</a><a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Monitor</a>
+</nav>
+</header>
+
+<section style="background: #FFFFFF; border-bottom: 1px solid #DDE1E6; padding: 16px 24px 0; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap">
+<div style="display: flex; flex-direction: column; gap: 2px">
+<div style="font-size: 12px; color: #5F6873"><a href="javascript:void(0)" title="Not part of this prototype">Backtests</a> / run</div>
+<div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
+<h1 style="margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em">Breakout with buy stops</h1>
+<span class="tag" style="background: #FFF4E5; color: #7A4100">Example run: every value on this screen is an example</span>
+</div>
+</div>
+<a class="btn" href="Main.html" target="_self">Open strategy at this revision</a>
+</div>
+<nav aria-label="Run sections" style="display: flex; gap: 2px; flex-wrap: wrap">
+<a class="tab" href="javascript:void(0)" title="Not part of this prototype">Overview</a><a class="tab" href="javascript:void(0)" title="Not part of this prototype">Trades</a><a class="tab" href="javascript:void(0)" title="Not part of this prototype">Universe</a><a class="tab" href="javascript:void(0)" title="Not part of this prototype">Alpha</a><a class="tab" href="Trace.html" target="_self" aria-current="page" style="color: #16191D; border-bottom-color: #2F5BD3">Portfolio</a><a class="tab" href="javascript:void(0)" title="Not part of this prototype">Risk</a><a class="tab" href="Execution.html" target="_self">Execution</a>
+</nav>
+</section>
+
+<main style="padding: 16px 24px 32px; display: flex; flex-direction: column; gap: 16px">
+
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap">
+<div style="display: flex; align-items: center; gap: 8px">
+<button class="btn" type="button" aria-label="Previous session" style="padding: 0 10px"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M8 2 L4 6 L8 10" fill="none" stroke="#4A525C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
+<label style="display: flex; align-items: center; gap: 8px; font-weight: 500">Session <input type="text" value="2025-03-14" aria-label="Session date" style="font: inherit; height: 36px; width: 120px; border: 1px solid #CBD1D8; border-radius: 6px; padding: 0 10px; box-sizing: border-box"></label>
+<button class="btn" type="button" aria-label="Next session" style="padding: 0 10px"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2 L8 6 L4 10" fill="none" stroke="#4A525C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
+</div>
+<div style="color: #4A525C">5 symbols reached Portfolio: 2 added, 1 capped at Max weight, 1 kept, 1 no change</div>
+<a href="Main.html" target="_self">Edit Portfolio rules</a>
+</div>
+
+<section class="panel" aria-label="Portfolio decisions" style="overflow-x: auto">
+<table style="border-collapse: collapse; width: 100%; min-width: 1100px">
+<thead><tr style="background: #F5F6F7"><th class="td h" scope="col" style="width: 90px">Ticker</th><th class="td h" scope="col">Insight</th><th class="td h" scope="col">Rule</th><th class="td h" scope="col" style="text-align: right">Asked</th><th class="td h" scope="col">Decision</th><th class="td h" scope="col" style="text-align: right">Target</th><th class="td h" scope="col">Why</th><th class="td h" scope="col" aria-label="Trace"></th></tr></thead>
+<tbody>
+<tr style="background: #F3F6FD">
+<td class="td" style="font-weight: 600">AAPL</td><td class="td"><span class="mono">a1</span> up, 5 sessions</td><td class="td"><a href="Main.html" target="_self" class="mono">p1</a></td><td class="td" style="text-align: right">31%</td><td class="td"><span class="tag" style="background: #FFF4E5; color: #7A4100">Capped at Max weight</span></td><td class="td" style="text-align: right; font-weight: 600">25%</td><td class="td">Max weight is 25%; above it, Clip was chosen</td><td class="td"><button class="btn" type="button" aria-expanded="true" style="min-height: 30px">Hide trace</button></td>
+</tr>
+<tr>
+<td colspan="8" style="padding: 0 12px 14px; background: #F3F6FD; border-bottom: 1px solid #DDE1E6">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap">
+<span class="h">Trace</span>
+<span style="color: #4A525C">AAPL, 2025-03-14: included by u1 → insight a1 → target 25%, capped from 31% by Max weight → no stop yet → buy stop by e1, 97 shares</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: stretch">
+<div class="step"><span class="h">1 Universe</span><span>Included by <span class="mono">u1</span>, Include query rows</span><a href="#universe-u1" style="font-size: 12px; margin-top: auto">Open rule in editor</a></div>
+<div class="sep" aria-hidden="true">→</div>
+<div class="step"><span class="h">2 Alpha</span><span>Insight from <span class="mono">a1</span>: up, 5 sessions, confidence 0.92</span><a href="HandOff.html" target="_self" style="font-size: 12px; margin-top: auto">Open rule in editor</a></div>
+<div class="sep" aria-hidden="true">→</div>
+<div class="step" style="border-color: #E0A458"><span class="h">3 Portfolio</span><span><span class="mono">p1</span> asked 31%; capped to 25% by Max weight</span><a href="Main.html" target="_self" style="font-size: 12px; margin-top: auto">Open rule in editor</a></div>
+<div class="sep" aria-hidden="true">→</div>
+<div class="step"><span class="h">4 Risk</span><span>No stop yet: Risk runs once the position is held. Next session <span class="mono">r1</span> sets the initial stop.</span><a href="#risk-r1" style="font-size: 12px; margin-top: auto">Open rule in editor</a></div>
+<div class="sep" aria-hidden="true">→</div>
+<div class="step"><span class="h">5 Execution</span><span>Buy stop at the close × 1.01 by <span class="mono">e1</span>, 97 shares, rests for the day</span><a href="Execution.html" target="_self" style="font-size: 12px; margin-top: auto">Open rule in editor</a></div>
+</div>
+<div style="font-size: 12px; color: #5F6873">Other rules also true this session: none. Fill and stop: see the 2025-03-17 session.</div>
+</div>
+</td>
+</tr>
+<tr><td class="td" style="font-weight: 600">NVDA</td><td class="td"><span class="mono">a1</span> up, 5 sessions</td><td class="td"><a href="Main.html" target="_self" class="mono">p1</a></td><td class="td" style="text-align: right">18%</td><td class="td"><span class="tag" style="background: #E6F4EC; color: #17603C">Added</span></td><td class="td" style="text-align: right; font-weight: 600">18%</td><td class="td">Fits every limit</td><td class="td"><button class="btn" type="button" aria-expanded="false" style="min-height: 30px">Trace</button></td></tr>
+<tr><td class="td" style="font-weight: 600">MSFT</td><td class="td"><span class="mono">a1</span> up, 5 sessions</td><td class="td"><a href="Main.html" target="_self" class="mono">p1</a></td><td class="td" style="text-align: right">16%</td><td class="td"><span class="tag" style="background: #E6F4EC; color: #17603C">Added</span></td><td class="td" style="text-align: right; font-weight: 600">16%</td><td class="td">Fits every limit</td><td class="td"><button class="btn" type="button" aria-expanded="false" style="min-height: 30px">Trace</button></td></tr>
+<tr><td class="td" style="font-weight: 600">AVGO</td><td class="td" style="color: #5F6873">Held, insight expired</td><td class="td" style="color: #5F6873">No rule matched</td><td class="td" style="text-align: right; color: #5F6873">—</td><td class="td"><span class="tag">Kept</span></td><td class="td" style="text-align: right; font-weight: 600">21%</td><td class="td">Holdings keep their weight</td><td class="td"><button class="btn" type="button" aria-expanded="false" style="min-height: 30px">Trace</button></td></tr>
+<tr><td class="td" style="font-weight: 600">CRWD</td><td class="td"><span class="mono">a1</span> up, 5 sessions</td><td class="td" style="color: #5F6873">No rule matched</td><td class="td" style="text-align: right; color: #5F6873">—</td><td class="td"><span class="tag" style="background: #FDECEA; color: #8A1C12">No change</span></td><td class="td" style="text-align: right; font-weight: 600">0%</td><td class="td">Cooling down after an exit; <a href="Main.html" target="_self" class="mono">p1</a> needs not sym.cooldown_active</td><td class="td"><button class="btn" type="button" aria-expanded="false" style="min-height: 30px">Trace</button></td></tr>
+</tbody>
+</table>
+</section>
+
+</main>
+</div>
+
+<script>{addEventListener('message',e=>{if(e.data&&e.data.hint!==undefined)document.body.classList.toggle('hint',!!e.data.hint)});}</script>
+</body></html>
