@@ -317,13 +317,21 @@ export function InlineScreenerPanel({
   // mid-typing.
   const incomingWhere = useMemo(() => JSON.stringify(spec?.where ?? null), [specKey]);
   const appliedWhereRef = useRef(incomingWhere);
+  // Which screen is loaded: a preset, a saved screen or a template. Edits belong to the screen
+  // and incoming filter they were made on (#592); another load must not run or report them.
+  const templateKey = useMemo(() => (templateSpec ? JSON.stringify(templateSpec) : ""), [templateSpec]);
+  const loadKey = `${activePresetId ?? ""}|${originScreen?.id ?? ""}|${templateKey}`;
+  const editMadeOn = useRef({ loadKey, incomingWhere });
   useEffect(() => {
     if (incomingWhere === appliedWhereRef.current) return;
     appliedWhereRef.current = incomingWhere;
     if (addressCarriesTree.current) return; // the address wins; do not adopt the echo
+    // A pending report of the previous screen's edits would overwrite the one just loaded.
+    if (debounceRef.current) clearTimeout(debounceRef.current);
     editedRef.current = false;
     setWhereRoot(treeFrom(spec?.where));
-  }, [incomingWhere]);
+    // A load can bring the same filter text the edits started from, so a new screen re-syncs too.
+  }, [incomingWhere, loadKey]);
 
   // Fetch available dates for the as-of picker
   const datesQuery = useQuery({
@@ -343,7 +351,11 @@ export function InlineScreenerPanel({
   // filter; once edited down to no filter it waits again. Nothing runs while the tree still lags a
   // newly loaded spec (the tree is re-synced in an effect, a render later): in that render the
   // tree is the previous one, often the empty one, which would query the whole market.
-  const treeInSync = editedRef.current || Boolean(initialWhere) || incomingWhere === appliedWhereRef.current;
+  // Edits still in flight run on the screen they were made on: the parent may not have echoed them
+  // yet. Once another screen loads, they don't (#592).
+  const editsStillApply =
+    editedRef.current && editMadeOn.current.loadKey === loadKey && editMadeOn.current.incomingWhere === incomingWhere;
+  const treeInSync = editsStillApply || Boolean(initialWhere) || incomingWhere === appliedWhereRef.current;
   const loaded = Boolean(activePresetId || originScreen || (templateSpec && spec));
   const canRun = treeInSync && screenCanRun(stripIds(whereRoot), loaded && !editedRef.current);
   // Another date, screen or preset gives other results: a summary left open would describe the old ones (#528).
@@ -388,9 +400,10 @@ export function InlineScreenerPanel({
       setWhereRoot(next);
       appliedWhereRef.current = JSON.stringify(stripIds(next));
       editedRef.current = true;
+      editMadeOn.current = { loadKey, incomingWhere };
       updateSpecAndNotify(stripIds(next), sortBy, activeLimit);
     },
-    [updateSpecAndNotify, sortBy, activeLimit]
+    [updateSpecAndNotify, sortBy, activeLimit, loadKey, incomingWhere]
   );
 
   const handleSortByChange = useCallback(
