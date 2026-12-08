@@ -16,7 +16,7 @@
    | id | Slot | Not met when | Records |
    |---|---|---|---|
    | `stop_acted_on` | Risk | a `set_stop` exists, no Execution entry carries `attach_stop`, and no Risk rule reads `pos.stop` | 0015, 0028 |
-   | `cooldown_read` | Risk | a `cooldown` exists and no rule reads `sym.cooldown_active` | 0012 |
+   | `cooldown_read` | Risk | a `cooldown` exists and no rule reads `sym.cooldown_active` | 0012 (the field), 0082 (the action's text) |
    | `holdings_sizing_read` | Portfolio | a rule returning `target_weight` or `target_quantity` reads no `pos` field, so it sizes holdings at every decision as well as candidates | 0013 rule 1, 0081 |
 
    A new item is an addition to this table by amendment. Behaviours that hold for every document, such as `exit_fraction` rounding, `overflow: skip` and calendar-day pauses, are taught as 0081 `fixed` items or glossary entries (0083), not here.
