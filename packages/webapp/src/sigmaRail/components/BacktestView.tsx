@@ -1188,12 +1188,16 @@ function RunsTab({
   });
 
   // The run id comes from the address, so the detail panels' requests start with the report's
-  // instead of queueing until it answers (#604).
+  // instead of queueing until it answers (#604). A run the list shows as failed or running gets
+  // a placeholder rather than the panels, so nothing is fetched for it, and nothing unfinished
+  // is cached as its result.
   const queryClient = useQueryClient();
+  const selectedRunStatus = runs.find((r) => r.run_id === selectedRunId)?.status;
+  const runUnfinished = selectedRunStatus === "failed" || selectedRunStatus === "running";
   useEffect(() => {
-    if (!reportEnabled || !selectedRunId) return;
+    if (!reportEnabled || !selectedRunId || runUnfinished) return;
     prefetchRunDetails(queryClient, selectedRunId, section === "overview");
-  }, [queryClient, reportEnabled, selectedRunId, section]);
+  }, [queryClient, reportEnabled, selectedRunId, section, runUnfinished]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">

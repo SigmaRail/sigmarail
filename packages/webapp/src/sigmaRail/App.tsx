@@ -374,6 +374,7 @@ function SigmaRailAppContent() {
     activeTab === "screens" ||
     isScreenerModalOpen ||
     pendingScreenId != null ||
+    urlState.screen != null ||
     savedScreenId != null ||
     templateId != null ||
     preset !== NO_PRESET;
