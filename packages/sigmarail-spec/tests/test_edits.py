@@ -195,6 +195,25 @@ def test_semantic_problems_carry_rule_ids():
     assert found[0].path.startswith("portfolio.rules[id=p2].when")
 
 
+@pytest.mark.parametrize("direction", ["down", "flat"])
+def test_short_and_flat_insights_get_a_diagnostic_at_the_rule(direction):
+    # ADR 0011: version 1 is long only; ADR 0027: the document saves but can't run.
+    doc = leaders()
+    doc["alpha"]["rules"][0]["then"][0]["direction"] = direction
+    found = diagnose(doc)
+    assert [(d.code, d.path, d.message, d.rule_id) for d in found] == [(
+        "unsupported_direction", "alpha.rules[id=a1].then[0].direction",
+        "Short and flat insights are not supported in version 1 (ADR 0011)", "a1",
+    )]
+
+
+def test_no_example_uses_a_short_or_flat_insight():
+    for name in EXAMPLES:
+        doc = example(name)
+        directions = {a.get("direction") for r in doc["alpha"]["rules"] for a in r["then"] if a.get("type") == "insight"}
+        assert directions <= {"up"}, name
+
+
 def test_mixed_price_bases_are_reported():
     doc = example("trend-template-breakout")
     doc["universe"]["query"]["fields"]["sma50d"] = {"type": "ref", "ns": "row", "field": "sma50d"}

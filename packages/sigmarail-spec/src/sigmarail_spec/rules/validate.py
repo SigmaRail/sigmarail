@@ -6,8 +6,12 @@ from collections.abc import Iterable
 
 from ..lang import Diagnostic, FieldCatalog, Node, check_expr
 from ..lang.schema import CheckContext
+from .actions import InsightAction
 from .rule import Rule
 from .slots import SLOT_RULES, Slot
+
+#: ADR 0011: version 1 is long only, so an insight's direction must be ``up``.
+SHORT_INSIGHT_MESSAGE = "Short and flat insights are not supported in version 1 (ADR 0011)"
 
 
 def _rebase(diagnostics: Iterable[Diagnostic], prefix: str) -> list[Diagnostic]:
@@ -26,8 +30,9 @@ def validate_rules(rules: Iterable[Rule], slot: Slot, catalog: FieldCatalog) -> 
     """Return every problem with ``rules`` in ``slot``; an empty list means they are valid.
 
     Checks that rule ids are unique, each action is allowed in the slot, ``when`` is a
-    true/false expression, numeric inputs are numbers with an allowed price basis, and every
-    field reference is in the slot's context namespaces and in ``catalog``.
+    true/false expression, numeric inputs are numbers with an allowed price basis, every
+    field reference is in the slot's context namespaces and in ``catalog``, and every insight
+    is ``up`` (ADR 0011: version 1 is long only).
     """
     spec = SLOT_RULES[slot]
     diagnostics: list[Diagnostic] = []
@@ -46,6 +51,10 @@ def validate_rules(rules: Iterable[Rule], slot: Slot, catalog: FieldCatalog) -> 
                     "action_not_allowed", f"{apath}.type",
                     f"{action.type} is not allowed in the {slot} slot (allowed: {allowed})",
                 ))
+            if isinstance(action, InsightAction) and action.direction != "up":
+                diagnostics.append(Diagnostic(
+                    "unsupported_direction", f"{apath}.direction", SHORT_INSIGHT_MESSAGE, rule.id,
+                ))
             for name, node, bases in action.inputs():
                 ipath = f"{apath}.{name}"
                 found = _check(node, catalog, spec.namespaces, ipath, "number")
@@ -61,4 +70,4 @@ def validate_rules(rules: Iterable[Rule], slot: Slot, catalog: FieldCatalog) -> 
     return diagnostics
 
 
-__all__ = ["validate_rules"]
+__all__ = ["SHORT_INSIGHT_MESSAGE", "validate_rules"]
