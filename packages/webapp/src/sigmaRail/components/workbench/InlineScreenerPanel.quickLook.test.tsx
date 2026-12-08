@@ -69,7 +69,9 @@ describe("Screens ticker click (issue #516)", () => {
   it("leaves a new-tab click to the browser, which follows the chart address", async () => {
     renderPanel();
     const link = await screen.findByRole("link", { name: "AAA" });
-    fireEvent.click(link, { metaKey: true });
+    expect(link.getAttribute("href")).toContain("/en/stock/AAA/chart");
+    // Not prevented: the browser opens the address in a new tab.
+    expect(fireEvent.click(link, { metaKey: true })).toBe(true);
     expect(screen.queryByTestId("v3-quick-look")).toBeNull();
   });
 });

@@ -237,7 +237,8 @@ export function InlineScreenerPanel({
   const [selectedTicker, setSelectedTicker] = useState<string | null>(null);
   const [reviewTicker, setReviewTicker] = useState<string | null>(null);
   /** The ticker whose summary slides out: a plain ticker click opens it (#516, the owner's choice in #474). */
-  const [quickTicker, setQuickTicker] = useState<string | null>(null);
+  const [quickTicker, setQuickTickerState] = useState<string | null>(null);
+  const setQuickTicker = useCallback((ticker: string | null) => setQuickTickerState(ticker ? ticker.trim().toUpperCase() : null), []);
   const [viewMode, setViewMode] = useState<"list" | "grid">(() =>
     initialViewMode ?? "list",
   );
@@ -458,7 +459,7 @@ export function InlineScreenerPanel({
   });
 
   // Rows as returned directly from the ClickHouse screen spec query
-  const rows: RankedRow[] = rankRows(previewQuery.data?.rows as RankedRow[] | undefined);
+  const rows: RankedRow[] = useMemo(() => rankRows(previewQuery.data?.rows as RankedRow[] | undefined), [previewQuery.data?.rows]);
   const firstTicker = rows.length ? String(rows[0]!.ticker ?? "").trim().toUpperCase() || null : null;
   const chartTicker = selectedTicker ?? firstTicker;
   const count = previewQuery.data?.count ?? rows.length;
@@ -601,12 +602,12 @@ export function InlineScreenerPanel({
    */
   const quickLook = useMemo(() => {
     const columns = [...panelColumns, ...extraColumns].filter((c) => c.id !== "ticker" && c.accessor);
-    const byTicker = new Map(rows.map((r) => [String(r.ticker ?? "").toUpperCase(), r]));
+    const byTicker = new Map(rows.map((r) => [String(r.ticker ?? "").trim().toUpperCase(), r]));
     return {
       tickers: [...byTicker.keys()],
       fields: columns.map((c) => c.label),
       rowFor: (ticker: string): Record<string, unknown> | null => {
-        const row = byTicker.get(ticker.toUpperCase());
+        const row = byTicker.get(ticker.trim().toUpperCase());
         return row ? Object.fromEntries(columns.map((c) => [c.label, c.accessor!(row)])) : null;
       },
     };
@@ -864,7 +865,15 @@ export function InlineScreenerPanel({
                   sparklineLoading={sparklinesQuery.isLoading}
                   sparklineError={sparklinesQuery.error instanceof Error ? sparklinesQuery.error.message : null}
                   onClick={() => setSelectedTicker(String(r.ticker ?? "").toUpperCase())}
-                  tickerLink={{ asOf, from: chartOrigin, onOpen: setQuickTicker }}
+                  tickerLink={{
+                    asOf,
+                    from: chartOrigin,
+                    // The card is selected for the membership chart, as a click on it does, and its summary opens.
+                    onOpen: (ticker) => {
+                      setSelectedTicker(ticker.trim().toUpperCase());
+                      setQuickTicker(ticker);
+                    },
+                  }}
                 />
               ))}
             </div>
