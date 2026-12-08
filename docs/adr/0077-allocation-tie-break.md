@@ -1,4 +1,4 @@
-# 0075. The author states the last allocation tie-break
+# 0077. The author states the last allocation tie-break
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
@@ -31,4 +31,4 @@ When this is built, a one-time migration appends `{expr: row.ticker, direction: 
   - it removes 0013's and 0044 rule 4's implicit `ticker` tie-break.
   If the owner says no, the fallback keeps the implicit order and names it in the contract and on the Portfolio tab (#625). That needs no yes, but it leaves the choice with the platform.
 - Spec: the `order_by_not_unique` check; generated documents; examples. Runtime: `_sort_key` drops its trailing `symbol`. Studio: the allocation editor shows the diagnostic and offers `row.ticker` as a key; a blank document leaves `order_by` to the author, as 0073 does. MCP: `set_allocation` is unchanged.
-- Index: 0013 and 0044 are refined by 0075.
+- Index: 0013 and 0044 are refined by 0077.

@@ -1,4 +1,4 @@
-# 0074. Allocation limits can read the market and the regime
+# 0076. Allocation limits can read the market and the regime
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
@@ -25,4 +25,4 @@ Each limit is already an expression, so the change widens the namespaces and add
 
 - No saved document changes meaning: limits that read only `param` evaluate as before. This adds to the allocation surface and needs no owner yes (0066 rule 4).
 - Spec: `check_expr` namespaces for the four limits and `check_groups`, generated documents, and an example. Runtime: `allocate` and `allocation_limit` receive the decision's `param`, `mkt` and `regime` values. Studio: the allocation editor offers `mkt` and `regime` fields. MCP: `set_allocation` is unchanged.
-- Index: 0013 and 0045 are refined by 0074.
+- Index: 0013 and 0045 are refined by 0076.
