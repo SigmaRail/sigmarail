@@ -80,18 +80,19 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
            "go to cash and are not counted here."),
     _state("pos", "weight", "number", "fraction", "Position weight",
            "The position's value at the last close as a share of account equity: 0.05 is 5%. 0 when "
-           "there is no position."),
+           "there is no position; unknown when equity is not above 0."),
     _state("pos", "initial_stop", "number", "price", "First stop",
            "The first stop price set on the position, by a Risk set_stop or an order's attached stop, as "
            "traded. Later stops do not change it. Unknown until a stop is set.", "raw"),
     _state("pos", "stop", "number", "price", "Current stop",
            "The latest stop price set on the position, as traded. A stop set only by a Risk rule places no "
-           "order: a Risk rule must compare the price with it and exit, and that sale fills at the next "
-           "open. Only an entry's attached stop rests at the broker. Unknown until a stop is set.", "raw"),
+           "order: a Risk rule must compare the price with it and exit, and that sale fills as its "
+           "Execution order does. Only an entry's attached stop rests at the broker. Unknown until a stop is "
+           "set.", "raw"),
     _state("pos", "r", "number", "ratio", "Gain in R",
            "The gain per share divided by the risk per share at the first stop: (last close − average entry "
            "price) ÷ (average entry price − first stop). 1 means the gain equals that risk. Unknown until a "
-           "stop is set."),
+           "stop is set, or when the first stop equals the average entry price."),
     # ADR 0040: the setup of the candidate whose entry opened the position.
     _state("pos", "entry_setup", "string", "text", "Entry setup",
            "The setup of the insight behind the order that opened the position: the setup the insight "
@@ -152,12 +153,13 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
     _state("acct", "cash", "number", "dollars", "Cash",
            "Cash in the account after the fills since the last decision, in dollars.", "raw"),
     _state("acct", "cash_pct", "number", "fraction", "Cash share",
-           "Cash as a share of equity: 0.2 is 20%."),
+           "Cash as a share of equity: 0.2 is 20%. Unknown when equity is not above 0."),
     _state("acct", "buying_power", "number", "dollars", "Buying power",
            "Dollars available to buy with. The account holds cash and long positions only, so this "
            "equals cash.", "raw"),
     _state("acct", "invested_weight", "number", "fraction", "Invested share",
-           "All holdings at their last close as a share of equity: 0.9 is 90% invested."),
+           "All holdings at their last close as a share of equity: 0.9 is 90% invested. Unknown when "
+           "equity is not above 0."),
     _state("acct", "positions_count", "number", "count", "Open positions",
            "How many symbols the strategy holds at this decision."),
     _state("acct", "slots_free", "number", "count", "Free position slots",
@@ -181,7 +183,7 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
            "known close."),
     _state("acct", "stale_weight", "number", "fraction", "Weight without a price",
            "The holdings with no close for the data date, at their last known close, as a share of "
-           "equity."),
+           "equity. Unknown when equity is not above 0."),
     # The candidate's latest Alpha insight, for Portfolio rules. Not named in ADR 0012;
     # these are the Insight effect's fields (ADR 0005), with its setup (ADR 0040).
     _state("cand", "direction", "string", "text", "Insight direction",
@@ -209,7 +211,8 @@ SETUP_FIELDS = frozenset({("cand", "setup"), ("pos", "entry_setup"), ("pos", "la
 #: The text states what the table's SQL computes (``100-schema-regime_signals_canonical.sql``).
 MARKET_TABLE = "regime_signals_canonical"
 MARKET_TICKER = "SPY"
-_MARKET_WHEN = " Read for the decision's data date; unknown when there is no market row for it."
+_MARKET_WHEN = (" Read for the decision's data date; unknown when there is no market row for it or the row "
+                "has no value.")
 _MARKET_TEXT: tuple[tuple[str, Unit, str, str], ...] = (
     ("s_ma200_macro", "ratio", "Market trend score",
      "How far SPY's close is above its 200-day average, compared with the last 504 sessions and squeezed "

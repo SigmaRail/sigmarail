@@ -143,8 +143,10 @@ def _node(cls: type[Node]) -> dict[str, Any]:
 
 def _field(spec: FieldSpec) -> dict[str, Any]:
     out: dict[str, Any] = {"ns": spec.ns, "name": spec.name, "type": spec.type, "basis": spec.basis}
-    if spec.description:
-        out["description"] = spec.description
+    # ``description`` is the source's own text where it has one; editors that read only it get
+    # the meaning otherwise (ADR 0082).
+    if spec.description or spec.meaning:
+        out["description"] = spec.description or spec.meaning
     for key in ("title", "unit", "meaning"):
         if getattr(spec, key):
             out[key] = getattr(spec, key)

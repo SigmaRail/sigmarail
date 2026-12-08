@@ -149,7 +149,7 @@
       ],
       "terminal": false,
       "title": "Sell part of the position",
-      "meaning": "Multiplies the Portfolio's new target weight by 1 − fraction. With no new weight, with a share target or without a price, it sells the fraction of the shares, rounded down, so half of one share sells nothing. A full Portfolio exit stays full, and several fractions apply in rule order.",
+      "meaning": "Multiplies the symbol's new target weight, after the allocation, by 1 − fraction. With no new weight, with a share target or without a price, it sells that fraction of the share target or of the position, rounded down to whole shares, so half of one share sells nothing. A full Portfolio exit stays full, and several fractions apply in rule order.",
       "doc": "Exit a fraction of the position. A fraction of 1 is terminal."
     },
     {
@@ -222,7 +222,7 @@
           "required": true,
           "title": "Order type",
           "unit": "text",
-          "meaning": "market, limit, stop or stop_limit. stop and stop_limit orders buy.",
+          "meaning": "market, limit, stop or stop_limit. stop and stop_limit orders only buy; one that would sell stops the run.",
           "kind": "enum",
           "values": [
             "market",
@@ -236,7 +236,7 @@
           "required": true,
           "title": "When it works",
           "unit": "text",
-          "meaning": "open, close or day, as the order type allows.",
+          "meaning": "open for a market order, day for a limit, stop or stop_limit order. The document also accepts market at the close and limit at the open or close, but a run stops on them.",
           "kind": "enum",
           "values": [
             "open",
@@ -283,7 +283,7 @@
       ],
       "terminal": false,
       "title": "Place an order",
-      "meaning": "How Execution carries out a target: the order type, when it works and its prices. Every order lasts one day and ends before the next decision. A symbol with an order still working gets no new order.",
+      "meaning": "How Execution carries out a target: the order type, when it works and its prices. A run carries out a market order at the open, and a limit, stop or stop_limit order for the day; any other combination stops the run. Every order ends before the next decision. A symbol with an order still working gets no new order.",
       "doc": "Order instructions for a target (ADR 0028 rule 1).\n\n    Each order type rests for the sessions and needs exactly the prices of ``ORDER_TABLE``:\n    ``market`` at the open or close; ``limit`` at the open, close or for the whole ``day``;\n    ``stop`` and ``stop_limit`` for the ``day``. Prices are raw (ADR 0015). ``stop`` and\n    ``stop_limit`` are buy orders. ``attach_stop`` is the only sell stop that rests at the\n    broker, once the entry fills; Risk's ``set_stop`` moves it, and without it a stop is a value\n    Risk rules compare with the price."
     },
     {
@@ -317,7 +317,7 @@
       ],
       "terminal": false,
       "title": "Set the stop",
-      "meaning": "Records a stop price on the position as pos.stop. It places no order: unless the entry carried an attached stop, a Risk rule must compare the price with pos.stop and exit, and that sale fills at the next open. An attached stop moves to the new price from the next session. Risk rules not yet matched run again on the new stop.",
+      "meaning": "Records a stop price on the position as pos.stop. It places no order: unless the entry carried an attached stop, a Risk rule must compare the price with pos.stop and exit, and that sale is ordered at this decision and fills as its Execution order does, at the next open for a market order. An attached stop moves to the new price from the next session. Risk rules not yet matched run again on the new stop.",
       "doc": "Set the protective stop. The price is a raw traded price (ADR 0015)."
     },
     {
@@ -351,7 +351,7 @@
       ],
       "terminal": false,
       "title": "Target a weight",
-      "meaning": "Sets how much of equity the symbol should be, before the allocation's limits. Execution turns it into whole shares, rounded down, at the data date's close. A rule that matches every decision resizes the holding whenever its weight has drifted.",
+      "meaning": "Sets how much of equity the symbol should be, before the allocation's limits. Execution turns it into whole shares, rounded down: at the data date's close for a market order, at its own price for a limit or stop order. A rule that matches every decision resizes the holding whenever its weight has drifted.",
       "doc": null
     }
   ],
@@ -2087,6 +2087,7 @@
       "name": "in_universe",
       "type": "bool",
       "basis": "none",
+      "description": "True when the Universe rules included the symbol's query row this decision. A holding outside the universe still runs through the later slots with this false.",
       "title": "In the universe",
       "unit": "bool",
       "meaning": "True when the Universe rules included the symbol's query row this decision. A holding outside the universe still runs through the later slots with this false."
@@ -2096,6 +2097,7 @@
       "name": "is_open",
       "type": "bool",
       "basis": "none",
+      "description": "True when the strategy holds shares of this symbol at this decision.",
       "title": "Position open",
       "unit": "bool",
       "meaning": "True when the strategy holds shares of this symbol at this decision."
@@ -2105,6 +2107,7 @@
       "name": "quantity",
       "type": "number",
       "basis": "none",
+      "description": "Shares of this symbol held at this decision; 0 when there is no position.",
       "title": "Shares held",
       "unit": "shares",
       "meaning": "Shares of this symbol held at this decision; 0 when there is no position."
@@ -2114,6 +2117,7 @@
       "name": "entry_price",
       "type": "number",
       "basis": "raw",
+      "description": "The average price paid for the shares held, as traded. Buying more re-averages it; selling part leaves it unchanged.",
       "title": "Average entry price",
       "unit": "price",
       "meaning": "The average price paid for the shares held, as traded. Buying more re-averages it; selling part leaves it unchanged."
@@ -2123,6 +2127,7 @@
       "name": "entry_date",
       "type": "string",
       "basis": "none",
+      "description": "The date of the session whose fill opened the position. Buying more does not change it.",
       "title": "Entry date",
       "unit": "date",
       "meaning": "The date of the session whose fill opened the position. Buying more does not change it."
@@ -2132,6 +2137,7 @@
       "name": "days_held",
       "type": "number",
       "basis": "none",
+      "description": "Trading sessions since the session the position opened in: 0 at the first decision after the fill, then one more each session. It counts sessions, not calendar days, and buying more does not reset it.",
       "title": "Sessions held",
       "unit": "sessions",
       "meaning": "Trading sessions since the session the position opened in: 0 at the first decision after the fill, then one more each session. It counts sessions, not calendar days, and buying more does not reset it."
@@ -2141,6 +2147,7 @@
       "name": "last_price",
       "type": "number",
       "basis": "raw",
+      "description": "The symbol's close on the decision's data date (the session before the decision), as traded. If that session has no close, the last close known.",
       "title": "Last close",
       "unit": "price",
       "meaning": "The symbol's close on the decision's data date (the session before the decision), as traded. If that session has no close, the last close known."
@@ -2150,6 +2157,7 @@
       "name": "highest_price",
       "type": "number",
       "basis": "raw",
+      "description": "The highest of the entry fill price and every close since the position opened, as traded.",
       "title": "Highest close since entry",
       "unit": "price",
       "meaning": "The highest of the entry fill price and every close since the position opened, as traded."
@@ -2159,6 +2167,7 @@
       "name": "lowest_price",
       "type": "number",
       "basis": "raw",
+      "description": "The lowest of the entry fill price and every close since the position opened, as traded.",
       "title": "Lowest close since entry",
       "unit": "price",
       "meaning": "The lowest of the entry fill price and every close since the position opened, as traded."
@@ -2168,6 +2177,7 @@
       "name": "return",
       "type": "number",
       "basis": "none",
+      "description": "The last close divided by the average entry price, minus 1: 0.10 is a 10% gain. Dividends go to cash and are not counted here.",
       "title": "Return since entry",
       "unit": "fraction",
       "meaning": "The last close divided by the average entry price, minus 1: 0.10 is a 10% gain. Dividends go to cash and are not counted here."
@@ -2177,15 +2187,17 @@
       "name": "weight",
       "type": "number",
       "basis": "none",
+      "description": "The position's value at the last close as a share of account equity: 0.05 is 5%. 0 when there is no position; unknown when equity is not above 0.",
       "title": "Position weight",
       "unit": "fraction",
-      "meaning": "The position's value at the last close as a share of account equity: 0.05 is 5%. 0 when there is no position."
+      "meaning": "The position's value at the last close as a share of account equity: 0.05 is 5%. 0 when there is no position; unknown when equity is not above 0."
     },
     {
       "ns": "pos",
       "name": "initial_stop",
       "type": "number",
       "basis": "raw",
+      "description": "The first stop price set on the position, by a Risk set_stop or an order's attached stop, as traded. Later stops do not change it. Unknown until a stop is set.",
       "title": "First stop",
       "unit": "price",
       "meaning": "The first stop price set on the position, by a Risk set_stop or an order's attached stop, as traded. Later stops do not change it. Unknown until a stop is set."
@@ -2195,24 +2207,27 @@
       "name": "stop",
       "type": "number",
       "basis": "raw",
+      "description": "The latest stop price set on the position, as traded. A stop set only by a Risk rule places no order: a Risk rule must compare the price with it and exit, and that sale fills as its Execution order does. Only an entry's attached stop rests at the broker. Unknown until a stop is set.",
       "title": "Current stop",
       "unit": "price",
-      "meaning": "The latest stop price set on the position, as traded. A stop set only by a Risk rule places no order: a Risk rule must compare the price with it and exit, and that sale fills at the next open. Only an entry's attached stop rests at the broker. Unknown until a stop is set."
+      "meaning": "The latest stop price set on the position, as traded. A stop set only by a Risk rule places no order: a Risk rule must compare the price with it and exit, and that sale fills as its Execution order does. Only an entry's attached stop rests at the broker. Unknown until a stop is set."
     },
     {
       "ns": "pos",
       "name": "r",
       "type": "number",
       "basis": "none",
+      "description": "The gain per share divided by the risk per share at the first stop: (last close − average entry price) ÷ (average entry price − first stop). 1 means the gain equals that risk. Unknown until a stop is set, or when the first stop equals the average entry price.",
       "title": "Gain in R",
       "unit": "ratio",
-      "meaning": "The gain per share divided by the risk per share at the first stop: (last close − average entry price) ÷ (average entry price − first stop). 1 means the gain equals that risk. Unknown until a stop is set."
+      "meaning": "The gain per share divided by the risk per share at the first stop: (last close − average entry price) ÷ (average entry price − first stop). 1 means the gain equals that risk. Unknown until a stop is set, or when the first stop equals the average entry price."
     },
     {
       "ns": "pos",
       "name": "entry_setup",
       "type": "string",
       "basis": "none",
+      "description": "The setup of the insight behind the order that opened the position: the setup the insight names, or the id of the Alpha rule that made it. Buying more does not change it.",
       "title": "Entry setup",
       "unit": "text",
       "meaning": "The setup of the insight behind the order that opened the position: the setup the insight names, or the id of the Alpha rule that made it. Buying more does not change it."
@@ -2222,6 +2237,7 @@
       "name": "entry_count",
       "type": "number",
       "basis": "none",
+      "description": "Orders that bought shares into the position, counting the one that opened it. The fills of one order count once.",
       "title": "Number of entries",
       "unit": "count",
       "meaning": "Orders that bought shares into the position, counting the one that opened it. The fills of one order count once."
@@ -2231,6 +2247,7 @@
       "name": "first_entry_price",
       "type": "number",
       "basis": "raw",
+      "description": "The average fill price of the order that opened the position, as traded.",
       "title": "First entry price",
       "unit": "price",
       "meaning": "The average fill price of the order that opened the position, as traded."
@@ -2240,6 +2257,7 @@
       "name": "last_entry_price",
       "type": "number",
       "basis": "raw",
+      "description": "The average fill price of the latest order that bought shares into the position, as traded.",
       "title": "Latest entry price",
       "unit": "price",
       "meaning": "The average fill price of the latest order that bought shares into the position, as traded."
@@ -2249,6 +2267,7 @@
       "name": "sessions_since_entry",
       "type": "number",
       "basis": "none",
+      "description": "Trading sessions since the session of the latest order that bought shares: 0 at the first decision after its fill.",
       "title": "Sessions since latest entry",
       "unit": "sessions",
       "meaning": "Trading sessions since the session of the latest order that bought shares: 0 at the first decision after its fill."
@@ -2258,6 +2277,7 @@
       "name": "last_entry_setup",
       "type": "string",
       "basis": "none",
+      "description": "The setup of the latest order that bought shares into the position.",
       "title": "Latest entry setup",
       "unit": "text",
       "meaning": "The setup of the latest order that bought shares into the position."
@@ -2267,6 +2287,7 @@
       "name": "cooldown_active",
       "type": "bool",
       "basis": "none",
+      "description": "True while a cooldown a Risk rule started on this symbol is still running. It only reports: nothing stops a new entry unless a rule reads it.",
       "title": "Cooldown running",
       "unit": "bool",
       "meaning": "True while a cooldown a Risk rule started on this symbol is still running. It only reports: nothing stops a new entry unless a rule reads it."
@@ -2276,6 +2297,7 @@
       "name": "days_since_exit",
       "type": "number",
       "basis": "none",
+      "description": "Trading sessions since the session in which a position in this symbol was last fully sold: 0 at the first decision after that sale. It counts sessions, not calendar days. Unknown if no position in it was closed in this run.",
       "title": "Sessions since exit",
       "unit": "sessions",
       "meaning": "Trading sessions since the session in which a position in this symbol was last fully sold: 0 at the first decision after that sale. It counts sessions, not calendar days. Unknown if no position in it was closed in this run."
@@ -2285,6 +2307,7 @@
       "name": "exit_count",
       "type": "number",
       "basis": "none",
+      "description": "Times a position in this symbol was fully sold in this run.",
       "title": "Number of exits",
       "unit": "count",
       "meaning": "Times a position in this symbol was fully sold in this run."
@@ -2294,6 +2317,7 @@
       "name": "price_known",
       "type": "bool",
       "basis": "none",
+      "description": "True when the symbol has a close for the decision's data date. Without one, a weight target can't be turned into shares.",
       "title": "Price known",
       "unit": "bool",
       "meaning": "True when the symbol has a close for the decision's data date. Without one, a weight target can't be turned into shares."
@@ -2303,6 +2327,7 @@
       "name": "sessions_since_price",
       "type": "number",
       "basis": "none",
+      "description": "Trading sessions since the symbol's last close: 0 when it has one for the data date, unknown if it never had one in this run.",
       "title": "Sessions since last close",
       "unit": "sessions",
       "meaning": "Trading sessions since the symbol's last close: 0 when it has one for the data date, unknown if it never had one in this run."
@@ -2312,6 +2337,7 @@
       "name": "is_pending",
       "type": "bool",
       "basis": "none",
+      "description": "True when an order for this symbol is still waiting to fill. Execution places no new order for a symbol while one is working.",
       "title": "Order working",
       "unit": "bool",
       "meaning": "True when an order for this symbol is still waiting to fill. Execution places no new order for a symbol while one is working."
@@ -2321,6 +2347,7 @@
       "name": "pending_quantity",
       "type": "number",
       "basis": "none",
+      "description": "Shares the working order still has to fill: positive to buy, negative to sell, 0 with no working order.",
       "title": "Shares still to fill",
       "unit": "shares",
       "meaning": "Shares the working order still has to fill: positive to buy, negative to sell, 0 with no working order."
@@ -2330,6 +2357,7 @@
       "name": "last_status",
       "type": "string",
       "basis": "none",
+      "description": "What happened to the symbol's latest order, as known at this decision: none, submitted, partial, filled, rejected or canceled. A day order that ends unfilled reads canceled; one that filled in part reads partial.",
       "title": "Latest order status",
       "unit": "text",
       "meaning": "What happened to the symbol's latest order, as known at this decision: none, submitted, partial, filled, rejected or canceled. A day order that ends unfilled reads canceled; one that filled in part reads partial."
@@ -2339,6 +2367,7 @@
       "name": "days_since_reject",
       "type": "number",
       "basis": "none",
+      "description": "Trading sessions since the symbol's last rejected order. It counts sessions, not calendar days. Unknown if no order was rejected.",
       "title": "Sessions since rejection",
       "unit": "sessions",
       "meaning": "Trading sessions since the symbol's last rejected order. It counts sessions, not calendar days. Unknown if no order was rejected."
@@ -2348,6 +2377,7 @@
       "name": "side",
       "type": "string",
       "basis": "none",
+      "description": "buy or sell: the side of the order that carries out the target being decided. Known only in Execution; unknown in the other slots.",
       "title": "Order side",
       "unit": "text",
       "meaning": "buy or sell: the side of the order that carries out the target being decided. Known only in Execution; unknown in the other slots."
@@ -2357,6 +2387,7 @@
       "name": "equity",
       "type": "number",
       "basis": "raw",
+      "description": "Cash plus every holding valued at its last close, in dollars.",
       "title": "Account equity",
       "unit": "dollars",
       "meaning": "Cash plus every holding valued at its last close, in dollars."
@@ -2366,6 +2397,7 @@
       "name": "cash",
       "type": "number",
       "basis": "raw",
+      "description": "Cash in the account after the fills since the last decision, in dollars.",
       "title": "Cash",
       "unit": "dollars",
       "meaning": "Cash in the account after the fills since the last decision, in dollars."
@@ -2375,15 +2407,17 @@
       "name": "cash_pct",
       "type": "number",
       "basis": "none",
+      "description": "Cash as a share of equity: 0.2 is 20%. Unknown when equity is not above 0.",
       "title": "Cash share",
       "unit": "fraction",
-      "meaning": "Cash as a share of equity: 0.2 is 20%."
+      "meaning": "Cash as a share of equity: 0.2 is 20%. Unknown when equity is not above 0."
     },
     {
       "ns": "acct",
       "name": "buying_power",
       "type": "number",
       "basis": "raw",
+      "description": "Dollars available to buy with. The account holds cash and long positions only, so this equals cash.",
       "title": "Buying power",
       "unit": "dollars",
       "meaning": "Dollars available to buy with. The account holds cash and long positions only, so this equals cash."
@@ -2393,15 +2427,17 @@
       "name": "invested_weight",
       "type": "number",
       "basis": "none",
+      "description": "All holdings at their last close as a share of equity: 0.9 is 90% invested. Unknown when equity is not above 0.",
       "title": "Invested share",
       "unit": "fraction",
-      "meaning": "All holdings at their last close as a share of equity: 0.9 is 90% invested."
+      "meaning": "All holdings at their last close as a share of equity: 0.9 is 90% invested. Unknown when equity is not above 0."
     },
     {
       "ns": "acct",
       "name": "positions_count",
       "type": "number",
       "basis": "none",
+      "description": "How many symbols the strategy holds at this decision.",
       "title": "Open positions",
       "unit": "count",
       "meaning": "How many symbols the strategy holds at this decision."
@@ -2411,6 +2447,7 @@
       "name": "slots_free",
       "type": "number",
       "basis": "none",
+      "description": "The allocation's max_positions minus the open positions, never below 0. Unknown when max_positions is unknown.",
       "title": "Free position slots",
       "unit": "count",
       "meaning": "The allocation's max_positions minus the open positions, never below 0. Unknown when max_positions is unknown."
@@ -2420,6 +2457,7 @@
       "name": "peak_equity",
       "type": "number",
       "basis": "raw",
+      "description": "The highest equity at any decision so far, in dollars. When a pause on entries ends, it starts again from that decision's equity.",
       "title": "Peak equity",
       "unit": "dollars",
       "meaning": "The highest equity at any decision so far, in dollars. When a pause on entries ends, it starts again from that decision's equity."
@@ -2429,6 +2467,7 @@
       "name": "drawdown",
       "type": "number",
       "basis": "none",
+      "description": "How far equity is below its peak: (peak − equity) ÷ peak, so 0.1 is 10% below and 0 is at the peak.",
       "title": "Drawdown",
       "unit": "fraction",
       "meaning": "How far equity is below its peak: (peak − equity) ÷ peak, so 0.1 is 10% below and 0 is at the peak."
@@ -2438,6 +2477,7 @@
       "name": "paused",
       "type": "bool",
       "basis": "none",
+      "description": "True while a pause a Risk rule started is in force. Portfolio targets that open or add to a position are then dropped; sales still run.",
       "title": "Entries paused",
       "unit": "bool",
       "meaning": "True while a pause a Risk rule started is in force. Portfolio targets that open or add to a position are then dropped; sales still run."
@@ -2447,6 +2487,7 @@
       "name": "stale_positions",
       "type": "number",
       "basis": "none",
+      "description": "How many holdings have no close for the decision's data date. They are valued at their last known close.",
       "title": "Holdings without a price",
       "unit": "count",
       "meaning": "How many holdings have no close for the decision's data date. They are valued at their last known close."
@@ -2456,15 +2497,17 @@
       "name": "stale_weight",
       "type": "number",
       "basis": "none",
+      "description": "The holdings with no close for the data date, at their last known close, as a share of equity. Unknown when equity is not above 0.",
       "title": "Weight without a price",
       "unit": "fraction",
-      "meaning": "The holdings with no close for the data date, at their last known close, as a share of equity."
+      "meaning": "The holdings with no close for the data date, at their last known close, as a share of equity. Unknown when equity is not above 0."
     },
     {
       "ns": "cand",
       "name": "direction",
       "type": "string",
       "basis": "none",
+      "description": "up, down or flat, from the symbol's live Alpha insight. It is only an input: it buys or sells nothing unless a Portfolio rule reads it. Unknown when the symbol has no live insight.",
       "title": "Insight direction",
       "unit": "text",
       "meaning": "up, down or flat, from the symbol's live Alpha insight. It is only an input: it buys or sells nothing unless a Portfolio rule reads it. Unknown when the symbol has no live insight."
@@ -2474,6 +2517,7 @@
       "name": "period_days",
       "type": "number",
       "basis": "none",
+      "description": "How many decisions the insight lives, as its Alpha rule gave it, counting the decision that made it. It counts sessions, not calendar days: 1 means only that decision.",
       "title": "Insight life",
       "unit": "sessions",
       "meaning": "How many decisions the insight lives, as its Alpha rule gave it, counting the decision that made it. It counts sessions, not calendar days: 1 means only that decision."
@@ -2483,6 +2527,7 @@
       "name": "confidence",
       "type": "number",
       "basis": "none",
+      "description": "The confidence number the Alpha rule gave the insight. Only rules that read it use it. Unknown when the insight gave none.",
       "title": "Insight confidence",
       "unit": "ratio",
       "meaning": "The confidence number the Alpha rule gave the insight. Only rules that read it use it. Unknown when the insight gave none."
@@ -2492,6 +2537,7 @@
       "name": "weight",
       "type": "number",
       "basis": "none",
+      "description": "The weight the Alpha rule gave the insight. Allocation ignores it: only Portfolio rules that read it use it. Unknown when the insight gave none.",
       "title": "Insight weight",
       "unit": "fraction",
       "meaning": "The weight the Alpha rule gave the insight. Allocation ignores it: only Portfolio rules that read it use it. Unknown when the insight gave none."
@@ -2501,6 +2547,7 @@
       "name": "setup",
       "type": "string",
       "basis": "none",
+      "description": "The setup the insight names, or the id of the Alpha rule that made it.",
       "title": "Insight setup",
       "unit": "text",
       "meaning": "The setup the insight names, or the id of the Alpha rule that made it."
@@ -2510,114 +2557,127 @@
       "name": "s_ma200_macro",
       "type": "number",
       "basis": "none",
+      "description": "How far SPY's close is above its 200-day average, compared with the last 504 sessions and squeezed to 0–1: 0.5 is a usual distance, higher is a stronger uptrend. Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
       "title": "Market trend score",
       "unit": "ratio",
-      "meaning": "How far SPY's close is above its 200-day average, compared with the last 504 sessions and squeezed to 0–1: 0.5 is a usual distance, higher is a stronger uptrend. Read for the decision's data date; unknown when there is no market row for it."
+      "meaning": "How far SPY's close is above its 200-day average, compared with the last 504 sessions and squeezed to 0–1: 0.5 is a usual distance, higher is a stronger uptrend. Read for the decision's data date; unknown when there is no market row for it or the row has no value."
     },
     {
       "ns": "mkt",
       "name": "s_ma200_macro_raw",
       "type": "number",
       "basis": "none",
+      "description": "(SPY close − its 200-day average) ÷ that average: 0.05 is 5% above. Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
       "title": "SPY distance from its 200-day average",
       "unit": "fraction",
-      "meaning": "(SPY close − its 200-day average) ÷ that average: 0.05 is 5% above. Read for the decision's data date; unknown when there is no market row for it."
+      "meaning": "(SPY close − its 200-day average) ÷ that average: 0.05 is 5% above. Read for the decision's data date; unknown when there is no market row for it or the row has no value."
     },
     {
       "ns": "mkt",
       "name": "s_breadth200",
       "type": "number",
       "basis": "none",
+      "description": "The share of stocks closing above their 200-day average, held to 0–1. Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
       "title": "Breadth above 200-day score",
       "unit": "ratio",
-      "meaning": "The share of stocks closing above their 200-day average, held to 0–1. Read for the decision's data date; unknown when there is no market row for it."
+      "meaning": "The share of stocks closing above their 200-day average, held to 0–1. Read for the decision's data date; unknown when there is no market row for it or the row has no value."
     },
     {
       "ns": "mkt",
       "name": "s_breadth200_raw",
       "type": "number",
       "basis": "none",
+      "description": "The share of stocks closing above their 200-day average: 0.6 is 60%. Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
       "title": "Breadth above 200-day average",
       "unit": "fraction",
-      "meaning": "The share of stocks closing above their 200-day average: 0.6 is 60%. Read for the decision's data date; unknown when there is no market row for it."
+      "meaning": "The share of stocks closing above their 200-day average: 0.6 is 60%. Read for the decision's data date; unknown when there is no market row for it or the row has no value."
     },
     {
       "ns": "mkt",
       "name": "s_breadth50",
       "type": "number",
       "basis": "none",
+      "description": "The share of stocks closing above their 50-day average, held to 0–1. Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
       "title": "Breadth above 50-day score",
       "unit": "ratio",
-      "meaning": "The share of stocks closing above their 50-day average, held to 0–1. Read for the decision's data date; unknown when there is no market row for it."
+      "meaning": "The share of stocks closing above their 50-day average, held to 0–1. Read for the decision's data date; unknown when there is no market row for it or the row has no value."
     },
     {
       "ns": "mkt",
       "name": "s_breadth50_raw",
       "type": "number",
       "basis": "none",
+      "description": "The share of stocks closing above their 50-day average: 0.6 is 60%. Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
       "title": "Breadth above 50-day average",
       "unit": "fraction",
-      "meaning": "The share of stocks closing above their 50-day average: 0.6 is 60%. Read for the decision's data date; unknown when there is no market row for it."
+      "meaning": "The share of stocks closing above their 50-day average: 0.6 is 60%. Read for the decision's data date; unknown when there is no market row for it or the row has no value."
     },
     {
       "ns": "mkt",
       "name": "s_vix",
       "type": "number",
       "basis": "none",
+      "description": "The VIX close compared with the last 63 sessions and squeezed to 0–1: 0.5 is usual, higher is more stress. Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
       "title": "Volatility stress score",
       "unit": "ratio",
-      "meaning": "The VIX close compared with the last 63 sessions and squeezed to 0–1: 0.5 is usual, higher is more stress. Read for the decision's data date; unknown when there is no market row for it."
+      "meaning": "The VIX close compared with the last 63 sessions and squeezed to 0–1: 0.5 is usual, higher is more stress. Read for the decision's data date; unknown when there is no market row for it or the row has no value."
     },
     {
       "ns": "mkt",
       "name": "s_vix_raw",
       "type": "number",
       "basis": "none",
+      "description": "The VIX index's close, in index points (20 is a VIX of 20). Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
       "title": "VIX close",
       "unit": "ratio",
-      "meaning": "The VIX index's close, in index points (20 is a VIX of 20). Read for the decision's data date; unknown when there is no market row for it."
+      "meaning": "The VIX index's close, in index points (20 is a VIX of 20). Read for the decision's data date; unknown when there is no market row for it or the row has no value."
     },
     {
       "ns": "mkt",
       "name": "s_thrust",
       "type": "number",
       "basis": "none",
+      "description": "1 when a breadth thrust happened in the last 20 sessions, otherwise 0. Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
       "title": "Breadth thrust in the last 20 sessions",
       "unit": "ratio",
-      "meaning": "1 when a breadth thrust happened in the last 20 sessions, otherwise 0. Read for the decision's data date; unknown when there is no market row for it."
+      "meaning": "1 when a breadth thrust happened in the last 20 sessions, otherwise 0. Read for the decision's data date; unknown when there is no market row for it or the row has no value."
     },
     {
       "ns": "mkt",
       "name": "s_thrust_raw",
       "type": "number",
       "basis": "none",
+      "description": "1 on a session with a breadth thrust, otherwise 0. A thrust is the 5-session average of breadth above the 50-day average rising by 0.18 in 10 sessions, or crossing from below 0.45 to 0.60 or more within 5 sessions. Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
       "title": "Breadth thrust today",
       "unit": "count",
-      "meaning": "1 on a session with a breadth thrust, otherwise 0. A thrust is the 5-session average of breadth above the 50-day average rising by 0.18 in 10 sessions, or crossing from below 0.45 to 0.60 or more within 5 sessions. Read for the decision's data date; unknown when there is no market row for it."
+      "meaning": "1 on a session with a breadth thrust, otherwise 0. A thrust is the 5-session average of breadth above the 50-day average rising by 0.18 in 10 sessions, or crossing from below 0.45 to 0.60 or more within 5 sessions. Read for the decision's data date; unknown when there is no market row for it or the row has no value."
     },
     {
       "ns": "mkt",
       "name": "s_risk_off",
       "type": "number",
       "basis": "none",
+      "description": "The risk-off count below divided by 3: 0, 1/3, 2/3 or 1. Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
       "title": "Risk-off score",
       "unit": "ratio",
-      "meaning": "The risk-off count below divided by 3: 0, 1/3, 2/3 or 1. Read for the decision's data date; unknown when there is no market row for it."
+      "meaning": "The risk-off count below divided by 3: 0, 1/3, 2/3 or 1. Read for the decision's data date; unknown when there is no market row for it or the row has no value."
     },
     {
       "ns": "mkt",
       "name": "s_risk_off_raw",
       "type": "number",
       "basis": "none",
+      "description": "How many of three risk-off signals are on, 0 to 3: breadth above the 200-day average (5-session average) below 45%, SPY closing below its 200-day average, and the VIX more than one standard deviation above its 63-session average. Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
       "title": "Risk-off signals",
       "unit": "count",
-      "meaning": "How many of three risk-off signals are on, 0 to 3: breadth above the 200-day average (5-session average) below 45%, SPY closing below its 200-day average, and the VIX more than one standard deviation above its 63-session average. Read for the decision's data date; unknown when there is no market row for it."
+      "meaning": "How many of three risk-off signals are on, 0 to 3: breadth above the 200-day average (5-session average) below 45%, SPY closing below its 200-day average, and the VIX more than one standard deviation above its 63-session average. Read for the decision's data date; unknown when there is no market row for it or the row has no value."
     },
     {
       "ns": "regime",
       "name": "score",
       "type": "number",
       "basis": "none",
+      "description": "This decision's weighted average of the market fields the regime block weights; a field with no value adds 0 but its weight still counts. Unknown when there is no market row. Readable only when the document declares a regime block.",
       "title": "Regime score",
       "unit": "ratio",
       "meaning": "This decision's weighted average of the market fields the regime block weights; a field with no value adds 0 but its weight still counts. Unknown when there is no market row. Readable only when the document declares a regime block."
@@ -2627,6 +2687,7 @@
       "name": "on",
       "type": "bool",
       "basis": "none",
+      "description": "The confirmed regime. It turns on after confirm_on decisions in a row with the score at or above the threshold, and off after confirm_off decisions in a row below it. With no market row, missing: block counts an off day and reads off; allow reads on. Readable only when the document declares a regime block.",
       "title": "Regime on",
       "unit": "bool",
       "meaning": "The confirmed regime. It turns on after confirm_on decisions in a row with the score at or above the threshold, and off after confirm_off decisions in a row below it. With no market row, missing: block counts an off day and reads off; allow reads on. Readable only when the document declares a regime block."

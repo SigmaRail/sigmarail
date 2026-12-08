@@ -193,8 +193,9 @@ class TargetWeightAction(Action):
     title: ClassVar[str] = "Target a weight"
     meaning: ClassVar[str] = (
         "Sets how much of equity the symbol should be, before the allocation's limits. Execution turns it "
-        "into whole shares, rounded down, at the data date's close. A rule that matches every decision "
-        "resizes the holding whenever its weight has drifted.")
+        "into whole shares, rounded down: at the data date's close for a market order, at its own price for "
+        "a limit or stop order. A rule that matches every decision resizes the holding whenever its weight "
+        "has drifted.")
     weight: Expr = Field(**text("Weight", "fraction", "Share of equity to hold: 0.05 is 5%."))
     numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (NumericInput("weight", SCALE_FREE),)
 
@@ -242,9 +243,10 @@ class ExitFractionAction(Action):
     type: Literal["exit_fraction"] = "exit_fraction"
     title: ClassVar[str] = "Sell part of the position"
     meaning: ClassVar[str] = (
-        "Multiplies the Portfolio's new target weight by 1 − fraction. With no new weight, with a share "
-        "target or without a price, it sells the fraction of the shares, rounded down, so half of one share "
-        "sells nothing. A full Portfolio exit stays full, and several fractions apply in rule order.")
+        "Multiplies the symbol's new target weight, after the allocation, by 1 − fraction. With no new "
+        "weight, with a share target or without a price, it sells that fraction of the share target or of "
+        "the position, rounded down to whole shares, so half of one share sells nothing. A full Portfolio "
+        "exit stays full, and several fractions apply in rule order.")
     fraction: Expr = Field(**text("Fraction", "fraction", "Share of the position to sell: 0.5 is half, 1 is all."))
     numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (NumericInput("fraction", SCALE_FREE),)
 
@@ -262,9 +264,10 @@ class SetStopAction(Action):
     title: ClassVar[str] = "Set the stop"
     meaning: ClassVar[str] = (
         "Records a stop price on the position as pos.stop. It places no order: unless the entry carried an "
-        "attached stop, a Risk rule must compare the price with pos.stop and exit, and that sale fills at the "
-        "next open. An attached stop moves to the new price from the next session. Risk rules not yet "
-        "matched run again on the new stop.")
+        "attached stop, a Risk rule must compare the price with pos.stop and exit, and that sale is ordered "
+        "at this decision and fills as its Execution order does, at the next open for a market order. An "
+        "attached stop moves to the new price from the next session. Risk rules not yet matched run again "
+        "on the new stop.")
     price: Expr = Field(**text("Stop price", "price", "The stop price, as traded (not adjusted)."))
     numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (NumericInput("price", RAW_PRICE),)
 
@@ -336,13 +339,18 @@ class OrderAction(Action):
     type: Literal["order"] = "order"
     title: ClassVar[str] = "Place an order"
     meaning: ClassVar[str] = (
-        "How Execution carries out a target: the order type, when it works and its prices. Every order "
-        "lasts one day and ends before the next decision. A symbol with an order still working gets no new "
-        "order.")
+        "How Execution carries out a target: the order type, when it works and its prices. A run carries out "
+        "a market order at the open, and a limit, stop or stop_limit order for the day; any other "
+        "combination stops the run. Every order ends before the next decision. A symbol with an order still "
+        "working gets no new order.")
     order_type: fx.OrderType = Field(**text(
-        "Order type", "text", "market, limit, stop or stop_limit. stop and stop_limit orders buy."))
+        "Order type", "text",
+        "market, limit, stop or stop_limit. stop and stop_limit orders only buy; one that would sell stops the "
+        "run."))
     session: fx.OrderSession = Field(**text(
-        "When it works", "text", "open, close or day, as the order type allows."))
+        "When it works", "text",
+        "open for a market order, day for a limit, stop or stop_limit order. The document also accepts market "
+        "at the close and limit at the open or close, but a run stops on them."))
     limit: Expr | None = Field(default=None, **text(
         "Limit price", "price", "The worst price the order accepts, as traded."))
     tif: fx.TimeInForce = Field(default="day", **text(
