@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rule language 4: unknown values</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="walk.css">
+</head><body data-page="Unknown" data-sub="strategy" data-lang="1">
+<div class="main">
+  <div class="row between"><div class="row"><h1>Unknown values</h1><span class="tag blue">Example · read-only</span></div><span class="mute small">Trend template breakout with a risk ladder</span></div>
+  <p class="q">A condition has three answers: true, false or unknown. A rule fires only on true.</p>
+
+  <section class="coach" aria-label="Tour">
+    <div class="k">Rule language · part 4 of 7</div>
+    <p>Some values don't exist yet: a stop before it is set, a gain in R before there is a first stop, a data value the source doesn't have that day. SigmaRail never guesses them. Anything built on an unknown value is unknown too, unless one part settles the answer by itself, and a rule whose condition is unknown does nothing.</p>
+    <div class="row"><a class="btn p" href="Evaluate.html">Next: check a real day</a><a href="Expressions.html">Back</a><a href="javascript:void(0)" data-guide-off>Skip tour</a></div>
+  </section>
+
+  <div class="grid2" style="align-items:start">
+    <section class="panel pad stack" aria-label="How unknown combines">
+      <h3>How unknown combines</h3>
+      <table>
+        <tr><th class="td h">Piece</th><th class="td h">With an unknown input</th></tr>
+        <tr><td class="td">Compare, + − × ÷</td><td class="td">Unknown. <span class="mono">unknown &lt; 92.82</span> is <span class="tv u">UNKNOWN</span></td></tr>
+        <tr><td class="td">÷ by zero</td><td class="td">Unknown, not an error.</td></tr>
+        <tr><td class="td"><i>not</i></td><td class="td"><span class="mono">not unknown</span> is <span class="tv u">UNKNOWN</span>. It does <b>not</b> become true.</td></tr>
+        <tr><td class="td"><i>all</i> (and)</td><td class="td">Any <span class="tv f">FALSE</span> item makes it false. Otherwise any unknown item makes it unknown.</td></tr>
+        <tr><td class="td"><i>any</i> (or)</td><td class="td">Any <span class="tv t">TRUE</span> item makes it true. Otherwise any unknown item makes it unknown.</td></tr>
+        <tr><td class="td"><i>is_known(x)</i></td><td class="td">Always <span class="tv t">TRUE</span> or <span class="tv f">FALSE</span>. Use it to say what should happen when x is missing.</td></tr>
+        <tr><td class="td">An action's argument</td><td class="td">The action does nothing, and the trace names the argument.</td></tr>
+      </table>
+    </section>
+
+    <section class="panel pad stack" aria-label="Three different situations">
+      <h3>Unknown is not the same as wrong</h3>
+      <table>
+        <tr><th class="td h">Situation</th><th class="td h">What happens</th></tr>
+        <tr><td class="td">The field doesn't exist, such as a typo</td><td class="td"><b>Check refuses the strategy</b> before any run.</td></tr>
+        <tr><td class="td">The value can't be computed yet: too little history, no stop yet</td><td class="td"><b>Unknown.</b> Never a shorter average under the longer name.</td></tr>
+        <tr><td class="td">Data that should be there is missing for a trading day</td><td class="td"><b>A data error</b>, found by a coverage check before the run.</td></tr>
+      </table>
+      <p class="small mute">Every unknown is counted in the rule trace by field, so it is visible, never silent.</p>
+    </section>
+  </div>
+
+  <section class="panel pad stack" aria-label="Worked example from the run">
+    <div class="row between"><h3>Worked example: RBRK on 2025-06-04, before its first stop</h3><span class="tag ex">Example values · recorded in run 4e0c5bef</span></div>
+    <p class="small mute">RBRK was bought at the 06-03 open. On 06-04, Risk saw it for the first time. No rule had set a stop yet, so <span class="mono">pos.stop</span> was unknown, and so was <span class="mono">pos.r</span>, which divides by the first stop's distance.</p>
+    <table>
+      <tr><th class="td h">Rule</th><th class="td h">Condition, worked through</th><th class="td h">Result</th></tr>
+      <tr><td class="td">r0 · Stopped out</td><td class="td"><span class="mono">is_known(pos.stop)</span> <span class="tv f">FALSE</span> <span class="decide">decides it</span> and <span class="mono">pos.last_price &lt; pos.stop</span> <span class="tv u">UNKNOWN</span></td><td class="td"><span class="tv f">FALSE</span> one false item settles <i>all</i>.</td></tr>
+      <tr><td class="td">r1 · Initial stop</td><td class="td"><span class="mono">not is_known(pos.stop)</span> = not false</td><td class="td"><span class="tv t">TRUE</span> fired: stop $92.82.</td></tr>
+      <tr><td class="td">r2 · Breakeven at 2R</td><td class="td"><span class="mono">pos.r ≥ 2</span> with <span class="mono">pos.r</span> <span class="tv u">UNKNOWN</span></td><td class="td"><span class="tv u">UNKNOWN</span> didn't fire. The trace names the unknown part: the left side, <span class="mono">pos.r</span>.</td></tr>
+      <tr><td class="td">r3 · Sell a third at 3R</td><td class="td"><span class="mono">pos.r ≥ 3</span>, the same</td><td class="td"><span class="tv u">UNKNOWN</span> didn't fire.</td></tr>
+      <tr><td class="td">r4 · Below the 50-day</td><td class="td"><span class="mono">not row.price_above_sma50d</span> = not true</td><td class="td"><span class="tv f">FALSE</span></td></tr>
+    </table>
+    <p class="small">The run records r4's result, not the field it read (<a href="https://github.com/SigmaRail/sigmarail/issues/328">#328</a>). Since r4 came out false, not unknown, <span class="mono">row.price_above_sma50d</span> must have been true: worked back from the result.</p>
+    <p class="small mute">When r1 sets a stop, Risk checks the rules that haven't fired again in the same session, now with the new stop; that second check makes <span class="mono">pos.r</span> known. This run's record shows a single check for 06-04, so r2 and r3 stay as unknown there.</p>
+  </section>
+
+  <section class="truth stack" aria-label="Two traps" style="gap:8px">
+    <p><b>Trap 1: "not" doesn't rescue a missing value.</b> r4 sells when <span class="mono">not row.price_above_sma50d</span>. On a day the data has no value for the field, it is unknown, <i>not</i> unknown is unknown, and r4 doesn't sell. If you want it to sell then too, say so:
+      <span class="cmp mono small" style="display:block">any(not row.price_above_sma50d, not is_known(row.price_above_sma50d))</span></p>
+    <p><b>Trap 2: ask "is it set?" with is_known.</b> r1 asks <span class="mono">not is_known(pos.stop)</span>. Written as <span class="mono">not (pos.stop &gt; 0)</span> it looks the same, but with no stop it is <span class="tv u">UNKNOWN</span>, so r1 would never set a first stop, and r0 would never sell.</p>
+  </section>
+
+  <p class="source">Source: three situations and three-valued logic <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0003-three-valued-logic.md">ADR 0003</a> · evaluation <a href="https://github.com/SigmaRail/sigmarail/blob/main/packages/sigmarail-spec/src/sigmarail_spec/lang/nodes.py">lang/nodes.py</a> (<span class="mono">All</span>, <span class="mono">Any_</span>, <span class="mono">Not</span>, <span class="mono">IsKnown</span>, <span class="mono">Div</span>) · unknown parts in the trace <a href="https://github.com/SigmaRail/sigmarail/blob/main/packages/sigmarail-spec/src/sigmarail_spec/rules/rule.py">rules/rule.py</a> · Risk re-checks after a stop change: <span class="mono">_run_risk</span> in <a href="https://github.com/SigmaRail/sigmarail/blob/main/src/sigmarail_lab/v3/runtime.py">runtime.py</a> · both traps run through the Spec's own rule executor on a copy of the example.</p>
+</div>
+<script src="walk.js"></script>
+</body></html>

@@ -20,11 +20,12 @@
   </section>
 
   <section class="stack" aria-label="Rules">
-    <h3>Rules, highest <span class="term" data-t="priority">priority</span> first</h3>
+    <div class="row between"><h3>Rules, highest <span class="term" data-t="priority">priority</span> first</h3><span class="small"><a class="small" href="Order.html">Why order matters here</a> · <a class="small" href="WriteRule.html">Add a rule, guided</a></span></div>
     <div class="rule">
       <span class="id">r0 · Stopped out: sell all and cool down · priority 40</span>
       <div class="s">When a <span class="term" data-t="stop">stop</span> is set and the last close is below it, sell <span class="v">all</span> the shares and start a <span class="term" data-t="cooldown">cooldown</span> of <span class="v">10</span> sessions.</div>
       <span class="small mute">Last run: fired 2 times (RBRK 06-11, RGC 06-30).</span>
+      <span class="small"><a class="small" href="Anatomy.html">Take r0 apart: when, then, priority, terminal</a> · <a class="small" href="Evaluate.html">Check r0 on RBRK, day by day</a></span>
     </div>
     <div class="rule">
       <span class="id">r1 · Initial stop · priority 30</span>
@@ -60,7 +61,7 @@
       <li>A stock bought at today's open gets its first stop next session, because Risk sees only positions open before today.</li>
       <li>Selling everything stops the lower rules for that stock today: on 06-11, r1 to r4 were "not checked: r0 already sold it".</li>
       <li>A newly set stop is checked against the previous close in the same session.</li>
-      <li><span class="term" data-t="r">R</span> needs the first stop, so on the session r1 sets it, r2 and r3 are <span class="term" data-t="unknown">unknown</span> and don't fire.</li>
+      <li><span class="term" data-t="r">R</span> needs the first stop, so on the session r1 sets it, r2 and r3 are <span class="term" data-t="unknown">unknown</span> and don't fire. <a class="small" href="Unknown.html">Unknown values</a></li>
       <li>A sale here overrides Portfolio's target. Part sales round down: <span class="term" data-t="whole">33% of 113 shares is 37</span>.</li>
       <li>Stops are actual traded prices. A <span class="term" data-t="split">split</span> adjusts the stop and the entry price.</li>
     </ul>

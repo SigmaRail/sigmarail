@@ -34,7 +34,7 @@
         Rank them by RS rating, highest first, then by ticker, and keep the first <span class="v">50</span>.</div>
       <span class="small mute">Shown in source names in Edit: <span class="mono">minervini_tt_all_conditions_full</span>, <span class="mono">rs_rating ≥ 80</span>, <span class="mono">price_within_25pct_52w_high</span>, <span class="mono">closeunadj ≥ 10</span>, <span class="mono">adv20_dollar ≥ 10000000</span>, <span class="mono">limit 50</span></span>
     </div>
-    <h3>Rules</h3>
+    <div class="row between"><h3>Rules</h3><span class="small">New to rules? <a class="small" href="Anatomy.html">The parts of a rule</a> · <a class="small" href="Expressions.html">How conditions like “RS 80 or more” are built</a></span></div>
     <div class="rule">
       <span class="id">u1 · Include query rows</span>
       <div class="s">Include every stock the query keeps.</div>
@@ -58,6 +58,7 @@
   <section class="handoff stack" aria-label="What Universe hands on">
     <p class="h">Hands on · to Alpha</p>
     <p><b>50 <span class="term" data-t="member">members</span></b> and every stock you hold, each with its row: RS rating, <span class="term" data-t="atr">ATR</span>, close, whether the high is a new 90-day high, whether the close is above the 50-day average. <span class="tag ex">Example values</span></p>
+    <p class="small">Rules in every slot can read only the fields the query lists. <a class="small" href="Reads.html">What a rule can read</a></p>
   </section>
 
   <p class="source">Source: rows and no-match <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0006-slot-no-match.md">ADR 0006</a> · the query <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0071-screener-source-reads-sibling-tables.md">ADR 0071</a> · held stocks keep their row <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0041-holding-ranks.md">ADR 0041</a></p>

@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rule language 6: order and priority within a slot</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="walk.css">
+</head><body data-page="Order" data-sub="strategy" data-lang="1">
+<div class="main">
+  <div class="row between"><div class="row"><h1>Order and priority within a slot</h1><span class="tag blue">Example · read-only</span></div><span class="mute small">Trend template breakout with a risk ladder</span></div>
+  <p class="q">When several rules match the same stock, which ones act?</p>
+
+  <section class="coach" aria-label="Tour">
+    <div class="k">Rule language · part 6 of 7</div>
+    <p>Each slot runs its rules for one stock at a time, highest <span class="term" data-t="priority">priority</span> first; rules with the same priority run in the order they are written. A <span class="term" data-t="terminal">terminal</span> action stops the rest. Anything else lets the next rule run too.</p>
+    <div class="row"><a class="btn p" href="WriteRule.html">Next: write a rule</a><a href="Evaluate.html">Back</a><a href="javascript:void(0)" data-guide-off>Skip tour</a></div>
+  </section>
+
+  <div class="grid2" style="align-items:start">
+    <section class="panel pad stack" aria-label="Two recorded sessions">
+      <h3>Two sessions from the run <span class="tag ex">Example values</span></h3>
+      <div class="stack" style="gap:6px">
+        <p><b>RBRK, 06-11: the first match was terminal.</b></p>
+        <table>
+          <tr><td class="td">r0 · 40</td><td class="td"><span class="tv t">MATCHED</span> sell all, cooldown 10</td></tr>
+          <tr><td class="td">r1 · 30</td><td class="td"><span class="tv s">SKIPPED</span> stopped by r0</td></tr>
+          <tr><td class="td">r2 · 20</td><td class="td"><span class="tv s">SKIPPED</span> stopped by r0</td></tr>
+          <tr><td class="td">r3 · 10</td><td class="td"><span class="tv s">SKIPPED</span> stopped by r0</td></tr>
+          <tr><td class="td">r4 · 0</td><td class="td"><span class="tv s">SKIPPED</span> stopped by r0</td></tr>
+        </table>
+      </div>
+      <div class="stack" style="gap:6px">
+        <p><b>RGC, 06-17 and 06-18: two non-terminal rules, then "once".</b></p>
+        <table>
+          <tr><th class="td h"></th><th class="td h">06-17</th><th class="td h">06-18</th></tr>
+          <tr><td class="td">r0 · 40</td><td class="td"><span class="tv f">FALSE</span></td><td class="td"><span class="tv f">FALSE</span></td></tr>
+          <tr><td class="td">r1 · 30</td><td class="td"><span class="tv f">FALSE</span></td><td class="td"><span class="tv f">FALSE</span></td></tr>
+          <tr><td class="td">r2 · 20</td><td class="td"><span class="tv t">MATCHED</span> stop to $19.69, the entry</td><td class="td"><span class="tv s">SKIPPED</span> once per position: already fired</td></tr>
+          <tr><td class="td">r3 · 10</td><td class="td"><span class="tv t">MATCHED</span> sell 33%</td><td class="td"><span class="tv s">SKIPPED</span> once per position: already fired</td></tr>
+          <tr><td class="td">r4 · 0</td><td class="td"><span class="tv f">FALSE</span></td><td class="td"><span class="tv f">FALSE</span></td></tr>
+        </table>
+        <p class="small mute">Moving a stop and selling a third are not terminal, so on 06-17 both r2 and r3 acted, and r4 was still checked. Prices are after RGC's 38-for-1 split on 06-16. <a href="WhyWin.html">RGC's Why?</a></p>
+      </div>
+    </section>
+
+    <section class="panel pad stack" aria-label="Per slot">
+      <h3>Slot by slot</h3>
+      <table>
+        <tr><th class="td h">Slot</th><th class="td h">Terminal</th><th class="td h">Several matches</th><th class="td h">No rule matched</th></tr>
+        <tr><td class="td"><a href="Universe.html">Universe</a></td><td class="td">None</td><td class="td">All apply. In if any rule includes and none excludes.</td><td class="td">Not included.</td></tr>
+        <tr><td class="td"><a href="Alpha.html">Alpha</a></td><td class="td">insight</td><td class="td">The first insight wins. Lower rules whose condition was also true are listed as <span class="term" data-t="alsotrue">also true</span>, not applied.</td><td class="td">No new insight; a live one runs on until it expires.</td></tr>
+        <tr><td class="td"><a href="Portfolio.html">Portfolio</a></td><td class="td">exit</td><td class="td">All targets apply in order; the one applied last, the lowest priority, stands. <span class="tag">runtime, no record yet</span></td><td class="td">No change to the position or its orders: a holding <span class="term" data-t="drift">drifts</span>.</td></tr>
+        <tr><td class="td"><a href="Risk.html">Risk</a></td><td class="td">exit_fraction of 1</td><td class="td">All apply in order. A changed stop makes Risk check the rules that haven't matched again, the same session.</td><td class="td">No change.</td></tr>
+        <tr><td class="td"><a href="Execution.html">Execution</a></td><td class="td">None</td><td class="td">The first order placed, by the highest rule, is used.</td><td class="td"><b>The run stops with an error:</b> every change needs an order rule.</td></tr>
+      </table>
+      <p class="small mute">This strategy has one rule in Universe, Alpha, Portfolio and Execution, so only Risk shows any ordering. Its ladder is ordered on purpose: the stop-out at 40 runs before anything that would move the stop.</p>
+    </section>
+  </div>
+
+  <section class="own" aria-label="Happens on its own">
+    <b>Happens on its own</b>
+    <ul>
+      <li>Priority is a whole number; left out, it is 0. Equal priorities run in the order written.</li>
+      <li>A <span class="term" data-t="once">once</span> rule that already fired is skipped, not checked, and the trace says why.</li>
+      <li>A rule matches at most once per decision, even when Risk checks again after a stop change.</li>
+    </ul>
+  </section>
+
+  <p class="source">Source: order, terminal and skip reasons <a href="https://github.com/SigmaRail/sigmarail/blob/main/packages/sigmarail-spec/src/sigmarail_spec/rules/rule.py">rules/rule.py</a>, <a href="https://github.com/SigmaRail/sigmarail/blob/main/packages/sigmarail-spec/src/sigmarail_spec/rules/effects.py">rules/effects.py</a> · first insight wins, also true <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0040-named-setups.md">ADR 0040</a> · no match <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0006-slot-no-match.md">ADR 0006</a> · several Portfolio targets, Risk re-checks, first order used (#637): runtime, <a href="https://github.com/SigmaRail/sigmarail/blob/main/src/sigmarail_lab/v3/runtime.py">runtime.py</a> · the two sessions: run facts, risk view, RBRK and RGC.</p>
+</div>
+<script src="walk.js"></script>
+</body></html>

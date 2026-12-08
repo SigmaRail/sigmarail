@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rule language 1: the parts of a rule</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="walk.css">
+</head><body data-page="Anatomy" data-sub="strategy" data-lang="1">
+<div class="main">
+  <div class="row between"><div class="row"><h1>The parts of a rule</h1><span class="tag blue">Example · read-only</span></div><span class="mute small">Trend template breakout with a risk ladder · Risk rule r0</span></div>
+  <p class="q">Every rule in every slot has the same few parts. Learn them once on r0.</p>
+
+  <section class="coach" aria-label="Tour">
+    <div class="k">Rule language · part 1 of 7</div>
+    <p>A rule says: <b>when</b> this is true, <b>then</b> do that. Click a part on the right, or in the rule, and the same part lights up in the sentence and in the source. Switch between them with <b>Sentence</b> and <b>Source</b>: the selection stays.</p>
+    <div class="row"><a class="btn p" href="Reads.html">Next: what a rule can read</a><a href="Risk.html">Back to Risk</a><a href="javascript:void(0)" data-guide-off>Skip tour</a></div>
+  </section>
+
+  <div class="grid2" style="align-items:start">
+    <section class="panel pad stack" aria-label="Rule r0">
+      <div class="row between"><h3>r0, as Studio shows it</h3>
+        <div class="seg" role="group" aria-label="Show the rule as"><button type="button" id="vs" aria-pressed="true">Sentence</button><button type="button" id="vj" aria-pressed="false">Source</button></div></div>
+
+      <div id="sentence" class="stack" style="gap:8px">
+        <div class="rule">
+          <span class="id"><span data-part="id">r0</span> · <span data-part="label">Stopped out: sell all and cool down</span> · <span data-part="priority">priority 40</span></span>
+          <div class="s"><span data-part="when">When <span data-part="c1">a <span class="term" data-t="stop">stop</span> is set</span> <span data-part="all">and</span> <span data-part="c2">the last close is below it</span></span>, <span data-part="then"><span data-part="a1">sell <span class="v">all</span> the shares</span> and <span data-part="a2">start a <span class="term" data-t="cooldown">cooldown</span> of <span class="v">10</span> sessions</span></span>.</div>
+        </div>
+        <p class="small mute">Check's own wording of the same rule: <span class="mono">when position stop is known and position last_price is below position stop: exit 1 of the position; start a cooldown of 10 sessions</span></p>
+      </div>
+
+      <div id="source" hidden>
+<pre class="src" aria-label="r0 source">{
+  <span data-part="id"><span class="k">"id"</span>: <span class="str">"r0"</span></span>,
+  <span data-part="label"><span class="k">"label"</span>: <span class="str">"Stopped out: sell all and cool down"</span></span>,
+  <span data-part="when"><span class="k">"when"</span>: {
+    <span data-part="all"><span class="k">"type"</span>: <span class="str">"all"</span></span>,
+    <span class="k">"items"</span>: [
+      <span data-part="c1">{ <span class="k">"type"</span>: <span class="str">"is_known"</span>,
+        <span class="k">"arg"</span>: { <span class="k">"type"</span>: <span class="str">"ref"</span>, <span class="k">"ns"</span>: <span class="str">"pos"</span>, <span class="k">"field"</span>: <span class="str">"stop"</span> } }</span>,
+      <span data-part="c2">{ <span class="k">"type"</span>: <span class="str">"lt"</span>,
+        <span class="k">"left"</span>:  { <span class="k">"type"</span>: <span class="str">"ref"</span>, <span class="k">"ns"</span>: <span class="str">"pos"</span>, <span class="k">"field"</span>: <span class="str">"last_price"</span> },
+        <span class="k">"right"</span>: { <span class="k">"type"</span>: <span class="str">"ref"</span>, <span class="k">"ns"</span>: <span class="str">"pos"</span>, <span class="k">"field"</span>: <span class="str">"stop"</span> } }</span>
+    ]
+  }</span>,
+  <span data-part="then"><span class="k">"then"</span>: [
+    <span data-part="a1">{ <span class="k">"type"</span>: <span class="str">"exit_fraction"</span>, <span class="k">"fraction"</span>: { <span class="k">"type"</span>: <span class="str">"lit"</span>, <span class="k">"value"</span>: <span class="n">1</span> } }</span>,
+    <span data-part="a2">{ <span class="k">"type"</span>: <span class="str">"cooldown"</span>, <span class="k">"sessions"</span>: { <span class="k">"type"</span>: <span class="str">"lit"</span>, <span class="k">"value"</span>: <span class="n">10</span> } }</span>
+  ]</span>,
+  <span data-part="priority"><span class="k">"priority"</span>: <span class="n">40</span></span>
+}</pre>
+        <p class="small mute" style="margin-top:6px">This JSON is the stored form today. A shorter written form is proposed (<a href="https://github.com/SigmaRail/sigmarail/pull/372">ADR 0067</a>, not decided), so this mockup doesn't use it.</p>
+      </div>
+      <p class="small" id="partnote" aria-live="polite" style="background:#FFF4E5;border-radius:6px;padding:8px 10px;color:#7A4100">Pick a part to see what it is.</p>
+    </section>
+
+    <section class="panel pad stack" aria-label="The parts">
+      <h3>The parts</h3>
+      <ul class="parts" id="parts">
+        <li><button type="button" data-p="id"><span class="pn">id</span><span>A short name, unique in the strategy. Traces, Why? and Results use it: "r0 fired 2 times".</span></button></li>
+        <li><button type="button" data-p="label"><span class="pn">label</span><span>The plain title a person reads. It changes nothing the rule does.</span></button></li>
+        <li><button type="button" data-p="when"><span class="pn">when</span><span>The <span class="term" data-t="condition">condition</span>: one true-or-false question. Here it is two checks joined by <i>and</i>.</span></button></li>
+        <li><button type="button" data-p="c1"><span class="pn">check 1</span><span><span class="mono">is_known(pos.stop)</span>: has a stop been set for this position? Never unknown itself: it answers true or false.</span></button></li>
+        <li><button type="button" data-p="all"><span class="pn">and (all)</span><span>True only when every check is true. One false check makes it false; see <a href="Unknown.html">unknown values</a> for the third answer.</span></button></li>
+        <li><button type="button" data-p="c2"><span class="pn">check 2</span><span><span class="mono">pos.last_price &lt; pos.stop</span>: is the last close below the stop? Both are traded prices in dollars.</span></button></li>
+        <li><button type="button" data-p="then"><span class="pn">then</span><span>The <span class="term" data-t="action">actions</span>, done in order, only when the condition is exactly true.</span></button></li>
+        <li><button type="button" data-p="a1"><span class="pn">action 1</span><span><span class="mono">exit_fraction</span> with argument <span class="mono">fraction: 1</span>: sell all the shares. A fraction of 1 is <span class="term" data-t="terminal">terminal</span>: the lower Risk rules are skipped for this stock today.</span></button></li>
+        <li><button type="button" data-p="a2"><span class="pn">action 2</span><span><span class="mono">cooldown</span> with argument <span class="mono">sessions: 10</span>: store a cooldown for the stock. It blocks nothing by itself; <a href="Portfolio.html">p1</a> reads it.</span></button></li>
+        <li><button type="button" data-p="priority"><span class="pn">priority</span><span>Higher runs first. 40 is the highest in Risk, so r0 is checked before r1 to r4. Left out, it is 0. <a href="Order.html">Order and priority</a></span></button></li>
+        <li><button type="button" data-p="once"><span class="pn">once</span><span><b>Not set on r0</b>, so it can fire on any session. r2 and r3 set <span class="mono">"once": "position"</span>: at most once in each position's life.</span></button></li>
+      </ul>
+    </section>
+  </div>
+
+  <section class="own" aria-label="Rules of the parts">
+    <b>True of every rule</b>
+    <ul>
+      <li>Each argument of an action is an expression too: <span class="mono">fraction</span>, <span class="mono">sessions</span>, <span class="mono">price</span>. If an argument comes out unknown, that action does nothing and the trace names the argument.</li>
+      <li><span class="mono">once</span> takes <span class="mono">symbol</span>, <span class="mono">position</span> or <span class="mono">strategy</span>. A position's "once" resets when it is fully sold. It counts only when the rule actually did something.</li>
+      <li>Each slot allows its own actions. Risk: <span class="mono">exit_fraction</span>, <span class="mono">set_stop</span>, <span class="mono">cooldown</span>, <span class="mono">pause_entries</span>. Anything else is refused by Check (<a href="WriteRule.html">see it happen</a>).</li>
+    </ul>
+  </section>
+
+  <p class="source">Source: rule model <a href="https://github.com/SigmaRail/sigmarail/blob/main/packages/sigmarail-spec/src/sigmarail_spec/rules/rule.py">rules/rule.py</a>, actions <a href="https://github.com/SigmaRail/sigmarail/blob/main/packages/sigmarail-spec/src/sigmarail_spec/rules/actions.py">rules/actions.py</a> · effects and terminal <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0005-rules-return-effects.md">ADR 0005</a> · slot actions <a href="https://github.com/SigmaRail/sigmarail/blob/main/packages/sigmarail-spec/src/sigmarail_spec/rules/slots.py">rules/slots.py</a> · written form proposal <a href="https://github.com/SigmaRail/sigmarail/pull/372">ADR 0067 (Proposed)</a></p>
+</div>
+<script src="walk.js"></script>
+<script>
+{
+const note={id:'id: the rule\'s name, r0.',label:'label: "Stopped out: sell all and cool down".',when:'when: the whole condition.',c1:'Check 1: is_known(pos.stop).',all:'and: the "all" that joins the two checks.',c2:'Check 2: pos.last_price is below pos.stop.',then:'then: both actions.',a1:'Action 1: exit_fraction, fraction 1. Terminal.',a2:'Action 2: cooldown, sessions 10.',priority:'priority: 40.',once:'once: not set on r0, so nothing lights up. It would sit beside priority.'};
+const parts=document.getElementById('parts');let cur=null;
+function pick(p){cur=p;
+  for(const e of document.querySelectorAll('[data-part]'))e.classList.toggle('on',e.dataset.part===p);
+  for(const bt of parts.querySelectorAll('button'))bt.setAttribute('aria-pressed',bt.dataset.p===p);
+  document.getElementById('partnote').textContent=note[p]||'';}
+parts.addEventListener('click',e=>{if(e.target.closest('a'))return;const bt=e.target.closest('button');if(bt)pick(bt.dataset.p)});
+document.addEventListener('click',e=>{const s=e.target.closest('[data-part]');if(s&&!e.target.closest('.term')){e.stopPropagation();pick(s.dataset.part)}});
+const vs=document.getElementById('vs'),vj=document.getElementById('vj');
+function view(src){document.getElementById('sentence').hidden=src;document.getElementById('source').hidden=!src;vs.setAttribute('aria-pressed',!src);vj.setAttribute('aria-pressed',src);if(cur)pick(cur)}
+vs.onclick=()=>view(false);vj.onclick=()=>view(true);
+pick('c2');
+}
+</script>
+</body></html>

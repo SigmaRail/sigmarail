@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rule language 2: what a rule can read</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="walk.css">
+</head><body data-page="Reads" data-sub="strategy" data-lang="1">
+<div class="main">
+  <div class="row between"><div class="row"><h1>What a rule can read</h1><span class="tag blue">Example · read-only</span></div><span class="mute small">Trend template breakout with a risk ladder</span></div>
+  <p class="q">A rule reads named values. The word before the dot says where the value comes from.</p>
+
+  <section class="coach" aria-label="Tour">
+    <div class="k">Rule language · part 2 of 7</div>
+    <p><span class="mono">pos.stop</span> is the stop of the position; <span class="mono">row.rs_rating</span> is a value from the stock's data row. Each slot can read only some of these groups. Pick a slot to see which, then read one example field from each group, its unit, and when it is <span class="term" data-t="unknown">unknown</span>.</p>
+    <div class="row"><a class="btn p" href="Expressions.html">Next: expressions</a><a href="Anatomy.html">Back</a><a href="javascript:void(0)" data-guide-off>Skip tour</a></div>
+  </section>
+
+  <section class="panel pad stack" aria-label="Groups by slot">
+    <div class="row between"><h3>Show what this slot can read</h3>
+      <div class="seg" role="group" aria-label="Slot" id="slots"><button type="button" data-s="all" aria-pressed="true">Every slot</button><button type="button" data-s="u" aria-pressed="false">1 Universe</button><button type="button" data-s="a" aria-pressed="false">2 Alpha</button><button type="button" data-s="p" aria-pressed="false">3 Portfolio</button><button type="button" data-s="r" aria-pressed="false">4 Risk</button><button type="button" data-s="e" aria-pressed="false">5 Execution</button></div></div>
+    <table id="ns">
+      <tr><th class="td h">Group</th><th class="td h">Example field · meaning · unit</th><th class="td h">In this strategy</th><th class="td h">Unknown when</th><th class="td h" title="Universe">U</th><th class="td h" title="Alpha">A</th><th class="td h" title="Portfolio">P</th><th class="td h" title="Risk">R</th><th class="td h" title="Execution">E</th></tr>
+      <tr data-in="u a p r e"><td class="td"><span class="ns">row</span><div class="small mute">The stock's data row at the previous close</div></td>
+        <td class="td"><span class="mono">row.atr_14_pct</span>: the average daily range over 14 sessions, gaps included, as a percent of the close. <i>Percent</i>: 3.52 means 3.52%.</td>
+        <td class="td">Rules can read only the fields the Universe query lists: <span class="mono small">ticker, rs_rating, atr_14_pct, closeunadj, breakout_signal, price_above_sma50d</span>, plus <span class="mono small">row.in_universe</span>.</td>
+        <td class="td">The data has no value for it on that date.</td>
+        <td class="td y">✓</td><td class="td y">✓</td><td class="td y">✓</td><td class="td y">✓</td><td class="td y">✓</td></tr>
+      <tr data-in="a p r"><td class="td"><span class="ns">pos</span><div class="small mute">The position you hold in this stock</div></td>
+        <td class="td"><span class="mono">pos.r</span>: the gain in units of the first risk, (last close − entry price) ÷ (entry price − first stop). <i>Ratio</i>: 2 means 2<span class="term" data-t="r">R</span>.</td>
+        <td class="td">r2 and r3 read it. RBRK on 06-10: (93.15 − 99.85) ÷ 7.03 = −0.95. <span class="tag ex">Example values</span></td>
+        <td class="td">No first stop yet. And when you don't hold the stock: then every <span class="mono">pos</span> field is unknown except <span class="mono">is_open</span> (false), <span class="mono">quantity</span> and <span class="mono">weight</span> (0).</td>
+        <td class="td no">–</td><td class="td y">✓</td><td class="td y">✓</td><td class="td y">✓</td><td class="td no">–</td></tr>
+      <tr data-in="p"><td class="td"><span class="ns">cand</span><div class="small mute">The stock's live insight from Alpha</div></td>
+        <td class="td"><span class="mono">cand.confidence</span>: the confidence the insight carries. <i>Fraction</i>, 0 to 1.</td>
+        <td class="td">a1 sets it to RS rating ÷ 100. No rule reads it. <span class="mono">cand.weight</span> is always unknown here: a1 sets no weight.</td>
+        <td class="td">The stock has no live insight, for example a holding whose insight ran out.</td>
+        <td class="td no">–</td><td class="td no">–</td><td class="td y">✓</td><td class="td no">–</td><td class="td no">–</td></tr>
+      <tr data-in="p r"><td class="td"><span class="ns">sym</span><div class="small mute">What the strategy remembers about this stock</div></td>
+        <td class="td"><span class="mono">sym.cooldown_active</span>: a <span class="term" data-t="cooldown">cooldown</span> is running for this stock. <i>True or false</i>.</td>
+        <td class="td">p1 reads it, so a stock r0 or r4 sold isn't bought back while it runs.</td>
+        <td class="td">Never: false when there is no cooldown. Its neighbour <span class="mono">sym.days_since_exit</span> is unknown until the stock is first sold.</td>
+        <td class="td no">–</td><td class="td no">–</td><td class="td y">✓</td><td class="td y">✓</td><td class="td no">–</td></tr>
+      <tr data-in="p r e"><td class="td"><span class="ns">acct</span><div class="small mute">The whole account</div></td>
+        <td class="td"><span class="mono">acct.equity</span>: cash plus holdings at the last close. <i>Dollars</i>.</td>
+        <td class="td">p1 sizes from it: $100,000 × 1% = $1,000 of risk on 06-03. <span class="tag ex">Example values</span></td>
+        <td class="td">Rarely. <span class="mono">acct.slots_free</span> is unknown when no most-positions limit is set; this strategy sets 6.</td>
+        <td class="td no">–</td><td class="td no">–</td><td class="td y">✓</td><td class="td y">✓</td><td class="td y">✓</td></tr>
+      <tr data-in="p r e"><td class="td"><span class="ns">order</span><div class="small mute">This stock's orders</div></td>
+        <td class="td"><span class="mono">order.is_pending</span>: an order for this stock is still waiting. <i>True or false</i>.</td>
+        <td class="td">p1 won't size a stock with an order waiting.</td>
+        <td class="td"><span class="mono">order.side</span> (buy or sell) is known only in Execution; Portfolio and Risk see it as unknown.</td>
+        <td class="td no">–</td><td class="td no">–</td><td class="td y">✓</td><td class="td y">✓</td><td class="td y">✓</td></tr>
+      <tr data-in="p r"><td class="td"><span class="ns">grp</span><div class="small mute">The stock's group, such as its sector</div></td>
+        <td class="td"><span class="mono">grp.sector_positions</span>: how many holdings share this stock's group. <i>Count</i>.</td>
+        <td class="td"><b>None here.</b> <span class="mono">grp</span> fields exist only when the allocation declares a group limit; this strategy has none.</td>
+        <td class="td">The stock has no value for the group field.</td>
+        <td class="td no">–</td><td class="td no">–</td><td class="td y">✓</td><td class="td y">✓</td><td class="td no">–</td></tr>
+      <tr data-in="u a p r e"><td class="td"><span class="ns">param</span><div class="small mute">A <span class="term" data-t="param">parameter</span></div></td>
+        <td class="td"><span class="mono">param.stop_atr</span>: how many ATRs below the entry the first stop sits. <i>Number</i>.</td>
+        <td class="td">2, read by p1 and by r1 through <span class="mono">def.stop_distance</span>. <a href="Overview.html">All three parameters</a></td>
+        <td class="td">Never.</td>
+        <td class="td y">✓</td><td class="td y">✓</td><td class="td y">✓</td><td class="td y">✓</td><td class="td y">✓</td></tr>
+      <tr data-in="u a p r e"><td class="td"><span class="ns">def</span><div class="small mute">A <span class="term" data-t="def">definition</span></div></td>
+        <td class="td"><span class="mono">def.stop_distance</span>: entry price × ATR% × stop_atr ÷ 100. <i>Dollars a share</i>.</td>
+        <td class="td">r1 sets the stop at entry price − stop_distance. RBRK: $99.85 − $7.03 = $92.82. <span class="tag ex">Example values</span></td>
+        <td class="td">Any value inside it is. It reads <span class="mono">pos</span>, so it only works in slots that can read <span class="mono">pos</span>.</td>
+        <td class="td y">✓</td><td class="td y">✓</td><td class="td y">✓</td><td class="td y">✓</td><td class="td y">✓</td></tr>
+      <tr data-in="u a p r e"><td class="td"><span class="ns">mkt</span><div class="small mute">The whole market, one row a day</div></td>
+        <td class="td"><span class="mono">mkt.s_breadth50</span>: a market breadth reading from the market-regime table, scaled 0 to 1; <span class="mono">s_breadth50_raw</span> is unscaled. <i>Number</i>.</td>
+        <td class="td">Not read by this strategy.</td>
+        <td class="td">There is no market row for the data date.</td>
+        <td class="td y">✓</td><td class="td y">✓</td><td class="td y">✓</td><td class="td y">✓</td><td class="td y">✓</td></tr>
+      <tr data-in="u a p r e"><td class="td"><span class="ns">regime</span><div class="small mute">The confirmed market regime</div></td>
+        <td class="td"><span class="mono">regime.on</span>: the regime is on. <i>True or false</i>.</td>
+        <td class="td"><b>None here.</b> Readable only when the strategy declares a regime block; this one doesn't.</td>
+        <td class="td">–</td>
+        <td class="td y">✓</td><td class="td y">✓</td><td class="td y">✓</td><td class="td y">✓</td><td class="td y">✓</td></tr>
+    </table>
+  </section>
+
+  <section class="truth stack" aria-label="Common mistakes" style="gap:6px">
+    <p><b>A rule can't read a column the query only filters on.</b> The query filters on <span class="mono">adv20_dollar</span>, but doesn't list it under its fields. A Risk rule that reads <span class="mono">row.adv20_dollar</span> gets this from Check: <span class="mono">row.adv20_dollar does not exist</span>. Add it to the query's fields first.</p>
+    <p><b>Every value is as of the previous close.</b> Decisions are made before the open, so <span class="mono">pos.last_price</span> is yesterday's close, not today's price. <span class="term" data-t="decision">Why?</span></p>
+  </section>
+
+  <p class="source">Source: groups per slot <a href="https://github.com/SigmaRail/sigmarail/blob/main/packages/sigmarail-spec/src/sigmarail_spec/rules/slots.py">rules/slots.py</a>, <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0006-slot-no-match.md">ADR 0006</a> · state fields <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0012-strategy-state.md">ADR 0012</a> and <span class="mono">STATE_FIELDS</span> in <a href="https://github.com/SigmaRail/sigmarail/blob/main/packages/sigmarail-spec/src/sigmarail_spec/document.py">document.py</a> · <span class="mono">row</span> = the query's fields (<span class="mono">row_catalog</span>, same file) · market and regime <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0033-market-regime-and-drawdown-pause.md">ADR 0033</a> · groups <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/0045-group-limits.md">ADR 0045</a> · titles, units and meanings served from the Spec: ADR 0082 (<a href="https://github.com/SigmaRail/sigmarail/pull/676">#676</a>)</p>
+</div>
+<script src="walk.js"></script>
+<script>
+{
+const seg=document.getElementById('slots');
+seg.addEventListener('click',e=>{const bt=e.target.closest('button');if(!bt)return;
+  for(const x of seg.children)x.setAttribute('aria-pressed',x===bt);
+  const s=bt.dataset.s;
+  for(const tr of document.querySelectorAll('#ns tr[data-in]'))tr.hidden=s!=='all'&&!tr.dataset.in.split(' ').includes(s);});
+}
+</script>
+</body></html>
