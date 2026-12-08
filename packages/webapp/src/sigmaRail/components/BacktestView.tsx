@@ -62,7 +62,7 @@ import { AssetAllocationTreemap } from "./workbench/AssetAllocationTreemap";
 import { PortfolioExposurePanel } from "./workbench/PortfolioExposurePanel";
 import { RollingStatsMatrix } from "./workbench/RollingStatsMatrix";
 import { RunIdDetails } from "./RunIdDetails";
-import { annualReturnLabel, metricDefinition, RunVerdict } from "./RunVerdict";
+import { annualReturnLabel, metricDefinition, RunVerdict, sessionAnnualisedLabel } from "./RunVerdict";
 import { RunFilterBar, type RunFilters, INITIAL_RUN_FILTERS } from "./RunFilterBar";
 import { RunScreenerTable } from "./RunScreenerTable";
 import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
@@ -614,7 +614,7 @@ function ReportPanel({
                     title={metricDefinition(report, key)}
                   >
                     <div className="text-[10px] text-ink-muted">
-                      {key === "annual_return" ? annualReturnLabel(report) : metricLabel(key)}
+                      {key === "annual_return" ? annualReturnLabel(report) : (sessionAnnualisedLabel(report, key) ?? metricLabel(key))}
                     </div>
                     <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-ink">
                       {formatMetricValue(key, value)}
