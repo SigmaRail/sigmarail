@@ -54,7 +54,8 @@ entities:
     definition: >
       Existing strategy_runs.win_rate unit fraction from LEAN portfolio statistics.
       Retains the source population and outcome classification; it is not the
-      positive-gross-PnL closed-record fraction. Fees are reported separately.
+      positive-gross-PnL closed-record fraction. LEAN counts each closing fill as a win
+      when its realized P&L less twice that fill's fee is above zero.
     narrative: >
       The sanitized reference has approximately 26 percent portfolio wins versus
       31 of 101 closed records (approximately 30.69 percent). Do not compare these
