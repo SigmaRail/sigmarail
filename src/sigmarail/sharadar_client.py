@@ -65,7 +65,7 @@ def _get(url: str, params: Dict[str, Any], *, timeout: float, what: str, **kwarg
                     raise SharadarDownloadError(f"Sharadar request {what} failed: HTTP {status} {response.reason}")
                 return response
             failure = f"HTTP {status} {response.reason}"
-        except (requests.ConnectionError, requests.Timeout) as exc:
+        except (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError) as exc:
             failure = type(exc).__name__
         delay = min(RETRY_MAX_SLEEP_SECONDS, RETRY_BASE_SECONDS * 2 ** (attempt - 1))
         if attempt >= RETRY_ATTEMPTS or _clock() - started + delay > RETRY_BUDGET_SECONDS:

@@ -209,3 +209,18 @@ def test_a_client_error_is_not_retried(mock_get, tmp_path, no_wait):
     with pytest.raises(SharadarDownloadError, match="HTTP 401 Unauthorized"):
         _download(tmp_path)
     assert mock_get.call_count == 1 and no_wait == []
+
+
+@patch("sigmarail.sharadar_client.requests.get")
+def test_the_bulk_zip_download_retries_too(mock_get, tmp_path, no_wait):
+    import io, zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("SEP.csv", "ticker,date,close\nAAPL,2026-12-04,1.0\n")
+    ok = _Response(200)
+    ok.headers, ok.content = {"Content-Type": "application/zip"}, buf.getvalue()
+    mock_get.side_effect = [requests.exceptions.ChunkedEncodingError("cut"), _Response(503), ok]
+    n = download_table_with_pagination("SEP", tmp_path / "SEP.csv", api_key="secret-key",
+                                       params={"years": 5}, base_url="https://api.sharadar.com/v1.0")
+    assert n == 1 and no_wait == [2.0, 4.0]
+    assert all(call.kwargs["allow_redirects"] for call in mock_get.call_args_list)
