@@ -191,60 +191,26 @@ jobs:
         run: python -m pytest --sigmarail-clickhouse
 
   # Jobs below use !cancelled(), not always(), so a run replaced by a newer push stops
-  # them too (#479). always() kept a superseded run's self-hosted LEAN jobs queued and
-  # running for 40 minutes while the PR's new run waited for the concurrency group.
+  # them too (#479).
   lean-smoke:
-    # Runs on the self-hosted workstation, which caches the 19 GB custom LEAN image.
-    # Do not expose the self-hosted runner to pull requests from forks.
+    # GitHub-hosted since the slim LEAN image (#180, #214): it pulls in about a minute, so
+    # the LEAN jobs no longer run on the staging workstation. A fresh VM per job, so there is
+    # no Docker slot to take and no leftover test container to remove.
     needs: [changes, unit]
     if: >-
       !cancelled()
       && needs.changes.outputs.lean == 'true'
       && (needs.unit.result == 'success' || needs.unit.result == 'skipped')
-      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: [self-hosted, macOS, ARM64, lean]
-    timeout-minutes: 105  # up to 60 min waiting for the Docker slot (#197)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     permissions:
       contents: read
     env:
-      LEAN_IMAGE: ghcr.io/sigmarail/lean/lean-clickhouse@sha256:ebc5b51cf7f277cd9514be21409b38fd4766f783d153b9a32c30fe9e6bb93402
+      # Pinned by digest; the backtest worker's default in deploy/compose.primary.yml matches
+      # (tests/test_lean_image_pin.py). Rollback pin: the full image
+      # sha256:ebc5b51cf7f277cd9514be21409b38fd4766f783d153b9a32c30fe9e6bb93402.
+      LEAN_IMAGE: ghcr.io/sigmarail/lean/lean-clickhouse@sha256:b28686a3a29c7ff27bb5cd5acc7bc1408155078294d8b3b73e7dd6b523450b45
     steps:
-      - name: Prepare isolated Docker credentials
-        run: |
-          docker_config_dir="$RUNNER_TEMP/sigmarail-docker-auth-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          mkdir -p "$docker_config_dir"
-          # A non-empty auth map prevents Docker CLI from auto-selecting the
-          # runner's Docker Desktop Keychain helper for this temporary config.
-          # Preserve the installed Compose plugin, which otherwise becomes
-          # undiscoverable when DOCKER_CONFIG points to this temporary directory.
-          compose_plugin_path="$(docker info --format '{{range .ClientInfo.Plugins}}{{if eq .Name "compose"}}{{.Path}}{{end}}{{end}}')"
-          if [ -z "$compose_plugin_path" ] || [ ! -x "$compose_plugin_path" ]; then
-            echo "Docker Compose v2 plugin was not found in the runner's Docker CLI configuration."
-            exit 1
-          fi
-          python3.11 - "$docker_config_dir/config.json" "$(dirname "$compose_plugin_path")" <<'PY'
-          import json
-          import sys
-
-          with open(sys.argv[1], "w", encoding="utf-8") as config:
-              json.dump({"auths": {"ghcr.io": {}}, "cliPluginsExtraDirs": [sys.argv[2]]}, config)
-          PY
-          printf 'DOCKER_CONFIG=%s\n' "$docker_config_dir" >> "$GITHUB_ENV"
-          DOCKER_CONFIG="$docker_config_dir" docker compose version
-
-      - name: Remove test containers left by cancelled runs
-        # This runner takes one job at a time, so any test container still
-        # running now was abandoned and holds Docker memory (AGENTS.md, test containers).
-        # Same commands as scripts/docker-test-cleanup.sh; this step runs before checkout.
-        run: |
-          stale=$(docker ps -aq --filter label=org.sigmarail.purpose=test)
-          if [ -n "$stale" ]; then docker rm -f -v $stale; fi
-          docker network ls --format '{{.Name}}' | grep '^sigmarail-test-' | xargs -r docker network rm || true
-          # A Docker slot a cancelled CI run took (scripts/docker-slot.sh, #197). Only CI's
-          # own (owner ci-*): a live backtest's or a local run's slot is left alone.
-          owner=$(docker network inspect sigmarail-lean-slot --format '{{index .Labels "org.sigmarail.slot.owner"}}' 2>/dev/null || true)
-          case "$owner" in ci-*) docker network rm sigmarail-lean-slot || true ;; esac
-
       - name: Check out SigmaRail
         uses: actions/checkout@v4
         with:
@@ -252,7 +218,7 @@ jobs:
 
       - name: Read custom LEAN revision pinned by Spec
         id: lean-revision
-        run: python3.11 -c 'import json; print("revision=" + json.load(open("packages/sigmarail-spec/spec/sources.lock.json"))["sources"]["lean"]["revision"])' >> "$GITHUB_OUTPUT"
+        run: python3 -c 'import json; print("revision=" + json.load(open("packages/sigmarail-spec/spec/sources.lock.json"))["sources"]["lean"]["revision"])' >> "$GITHUB_OUTPUT"
 
       - name: Check out the pinned custom LEAN source
         uses: actions/checkout@v4
@@ -263,40 +229,40 @@ jobs:
           token: ${{ github.token }}
           persist-credentials: false
 
-      - name: Locate Turnip Python 3.11
-        id: local-python
-        run: echo "python-path=$(command -v python3.11)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        id: setup-python
+        with:
+          python-version: "3.11"
+          cache: pip
 
       - name: Install SigmaRail, Studio, and LEAN CLI dependencies
         run: >-
-          python3.11 -m pip install
+          python -m pip install
           -e 'packages/sigmarail-spec[build,test]'
           -e ".[dev]"
           -e "./studio[dev]"
           -r trading_lab/requirements.txt
           lean==1.0.229
 
+      - name: Restore the synthetic test database snapshot
+        uses: actions/cache@v4
+        with:
+          path: .ci-cache/test-db
+          key: test-db-v1-${{ hashFiles('src/sigmarail/**', 'studio/screens/schema.py', 'studio/screens/sql/schema/**', 'conftest.py', 'docker-compose.test.yml') }}
+
       - name: Pull public, digest-pinned LEAN image
         run: docker pull "$LEAN_IMAGE"
-
-      - name: Take the Docker slot shared with live backtests
-        # #197: never run beside a live LEAN backtest (scripts/docker-slot.sh).
-        run: scripts/docker-slot.sh acquire "ci-$GITHUB_RUN_ID-lean-smoke" 3600
 
       - name: Run LEAN smoke, SPY buy-and-hold reference and corporate actions on synthetic ClickHouse
         env:
           SIGMARAIL_LEAN_SMOKE: "1"
           SIGMARAIL_TRADING_LAB_SOURCE: ${{ github.workspace }}/trading_lab
           SIGMARAIL_SPEC_SOURCE: ${{ github.workspace }}/packages/sigmarail-spec/src
-          SIGMARAIL_STUDIO_PYTHON: ${{ steps.local-python.outputs.python-path }}
-          SIGMARAIL_LEAN_PYTHON: ${{ steps.local-python.outputs.python-path }}
+          SIGMARAIL_STUDIO_PYTHON: ${{ steps.setup-python.outputs.python-path }}
+          SIGMARAIL_LEAN_PYTHON: ${{ steps.setup-python.outputs.python-path }}
           SIGMARAIL_LEAN_IMAGE: ${{ env.LEAN_IMAGE }}
-        # The workstation keeps one database snapshot across runs (see db_snapshot.py).
-        run: SIGMARAIL_TEST_DB_CACHE="$HOME/.cache/sigmarail/test-db" python3.11 -m pytest -s -q tests/test_lean_smoke.py tests/test_v3_lean_spy_reference.py tests/test_v3_lean_corporate_actions.py tests/test_v3_lean_trend_breakout.py tests/test_v3_lean_resting_orders.py tests/test_v3_lean_expression_costs.py --sigmarail-clickhouse --basetemp="$RUNNER_TEMP/lean-smoke"
-
-      - name: Give back the Docker slot
-        if: always()
-        run: scripts/docker-slot.sh release "ci-$GITHUB_RUN_ID-lean-smoke"
+          SIGMARAIL_TEST_DB_CACHE: ${{ github.workspace }}/.ci-cache/test-db
+        run: python -m pytest -s -q tests/test_lean_smoke.py tests/test_v3_lean_spy_reference.py tests/test_v3_lean_corporate_actions.py tests/test_v3_lean_trend_breakout.py tests/test_v3_lean_resting_orders.py tests/test_v3_lean_expression_costs.py --sigmarail-clickhouse --basetemp="$RUNNER_TEMP/lean-smoke"
 
       - name: Upload LEAN smoke logs
         if: failure()
@@ -366,63 +332,34 @@ jobs:
 
   e2e-lean:
     # Scenario 6 of section 7.4: a backtest queued from Studio runs in the custom LEAN
-    # image. Runs on the self-hosted workstation, which has the image; scenarios 1-5 stay
-    # on the GitHub-hosted e2e job. Do not expose the self-hosted runner to forks.
+    # image. GitHub-hosted like the e2e job since the slim LEAN image (#180, #214).
     needs: [changes, unit]
     if: >-
       !cancelled()
       && needs.changes.outputs.e2e_lean == 'true'
       && (needs.unit.result == 'success' || needs.unit.result == 'skipped')
-      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: [self-hosted, macOS, ARM64, lean]
-    timeout-minutes: 105  # up to 60 min waiting for the Docker slot (#197)
+    # Pinned: Playwright 1.57 can't install Chromium on ubuntu-latest (26.04).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     permissions:
       contents: read
     env:
-      LEAN_IMAGE: ghcr.io/sigmarail/lean/lean-clickhouse@sha256:ebc5b51cf7f277cd9514be21409b38fd4766f783d153b9a32c30fe9e6bb93402
+      LEAN_IMAGE: ghcr.io/sigmarail/lean/lean-clickhouse@sha256:b28686a3a29c7ff27bb5cd5acc7bc1408155078294d8b3b73e7dd6b523450b45
     steps:
-      - name: Prepare isolated Docker credentials
-        run: |
-          docker_config_dir="$RUNNER_TEMP/sigmarail-docker-auth-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          mkdir -p "$docker_config_dir"
-          # A non-empty auth map prevents Docker CLI from auto-selecting the
-          # runner's Docker Desktop Keychain helper for this temporary config.
-          # Preserve the installed Compose plugin, which otherwise becomes
-          # undiscoverable when DOCKER_CONFIG points to this temporary directory.
-          compose_plugin_path="$(docker info --format '{{range .ClientInfo.Plugins}}{{if eq .Name "compose"}}{{.Path}}{{end}}{{end}}')"
-          if [ -z "$compose_plugin_path" ] || [ ! -x "$compose_plugin_path" ]; then
-            echo "Docker Compose v2 plugin was not found in the runner's Docker CLI configuration."
-            exit 1
-          fi
-          python3.11 - "$docker_config_dir/config.json" "$(dirname "$compose_plugin_path")" <<'PY'
-          import json
-          import sys
-
-          with open(sys.argv[1], "w", encoding="utf-8") as config:
-              json.dump({"auths": {"ghcr.io": {}}, "cliPluginsExtraDirs": [sys.argv[2]]}, config)
-          PY
-          printf 'DOCKER_CONFIG=%s\n' "$docker_config_dir" >> "$GITHUB_ENV"
-          DOCKER_CONFIG="$docker_config_dir" docker compose version
-
-      - name: Remove test containers left by cancelled runs
-        # This runner takes one job at a time, so any test container still
-        # running now was abandoned and holds Docker memory (AGENTS.md, test containers).
-        # Same commands as scripts/docker-test-cleanup.sh; this step runs before checkout.
-        run: |
-          stale=$(docker ps -aq --filter label=org.sigmarail.purpose=test)
-          if [ -n "$stale" ]; then docker rm -f -v $stale; fi
-          docker network ls --format '{{.Name}}' | grep '^sigmarail-test-' | xargs -r docker network rm || true
-          # A Docker slot a cancelled CI run took (scripts/docker-slot.sh, #197). Only CI's
-          # own (owner ci-*): a live backtest's or a local run's slot is left alone.
-          owner=$(docker network inspect sigmarail-lean-slot --format '{{index .Labels "org.sigmarail.slot.owner"}}' 2>/dev/null || true)
-          case "$owner" in ci-*) docker network rm sigmarail-lean-slot || true ;; esac
-
-      - name: Check out SigmaRail
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
       - name: Install SigmaRail for the ClickHouse seed
-        run: python3.11 -m pip install -e 'packages/sigmarail-spec' -e . -e ./studio
+        run: python -m pip install -e 'packages/sigmarail-spec' -e . -e ./studio
+      - name: Restore the synthetic test database snapshot
+        uses: actions/cache@v4
+        with:
+          path: .ci-cache/test-db
+          key: test-db-v1-${{ hashFiles('src/sigmarail/**', 'studio/screens/schema.py', 'studio/screens/sql/schema/**', 'conftest.py', 'docker-compose.test.yml') }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -431,19 +368,16 @@ jobs:
       - name: Install workspace dependencies and Chromium
         run: |
           pnpm install --frozen-lockfile
-          pnpm --filter webapp exec playwright install chromium
+          pnpm --filter webapp exec playwright install --with-deps chromium
       - name: Pull public, digest-pinned LEAN image
         run: docker pull "$LEAN_IMAGE"
       - name: Build the stack with its backtest worker and run the LEAN scenario
         env:
-          SIGMARAIL_E2E_PYTHON: python3.11
+          SIGMARAIL_E2E_PYTHON: python
           SIGMARAIL_LEAN_IMAGE: ${{ env.LEAN_IMAGE }}
+          SIGMARAIL_TEST_DB_CACHE: ${{ github.workspace }}/.ci-cache/test-db
           TMPDIR: ${{ runner.temp }}
-          # The workstation's Docker is shared with local runs and the live stack's
-          # backtests: wait for the test slot instead of failing (scripts/e2e-local.sh).
-          SIGMARAIL_TEST_SLOT_WAIT: "3600"
-        # The workstation keeps one database snapshot across runs (see db_snapshot.py).
-        run: SIGMARAIL_TEST_DB_CACHE="$HOME/.cache/sigmarail/test-db" scripts/e2e-local.sh --lean
+        run: scripts/e2e-local.sh --lean
       - name: Upload traces and stack logs
         if: failure()
         uses: actions/upload-artifact@v4

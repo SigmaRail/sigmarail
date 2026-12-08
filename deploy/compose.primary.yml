@@ -129,7 +129,7 @@ services:
       # (SigmaRail/Lean 5c0e550: raw daily_prices bars with Sharadar factor and map
       # files, #67). Without it the runner falls back to the mutable lean-local:latest.
       # Change it together with LEAN_IMAGE in .github/workflows/ci.yml.
-      LEAN_IMAGE: ${SIGMARAIL_LEAN_IMAGE:-ghcr.io/sigmarail/lean/lean-clickhouse@sha256:ebc5b51cf7f277cd9514be21409b38fd4766f783d153b9a32c30fe9e6bb93402}
+      LEAN_IMAGE: ${SIGMARAIL_LEAN_IMAGE:-ghcr.io/sigmarail/lean/lean-clickhouse@sha256:b28686a3a29c7ff27bb5cd5acc7bc1408155078294d8b3b73e7dd6b523450b45}
       # Backtest containers join this Compose network and call Django directly;
       # the host-published API port is intentionally loopback-only.
       SIGMARAIL_API_URL: http://backend:80
