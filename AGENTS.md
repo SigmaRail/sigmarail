@@ -63,26 +63,34 @@ The root `spec/` contains SigmaRail implementation manifests. The package's
 
 ## Development cycle
 
-A small standing team, one session per role: Lead, Studio developer, Platform developer, Product
-designer, Architect and Operator ([ADR 0085](docs/adr/0085-standing-team-and-live-review.md),
-amending [ADR 0065](docs/adr/0065-two-issue-threads-and-owner-approvals.md)). The Lead holds the
-only queue, runs the `cycle` and `research-cycle` skills, and gives each role its next item. In
-flight at once: one design record and at most two builds, one Studio and one Platform. Every role
-follows these rules:
+A small standing team, one session per role ([ADR 0085](docs/adr/0085-standing-team-and-live-review.md),
+amending [ADR 0065](docs/adr/0065-two-issue-threads-and-owner-approvals.md)):
+
+- **Lead:** holds the only queue, runs the `cycle` and `research-cycle` skills, gives each role its
+  next item, routes owner feedback, merges. Never builds.
+- **Developer:** all code, following the `quant-developer` or `data-engineer` playbook by area; runs
+  port 4300.
+- **Product designer:** UI quality; reviews on 4300.
+- **Architect:** one design record at a time, process changes, and domain truth: teaching text says
+  what the runtime really does (checked with a `lean-quant-expert` subagent when in doubt).
+- **Operator:** production only.
+
+Fresh subagents do the independent checks: reviewer, spec-checker, scope-critic, verifier,
+ci-triage, focused-test, repo-search. The research desk (researcher, risk, execution-analyst,
+validator) is dormant until the Lead runs a research cycle. In flight at once: one design record
+and one build. Every role follows these rules:
 
 - **One item, end to end.** Its done criteria are the contract. Anything found outside them
   becomes a new issue for the Lead to queue, not extra work. Don't start work or open a design
   record the Lead didn't give you.
-- **Role files are playbooks.** Follow your `.claude/agents/` file (architect, quant-developer,
-  data-engineer, researcher, product-designer). Run checks (scope-critic, spec-checker, reviewer,
-  verifier, risk, execution-analyst, validator) as fresh subagents given only their brief; never
-  check your own work in your own context.
+- **Role files are playbooks.** Follow your `.claude/agents/` file for the step you are on. Run
+  checks as fresh subagents given only their brief; never check your own work in your own
+  context.
 - **Review live on port 4300.** It serves one branch's Vite dev server against the live backend,
-  at turnip:8445 on the tailnet (#690). The Studio developer runs it and hands it over on request.
-  When a build has something to see, put it there with a draft pull request and message the
+  at turnip:8445 on the tailnet (#690). The Developer runs it. When a build has something to see, put it there with a draft pull request and message the
   reviewers: the Product designer always, the Architect for Spec or record text, the Lead in one
   line. Reviewers reply to the developer within the hour; fix live and ping again.
-- **Talk to each other directly** about the item at hand, in short messages with links. Decisions
+- **Everyone talks to everyone directly** about the item at hand, in short messages with links. Decisions
   go on the issue or pull request. Owner feedback goes to the Lead, who routes it to the owning
   role within minutes; the Lead never builds.
 - **No one waits on the owner.** Decide, act, and report what you did. Never end a turn waiting:
