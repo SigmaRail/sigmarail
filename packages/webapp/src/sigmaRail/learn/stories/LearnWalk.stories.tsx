@@ -167,7 +167,7 @@ function Walk({ learnOn, tourStep, user }: WalkArgs) {
         {tourStep != null ? <AutoTour step={tourStep} /> : null}
         <div className="flex h-screen flex-col bg-surface text-ink">
           <Nav route={route} go={setRoute} />
-          <LearnSurface>
+          <LearnSurface mainClassName="min-h-0 min-w-0 flex-1 overflow-auto">
             <Screen route={route} go={setRoute} />
           </LearnSurface>
         </div>

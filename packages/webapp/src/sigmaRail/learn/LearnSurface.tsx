@@ -27,7 +27,16 @@ function findTarget(root: HTMLElement, target: string): HTMLElement | null {
  * or a tour runs, the explanation sidecar on the right. The sidecar pushes the content aside;
  * it never covers it. Outside Learn mode this renders the content and nothing else.
  */
-export function LearnSurface({ children, className }: { children: ReactNode; className?: string }) {
+export function LearnSurface({
+  children,
+  className,
+  mainClassName = "flex min-h-0 min-w-0 flex-1 flex-col",
+}: {
+  children: ReactNode;
+  className?: string;
+  /** Layout of the content column; by default a flex column, like the page it wraps. */
+  mainClassName?: string;
+}) {
   const learn = useLearn();
   const mainRef = useRef<HTMLDivElement>(null);
   const enabled = Boolean(learn?.enabled);
@@ -109,7 +118,7 @@ export function LearnSurface({ children, className }: { children: ReactNode; cla
         ref={mainRef}
         data-learn-surface={enabled ? "on" : "off"}
         data-testid="learn-main"
-        className="min-h-0 min-w-0 flex-1 overflow-auto"
+        className={mainClassName}
       >
         {children}
       </div>
