@@ -73,6 +73,10 @@ export const FIXED_BEHAVIOUR: Record<V3SlotKey, FixedBehaviour[]> = {
       text: "A holding the query no longer returns keeps its row, with row.in_universe false, so later slots can still read it.",
       record: adr("0013", "portfolio-allocation"),
     },
+    {
+      text: "A query row the Universe rules leave out also has row.in_universe false in later slots.",
+      record: null,
+    },
   ],
   alpha: [
     {
@@ -80,7 +84,11 @@ export const FIXED_BEHAVIOUR: Record<V3SlotKey, FixedBehaviour[]> = {
       record: null,
     },
     {
-      text: "A live insight carries over to later decisions until it expires. A new insight for the same symbol replaces it.",
+      text: "A live insight carries over to later decisions until it expires.",
+      record: null,
+    },
+    {
+      text: "A new insight for the same symbol replaces the live one.",
       record: adr("0040", "named-setups", "2"),
     },
   ],
@@ -121,7 +129,7 @@ export const FIXED_BEHAVIOUR: Record<V3SlotKey, FixedBehaviour[]> = {
       record: adr("0033", "market-regime-and-drawdown-pause", "3"),
     },
     {
-      text: "A pause applies from the decision that sets it, and a raise to a holding is held at its current weight while paused.",
+      text: "A pause applies from the decision that sets it. On that decision and every later one while paused, new entries are dropped and a raise to a holding is held at its current weight.",
       record: null,
     },
   ],
@@ -133,6 +141,10 @@ export const FIXED_BEHAVIOUR: Record<V3SlotKey, FixedBehaviour[]> = {
     {
       text: "A weight target placed as a stop or limit order is sized at its stop or limit price instead.",
       record: adr("0028", "resting-session-orders", "2"),
+    },
+    {
+      text: "If that sizing gives zero shares or the other side, no order is placed; the decision record marks it side_changed.",
+      record: adr("0050", "order-side", "3"),
     },
     {
       text: "A weight target other than 0 for a symbol with no close for the data date isn't placed; the decision record marks it unsized. Exits and share targets are placed without a price.",
