@@ -38,6 +38,7 @@ Records: <1–3 paths in docs/adr or docs/architecture>.
 Work folder: ~/FinanceProjects/sigmarail, on the goal branch; never switch its branch. Files you may change: <your area's paths>. Anything else becomes a new issue for the Lead.
 Commit: only your own paths, `git commit -- <files>`; never `git add -A` or `git commit -a`; never push, merge or touch the pull request.
 Review: when there is something to see on port 4300 (turnip:8445), message the Product designer, the Architect for Spec or record text, and me in one line. Talk to them directly; decisions go on the pull request.
+Tests: locally, only the tests for the files you change, on one worker (jest --maxWorkers=1, pytest without -n); CI runs the full suite. No local e2e, Playwright, lean-smoke or full --sigmarail-clickhouse runs unless I ask.
 Checks: run the spec-checker as a fresh subagent given only its brief.
 Deliver: focused tests pass, your paths committed, your reviewers say usable; then tell me with the status block.
 Hard stop: 3 attempts on one failure or 2 hours; stop and report with the status block.
@@ -94,6 +95,7 @@ Report to the owner in a few plain lines: what changed in the product. Per-issue
 ## Rules the Lead keeps
 
 - **One queue, standing roles.** Nothing starts outside the queue; at most one record and one goal are in flight. You never build or design.
+- **CI runs the full suite** (owner, 2026-12-08). Developers run only the tests for their changed files, on one worker. For a CI failure, run `ci-triage` first; ask for one local e2e, Playwright, lean-smoke or full `--sigmarail-clickhouse` run only when it can't explain the failure.
 - **Merge on green** after review; never merge red. Findings on an already merged pull request become new issues.
 - **Never wait on the owner.** Report decisions and results; the owner redirects when they disagree. Still the owner's (ADR 0065 rule 8): live trading, Validator overrides, deleting stored price history, resuming a job the owner paused, the guidelines and direction. Ask one question at a time, recommendation first, never about a strategy behaviour.
 - **Verify claims** against GitHub or production before acting.

@@ -56,6 +56,10 @@ The root `spec/` contains SigmaRail implementation manifests. The package's
 - Preserve existing changes and inspect status before editing or committing.
 - Follow the nearest component guidance and existing focused validation commands. Tests use
   synthetic data and never touch production ClickHouse. No live broker actions.
+- **No full test suites on the workstation; GitHub CI runs the full suite** (owner, 2026-12-08).
+  Locally, run only the tests for the files you changed, on one worker (jest `--maxWorkers=1`,
+  pytest without `-n`). No local e2e, Playwright, lean-smoke or full `--sigmarail-clickhouse`
+  runs, unless the Lead asks for one to reproduce a CI failure a `ci-triage` couldn't explain.
 - Regenerate Spec artifacts with `packages/sigmarail-spec/tools/build.py` and the LEAN subset with
   `packages/sigmarail-spec/tools/sync_lean_vendor.py`; review generated diffs.
 - Do not commit credentials, local runtime output, or user data.
@@ -159,10 +163,11 @@ containers must be recognisable and removable without touching the live stack.
   `env -u SIGMARAIL_LEAN_IMAGE SIGMARAIL_BUILD_REVISION=<sha> docker compose -p sigmarail -f
   deploy/compose.primary.yml up -d --build --no-deps <services>`. Never the data updater.
 - Data loads and populates run apart from development: the data-updater container runs its own scheduler from a built image and mounts no source. Its image is rebuilt only from `origin/main`, never from the work folder and never while a job runs; until #708 makes `scripts/data-updater.sh` build from a clean export of `origin/main`, nobody runs `data-updater.sh up` or `build`.
-- Run the lean-smoke tests locally with `scripts/lean-smoke-local.sh [image]`. It uses CI's exact
-  command and refuses to start while a test container or LEAN container is running.
+- CI runs the lean-smoke tests. `scripts/lean-smoke-local.sh [image]` runs CI's exact command
+  locally, only when the Lead asks for it to reproduce a CI failure; it refuses to start while a
+  test container or LEAN container is running.
 - The LEAN runtime is the fork `SigmaRail/Lean`. Its working branch is `SigmaRail/master`; `master`
   mirrors upstream QuantConnect. Upstream workflows there need QuantConnect runners and never run.
   Merging to `SigmaRail/master` publishes `ghcr.io/sigmarail/lean/lean-clickhouse:<sha12>`;
-  test a branch first by running `scripts/lean-smoke-local.sh lean-local:<sha>`.
+  test a branch first in CI, or, when the Lead asks, with `scripts/lean-smoke-local.sh lean-local:<sha>`.
 - Source data semantics are in [`docs/architecture/data-sources.md`](docs/architecture/data-sources.md).
