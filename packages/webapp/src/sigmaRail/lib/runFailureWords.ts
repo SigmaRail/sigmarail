@@ -40,15 +40,18 @@ const KINDS: Array<{ test: RegExp; sentence: string | ((m: RegExpMatchArray) => 
   },
 ];
 
+// An absolute path: optional `~` or drive letter, a separator, then at least one folder. Folder
+// names may hold spaces (they end at a separator); the last part stops at a space, quote or colon.
+// The lookbehind keeps URLs and words like "and/or" untouched.
+const LOCAL_PATH =
+  /(?<![\w:/.\\~])(?:~|[A-Za-z]:)?[\\/](?:[^\s"'()<>,:\\/]+(?: [^\s"'()<>,:\\/]+)*[\\/])+[^\s"'()<>,:]*/g;
+
 /** Local file paths in an error, cut to their file name: no user or machine folders shown. */
 export function withoutLocalPaths(text: string): string {
-  return text.replace(
-    /(?:[A-Za-z]:\\|\/(?:Users|home|private|var|tmp|opt|root|Volumes|app|workspace)\/)[^\s"'()<>:,]*/g,
-    (path) => {
-      const name = path.split(/[\\/]/).filter(Boolean).pop();
-      return name ? `…/${name}` : "…";
-    },
-  );
+  return text.replace(LOCAL_PATH, (path) => {
+    const name = path.split(/[\\/]/).filter(Boolean).pop();
+    return name ? `…/${name}` : "…";
+  });
 }
 
 export function failureWords(error: string | null | undefined): FailureWords {

@@ -44,6 +44,11 @@ describe("failed runs in words (#567)", () => {
   it("cuts local paths of every kind to their file name", () => {
     expect(withoutLocalPaths("at /home/runner/work/x/algo.py and C:\\Users\\a\\b.cs")).toBe("at …/algo.py and …/b.cs");
     expect(withoutLocalPaths("see /private/tmp/lean/out/log.txt.")).toBe("see …/log.txt.");
+    expect(withoutLocalPaths('File "/Users/Mark Diggory/code/a.py", line 3')).toBe('File "…/a.py", line 3');
+    expect(withoutLocalPaths("at C:\\Users\\Bob Smith\\a.cs")).toBe("at …/a.cs");
+    expect(withoutLocalPaths("~/code/a.py /LeanCLI/main.py /data/equity/x.csv")).toBe("…/a.py …/main.py …/x.csv");
+    expect(withoutLocalPaths("in /Lean/Launcher/Program.cs:line 12")).toBe("in …/Program.cs:line 12");
+    expect(withoutLocalPaths("see https://host/home/x and/or rc=1")).toBe("see https://host/home/x and/or rc=1");
   });
 });
 
