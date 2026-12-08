@@ -61,7 +61,7 @@
       <li>A stock bought at today's open gets its first stop next session, because Risk sees only positions open before today.</li>
       <li>Selling everything stops the lower rules for that stock today: on 06-11, r1 to r4 were "not checked: r0 already sold it".</li>
       <li>A newly set stop is checked against the previous close in the same session.</li>
-      <li><span class="term" data-t="r">R</span> needs the first stop, so on the session r1 sets it, r2 and r3 are <span class="term" data-t="unknown">unknown</span> and don't fire. <a class="small" href="Unknown.html">Unknown values</a></li>
+      <li><span class="term" data-t="r">R</span> needs the first stop. On the session r1 sets it, Risk checks r0, r2 and r3 again with the new stop, so R is known and r2 and r3 come out false. Run 4e0c5bef was made before that second check, so it shows them as <span class="term" data-t="unknown">unknown</span> that session. <a class="small" href="Unknown.html">Unknown values</a></li>
       <li>A sale here overrides Portfolio's target. Part sales round down: <span class="term" data-t="whole">33% of 113 shares is 37</span>.</li>
       <li>Stops are actual traded prices. A <span class="term" data-t="split">split</span> adjusts the stop and the entry price.</li>
     </ul>

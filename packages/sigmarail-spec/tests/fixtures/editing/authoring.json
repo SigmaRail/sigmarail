@@ -108,22 +108,31 @@
         {
           "name": "sessions",
           "required": true,
+          "title": "Sessions",
+          "unit": "sessions",
+          "meaning": "How many sessions the cooldown runs, counting this one.",
           "kind": "expr"
         }
       ],
       "terminal": false,
+      "title": "Start a cooldown",
+      "meaning": "Makes sym.cooldown_active true for this symbol for the given number of sessions, counting this decision. It is only a fact: nothing stops a new entry unless a rule reads it.",
       "doc": null
     },
     {
       "type": "exclude",
       "fields": [],
       "terminal": false,
+      "title": "Exclude",
+      "meaning": "Leaves the query row out of the universe for this decision, even if another rule includes it. A holding left out still runs through the later slots, reading row.in_universe as false.",
       "doc": null
     },
     {
       "type": "exit",
       "fields": [],
       "terminal": true,
+      "title": "Exit the position",
+      "meaning": "Sells the whole position. Later Portfolio rules don't run for the symbol.",
       "doc": "Exit the whole position. Terminal."
     },
     {
@@ -132,16 +141,23 @@
         {
           "name": "fraction",
           "required": true,
+          "title": "Fraction",
+          "unit": "fraction",
+          "meaning": "Share of the position to sell: 0.5 is half, 1 is all.",
           "kind": "expr"
         }
       ],
       "terminal": false,
+      "title": "Sell part of the position",
+      "meaning": "Multiplies the symbol's new target weight, after the allocation, by 1 − fraction. With no new weight, with a share target or without a price, it sells that fraction of the share target or of the position, rounded down to whole shares, so half of one share sells nothing. A full Portfolio exit stays full, and several fractions apply in rule order.",
       "doc": "Exit a fraction of the position. A fraction of 1 is terminal."
     },
     {
       "type": "include",
       "fields": [],
       "terminal": false,
+      "title": "Include",
+      "meaning": "Makes the query row a member of the universe for this decision. A row that any matching rule excludes stays out, even if another includes it.",
       "doc": null
     },
     {
@@ -150,6 +166,9 @@
         {
           "name": "direction",
           "required": true,
+          "title": "Direction",
+          "unit": "text",
+          "meaning": "up, down or flat. Only Portfolio rules that read cand.direction use it.",
           "kind": "enum",
           "values": [
             "up",
@@ -160,25 +179,39 @@
         {
           "name": "period_days",
           "required": true,
+          "title": "Life in sessions",
+          "unit": "sessions",
+          "meaning": "How many decisions the insight lives, counting the one that made it; rounded half to even (2.5 gives 2), at least 1. Sessions, not calendar days.",
           "kind": "expr"
         },
         {
           "name": "confidence",
           "required": false,
+          "title": "Confidence",
+          "unit": "ratio",
+          "meaning": "Optional number that Portfolio rules can read as cand.confidence.",
           "kind": "expr"
         },
         {
           "name": "weight",
           "required": false,
+          "title": "Suggested weight",
+          "unit": "fraction",
+          "meaning": "Optional number that Portfolio rules can read as cand.weight; allocation ignores it.",
           "kind": "expr"
         },
         {
           "name": "setup",
           "required": false,
+          "title": "Setup name",
+          "unit": "text",
+          "meaning": "Optional name of the setup; without it the setup is the rule's id. A position the insight opens keeps it as pos.entry_setup.",
           "kind": "string"
         }
       ],
       "terminal": true,
+      "title": "Emit an insight",
+      "meaning": "Gives the symbol an insight that Portfolio rules read as cand; later Alpha rules don't run for it. By itself an insight buys and sells nothing, and when it ends, or the symbol leaves the universe, nothing is sold.",
       "doc": "Set the symbol's insight. Terminal: later Alpha rules do not run for the symbol (ADR 0040).\n\n    ``setup`` names the setup the insight comes from; without it, the setup is the rule's id."
     },
     {
@@ -187,6 +220,9 @@
         {
           "name": "order_type",
           "required": true,
+          "title": "Order type",
+          "unit": "text",
+          "meaning": "market, limit, stop or stop_limit. stop and stop_limit orders only buy; one that would sell stops the run.",
           "kind": "enum",
           "values": [
             "market",
@@ -198,6 +234,9 @@
         {
           "name": "session",
           "required": true,
+          "title": "When it works",
+          "unit": "text",
+          "meaning": "open for a market order, day for a limit, stop or stop_limit order. The document also accepts market at the close and limit at the open or close, but a run stops on them.",
           "kind": "enum",
           "values": [
             "open",
@@ -208,11 +247,17 @@
         {
           "name": "limit",
           "required": false,
+          "title": "Limit price",
+          "unit": "price",
+          "meaning": "The worst price the order accepts, as traded.",
           "kind": "expr"
         },
         {
           "name": "tif",
           "required": false,
+          "title": "Time in force",
+          "unit": "text",
+          "meaning": "Only day: the order ends with the session.",
           "kind": "enum",
           "values": [
             "day"
@@ -222,16 +267,24 @@
         {
           "name": "stop",
           "required": false,
+          "title": "Buy stop price",
+          "unit": "price",
+          "meaning": "The price that triggers a stop or stop_limit buy, as traded.",
           "kind": "expr"
         },
         {
           "name": "attach_stop",
           "required": false,
+          "title": "Attached stop",
+          "unit": "price",
+          "meaning": "A protective sell stop, as traded, placed once the entry fills. It rests at the broker and sells during the session at the stop, or at the open if the open is below it. A Risk set_stop moves it from the next session.",
           "kind": "expr"
         }
       ],
       "terminal": false,
-      "doc": "Order instructions for a target (ADR 0028 rule 1).\n\n    Each order type rests for the sessions and needs exactly the prices of ``ORDER_TABLE``:\n    ``market`` at the open or close; ``limit`` at the open, close or for the whole ``day``;\n    ``stop`` and ``stop_limit`` for the ``day``. Prices are raw (ADR 0015). ``stop`` and\n    ``stop_limit`` are buy orders: a sell stop is Risk's ``set_stop``. ``attach_stop`` is a\n    protective sell stop that rests once the entry fills."
+      "title": "Place an order",
+      "meaning": "How Execution carries out a target: the order type, when it works and its prices. A run carries out a market order at the open, and a limit, stop or stop_limit order for the day; any other combination stops the run. Every order ends before the next decision. A symbol with an order still working gets no new order.",
+      "doc": "Order instructions for a target (ADR 0028 rule 1).\n\n    Each order type rests for the sessions and needs exactly the prices of ``ORDER_TABLE``:\n    ``market`` at the open or close; ``limit`` at the open, close or for the whole ``day``;\n    ``stop`` and ``stop_limit`` for the ``day``. Prices are raw (ADR 0015). ``stop`` and\n    ``stop_limit`` are buy orders. ``attach_stop`` is the only sell stop that rests at the\n    broker, once the entry fills; Risk's ``set_stop`` moves it, and without it a stop is a value\n    Risk rules compare with the price."
     },
     {
       "type": "pause_entries",
@@ -239,10 +292,15 @@
         {
           "name": "days",
           "required": true,
+          "title": "Calendar days",
+          "unit": "calendar_days",
+          "meaning": "How many calendar days after this decision's date the pause lasts.",
           "kind": "expr"
         }
       ],
       "terminal": false,
+      "title": "Pause new entries",
+      "meaning": "From this decision until the given number of calendar days after it, drops Portfolio targets that open or add to a position; sales still run. A pause already in force is not extended.",
       "doc": "Pause new entries for a number of calendar days (ADR 0033). Exits still run."
     },
     {
@@ -251,10 +309,15 @@
         {
           "name": "price",
           "required": true,
+          "title": "Stop price",
+          "unit": "price",
+          "meaning": "The stop price, as traded (not adjusted).",
           "kind": "expr"
         }
       ],
       "terminal": false,
+      "title": "Set the stop",
+      "meaning": "Records a stop price on the position as pos.stop. It places no order: unless the entry carried an attached stop, a Risk rule must compare the price with pos.stop and exit, and that sale is ordered at this decision and fills as its Execution order does, at the next open for a market order. An attached stop moves to the new price from the next session. Risk rules not yet matched run again on the new stop.",
       "doc": "Set the protective stop. The price is a raw traded price (ADR 0015)."
     },
     {
@@ -263,10 +326,15 @@
         {
           "name": "quantity",
           "required": true,
+          "title": "Shares",
+          "unit": "shares",
+          "meaning": "Number of shares to hold.",
           "kind": "expr"
         }
       ],
       "terminal": false,
+      "title": "Target a share count",
+      "meaning": "Sets how many shares of the symbol to hold.",
       "doc": null
     },
     {
@@ -275,10 +343,15 @@
         {
           "name": "weight",
           "required": true,
+          "title": "Weight",
+          "unit": "fraction",
+          "meaning": "Share of equity to hold: 0.05 is 5%.",
           "kind": "expr"
         }
       ],
       "terminal": false,
+      "title": "Target a weight",
+      "meaning": "Sets how much of equity the symbol should be, before the allocation's limits. Execution turns it into whole shares, rounded down: at the data date's close for a market order, at its own price for a limit or stop order. A rule that matches every decision resizes the holding whenever its weight has drifted.",
       "doc": null
     }
   ],
@@ -761,1115 +834,1863 @@
       ]
     }
   ],
+  "namespaces": [
+    {
+      "ns": "row",
+      "title": "Row",
+      "meaning": "The symbol's screener values for the decision's data date: in Universe, the query row; in later slots, the fields the query returns, plus row.in_universe."
+    },
+    {
+      "ns": "param",
+      "title": "Parameter",
+      "meaning": "The document's own named values, which an optimization may vary."
+    },
+    {
+      "ns": "def",
+      "title": "Definition",
+      "meaning": "The document's own named expressions, written once and read wherever they are used."
+    },
+    {
+      "ns": "pos",
+      "title": "Position",
+      "meaning": "The strategy's open holding of this symbol."
+    },
+    {
+      "ns": "sym",
+      "title": "Symbol history",
+      "meaning": "What happened to this symbol earlier in the run: exits, cooldowns and its last price."
+    },
+    {
+      "ns": "order",
+      "title": "Order",
+      "meaning": "The symbol's latest order and whether it is still working."
+    },
+    {
+      "ns": "acct",
+      "title": "Account",
+      "meaning": "The whole account: equity, cash, open positions, drawdown and pauses."
+    },
+    {
+      "ns": "cand",
+      "title": "Candidate",
+      "meaning": "The symbol's live Alpha insight, as Portfolio rules see it."
+    },
+    {
+      "ns": "grp",
+      "title": "Group",
+      "meaning": "The holdings in the symbol's group, such as its sector, for each group limit of the allocation."
+    },
+    {
+      "ns": "mkt",
+      "title": "Market",
+      "meaning": "The market as a whole on the decision's data date: SPY's trend, breadth, volatility and risk-off signals."
+    },
+    {
+      "ns": "regime",
+      "title": "Regime",
+      "meaning": "Whether the market regime the document declares is on, and its score."
+    }
+  ],
   "fields": [
     {
       "ns": "row",
       "name": "adv20_dollar",
       "type": "number",
       "basis": "none",
-      "description": "Average daily dollar volume over the last 20 sessions: avg(daily_metrics.close * daily_metrics.volume); split-adjusted price x split-adjusted volume equals traded dollars"
+      "description": "Average daily dollar volume over the last 20 sessions: avg(daily_metrics.close * daily_metrics.volume); split-adjusted price x split-adjusted volume equals traded dollars",
+      "title": "Average daily dollar volume, 20 sessions (USD)",
+      "unit": "dollars",
+      "meaning": "Average daily dollar volume over the last 20 sessions: avg(daily_metrics.close * daily_metrics.volume); split-adjusted price x split-adjusted volume equals traded dollars"
     },
     {
       "ns": "row",
       "name": "atr_14",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "ATR 14"
+      "description": "ATR 14",
+      "title": "Average true range, 14 days (price)",
+      "unit": "price",
+      "meaning": "ATR 14"
     },
     {
       "ns": "row",
       "name": "atr_14_pct",
       "type": "number",
       "basis": "none",
-      "description": "ATR_14 as percentage of closing price (e.g. 1.54 = 1.54%)"
+      "description": "ATR_14 as percentage of closing price (e.g. 1.54 = 1.54%)",
+      "title": "Average true range, 14 days, as a percent of close (percent)",
+      "unit": "percent",
+      "meaning": "ATR_14 as percentage of closing price (e.g. 1.54 = 1.54%)"
     },
     {
       "ns": "row",
       "name": "atr_21",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "ATR 21"
+      "description": "ATR 21",
+      "title": "Average true range, 21 days (price)",
+      "unit": "price",
+      "meaning": "ATR 21"
     },
     {
       "ns": "row",
       "name": "atr_5",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "ATR 5"
+      "description": "ATR 5",
+      "title": "Average true range, 5 days (price)",
+      "unit": "price",
+      "meaning": "ATR 5"
     },
     {
       "ns": "row",
       "name": "avg_rs_rating",
       "type": "number",
       "basis": "none",
-      "description": "From industry_group_strength"
+      "description": "From industry_group_strength",
+      "title": "Industry group's average relative strength rating (0-100)",
+      "unit": "percentile",
+      "meaning": "From industry_group_strength"
     },
     {
       "ns": "row",
       "name": "avg_vol_20d",
       "type": "number",
       "basis": "none",
-      "description": "Average volume 20d"
+      "description": "Average volume 20d",
+      "title": "20-day average volume (shares)",
+      "unit": "shares",
+      "meaning": "Average volume 20d"
     },
     {
       "ns": "row",
       "name": "avg_vol_30d",
       "type": "number",
       "basis": "none",
-      "description": "Average volume 30d"
+      "description": "Average volume 30d",
+      "title": "30-day average volume (shares)",
+      "unit": "shares",
+      "meaning": "Average volume 30d"
     },
     {
       "ns": "row",
       "name": "avg_vol_50d",
       "type": "number",
       "basis": "none",
-      "description": "Average volume 50d"
+      "description": "Average volume 50d",
+      "title": "50-day average volume (shares)",
+      "unit": "shares",
+      "meaning": "Average volume 50d"
     },
     {
       "ns": "row",
       "name": "avg_vol_5d",
       "type": "number",
       "basis": "none",
-      "description": "Average volume 5d"
+      "description": "Average volume 5d",
+      "title": "5-day average volume (shares)",
+      "unit": "shares",
+      "meaning": "Average volume 5d"
     },
     {
       "ns": "row",
       "name": "avg_vol_60d",
       "type": "number",
       "basis": "none",
-      "description": "Average volume 60d"
+      "description": "Average volume 60d",
+      "title": "60-day average volume (shares)",
+      "unit": "shares",
+      "meaning": "Average volume 60d"
     },
     {
       "ns": "row",
       "name": "avg_vol_90d",
       "type": "number",
       "basis": "none",
-      "description": "Average volume 90d"
+      "description": "Average volume 90d",
+      "title": "90-day average volume (shares)",
+      "unit": "shares",
+      "meaning": "Average volume 90d"
     },
     {
       "ns": "row",
       "name": "breakout_signal",
       "type": "bool",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "High is a new 90-day high (yes/no)",
+      "unit": "bool",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "category",
       "type": "string",
       "basis": "none",
-      "description": "Security category (Sharadar tickers.category) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none"
+      "description": "Security category (Sharadar tickers.category) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
+      "title": "Security category (text)",
+      "unit": "text",
+      "meaning": "Security category (Sharadar tickers.category) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none"
     },
     {
       "ns": "row",
       "name": "classification_pit",
       "type": "bool",
       "basis": "none",
-      "description": "True when the classification snapshot this row read was observed within one session of its date: observed_on on or after the snapshot date and no later than the next weekday (ADR 0047 rule 4). False for a seed, a backfill, a rewritten row or no snapshot. Never unknown."
+      "description": "True when the classification snapshot this row read was observed within one session of its date: observed_on on or after the snapshot date and no later than the next weekday (ADR 0047 rule 4). False for a seed, a backfill, a rewritten row or no snapshot. Never unknown.",
+      "title": "Sector and industry were known on the day (yes/no)",
+      "unit": "bool",
+      "meaning": "True when the classification snapshot this row read was observed within one session of its date: observed_on on or after the snapshot date and no later than the next weekday (ADR 0047 rule 4). False for a seed, a backfill, a rewritten row or no snapshot. Never unknown."
     },
     {
       "ns": "row",
       "name": "close",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "Close - split adjusted (daily_metrics.close)"
+      "description": "Close - split adjusted (daily_metrics.close)",
+      "title": "Close, split-adjusted (price)",
+      "unit": "price",
+      "meaning": "Close - split adjusted (daily_metrics.close)"
     },
     {
       "ns": "row",
       "name": "closeadj",
       "type": "number",
       "basis": "total_return",
-      "description": "Close - fully adjusted (daily_metrics.closeadj)"
+      "description": "Close - fully adjusted (daily_metrics.closeadj)",
+      "title": "Close, adjusted for splits and dividends (price)",
+      "unit": "price",
+      "meaning": "Close - fully adjusted (daily_metrics.closeadj)"
     },
     {
       "ns": "row",
       "name": "closeunadj",
       "type": "number",
       "basis": "raw",
-      "description": "Close - unadjusted, as traded (Sharadar SEP/SFP closeunadj via daily_prices)"
+      "description": "Close - unadjusted, as traded (Sharadar SEP/SFP closeunadj via daily_prices)",
+      "title": "Close, unadjusted as traded (price)",
+      "unit": "price",
+      "meaning": "Close - unadjusted, as traded (Sharadar SEP/SFP closeunadj via daily_prices)"
     },
     {
       "ns": "row",
       "name": "company_name",
       "type": "string",
       "basis": "none",
-      "description": "Company name (from tickers)"
+      "description": "Company name (from tickers)",
+      "title": "Company name (text)",
+      "unit": "text",
+      "meaning": "Company name (from tickers)"
     },
     {
       "ns": "row",
       "name": "currency",
       "type": "string",
       "basis": "none",
-      "description": "Trading currency (from tickers)"
+      "description": "Trading currency (from tickers)",
+      "title": "Trading currency (text)",
+      "unit": "text",
+      "meaning": "Trading currency (from tickers)"
     },
     {
       "ns": "row",
       "name": "date",
       "type": "string",
       "basis": "none",
-      "description": "Trading date"
+      "description": "Trading date",
+      "title": "Date (date)",
+      "unit": "date",
+      "meaning": "Trading date"
     },
     {
       "ns": "row",
       "name": "ema130d",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "130-day EMA"
+      "description": "130-day EMA",
+      "title": "130-day exponential moving average (price)",
+      "unit": "price",
+      "meaning": "130-day EMA"
     },
     {
       "ns": "row",
       "name": "ema21d",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker's 21st price row; NULL before it (daily_metrics.ema21d)"
+      "description": "21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker's 21st price row; NULL before it (daily_metrics.ema21d)",
+      "title": "21-day exponential moving average (price)",
+      "unit": "price",
+      "meaning": "21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker's 21st price row; NULL before it (daily_metrics.ema21d)"
     },
     {
       "ns": "row",
       "name": "ema30d",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "30-day EMA"
+      "description": "30-day EMA",
+      "title": "30-day exponential moving average (price)",
+      "unit": "price",
+      "meaning": "30-day EMA"
     },
     {
       "ns": "row",
       "name": "ema50d",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker's 50th price row; NULL before it (daily_metrics.ema50d)"
+      "description": "50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker's 50th price row; NULL before it (daily_metrics.ema50d)",
+      "title": "50-day exponential moving average (price)",
+      "unit": "price",
+      "meaning": "50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker's 50th price row; NULL before it (daily_metrics.ema50d)"
     },
     {
       "ns": "row",
       "name": "exchange",
       "type": "string",
       "basis": "none",
-      "description": "Primary exchange (Sharadar tickers.exchange) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none"
+      "description": "Primary exchange (Sharadar tickers.exchange) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
+      "title": "Exchange (text)",
+      "unit": "text",
+      "meaning": "Primary exchange (Sharadar tickers.exchange) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none"
     },
     {
       "ns": "row",
       "name": "famaindustry",
       "type": "string",
       "basis": "none",
-      "description": "Fama-French industry (Sharadar tickers.famaindustry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none"
+      "description": "Fama-French industry (Sharadar tickers.famaindustry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
+      "title": "Fama-French industry (text)",
+      "unit": "text",
+      "meaning": "Fama-French industry (Sharadar tickers.famaindustry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none"
     },
     {
       "ns": "row",
       "name": "high",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "High - split adjusted (daily_metrics.high)"
+      "description": "High - split adjusted (daily_metrics.high)",
+      "title": "High, split-adjusted (price)",
+      "unit": "price",
+      "meaning": "High - split adjusted (daily_metrics.high)"
     },
     {
       "ns": "row",
       "name": "high_30d",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "Highest split-adjusted high over the last 30 price rows of the ticker (daily_metrics.high_30d)"
+      "description": "Highest split-adjusted high over the last 30 price rows of the ticker (daily_metrics.high_30d)",
+      "title": "30-day high (price)",
+      "unit": "price",
+      "meaning": "Highest split-adjusted high over the last 30 price rows of the ticker (daily_metrics.high_30d)"
     },
     {
       "ns": "row",
       "name": "high_52w",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "Highest split-adjusted high over the last 252 price rows of the ticker (daily_metrics.high_52w)"
+      "description": "Highest split-adjusted high over the last 252 price rows of the ticker (daily_metrics.high_52w)",
+      "title": "52-week high (price)",
+      "unit": "price",
+      "meaning": "Highest split-adjusted high over the last 252 price rows of the ticker (daily_metrics.high_52w)"
     },
     {
       "ns": "row",
       "name": "high_5d",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "Highest split-adjusted high over the last 5 price rows of the ticker (daily_metrics.high_5d)"
+      "description": "Highest split-adjusted high over the last 5 price rows of the ticker (daily_metrics.high_5d)",
+      "title": "5-day high (price)",
+      "unit": "price",
+      "meaning": "Highest split-adjusted high over the last 5 price rows of the ticker (daily_metrics.high_5d)"
     },
     {
       "ns": "row",
       "name": "high_90d",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "Highest split-adjusted high over the last 90 price rows of the ticker (daily_metrics.high_90d)"
+      "description": "Highest split-adjusted high over the last 90 price rows of the ticker (daily_metrics.high_90d)",
+      "title": "90-day high (price)",
+      "unit": "price",
+      "meaning": "Highest split-adjusted high over the last 90 price rows of the ticker (daily_metrics.high_90d)"
     },
     {
       "ns": "row",
       "name": "highadj",
       "type": "number",
       "basis": "total_return",
-      "description": "High - fully adjusted"
+      "description": "High - fully adjusted",
+      "title": "High, adjusted for splits and dividends (price)",
+      "unit": "price",
+      "meaning": "High - fully adjusted"
     },
     {
       "ns": "row",
       "name": "industry",
       "type": "string",
       "basis": "none",
-      "description": "Industry (Sharadar tickers.industry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none"
+      "description": "Industry (Sharadar tickers.industry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
+      "title": "Industry (text)",
+      "unit": "text",
+      "meaning": "Industry (Sharadar tickers.industry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none"
     },
     {
       "ns": "row",
       "name": "industry_group_rank",
       "type": "number",
       "basis": "none",
-      "description": "From industry_group_strength"
+      "description": "From industry_group_strength",
+      "title": "Industry group strength rank (percentile 0-100)",
+      "unit": "percentile",
+      "meaning": "From industry_group_strength"
     },
     {
       "ns": "row",
       "name": "low",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "Low - split adjusted (daily_metrics.low)"
+      "description": "Low - split adjusted (daily_metrics.low)",
+      "title": "Low, split-adjusted (price)",
+      "unit": "price",
+      "meaning": "Low - split adjusted (daily_metrics.low)"
     },
     {
       "ns": "row",
       "name": "low_30d",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "Lowest split-adjusted low over the last 30 price rows of the ticker (daily_metrics.low_30d)"
+      "description": "Lowest split-adjusted low over the last 30 price rows of the ticker (daily_metrics.low_30d)",
+      "title": "30-day low (price)",
+      "unit": "price",
+      "meaning": "Lowest split-adjusted low over the last 30 price rows of the ticker (daily_metrics.low_30d)"
     },
     {
       "ns": "row",
       "name": "low_52w",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "Lowest split-adjusted low over the last 252 price rows of the ticker (daily_metrics.low_52w)"
+      "description": "Lowest split-adjusted low over the last 252 price rows of the ticker (daily_metrics.low_52w)",
+      "title": "52-week low (price)",
+      "unit": "price",
+      "meaning": "Lowest split-adjusted low over the last 252 price rows of the ticker (daily_metrics.low_52w)"
     },
     {
       "ns": "row",
       "name": "low_5d",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "Lowest split-adjusted low over the last 5 price rows of the ticker (daily_metrics.low_5d)"
+      "description": "Lowest split-adjusted low over the last 5 price rows of the ticker (daily_metrics.low_5d)",
+      "title": "5-day low (price)",
+      "unit": "price",
+      "meaning": "Lowest split-adjusted low over the last 5 price rows of the ticker (daily_metrics.low_5d)"
     },
     {
       "ns": "row",
       "name": "low_90d",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "Lowest split-adjusted low over the last 90 price rows of the ticker (daily_metrics.low_90d)"
+      "description": "Lowest split-adjusted low over the last 90 price rows of the ticker (daily_metrics.low_90d)",
+      "title": "90-day low (price)",
+      "unit": "price",
+      "meaning": "Lowest split-adjusted low over the last 90 price rows of the ticker (daily_metrics.low_90d)"
     },
     {
       "ns": "row",
       "name": "lowadj",
       "type": "number",
       "basis": "total_return",
-      "description": "Low - fully adjusted"
+      "description": "Low - fully adjusted",
+      "title": "Low, adjusted for splits and dividends (price)",
+      "unit": "price",
+      "meaning": "Low - fully adjusted"
     },
     {
       "ns": "row",
       "name": "marketcap",
       "type": "number",
       "basis": "none",
-      "description": "Market capitalization in USD millions (Sharadar DAILY marketcap); NULL where DAILY has no row"
+      "description": "Market capitalization in USD millions (Sharadar DAILY marketcap); NULL where DAILY has no row",
+      "title": "Market capitalization (USD millions)",
+      "unit": "dollars_millions",
+      "meaning": "Market capitalization in USD millions (Sharadar DAILY marketcap); NULL where DAILY has no row"
     },
     {
       "ns": "row",
       "name": "minervini_tt_all_conditions_enhanced",
       "type": "bool",
       "basis": "none",
-      "description": "From minervini_trend_template.tt_all_conditions_enhanced"
+      "description": "From minervini_trend_template.tt_all_conditions_enhanced",
+      "title": "Trend Template, all enhanced conditions met (yes/no)",
+      "unit": "bool",
+      "meaning": "From minervini_trend_template.tt_all_conditions_enhanced"
     },
     {
       "ns": "row",
       "name": "minervini_tt_all_conditions_full",
       "type": "bool",
       "basis": "none",
-      "description": "From minervini_trend_template.tt_all_conditions_full"
+      "description": "From minervini_trend_template.tt_all_conditions_full",
+      "title": "Trend Template, all standard conditions met (yes/no)",
+      "unit": "bool",
+      "meaning": "From minervini_trend_template.tt_all_conditions_full"
     },
     {
       "ns": "row",
       "name": "minervini_tt_all_conditions_light",
       "type": "bool",
       "basis": "none",
-      "description": "From minervini_trend_template.tt_all_conditions_light"
+      "description": "From minervini_trend_template.tt_all_conditions_light",
+      "title": "Trend Template, all light conditions met (yes/no)",
+      "unit": "bool",
+      "meaning": "From minervini_trend_template.tt_all_conditions_light"
     },
     {
       "ns": "row",
       "name": "minervini_tt_score_enhanced",
       "type": "number",
       "basis": "none",
-      "description": "From minervini_trend_template.tt_score_enhanced"
+      "description": "From minervini_trend_template.tt_score_enhanced",
+      "title": "Trend Template conditions met, enhanced (count of 8)",
+      "unit": "count",
+      "meaning": "From minervini_trend_template.tt_score_enhanced"
     },
     {
       "ns": "row",
       "name": "minervini_tt_score_full",
       "type": "number",
       "basis": "none",
-      "description": "From minervini_trend_template.tt_score_full"
+      "description": "From minervini_trend_template.tt_score_full",
+      "title": "Trend Template conditions met, standard (count of 8)",
+      "unit": "count",
+      "meaning": "From minervini_trend_template.tt_score_full"
     },
     {
       "ns": "row",
       "name": "minervini_tt_score_light",
       "type": "number",
       "basis": "none",
-      "description": "From minervini_trend_template.tt_score_light"
+      "description": "From minervini_trend_template.tt_score_light",
+      "title": "Trend Template conditions met, light (count)",
+      "unit": "count",
+      "meaning": "From minervini_trend_template.tt_score_light"
     },
     {
       "ns": "row",
       "name": "open",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "Open - split adjusted (daily_metrics.open)"
+      "description": "Open - split adjusted (daily_metrics.open)",
+      "title": "Open, split-adjusted (price)",
+      "unit": "price",
+      "meaning": "Open - split adjusted (daily_metrics.open)"
     },
     {
       "ns": "row",
       "name": "openadj",
       "type": "number",
       "basis": "total_return",
-      "description": "Open - fully adjusted"
+      "description": "Open - fully adjusted",
+      "title": "Open, adjusted for splits and dividends (price)",
+      "unit": "price",
+      "meaning": "Open - fully adjusted"
     },
     {
       "ns": "row",
       "name": "perf_10d",
       "type": "number",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "Price return, 10 sessions (fraction)",
+      "unit": "fraction",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "perf_1m",
       "type": "number",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "Price return, 1 month (fraction)",
+      "unit": "fraction",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "perf_1y",
       "type": "number",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "Price return, 1 year (fraction)",
+      "unit": "fraction",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "perf_3m",
       "type": "number",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "Price return, 3 months (fraction)",
+      "unit": "fraction",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "perf_5d",
       "type": "number",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "Price return, 5 sessions (fraction)",
+      "unit": "fraction",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "perf_6m",
       "type": "number",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "Price return, 6 months (fraction)",
+      "unit": "fraction",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "price_30pct_above_52w_low",
       "type": "bool",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "Close at least 30% above the 52-week low (yes/no)",
+      "unit": "bool",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "price_70pct_above_52w_low",
       "type": "bool",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "Close at least 70% above the 52-week low (yes/no)",
+      "unit": "bool",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "price_above_sma150d",
       "type": "bool",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "Close above the 150-day moving average (yes/no)",
+      "unit": "bool",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "price_above_sma200d",
       "type": "bool",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "Close above the 200-day moving average (yes/no)",
+      "unit": "bool",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "price_above_sma20d",
       "type": "bool",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "Close above the 20-day moving average (yes/no)",
+      "unit": "bool",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "price_above_sma50d",
       "type": "bool",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "Close above the 50-day moving average (yes/no)",
+      "unit": "bool",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "price_vs_52w_high",
       "type": "number",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "Close as a percent of the 52-week high (percent)",
+      "unit": "percent",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "price_vs_52w_low",
       "type": "number",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "Close as a percent of the 52-week low (percent)",
+      "unit": "percent",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "price_vs_sma150",
       "type": "number",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "Close as a percent of the 150-day moving average (percent)",
+      "unit": "percent",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "price_vs_sma20",
       "type": "number",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "Close as a percent of the 20-day moving average (percent)",
+      "unit": "percent",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "price_vs_sma200",
       "type": "number",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "Close as a percent of the 200-day moving average (percent)",
+      "unit": "percent",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "price_vs_sma50",
       "type": "number",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "Close as a percent of the 50-day moving average (percent)",
+      "unit": "percent",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "price_within_25pct_52w_high",
       "type": "bool",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "Close within 25% of the 52-week high (yes/no)",
+      "unit": "bool",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "rs_rating",
       "type": "number",
       "basis": "none",
-      "description": "From relative_strength.rs_rating"
+      "description": "From relative_strength.rs_rating",
+      "title": "Relative strength rating (percentile 0-100)",
+      "unit": "percentile",
+      "meaning": "From relative_strength.rs_rating"
     },
     {
       "ns": "row",
       "name": "rs_rating_12m",
       "type": "number",
       "basis": "none",
-      "description": "From relative_strength.rs_rating_12m (12-month horizon RS rating, shared universe)"
+      "description": "From relative_strength.rs_rating_12m (12-month horizon RS rating, shared universe)",
+      "title": "Relative strength rating, 12 months (percentile 0-100)",
+      "unit": "percentile",
+      "meaning": "From relative_strength.rs_rating_12m (12-month horizon RS rating, shared universe)"
     },
     {
       "ns": "row",
       "name": "rs_rating_1m",
       "type": "number",
       "basis": "none",
-      "description": "From relative_strength.rs_rating_1m (1-month horizon RS rating, shared universe)"
+      "description": "From relative_strength.rs_rating_1m (1-month horizon RS rating, shared universe)",
+      "title": "Relative strength rating, 1 month (percentile 0-100)",
+      "unit": "percentile",
+      "meaning": "From relative_strength.rs_rating_1m (1-month horizon RS rating, shared universe)"
     },
     {
       "ns": "row",
       "name": "rs_rating_3m",
       "type": "number",
       "basis": "none",
-      "description": "From relative_strength.rs_rating_3m (3-month horizon RS rating, shared universe)"
+      "description": "From relative_strength.rs_rating_3m (3-month horizon RS rating, shared universe)",
+      "title": "Relative strength rating, 3 months (percentile 0-100)",
+      "unit": "percentile",
+      "meaning": "From relative_strength.rs_rating_3m (3-month horizon RS rating, shared universe)"
     },
     {
       "ns": "row",
       "name": "rs_rating_6m",
       "type": "number",
       "basis": "none",
-      "description": "From relative_strength.rs_rating_6m (6-month horizon RS rating, shared universe)"
+      "description": "From relative_strength.rs_rating_6m (6-month horizon RS rating, shared universe)",
+      "title": "Relative strength rating, 6 months (percentile 0-100)",
+      "unit": "percentile",
+      "meaning": "From relative_strength.rs_rating_6m (6-month horizon RS rating, shared universe)"
     },
     {
       "ns": "row",
       "name": "sector",
       "type": "string",
       "basis": "none",
-      "description": "Sector (Sharadar tickers.sector) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none"
+      "description": "Sector (Sharadar tickers.sector) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
+      "title": "Sector (text)",
+      "unit": "text",
+      "meaning": "Sector (Sharadar tickers.sector) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none"
     },
     {
       "ns": "row",
       "name": "security_type",
       "type": "string",
       "basis": "none",
-      "description": "Instrument type mapped from the point-in-time category (ADR 0016 mapping v1, ADR 0047): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown"
+      "description": "Instrument type mapped from the point-in-time category (ADR 0016 mapping v1, ADR 0047): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown",
+      "title": "Security type (category)",
+      "unit": "text",
+      "meaning": "Instrument type mapped from the point-in-time category (ADR 0016 mapping v1, ADR 0047): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown"
     },
     {
       "ns": "row",
       "name": "sicindustry",
       "type": "string",
       "basis": "none",
-      "description": "SIC industry (Sharadar tickers.sicindustry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none; the key joining industry_group_strength"
+      "description": "SIC industry (Sharadar tickers.sicindustry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none; the key joining industry_group_strength",
+      "title": "SIC industry (text)",
+      "unit": "text",
+      "meaning": "SIC industry (Sharadar tickers.sicindustry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none; the key joining industry_group_strength"
     },
     {
       "ns": "row",
       "name": "sicsector",
       "type": "string",
       "basis": "none",
-      "description": "SIC sector (Sharadar tickers.sicsector) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none"
+      "description": "SIC sector (Sharadar tickers.sicsector) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
+      "title": "SIC sector (text)",
+      "unit": "text",
+      "meaning": "SIC sector (Sharadar tickers.sicsector) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none"
     },
     {
       "ns": "row",
       "name": "sma10d",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "10-day SMA"
+      "description": "10-day SMA",
+      "title": "10-day simple moving average (price)",
+      "unit": "price",
+      "meaning": "10-day SMA"
     },
     {
       "ns": "row",
       "name": "sma10d_rs_rating",
       "type": "number",
       "basis": "none",
-      "description": "From relative_strength"
+      "description": "From relative_strength",
+      "title": "Relative strength rating, 10-day average (percentile 0-100)",
+      "unit": "percentile",
+      "meaning": "From relative_strength"
     },
     {
       "ns": "row",
       "name": "sma10d_trend",
       "type": "number",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "Close distance from the 10-day moving average (fraction)",
+      "unit": "fraction",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "sma150d",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "150-day SMA"
+      "description": "150-day SMA",
+      "title": "150-day simple moving average (price)",
+      "unit": "price",
+      "meaning": "150-day SMA"
     },
     {
       "ns": "row",
       "name": "sma150d_above_sma200d",
       "type": "bool",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "150-day moving average above the 200-day (yes/no)",
+      "unit": "bool",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "sma150d_trend",
       "type": "number",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "Close distance from the 150-day moving average (fraction)",
+      "unit": "fraction",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "sma200_lag_30d",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "200-day SMA lagged 30 sessions (soft TT rising)"
+      "description": "200-day SMA lagged 30 sessions (soft TT rising)",
+      "title": "200-day moving average 30 sessions ago (price)",
+      "unit": "price",
+      "meaning": "200-day SMA lagged 30 sessions (soft TT rising)"
     },
     {
       "ns": "row",
       "name": "sma200d",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "200-day SMA"
+      "description": "200-day SMA",
+      "title": "200-day simple moving average (price)",
+      "unit": "price",
+      "meaning": "200-day SMA"
     },
     {
       "ns": "row",
       "name": "sma200d_rising_150d",
       "type": "bool",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "200-day moving average higher than 150 sessions ago (yes/no)",
+      "unit": "bool",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "sma200d_rising_30d",
       "type": "bool",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "200-day moving average higher than 30 sessions ago (yes/no)",
+      "unit": "bool",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "sma200d_rs_rating",
       "type": "number",
       "basis": "none",
-      "description": "From relative_strength"
+      "description": "From relative_strength",
+      "title": "Relative strength rating, 200-day average (percentile 0-100)",
+      "unit": "percentile",
+      "meaning": "From relative_strength"
     },
     {
       "ns": "row",
       "name": "sma200d_slope_20d",
       "type": "number",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "200-day moving average change over 20 sessions (fraction)",
+      "unit": "fraction",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "sma200d_trend",
       "type": "number",
       "basis": "none",
-      "description": "From daily_metrics_derived.sma200d_trend"
+      "description": "From daily_metrics_derived.sma200d_trend",
+      "title": "Close distance from the 200-day moving average (fraction)",
+      "unit": "fraction",
+      "meaning": "From daily_metrics_derived.sma200d_trend"
     },
     {
       "ns": "row",
       "name": "sma20d",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "20-day SMA"
+      "description": "20-day SMA",
+      "title": "20-day simple moving average (price)",
+      "unit": "price",
+      "meaning": "20-day SMA"
     },
     {
       "ns": "row",
       "name": "sma20d_crossover_up",
       "type": "bool",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "Close crossed above the 20-day moving average today (yes/no)",
+      "unit": "bool",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "sma20d_trend",
       "type": "number",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "Close distance from the 20-day moving average (fraction)",
+      "unit": "fraction",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "sma21d_rs_rating",
       "type": "number",
       "basis": "none",
-      "description": "From relative_strength"
+      "description": "From relative_strength",
+      "title": "Relative strength rating, 21-day average (percentile 0-100)",
+      "unit": "percentile",
+      "meaning": "From relative_strength"
     },
     {
       "ns": "row",
       "name": "sma50d",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "50-day SMA"
+      "description": "50-day SMA",
+      "title": "50-day simple moving average (price)",
+      "unit": "price",
+      "meaning": "50-day SMA"
     },
     {
       "ns": "row",
       "name": "sma50d_above_sma150d",
       "type": "bool",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "50-day moving average above the 150-day (yes/no)",
+      "unit": "bool",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "sma50d_above_sma200d",
       "type": "bool",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "50-day moving average above the 200-day (yes/no)",
+      "unit": "bool",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "sma50d_rs_rating",
       "type": "number",
       "basis": "none",
-      "description": "From relative_strength"
+      "description": "From relative_strength",
+      "title": "Relative strength rating, 50-day average (percentile 0-100)",
+      "unit": "percentile",
+      "meaning": "From relative_strength"
     },
     {
       "ns": "row",
       "name": "sma50d_slope_20d",
       "type": "number",
       "basis": "none",
-      "description": "From daily_metrics_derived.sma50d_slope_20d"
+      "description": "From daily_metrics_derived.sma50d_slope_20d",
+      "title": "50-day moving average change over 20 sessions (fraction)",
+      "unit": "fraction",
+      "meaning": "From daily_metrics_derived.sma50d_slope_20d"
     },
     {
       "ns": "row",
       "name": "sma50d_trend",
       "type": "number",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "Close distance from the 50-day moving average (fraction)",
+      "unit": "fraction",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "stage_code",
       "type": "string",
       "basis": "none",
-      "description": "Canonical detailed daily stage token projected from daily_metrics_derived.stage_code (1A, 1B, 2A, 2B, 3A, 3B, 4A, 4B); NULL until the daily moving-average inputs are available."
+      "description": "Canonical detailed daily stage token projected from daily_metrics_derived.stage_code (1A, 1B, 2A, 2B, 3A, 3B, 4A, 4B); NULL until the daily moving-average inputs are available.",
+      "title": "Market stage with substage, such as 2A (code)",
+      "unit": "text",
+      "meaning": "Canonical detailed daily stage token projected from daily_metrics_derived.stage_code (1A, 1B, 2A, 2B, 3A, 3B, 4A, 4B); NULL until the daily moving-average inputs are available."
     },
     {
       "ns": "row",
       "name": "stage_duration",
       "type": "number",
       "basis": "none",
-      "description": "Consecutive valid daily observations in the current detailed stage_code, projected from daily_metrics_derived.stage_duration."
+      "description": "Consecutive valid daily observations in the current detailed stage_code, projected from daily_metrics_derived.stage_duration.",
+      "title": "Sessions in the current stage (sessions)",
+      "unit": "sessions",
+      "meaning": "Consecutive valid daily observations in the current detailed stage_code, projected from daily_metrics_derived.stage_duration."
     },
     {
       "ns": "row",
       "name": "stage_slope30_atr",
       "type": "number",
       "basis": "none",
-      "description": "Legacy 150-day spine slope diagnostic from daily_metrics_derived.stage_slope30_atr."
+      "description": "Legacy 150-day spine slope diagnostic from daily_metrics_derived.stage_slope30_atr.",
+      "title": "150-day moving average 30-session slope in ATR units (ratio)",
+      "unit": "ratio",
+      "meaning": "Legacy 150-day spine slope diagnostic from daily_metrics_derived.stage_slope30_atr."
     },
     {
       "ns": "row",
       "name": "ticker",
       "type": "string",
       "basis": "none",
-      "description": "Stock ticker symbol"
+      "description": "Stock ticker symbol",
+      "title": "Ticker (text)",
+      "unit": "text",
+      "meaning": "Stock ticker symbol"
     },
     {
       "ns": "row",
       "name": "total_return_10d",
       "type": "number",
       "basis": "none",
-      "description": "Dividend-adjusted total return from daily_metrics_derived"
+      "description": "Dividend-adjusted total return from daily_metrics_derived",
+      "title": "Total return with dividends, 10 sessions (fraction)",
+      "unit": "fraction",
+      "meaning": "Dividend-adjusted total return from daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "total_return_1m",
       "type": "number",
       "basis": "none",
-      "description": "Dividend-adjusted total return from daily_metrics_derived"
+      "description": "Dividend-adjusted total return from daily_metrics_derived",
+      "title": "Total return with dividends, 1 month (fraction)",
+      "unit": "fraction",
+      "meaning": "Dividend-adjusted total return from daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "total_return_1y",
       "type": "number",
       "basis": "none",
-      "description": "Dividend-adjusted total return from daily_metrics_derived"
+      "description": "Dividend-adjusted total return from daily_metrics_derived",
+      "title": "Total return with dividends, 1 year (fraction)",
+      "unit": "fraction",
+      "meaning": "Dividend-adjusted total return from daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "total_return_3m",
       "type": "number",
       "basis": "none",
-      "description": "Dividend-adjusted total return from daily_metrics_derived"
+      "description": "Dividend-adjusted total return from daily_metrics_derived",
+      "title": "Total return with dividends, 3 months (fraction)",
+      "unit": "fraction",
+      "meaning": "Dividend-adjusted total return from daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "total_return_5d",
       "type": "number",
       "basis": "none",
-      "description": "Dividend-adjusted total return from daily_metrics_derived"
+      "description": "Dividend-adjusted total return from daily_metrics_derived",
+      "title": "Total return with dividends, 5 sessions (fraction)",
+      "unit": "fraction",
+      "meaning": "Dividend-adjusted total return from daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "total_return_6m",
       "type": "number",
       "basis": "none",
-      "description": "Dividend-adjusted total return from daily_metrics_derived"
+      "description": "Dividend-adjusted total return from daily_metrics_derived",
+      "title": "Total return with dividends, 6 months (fraction)",
+      "unit": "fraction",
+      "meaning": "Dividend-adjusted total return from daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "true_range",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "True range"
+      "description": "True range",
+      "title": "True range (price)",
+      "unit": "price",
+      "meaning": "True range"
     },
     {
       "ns": "row",
       "name": "vcp_atr_compression_5d_90d",
       "type": "number",
       "basis": "none",
-      "description": "From daily_metrics_derived.vcp_atr_compression_5d_90d"
+      "description": "From daily_metrics_derived.vcp_atr_compression_5d_90d",
+      "title": "5-day price range to 90-day price range (ratio)",
+      "unit": "ratio",
+      "meaning": "From daily_metrics_derived.vcp_atr_compression_5d_90d"
     },
     {
       "ns": "row",
       "name": "vcp_consolidation_days_5pct_30d",
       "type": "number",
       "basis": "none",
-      "description": "From daily_metrics_derived"
+      "description": "From daily_metrics_derived",
+      "title": "Sessions in the last 30 with a range under 5% of the 30-day high (sessions)",
+      "unit": "sessions",
+      "meaning": "From daily_metrics_derived"
     },
     {
       "ns": "row",
       "name": "vcp_max_drawdown_90d",
       "type": "number",
       "basis": "none",
-      "description": "From daily_metrics_derived.vcp_max_drawdown_90d"
+      "description": "From daily_metrics_derived.vcp_max_drawdown_90d",
+      "title": "90-day high-to-low range as a share of the high (fraction)",
+      "unit": "fraction",
+      "meaning": "From daily_metrics_derived.vcp_max_drawdown_90d"
     },
     {
       "ns": "row",
       "name": "vcp_proximity_90d",
       "type": "number",
       "basis": "none",
-      "description": "From daily_metrics_derived.vcp_proximity_90d"
+      "description": "From daily_metrics_derived.vcp_proximity_90d",
+      "title": "Close as a share of the 90-day high (fraction)",
+      "unit": "fraction",
+      "meaning": "From daily_metrics_derived.vcp_proximity_90d"
     },
     {
       "ns": "row",
       "name": "vcp_tightness_5d_90d",
       "type": "number",
       "basis": "none",
-      "description": "From daily_metrics_derived.vcp_tightness_5d_90d"
+      "description": "From daily_metrics_derived.vcp_tightness_5d_90d",
+      "title": "5-day price range as a share of the 90-day high (fraction)",
+      "unit": "fraction",
+      "meaning": "From daily_metrics_derived.vcp_tightness_5d_90d"
     },
     {
       "ns": "row",
       "name": "vcp_volume_dryup_5d_90d",
       "type": "number",
       "basis": "none",
-      "description": "From daily_metrics_derived.vcp_volume_dryup_5d_90d"
+      "description": "From daily_metrics_derived.vcp_volume_dryup_5d_90d",
+      "title": "5-day to 90-day average volume (ratio)",
+      "unit": "ratio",
+      "meaning": "From daily_metrics_derived.vcp_volume_dryup_5d_90d"
     },
     {
       "ns": "row",
       "name": "volume",
       "type": "number",
       "basis": "none",
-      "description": "Volume - split adjusted (daily_metrics.volume)"
+      "description": "Volume - split adjusted (daily_metrics.volume)",
+      "title": "Volume, split-adjusted (shares)",
+      "unit": "shares",
+      "meaning": "Volume - split adjusted (daily_metrics.volume)"
+    },
+    {
+      "ns": "row",
+      "name": "in_universe",
+      "type": "bool",
+      "basis": "none",
+      "description": "True when the Universe rules included the symbol's query row this decision. A holding outside the universe still runs through the later slots with this false.",
+      "title": "In the universe",
+      "unit": "bool",
+      "meaning": "True when the Universe rules included the symbol's query row this decision. A holding outside the universe still runs through the later slots with this false."
     },
     {
       "ns": "pos",
       "name": "is_open",
       "type": "bool",
-      "basis": "none"
+      "basis": "none",
+      "description": "True when the strategy holds shares of this symbol at this decision.",
+      "title": "Position open",
+      "unit": "bool",
+      "meaning": "True when the strategy holds shares of this symbol at this decision."
     },
     {
       "ns": "pos",
       "name": "quantity",
       "type": "number",
-      "basis": "none"
+      "basis": "none",
+      "description": "Shares of this symbol held at this decision; 0 when there is no position.",
+      "title": "Shares held",
+      "unit": "shares",
+      "meaning": "Shares of this symbol held at this decision; 0 when there is no position."
     },
     {
       "ns": "pos",
       "name": "entry_price",
       "type": "number",
-      "basis": "raw"
+      "basis": "raw",
+      "description": "The average price paid for the shares held, as traded. Buying more re-averages it; selling part leaves it unchanged.",
+      "title": "Average entry price",
+      "unit": "price",
+      "meaning": "The average price paid for the shares held, as traded. Buying more re-averages it; selling part leaves it unchanged."
     },
     {
       "ns": "pos",
       "name": "entry_date",
       "type": "string",
-      "basis": "none"
+      "basis": "none",
+      "description": "The date of the session whose fill opened the position. Buying more does not change it.",
+      "title": "Entry date",
+      "unit": "date",
+      "meaning": "The date of the session whose fill opened the position. Buying more does not change it."
     },
     {
       "ns": "pos",
       "name": "days_held",
       "type": "number",
-      "basis": "none"
+      "basis": "none",
+      "description": "Trading sessions since the session the position opened in: 0 at the first decision after the fill, then one more each session. It counts sessions, not calendar days, and buying more does not reset it.",
+      "title": "Sessions held",
+      "unit": "sessions",
+      "meaning": "Trading sessions since the session the position opened in: 0 at the first decision after the fill, then one more each session. It counts sessions, not calendar days, and buying more does not reset it."
     },
     {
       "ns": "pos",
       "name": "last_price",
       "type": "number",
-      "basis": "raw"
+      "basis": "raw",
+      "description": "The symbol's close on the decision's data date (the session before the decision), as traded. If that session has no close, the last close known.",
+      "title": "Last close",
+      "unit": "price",
+      "meaning": "The symbol's close on the decision's data date (the session before the decision), as traded. If that session has no close, the last close known."
     },
     {
       "ns": "pos",
       "name": "highest_price",
       "type": "number",
-      "basis": "raw"
+      "basis": "raw",
+      "description": "The highest of the entry fill price and every close since the position opened, as traded.",
+      "title": "Highest close since entry",
+      "unit": "price",
+      "meaning": "The highest of the entry fill price and every close since the position opened, as traded."
     },
     {
       "ns": "pos",
       "name": "lowest_price",
       "type": "number",
-      "basis": "raw"
+      "basis": "raw",
+      "description": "The lowest of the entry fill price and every close since the position opened, as traded.",
+      "title": "Lowest close since entry",
+      "unit": "price",
+      "meaning": "The lowest of the entry fill price and every close since the position opened, as traded."
     },
     {
       "ns": "pos",
       "name": "return",
       "type": "number",
-      "basis": "none"
+      "basis": "none",
+      "description": "The last close divided by the average entry price, minus 1: 0.10 is a 10% gain. Dividends go to cash and are not counted here.",
+      "title": "Return since entry",
+      "unit": "fraction",
+      "meaning": "The last close divided by the average entry price, minus 1: 0.10 is a 10% gain. Dividends go to cash and are not counted here."
     },
     {
       "ns": "pos",
       "name": "weight",
       "type": "number",
-      "basis": "none"
+      "basis": "none",
+      "description": "The position's value at the last close as a share of account equity: 0.05 is 5%. 0 when there is no position; unknown when equity is not above 0.",
+      "title": "Position weight",
+      "unit": "fraction",
+      "meaning": "The position's value at the last close as a share of account equity: 0.05 is 5%. 0 when there is no position; unknown when equity is not above 0."
     },
     {
       "ns": "pos",
       "name": "initial_stop",
       "type": "number",
-      "basis": "raw"
+      "basis": "raw",
+      "description": "The first stop price set on the position, by a Risk set_stop or an order's attached stop, as traded. Later stops do not change it. Unknown until a stop is set.",
+      "title": "First stop",
+      "unit": "price",
+      "meaning": "The first stop price set on the position, by a Risk set_stop or an order's attached stop, as traded. Later stops do not change it. Unknown until a stop is set."
     },
     {
       "ns": "pos",
       "name": "stop",
       "type": "number",
-      "basis": "raw"
+      "basis": "raw",
+      "description": "The latest stop price set on the position, as traded. A stop set only by a Risk rule places no order: a Risk rule must compare the price with it and exit, and that sale fills as its Execution order does. Only an entry's attached stop rests at the broker. Unknown until a stop is set.",
+      "title": "Current stop",
+      "unit": "price",
+      "meaning": "The latest stop price set on the position, as traded. A stop set only by a Risk rule places no order: a Risk rule must compare the price with it and exit, and that sale fills as its Execution order does. Only an entry's attached stop rests at the broker. Unknown until a stop is set."
     },
     {
       "ns": "pos",
       "name": "r",
       "type": "number",
-      "basis": "none"
+      "basis": "none",
+      "description": "The gain per share divided by the risk per share at the first stop: (last close − average entry price) ÷ (average entry price − first stop). 1 means the gain equals that risk. Unknown until a stop is set, or when the first stop equals the average entry price.",
+      "title": "Gain in R",
+      "unit": "ratio",
+      "meaning": "The gain per share divided by the risk per share at the first stop: (last close − average entry price) ÷ (average entry price − first stop). 1 means the gain equals that risk. Unknown until a stop is set, or when the first stop equals the average entry price."
     },
     {
       "ns": "pos",
       "name": "entry_setup",
       "type": "string",
-      "basis": "none"
+      "basis": "none",
+      "description": "The setup of the insight behind the order that opened the position: the setup the insight names, or the id of the Alpha rule that made it. Buying more does not change it.",
+      "title": "Entry setup",
+      "unit": "text",
+      "meaning": "The setup of the insight behind the order that opened the position: the setup the insight names, or the id of the Alpha rule that made it. Buying more does not change it."
     },
     {
       "ns": "pos",
       "name": "entry_count",
       "type": "number",
-      "basis": "none"
+      "basis": "none",
+      "description": "Orders that bought shares into the position, counting the one that opened it. The fills of one order count once.",
+      "title": "Number of entries",
+      "unit": "count",
+      "meaning": "Orders that bought shares into the position, counting the one that opened it. The fills of one order count once."
     },
     {
       "ns": "pos",
       "name": "first_entry_price",
       "type": "number",
-      "basis": "raw"
+      "basis": "raw",
+      "description": "The average fill price of the order that opened the position, as traded.",
+      "title": "First entry price",
+      "unit": "price",
+      "meaning": "The average fill price of the order that opened the position, as traded."
     },
     {
       "ns": "pos",
       "name": "last_entry_price",
       "type": "number",
-      "basis": "raw"
+      "basis": "raw",
+      "description": "The average fill price of the latest order that bought shares into the position, as traded.",
+      "title": "Latest entry price",
+      "unit": "price",
+      "meaning": "The average fill price of the latest order that bought shares into the position, as traded."
     },
     {
       "ns": "pos",
       "name": "sessions_since_entry",
       "type": "number",
-      "basis": "none"
+      "basis": "none",
+      "description": "Trading sessions since the session of the latest order that bought shares: 0 at the first decision after its fill.",
+      "title": "Sessions since latest entry",
+      "unit": "sessions",
+      "meaning": "Trading sessions since the session of the latest order that bought shares: 0 at the first decision after its fill."
     },
     {
       "ns": "pos",
       "name": "last_entry_setup",
       "type": "string",
-      "basis": "none"
+      "basis": "none",
+      "description": "The setup of the latest order that bought shares into the position.",
+      "title": "Latest entry setup",
+      "unit": "text",
+      "meaning": "The setup of the latest order that bought shares into the position."
     },
     {
       "ns": "sym",
       "name": "cooldown_active",
       "type": "bool",
-      "basis": "none"
+      "basis": "none",
+      "description": "True while a cooldown a Risk rule started on this symbol is still running. It only reports: nothing stops a new entry unless a rule reads it.",
+      "title": "Cooldown running",
+      "unit": "bool",
+      "meaning": "True while a cooldown a Risk rule started on this symbol is still running. It only reports: nothing stops a new entry unless a rule reads it."
     },
     {
       "ns": "sym",
       "name": "days_since_exit",
       "type": "number",
-      "basis": "none"
+      "basis": "none",
+      "description": "Trading sessions since the session in which a position in this symbol was last fully sold: 0 at the first decision after that sale. It counts sessions, not calendar days. Unknown if no position in it was closed in this run.",
+      "title": "Sessions since exit",
+      "unit": "sessions",
+      "meaning": "Trading sessions since the session in which a position in this symbol was last fully sold: 0 at the first decision after that sale. It counts sessions, not calendar days. Unknown if no position in it was closed in this run."
     },
     {
       "ns": "sym",
       "name": "exit_count",
       "type": "number",
-      "basis": "none"
+      "basis": "none",
+      "description": "Times a position in this symbol was fully sold in this run.",
+      "title": "Number of exits",
+      "unit": "count",
+      "meaning": "Times a position in this symbol was fully sold in this run."
     },
     {
       "ns": "sym",
       "name": "price_known",
       "type": "bool",
-      "basis": "none"
+      "basis": "none",
+      "description": "True when the symbol has a close for the decision's data date. Without one, a weight target can't be turned into shares.",
+      "title": "Price known",
+      "unit": "bool",
+      "meaning": "True when the symbol has a close for the decision's data date. Without one, a weight target can't be turned into shares."
     },
     {
       "ns": "sym",
       "name": "sessions_since_price",
       "type": "number",
-      "basis": "none"
+      "basis": "none",
+      "description": "Trading sessions since the symbol's last close: 0 when it has one for the data date, unknown if it never had one in this run.",
+      "title": "Sessions since last close",
+      "unit": "sessions",
+      "meaning": "Trading sessions since the symbol's last close: 0 when it has one for the data date, unknown if it never had one in this run."
     },
     {
       "ns": "order",
       "name": "is_pending",
       "type": "bool",
-      "basis": "none"
+      "basis": "none",
+      "description": "True when an order for this symbol is still waiting to fill. Execution places no new order for a symbol while one is working.",
+      "title": "Order working",
+      "unit": "bool",
+      "meaning": "True when an order for this symbol is still waiting to fill. Execution places no new order for a symbol while one is working."
     },
     {
       "ns": "order",
       "name": "pending_quantity",
       "type": "number",
-      "basis": "none"
+      "basis": "none",
+      "description": "Shares the working order still has to fill: positive to buy, negative to sell, 0 with no working order.",
+      "title": "Shares still to fill",
+      "unit": "shares",
+      "meaning": "Shares the working order still has to fill: positive to buy, negative to sell, 0 with no working order."
     },
     {
       "ns": "order",
       "name": "last_status",
       "type": "string",
-      "basis": "none"
+      "basis": "none",
+      "description": "What happened to the symbol's latest order, as known at this decision: none, submitted, partial, filled, rejected or canceled. A day order that ends unfilled reads canceled; one that filled in part reads partial.",
+      "title": "Latest order status",
+      "unit": "text",
+      "meaning": "What happened to the symbol's latest order, as known at this decision: none, submitted, partial, filled, rejected or canceled. A day order that ends unfilled reads canceled; one that filled in part reads partial."
     },
     {
       "ns": "order",
       "name": "days_since_reject",
       "type": "number",
-      "basis": "none"
+      "basis": "none",
+      "description": "Trading sessions since the symbol's last rejected order. It counts sessions, not calendar days. Unknown if no order was rejected.",
+      "title": "Sessions since rejection",
+      "unit": "sessions",
+      "meaning": "Trading sessions since the symbol's last rejected order. It counts sessions, not calendar days. Unknown if no order was rejected."
     },
     {
       "ns": "order",
       "name": "side",
       "type": "string",
-      "basis": "none"
+      "basis": "none",
+      "description": "buy or sell: the side of the order that carries out the target being decided. Known only in Execution; unknown in the other slots.",
+      "title": "Order side",
+      "unit": "text",
+      "meaning": "buy or sell: the side of the order that carries out the target being decided. Known only in Execution; unknown in the other slots."
     },
     {
       "ns": "acct",
       "name": "equity",
       "type": "number",
-      "basis": "raw"
+      "basis": "raw",
+      "description": "Cash plus every holding valued at its last close, in dollars.",
+      "title": "Account equity",
+      "unit": "dollars",
+      "meaning": "Cash plus every holding valued at its last close, in dollars."
     },
     {
       "ns": "acct",
       "name": "cash",
       "type": "number",
-      "basis": "raw"
+      "basis": "raw",
+      "description": "Cash in the account after the fills since the last decision, in dollars.",
+      "title": "Cash",
+      "unit": "dollars",
+      "meaning": "Cash in the account after the fills since the last decision, in dollars."
     },
     {
       "ns": "acct",
       "name": "cash_pct",
       "type": "number",
-      "basis": "none"
+      "basis": "none",
+      "description": "Cash as a share of equity: 0.2 is 20%. Unknown when equity is not above 0.",
+      "title": "Cash share",
+      "unit": "fraction",
+      "meaning": "Cash as a share of equity: 0.2 is 20%. Unknown when equity is not above 0."
     },
     {
       "ns": "acct",
       "name": "buying_power",
       "type": "number",
-      "basis": "raw"
+      "basis": "raw",
+      "description": "Dollars available to buy with. The account holds cash and long positions only, so this equals cash.",
+      "title": "Buying power",
+      "unit": "dollars",
+      "meaning": "Dollars available to buy with. The account holds cash and long positions only, so this equals cash."
     },
     {
       "ns": "acct",
       "name": "invested_weight",
       "type": "number",
-      "basis": "none"
+      "basis": "none",
+      "description": "All holdings at their last close as a share of equity: 0.9 is 90% invested. Unknown when equity is not above 0.",
+      "title": "Invested share",
+      "unit": "fraction",
+      "meaning": "All holdings at their last close as a share of equity: 0.9 is 90% invested. Unknown when equity is not above 0."
     },
     {
       "ns": "acct",
       "name": "positions_count",
       "type": "number",
-      "basis": "none"
+      "basis": "none",
+      "description": "How many symbols the strategy holds at this decision.",
+      "title": "Open positions",
+      "unit": "count",
+      "meaning": "How many symbols the strategy holds at this decision."
     },
     {
       "ns": "acct",
       "name": "slots_free",
       "type": "number",
-      "basis": "none"
+      "basis": "none",
+      "description": "The allocation's max_positions minus the open positions, never below 0. Unknown when max_positions is unknown.",
+      "title": "Free position slots",
+      "unit": "count",
+      "meaning": "The allocation's max_positions minus the open positions, never below 0. Unknown when max_positions is unknown."
     },
     {
       "ns": "acct",
       "name": "peak_equity",
       "type": "number",
-      "basis": "raw"
+      "basis": "raw",
+      "description": "The highest equity at any decision so far, in dollars. When a pause on entries ends, it starts again from that decision's equity.",
+      "title": "Peak equity",
+      "unit": "dollars",
+      "meaning": "The highest equity at any decision so far, in dollars. When a pause on entries ends, it starts again from that decision's equity."
     },
     {
       "ns": "acct",
       "name": "drawdown",
       "type": "number",
-      "basis": "none"
+      "basis": "none",
+      "description": "How far equity is below its peak: (peak − equity) ÷ peak, so 0.1 is 10% below and 0 is at the peak.",
+      "title": "Drawdown",
+      "unit": "fraction",
+      "meaning": "How far equity is below its peak: (peak − equity) ÷ peak, so 0.1 is 10% below and 0 is at the peak."
     },
     {
       "ns": "acct",
       "name": "paused",
       "type": "bool",
-      "basis": "none"
+      "basis": "none",
+      "description": "True while a pause a Risk rule started is in force. Portfolio targets that open or add to a position are then dropped; sales still run.",
+      "title": "Entries paused",
+      "unit": "bool",
+      "meaning": "True while a pause a Risk rule started is in force. Portfolio targets that open or add to a position are then dropped; sales still run."
     },
     {
       "ns": "acct",
       "name": "stale_positions",
       "type": "number",
-      "basis": "none"
+      "basis": "none",
+      "description": "How many holdings have no close for the decision's data date. They are valued at their last known close.",
+      "title": "Holdings without a price",
+      "unit": "count",
+      "meaning": "How many holdings have no close for the decision's data date. They are valued at their last known close."
     },
     {
       "ns": "acct",
       "name": "stale_weight",
       "type": "number",
-      "basis": "none"
+      "basis": "none",
+      "description": "The holdings with no close for the data date, at their last known close, as a share of equity. Unknown when equity is not above 0.",
+      "title": "Weight without a price",
+      "unit": "fraction",
+      "meaning": "The holdings with no close for the data date, at their last known close, as a share of equity. Unknown when equity is not above 0."
     },
     {
       "ns": "cand",
       "name": "direction",
       "type": "string",
-      "basis": "none"
+      "basis": "none",
+      "description": "up, down or flat, from the symbol's live Alpha insight. It is only an input: it buys or sells nothing unless a Portfolio rule reads it. Unknown when the symbol has no live insight.",
+      "title": "Insight direction",
+      "unit": "text",
+      "meaning": "up, down or flat, from the symbol's live Alpha insight. It is only an input: it buys or sells nothing unless a Portfolio rule reads it. Unknown when the symbol has no live insight."
     },
     {
       "ns": "cand",
       "name": "period_days",
       "type": "number",
-      "basis": "none"
+      "basis": "none",
+      "description": "How many decisions the insight lives, as its Alpha rule gave it, counting the decision that made it. It counts sessions, not calendar days: 1 means only that decision.",
+      "title": "Insight life",
+      "unit": "sessions",
+      "meaning": "How many decisions the insight lives, as its Alpha rule gave it, counting the decision that made it. It counts sessions, not calendar days: 1 means only that decision."
     },
     {
       "ns": "cand",
       "name": "confidence",
       "type": "number",
-      "basis": "none"
+      "basis": "none",
+      "description": "The confidence number the Alpha rule gave the insight. Only rules that read it use it. Unknown when the insight gave none.",
+      "title": "Insight confidence",
+      "unit": "ratio",
+      "meaning": "The confidence number the Alpha rule gave the insight. Only rules that read it use it. Unknown when the insight gave none."
     },
     {
       "ns": "cand",
       "name": "weight",
       "type": "number",
-      "basis": "none"
+      "basis": "none",
+      "description": "The weight the Alpha rule gave the insight. Allocation ignores it: only Portfolio rules that read it use it. Unknown when the insight gave none.",
+      "title": "Insight weight",
+      "unit": "fraction",
+      "meaning": "The weight the Alpha rule gave the insight. Allocation ignores it: only Portfolio rules that read it use it. Unknown when the insight gave none."
     },
     {
       "ns": "cand",
       "name": "setup",
       "type": "string",
-      "basis": "none"
+      "basis": "none",
+      "description": "The setup the insight names, or the id of the Alpha rule that made it.",
+      "title": "Insight setup",
+      "unit": "text",
+      "meaning": "The setup the insight names, or the id of the Alpha rule that made it."
+    },
+    {
+      "ns": "mkt",
+      "name": "s_ma200_macro",
+      "type": "number",
+      "basis": "none",
+      "description": "How far SPY's close is above its 200-day average, compared with the last 504 sessions and squeezed to 0–1: 0.5 is a usual distance, higher is a stronger uptrend. Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
+      "title": "Market trend score",
+      "unit": "ratio",
+      "meaning": "How far SPY's close is above its 200-day average, compared with the last 504 sessions and squeezed to 0–1: 0.5 is a usual distance, higher is a stronger uptrend. Read for the decision's data date; unknown when there is no market row for it or the row has no value."
+    },
+    {
+      "ns": "mkt",
+      "name": "s_ma200_macro_raw",
+      "type": "number",
+      "basis": "none",
+      "description": "(SPY close − its 200-day average) ÷ that average: 0.05 is 5% above. Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
+      "title": "SPY distance from its 200-day average",
+      "unit": "fraction",
+      "meaning": "(SPY close − its 200-day average) ÷ that average: 0.05 is 5% above. Read for the decision's data date; unknown when there is no market row for it or the row has no value."
+    },
+    {
+      "ns": "mkt",
+      "name": "s_breadth200",
+      "type": "number",
+      "basis": "none",
+      "description": "The share of stocks closing above their 200-day average, held to 0–1. Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
+      "title": "Breadth above 200-day score",
+      "unit": "ratio",
+      "meaning": "The share of stocks closing above their 200-day average, held to 0–1. Read for the decision's data date; unknown when there is no market row for it or the row has no value."
+    },
+    {
+      "ns": "mkt",
+      "name": "s_breadth200_raw",
+      "type": "number",
+      "basis": "none",
+      "description": "The share of stocks closing above their 200-day average: 0.6 is 60%. Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
+      "title": "Breadth above 200-day average",
+      "unit": "fraction",
+      "meaning": "The share of stocks closing above their 200-day average: 0.6 is 60%. Read for the decision's data date; unknown when there is no market row for it or the row has no value."
+    },
+    {
+      "ns": "mkt",
+      "name": "s_breadth50",
+      "type": "number",
+      "basis": "none",
+      "description": "The share of stocks closing above their 50-day average, held to 0–1. Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
+      "title": "Breadth above 50-day score",
+      "unit": "ratio",
+      "meaning": "The share of stocks closing above their 50-day average, held to 0–1. Read for the decision's data date; unknown when there is no market row for it or the row has no value."
+    },
+    {
+      "ns": "mkt",
+      "name": "s_breadth50_raw",
+      "type": "number",
+      "basis": "none",
+      "description": "The share of stocks closing above their 50-day average: 0.6 is 60%. Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
+      "title": "Breadth above 50-day average",
+      "unit": "fraction",
+      "meaning": "The share of stocks closing above their 50-day average: 0.6 is 60%. Read for the decision's data date; unknown when there is no market row for it or the row has no value."
+    },
+    {
+      "ns": "mkt",
+      "name": "s_vix",
+      "type": "number",
+      "basis": "none",
+      "description": "The VIX close compared with the last 63 sessions and squeezed to 0–1: 0.5 is usual, higher is more stress. Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
+      "title": "Volatility stress score",
+      "unit": "ratio",
+      "meaning": "The VIX close compared with the last 63 sessions and squeezed to 0–1: 0.5 is usual, higher is more stress. Read for the decision's data date; unknown when there is no market row for it or the row has no value."
+    },
+    {
+      "ns": "mkt",
+      "name": "s_vix_raw",
+      "type": "number",
+      "basis": "none",
+      "description": "The VIX index's close, in index points (20 is a VIX of 20). Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
+      "title": "VIX close",
+      "unit": "ratio",
+      "meaning": "The VIX index's close, in index points (20 is a VIX of 20). Read for the decision's data date; unknown when there is no market row for it or the row has no value."
+    },
+    {
+      "ns": "mkt",
+      "name": "s_thrust",
+      "type": "number",
+      "basis": "none",
+      "description": "1 when a breadth thrust happened in the last 20 sessions, otherwise 0. Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
+      "title": "Breadth thrust in the last 20 sessions",
+      "unit": "ratio",
+      "meaning": "1 when a breadth thrust happened in the last 20 sessions, otherwise 0. Read for the decision's data date; unknown when there is no market row for it or the row has no value."
+    },
+    {
+      "ns": "mkt",
+      "name": "s_thrust_raw",
+      "type": "number",
+      "basis": "none",
+      "description": "1 on a session with a breadth thrust, otherwise 0. A thrust is the 5-session average of breadth above the 50-day average rising by 0.18 in 10 sessions, or crossing from below 0.45 to 0.60 or more within 5 sessions. Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
+      "title": "Breadth thrust today",
+      "unit": "count",
+      "meaning": "1 on a session with a breadth thrust, otherwise 0. A thrust is the 5-session average of breadth above the 50-day average rising by 0.18 in 10 sessions, or crossing from below 0.45 to 0.60 or more within 5 sessions. Read for the decision's data date; unknown when there is no market row for it or the row has no value."
+    },
+    {
+      "ns": "mkt",
+      "name": "s_risk_off",
+      "type": "number",
+      "basis": "none",
+      "description": "The risk-off count below divided by 3: 0, 1/3, 2/3 or 1. Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
+      "title": "Risk-off score",
+      "unit": "ratio",
+      "meaning": "The risk-off count below divided by 3: 0, 1/3, 2/3 or 1. Read for the decision's data date; unknown when there is no market row for it or the row has no value."
+    },
+    {
+      "ns": "mkt",
+      "name": "s_risk_off_raw",
+      "type": "number",
+      "basis": "none",
+      "description": "How many of three risk-off signals are on, 0 to 3: breadth above the 200-day average (5-session average) below 45%, SPY closing below its 200-day average, and the VIX more than one standard deviation above its 63-session average. Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
+      "title": "Risk-off signals",
+      "unit": "count",
+      "meaning": "How many of three risk-off signals are on, 0 to 3: breadth above the 200-day average (5-session average) below 45%, SPY closing below its 200-day average, and the VIX more than one standard deviation above its 63-session average. Read for the decision's data date; unknown when there is no market row for it or the row has no value."
+    },
+    {
+      "ns": "regime",
+      "name": "score",
+      "type": "number",
+      "basis": "none",
+      "description": "This decision's weighted average of the market fields the regime block weights; a field with no value adds 0 but its weight still counts. Unknown when there is no market row. Readable only when the document declares a regime block.",
+      "title": "Regime score",
+      "unit": "ratio",
+      "meaning": "This decision's weighted average of the market fields the regime block weights; a field with no value adds 0 but its weight still counts. Unknown when there is no market row. Readable only when the document declares a regime block."
+    },
+    {
+      "ns": "regime",
+      "name": "on",
+      "type": "bool",
+      "basis": "none",
+      "description": "The confirmed regime. It turns on after confirm_on decisions in a row with the score at or above the threshold, and off after confirm_off decisions in a row below it. With no market row, missing: block counts an off day and reads off; allow reads on. Readable only when the document declares a regime block.",
+      "title": "Regime on",
+      "unit": "bool",
+      "meaning": "The confirmed regime. It turns on after confirm_on decisions in a row with the score at or above the threshold, and off after confirm_off decisions in a row below it. With no market row, missing: block counts an off day and reads off; allow reads on. Readable only when the document declares a regime block."
     }
   ],
   "allocation": {
@@ -1948,7 +2769,19 @@
     "suffixes": [
       "positions",
       "weight"
-    ]
+    ],
+    "suffix_text": {
+      "positions": {
+        "title": "Holdings in the group ({by})",
+        "unit": "count",
+        "meaning": "How many symbols the strategy holds in this symbol's {by} group, before this decision's targets. Unknown when the symbol's {by} is unknown."
+      },
+      "weight": {
+        "title": "Group weight ({by})",
+        "unit": "fraction",
+        "meaning": "The holdings in this symbol's {by} group at their last close, as a share of equity, before this decision's targets. Unknown when the symbol's {by} is unknown."
+      }
+    }
   },
   "schedule": {
     "fields": [

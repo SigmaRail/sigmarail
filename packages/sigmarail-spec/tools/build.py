@@ -288,7 +288,7 @@ def _load_entities(workspace: Path) -> dict[str, dict[str, Any]]:
             table, column = binds.get("table"), binds.get("column")
             if table and column:
                 result[f"{table}.{column}"] = {
-                    key: item[key] for key in ("id", "title", "definition", "kind", "computability") if key in item
+                    key: item[key] for key in ("id", "title", "unit", "definition", "kind", "computability") if key in item
                 }
     return result
 

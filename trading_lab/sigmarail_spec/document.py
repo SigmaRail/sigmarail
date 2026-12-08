@@ -28,11 +28,14 @@ from .lang import (
     FieldSpec,
     Node,
     Ref,
+    ResultType,
     check_expr,
     history_lookback,
     parse_expr,
 )
 from .lang.query import Query, check_query
+from .lang.schema import Unit
+from .lang.values import Basis
 from .lang.screener import screener_catalog
 from .lang.nodes import In, Lit, Ref
 from .rules import InsightAction, Rule, validate_rules
@@ -41,69 +44,162 @@ DOCUMENT_KIND = "sigmarail.strategy"
 DOCUMENT_VERSION = 3
 
 #: State fields rules may read (ADR 0012). Prices are raw (ADR 0015). Python backend only:
-#: state never reaches SQL.
+#: state never reaches SQL. Each field's title, unit and meaning state what the v3 runtime
+#: computes (``sigmarail_lab/v3/state.py``), in words for a person (ADR 0082).
 _PY = frozenset({"python"})
+
+
+def _state(ns: str, name: str, type_: ResultType, unit: Unit, title: str, meaning: str,
+           basis: Basis = "none") -> FieldSpec:
+    return FieldSpec(ns, name, type_, basis, _PY, title=title, unit=unit, meaning=meaning)
+
+
 STATE_FIELDS: tuple[FieldSpec, ...] = (
-    FieldSpec("pos", "is_open", "bool", backends=_PY),
-    FieldSpec("pos", "quantity", "number", backends=_PY),
-    FieldSpec("pos", "entry_price", "number", "raw", _PY),
-    FieldSpec("pos", "entry_date", "string", backends=_PY),
-    FieldSpec("pos", "days_held", "number", backends=_PY),
-    FieldSpec("pos", "last_price", "number", "raw", _PY),
-    FieldSpec("pos", "highest_price", "number", "raw", _PY),
-    FieldSpec("pos", "lowest_price", "number", "raw", _PY),
-    FieldSpec("pos", "return", "number", backends=_PY),
-    FieldSpec("pos", "weight", "number", backends=_PY),
-    FieldSpec("pos", "initial_stop", "number", "raw", _PY),
-    FieldSpec("pos", "stop", "number", "raw", _PY),
-    FieldSpec("pos", "r", "number", backends=_PY),
+    _state("pos", "is_open", "bool", "bool", "Position open",
+           "True when the strategy holds shares of this symbol at this decision."),
+    _state("pos", "quantity", "number", "shares", "Shares held",
+           "Shares of this symbol held at this decision; 0 when there is no position."),
+    _state("pos", "entry_price", "number", "price", "Average entry price",
+           "The average price paid for the shares held, as traded. Buying more re-averages it; "
+           "selling part leaves it unchanged.", "raw"),
+    _state("pos", "entry_date", "string", "date", "Entry date",
+           "The date of the session whose fill opened the position. Buying more does not change it."),
+    _state("pos", "days_held", "number", "sessions", "Sessions held",
+           "Trading sessions since the session the position opened in: 0 at the first decision after the "
+           "fill, then one more each session. It counts sessions, not calendar days, and buying more does "
+           "not reset it."),
+    _state("pos", "last_price", "number", "price", "Last close",
+           "The symbol's close on the decision's data date (the session before the decision), as traded. "
+           "If that session has no close, the last close known.", "raw"),
+    _state("pos", "highest_price", "number", "price", "Highest close since entry",
+           "The highest of the entry fill price and every close since the position opened, as traded.", "raw"),
+    _state("pos", "lowest_price", "number", "price", "Lowest close since entry",
+           "The lowest of the entry fill price and every close since the position opened, as traded.", "raw"),
+    _state("pos", "return", "number", "fraction", "Return since entry",
+           "The last close divided by the average entry price, minus 1: 0.10 is a 10% gain. Dividends "
+           "go to cash and are not counted here."),
+    _state("pos", "weight", "number", "fraction", "Position weight",
+           "The position's value at the last close as a share of account equity: 0.05 is 5%. 0 when "
+           "there is no position; unknown when equity is not above 0."),
+    _state("pos", "initial_stop", "number", "price", "First stop",
+           "The first stop price set on the position, by a Risk set_stop or an order's attached stop, as "
+           "traded. Later stops do not change it. Unknown until a stop is set.", "raw"),
+    _state("pos", "stop", "number", "price", "Current stop",
+           "The latest stop price set on the position, as traded. A stop set only by a Risk rule places no "
+           "order: a Risk rule must compare the price with it and exit, and that sale fills as its "
+           "Execution order does. Only an entry's attached stop rests at the broker. Unknown until a stop is "
+           "set.", "raw"),
+    _state("pos", "r", "number", "ratio", "Gain in R",
+           "The gain per share divided by the risk per share at the first stop: (last close − average entry "
+           "price) ÷ (average entry price − first stop). 1 means the gain equals that risk. Unknown until a "
+           "stop is set, or when the first stop equals the average entry price."),
     # ADR 0040: the setup of the candidate whose entry opened the position.
-    FieldSpec("pos", "entry_setup", "string", backends=_PY),
+    _state("pos", "entry_setup", "string", "text", "Entry setup",
+           "The setup of the insight behind the order that opened the position: the setup the insight "
+           "names, or the id of the Alpha rule that made it. Buying more does not change it."),
     # ADR 0044: the position's entries, each one order that increased it. Prices are raw and
     # rescale with splits; a position without recorded entries reads as one entry.
-    FieldSpec("pos", "entry_count", "number", backends=_PY),
-    FieldSpec("pos", "first_entry_price", "number", "raw", _PY),
-    FieldSpec("pos", "last_entry_price", "number", "raw", _PY),
-    FieldSpec("pos", "sessions_since_entry", "number", backends=_PY),
-    FieldSpec("pos", "last_entry_setup", "string", backends=_PY),
-    FieldSpec("sym", "cooldown_active", "bool", backends=_PY),
-    FieldSpec("sym", "days_since_exit", "number", backends=_PY),
-    FieldSpec("sym", "exit_count", "number", backends=_PY),
+    _state("pos", "entry_count", "number", "count", "Number of entries",
+           "Orders that bought shares into the position, counting the one that opened it. The fills of "
+           "one order count once."),
+    _state("pos", "first_entry_price", "number", "price", "First entry price",
+           "The average fill price of the order that opened the position, as traded.", "raw"),
+    _state("pos", "last_entry_price", "number", "price", "Latest entry price",
+           "The average fill price of the latest order that bought shares into the position, as traded.",
+           "raw"),
+    _state("pos", "sessions_since_entry", "number", "sessions", "Sessions since latest entry",
+           "Trading sessions since the session of the latest order that bought shares: 0 at the first "
+           "decision after its fill."),
+    _state("pos", "last_entry_setup", "string", "text", "Latest entry setup",
+           "The setup of the latest order that bought shares into the position."),
+    _state("sym", "cooldown_active", "bool", "bool", "Cooldown running",
+           "True while a cooldown a Risk rule started on this symbol is still running. It only reports: "
+           "nothing stops a new entry unless a rule reads it."),
+    _state("sym", "days_since_exit", "number", "sessions", "Sessions since exit",
+           "Trading sessions since the session in which a position in this symbol was last fully sold: 0 "
+           "at the first decision after that sale. It counts sessions, not calendar days. Unknown if no "
+           "position in it was closed in this run."),
+    _state("sym", "exit_count", "number", "count", "Number of exits",
+           "Times a position in this symbol was fully sold in this run."),
     # ADR 0042: whether the symbol has a close for the decision's data date, and sessions
     # since its last close (0 when known, unknown if it never had one in the run).
-    FieldSpec("sym", "price_known", "bool", backends=_PY),
-    FieldSpec("sym", "sessions_since_price", "number", backends=_PY),
-    FieldSpec("order", "is_pending", "bool", backends=_PY),
-    FieldSpec("order", "pending_quantity", "number", backends=_PY),
-    FieldSpec("order", "last_status", "string", backends=_PY),
-    FieldSpec("order", "days_since_reject", "number", backends=_PY),
+    _state("sym", "price_known", "bool", "bool", "Price known",
+           "True when the symbol has a close for the decision's data date. Without one, a weight target "
+           "can't be turned into shares."),
+    _state("sym", "sessions_since_price", "number", "sessions", "Sessions since last close",
+           "Trading sessions since the symbol's last close: 0 when it has one for the data date, unknown "
+           "if it never had one in this run."),
+    _state("order", "is_pending", "bool", "bool", "Order working",
+           "True when an order for this symbol is still waiting to fill. Execution places no new order "
+           "for a symbol while one is working."),
+    _state("order", "pending_quantity", "number", "shares", "Shares still to fill",
+           "Shares the working order still has to fill: positive to buy, negative to sell, 0 with no "
+           "working order."),
+    _state("order", "last_status", "string", "text", "Latest order status",
+           "What happened to the symbol's latest order, as known at this decision: none, submitted, "
+           "partial, filled, rejected or canceled. A day order that ends unfilled reads canceled; one "
+           "that filled in part reads partial."),
+    _state("order", "days_since_reject", "number", "sessions", "Sessions since rejection",
+           "Trading sessions since the symbol's last rejected order. It counts sessions, not calendar "
+           "days. Unknown if no order was rejected."),
     # ADR 0050: buy or sell, the side of the order an Execution rule decides; unknown before
     # targets exist (Portfolio, Risk).
-    FieldSpec("order", "side", "string", backends=_PY),
+    _state("order", "side", "string", "text", "Order side",
+           "buy or sell: the side of the order that carries out the target being decided. Known only in "
+           "Execution; unknown in the other slots."),
     # Account money is in dollars at traded prices, the same basis as position prices (ADR 0015).
-    FieldSpec("acct", "equity", "number", "raw", _PY),
-    FieldSpec("acct", "cash", "number", "raw", _PY),
-    FieldSpec("acct", "cash_pct", "number", backends=_PY),
-    FieldSpec("acct", "buying_power", "number", "raw", _PY),
-    FieldSpec("acct", "invested_weight", "number", backends=_PY),
-    FieldSpec("acct", "positions_count", "number", backends=_PY),
-    FieldSpec("acct", "slots_free", "number", backends=_PY),
+    _state("acct", "equity", "number", "dollars", "Account equity",
+           "Cash plus every holding valued at its last close, in dollars.", "raw"),
+    _state("acct", "cash", "number", "dollars", "Cash",
+           "Cash in the account after the fills since the last decision, in dollars.", "raw"),
+    _state("acct", "cash_pct", "number", "fraction", "Cash share",
+           "Cash as a share of equity: 0.2 is 20%. Unknown when equity is not above 0."),
+    _state("acct", "buying_power", "number", "dollars", "Buying power",
+           "Dollars available to buy with. The account holds cash and long positions only, so this "
+           "equals cash.", "raw"),
+    _state("acct", "invested_weight", "number", "fraction", "Invested share",
+           "All holdings at their last close as a share of equity: 0.9 is 90% invested. Unknown when "
+           "equity is not above 0."),
+    _state("acct", "positions_count", "number", "count", "Open positions",
+           "How many symbols the strategy holds at this decision."),
+    _state("acct", "slots_free", "number", "count", "Free position slots",
+           "The allocation's max_positions minus the open positions, never below 0. Unknown when "
+           "max_positions is unknown."),
     # ADR 0033: peak and drawdown on settled equity at each decision; paused while
     # a pause_entries effect is in force.
-    FieldSpec("acct", "peak_equity", "number", "raw", _PY),
-    FieldSpec("acct", "drawdown", "number", backends=_PY),
-    FieldSpec("acct", "paused", "bool", backends=_PY),
+    _state("acct", "peak_equity", "number", "dollars", "Peak equity",
+           "The highest equity at any decision so far, in dollars. When a pause on entries ends, it "
+           "starts again from that decision's equity.", "raw"),
+    _state("acct", "drawdown", "number", "fraction", "Drawdown",
+           "How far equity is below its peak: (peak − equity) ÷ peak, so 0.1 is 10% below and 0 is at "
+           "the peak."),
+    _state("acct", "paused", "bool", "bool", "Entries paused",
+           "True while a pause a Risk rule started is in force. Portfolio targets that open or add to a "
+           "position are then dropped; sales still run."),
     # ADR 0042: holdings without a close for the data date, by count and by weight at their
     # last known close.
-    FieldSpec("acct", "stale_positions", "number", backends=_PY),
-    FieldSpec("acct", "stale_weight", "number", backends=_PY),
+    _state("acct", "stale_positions", "number", "count", "Holdings without a price",
+           "How many holdings have no close for the decision's data date. They are valued at their last "
+           "known close."),
+    _state("acct", "stale_weight", "number", "fraction", "Weight without a price",
+           "The holdings with no close for the data date, at their last known close, as a share of "
+           "equity. Unknown when equity is not above 0."),
     # The candidate's latest Alpha insight, for Portfolio rules. Not named in ADR 0012;
     # these are the Insight effect's fields (ADR 0005), with its setup (ADR 0040).
-    FieldSpec("cand", "direction", "string", backends=_PY),
-    FieldSpec("cand", "period_days", "number", backends=_PY),
-    FieldSpec("cand", "confidence", "number", backends=_PY),
-    FieldSpec("cand", "weight", "number", backends=_PY),
-    FieldSpec("cand", "setup", "string", backends=_PY),
+    _state("cand", "direction", "string", "text", "Insight direction",
+           "up, down or flat, from the symbol's live Alpha insight. It is only an input: it buys or sells "
+           "nothing unless a Portfolio rule reads it. Unknown when the symbol has no live insight."),
+    _state("cand", "period_days", "number", "sessions", "Insight life",
+           "How many decisions the insight lives, as its Alpha rule gave it, counting the decision that "
+           "made it. It counts sessions, not calendar days: 1 means only that decision."),
+    _state("cand", "confidence", "number", "ratio", "Insight confidence",
+           "The confidence number the Alpha rule gave the insight. Only rules that read it use it. "
+           "Unknown when the insight gave none."),
+    _state("cand", "weight", "number", "fraction", "Insight weight",
+           "The weight the Alpha rule gave the insight. Allocation ignores it: only Portfolio rules that "
+           "read it use it. Unknown when the insight gave none."),
+    _state("cand", "setup", "string", "text", "Insight setup",
+           "The setup the insight names, or the id of the Alpha rule that made it."),
 )
 
 #: Fields that hold a setup name (ADR 0040).
@@ -112,22 +208,83 @@ SETUP_FIELDS = frozenset({("cand", "setup"), ("pos", "entry_setup"), ("pos", "la
 #: Market fields (ADR 0033): one row per decision from ``regime_signals_canonical``, the
 #: macro columns of its SPY row, read as of the screener's data date (ADR 0015). Names
 #: are the source columns (ADR 0021). The per-ticker ``*_self`` columns are not market data.
+#: The text states what the table's SQL computes (``100-schema-regime_signals_canonical.sql``).
 MARKET_TABLE = "regime_signals_canonical"
 MARKET_TICKER = "SPY"
+_MARKET_WHEN = (" Read for the decision's data date; unknown when there is no market row for it or the row "
+                "has no value.")
+_MARKET_TEXT: tuple[tuple[str, Unit, str, str], ...] = (
+    ("s_ma200_macro", "ratio", "Market trend score",
+     "How far SPY's close is above its 200-day average, compared with the last 504 sessions and squeezed "
+     "to 0–1: 0.5 is a usual distance, higher is a stronger uptrend."),
+    ("s_ma200_macro_raw", "fraction", "SPY distance from its 200-day average",
+     "(SPY close − its 200-day average) ÷ that average: 0.05 is 5% above."),
+    ("s_breadth200", "ratio", "Breadth above 200-day score",
+     "The share of stocks closing above their 200-day average, held to 0–1."),
+    ("s_breadth200_raw", "fraction", "Breadth above 200-day average",
+     "The share of stocks closing above their 200-day average: 0.6 is 60%."),
+    ("s_breadth50", "ratio", "Breadth above 50-day score",
+     "The share of stocks closing above their 50-day average, held to 0–1."),
+    ("s_breadth50_raw", "fraction", "Breadth above 50-day average",
+     "The share of stocks closing above their 50-day average: 0.6 is 60%."),
+    ("s_vix", "ratio", "Volatility stress score",
+     "The VIX close compared with the last 63 sessions and squeezed to 0–1: 0.5 is usual, higher is more "
+     "stress."),
+    ("s_vix_raw", "ratio", "VIX close",
+     "The VIX index's close, in index points (20 is a VIX of 20)."),
+    ("s_thrust", "ratio", "Breadth thrust in the last 20 sessions",
+     "1 when a breadth thrust happened in the last 20 sessions, otherwise 0."),
+    ("s_thrust_raw", "count", "Breadth thrust today",
+     "1 on a session with a breadth thrust, otherwise 0. A thrust is the 5-session average of breadth "
+     "above the 50-day average rising by 0.18 in 10 sessions, or crossing from below 0.45 to 0.60 or more "
+     "within 5 sessions."),
+    ("s_risk_off", "ratio", "Risk-off score",
+     "The risk-off count below divided by 3: 0, 1/3, 2/3 or 1."),
+    ("s_risk_off_raw", "count", "Risk-off signals",
+     "How many of three risk-off signals are on, 0 to 3: breadth above the 200-day average (5-session "
+     "average) below 45%, SPY closing below its 200-day average, and the VIX more than one standard "
+     "deviation above its 63-session average."),
+)
 MARKET_FIELDS: tuple[FieldSpec, ...] = tuple(
-    FieldSpec("mkt", name, "number", backends=_PY)
+    FieldSpec("mkt", name, "number", backends=_PY, title=title, unit=unit, meaning=meaning + _MARKET_WHEN)
     for base in ("s_ma200_macro", "s_breadth200", "s_breadth50", "s_vix", "s_thrust", "s_risk_off")
-    for name in (base, f"{base}_raw")
+    for name, unit, title, meaning in _MARKET_TEXT
+    if name in (base, f"{base}_raw")
 )
 
 #: Suffixes of the ``grp`` fields each group limit adds (ADR 0045): ``grp.<by>_positions``
 #: and ``grp.<by>_weight``, the holdings and their current weights in the symbol's group.
 GROUP_FIELD_SUFFIXES = ("positions", "weight")
 
-#: The confirmed regime state a document's ``regime`` block declares (ADR 0033).
+#: Title, unit and meaning of each ``grp`` suffix (ADR 0082); ``{by}`` is the group limit's field.
+GROUP_FIELD_TEXT: dict[str, tuple[str, Unit, str]] = {
+    "positions": ("Holdings in the group", "count",
+                  "How many symbols the strategy holds in this symbol's {by} group, before this decision's "
+                  "targets. Unknown when the symbol's {by} is unknown."),
+    "weight": ("Group weight", "fraction",
+               "The holdings in this symbol's {by} group at their last close, as a share of equity, before "
+               "this decision's targets. Unknown when the symbol's {by} is unknown."),
+}
+
+#: ``row.in_universe``: whether the symbol is a Universe member this decision (ADR 0042).
+IN_UNIVERSE = FieldSpec(
+    "row", "in_universe", "bool", backends=_PY, title="In the universe", unit="bool",
+    meaning="True when the Universe rules included the symbol's query row this decision. A holding outside "
+            "the universe still runs through the later slots with this false.",
+)
+
+#: The confirmed regime state a document's ``regime`` block declares (ADR 0033), as
+#: ``sigmarail_lab/v3/regime.py`` computes it.
 REGIME_FIELDS: tuple[FieldSpec, ...] = (
-    FieldSpec("regime", "score", "number", backends=_PY),
-    FieldSpec("regime", "on", "bool", backends=_PY),
+    _state("regime", "score", "number", "ratio", "Regime score",
+           "This decision's weighted average of the market fields the regime block weights; a field with "
+           "no value adds 0 but its weight still counts. Unknown when there is no market row. Readable only "
+           "when the document declares a regime block."),
+    _state("regime", "on", "bool", "bool", "Regime on",
+           "The confirmed regime. It turns on after confirm_on decisions in a row with the score at or above "
+           "the threshold, and off after confirm_off decisions in a row below it. With no market row, "
+           "missing: block counts an off day and reads off; allow reads on. Readable only when the document "
+           "declares a regime block."),
 )
 
 
@@ -365,7 +522,7 @@ def row_catalog(doc: StrategyDocument, screener: FieldCatalog | None = None) -> 
         typed = expr.check(CheckContext(catalog, frozenset({"row", "param"}), "sql"), f"fields.{name}")
         if typed is not None:
             specs.append(FieldSpec("row", name, typed.type, typed.basis, frozenset({"python"})))
-    specs.append(FieldSpec("row", "in_universe", "bool", backends=frozenset({"python"})))
+    specs.append(IN_UNIVERSE)
     return specs
 
 
@@ -379,7 +536,11 @@ def group_fields(doc: StrategyDocument, screener: FieldCatalog | None = None) ->
     groups = doc.portfolio.allocation.groups or []
     strings = {f.name for f in row_catalog(doc, screener) if f.type == "string"}
     names = dict.fromkeys(g.by for g in groups if g.by in strings)
-    return [FieldSpec("grp", f"{by}_{suffix}", "number", backends=_PY) for by in names for suffix in GROUP_FIELD_SUFFIXES]
+    return [
+        FieldSpec("grp", f"{by}_{suffix}", "number", backends=_PY, title=f"{GROUP_FIELD_TEXT[suffix][0]} ({by})",
+                  unit=GROUP_FIELD_TEXT[suffix][1], meaning=GROUP_FIELD_TEXT[suffix][2].format(by=by))
+        for by in names for suffix in GROUP_FIELD_SUFFIXES
+    ]
 
 
 def check_groups(doc: StrategyDocument, screener: FieldCatalog | None = None) -> list[Diagnostic]:
@@ -713,7 +874,7 @@ def document_hash(data: dict[str, Any]) -> str:
 
 __all__ = [
     "DOCUMENT_KIND", "DOCUMENT_VERSION", "MARKET_FIELDS", "MARKET_TABLE", "MARKET_TICKER", "REGIME_FIELDS",
-    "SETUP_FIELDS", "STATE_FIELDS", "GROUP_FIELD_SUFFIXES", "Allocation", "DocumentError", "GroupLimit", "NoRisk",
+    "SETUP_FIELDS", "STATE_FIELDS", "GROUP_FIELD_SUFFIXES", "GROUP_FIELD_TEXT", "IN_UNIVERSE", "Allocation", "DocumentError", "GroupLimit", "NoRisk",
     "ParamSpec", "PortfolioSlot", "RegimeBlock", "RuleSlot", "Schedule", "StrategyDocument", "UniverseSlot",
     "check_groups", "check_history_params", "check_limit_params", "limit_param", "document_hash", "document_setups", "group_fields", "inline_defs",
     "load_document", "param_values", "side_diagnostics",

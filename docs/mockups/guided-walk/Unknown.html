@@ -34,7 +34,7 @@
       <table>
         <tr><th class="td h">Situation</th><th class="td h">What happens</th></tr>
         <tr><td class="td">The field doesn't exist, such as a typo</td><td class="td"><b>Check refuses the strategy</b> before any run.</td></tr>
-        <tr><td class="td">The value can't be computed yet: too little history, no stop yet</td><td class="td"><b>Unknown.</b> Never a shorter average under the longer name.</td></tr>
+        <tr><td class="td">The value doesn't exist yet or the data has none that day: no stop yet, no first stop for R, a missing data value</td><td class="td"><b>Unknown.</b> ADR 0003 also asks that an average without enough history be unknown. Today the 50-day and similar averages in the data still average whatever sessions exist (listed in ADR 0003's consequences), so a recently listed stock gets a known <span class="mono">row.price_above_sma50d</span>, and r4 can fire for it.</td></tr>
         <tr><td class="td">Data that should be there is missing for a trading day</td><td class="td"><b>A data error</b>, found by a coverage check before the run.</td></tr>
       </table>
       <p class="small mute">Every unknown is counted in the rule trace by field, so it is visible, never silent.</p>
@@ -42,7 +42,7 @@
   </div>
 
   <section class="panel pad stack" aria-label="Worked example from the run">
-    <div class="row between"><h3>Worked example: RBRK on 2025-06-04, before its first stop</h3><span class="tag ex">Example values · recorded in run 4e0c5bef</span></div>
+    <div class="row between"><h3>Worked example: RBRK on 2025-06-04, Risk's first check, before its first stop</h3><span class="tag ex">Example values · recorded in run 4e0c5bef</span></div>
     <p class="small mute">RBRK was bought at the 06-03 open. On 06-04, Risk saw it for the first time. No rule had set a stop yet, so <span class="mono">pos.stop</span> was unknown, and so was <span class="mono">pos.r</span>, which divides by the first stop's distance.</p>
     <table>
       <tr><th class="td h">Rule</th><th class="td h">Condition, worked through</th><th class="td h">Result</th></tr>
@@ -53,7 +53,7 @@
       <tr><td class="td">r4 · Below the 50-day</td><td class="td"><span class="mono">not row.price_above_sma50d</span> = not true</td><td class="td"><span class="tv f">FALSE</span></td></tr>
     </table>
     <p class="small">The run records r4's result, not the field it read (<a href="https://github.com/SigmaRail/sigmarail/issues/328">#328</a>). Since r4 came out false, not unknown, <span class="mono">row.price_above_sma50d</span> must have been true: worked back from the result.</p>
-    <p class="small mute">When r1 sets a stop, Risk checks the rules that haven't fired again in the same session, now with the new stop; that second check makes <span class="mono">pos.r</span> known. This run's record shows a single check for 06-04, so r2 and r3 stay as unknown there.</p>
+    <p class="small mute">When r1 sets a stop, Risk checks the rules that haven't fired again in the same session, now with the new stop; that second check makes <span class="mono">pos.r</span> known. <b>This run was made before Risk checked again</b>, so its record shows r2 and r3 as unknown on 06-04. A run today shows them as false on 06-04: with the 06-03 close of $98.07 (worked back from the recorded holding weight and equity), <span class="mono">pos.r</span> = (98.07 − 99.85) ÷ 7.03 = −0.25, nowhere near 2. Before any stop is set, as in the first check above, <span class="mono">pos.r</span> is still unknown.</p>
   </section>
 
   <section class="truth stack" aria-label="Two traps" style="gap:8px">

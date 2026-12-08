@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from typing import Literal, get_args
 
 from .values import Backend, Basis, ResultType
 
@@ -18,9 +19,24 @@ SQL_NAMESPACES = frozenset({"row", "metric", "param"})
 ALL_BACKENDS: frozenset[Backend] = frozenset({"python", "sql"})
 
 
+Unit = Literal[
+    "fraction", "dollars", "price", "shares", "sessions", "calendar_days", "count", "ratio", "bool", "text", "date",
+    "percent", "percentile", "dollars_millions",
+]
+"""What a field's value counts or measures (ADR 0082 rule 1). ``price`` is a price per share,
+whose adjustment ``basis`` states; ``percent`` reads 105 for 105%; ``percentile`` is a 0–100
+rank; ``dollars_millions`` is millions of US dollars."""
+
+UNITS: frozenset[str] = frozenset(get_args(Unit))
+
+
 @dataclass(frozen=True)
 class FieldSpec:
-    """One referenceable field, such as ``row.closeunadj`` or ``pos.entry_price``."""
+    """One referenceable field, such as ``row.closeunadj`` or ``pos.entry_price``.
+
+    ``title``, ``unit`` and ``meaning`` are the plain text a person reads (ADR 0082): a
+    short name, what the value counts, and one or two sentences on what it is.
+    """
 
     ns: str
     name: str
@@ -28,12 +44,17 @@ class FieldSpec:
     basis: Basis = "none"
     backends: frozenset[Backend] = ALL_BACKENDS
     description: str = ""
+    title: str = ""
+    unit: Unit | None = None
+    meaning: str = ""
 
     def __post_init__(self) -> None:
         if self.type != "number" and self.basis != "none":
             raise ValueError(f"{self.ns}.{self.name}: only numbers carry a price basis")
         if self.ns not in SQL_NAMESPACES and "sql" in self.backends:
             raise ValueError(f"{self.ns}.{self.name}: namespace {self.ns!r} has no SQL backend")
+        if self.unit is not None and self.unit not in UNITS:
+            raise ValueError(f"{self.ns}.{self.name}: unknown unit {self.unit!r}")
 
 
 class FieldCatalog:
@@ -97,4 +118,6 @@ __all__ = [
     "FieldCatalog",
     "FieldSpec",
     "Typed",
+    "UNITS",
+    "Unit",
 ]
