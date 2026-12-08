@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { RequestError, RequestPending } from "../RequestState";
 import { RunFactsProgress } from "./RunFactsProgress";
+import { skippedReason } from "./runSlotModel";
 import type { useRunFactsPages } from "./useRunFactsPages";
 
 /**
@@ -73,7 +74,11 @@ export function SessionCell({ session, skipped, onPick }: { session: string; ski
       <button type="button" className="font-mono text-accent hover:underline" onClick={() => onPick(session)}>
         {session}
       </button>
-      {skipped ? <span className="ml-1 text-ink-muted">skipped</span> : null}
+      {skipped != null ? (
+        <span data-testid="session-skipped" className="ml-1 text-ink-muted">
+          skipped: {skippedReason(skipped)}
+        </span>
+      ) : null}
     </th>
   );
 }
@@ -100,7 +105,11 @@ export function SessionDetail({
         {slot} on {row.session}
         {row.data_through ? <span className="font-normal text-ink-muted"> · data through {row.data_through}</span> : null}
       </h4>
-      {row.skipped ? <p className="text-ink-muted">The session decided nothing: {row.skipped}.</p> : children}
+      {row.skipped != null ? (
+        <p className="text-ink-muted">The session decided nothing: {skippedReason(row.skipped)}.</p>
+      ) : (
+        children
+      )}
     </section>
   );
 }

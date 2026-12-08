@@ -116,7 +116,7 @@ export function RunUniverseTab({ runId }: { runId: string }) {
                 <tr key={s.session} className={`border-t border-line/60 ${s.session === picked ? "bg-accent-soft" : ""}`}>
                   <SessionCell session={s.session} skipped={s.skipped} onPick={setPicked} />
                   <td className={cell}>{s.rows}</td>
-                  <td className={cell}>{s.skipped ? "—" : s.members.length}</td>
+                  <td className={cell}>{s.skipped != null ? "—" : s.members.length}</td>
                   <td className={cell}>{s.entered ? s.entered.length : "—"}</td>
                   <td className={cell}>{s.left ? s.left.length : "—"}</td>
                   <td className={cell}>{pct(s.turnover)}</td>

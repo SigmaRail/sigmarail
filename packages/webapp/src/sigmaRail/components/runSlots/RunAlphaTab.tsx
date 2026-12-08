@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 
 import { RequestError, RequestPending } from "../RequestState";
 import { NotRecorded, RunFactsProgress } from "./RunFactsProgress";
-import { alphaSessionSummary, alphaTickerOutcome, ruleIds, type RuleTrace, type SlotRow } from "./runSlotModel";
+import { alphaSessionSummary, alphaTickerOutcome, ruleIds, skippedReason, type RuleTrace, type SlotRow } from "./runSlotModel";
 import { useRuleName } from "./ruleNames";
 import { useRunFactsPages } from "./useRunFactsPages";
 
@@ -53,8 +53,8 @@ function AlphaSession({ row }: { row: SlotRow }) {
         Alpha on {row.session}
         {row.data_through ? <span className="font-normal text-ink-muted"> · data through {row.data_through}</span> : null}
       </h4>
-      {row.skipped ? <p className="text-ink-muted">The session decided nothing: {row.skipped}.</p> : null}
-      {!row.skipped && !traces.length ? <p className="text-ink-muted">No tickers reached Alpha this session.</p> : null}
+      {row.skipped != null ? <p className="text-ink-muted">The session decided nothing: {skippedReason(row.skipped)}.</p> : null}
+      {row.skipped == null && !traces.length ? <p className="text-ink-muted">No tickers reached Alpha this session.</p> : null}
       {traces.length ? (
         <ul className="divide-y divide-line/60">
           {traces.map((trace) => (
@@ -140,7 +140,7 @@ export function RunAlphaTab({ runId }: { runId: string }) {
                     <button type="button" className="font-mono text-accent hover:underline" onClick={() => setPicked(s.session)}>
                       {s.session}
                     </button>
-                    {s.skipped ? <span className="ml-1 text-ink-muted">skipped</span> : null}
+                    {s.skipped != null ? <span className="ml-1 text-ink-muted">skipped: {skippedReason(s.skipped)}</span> : null}
                   </th>
                   <td className={cell}>{s.traced}</td>
                   {rules.map((id) => (
