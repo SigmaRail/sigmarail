@@ -650,7 +650,14 @@ export function InlineScreenerPanel({
    */
   const quickLook = useMemo(() => {
     const columns = [...panelColumns, ...extraColumns].filter((c) => c.id !== "ticker" && c.accessor);
-    const byTicker = new Map(rows.map((r) => [String(r.ticker ?? "").trim().toUpperCase(), r]));
+    // One entry per ticker, at its first row, holding that row's values (#586). A preview is one
+    // date, so a ticker appears once and its place is the number on its card; stepping goes by
+    // ticker, so a repeated ticker could not have a place of its own anyway.
+    const byTicker = new Map<string, RankedRow>();
+    for (const r of rows) {
+      const key = String(r.ticker ?? "").trim().toUpperCase();
+      if (key && !byTicker.has(key)) byTicker.set(key, r);
+    }
     return {
       tickers: [...byTicker.keys()],
       fields: columns.map((c) => c.label),
