@@ -1,0 +1,70 @@
+import { QueryClient } from "@tanstack/react-query";
+import * as backtests from "../api/backtests";
+import { prefetchRunDetails, runOrdersQuery } from "./runDetailQueries";
+
+jest.mock("../api/backtests", () => {
+  const answer = () => jest.fn().mockResolvedValue({});
+  return {
+    fetchRunArtifacts: answer(),
+    fetchRunAssetAllocation: answer(),
+    fetchRunBenchmarkComparison: answer(),
+    fetchRunClosedTrades: answer(),
+    fetchRunDaySnapshots: answer(),
+    fetchRunDrawdowns: answer(),
+    fetchRunEquityCurve: answer(),
+    fetchRunMonthlyReturns: answer(),
+    fetchRunOrders: answer(),
+    fetchRunPortfolioExposure: answer(),
+    fetchRunRollingStats: answer(),
+    fetchRunTradeAnalytics: answer(),
+  };
+});
+
+const mocked = backtests as jest.Mocked<typeof backtests>;
+
+describe("run detail queries (#604)", () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it("starts every overview request at once from the run id, without the report", async () => {
+    const client = new QueryClient();
+    prefetchRunDetails(client, "run-1", true);
+    await client.getQueryCache().getAll()[0]?.promise;
+
+    for (const fetcher of [
+      mocked.fetchRunMonthlyReturns,
+      mocked.fetchRunTradeAnalytics,
+      mocked.fetchRunArtifacts,
+      mocked.fetchRunOrders,
+      mocked.fetchRunClosedTrades,
+      mocked.fetchRunDaySnapshots,
+      mocked.fetchRunBenchmarkComparison,
+      mocked.fetchRunDrawdowns,
+      mocked.fetchRunEquityCurve,
+      mocked.fetchRunAssetAllocation,
+      mocked.fetchRunPortfolioExposure,
+      mocked.fetchRunRollingStats,
+    ]) {
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(fetcher.mock.calls[0]?.[0]).toBe("run-1");
+    }
+    expect(mocked.fetchRunBenchmarkComparison).toHaveBeenCalledWith("run-1", "SPY");
+  });
+
+  it("leaves the overview panels' requests for other sections", () => {
+    const client = new QueryClient();
+    prefetchRunDetails(client, "run-1", false);
+    expect(mocked.fetchRunOrders).toHaveBeenCalledTimes(1);
+    expect(mocked.fetchRunRollingStats).not.toHaveBeenCalled();
+    expect(mocked.fetchRunBenchmarkComparison).not.toHaveBeenCalled();
+  });
+
+  it("asks for a run's orders once, however many panels want them", async () => {
+    const client = new QueryClient();
+    await Promise.all([
+      client.fetchQuery(runOrdersQuery("run-1")),
+      client.fetchQuery(runOrdersQuery("run-1")),
+    ]);
+    await client.fetchQuery(runOrdersQuery("run-1"));
+    expect(mocked.fetchRunOrders).toHaveBeenCalledTimes(1);
+  });
+});

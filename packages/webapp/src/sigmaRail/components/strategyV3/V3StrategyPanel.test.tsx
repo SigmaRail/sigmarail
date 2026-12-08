@@ -4,7 +4,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { fetchBacktestSpecDetail, fetchBacktestSpecHead, saveBacktestSpec } from "../../api/backtests";
+import {
+  fetchBacktestJob,
+  fetchBacktestRuns,
+  fetchBacktestSpecDetail,
+  fetchBacktestSpecHead,
+  saveBacktestSpec,
+  submitBacktest,
+} from "../../api/backtests";
 import { fetchV3Authoring, validateV3Document } from "../../api/strategyV3";
 import type { ScreenHandoff } from "../../types";
 import { ApiError as HttpApiError, SERVER_TIMEOUT } from "../../api/httpErrors";
@@ -20,6 +27,9 @@ jest.mock("../../api/backtests", () => ({
   fetchBacktestSpecDetail: jest.fn(),
   fetchBacktestSpecHead: jest.fn(),
   saveBacktestSpec: jest.fn(),
+  fetchBacktestRuns: jest.fn(),
+  fetchBacktestJob: jest.fn(),
+  submitBacktest: jest.fn(),
 }));
 jest.mock("../../api/strategyV3", () => ({ fetchV3Authoring: jest.fn(), validateV3Document: jest.fn() }));
 jest.mock("./V3UniverseResults", () => ({ V3UniverseResults: () => <div data-testid="universe-results" /> }));
@@ -63,6 +73,7 @@ beforeEach(() => {
   validate.mockResolvedValue({ valid: true, diagnostics: [] });
   head.mockResolvedValue({ ir_id: "strat-1", ir_content_hash: "h1" });
   detail.mockResolvedValue(SAVED);
+  (fetchBacktestRuns as jest.Mock).mockResolvedValue([]);
 });
 
 describe("V3StrategyPanel header (issue #419)", () => {
@@ -397,6 +408,92 @@ describe("V3StrategyPanel: slots that need a run (issue #506)", () => {
   });
 });
 
+describe("V3StrategyPanel: run from the strategy (issue #436)", () => {
+  const LAST_JOB = {
+    job_id: "run-old",
+    run_id: "run-old",
+    start_date: "2025-01-02",
+    end_date: "2025-12-31",
+    cost_assumptions: { commission_per_share: 0.005, commission_minimum: 1, slippage_bps: 5 },
+    evaluation: { "initial-cash": "50000", benchmark: "SPY" },
+  };
+  const header = () => screen.getByRole("button", { name: "Strategy library" }).parentElement as HTMLElement;
+
+  it("shows Run backtest in the header of a saved, runnable strategy", async () => {
+    const user = userEvent.setup({ delay: null });
+    renderPanel("strat-1");
+    await nameInput();
+    const run = within(header()).getByRole("button", { name: "Run backtest" });
+    await waitFor(() => expect(run).toBeEnabled());
+    await user.click(run);
+    expect((await screen.findByRole("dialog", { name: "New backtest" })).textContent).toBe("run strat-1");
+  });
+
+  it("disables it with the reason and links to the problems", async () => {
+    validate.mockResolvedValue({ valid: false, diagnostics: [{ path: "risk.rules[0]", code: "x", message: "Needs a stop" }] });
+    const user = userEvent.setup({ delay: null });
+    renderPanel("strat-1");
+    await nameInput();
+    await waitFor(() => expect(within(header()).getByTestId("run-blocked-reason")).toHaveTextContent("Fix the problem to run it."));
+    expect(within(header()).getByRole("button", { name: "Run backtest" })).toBeDisabled();
+    await user.click(within(header()).getByRole("button", { name: "Show problems" }));
+    expect(await screen.findByRole("tab", { name: /^Risk/, selected: true })).toBeTruthy();
+  });
+
+  it("re-runs the saved revision with the last run's settings in one step, and links to the run", async () => {
+    (fetchBacktestRuns as jest.Mock).mockResolvedValue([{ run_id: "run-old", status: "done" }]);
+    (fetchBacktestJob as jest.Mock).mockResolvedValue(LAST_JOB);
+    (submitBacktest as jest.Mock).mockResolvedValue({ job_id: "run-new", run_id: "run-new", status: "pending" });
+    const user = userEvent.setup({ delay: null });
+    renderPanel("strat-1");
+    await nameInput();
+    const rerun = await within(header()).findByRole("button", { name: "Re-run with last settings" });
+    await user.click(rerun);
+    await waitFor(() => expect(submitBacktest).toHaveBeenCalledTimes(1));
+    expect((submitBacktest as jest.Mock).mock.calls[0]![0]).toEqual({
+      ir_id: "strat-1",
+      start_date: "2025-01-02",
+      end_date: "2025-12-31",
+      cost_assumptions: LAST_JOB.cost_assumptions,
+      extra_env: { "initial-cash": "50000", benchmark: "SPY" },
+    });
+    const queued = await screen.findByTestId("run-queued");
+    expect(within(queued).getByRole("link", { name: "Open the run" })).toHaveAttribute("href", "/en/backtests/run-new/overview");
+  });
+
+  it("offers no re-run when the last run stored no starting cash and benchmark", async () => {
+    (fetchBacktestRuns as jest.Mock).mockResolvedValue([{ run_id: "run-old", status: "done" }]);
+    (fetchBacktestJob as jest.Mock).mockResolvedValue({ ...LAST_JOB, evaluation: {} });
+    renderPanel("strat-1");
+    await nameInput();
+    await waitFor(() => expect(within(header()).getByRole("button", { name: "Run backtest" })).toBeEnabled());
+    await waitFor(() => expect(fetchBacktestJob).toHaveBeenCalled());
+    expect(within(header()).queryByRole("button", { name: "Re-run with last settings" })).toBeNull();
+  });
+
+  it("falls back to the run's dates when its job record is gone, and offers no re-run", async () => {
+    (fetchBacktestRuns as jest.Mock).mockResolvedValue([
+      { run_id: "run-old", status: "done", period_start: "2024-01-02", period_end: "2024-06-28" },
+    ]);
+    (fetchBacktestJob as jest.Mock).mockRejectedValue(new Error("not found"));
+    renderPanel("strat-1");
+    await nameInput();
+    await waitFor(() => expect(fetchBacktestJob).toHaveBeenCalled());
+    await waitFor(() => expect(within(header()).getByRole("button", { name: "Run backtest" })).toBeEnabled());
+    expect(within(header()).queryByRole("button", { name: "Re-run with last settings" })).toBeNull();
+  });
+
+  it("offers no re-run while there are unsaved edits", async () => {
+    (fetchBacktestRuns as jest.Mock).mockResolvedValue([{ run_id: "run-old", status: "done" }]);
+    (fetchBacktestJob as jest.Mock).mockResolvedValue(LAST_JOB);
+    renderPanel("strat-1");
+    await within(header()).findByRole("button", { name: "Re-run with last settings" });
+    fireEvent.change(await nameInput(), { target: { value: "Edited" } });
+    expect(within(header()).queryByRole("button", { name: "Re-run with last settings" })).toBeNull();
+    expect(within(header()).getByTestId("run-blocked-reason")).toHaveTextContent("Save your edits to run them.");
+  });
+});
+
 describe("V3StrategyPanel: loading another tab's edit to the Universe query (issue #513)", () => {
   const withLimit = (doc: V3Document, value: number): V3Document =>
     ({ ...doc, universe: { ...doc.universe, query: { ...doc.universe.query, limit: { type: "lit", value } } } }) as V3Document;
@@ -498,7 +595,8 @@ describe("V3StrategyPanel: loading another tab's edit to the Universe query (iss
 
     otherTabWrites(withLimit(example, 30), "2026-12-07T11:00:15Z");
     const banner = await screen.findByTestId("other-tab");
-    expect(banner.textContent).toContain("limit 100 → 30");
+    // Against what this tab holds (the loaded 40), not the saved 100 (#548).
+    expect(banner.textContent).toContain("limit 40 → 30");
     expect(shownLimit()).toBe("40");
   });
 
@@ -751,7 +849,7 @@ describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
   it("can start a new draft from the screen instead", async () => {
     writeDraft(null, { doc: documentForSave(blankV3Document("My draft")), base: null, baseHash: null, savedAt: "2026-12-07T10:00:00Z" });
     renderWithScreen(HIGH_RS);
-    fireEvent.click(within(await screen.findByTestId("screen-handoff-choice")).getByRole("button", { name: "Start a new draft" }));
+    fireEvent.click(within(await screen.findByTestId("screen-handoff-choice")).getByRole("button", { name: "Start a new draft and discard the unsaved one" }));
     await waitFor(async () => expect((await nameInput()).value).toBe("High Relative Strength"));
     const body = await savedQuery();
     expect(body.spec.universe.query.limit).toEqual({ type: "lit", value: 50 });

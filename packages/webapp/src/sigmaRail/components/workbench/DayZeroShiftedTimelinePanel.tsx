@@ -8,9 +8,9 @@ import {
 } from "@sb/webapp-core/components/ui/table";
 import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { fetchRunEquityCurve, fetchRunOrders } from "../../api/backtests";
-import { fetchAsOfRange } from "../../api/screens";
+import { AS_OF_RANGE_QUERY } from "../../lib/asOfRangeQuery";
 import { Button } from "@sb/webapp-core/components/ui/button";
+import { runEquityQuery, runOrdersQuery } from "../../lib/runDetailQueries";
 
 export interface ShiftedTimelineDay {
   dayIndex: number; // 0, 1, 2, ...
@@ -57,15 +57,12 @@ export function DayZeroShiftedTimelinePanel({
   const [hoverDay, setHoverDay] = useState<ShiftedTimelineDay | null>(null);
 
   const equityQuery = useQuery({
-    queryKey: ["equity-curve", runId],
-    queryFn: () => fetchRunEquityCurve(runId),
+    ...runEquityQuery(runId),
     enabled: Boolean(runId),
   });
 
   const sessionsQuery = useQuery({
-    queryKey: ["as-of-range-compose"],
-    queryFn: () => fetchAsOfRange(10000),
-    staleTime: 5 * 60_000,
+    ...AS_OF_RANGE_QUERY,
     enabled: Boolean(runId) && isV3,
   });
   const sessions = useMemo(
@@ -74,8 +71,7 @@ export function DayZeroShiftedTimelinePanel({
   );
 
   const ordersQuery = useQuery({
-    queryKey: ["run-orders", runId, "day0"],
-    queryFn: () => fetchRunOrders(runId, 2000),
+    ...runOrdersQuery(runId),
     enabled: Boolean(runId),
   });
 

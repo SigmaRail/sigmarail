@@ -40,4 +40,10 @@ describe("V3NameInput (issue #469)", () => {
     await user.tab();
     expect(field().value).toBe("Merged");
   });
+
+  it("ends a cut name in an ellipsis and shows it whole on hover (#548)", () => {
+    render(<V3NameInput aria-label="Name" value="High Relative Strength (edited)" onCommit={jest.fn()} />);
+    expect(field()).toHaveClass("text-ellipsis");
+    expect(field()).toHaveAttribute("title", "High Relative Strength (edited)");
+  });
 });

@@ -1,11 +1,12 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { strategyRevision } from "../routes";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { backtestRunFromPath, backtestRunPath, strategyPath, type BacktestSection } from "../routes";
+import { isPlainClick } from "../lib/plainClick";
 import { defaultRunId, failureWords } from "../lib/runFailureWords";
-import { isLiveRun, runHeadline, runRevision, runStatusWord, runStrategyName } from "../lib/runListWords";
+import { byRunTime, isLiveRun, runHeadline, runRevision, runStatusWord, runStrategyName, runTimeLabel } from "../lib/runListWords";
 import { latestOrderEvents } from "../lib/orderEvents";
 import {
   fetchBacktestReport,
@@ -13,12 +14,6 @@ import {
   fetchBacktestRuns,
   fetchBacktestJobs,
   fetchRunArtifactPreview,
-  fetchRunArtifacts,
-  fetchRunClosedTrades,
-  fetchRunDaySnapshots,
-  fetchRunMonthlyReturns,
-  fetchRunOrders,
-  fetchRunTradeAnalytics,
 } from "../api/backtests";
 import type {
   BacktestPrefill,
@@ -27,8 +22,6 @@ import type {
   BacktestRunSummary,
   BacktestSpecSummary,
   ClosedTradeItem,
-  SavedScreen,
-  ScreenPreset,
   UniverseQueryV1,
   WorkbenchTab,
 } from "../types";
@@ -57,7 +50,7 @@ import { BenchmarkComparisonPanel } from "./workbench/BenchmarkComparisonPanel";
 import { DayZeroShiftedTimelinePanel } from "./workbench/DayZeroShiftedTimelinePanel";
 import { RecommendationsPanel } from "./RecommendationsPanel";
 import { isVersion3Run } from "../lib/recommendations";
-import { highlightWords, provenanceName, provenanceValue, RESULT_SECTIONS, SECTION_NAMES, SLOT_SECTIONS } from "../lib/reportWords";
+import { developerWarning, highlightWords, provenanceName, provenanceValue, RESULT_SECTIONS, SECTION_NAMES, SLOT_SECTIONS } from "../lib/reportWords";
 import { UnderwaterDrawdownPanel } from "./workbench/UnderwaterDrawdownPanel";
 import { AssetAllocationTreemap } from "./workbench/AssetAllocationTreemap";
 import { PortfolioExposurePanel } from "./workbench/PortfolioExposurePanel";
@@ -86,6 +79,15 @@ import {
   TableHeader as WorkspaceTableHeader,
   TableRow as WorkspaceTableRow,
 } from "@sb/webapp-core/components/ui/table";
+import {
+  prefetchRunDetails,
+  runArtifactsQuery,
+  runClosedTradesQuery,
+  runDaySnapshotsQuery,
+  runMonthlyReturnsQuery,
+  runOrdersQuery,
+  runTradeAnalyticsQuery,
+} from "../lib/runDetailQueries";
 
 function truncateId(id: string, head = 8, tail = 6): string {
   if (id.length <= head + tail + 1) return id;
@@ -149,6 +151,7 @@ function formatMetricValue(key: string, value: number | null | undefined): strin
 
 function RunListItem({
   run,
+  href,
   selected,
   checked,
   onSelect,
@@ -156,6 +159,8 @@ function RunListItem({
   onViewLog,
 }: {
   run: BacktestRunSummary;
+  /** The run's own address, so a row opens in a new tab and can be shared (#610). */
+  href: string;
   selected: boolean;
   checked?: boolean;
   onSelect: () => void;
@@ -189,7 +194,18 @@ function RunListItem({
           aria-label="Select for comparison"
         />
       </div>
-      <div className="min-w-0 flex-1">
+      <a
+        href={href}
+        data-testid="run-list-link"
+        aria-current={selected ? "page" : undefined}
+        onClick={(event) => {
+          // A plain click opens the run in this tab through the row's handler; any other click
+          // (command, control, shift, middle) is the browser's: a new tab or window.
+          if (isPlainClick(event)) event.preventDefault();
+          else event.stopPropagation();
+        }}
+        className="block min-w-0 flex-1 rounded-sm text-inherit no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+      >
         <div className="flex items-start justify-between gap-1.5">
           <span className="min-w-0 truncate text-[12px] font-semibold text-ink" title={strategy}>
             {strategy}
@@ -229,26 +245,28 @@ function RunListItem({
 
         <div className="mt-1 flex items-center justify-between gap-1 font-mono text-[9px] text-ink-faint">
           <span className="min-w-0 truncate" title={`Run ${run.run_id}`}>
-            {run.run_timestamp ? `${run.run_timestamp.slice(0, 16)} · ` : ""}run {truncateId(run.run_id)}
+            {runTimeLabel(run.run_timestamp) ? `${runTimeLabel(run.run_timestamp)} · ` : ""}run {truncateId(run.run_id)}
           </span>
-          {hasLog && onViewLog ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={(e) => {
-                e.stopPropagation();
-                onViewLog(run.run_id, run.ir_id, run.status);
-              }}
-              className="h-6 px-1.5 text-[10px]"
-              title="View error log"
-              aria-label="View error log"
-            >
-              Log
-            </Button>
-          ) : null}
         </div>
-      </div>
+      </a>
+      {hasLog && onViewLog ? (
+        <div className="self-end">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={(e) => {
+              e.stopPropagation();
+              onViewLog(run.run_id, run.ir_id, run.status);
+            }}
+            className="h-6 px-1.5 text-[10px]"
+            title="View error log"
+            aria-label="View error log"
+          >
+            Log
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -300,14 +318,12 @@ function ReportPanel({
   }, []);
 
   const monthlyReturnsQuery = useQuery({
-    queryKey: ["backtest-monthly-returns", report.run_id],
-    queryFn: () => fetchRunMonthlyReturns(report.run_id),
+    ...runMonthlyReturnsQuery(report.run_id),
     enabled: Boolean(report.run_id),
   });
 
   const tradeAnalyticsQuery = useQuery({
-    queryKey: ["backtest-trade-analytics", report.run_id],
-    queryFn: () => fetchRunTradeAnalytics(report.run_id),
+    ...runTradeAnalyticsQuery(report.run_id),
     enabled: Boolean(report.run_id),
   });
 
@@ -319,10 +335,12 @@ function ReportPanel({
     staleTime: 60_000,
   });
   const strategyTitle = strategyQuery.data?.title ?? null;
+  // Warnings for the reader stay in Warnings; developer lines go to Technical details (#548).
+  const readerWarnings = (report.warnings ?? []).filter((w) => developerWarning(w) === null);
+  const developerNotes = (report.warnings ?? []).flatMap((w) => developerWarning(w) ?? []);
 
   const artifactsQuery = useQuery({
-    queryKey: ["backtest-artifacts", report.run_id],
-    queryFn: () => fetchRunArtifacts(report.run_id),
+    ...runArtifactsQuery(report.run_id),
     enabled: Boolean(report.run_id),
   });
 
@@ -333,15 +351,12 @@ function ReportPanel({
   });
 
   const ordersQuery = useQuery({
-    // Order events: two or more per order, so the log reads as many as the trade chart does (#578).
-    queryKey: ["backtest-orders", report.run_id, 2000],
-    queryFn: () => fetchRunOrders(report.run_id, 2000),
+    ...runOrdersQuery(report.run_id),
     enabled: Boolean(report.run_id),
   });
 
   const closedTradesQuery = useQuery({
-    queryKey: ["backtest-closed-trades", report.run_id],
-    queryFn: () => fetchRunClosedTrades(report.run_id, 500),
+    ...runClosedTradesQuery(report.run_id),
     enabled: Boolean(report.run_id),
   });
 
@@ -377,8 +392,7 @@ function ReportPanel({
   }, [closedTradesQuery.data, selectedTradeModal]);
 
   const snapshotsQuery = useQuery({
-    queryKey: ["backtest-day-snapshots", report.run_id],
-    queryFn: () => fetchRunDaySnapshots(report.run_id),
+    ...runDaySnapshotsQuery(report.run_id),
     enabled: Boolean(report.run_id),
   });
 
@@ -465,7 +479,7 @@ function ReportPanel({
             </span>
             {report.run_timestamp ? (
               <span className="ml-3 font-mono text-[11px] text-ink-faint">
-                · {report.run_timestamp}
+                · {runTimeLabel(report.run_timestamp) ?? report.run_timestamp}
               </span>
             ) : null}
           </div>
@@ -856,13 +870,13 @@ function ReportPanel({
         </section>
       ) : null}
 
-      {report.warnings && report.warnings.length > 0 ? (
+      {readerWarnings.length > 0 ? (
         <section className="mb-4">
           <h3 className="text-[11px] font-semibold uppercase tracking-wider text-warn">
             Warnings
           </h3>
           <ul className="mt-2 space-y-1">
-            {report.warnings.map((w) => (
+            {readerWarnings.map((w) => (
               <li
                 key={w}
                 className="rounded border border-warn/30 bg-warn-soft px-2.5 py-1.5 text-[12px] text-warn"
@@ -875,11 +889,18 @@ function ReportPanel({
       ) : null}
 
       {/* Developer material sits behind one collapsed fold at the end (#552). */}
-      {report.provenance || (artifactsQuery.data && artifactsQuery.data.count > 0) ? (
+      {report.provenance || developerNotes.length > 0 || (artifactsQuery.data && artifactsQuery.data.count > 0) ? (
         <details data-testid="report-technical-details" className="mb-4 rounded border border-line bg-surface px-3 py-2">
           <summary className="cursor-pointer select-none text-[12px] font-semibold text-ink-muted hover:text-ink">
             Technical details
           </summary>
+          {developerNotes.length > 0 ? (
+            <ul data-testid="report-developer-notes" className="mt-2 space-y-1 text-[12px] text-ink-muted">
+              {developerNotes.map((note) => (
+                <li key={note}>{note}</li>
+              ))}
+            </ul>
+          ) : null}
           {report.provenance ? (
             <section className="mt-2">
               <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">Where this run came from</h3>
@@ -1106,7 +1127,8 @@ function RunsTab({
   });
   const runsUpdating = typedSearch !== search || runsQuery.isPlaceholderData;
 
-  const runs = runsQuery.data ?? [];
+  // Newest first by when each run was made, whatever form its time came in (#596).
+  const runs = useMemo(() => byRunTime(runsQuery.data ?? []), [runsQuery.data]);
   const jobs = jobsQuery.data ?? [];
 
   // Client-side additional facet filtering
@@ -1164,11 +1186,35 @@ function RunsTab({
     });
   };
 
+  // A search or filter can hide the open run (#596): the list no longer offers it, so the page
+  // asks for one it does offer instead of loading a run the person can't see in the list.
+  const narrowed = filters.search.trim() !== "" ||
+    (Object.keys(INITIAL_RUN_FILTERS) as (keyof RunFilters)[]).some(
+      (key) => key !== "search" && filters[key] !== INITIAL_RUN_FILTERS[key] && !(key === "irId" && filters.irId === "all"),
+    );
+  const openRunHidden = Boolean(
+    selectedRunId && narrowed && runsQuery.isSuccess && !runsUpdating && !filteredRuns.some((r) => r.run_id === selectedRunId),
+  );
+  const nextVisibleRun = defaultRunId(filteredRuns) ?? filteredRuns[0]?.run_id ?? null;
+
+  const reportEnabled = Boolean(selectedRunId && !isCompareMode && viewMode === "split" && !openRunHidden);
   const reportQuery = useQuery({
     queryKey: ["backtest-report", selectedRunId],
     queryFn: () => fetchBacktestReport(selectedRunId!),
-    enabled: Boolean(selectedRunId && !isCompareMode && viewMode === "split"),
+    enabled: reportEnabled,
   });
+
+  // The run id comes from the address, so the detail panels' requests start with the report's
+  // instead of queueing until it answers (#604). A run the list shows as failed or running gets
+  // a placeholder rather than the panels, so nothing is fetched for it, and nothing unfinished
+  // is cached as its result.
+  const queryClient = useQueryClient();
+  const selectedRunStatus = runs.find((r) => r.run_id === selectedRunId)?.status;
+  const runUnfinished = selectedRunStatus === "failed" || selectedRunStatus === "running";
+  useEffect(() => {
+    if (!reportEnabled || !selectedRunId || runUnfinished) return;
+    prefetchRunDetails(queryClient, selectedRunId, section === "overview");
+  }, [queryClient, reportEnabled, selectedRunId, section, runUnfinished]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
@@ -1295,6 +1341,7 @@ function RunsTab({
                   <RunListItem
                     key={run.run_id}
                     run={run}
+                    href={localePath(generateLocalePath, backtestRunPath(run.run_id))}
                     selected={run.run_id === selectedRunId && !isCompareMode}
                     checked={checkedRunIds.includes(run.run_id)}
                     onSelect={() => {
@@ -1340,6 +1387,30 @@ function RunsTab({
                   : filteredRuns.length === 0
                     ? "No runs match filters. Adjust filters above to inspect runs."
                     : "Select a run from the list."}
+              </div>
+            ) : openRunHidden ? (
+              <div data-testid="run-hidden" className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center text-[13px] text-ink-muted">
+                <p>The open run isn&apos;t in the list: your search or filters hide it.</p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  {nextVisibleRun ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => navigate(localePath(generateLocalePath, backtestRunPath(nextVisibleRun, "overview")))}
+                    >
+                      Open {runStrategyName(filteredRuns.find((r) => r.run_id === nextVisibleRun)!)}
+                    </Button>
+                  ) : null}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setFilters(INITIAL_RUN_FILTERS)}
+                  >
+                    Clear search and filters
+                  </Button>
+                </div>
+                {nextVisibleRun ? <p className="text-[11px]">Or pick a run from the list.</p> : null}
               </div>
             ) : runs.find((r) => r.run_id === selectedRunId)?.status === "failed" ? (
               <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
@@ -1466,7 +1537,15 @@ function RunsTab({
         open={newBacktestOpen}
         onOpenChange={setNewBacktestOpen}
         initialIrId={filters.irId === "all" ? undefined : filters.irId}
-        onQueued={(irId) => setFilters((current) => ({ ...current, irId }))}
+        onQueued={(irId, queued) => {
+          setFilters((current) => ({ ...current, irId }));
+          // Open the queued run, so the detail pane shows it rather than an older run (#436).
+          const runId = queued.run_id ?? queued.job_id;
+          if (runId) {
+            setSelectedRunId(runId);
+            setIsCompareMode(false);
+          }
+        }}
       />
     </div>
   );
@@ -1475,22 +1554,18 @@ function RunsTab({
 export function BacktestView({
   activeTab,
   onTabChange,
-  savedScreens,
   savedScreenId,
   liveSpec,
   backtestPrefill,
-  presets = [],
   routeStrategyIrId = null,
   screenHandoff = null,
   onScreenHandoffDone,
 }: {
   activeTab: WorkbenchTab;
   onTabChange: (tab: WorkbenchTab) => void;
-  savedScreens: SavedScreen[];
   savedScreenId: number | string | null;
   liveSpec: UniverseQueryV1 | null;
   backtestPrefill?: BacktestPrefill | null;
-  presets?: ScreenPreset[];
   /** From `/strategies/:irId` — null when untitled draft. */
   routeStrategyIrId?: string | null;
   /** A screen sent from Screens, for the strategy editor's Universe query (issue #429). */

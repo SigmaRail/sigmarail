@@ -21,7 +21,7 @@ const KINDS: Array<{ test: RegExp; sentence: string | ((m: RegExpMatchArray) => 
   {
     test: /^Backtest result persistence failed/i,
     sentence: "The backtest finished, but its results could not be saved.",
-    next: "Run it again; if it fails the same way, send the details to support.",
+    next: "Run it again. If it fails the same way, open the execution log and keep the run ID from Details: they say where saving stopped.",
   },
   {
     test: /OOMKilled|out of memory|rc=137\b/i,

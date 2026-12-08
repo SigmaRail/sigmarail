@@ -11,7 +11,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import type { ChartOrigin } from "../../routes";
-import { fetchAsOfRange } from "../../api/screens";
+import { AS_OF_RANGE_QUERY } from "../../lib/asOfRangeQuery";
 import { fetchV3UniverseHistory, fetchV3UniverseMembers } from "../../api/strategyV3";
 import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import type { OrderDirection } from "../../types";
@@ -60,9 +60,7 @@ export function V3UniverseResults({
   const hasQuery = Boolean(doc.universe.query);
 
   const datesQuery = useQuery({
-    queryKey: ["as-of-range-compose"],
-    queryFn: () => fetchAsOfRange(10000),
-    staleTime: 5 * 60_000,
+    ...AS_OF_RANGE_QUERY,
   });
   const latest = datesQuery.data?.[0] ?? "";
 

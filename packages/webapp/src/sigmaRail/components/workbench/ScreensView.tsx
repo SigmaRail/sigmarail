@@ -4,13 +4,16 @@ import type { ChartOrigin } from "../../routes";
 import { savedScreenNotice } from "../../lib/screenStart";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import {
-  fetchTemplates,
   fetchTemplate,
-  fetchFields,
-  fetchSavedScreens,
   createSavedScreen,
   updateSavedScreen,
 } from "../../api/screens";
+import {
+  SAVED_SCREENS_QUERY,
+  SCREEN_FIELDS_QUERY,
+  SCREEN_TEMPLATES_QUERY,
+} from "../../lib/screenCatalogQueries";
+import { RequestError, useSlowPending } from "../RequestState";
 import { InlineScreenerPanel, type OriginScreen } from "./InlineScreenerPanel";
 import { SaveScreenDialog } from "./SaveScreenDialog";
 import type {
@@ -83,9 +86,7 @@ export function ScreensView({
 
 
   const templatesQuery = useQuery({
-    queryKey: ["screen-templates"],
-    queryFn: () => fetchTemplates(),
-    staleTime: 600_000,
+    ...SCREEN_TEMPLATES_QUERY,
   });
   const templates: ScreenTemplateSummary[] = useMemo(
     () => templatesQuery.data || [],
@@ -100,15 +101,11 @@ export function ScreensView({
   });
 
   const fieldsQuery = useQuery({
-    queryKey: ["screen-fields"],
-    queryFn: fetchFields,
-    staleTime: 600_000,
+    ...SCREEN_FIELDS_QUERY,
   });
 
   const savedScreensQuery = useQuery({
-    queryKey: ["saved-screens"],
-    queryFn: fetchSavedScreens,
-    staleTime: 60_000,
+    ...SAVED_SCREENS_QUERY,
   });
   const savedScreens = savedScreensQuery.data?.screens ?? [];
 
@@ -254,8 +251,39 @@ export function ScreensView({
     persistMutation.mutate(payload);
   };
 
+  // Every request the page needs: a failure says what failed with a Retry, and a request still
+  // pending after a few seconds says what the page is waiting for (#418).
+  const pageRequests = [
+    { key: "templates", what: "Could not load the built-in screens", waiting: "the built-in screens", query: templatesQuery },
+    { key: "fields", what: "Could not load the fields for filters and columns", waiting: "the fields", query: fieldsQuery },
+    { key: "saved", what: "Could not load your saved screens", waiting: "your saved screens", query: savedScreensQuery },
+    { key: "template", what: "Could not load the chosen screen", waiting: "the chosen screen", query: templateDetailQuery },
+  ];
+  const failedRequests = pageRequests.filter((r) => r.query.isError);
+  const waitingFor = pageRequests.filter((r) => r.query.isLoading).map((r) => r.waiting);
+  const slowPage = useSlowPending(waitingFor.length > 0);
+
   return (
     <div className="h-full min-h-0 w-full overflow-y-auto overscroll-y-contain bg-canvas">
+        {failedRequests.length > 0 ? (
+          <div className="space-y-1 border-b border-line px-3 py-2" data-testid="screens-request-errors">
+            {failedRequests.map((r) => (
+              <RequestError
+                key={r.key}
+                testId={`screens-error-${r.key}`}
+                what={r.what}
+                error={r.query.error}
+                retrying={r.query.isFetching}
+                onRetry={() => void r.query.refetch()}
+              />
+            ))}
+          </div>
+        ) : null}
+        {slowPage && waitingFor.length > 0 ? (
+          <p role="status" data-testid="screens-waiting" className="border-b border-line px-3 py-1.5 text-[11px] text-ink-muted">
+            Still waiting for the server to send {waitingFor.join(", ")}.
+          </p>
+        ) : null}
         {savedNotice ? (
           <div
             role="status"

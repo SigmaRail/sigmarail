@@ -8,8 +8,8 @@ import {
 } from "@sb/webapp-core/components/ui/table";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { fetchRunRollingStats } from "../../api/backtests";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@sb/webapp-core/components/ui/select";
+import { runRollingStatsQuery } from "../../lib/runDetailQueries";
 
 type MetricKey = "sharpe" | "win_rate" | "volatility" | "beta";
 
@@ -24,8 +24,7 @@ export function RollingStatsMatrix({ runId }: { runId: string }) {
   const [selectedMetric, setSelectedMetric] = useState<MetricKey>("sharpe");
 
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: ["backtest-rolling-stats", runId],
-    queryFn: () => fetchRunRollingStats(runId),
+    ...runRollingStatsQuery(runId),
     enabled: Boolean(runId),
   });
 

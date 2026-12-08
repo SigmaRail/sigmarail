@@ -1,9 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 import { previewIr } from "../../api/screens";
-import type { UniverseQueryV1 } from "../../types";
+import type { ScreenPreset, UniverseQueryV1 } from "../../types";
 import { InlineScreenerPanel } from "./InlineScreenerPanel";
 
 jest.mock("@sb/webapp-core/hooks", () => ({ useGenerateLocalePath: () => (path: string) => `/en/${path}` }));
@@ -27,7 +27,11 @@ const FILTERED = {
   where: { type: "all", items: [{ type: "gte", left: { type: "col", name: "rs_rating" }, right: { type: "lit", value: 80 } }] },
 } as unknown as UniverseQueryV1;
 
-function renderPanel(spec: UniverseQueryV1, templateSpec: UniverseQueryV1 | null = null) {
+function renderPanel(
+  spec: UniverseQueryV1,
+  templateSpec: UniverseQueryV1 | null = null,
+  extra: { presets?: ScreenPreset[]; onSelectPreset?: (id: string) => void } = {},
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
@@ -36,11 +40,11 @@ function renderPanel(spec: UniverseQueryV1, templateSpec: UniverseQueryV1 | null
           spec={spec}
           activePresetId={null}
           asOf="2026-12-07"
-          presets={[]}
+          presets={extra.presets ?? []}
           savedScreens={[]}
           fields={[]}
           onSpecChange={jest.fn()}
-          onSelectPreset={jest.fn()}
+          onSelectPreset={extra.onSelectPreset ?? jest.fn()}
           onSelectSaved={jest.fn()}
           templateSpec={templateSpec}
         />
@@ -63,6 +67,27 @@ describe("Screens from empty (#554)", () => {
     expect(screen.queryByTestId("membership")).toBeNull();
     await new Promise((r) => setTimeout(r, 50));
     expect(previewIr).not.toHaveBeenCalled();
+  });
+
+  it("offers example screens that load in one click (#610)", () => {
+    const onSelectPreset = jest.fn();
+    const presets = [
+      { id: "p1", label: "Leaders" },
+      { id: "p2", label: "Near highs" },
+      { id: "p3", label: "Pullbacks" },
+      { id: "p4", label: "Fourth" },
+    ];
+    renderPanel(EMPTY, null, { presets, onSelectPreset });
+    const examples = screen.getByTestId("screen-start-examples");
+    expect(examples).toHaveTextContent("See results now with an example:");
+    expect(examples.querySelectorAll("button")).toHaveLength(3);
+    fireEvent.click(screen.getByRole("button", { name: "Near highs" }));
+    expect(onSelectPreset).toHaveBeenCalledWith("p2");
+  });
+
+  it("shows no example row while there are no presets", () => {
+    renderPanel(EMPTY);
+    expect(screen.queryByTestId("screen-start-examples")).toBeNull();
   });
 
   it("runs once the screen has a filter, or when a person loaded one", async () => {

@@ -1,7 +1,7 @@
 """Non-mutating output sanitization for run/report artifacts (never storage)."""
 from __future__ import annotations
 
-from functools import wraps
+from functools import lru_cache, wraps
 import json
 import re
 from typing import Any
@@ -10,10 +10,14 @@ REDACTED = "[REDACTED]"
 SAFE_ERROR = "Unable to load run/report data"
 
 
+# #604: these key checks are pure and a run's artifact repeats a small set of keys hundreds of
+# thousands of times, so each key is worked out once. Same answers; about a third of the time.
+@lru_cache(maxsize=8192)
 def _normalized(key: str) -> str:
     return re.sub(r"[^a-z0-9]", "", key.casefold())
 
 
+@lru_cache(maxsize=8192)
 def _credential(key: str) -> bool:
     name = _normalized(key)
     return any(part in name for part in (
@@ -22,6 +26,7 @@ def _credential(key: str) -> bool:
     )) or name in {"pwd", "auth", "key"}
 
 
+@lru_cache(maxsize=8192)
 def _configuration(key: str) -> bool:
     return _normalized(key) in {
         "config", "configuration", "configjson", "configurationjson",

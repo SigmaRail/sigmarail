@@ -47,7 +47,9 @@ export function V3NameInput({
       data-testid={testId}
       value={text}
       placeholder={placeholder}
-      className={className}
+      // A long name cut by a narrow window ends in "…" and reads whole on hover (#548).
+      title={text || undefined}
+      className={`text-ellipsis ${className ?? ""}`}
       onFocus={() => {
         focused.current = true;
       }}
