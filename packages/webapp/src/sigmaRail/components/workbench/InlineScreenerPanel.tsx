@@ -19,12 +19,6 @@ import { DataTable, type GridColumn, type SortSpec } from "../../components/Data
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Badge } from "@sb/webapp-core/components/ui/badge";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@sb/webapp-core/components/ui/dropdown-menu";
-import {
   Select,
   SelectContent,
   SelectItem,
@@ -196,6 +190,15 @@ interface InlineScreenerPanelProps {
   /** Applied filter chips from the address (`?filters=`) — authoritative when present. */
   /** The tree carried by the address (deep link). No conversion on the way in. */
   initialWhere?: IrWhereNode | null;
+  /** The loaded screen's name, shown in the toolbar (#417). */
+  screenName?: string | null;
+  /** What kind of screen it is: "System template", "Saved screen" or "Shared screen" (#417). */
+  screenKind?: string | null;
+  /**
+   * The screen whose definition is still on its way. While set, the panel runs nothing (no
+   * preview, no membership history) and says which screen is loading (#416).
+   */
+  loadingScreen?: string | null;
 }
 
 export function InlineScreenerPanel({
@@ -223,6 +226,9 @@ export function InlineScreenerPanel({
   initialViewMode,
   onViewModeChange,
   initialWhere,
+  screenName = null,
+  screenKind = null,
+  loadingScreen = null,
 }: InlineScreenerPanelProps) {
   // The tree is the source of truth for the screen's conditions — the address carries the
   // same tree, so nothing is converted on the way in.
@@ -362,7 +368,8 @@ export function InlineScreenerPanel({
     editedRef.current && editMadeOn.current.loadKey === loadKey && editMadeOn.current.incomingWhere === incomingWhere;
   const treeInSync = editsStillApply || Boolean(initialWhere) || incomingWhere === appliedWhereRef.current;
   const loaded = Boolean(activePresetId || originScreen || (templateSpec && spec));
-  const canRun = treeInSync && screenCanRun(stripIds(whereRoot), loaded && !editedRef.current);
+  const loading = Boolean(loadingScreen);
+  const canRun = !loading && treeInSync && screenCanRun(stripIds(whereRoot), loaded && !editedRef.current);
   // Another date, screen or preset gives other results: a summary left open would describe the old ones (#528).
   useEffect(() => {
     setQuickTickerState(null);
@@ -708,17 +715,39 @@ export function InlineScreenerPanel({
 
   return (
     <div className="min-w-0 w-full flex flex-col bg-card text-card-foreground">
-      {/* Keep the result count and actions in one compact toolbar. */}
+      {/* The screen's name and kind, its result count, and what can be done with it (#417). */}
       <div className="flex flex-col gap-2 border-b border-border px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          {loading ? (
+            <span data-testid="screen-loading-name" className="truncate text-sm font-semibold text-ink">
+              Loading {loadingScreen}…
+            </span>
+          ) : screenName ? (
+            <>
+              <span data-testid="screen-name" className="truncate text-sm font-semibold text-ink" title={screenName}>
+                {screenName}
+              </span>
+              {screenKind ? (
+                <Badge data-testid="screen-kind" variant="outline" className="shrink-0 px-1.5 py-0 text-[10px]">
+                  {screenKind}
+                </Badge>
+              ) : null}
+            </>
+          ) : (
+            <span data-testid="screen-name" className="truncate text-sm font-semibold text-ink-muted">
+              New screen
+            </span>
+          )}
           <Badge variant="muted" className="shrink-0 px-2 py-0.5 text-[10px] tabular-nums">
-            {!canRun
-              ? "No filter yet"
-              : previewQuery.isError && !previewQuery.isFetching
-                ? "Not run"
-                : previewQuery.isFetching && !previewQuery.data
-                  ? "Loading"
-                  : `${count} matches`}
+            {loading
+              ? "Loading"
+              : !canRun
+                ? "No filter yet"
+                : previewQuery.isError && !previewQuery.isFetching
+                  ? "Not run"
+                  : previewQuery.isFetching && !previewQuery.data
+                    ? "Loading"
+                    : `${count} matches`}
           </Badge>
           {slowPreview ? (
             <span role="status" data-testid="screen-preview-slow" className="text-[11px] text-muted-foreground">
@@ -728,13 +757,45 @@ export function InlineScreenerPanel({
           {previewQuery.isFetching && previewQuery.data && (
             <span className="text-[11px] text-muted-foreground animate-pulse">Updating…</span>
           )}
-          {editedFrom ? (
+          {editedFrom && !loading ? (
             <span data-testid="screen-edited" className="truncate text-[11px] text-ink-muted" title={`Edited from the loaded ${editedFrom}; save it to keep these changes.`}>
               Edited from the {editedFrom}, not saved
             </span>
           ) : null}
+          {onSaveTemplate && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 px-2 text-xs"
+              disabled={loading}
+              onClick={() => onSaveTemplate(buildSpec(spec, stripIds(whereRoot), sortBy, activeLimit))}
+            >
+              Save
+            </Button>
+          )}
+          {onSendToStrategy && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 px-2 text-xs"
+              disabled={loading}
+              // An unedited saved screen or template goes as it is stored, not in the panel's
+              // filled-in form (#515, #534).
+              onClick={() =>
+                chartOrigin && originScreen
+                  ? onSendToStrategy(originScreen.spec, false)
+                  : !originScreen && templateSpec && querySpecKey === JSON.stringify(loadedQuerySpec(templateSpec))
+                    ? onSendToStrategy(templateSpec, false)
+                    : onSendToStrategy(authoredOnly(querySpec), true)
+              }
+            >
+              Use in strategy
+            </Button>
+          )}
         </div>
-        {/* Right-aligned at every width, so Actions (last) stays put when the dates arrive (#548). */}
+        {/* Right-aligned at every width, so Load screen (last) stays put when the dates arrive (#548). */}
         <div className="flex flex-wrap items-center justify-end gap-2 self-end sm:self-auto">
           {datesDesc.length > 0 && (
             <DateNavigator
@@ -747,38 +808,9 @@ export function InlineScreenerPanel({
               }}
             />
           )}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button type="button" variant="outline" size="sm" className="h-8 px-2.5 text-xs">
-                Actions <span aria-hidden="true">▾</span>
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => setPickerOpen(true)}>Load screen</DropdownMenuItem>
-              {onSaveTemplate && (
-                <DropdownMenuItem
-                  onSelect={() => onSaveTemplate(buildSpec(spec, stripIds(whereRoot), sortBy, activeLimit))}
-                >
-                  Save screen
-                </DropdownMenuItem>
-              )}
-              {onSendToStrategy && (
-                <DropdownMenuItem
-                  // An unedited saved screen or template goes as it is stored, not in the panel's
-                  // filled-in form (#515, #534).
-                  onSelect={() =>
-                    chartOrigin && originScreen
-                      ? onSendToStrategy(originScreen.spec, false)
-                      : !originScreen && templateSpec && querySpecKey === JSON.stringify(loadedQuerySpec(templateSpec))
-                        ? onSendToStrategy(templateSpec, false)
-                        : onSendToStrategy(authoredOnly(querySpec), true)
-                  }
-                >
-                  Use in strategy
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <Button type="button" variant="outline" size="sm" className="h-8 px-2.5 text-xs" onClick={() => setPickerOpen(true)}>
+            Load screen
+          </Button>
         </div>
       </div>
 
@@ -878,9 +910,10 @@ export function InlineScreenerPanel({
       </div>
 
       <ScreenerFilterSummary
-        where={whereRoot}
+        // While a screen loads, the previous screen's filters are not its filters (#416).
+        where={loading ? null : whereRoot}
         fields={fields}
-        emptyLabel={canRun ? undefined : "No filter yet"}
+        emptyLabel={loading ? `Loading ${loadingScreen}…` : canRun ? undefined : "No filter yet"}
         editorOpen={criteriaOpen}
         onToggleEditor={() => setCriteriaOpen((open) => !open)}
       />
@@ -931,7 +964,11 @@ export function InlineScreenerPanel({
       ) : null}
 
       {/* Candidates Results */}
-      {!canRun ? (
+      {loading ? (
+        <p role="status" data-testid="screen-loading" className="mx-3 my-4 text-sm text-ink-muted">
+          Loading {loadingScreen}…
+        </p>
+      ) : !canRun ? (
         <section className="mx-3 my-4 rounded-lg border border-dashed border-line p-4 text-sm" data-testid="screen-start">
           <h3 className="font-semibold text-ink">Start a screen</h3>
           <p className="mt-1 text-xs text-ink-muted">Results appear once the screen has a filter.</p>

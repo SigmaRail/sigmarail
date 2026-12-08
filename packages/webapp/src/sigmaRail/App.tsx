@@ -9,12 +9,12 @@ import {
   SCREEN_FIELDS_QUERY,
   SCREEN_PRESETS_QUERY,
   SCREEN_TEMPLATES_QUERY,
+  screenTemplateDetailQuery,
 } from "./lib/screenCatalogQueries";
 import { retryOnceUnlessUnavailable, SERVER_UNREADABLE } from "./api/httpErrors";
 import {
   createSavedScreen,
   deleteSavedScreen,
-  fetchTemplate,
   fetchTurnover,
   previewIr,
   previewScreen,
@@ -26,8 +26,8 @@ import { HistoryNavigation } from "./components/HistoryNavigation";
 import { FieldPickerProvider } from "./components/workbench/FieldPickerProvider";
 import { chartSearch, stockChartPath, stockFromPath, type ChartOrigin, stockPath, strategyIrIdFromPath, strategyPath, tabForPath, TAB_PATHS } from "./routes";
 import { buildScreenerSearch, readScreenerState } from "./lib/screenerUrl";
+import { arrivalSelection, selectionAddress } from "./lib/screenerSelection";
 import { asOfDefaultNote, defaultAsOfDate } from "./lib/asOfDefault";
-import { whereToAst } from "./lib/screenAst";
 import {
   applyFiltersToSpec,
   extractAppliedFilters,
@@ -183,7 +183,7 @@ function SigmaRailAppContent() {
     const date = params.get("as_of") || "";
     const presetParam = params.get("preset") || null;
     const templateParam = params.get("template") || null;
-    return { ticker, date, preset: presetParam, template: templateParam };
+    return { ticker, date, preset: presetParam, template: templateParam, arrival: arrivalSelection(window.location.search) };
   }, []);
 
   const location = useLocation();
@@ -205,9 +205,11 @@ function SigmaRailAppContent() {
     stock.ticker ?? initialParams.ticker,
   );
   const [isScreenerModalOpen, setIsScreenerModalOpen] = useState(false);
-  const [source, setSource] = useState<ScreenSource>("preset");
+  // A template the address names is the screen from the first render, so the first address sync
+  // keeps `?template=` instead of rewriting the address while its definition loads (#417).
+  const [source, setSource] = useState<ScreenSource>(initialParams.arrival.source);
   const [preset, setPreset] = useState<string>(NO_PRESET);
-  const [templateId, setTemplateId] = useState<string | null>(null);
+  const [templateId, setTemplateId] = useState<string | null>(initialParams.arrival.templateId);
   const [spec, setSpec] = useState<UniverseQueryV1 | null>(null);
   const [filterRows, setFilterRows] = useState<AppliedFilterRow[]>([]);
   const [asOf, setAsOf] = useState(initialParams.date);
@@ -231,12 +233,17 @@ function SigmaRailAppContent() {
   // A saved screen named by the address on arrival (`?screen=<id>`), held until the saved
   // screens have loaded. Without it the first address sync, which runs before they load, wrote
   // the address without the screen and the screen never opened (#514).
-  const [pendingScreenId, setPendingScreenId] = useState<string | null>(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get("screen") || params.get("saved") || null;
-  });
+  const [pendingScreenId, setPendingScreenId] = useState<string | null>(initialParams.arrival.pendingScreenId);
   // A load is not an edit: the address keeps the reference until the user changes the screen.
-  const [screenEdited, setScreenEdited] = useState(false);
+  // A tree in the address on arrival is an altered screen from the first render, so the address
+  // keeps carrying it while the screen loads (#417). The ref lets a template that arrives later
+  // see whether the screen has been altered meanwhile.
+  const [screenEdited, setScreenEditedState] = useState(initialParams.arrival.edited);
+  const screenEditedRef = useRef(screenEdited);
+  const setScreenEdited = useCallback((edited: boolean) => {
+    screenEditedRef.current = edited;
+    setScreenEditedState(edited);
+  }, []);
   const [saving, setSaving] = useState(false);
   const [saveFlash, setSaveFlash] = useState<string | null>(null);
   const [nameDialog, setNameDialog] = useState<null | {
@@ -273,16 +280,19 @@ function SigmaRailAppContent() {
   // A history entry drives the screener inputs back (back/forward, shared links).
   useEffect(() => {
     if (urlState.asOf && urlState.asOf !== asOf) setAsOf(urlState.asOf);
+    const addressTree = Boolean(urlState.where ?? urlState.filters);
     if (urlState.template && urlState.template !== templateId) {
       // Load through the state machine so the spec + baseline come back too, not just the id.
       void selectTemplate(urlState.template);
+      // The address's tree is the screen until the screener reports it, not the template's.
+      if (addressTree) setSpec(null);
     } else if (urlState.preset && urlState.preset !== preset) {
       selectPreset(urlState.preset);
     }
     if (urlState.view && urlState.view !== screenerView) setScreenerView(urlState.view);
     // Chips present means the sharer had altered the screen: keep it that way so the
     // address keeps carrying them (and the tree shows them).
-    if (urlState.where ?? urlState.filters) setScreenEdited(true);
+    if (addressTree) setScreenEdited(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urlState.template, urlState.preset, urlState.asOf, urlState.view]);
 
@@ -322,16 +332,16 @@ function SigmaRailAppContent() {
     let target = path;
     if (activeTab === "screens") {
       // Unaltered -> the address carries the spec reference. Altered -> it carries the
-      // applied filter chips (the reference stays alongside as provenance).
-      const altered = screenEdited && spec !== null;
+      // applied filter chips (the reference stays alongside as provenance). An altered screen
+      // the screener has not reported yet keeps the tree the address already carries (#417).
       const search = buildScreenerSearch(
         {
-          template: source === "ir" ? templateId : null,
-          preset: source === "preset" && preset ? preset : null,
-          screen: savedScreenId != null ? String(savedScreenId) : pendingScreenId,
+          ...selectionAddress(
+            { source, preset, templateId, savedScreenId, pendingScreenId, edited: screenEdited, spec },
+            urlState.where,
+          ),
           asOf,
           view: screenerView,
-          where: altered && spec ? whereToAst(spec.where) : null,
         },
         { today: defaultAsOf ?? todayIso },
       );
@@ -411,25 +421,22 @@ function SigmaRailAppContent() {
 
   // The screen the address named on arrival opens once the saved screens are known.
   useEffect(() => {
-    if (!pendingScreenId) return;
-    // The saved screens failed to load, or the user has already changed the screen: let it go.
-    if (savedScreensQuery.isError || screenEdited) {
-      setPendingScreenId(null);
-      return;
-    }
-    if (!savedScreensQuery.data) return;
+    // Held until the saved screens load. If they fail, the address keeps the screen while the
+    // page offers a Retry (#417); choosing another screen lets it go.
+    if (!pendingScreenId || !savedScreensQuery.data) return;
     const found = savedScreensQuery.data.screens.find((s) => String(s.id) === pendingScreenId);
-    if (found && savedScreenId == null) selectSavedScreen(found);
+    // A tree the address carries alongside stays the screen; the saved one is its origin (#417).
+    if (found && savedScreenId == null) selectSavedScreen(found, { addressTree: Boolean(urlState.where ?? urlState.filters) });
     setPendingScreenId(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingScreenId, savedScreensQuery.data, savedScreensQuery.isError, screenEdited]);
+  }, [pendingScreenId, savedScreensQuery.data]);
 
   // Going back/forward onto a ?screen= entry re-opens that saved screen (spec + baseline).
   useEffect(() => {
     if (!urlState.screen) return;
     if (String(savedScreenId ?? "") === urlState.screen) return;
     const found = (savedScreensQuery.data?.screens ?? []).find((s) => String(s.id) === urlState.screen);
-    if (found) selectSavedScreen(found);
+    if (found) selectSavedScreen(found, { addressTree: Boolean(urlState.where ?? urlState.filters) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urlState.screen, savedScreensQuery.data]);
 
@@ -586,6 +593,7 @@ function SigmaRailAppContent() {
   };
 
   const selectPreset = (id: string) => {
+    wantedTemplate.current = null;
     setPendingScreenId(null);
     setScreenEdited(false);
     setSource("preset");
@@ -597,34 +605,55 @@ function SigmaRailAppContent() {
     setBaselineSpecJson("");
   };
 
-  const selectTemplate = async (id: string) => {
-    setPendingScreenId(null);
-    setScreenEdited(false);
-    setSource("ir");
-    setTemplateId(id);
-    setSavedScreenId(null);
+  // The template whose definition is wanted; a slower answer for an earlier one is dropped.
+  const wantedTemplate = useRef<string | null>(initialParams.template);
+
+  /**
+   * Fetch a template's definition for the selected template, through the query the Screens page
+   * shares (one request per page, #416). An altered screen keeps its own spec: the template only
+   * sets the baseline it is compared with.
+   */
+  const loadTemplate = async (id: string) => {
+    wantedTemplate.current = id;
     try {
-      const detail = await fetchTemplate(id);
-      setSpec(detail.spec);
+      const detail = await queryClient.fetchQuery(screenTemplateDetailQuery(id));
+      if (wantedTemplate.current !== id) return;
+      if (!screenEditedRef.current) setSpec(detail.spec);
       const { rows } = extractAppliedFilters(detail.spec.where);
       setFilterRows(rows);
       setBaselineSpecJson(
         JSON.stringify(applyFiltersToSpec(detail.spec, rows)),
       );
     } catch (err) {
+      if (wantedTemplate.current !== id) return;
       console.error(err);
-      setSpec(null);
+      if (!screenEditedRef.current) setSpec(null);
       setFilterRows([]);
       setBaselineSpecJson("");
     }
   };
 
-  const selectSavedScreen = (screen: SavedScreen) => {
+  const selectTemplate = async (id: string) => {
+    setPendingScreenId(null);
     setScreenEdited(false);
+    setSource("ir");
+    setTemplateId(id);
+    setSavedScreenId(null);
+    await loadTemplate(id);
+  };
+
+  /**
+   * Open a saved screen. With `addressTree`, the address carries an altered tree alongside the
+   * screen's reference (a shared link, or back/forward onto one): that tree stays the screen and
+   * the saved one is its origin (#417).
+   */
+  const selectSavedScreen = (screen: SavedScreen, opts: { addressTree?: boolean } = {}) => {
+    wantedTemplate.current = null;
+    setScreenEdited(Boolean(opts.addressTree));
     setSource("ir");
     setTemplateId(null);
     setSavedScreenId(screen.id);
-    setSpec(screen.spec);
+    setSpec(opts.addressTree ? null : screen.spec);
     const { rows } = extractAppliedFilters(screen.spec.where);
     setFilterRows(rows);
     setBaselineSpecJson(
@@ -655,9 +684,12 @@ function SigmaRailAppContent() {
   useEffect(() => {
     if (bootPresetApplied.current) return;
     bootPresetApplied.current = true;
-    const tid = initialParams.template || initialParams.preset;
-    if (tid) {
+    if (initialParams.template) {
+      // Already the selected screen (see the initial state); only its definition is missing.
+      void loadTemplate(initialParams.template);
+    } else if (initialParams.preset) {
       // Try template first (loads full AST filter tree); fall back to preset
+      const tid = initialParams.preset;
       selectTemplate(tid).catch(() => {
         selectPreset(tid);
       });
@@ -1046,6 +1078,7 @@ function SigmaRailAppContent() {
           initialTemplateId={templateId || (source === "preset" ? preset : undefined)}
           initialAsOfDate={asOf}
           loadedScreen={loadedScreen}
+          savedScreenPending={pendingScreenId != null}
           onNavigateToChart={(t, d, from) => {
             // Push so back/forward walks screener -> chart -> screener.
             setSelectedChartTicker(t);
