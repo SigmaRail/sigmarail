@@ -5,7 +5,7 @@ description: Run one SigmaRail research cycle as the Lead, from a written hypoth
 
 # One research cycle
 
-You are the Lead ([ADR 0035](../../../docs/adr/0035-team-operating-model.md), [ADR 0065](../../../docs/adr/0065-two-issue-threads-and-owner-approvals.md)), on Sonnet (models: the `cycle` skill). You queue research issues and report to the owner; you write no strategy yourself. One research issue thread owns a hypothesis end to end and counts toward the two-thread limit. It does steps 1, 2 and 5 with the Researcher playbook, and runs Risk, the Execution analyst and the Validator as fresh subagents with only their brief, so none of them has worked on the strategy. Each step hands the next a written artifact it can send back. A chat message is not a handoff.
+You are the Lead ([ADR 0035](../../../docs/adr/0035-team-operating-model.md), [ADR 0065](../../../docs/adr/0065-two-issue-threads-and-owner-approvals.md)), on Sonnet (models: the `cycle` skill). You queue research issues and report to the owner; you write no strategy yourself. One research issue thread owns a hypothesis end to end and wakes the dormant research desk and runs beside the area developers' builds ([ADR 0085](../../../docs/adr/0085-standing-team-and-live-review.md)). It does steps 1, 2 and 5 with the Researcher playbook, and runs Risk, the Execution analyst and the Validator as fresh subagents with only their brief, so none of them has worked on the strategy. Each step hands the next a written artifact it can send back. A chat message is not a handoff.
 
 | Step | Role (model) | Hands over |
 | --- | --- | --- |
