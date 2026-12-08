@@ -53,7 +53,7 @@ Sign-off checklist, on the goal's pull request:
 - [ ] ci-ok
 ```
 
-Status format, posted on the pull request and as each role's report:
+Every role sends you this status block at the start of an item, when it is ready for review, when blocked, when done, and after any agreement with another role that changes the plan (owner, 2026-12-08). Roles talk to each other directly, but status always comes to you. It is also posted on the pull request:
 
 ```text
 Issue: #<n>  PR: #<m> or none

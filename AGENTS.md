@@ -107,6 +107,8 @@ and one goal. Every role follows these rules:
 - **Everyone talks to everyone directly** about the item at hand, in short messages with links. Decisions
   go on the issue or pull request. Owner feedback goes to the Lead, who routes it to the owning
   role within minutes; the Lead never builds.
+- **Status goes to the Lead.** Every role sends the Lead the four-line status block from the
+  `cycle` skill at the start of an item, when it is ready for review, when blocked, when done, and after any agreement with another role that changes the plan (owner, 2026-12-08).
 - **No one waits on the owner.** Decide, act, and report what you did. Never end a turn waiting:
   record what is held and why, and carry on.
 - **Claim before you start.** The Lead claims a goal with `scripts/agent-board.py claim <issue>
