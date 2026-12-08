@@ -281,6 +281,29 @@ def test_an_increase_reduced_only_by_max_weight_is_an_increase():
     assert "capped to max_weight 0.4" in a.reason
 
 
+def test_a_lower_target_for_a_holding_above_max_weight_is_not_cut_to_max_weight():
+    """#638: allocation doesn't reduce holdings (ADR 0013, 0045 rule 3). A holding that drifted to
+    0.5, above max_weight 0.4, whose rule asks for 0.45 gets 0.45: the reduction the rule asked
+    for, not a cut to 0.4 that no rule asked for."""
+    r = allocate(_pyramid_cfg(), desired={"A": Desired(weight=0.45)}, holdings={"A": 0.5}, rows=_rows(A=0), params={})
+    (a,) = r.decisions
+    assert (a.status, a.weight) == ("retargeted", 0.45)
+    assert r.targets == {"A": 0.45}
+    # The same holding while entries are paused keeps its weight (ADR 0033 holds it at 0.5).
+    held = allocate(_pyramid_cfg(), desired={"A": Desired(weight=0.5)}, holdings={"A": 0.5}, rows=_rows(A=0), params={})
+    assert held.targets == {"A": 0.5}
+
+
+def test_an_increase_for_a_holding_already_above_max_weight_keeps_its_weight():
+    """#638: an increase is capped by max_weight (ADR 0044 rule 4), but a holding already above it
+    is neither raised nor cut: it keeps its weight, as if no rule changed it."""
+    r = allocate(_pyramid_cfg(), desired={"A": Desired(weight=0.6)}, holdings={"A": 0.5}, rows=_rows(A=0), params={})
+    (a,) = r.decisions
+    assert (a.status, a.weight, a.held, a.requested) == ("capped_max_weight", 0.5, 0.5, 0.6)
+    assert "max_weight 0.4" in a.reason
+    assert r.targets == {}
+
+
 def test_a_replacement_buy_order_after_a_partial_fill_is_a_second_entry():
     """One entry per order: a canceled order's partial fill was one entry, its replacement is another."""
     book = StateBook(cash=100_000.0)

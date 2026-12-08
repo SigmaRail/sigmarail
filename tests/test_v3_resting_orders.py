@@ -184,3 +184,36 @@ def test_a_day_limit_buy_is_sized_at_its_limit():
     order = {"type": "order", "order_type": "limit", "session": "day", "limit": times(ref("row", "closeunadj"), 0.98)}
     (intent,) = runtime(doc_with(order)).decide(context(1))
     assert (intent.order_type, intent.quantity, intent.limit) == ("limit_day", 510, pytest.approx(98.0))
+
+
+def test_an_order_from_a_later_rule_is_tagged_and_traced_with_that_rule():
+    """#637: the first matched rule has no price (ADR 0042), so a lower-priority rule places the
+    order. The tag, the side-change trace and the attached stop's rule name the rule whose order
+    is used, not the first match."""
+    pivot_entry = dict(STOP_ENTRY, stop=ref("row", "pivot"), attach_stop=times(ref("row", "closeunadj"), 0.90))
+    doc = doc_with(STOP_ENTRY)
+    doc["universe"]["query"]["fields"]["pivot"] = times(ref("row", "closeunadj"), 1.02)
+    doc["execution"]["rules"].insert(0, {"id": "e_pivot", "label": "Buy at the pivot", "priority": 1,
+                                         "when": side_is("buy"), "then": [pivot_entry]})
+    capture = Capture.from_json({
+        "kind": "sigmarail.universe_capture", "version": 1, "fields": ["ticker", "closeunadj", "pivot"],
+        "members": {d.isoformat(): [{"ticker": "SPY", "closeunadj": 100.0, "pivot": None}] for d in D},
+    })
+    rt = StrategyRuntime(doc, {}, capture, initial_cash=100_000.0)
+    (intent,) = rt.decide(context(1))
+    trace = rt.records[-1]["execution"][0]
+    assert [r["id"] for r in trace["rules"] if r["status"] == "matched"] == ["e_pivot", "e_buy"]
+    assert (intent.tag, intent.stop, intent.attach_stop) == ("v3:e_buy", pytest.approx(102.0), pytest.approx(92.0))
+    assert rt.book.orders["SPY"].attach_stop_rule == "e_buy"
+    filled = OrderState(1, "SPY", intent.quantity, "stop_day", "filled", D[1])
+    rt.decide(context(2, cash=100_000.0 - 490 * 102.0, qty=490, avg=102.0, last=filled))
+    assert rt.records[-1]["stops"] == [{"symbol": "SPY", "stop": pytest.approx(92.0), "rule": "e_buy"}]
+
+    # A side change at the used order's price names that rule too (ADR 0050 rule 3).
+    doc["portfolio"]["rules"][0]["when"] = {"type": "not", "item": ref("order", "is_pending")}
+    rt = StrategyRuntime(doc, {}, capture, initial_cash=100_000.0)
+    rt.book.order_submitted("SPY", 490)
+    assert rt.decide(context(1, cash=51_000.0, qty=490, avg=100.0,
+                             last=OrderState(1, "SPY", 490, "stop_day", "filled", D[0]))) == []
+    (changed,) = rt.records[-1]["side_changed"]
+    assert changed["rule"] == "e_buy"
