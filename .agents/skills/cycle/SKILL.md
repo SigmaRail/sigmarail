@@ -24,7 +24,7 @@ The standing roles, one session each: area developers (one per code area with qu
 In flight at once: **one** design record (the Architect's) and **one goal**, plus the Operator's production work ([ADR 0085](../../../docs/adr/0085-standing-team-and-live-review.md) rule 7). A goal is one issue, or a group of issues that lands as a single pull request.
 
 1. Claim the goal's first issue: `scripts/agent-board.py claim <n> <type>/<n>-<slug> --session "Lead: <goal>" --area <area>`. It creates the goal branch and the shared worktree `~/FinanceProjects/.worktrees/sigmarail-<goal branch>`.
-2. Open the draft pull request: `Closes #<n>` for each issue in the goal, and the sign-off checklist below.
+2. At the first push after a developer's first commit, open the draft pull request: `Closes #<n>` for each issue in the goal, and the sign-off checklist below.
 3. Point port 4300 at the goal worktree (the UI developer may run the dev server).
 4. Give each area developer its part. Each works in that worktree, in its own area only. Areas: UI (`packages/webapp/`); Spec and backend (`packages/sigmarail-spec/`, `packages/backend/apps/sigmarail_bridge/`); MCP (`packages/mcp-server/`); data (`src/sigmarail/`); LEAN runtime (`src/sigmarail_lab/`, `trading_lab/`, the Lean fork). The paths in `SOURCES` (`packages/sigmarail-spec/tools/build.py`) count as one area. Start an area developer when the goal has work in its area, paced to the Mac's load; never two in one area.
 
@@ -81,7 +81,7 @@ Design records: the Architect opens them as Proposed. You accept a record when t
 
 1. **Deploy** is the Operator's, one holder at a time, on the production machine: fast-forward the primary checkout to `origin/main` and rebuild only the touched services (`env -u SIGMARAIL_LEAN_IMAGE SIGMARAIL_BUILD_REVISION=<sha> docker compose -p sigmarail -f deploy/compose.primary.yml up -d --build --no-deps <services>`). First check that no backtest is running, because recreating the worker cancels it. Never recreate the data updater during a running production data job. Before a production write that rewrites existing data, snapshot every table it rewrites. Log each action as one line on the Operator issue (#121).
 2. **Verify**: you run the `verifier` subagent with the merge commit and the behaviour to check, through the Operator's access to the stack. For a change to what a person sees or does in Studio or the MCP, ask the Product designer for its live check, run as a fresh `product-designer` subagent in check mode, one that didn't write the issue's criteria. It reports `usable` or `not usable`.
-3. Only on `verified` (and `usable`, for a UI change): post the evidence on each issue in the goal, close them, delete the merged branch, release the claim (`scripts/agent-board.py release <n> --session "<role>: <item>"`), and set the owner's view (`project <n> --status Done`). The goal is then finished; pick the next one.
+3. Only on `verified` (and `usable`, for a UI change): post the evidence on each issue in the goal, close them, delete the merged branch, release the claim on the goal's first issue (`scripts/agent-board.py release <n> --session "Lead: <goal>"`), and set the owner's view (`project <n> --status Done`). The goal is then finished; pick the next one.
 
 ## Models
 
@@ -93,7 +93,7 @@ Report to the owner in a few plain lines: what changed in the product. Per-issue
 
 ## Rules the Lead keeps
 
-- **One queue, standing roles.** Nothing starts outside the queue; at most one record, and one build per code area, are in flight. You never build or design.
+- **One queue, standing roles.** Nothing starts outside the queue; at most one record and one goal are in flight. You never build or design.
 - **Merge on green** after review; never merge red. Findings on an already merged pull request become new issues.
 - **Never wait on the owner.** Report decisions and results; the owner redirects when they disagree. Still the owner's (ADR 0065 rule 8): live trading, Validator overrides, deleting stored price history, resuming a job the owner paused, the guidelines and direction. Ask one question at a time, recommendation first, never about a strategy behaviour.
 - **Verify claims** against GitHub or production before acting.

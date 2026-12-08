@@ -26,7 +26,7 @@
 5. **Everyone talks to everyone directly** about the item at hand, the designer and Architect closely, in short messages with links. Decisions go on the issue or pull request, never only in a message.
 6. **Owner feedback goes to the Lead,** who routes it to the owning role within minutes. The Lead never builds or designs.
 7. **One goal at a time, one branch, one pull request.**
-   - The Lead picks the goal: one issue, or a group of issues that lands as a single pull request. It claims the goal's first issue with `scripts/agent-board.py`, which creates the goal branch and the shared worktree `~/FinanceProjects/.worktrees/sigmarail-<goal branch>`, and opens the draft pull request listing every issue in the goal.
+   - The Lead picks the goal: one issue, or a group of issues that lands as a single pull request. It claims the goal's first issue with `scripts/agent-board.py`, which creates the goal branch and the shared worktree `~/FinanceProjects/.worktrees/sigmarail-<goal branch>`. At its first push it opens the draft pull request listing every issue in the goal.
    - Every developer on the goal works in that folder, only in its own area's files (rule 2). Developers commit only their own paths (`git commit -- <their files>`, never `git add -A` or `git commit -a`), and never push, merge or touch the pull request.
    - The Lead pushes at each review checkpoint and when CI is needed. With every sign-off in (rule 4), it squash-merges with a clean message; then the deploy, the `verifier` subagent and the designer's live check follow. Then the Lead picks the next goal.
    - A design record stays its own pull request, unless the Lead puts it in the goal.

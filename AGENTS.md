@@ -83,7 +83,7 @@ and one goal. Every role follows these rules:
 
 - **One goal at a time** (ADR 0085 rule 7). The Lead picks one issue, or a group that lands as one
   pull request, claims its first issue (which creates the goal branch and the shared worktree
-  `~/FinanceProjects/.worktrees/sigmarail-<goal branch>`), and opens the draft pull request.
+  `~/FinanceProjects/.worktrees/sigmarail-<goal branch>`), and opens the draft pull request at its first push.
   Developers on the goal work in that folder, each only in its own area's files. Commit only your
   own paths (`git commit -- <your files>`; never `git add -A` or `git commit -a`). Developers never
   push, merge or touch the pull request; the Lead pushes at review checkpoints and when CI is
