@@ -707,7 +707,7 @@ export function FieldBrowserModal({
             </Tabs>
           ) : null}
           <span className="hidden text-[10px] text-ink-faint sm:inline">
-            {activeMode === "fields" ? "ClickHouse table columns — click to preview" : "Expression knowledgebase — grouped by purpose"}
+            {activeMode === "fields" ? "Data fields — pick one to see what it means" : "Ready-made formulas, grouped by purpose"}
           </span>
           {activeMode === "expressions" && (
             <Button
@@ -870,7 +870,7 @@ export function FieldBrowserModal({
                   </div>
                 ) : (
                   <div className="flex h-full items-center justify-center px-6 text-center text-[12px] text-ink-muted">
-                    Select a field to preview its definition & AST details
+                    Pick a field to see what it means and how it is computed
                   </div>
                 )
               ) : selectedRecipe ? (

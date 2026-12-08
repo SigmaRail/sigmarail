@@ -57,7 +57,7 @@ import { BenchmarkComparisonPanel } from "./workbench/BenchmarkComparisonPanel";
 import { DayZeroShiftedTimelinePanel } from "./workbench/DayZeroShiftedTimelinePanel";
 import { RecommendationsPanel } from "./RecommendationsPanel";
 import { isVersion3Run } from "../lib/recommendations";
-import { highlightWords, provenanceName, provenanceValue, RESULT_SECTIONS, SECTION_NAMES, SLOT_SECTIONS } from "../lib/reportWords";
+import { developerWarning, highlightWords, provenanceName, provenanceValue, RESULT_SECTIONS, SECTION_NAMES, SLOT_SECTIONS } from "../lib/reportWords";
 import { UnderwaterDrawdownPanel } from "./workbench/UnderwaterDrawdownPanel";
 import { AssetAllocationTreemap } from "./workbench/AssetAllocationTreemap";
 import { PortfolioExposurePanel } from "./workbench/PortfolioExposurePanel";
@@ -319,6 +319,9 @@ function ReportPanel({
     staleTime: 60_000,
   });
   const strategyTitle = strategyQuery.data?.title ?? null;
+  // Warnings for the reader stay in Warnings; developer lines go to Technical details (#548).
+  const readerWarnings = (report.warnings ?? []).filter((w) => developerWarning(w) === null);
+  const developerNotes = (report.warnings ?? []).flatMap((w) => developerWarning(w) ?? []);
 
   const artifactsQuery = useQuery({
     queryKey: ["backtest-artifacts", report.run_id],
@@ -856,13 +859,13 @@ function ReportPanel({
         </section>
       ) : null}
 
-      {report.warnings && report.warnings.length > 0 ? (
+      {readerWarnings.length > 0 ? (
         <section className="mb-4">
           <h3 className="text-[11px] font-semibold uppercase tracking-wider text-warn">
             Warnings
           </h3>
           <ul className="mt-2 space-y-1">
-            {report.warnings.map((w) => (
+            {readerWarnings.map((w) => (
               <li
                 key={w}
                 className="rounded border border-warn/30 bg-warn-soft px-2.5 py-1.5 text-[12px] text-warn"
@@ -875,11 +878,18 @@ function ReportPanel({
       ) : null}
 
       {/* Developer material sits behind one collapsed fold at the end (#552). */}
-      {report.provenance || (artifactsQuery.data && artifactsQuery.data.count > 0) ? (
+      {report.provenance || developerNotes.length > 0 || (artifactsQuery.data && artifactsQuery.data.count > 0) ? (
         <details data-testid="report-technical-details" className="mb-4 rounded border border-line bg-surface px-3 py-2">
           <summary className="cursor-pointer select-none text-[12px] font-semibold text-ink-muted hover:text-ink">
             Technical details
           </summary>
+          {developerNotes.length > 0 ? (
+            <ul data-testid="report-developer-notes" className="mt-2 space-y-1 text-[12px] text-ink-muted">
+              {developerNotes.map((note) => (
+                <li key={note}>{note}</li>
+              ))}
+            </ul>
+          ) : null}
           {report.provenance ? (
             <section className="mt-2">
               <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">Where this run came from</h3>

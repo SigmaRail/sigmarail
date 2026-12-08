@@ -648,6 +648,15 @@ export function InlineScreenerPanel({
    * What the summary slide-out shows for a result: the shown columns' values by their labels, and
    * the results' tickers in their shown order for stepping with Up and Down.
    */
+  // A loaded template or saved screen that this person has since changed (#548): the strategy
+  // builder names it "(edited)", and Screens says so too.
+  const editedFrom =
+    editedRef.current && originScreen && !chartOrigin
+      ? "saved screen"
+      : editedRef.current && !originScreen && templateSpec && querySpecKey !== JSON.stringify(loadedQuerySpec(templateSpec))
+        ? "template"
+        : null;
+
   const quickLook = useMemo(() => {
     const columns = [...panelColumns, ...extraColumns].filter((c) => c.id !== "ticker" && c.accessor);
     const byTicker = new Map(rows.map((r) => [String(r.ticker ?? "").trim().toUpperCase(), r]));
@@ -672,8 +681,14 @@ export function InlineScreenerPanel({
           {previewQuery.isFetching && previewQuery.data && (
             <span className="text-[11px] text-muted-foreground animate-pulse">Updating…</span>
           )}
+          {editedFrom ? (
+            <span data-testid="screen-edited" className="truncate text-[11px] text-ink-muted" title={`Edited from the loaded ${editedFrom}; save it to keep these changes.`}>
+              Edited from the {editedFrom}, not saved
+            </span>
+          ) : null}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Right-aligned at every width, so Actions (last) stays put when the dates arrive (#548). */}
+        <div className="flex flex-wrap items-center justify-end gap-2 self-end sm:self-auto">
           {datesDesc.length > 0 && (
             <DateNavigator
               currentDate={asOf}
