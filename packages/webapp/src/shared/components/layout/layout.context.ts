@@ -8,10 +8,10 @@ type LayoutContextData = {
   setSidebarCollapsed: (isCollapsed: boolean) => void;
   toggleSidebar: () => void;
   /**
-   * Asks for the icon rail below 1280px while something needs the width, e.g. the Learn
-   * sidecar (#684). It doesn't change the remembered choice.
+   * Below 1280px the menu is an icon rail; expanding it opens the full menu over the page,
+   * not beside it (#704). True while that overlay is open.
    */
-  setRailRequested: (requested: boolean) => void;
+  isSidebarOverlay: boolean;
 };
 
 export const LayoutContext = createContext<LayoutContextData>({
@@ -21,5 +21,5 @@ export const LayoutContext = createContext<LayoutContextData>({
   isSidebarCollapsed: false,
   setSidebarCollapsed: () => null,
   toggleSidebar: () => null,
-  setRailRequested: () => null,
+  isSidebarOverlay: false,
 });

@@ -38,7 +38,9 @@ const saveSidebarPreference = (collapsed: boolean) => {
 export const Layout = ({ children }: LayoutProps) => {
   const [isSideMenuOpen, setSideMenuOpen] = useState(false);
   const [isSidebarCollapsed, setSidebarCollapsed] = useState(getInitialSidebarCollapsed);
-  const [railRequested, setRailRequested] = useState(false);
+  // Below 1280px the menu is always the icon rail, whatever page you came from; expanding it
+  // opens over the page (#704). The remembered choice applies from 1280px up.
+  const [overlayOpen, setOverlayOpen] = useState(false);
   const [isBelowWide, setBelowWide] = useState(
     () => typeof window !== 'undefined' && window.matchMedia('(max-width: 1279px)').matches
   );
@@ -52,9 +54,11 @@ export const Layout = ({ children }: LayoutProps) => {
     return () => query.removeEventListener('change', onChange);
   }, []);
 
-  // A rail request (the Learn sidecar is open) shows the rail below 1280px without changing
-  // the remembered choice.
-  const collapsed = isSidebarCollapsed || (railRequested && isBelowWide);
+  // Moving to another page closes the overlay.
+  useEffect(() => setOverlayOpen(false), [pathname, isBelowWide]);
+
+  const collapsed = isBelowWide ? !overlayOpen : isSidebarCollapsed;
+  const isSidebarOverlay = isBelowWide && overlayOpen;
 
   const rememberSidebarCollapsed = useMemo(
     () => (collapsed: boolean) => {
@@ -92,19 +96,17 @@ export const Layout = ({ children }: LayoutProps) => {
 
   const toggleSidebar = useMemo(
     () => () => {
-      // Expanding the rail by hand wins over a rail request.
-      if (railRequested && isBelowWide && !isSidebarCollapsed) {
-        setRailRequested(false);
+      if (isBelowWide) {
+        setOverlayOpen((open) => !open);
         return;
       }
-      setRailRequested(false);
       setSidebarCollapsed((prev) => {
         const next = !prev;
         saveSidebarPreference(next);
         return next;
       });
     },
-    [railRequested, isBelowWide, isSidebarCollapsed]
+    [isBelowWide]
   );
 
   const value = useMemo(
@@ -115,12 +117,13 @@ export const Layout = ({ children }: LayoutProps) => {
       isSidebarCollapsed: collapsed,
       setSidebarCollapsed: rememberSidebarCollapsed,
       toggleSidebar,
-      setRailRequested,
+      isSidebarOverlay,
     }),
-    [shouldDisplaySidebar, isSideMenuOpen, collapsed, toggleSidebar, rememberSidebarCollapsed]
+    [shouldDisplaySidebar, isSideMenuOpen, collapsed, toggleSidebar, rememberSidebarCollapsed, isSidebarOverlay]
   );
 
-  const sidebarWidth = collapsed ? 'md:pl-16' : 'md:pl-72';
+  // The overlay sits over the page, so the page keeps the rail's width.
+  const sidebarWidth = collapsed || isSidebarOverlay ? 'md:pl-[4.5rem]' : 'md:pl-72';
 
   return (
     <LayoutContext.Provider value={value}>

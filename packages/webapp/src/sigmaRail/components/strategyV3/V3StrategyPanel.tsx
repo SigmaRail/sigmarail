@@ -798,7 +798,9 @@ export function V3StrategyPanel({
                 {loaded.title || loaded.ir_id}
               </h2>
             ) : null}
-            <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            {/* Compact buttons, so the five actions keep one row beside an open Learn sidecar at
+                1024px (#704). */}
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5 [&>button]:h-7 [&>button]:px-2 [&>button]:text-xs">
               {doc && editable ? (
                 <>
                   {!canRun && runBlockedReason ? (
@@ -883,7 +885,12 @@ export function V3StrategyPanel({
               </Button>
             ) : null}
             {lastSaved && doc ? (
-              <span data-testid="last-saved" className="text-[10px] text-ink-muted">
+              // Shrinks before it wraps, so the status stays one line; the full text is on hover.
+              <span
+                data-testid="last-saved"
+                className="min-w-0 flex-1 basis-24 truncate text-[10px] text-ink-muted"
+                title={`Last saved by ${describeSaver(lastSaved)} at ${formatTime(lastSaved.at)}`}
+              >
                 Last saved by {describeSaver(lastSaved)} at {formatTime(lastSaved.at)}
               </span>
             ) : null}

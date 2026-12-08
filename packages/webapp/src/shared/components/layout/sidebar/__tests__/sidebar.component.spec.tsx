@@ -42,7 +42,7 @@ describe('Sidebar: Component', () => {
         isSidebarCollapsed: false,
         setSideMenuOpen: () => null,
         setSidebarCollapsed: () => null,
-        setRailRequested: () => null,
+        isSidebarOverlay: false,
         toggleSidebar: () => null,
       }}
     >
