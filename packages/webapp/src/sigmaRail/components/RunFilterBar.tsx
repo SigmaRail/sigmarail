@@ -144,28 +144,32 @@ export function RunFilterBar({
     <div className="flex flex-col gap-3 rounded-lg border bg-card p-3 text-xs">
       {/* Top Search & Status Strip */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="relative min-w-0 flex-1 sm:min-w-[200px]">
-          <Input
-            type="text"
-            value={filters.search}
-            onChange={(e) => onChange({ ...filters, search: e.target.value })}
-            placeholder="Search runs, strategies, or symbols"
-            aria-label="Search backtest runs"
-            className="h-9 w-full pr-8 text-sm"
-          />
-          {filters.search ? (
-            <Button
-              type="button"
-              onClick={() => onChange({ ...filters, search: "" })}
-              variant="ghost"
-              size="icon"
-              aria-label="Clear search"
-              className="absolute right-0 top-0 h-9 w-9"
-            >
-              ✕
-            </Button>
-          ) : null}
-        </div>
+        {/* A full row of its own on a narrow screen, with a visible name (#596). */}
+        <label className="flex w-full min-w-0 basis-full flex-col gap-1 sm:w-auto sm:flex-1 sm:basis-auto sm:min-w-[200px]">
+          <span className="text-[11px] font-medium text-ink-muted">Search runs</span>
+          <span className="relative block">
+            <Input
+              type="text"
+              value={filters.search}
+              onChange={(e) => onChange({ ...filters, search: e.target.value })}
+              placeholder="Run ID or strategy name"
+              aria-label="Search runs"
+              className="h-9 w-full pr-8 text-sm"
+            />
+            {filters.search ? (
+              <Button
+                type="button"
+                onClick={() => onChange({ ...filters, search: "" })}
+                variant="ghost"
+                size="icon"
+                aria-label="Clear search"
+                className="absolute right-0 top-0 h-9 w-9"
+              >
+                ✕
+              </Button>
+            ) : null}
+          </span>
+        </label>
 
         {/* Strategy: a primary control, so "my last run of this strategy" is one step (#553). The
             list is newest first, so the top row is the latest run. */}
