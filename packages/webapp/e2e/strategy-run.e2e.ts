@@ -87,12 +87,13 @@ test(
     await expect(row).toHaveCount(1, { timeout: PAGE_TIMEOUT_MS });
     await expect(row).toContainText('Done', { timeout: PAGE_TIMEOUT_MS });
     await expect(row).toContainText('E2E trend breakout');
-    await expect(row).toContainText(/Return -?\d/);
+    // A gain reads "Return +5.2%", a loss "Return -3.1%".
+    await expect(row).toContainText(/Return [+-]?\d/);
 
     // Selecting the run opens its report with the same order count.
     await row.click();
     const metrics = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Metrics', exact: true }) });
     const orders = metrics.getByText('Orders', { exact: true }).locator('xpath=..');
-    await expect(orders).toContainText(String(report.metrics.total_orders), { timeout: PAGE_TIMEOUT_MS });
+    await expect(orders).toHaveText(new RegExp(`^Orders\\s*${Number(report.metrics.total_orders)}$`), { timeout: PAGE_TIMEOUT_MS });
   }
 );
