@@ -112,3 +112,4 @@ Built: `yes`, `partly` or `no`, with the pull requests that built it and the iss
 | [0019](0019-retire-vera-mcp.md) | Retire the Vera MCP stack; SigmaRail MCP is the only MCP | Accepted | yes (#43) | MCP routing, gateway, Funnel, broker data, `vera` imports |
 | [0029](0029-application-boundaries.md) | One application service, one MCP, one library per layer | Accepted | partly (#331) | where SigmaRail code goes, backend, MCP, UI, worker, anything under `studio/` |
 | [0038](0038-v3-validate-in-mcp.md) | SigmaRail MCP validates a version 3 document without saving; the schema 2 tools are removed | Accepted | no (#123) | MCP validate or lint tools, schema 2 MCP tools, diagnostics outside Save |
+| [0069](0069-stock-summary-reader.md) | One reader returns a stock's stored summary as of a date, for one ticker or a list | Proposed | — | `sigmarailStockSummaries`, stock summary or snapshot readers, Watchlists and the summary panel's data, stock-overview |
