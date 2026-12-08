@@ -17,6 +17,10 @@
 # Run it by hand the same way; the lock keeps two deploys from overlapping. It prints only
 # when it does or defers something, unless given --verbose.
 #
+# At the end of a run, still holding the lock, it prunes the Docker build cache to
+# SIGMARAIL_BUILD_CACHE_CAP (default 60GB) and removes dangling images, at most once every
+# 6 hours and never while the Docker slot is held or a test or LEAN container runs (#657).
+#
 # Exit codes: 0 deployed or nothing to do, 1 a service failed verification, 2 usage or
 # checkout problem, 3 some services were deferred because they were busy.
 
@@ -48,7 +52,7 @@ for arg in "$@"; do
     --dry-run) DRY_RUN=1; VERBOSE=1 ;;
     --verbose) VERBOSE=1 ;;
     --force) FORCE=1 ;;
-    -h|--help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "unknown option: $arg" >&2; exit 2 ;;
     *) REQUESTED="$REQUESTED $arg" ;;
   esac
@@ -159,10 +163,12 @@ verify() {
 
 # The worker starts a LEAN container only while it holds the Docker slot (#197), so holding
 # the slot while the worker is recreated means no backtest can start or be cut off mid-deploy.
+# The second argument is how long the slot is held at most (default 1800 s); after that,
+# the next acquirer may clear it as stale.
 SLOT_OWNER=""
 take_slot() {
   SLOT_OWNER="deploy-$1"
-  "$SLOT" acquire "$SLOT_OWNER" 0 1800 2>/dev/null || { SLOT_OWNER=""; return 1; }
+  "$SLOT" acquire "$SLOT_OWNER" 0 "${2:-1800}" 2>/dev/null || { SLOT_OWNER=""; return 1; }
 }
 give_slot() { [ -n "$SLOT_OWNER" ] && "$SLOT" release "$SLOT_OWNER" >/dev/null 2>&1; SLOT_OWNER=""; }
 
@@ -189,6 +195,78 @@ log_issue() {
   [ "$DRY_RUN" = 1 ] && { say "(dry run, not posted) $1"; return; }
   gh issue comment "$OPERATOR_ISSUE" --repo "$GH_REPO" --body "$1" >/dev/null 2>&1 \
     || say "could not post to #$OPERATOR_ISSUE: $1"
+}
+
+# Build-cache cleanup (#657). The Docker build cache grows without limit, and a prune by hand
+# during a deploy left a recreated container Dead. So this script prunes, at the end of a run
+# and still holding the deploy lock, at most once every PRUNE_INTERVAL seconds. It keeps
+# BUILD_CACHE_CAP of build cache and removes dangling images only: never `-a` on images,
+# never containers or volumes.
+PRUNE_STAMP="/tmp/sigmarail-deploy.pruned"
+PRUNE_INTERVAL=21600
+BUILD_CACHE_CAP="${SIGMARAIL_BUILD_CACHE_CAP:-60GB}"
+
+# Seconds until the next prune is due; 0 when it is due now.
+prune_wait() {
+  local last now
+  last="$(head -1 "$PRUNE_STAMP" 2>/dev/null)"
+  case "$last" in ''|*[!0-9]*) echo 0; return ;; esac
+  now="$(date +%s)"
+  if [ $((now - last)) -ge "$PRUNE_INTERVAL" ] || [ "$last" -gt "$now" ]; then echo 0
+  else echo $((PRUNE_INTERVAL - (now - last))); fi
+}
+
+# Why the build cache can't be pruned now, or nothing: a test or LEAN container runs.
+prune_blocker() {
+  local names
+  if ! names="$(docker ps --filter label=org.sigmarail.purpose=test --format '{{.Names}}' 2>/dev/null)"; then
+    echo "can't list containers"; return
+  fi
+  [ -n "$names" ] && { echo "a test container is running"; return; }
+  if ! names="$(docker ps --filter name=lean_cli_ --format '{{.Names}}' 2>/dev/null)"; then
+    echo "can't list containers"; return
+  fi
+  printf '%s\n' "$names" | grep '^lean_cli_' >/dev/null && echo "a LEAN container is running"
+}
+
+# The size from the last "Total" line of a prune's output, or 0B.
+reclaimed() { printf '%s\n' "$1" | sed -n 's/^Total[^:]*:[[:space:]]*//p' | tail -1 | grep . || echo 0B; }
+
+prune_build_cache() {
+  local left reason out rc cache images
+  left="$(prune_wait)"
+  if [ "$left" != 0 ]; then note "prune: not due for $((left / 60)) min"; return 0; fi
+  if [ "$DRY_RUN" = 1 ]; then
+    case "$("$SLOT" status 2>/dev/null)" in held:*) reason="the Docker slot is held" ;; *) reason="" ;; esac
+    [ -n "$reason" ] || reason="$(prune_blocker)"
+    if [ -n "$reason" ]; then say "prune: would skip, $reason"
+    else say "prune: would run docker builder prune -f --max-used-space $BUILD_CACHE_CAP; docker image prune -f"; fi
+    return 0
+  fi
+  # Hold the Docker slot while pruning, so no backtest or slot-taking test run starts during
+  # it. Taking the slot clears a stale holder; a live one makes this skip until a later run.
+  # The 2 h hold outlasts a large first prune; the slot is given back as soon as it ends.
+  if ! take_slot prune 7200; then note "prune: skipped, the Docker slot is held"; return 0; fi
+  reason="$(prune_blocker)"
+  if [ -n "$reason" ]; then give_slot; note "prune: skipped, $reason"; return 0; fi
+  # Stamped before running, so a failing prune is retried, and reported, once per interval.
+  date +%s > "$PRUNE_STAMP"
+  out="$(docker builder prune -f --max-used-space "$BUILD_CACHE_CAP" 2>&1)"; rc=$?
+  if [ "$rc" != 0 ]; then
+    give_slot
+    log_issue "Build-cache prune failed (exit $rc): $(printf '%s\n' "$out" | grep . | tail -1)"
+    return 0
+  fi
+  cache="$(reclaimed "$out")"
+  out="$(docker image prune -f 2>&1)"; rc=$?
+  give_slot
+  if [ "$rc" != 0 ]; then
+    say "prune: build cache reclaimed $cache (cap $BUILD_CACHE_CAP)"
+    log_issue "Dangling-image prune failed (exit $rc): $(printf '%s\n' "$out" | grep . | tail -1)"
+    return 0
+  fi
+  images="$(reclaimed "$out")"
+  say "prune: build cache reclaimed $cache (cap $BUILD_CACHE_CAP), dangling images reclaimed $images"
 }
 
 # One deploy at a time, across the workflow and hand runs.
@@ -310,6 +388,9 @@ if [ -n "$DEFER_NOTES" ]; then
 else
   rm -f "$DEFER_STATE"
 fi
+# Every build and recreate above has finished; the lock is still held until exit.
+give_slot
+prune_build_cache
 [ "$failed" = 1 ] && exit 1
 [ "$deferred" = 1 ] && exit 3
 exit 0

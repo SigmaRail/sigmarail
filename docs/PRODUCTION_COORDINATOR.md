@@ -48,8 +48,31 @@ effect on the next run; a change to the plist takes effect after
    fails is rolled back to its previous image and verified again.
 6. Posts one line on #121 for each deploy, failure or rollback. A deferral is printed to the
    log once, when it starts, not on every run.
+7. Prunes the Docker build cache, after every build and recreate above has finished and while
+   it still holds the lock (see below).
 
-It prints nothing when there is nothing to do. Exit codes: 0 done or nothing to do, 1 a
+It prints nothing when there is nothing to do.
+
+## Build-cache cleanup
+
+The deploy agent owns Docker build-cache cleanup (#657). No one prunes the build cache or
+images by hand while a deploy runs: a hand prune on 2026-12-08 ran during a frontend deploy
+and left `sigmarail-frontend-1` Dead until the prune finished. If the disk needs space sooner
+than the agent gives it, run the prune only when `/tmp/sigmarail-deploy.lock` is absent.
+
+At the end of a run, at most once every 6 hours, the script:
+
+- skips, and tries again on the next run, while the Docker slot is held, a container labelled
+  `org.sigmarail.purpose=test` runs, or a `lean_cli_*` container runs. It holds the Docker
+  slot itself while pruning, so no backtest or slot-taking test run starts during it;
+- runs `docker builder prune -f --max-used-space <cap>`, where the cap is
+  `SIGMARAIL_BUILD_CACHE_CAP` (default `60GB`), then `docker image prune -f`, which removes
+  dangling images only. It never prunes all images, containers or volumes;
+- writes one line with the space reclaimed to the log. Only a failed prune is posted on #121.
+
+The time of the last prune is in `/tmp/sigmarail-deploy.pruned`, next to the lock; delete it
+to make the next run prune. `--dry-run` says whether it would prune or why it would skip, and
+runs nothing. Exit codes: 0 done or nothing to do, 1 a
 service failed, 2 a usage or checkout problem, 3 something was deferred.
 
 ## By hand
