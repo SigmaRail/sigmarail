@@ -1343,7 +1343,7 @@ def get_run_benchmark_comparison(
 
     captured = v3_captured_benchmark(client, run_id)
     captured_metrics: dict[str, Any] | None = None
-    if captured is not None and captured.get("ticker") == benchmark:
+    if captured is not None and str(captured.get("ticker") or "").upper() == benchmark:
         captured_metrics = captured["metrics"]
         if captured_metrics.get("status") != "available":
             return {

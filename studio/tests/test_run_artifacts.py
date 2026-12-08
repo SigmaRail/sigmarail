@@ -404,7 +404,7 @@ def test_get_run_closed_trades_filtered_by_symbol_and_id() -> None:
     assert out_id["trades"][0]["id"] == "t-1"
 
 
-def _v3_benchmark_run(*, captured: bool = True):
+def _v3_benchmark_run(*, captured: bool = True, ticker: str = "SPY"):
     """A three-session version 3 run whose SPY paid a dividend, so price and total return differ."""
     from datetime import datetime, timezone
 
@@ -414,12 +414,12 @@ def _v3_benchmark_run(*, captured: bool = True):
         [stamp(d), eq] for d, eq in zip(days, (100000.0, 100400.0, 99800.0))
     ]}}}}}
     v3_sessions = {
-        "run_spec": {"benchmark": "SPY"},
+        "run_spec": {"benchmark": ticker},
         "sessions": [{"session": d} for d in days],
     }
     if captured:
         v3_sessions["benchmark"] = {
-            "symbol": "SPY", "price_basis": "raw", "captured": True,
+            "symbol": ticker, "price_basis": "raw", "captured": True,
             "closes": [{"session": d, "close": c} for d, c in zip(days, (100.0, 99.0, 98.0))],
             "corporate_actions": [{"session": "2026-09-02", "type": "dividend", "distribution": 0.5}],
         }
@@ -462,6 +462,11 @@ def test_v3_benchmark_strip_and_report_show_one_return() -> None:
     assert [row["date"] for row in strip["series"]] == ["2026-09-01", "2026-09-02", "2026-09-03"]
     assert [row["benchmark_price"] for row in strip["series"]] == [100.0, 99.0, 98.0]
     assert strip["series"][-1]["benchmark_normalized"] == round((1 + report["benchmark_return"]) * 100, 2)
+
+    # The page asks for "SPY"; a run spec may spell its benchmark in lower case.
+    client, _ = _v3_benchmark_run(ticker="spy")
+    assert get_run_benchmark_comparison(client, "run-1", benchmark="SPY")["metrics"]["benchmark_total_return"] == -0.0151
+    assert client.price_reads == []
 
 
 def test_benchmark_strip_without_a_captured_series_reads_the_price_return() -> None:
