@@ -48,6 +48,20 @@ test('a saved screen\'s ticker links carry from=screen and as_of, and the chart 
     }, { timeout: 30_000 })
     .toBe(true);
 
+  // #516: a plain click on a ticker opens its summary slide-out, whose advanced chart link keeps
+  // the screen and the date; Esc closes it.
+  await page.locator('table a[href*="/stock/"][href*="/chart"]').first().click();
+  const quickLook = page.getByTestId('v3-quick-look');
+  await expect(quickLook).toBeVisible({ timeout: 30_000 });
+  const advanced = new URL(
+    (await quickLook.getByRole('link', { name: 'Open advanced chart' }).getAttribute('href')) ?? '',
+    'http://x',
+  ).searchParams;
+  expect(advanced.get('from')).toBe(`screen:${id}`);
+  expect(advanced.get('as_of')).toBe(AS_OF);
+  await page.keyboard.press('Escape');
+  await expect(quickLook).toBeHidden();
+
   // The grid's links do too.
   await page.getByRole('button', { name: 'Chart grid view', exact: true }).click();
   await expect

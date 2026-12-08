@@ -20,7 +20,8 @@ interface MiniSparklineCardProps {
   sparklineError?: string | null;
   onClick: () => void;
   /** Show the ticker as a chart link carrying this date and origin (issue #473). */
-  tickerLink?: { asOf?: string | null; from?: ChartOrigin | null };
+  /** The ticker as a link to its chart; a plain click runs `onOpen` when given (the summary, #516), else the card's click. */
+  tickerLink?: { asOf?: string | null; from?: ChartOrigin | null; onOpen?: (ticker: string) => void };
 }
 
 /**
@@ -93,7 +94,7 @@ export function MiniSparklineCard({
                   ticker={ticker}
                   asOf={tickerLink.asOf}
                   from={tickerLink.from}
-                  onOpen={() => onClick()}
+                  onOpen={tickerLink.onOpen ?? (() => onClick())}
                   className="text-sm group-hover:underline"
                 />
               ) : (
