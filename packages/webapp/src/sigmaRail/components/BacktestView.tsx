@@ -56,7 +56,8 @@ import { AssetAllocationTreemap } from "./workbench/AssetAllocationTreemap";
 import { PortfolioExposurePanel } from "./workbench/PortfolioExposurePanel";
 import { RollingStatsMatrix } from "./workbench/RollingStatsMatrix";
 import { RunIdDetails } from "./RunIdDetails";
-import { annualReturnLabel, metricDefinition, RunVerdict, sessionAnnualisedLabel } from "./RunVerdict";
+import { annualReturnLabel, metricDefinition, RunVerdict, sessionAnnualisedLabel, WIN_RATE_BASIS } from "./RunVerdict";
+import { formatMetricValue, metricLabel, shownMetricEntries } from "./metricWords";
 import { RunFilterBar, type RunFilters, INITIAL_RUN_FILTERS } from "./RunFilterBar";
 import { RunScreenerTable } from "./RunScreenerTable";
 import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
@@ -98,55 +99,12 @@ function localePath(generateLocalePath: (path: string) => string, path: string) 
   return generateLocalePath(path.replace(/^\/+/, ""));
 }
 
-function formatPct(value: number | null | undefined): string {
-  if (value == null || Number.isNaN(value)) return "—";
-  return `${(value * 100).toFixed(2)}%`;
-}
-
-function formatNum(value: number | null | undefined, digits = 2): string {
-  if (value == null || Number.isNaN(value)) return "—";
-  return value.toFixed(digits);
-}
-
 function formatPeriod(run: BacktestRunSummary): string {
   const start = run.period_start ?? "";
   const end = run.period_end ?? "";
   if (!start && !end) return "—";
   if (start && end) return `${start} → ${end}`;
   return start || end;
-}
-
-function metricLabel(key: string): string {
-  const labels: Record<string, string> = {
-    total_return: "Total return",
-    annual_return: "Annual return",
-    sharpe_ratio: "Sharpe",
-    sortino_ratio: "Sortino",
-    max_drawdown: "Max drawdown",
-    win_rate: "Win rate",
-    profit_factor: "Profit factor",
-    total_orders: "Orders",
-    total_fees: "Fees",
-    start_equity: "Start equity",
-    end_equity: "End equity",
-  };
-  return labels[key] ?? key.replace(/_/g, " ");
-}
-
-function formatMetricValue(key: string, value: number | null | undefined): string {
-  if (value == null || Number.isNaN(value)) return "—";
-  if (
-    key.includes("return") ||
-    key.includes("drawdown") ||
-    key === "win_rate"
-  ) {
-    return formatPct(value);
-  }
-  if (key.includes("equity") || key === "total_fees") {
-    return value.toLocaleString(undefined, { maximumFractionDigits: 0 });
-  }
-  if (key === "total_orders") return String(Math.round(value));
-  return formatNum(value);
 }
 
 function RunListItem({
@@ -292,10 +250,11 @@ function ReportPanel({
   onPromote?: () => void;
   onEditInComposer?: () => void;
 }) {
-  const metricEntries = useMemo(() => {
-    const metrics = report.metrics ?? {};
-    return Object.entries(metrics).filter(([, v]) => v != null);
-  }, [report.metrics]);
+  const metricEntries = useMemo(
+    () => shownMetricEntries(report.metrics as Record<string, number | null | undefined> | undefined),
+    [report.metrics],
+  );
+  const benchmarkTicker = (report.metric_metadata?.benchmark as { ticker?: string | null } | undefined)?.ticker ?? null;
 
   const [expandedArtifact, setExpandedArtifact] = useState<string | null>(null);
   const isV3 = Boolean(report.v3_sessions);
@@ -612,11 +571,14 @@ function ReportPanel({
                     title={metricDefinition(report, key)}
                   >
                     <div className="text-[10px] text-ink-muted">
-                      {key === "annual_return" ? annualReturnLabel(report) : (sessionAnnualisedLabel(report, key) ?? metricLabel(key))}
+                      {key === "annual_return" ? annualReturnLabel(report) : (sessionAnnualisedLabel(report, key) ?? metricLabel(key, benchmarkTicker))}
                     </div>
                     <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-ink">
                       {formatMetricValue(key, value)}
                     </div>
+                    {WIN_RATE_BASIS[key] ? (
+                      <div className="text-[10px] text-ink-muted">{WIN_RATE_BASIS[key]}</div>
+                    ) : null}
                   </div>
                 ))}
               </div>

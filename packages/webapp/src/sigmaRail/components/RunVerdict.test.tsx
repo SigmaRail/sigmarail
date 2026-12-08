@@ -33,6 +33,8 @@ describe("The run report opens with the verdict and the run's settings (#550)", 
     expect(verdict).toHaveTextContent(/Worst drawdown\W*8\.4%/);
     expect(verdict).toHaveTextContent(/Trades\W*14/);
     expect(verdict).toHaveTextContent(/Win rate\W*55%/);
+    // #577: the headline win rate says which count it is, beside the number.
+    expect(verdict).toHaveTextContent(/Win rate\W*55%by closing fill, after fees/);
     expect(verdict).toHaveTextContent(/Fees\W*\$12\.5/);
     expect(screen.getByTitle(/slippage and commission are not included/)).toBeTruthy();
     expect(screen.getByTitle("Share of closing fills above zero.")).toBeTruthy();
