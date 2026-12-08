@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rule language 7: write a rule, guided</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="walk.css">
+</head><body data-page="WriteRule" data-sub="strategy" data-lang="1">
+<div class="main">
+  <div class="row between"><div class="row"><h1>Write a rule, guided</h1><span class="tag">Your copy · editing</span></div><span class="mute small">Copy of Trend template breakout with a risk ladder</span></div>
+  <p class="q">Add a time stop: sell a position that has gone nowhere after 15 sessions.</p>
+
+  <section class="coach" aria-label="Tour">
+    <div class="k">Rule language · part 7 of 7</div>
+    <p>Pick each part in order. The sentence updates as you go, and Check shows what it would say. Try the wrong choices too: a misspelt field, a group Risk can't read, an action Risk doesn't allow. Saving works with problems; a run is refused until there are none.</p>
+    <div class="row"><a class="btn p" href="Risk.html">Done: back to Risk</a><a href="Order.html">Back</a><a href="javascript:void(0)" data-guide-off>Skip tour</a></div>
+  </section>
+
+  <div class="grid2" style="align-items:start">
+    <section class="panel pad stack" aria-label="Build the rule">
+      <div class="pick"><b>1 · Slot</b>
+        <select id="slot" aria-label="Slot"><option value="risk">4 Risk: cut or protect what you hold</option><option value="portfolio">3 Portfolio: what to hold and how much</option></select></div>
+      <div class="pick"><b>2 · First check: a field it can read</b>
+        <div class="row"><select id="f1" aria-label="Field">
+          <option value="pos.days_held">pos.days_held: sessions since the buy</option>
+          <option value="pos.days_hold">pos.days_hold (misspelt)</option>
+          <option value="pos.r">pos.r: gain in R</option>
+          <option value="cand.confidence">cand.confidence: the insight's confidence</option>
+          <option value="row.adv20_dollar">row.adv20_dollar: 20-session dollar volume</option>
+        </select>
+        <select id="op" aria-label="Comparison"><option value="gte">is at least</option><option value="lt">is below</option></select>
+        <input id="v1" type="number" value="15" aria-label="Value" style="width:90px"></div></div>
+      <div class="pick"><b>3 · And a second check</b>
+        <label><input type="checkbox" id="and" checked> and <span class="mono">pos.r</span> is below <span class="mono">1</span>: the gain hasn't reached 1R</label></div>
+      <div class="pick"><b>4 · Action</b>
+        <select id="act" aria-label="Action"><option value="exit_fraction">exit_fraction 1: sell all the shares</option><option value="exit">exit: exit the whole position</option><option value="target_weight">target_weight 0: hold none</option></select>
+        <label><input type="checkbox" id="cool"> and start a cooldown of 10 sessions</label></div>
+      <div class="pick"><b>5 · Priority</b>
+        <div class="row"><input id="prio" type="number" value="5" style="width:90px" aria-label="Priority"><span class="small mute" id="prionote"></span></div></div>
+      <div class="row"><span class="mono small">id r5 · label "Time stop"</span></div>
+    </section>
+
+    <section class="stack" aria-label="Preview and Check">
+      <div class="stack" style="gap:6px"><p class="h">The sentence</p><div class="preview" id="sent"></div>
+        <p class="small mute">Check's own wording: <span class="mono" id="desc"></span></p></div>
+      <div class="stack" style="gap:6px"><p class="h">Check</p><div id="diags" class="stack" style="gap:6px" aria-live="polite"></div></div>
+      <div class="stack" style="gap:6px"><p class="h">Worth knowing before you run it</p><ul id="notes" class="small" style="margin:0;padding-left:18px"></ul></div>
+    </section>
+  </div>
+
+  <p class="source">Source: every Check message here is the Spec validator's own text, run on a copy of the example with each choice (<span class="mono">edits.diagnose</span>, <a href="https://github.com/SigmaRail/sigmarail/blob/main/packages/sigmarail-spec/src/sigmarail_spec/rules/validate.py">rules/validate.py</a>) · allowed groups and actions <a href="https://github.com/SigmaRail/sigmarail/blob/main/packages/sigmarail-spec/src/sigmarail_spec/rules/slots.py">rules/slots.py</a> · save with problems, run refused <a href="https://github.com/SigmaRail/sigmarail/blob/main/docs/architecture/strategy-editing.md">strategy-editing.md</a> · <span class="mono">pos.days_held</span> counts sessions in the runtime.</p>
+</div>
+<script src="walk.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const NS={risk:['pos','sym','acct','order','row','grp','param','def','mkt','regime'],portfolio:['cand','pos','sym','acct','order','row','grp','param','def','mkt','regime']};
+const ACTS={risk:['cooldown','exit_fraction','pause_entries','set_stop'],portfolio:['exit','target_quantity','target_weight']};
+const EXISTS={'pos.days_held':1,'pos.r':1,'cand.confidence':1};
+const LBL={pos:'position ',cand:'candidate '};
+const PLAIN={'pos.days_held':'it has been held','pos.days_hold':'it has been held (misspelt field)','pos.r':'its gain','cand.confidence':'its insight\'s confidence','row.adv20_dollar':'its 20-session dollar volume'};
+const RISK=[['r0',40],['r1',30],['r2',20],['r3',10],['r4',0]];
+function render(){
+  const slot=$('slot').value,f=$('f1').value,op=$('op').value,v=+$('v1').value,and=$('and').checked,act=$('act').value,cool=$('cool').checked,prio=+$('prio').value||0;
+  const [ns,field]=f.split('.');
+  const words=op==='gte'?'is at least':'is below';
+  const plainOp=op==='gte'?(f==='pos.days_held'?'for '+v+' sessions or more':'is at least '+v+(f==='pos.r'?'R':'')):(f==='pos.days_held'?'for fewer than '+v+' sessions':'is below '+v+(f==='pos.r'?'R':''));
+  const actPlain={exit_fraction:'sell all the shares',exit:'exit the whole position',target_weight:'hold none of it'}[act];
+  $('sent').innerHTML=`When ${PLAIN[f]} <span class="v">${plainOp}</span>${and?' and its gain is below <span class="v">1</span>R':''}, ${actPlain}${cool?' and start a cooldown of <span class="v">10</span> sessions':''}.`;
+  const actDesc={exit_fraction:'exit 1 of the position',exit:'exit the whole position',target_weight:'target a weight of 0'}[act];
+  const left=(LBL[ns]||'')+field;
+  $('desc').textContent=`when ${left} ${words} ${v}${and?' and position r is below 1':''}: ${actDesc}${cool?'; start a cooldown of 10 sessions':''}`;
+  const D=[];
+  if(!NS[slot].includes(ns))D.push(['namespace_not_allowed',`namespace '${ns}' is not available here`]);
+  else if(!EXISTS[f])D.push(['unknown_field',`${f} does not exist`]);
+  if(!ACTS[slot].includes(act))D.push(['action_not_allowed',`${act} is not allowed in the ${slot} slot (allowed: ${ACTS[slot].join(', ')})`]);
+  if(cool&&!ACTS[slot].includes('cooldown'))D.push(['action_not_allowed',`cooldown is not allowed in the ${slot} slot (allowed: ${ACTS[slot].join(', ')})`]);
+  $('diags').innerHTML=D.length?D.map(([c,m])=>`<div class="diag"><span class="tag bad">${c}</span> <span class="mono small">${m}</span><div class="small mute">Blocks runs. Attached to rule r5.</div></div>`).join(''):'<div class="diag ok"><span class="tag ok">No problems</span> <span class="small">Runnable.</span></div>';
+  const N=[];
+  if(and||f==='pos.r')N.push('<span class="mono">pos.r</span> is unknown until the first stop is set, so on a position\'s first session in Risk this check is unknown and the rule doesn\'t fire. <a href="Unknown.html">Why</a>');
+  if(f==='pos.days_held'&&op==='gte'&&and)N.push('<i>and</i> needs both: a position held 15 sessions that is up 1.2R is kept.');
+  if(slot==='risk'){
+    const above=RISK.filter(([,p])=>p>prio).map(([r])=>r),below=RISK.filter(([,p])=>p<=prio).map(([r])=>r);
+    $('prionote').textContent=`Runs after ${above.join(', ')||'nothing'}; before ${below.join(', ')||'nothing'}.`;
+    if(act==='exit_fraction')N.push(`Selling everything is terminal: when r5 fires, ${below.join(', ')||'no rule'} ${below.length===1?'is':'are'} skipped for that stock that session. <a href="Order.html">Order</a>`);
+    if(!cool)N.push('Without a cooldown, p1 may buy the stock back at the next open if a1 gives it a new insight. r0 and r4 both start one.');
+  }else{
+    $('prionote').textContent='Portfolio has one rule, p1, at priority 0.';
+    N.push('In Portfolio a rule runs for each stock with a live insight or a holding, not only for holdings.');
+  }
+  N.push('Every value is from the previous close; a sale fills at the next open.');
+  $('notes').innerHTML=N.map(n=>`<li>${n}</li>`).join('');
+}
+for(const id of ['slot','f1','op','v1','and','act','cool','prio'])$(id).addEventListener('input',render);
+render();
+}
+</script>
+</body></html>

@@ -3,7 +3,8 @@
    Every value below is an example, from the Spec example trend-template-breakout
    and its run 4e0c5bef (2025-06-02 to 2025-06-30). */
 (function(){
-const STRAT=[['Overview.html','Overview'],['Universe.html','1 Universe'],['Alpha.html','2 Alpha'],['Portfolio.html','3 Portfolio'],['Risk.html','4 Risk'],['Execution.html','5 Execution']];
+const STRAT=[['Overview.html','Overview'],['Universe.html','1 Universe'],['Alpha.html','2 Alpha'],['Portfolio.html','3 Portfolio'],['Risk.html','4 Risk'],['Execution.html','5 Execution'],['Anatomy.html','Rule language']];
+const LANG=[['Anatomy.html','1 Parts of a rule'],['Reads.html','2 What a rule can read'],['Expressions.html','3 Expressions'],['Unknown.html','4 Unknown values'],['Evaluate.html','5 Check a real day'],['Order.html','6 Order and priority'],['WriteRule.html','7 Write a rule']];
 const RUN=[['RunCheck.html','Run check'],['Results.html','Results'],['Trades.html','Trades']];
 
 /* One glossary: the hovers and the drawer read the same text, so they never drift apart. */
@@ -34,6 +35,12 @@ const G={
  unknown:{t:'Unknown',d:'A value the data doesn’t have. A condition that reads it is neither true nor false, and the rule doesn’t fire.',h:'R needs a first stop. On the session the first stop was set, r2 and r3 were recorded as unknown.',w:'Every slot',s:'ADR 0003'},
  split:{t:'Split',d:'A company changes its share count and price by the same factor. SigmaRail adjusts the position, its entry price and its stop on the split day.',h:'RGC split 38 for 1 on 06-16.',w:'Why?',s:'Runtime'},
  drift:{t:'Drift',d:'A holding’s weight changes as its price moves. Held stocks are not rebalanced unless a Portfolio rule matches them.',h:'p1 matches only stocks you don’t hold, so holdings drift and pay no rebalancing commission.',w:'Portfolio',s:'ADR 0006'},
+ terminal:{t:'Terminal action',d:'An action that ends the slot’s rules for that stock in that session: lower rules are skipped. An insight, an exit, and selling a fraction of 1 (everything) are terminal. Setting a stop, a cooldown, a target or selling part are not.',h:'r0 sells everything, so on 06-11 r1 to r4 were skipped for RBRK.',w:'Rule language, Risk, Alpha',s:'rules/effects.py, ADR 0040'},
+ condition:{t:'Condition (when)',d:'The true-or-false question a rule asks. The rule acts only when the answer is exactly true: false and unknown both mean it does nothing.',h:'r0 asks: is a stop known, and is the last close below it?',w:'Rule language, every slot',s:'ADR 0003, ADR 0005'},
+ action:{t:'Action (then)',d:'What a rule does when its condition is true. Each slot allows its own actions; Check refuses any other.',h:'r0 has two: exit_fraction 1 (sell all) and cooldown 10.',w:'Rule language, every slot',s:'rules/slots.py'},
+ param:{t:'Parameter',d:'A named number declared once for the strategy, with a range a test may try. Rules read it as param.name; it is never unknown.',h:'param.stop_atr = 2, read by p1 and, through stop_distance, by r1.',w:'Overview, Rule language',s:'Document, section params'},
+ def:{t:'Definition',d:'A named expression written once and used by any rule as def.name. Check pastes it in where it is used, so it means exactly the same in every rule.',h:'def.stop_distance = entry price × ATR% × stop_atr ÷ 100, used by r1.',w:'Rule language',s:'document.py, inline_defs'},
+ alsotrue:{t:'Also true',d:'In Alpha, a rule a higher rule’s insight stopped, whose condition was also true. It is listed in the trace, not applied.',h:'This strategy has one Alpha rule, so nothing is ever listed.',w:'Rule language, Alpha',s:'ADR 0040'},
  short:{t:'Too short to judge',d:'Fewer than 60 sessions say little about a strategy. Annual return and Sharpe are scaled up from a few weeks and can mislead.',h:'This run is 20 sessions: its 406% annual return is a 13.6% month, compounded.',w:'Run check, Results',s:'Studio guidance'}
 };
 window.SR_GLOSSARY=G;
@@ -50,7 +57,7 @@ function hdr(){
   if(sub){
     const L=sub==='run'?RUN:STRAT;
     const lead=sub==='run'?'<span class="mute small" style="align-self:center;padding-right:10px">Run 4e0c5bef · Trend template breakout</span>':'';
-    h+=`<nav class="sub" aria-label="${sub==='run'?'Run':'Strategy'} pages">${lead}${L.map(([f,l])=>`<a href="${f}"${f===page+'.html'?' aria-current="page"':''}>${l}</a>`).join('')}${sub==='strategy'?'<a href="RunCheck.html" style="margin-left:auto">Run →</a>':''}</nav>`;
+    h+=`<nav class="sub" aria-label="${sub==='run'?'Run':'Strategy'} pages">${lead}${L.map(([f,l])=>`<a href="${f}"${f===page+'.html'||(f==='Anatomy.html'&&b.dataset.lang)?' aria-current="page"':''}>${l}</a>`).join('')}${sub==='strategy'?'<a href="RunCheck.html" style="margin-left:auto">Run →</a>':''}</nav>`;
   }
   b.insertAdjacentHTML('afterbegin',h);
 }
@@ -85,7 +92,11 @@ function tips(){
   document.addEventListener('mouseover',show);document.addEventListener('focusin',show);
   document.addEventListener('mouseout',e=>{if(e.target.closest('.term'))hide()});document.addEventListener('focusout',hide);
 }
-hdr();glossary();tips();
+function lang(){
+  if(!b.dataset.lang)return;const m=document.querySelector('.main');if(!m)return;
+  m.insertAdjacentHTML('afterbegin',`<nav class="lsteps" aria-label="Rule language parts">${LANG.map(([f,l])=>`<a href="${f}"${f===page+'.html'?' aria-current="page"':''}>${l}</a>`).join('')}</nav>`);
+}
+hdr();lang();glossary();tips();
 b.classList.toggle('guide-off',!guideOn());
 document.getElementById('guide').onchange=e=>{localStorage.setItem('sr-guide',e.target.checked?'on':'off');b.classList.toggle('guide-off',!e.target.checked)};
 for(const a of document.querySelectorAll('[data-guide-off]'))a.addEventListener('click',e=>{e.preventDefault();localStorage.setItem('sr-guide','off');b.classList.add('guide-off');document.getElementById('guide').checked=false});

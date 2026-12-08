@@ -67,7 +67,14 @@ const S=[
  {id:'trades',f:'Trades',t:'10 Trades',q:'',r:''},
  {id:'whyloss',f:'WhyLoss',t:'11 Why? loss',q:'',r:''},
  {id:'whywin',f:'WhyWin',t:'12 Why? win',q:'RGC: the split made 3 shares into 113, not 3 × 38 = 114, and r4 never fired as it fell from $78 to $17; neither reason is recorded.',r:'Recommendation: record the split fraction and the 50-day average a rule read (#328), then name both in Why?.'},
- {id:'glossary',f:'Glossary',t:'13 Glossary',q:'',r:''}
+ {id:'glossary',f:'Glossary',t:'13 Glossary',q:'',r:''},
+ {id:'anatomy',f:'Anatomy',t:'14 Parts of a rule',q:'',r:''},
+ {id:'reads',f:'Reads',t:'15 What rules read',q:'Field units and meanings are written here by hand; ADR 0082 (#676) serves them from the Spec once built.',r:'Recommendation: Studio shows the served title, unit and meaning, never its own copy.'},
+ {id:'expressions',f:'Expressions',t:'16 Expressions',q:'',r:''},
+ {id:'unknown',f:'Unknown',t:'17 Unknown values',q:'ADR 0003 says an average without enough history is unknown, but the 50-day and similar averages in the data still average whatever sessions exist (listed in ADR 0003\'s consequences).',r:'Recommendation: teach "unknown when the data has no value" until the averages return no value before their window fills.'},
+ {id:'evaluate',f:'Evaluate',t:'18 Check a real day',q:'This run records each rule\'s result, not the values it read, so pos.r and the 50-day flag are worked out or worked back (#328).',r:'Recommendation: show the recorded values once runs carry them, and label anything worked out.'},
+ {id:'order',f:'Order',t:'19 Order and priority',q:'Two Portfolio targets that both match: the runtime keeps the one applied last, the lowest priority. No record decides this.',r:'Recommendation: Studio says what the runtime does and marks it "no record yet".'},
+ {id:'write',f:'WriteRule',t:'20 Write a rule',q:'',r:''}
 ];
 const tabs=document.getElementById('tabs'),f=document.getElementById('f'),q=document.getElementById('q'),cnt=document.getElementById('count'),hint=document.getElementById('hint');
 tabs.innerHTML=S.map((s,i)=>`<button role="tab" data-i="${i}" id="tab-${s.id}">${s.t}</button>`).join('');
