@@ -52,6 +52,7 @@ Built: `yes`, `partly` or `no`, with the pull requests that built it and the iss
 | [0045](0045-group-limits.md) | Allocation can cap positions and weight per group, such as a sector | Accepted | partly (#232; Studio editor #230) | allocation `groups`, sector or industry limits, top N per group |
 | [0054](0054-slot-authoring-facts.md) | Studio's slot authoring is built from Spec facts: slot jobs, condition trees, requirements and methods | Accepted; partly deferred by 0064 | partly (#278); rest deferred | slot headers, condition display, per-condition funnels or ticker checks, required-rule checks, method or recipe catalogs, agent rule proposals |
 | [0058](0058-entry-values.md) | Positions keep values the author names, frozen at each entry | Accepted (2026-12-04, #277), by the Lead (ADR 0048) | no (#271) | `entry_values`, `first_entry`/`last_entry` namespaces, values at entry, entry pivots, `pos.sessions_since_entry` timing |
+| [0073](0073-max-weight-overflow.md) | The author chooses whether a target above `max_weight` is clipped or skipped | Accepted | — | allocation `max_weight`, `max_weight_overflow`, `capped_max_weight`, sizing above a per-name cap |
 
 ### Expressions and queries
 
@@ -78,6 +79,7 @@ Built: `yes`, `partly` or `no`, with the pull requests that built it and the iss
 | [0028](0028-resting-session-orders.md) | Resting session orders: buy stops at a pivot and limit targets | Accepted (refined by 0050) | yes (#235) | Execution order types, sessions, fill models, entry stops |
 | [0046](0046-cost-expressions.md) | A run's costs and fill limit are expressions over each fill | Accepted | yes (#242) | run cost model, slippage, commissions and fees, participation limits, the fill model |
 | [0050](0050-order-side.md) | Execution rules read the order's side | Accepted | yes (#235) | Execution rules, `order` fields, buy-only order types, sizing of stop or limit orders |
+| [0072](0072-execution-covers-every-side.md) | Validation checks that Execution always matches a buy and a sell; a rule places one order | Accepted | — | Execution rules, `uncovered_side`, `multiple_orders`, `NotRunnable`, Execution coverage in Validate |
 | [0061](0061-run-facts-and-tab-readers.md) | A run's session record is projected into queryable run facts; one reader serves Studio and MCP | Accepted (2026-12-04, #325); partly deferred by 0064 | partly (#327, #329); #330, #331 open; rest deferred | backtest results, `run_session`/`run_slot_row`/`run_position`/`run_order`, stop levels in the trace, Backtest view, MCP report tools, `strategy_run_artifacts` |
 | [0062](0062-stored-condition-results.md) | Per-ticker condition results are stored per session like screen membership, for previews before a run | Accepted (2026-12-04, #325); deferred by 0064 | deferred | Universe and Alpha previews, `condition_results`, per-ticker/per-date/run-only conditions, per-condition funnels |
 
