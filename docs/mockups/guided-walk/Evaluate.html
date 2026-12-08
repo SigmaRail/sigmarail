@@ -3,6 +3,7 @@
 <title>Rule language 5: check a rule on a real day</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
 <link rel="stylesheet" href="walk.css">
+<style>.hideans tbody .tv,.hideans tbody .decide,.hideans .res{display:none}.hideans td.r::before{content:"Fires or not? Decide, then show the answers.";color:#8A939E;font-style:italic}</style>
 </head><body data-page="Evaluate" data-sub="strategy" data-lang="1">
 <div class="main">
   <div class="row between"><div class="row"><h1>Check a rule on a real day</h1><span class="tag blue">Example · read-only</span></div><span class="mute small">Run 4e0c5bef · RBRK, held 06-03 to 06-11</span></div>
@@ -10,14 +11,14 @@
 
   <section class="coach" aria-label="Tour">
     <div class="k">Rule language · part 5 of 7</div>
-    <p>Pick a session. Each condition shows the value it read and its answer; the part that settled the rule is marked. Try to predict the result before you look at the last column. Values are the <b>previous close</b>: the 06-11 decision reads the 06-10 close.</p>
+    <p>Pick a session. Each condition shows the value it read. Decide whether each rule fires, then press <b>Show the answers</b>: each part's answer, the part that settled the rule, and the result. Values are the <b>previous close</b>: the 06-11 decision reads the 06-10 close.</p>
     <div class="row"><a class="btn p" href="Order.html">Next: order and priority</a><a href="Unknown.html">Back</a><a href="javascript:void(0)" data-guide-off>Skip tour</a></div>
   </section>
 
-  <section class="panel pad stack" aria-label="Risk rules for RBRK">
+  <section class="panel pad stack hideans" id="sec" aria-label="Risk rules for RBRK">
     <div class="row between">
       <div class="daypick" role="group" aria-label="Session" id="days"></div>
-      <span class="tag ex">Example values</span>
+      <div class="row"><button type="button" class="btn s p" id="ans" aria-pressed="false">Show the answers</button><span class="tag ex">Example values</span></div>
     </div>
     <p class="small" id="dayhead"></p>
     <table>
@@ -53,11 +54,11 @@ const close={'06-05':98.54,'06-06':98.57,'06-09':97.91,'06-10':93.15,'06-11':87.
 const prev={'06-05':'06-04','06-06':'06-05','06-09':'06-06','06-10':'06-09','06-11':'06-10'};
 const r={'06-05':-0.19,'06-06':-0.18,'06-09':-0.28,'06-10':-0.95,'06-11':-1.75};
 function day(d){
-  if(d==='06-04')return {head:'Session 2025-06-04, data through 06-03. RBRK\'s first session in Risk: no stop yet.',rows:[
+  if(d==='06-04')return {head:'Session 2025-06-04, data through 06-03. RBRK\'s first session in Risk: no stop yet. Last close $98.07, worked back from the recorded holding weight and equity.',rows:[
     ['r0 · Stopped out','<span class="mono">is_known(pos.stop)</span>: no stop → '+T('f')+D+'<br><span class="mono">pos.last_price &lt; pos.stop</span>: stop unknown → '+T('u'),T('f')+' doesn\'t fire'],
     ['r1 · Initial stop','<span class="mono">not is_known(pos.stop)</span> → '+T('t')+D,T('t')+' <b>fires</b>: stop = $99.85 − $7.03 = <b>$92.82</b>'],
-    ['r2 · Breakeven at 2R','<span class="mono">pos.r ≥ 2</span>: pos.r unknown, no first stop yet → '+T('u')+D,T('u')+' doesn\'t fire'],
-    ['r3 · Sell a third at 3R','<span class="mono">pos.r ≥ 3</span>: the same → '+T('u')+D,T('u')+' doesn\'t fire'],
+    ['r2 · Breakeven at 2R','<span class="mono">pos.r ≥ 2</span>: pos.r unknown, no first stop yet → '+T('u')+D,T('u')+' doesn\'t fire, as recorded. <span class="small mute">Today Risk checks again after r1\'s stop: pos.r is then (98.07 − 99.85) ÷ 7.03 = −0.25, so r2 is false. This run predates that second check.</span>'],
+    ['r3 · Sell a third at 3R','<span class="mono">pos.r ≥ 3</span>: the same → '+T('u')+D,T('u')+' doesn\'t fire, as recorded. <span class="small mute">False today, for the same reason.</span>'],
     ['r4 · Below the 50-day','<span class="mono">not row.price_above_sma50d</span>: true '+B+' → '+T('f')+D,T('f')+' doesn\'t fire']]};
   const c=close[d],p=prev[d],hit=c<92.82;
   const rows=[['r0 · Stopped out','<span class="mono">is_known(pos.stop)</span>: $92.82 → '+T('t')+'<br><span class="mono">pos.last_price &lt; pos.stop</span>: $'+c.toFixed(2)+' &lt; $92.82 → '+T(hit?'t':'f')+D,
@@ -76,8 +77,11 @@ const days=['06-04','06-05','06-06','06-09','06-10','06-11'],box=document.getEle
 box.innerHTML=days.map(d=>`<button type="button" data-d="${d}">${d}</button>`).join('');
 function show(d){for(const x of box.children)x.setAttribute('aria-pressed',x.dataset.d===d);const v=day(d);
   document.getElementById('dayhead').textContent=v.head;
-  document.getElementById('rows').innerHTML=v.rows.map(([a,b,c])=>`<tr><td class="td"><b>${a}</b></td><td class="td">${b}</td><td class="td">${c}</td></tr>`).join('');}
-box.addEventListener('click',e=>{const bt=e.target.closest('button');if(bt)show(bt.dataset.d)});
+  document.getElementById('rows').innerHTML=v.rows.map(([a,b,c])=>`<tr><td class="td"><b>${a}</b></td><td class="td">${b}</td><td class="td r"><span class="res">${c}</span></td></tr>`).join('');}
+box.addEventListener('click',e=>{const bt=e.target.closest('button');if(bt){show(bt.dataset.d);setAns(false)}});
+const ans=document.getElementById('ans'),sec=document.getElementById('sec');
+function setAns(on){sec.classList.toggle('hideans',!on);ans.setAttribute('aria-pressed',on);ans.textContent=on?'Hide the answers':'Show the answers'}
+ans.onclick=()=>setAns(sec.classList.contains('hideans'));
 show('06-10');
 }
 </script>

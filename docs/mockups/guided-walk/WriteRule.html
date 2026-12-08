@@ -75,7 +75,8 @@ function render(){
   if(cool&&!ACTS[slot].includes('cooldown'))D.push(['action_not_allowed',`cooldown is not allowed in the ${slot} slot (allowed: ${ACTS[slot].join(', ')})`]);
   $('diags').innerHTML=D.length?D.map(([c,m])=>`<div class="diag"><span class="tag bad">${c}</span> <span class="mono small">${m}</span><div class="small mute">Blocks runs. Attached to rule r5.</div></div>`).join(''):'<div class="diag ok"><span class="tag ok">No problems</span> <span class="small">Runnable.</span></div>';
   const N=[];
-  if(and||f==='pos.r')N.push('<span class="mono">pos.r</span> is unknown until the first stop is set, so on a position\'s first session in Risk this check is unknown and the rule doesn\'t fire. <a href="Unknown.html">Why</a>');
+  if((and||f==='pos.r')&&slot==='risk')N.push('<span class="mono">pos.r</span> is unknown until a first stop is set. r1 sets it on a position\'s first session in Risk, and Risk then checks r5 again with the stop, so the check is known by then. <a href="Unknown.html">Unknown values</a>');
+  if((and||f==='pos.r')&&slot==='portfolio')N.push('<span class="mono">pos.r</span> is unknown for a stock you don\'t hold, so for those this rule is unknown and does nothing. <a href="Unknown.html">Unknown values</a>');
   if(f==='pos.days_held'&&op==='gte'&&and)N.push('<i>and</i> needs both: a position held 15 sessions that is up 1.2R is kept.');
   if(slot==='risk'){
     const above=RISK.filter(([,p])=>p>prio).map(([r])=>r),below=RISK.filter(([,p])=>p<=prio).map(([r])=>r);

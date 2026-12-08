@@ -73,7 +73,7 @@
   <section class="own" aria-label="Rules of the parts">
     <b>True of every rule</b>
     <ul>
-      <li>Each argument of an action is an expression too: <span class="mono">fraction</span>, <span class="mono">sessions</span>, <span class="mono">price</span>. If an argument comes out unknown, that action does nothing and the trace names the argument.</li>
+      <li>Each number an action takes is an expression too: <span class="mono">fraction</span>, <span class="mono">sessions</span>, <span class="mono">price</span>, a1's <span class="mono">confidence</span>. If one comes out unknown, that action does nothing and the trace names it. Other arguments are fixed choices, not expressions: a1's <span class="mono">direction: up</span>, e1's <span class="mono">order_type: market</span> and <span class="mono">session: open</span>.</li>
       <li><span class="mono">once</span> takes <span class="mono">symbol</span>, <span class="mono">position</span> or <span class="mono">strategy</span>. A position's "once" resets when it is fully sold. It counts only when the rule actually did something.</li>
       <li>Each slot allows its own actions. Risk: <span class="mono">exit_fraction</span>, <span class="mono">set_stop</span>, <span class="mono">cooldown</span>, <span class="mono">pause_entries</span>. Anything else is refused by Check (<a href="WriteRule.html">see it happen</a>).</li>
     </ul>
