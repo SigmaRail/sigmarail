@@ -150,7 +150,7 @@ def test_a_due_idle_run_prunes_the_cache_to_the_cap_and_dangling_images(tmp_path
     before = int(time.time())
     run = _prune(tmp_path)
     assert run.calls == [
-        "slot acquire deploy-prune 0 1800",
+        "slot acquire deploy-prune 0 7200",
         "docker ps --filter label=org.sigmarail.purpose=test --format {{.Names}}",
         "docker ps --filter name=lean_cli_ --format {{.Names}}",
         "docker builder prune -f --max-used-space 60GB",
@@ -193,7 +193,7 @@ def test_an_unreadable_or_future_stamp_counts_as_due(tmp_path: Path, stamp: str)
 
 def test_a_held_slot_skips_the_prune_and_retries_next_run(tmp_path: Path) -> None:
     run = _prune(tmp_path, acquire_rc=3)
-    assert run.calls == ["slot acquire deploy-prune 0 1800"]
+    assert run.calls == ["slot acquire deploy-prune 0 7200"]
     assert not run.stamp.exists(), "not stamped, so the next run tries again"
     assert run.stdout == "", "a skip is not logged every two minutes"
 

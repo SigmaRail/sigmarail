@@ -163,10 +163,12 @@ verify() {
 
 # The worker starts a LEAN container only while it holds the Docker slot (#197), so holding
 # the slot while the worker is recreated means no backtest can start or be cut off mid-deploy.
+# The second argument is how long the slot is held at most (default 1800 s); after that,
+# the next acquirer may clear it as stale.
 SLOT_OWNER=""
 take_slot() {
   SLOT_OWNER="deploy-$1"
-  "$SLOT" acquire "$SLOT_OWNER" 0 1800 2>/dev/null || { SLOT_OWNER=""; return 1; }
+  "$SLOT" acquire "$SLOT_OWNER" 0 "${2:-1800}" 2>/dev/null || { SLOT_OWNER=""; return 1; }
 }
 give_slot() { [ -n "$SLOT_OWNER" ] && "$SLOT" release "$SLOT_OWNER" >/dev/null 2>&1; SLOT_OWNER=""; }
 
@@ -224,7 +226,7 @@ prune_blocker() {
   if ! names="$(docker ps --filter name=lean_cli_ --format '{{.Names}}' 2>/dev/null)"; then
     echo "can't list containers"; return
   fi
-  printf '%s\n' "$names" | grep -q '^lean_cli_' && echo "a LEAN container is running"
+  printf '%s\n' "$names" | grep '^lean_cli_' >/dev/null && echo "a LEAN container is running"
 }
 
 # The size from the last "Total" line of a prune's output, or 0B.
@@ -243,7 +245,8 @@ prune_build_cache() {
   fi
   # Hold the Docker slot while pruning, so no backtest or slot-taking test run starts during
   # it. Taking the slot clears a stale holder; a live one makes this skip until a later run.
-  if ! take_slot prune; then note "prune: skipped, the Docker slot is held"; return 0; fi
+  # The 2 h hold outlasts a large first prune; the slot is given back as soon as it ends.
+  if ! take_slot prune 7200; then note "prune: skipped, the Docker slot is held"; return 0; fi
   reason="$(prune_blocker)"
   if [ -n "$reason" ]; then give_slot; note "prune: skipped, $reason"; return 0; fi
   # Stamped before running, so a failing prune is retried, and reported, once per interval.
