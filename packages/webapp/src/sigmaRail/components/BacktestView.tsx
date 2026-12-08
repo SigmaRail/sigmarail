@@ -49,7 +49,7 @@ import { LiveLogDrawer } from "./LiveLogDrawer";
 import { PromotePanel } from "./PromotePanel";
 import { OptimizerView } from "./OptimizerView";
 import { UniversalCandidateExplorer } from "./workbench/UniversalCandidateExplorer";
-import { OrderDetailsDialog, orderFacts, scrubberCandidates, type OrderFact } from "./reportRecorded";
+import { OrderDetailsDialog, orderFacts, scrubberCandidates, tradeForOrder, type OrderFact } from "./reportRecorded";
 import { BenchmarkComparisonPanel } from "./workbench/BenchmarkComparisonPanel";
 import { DayZeroShiftedTimelinePanel } from "./workbench/DayZeroShiftedTimelinePanel";
 import { RecommendationsPanel } from "./RecommendationsPanel";
@@ -423,9 +423,7 @@ function ReportPanel({
       ...(closedTradesQuery.data?.trades ?? []),
       ...(closedTradesQuery.data?.open_trades ?? []),
     ];
-    const match = allTrades.find(
-      (trade) => trade.symbol.toUpperCase() === sym.toUpperCase(),
-    );
+    const match = tradeForOrder(row, sym, allTrades);
     if (match) {
       handleSelectTrade(match);
       return;
