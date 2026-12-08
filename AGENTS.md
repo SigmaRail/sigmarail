@@ -76,13 +76,16 @@ amending [ADR 0065](docs/adr/0065-two-issue-threads-and-owner-approvals.md)):
   one when that area has queued work, paced to the Mac's load. Each follows the `quant-developer`
   or `data-engineer` playbook.
 - **Product designer:** UI quality; reviews on 4300.
+- **Learning designer:** teaching quality of the Learn sidecar, intro and tours: order, one idea
+  per topic, plain words, worked examples; proposes text and UI cleanup. Never edits code.
 - **Architect:** one design record at a time, process changes, and domain truth: teaching text says
   what the runtime really does (checked with a `lean-quant-expert` subagent when in doubt).
 - **Operator:** production only.
 
 Fresh subagents do the independent checks: reviewer, spec-checker, scope-critic, verifier,
 ci-triage, focused-test, repo-search. The research desk (researcher, risk, execution-analyst,
-validator) is dormant until the Lead runs a research cycle. In flight at once: one design record
+validator) is dormant until the Lead runs a research cycle or asks for a text review of Learn
+  content (their text review mode). In flight at once: one design record
 and one goal. Every role follows these rules:
 
 - **One goal at a time** (ADR 0085 rule 7). The Lead picks one issue, or a group that lands as one
