@@ -106,12 +106,39 @@ describe("Use in strategy sends the loaded screen (#515)", () => {
     expect(JSON.stringify((spec as UniverseQueryV1).where)).toContain("20000000");
   });
 
-  it("sends the template, named as edited, when no saved screen is loaded", async () => {
+  it("sends an unedited template as stored, under its own name (#534)", async () => {
     const send = renderScreens(null);
     await useInStrategy();
     const [spec, name] = send.mock.calls[0]!;
+    expect(name).toBe("Minervini Trend Template");
+    expect(spec).toEqual(mockTemplateSpec);
+  });
+
+  it("an unedited template ranked by rs_rating opens as a version 3 draft under its own name (#534)", async () => {
+    // As the High Relative Strength template is served: rs_rating first, no overall_score tie-break.
+    const highRs = {
+      ...mockTemplateSpec,
+      select: ["ticker", "close", "rs_rating", "overall_score"],
+      order_by: [{ field: "rs_rating", direction: "desc" }],
+      limit_per_day: 50,
+    };
+    jest.mocked(fetchTemplate).mockResolvedValueOnce({ id: "minervini_trend_template", spec: highRs } as never);
+    const send = renderScreens(null);
+    await useInStrategy();
+    const [spec, name] = send.mock.calls[0]!;
+    expect(name).toBe("Minervini Trend Template");
+    expect(spec).toEqual(highRs);
+    expect(screenToV3Query(spec, new Set(["ticker", "close", "rs_rating"]))).toMatchObject({ ok: true });
+  });
+
+  it("names an edited template as edited (#534)", async () => {
+    const edited = astToWhere({ type: "all", items: [{ type: "gte", left: { type: "col", name: "close" }, right: { type: "lit", value: 5 } }] });
+    const send = renderScreens(null, jest.fn(), edited as never);
+    await useInStrategy();
+    const [spec, name] = send.mock.calls[0]!;
     expect(name).toBe("Minervini Trend Template (edited)");
-    expect(JSON.stringify(spec)).toContain('"close"');
+    expect(JSON.stringify((spec as UniverseQueryV1).where)).toContain("5");
+    expect((spec as UniverseQueryV1).order_by).toBeUndefined();
   });
 
   describe("the screener's default ranking and cap are not sent (#520)", () => {

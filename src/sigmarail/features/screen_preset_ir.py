@@ -91,8 +91,9 @@ def _spec(
     order_by = [{"field": order_field, "direction": "desc"}]
     if order_field != "rs_rating" and "rs_rating" in select:
         order_by.append({"field": "rs_rating", "direction": "desc"})
-    if "overall_score" in select and order_field != "overall_score":
-        order_by.append({"field": "overall_score", "direction": "desc"})
+    # No overall_score tie-break: the screen ranks by the fields it names, then by ticker as
+    # Screens and version 3 both do. overall_score is not a version 3 field, so a tie-break on
+    # it kept an unedited template from opening as a strategy's Universe query (#534).
     return {
         "version": 1,
         "from": "daily_screener",

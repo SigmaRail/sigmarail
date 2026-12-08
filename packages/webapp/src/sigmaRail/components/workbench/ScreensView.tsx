@@ -279,12 +279,16 @@ export function ScreensView({
           onSaveTemplate={openSave}
           onSendToStrategy={
             onSendToStrategy
-              ? (sp, edited) =>
-                  onSendToStrategy(sp, activeSaved ? (edited ? `${activeSaved.name} (edited)` : activeSaved.name) : defaultSaveName)
+              ? (sp, edited) => {
+                  // Named after the loaded screen or template, as edited only when it was (#534).
+                  const source = activeSaved?.name ?? templates.find((x) => x.id === selectedTemplateId)?.label;
+                  onSendToStrategy(sp, source ? (edited ? `${source} (edited)` : source) : defaultSaveName);
+                }
               : undefined
           }
           onOpenTicker={openTicker}
           originScreen={originScreen}
+          templateSpec={activeSaved ? null : baseSpec}
           initialViewMode={initialViewMode}
           onViewModeChange={onViewModeChange}
           initialWhere={initialWhere}
