@@ -165,6 +165,14 @@ def test_an_unfinished_job_is_refused_before_clickhouse(client, saved):
     assert fake.queries == []
 
 
+def test_a_run_without_a_stored_copy_is_refused_like_a_deployment(client, saved):
+    WorkspaceBacktestReference.objects.filter(job_id="approval").update(strategy_snapshot=None)
+    fake = FakeClickHouse({"approval": _run_row("approval", saved.first_hash)})
+    response = _get_gate(client, fake)
+    assert response.status_code == 409 and response.json()["code"] == "approval_run_without_snapshot"
+    assert fake.queries == []
+
+
 def test_a_run_missing_from_strategy_runs_is_not_found(client, saved):
     response = _get_gate(client, FakeClickHouse({}))
     assert response.status_code == 404 and response.json()["code"] == "not_found"

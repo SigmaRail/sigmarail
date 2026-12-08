@@ -36,9 +36,11 @@ def _denied(code: str, error: str, **extra: Any) -> dict[str, Any]:
 
 
 def _clickhouse_client():
-    from .core_data import _clickhouse_client as client
+    # The same client Studio's gate and deployment registry use: registration writes
+    # ``live_deployments``, which the bridge's read-only query client may not do.
+    from screens.ch import get_ch_client
 
-    return client()
+    return get_ch_client()
 
 
 def _backtest_report(client: Any, run_id: str) -> dict[str, Any]:
@@ -113,7 +115,7 @@ def check_v3_promotion_gate(
 def _gate_status(code: str) -> int:
     if code == "not_found":
         return 404
-    if code in {"job_not_done", "ir_mismatch"}:
+    if code in {"job_not_done", "ir_mismatch", "approval_run_without_snapshot"}:
         return 409
     return 400
 
@@ -126,8 +128,9 @@ def promotion_gate_response(strategy: WorkspaceStrategyReference, run: Workspace
     """``GET live/promotion-gate`` for a version 3 strategy, answered by the bridge."""
     try:
         client = _clickhouse_client()
-    except RuntimeError as exc:
-        return _response({"detail": str(exc)}, 503)
+    except Exception as exc:  # noqa: BLE001 - an unreachable warehouse is unavailable, not a refusal
+        logger.exception("ClickHouse client unavailable for the promotion gate")
+        return _response({"detail": f"ClickHouse unavailable: {exc}"}, 503)
     try:
         gate = check_v3_promotion_gate(client, strategy=strategy, run=run)
     except Exception as exc:  # noqa: BLE001 - a warehouse failure must not read as a refusal
@@ -150,8 +153,9 @@ def register_deployment_response(
     """
     try:
         client = _clickhouse_client()
-    except RuntimeError as exc:
-        return _response({"detail": str(exc)}, 503)
+    except Exception as exc:  # noqa: BLE001 - an unreachable warehouse is unavailable, not a refusal
+        logger.exception("ClickHouse client unavailable for the promotion gate")
+        return _response({"detail": f"ClickHouse unavailable: {exc}"}, 503)
     try:
         gate = check_v3_promotion_gate(client, strategy=strategy, run=run)
         if not gate.get("ok"):
