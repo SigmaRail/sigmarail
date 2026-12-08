@@ -109,7 +109,7 @@ def get_stock_introspection(
     # 1. Fetch point-in-time as-of metrics
     as_of_sql = f"""
     SELECT
-        p.ticker, p.date, p.company_name, cls.sector, cls.industry, p.exchange,
+        p.ticker, p.date, p.company_name, cls.sector AS sector, cls.industry AS industry, p.exchange,
         p.open, p.high, p.low, p.close, p.volume,
         p.high_52w, p.low_52w,
         p.sma10d, p.sma20d, p.sma50d, p.sma150d, p.sma200d, p.ema21d,
@@ -128,7 +128,7 @@ def get_stock_introspection(
         f.arq_revenue_growth_yoy, f.arq_eps_growth_yoy,
         o.inst_shrholders, o.inst_shrholders_qoq_pct, o.inst_sponsor_trend, o.insider_cluster_buy_flag,
         {estimate_projection},
-        dv.marketcap, dv.pe, dv.ps
+        dv.marketcap AS marketcap, dv.pe AS pe, dv.ps AS ps
     FROM screener_price_tech_daily p FINAL
     LEFT JOIN screener_ratings_daily r FINAL ON p.ticker = r.ticker AND p.date = r.date
     LEFT JOIN screener_fundamentals_daily f FINAL ON p.ticker = f.ticker AND p.date = f.date
@@ -1100,6 +1100,9 @@ def get_stock_introspection(
 
     # 7. Query peers from point-in-time classification snapshots. Before daily
     # snapshots began, the schema's 1970 seed is current-state and can be stale.
+    # Each ticker's classification is its latest snapshot on or before as_of:
+    # argMax over (date, lastupdated) per ticker picks the same row an ASOF join
+    # on date would, without grouping every ticker's whole history by date.
     industry_peers: list[dict[str, Any]] = []
     peer_group_name = ""
     if include_dossier:
@@ -1119,16 +1122,15 @@ def get_stock_introspection(
                 fc.valuation_spread_pct,
                 fc.valuation_status
             FROM screener_price_tech_daily p FINAL
-            ASOF LEFT JOIN (
-                SELECT ticker, date, argMax(industry, lastupdated) AS industry,
-                       argMax(sector, lastupdated) AS sector
+            LEFT JOIN (
+                SELECT ticker, argMax(industry, (date, lastupdated)) AS industry,
+                       argMax(sector, (date, lastupdated)) AS sector
                 FROM ticker_classification_daily
                 WHERE date != toDate('1970-01-01')
                   AND date <= toDate(%(as_of)s)
                   AND lastupdated <= toDateTime64(concat(toString(toDate(%(as_of)s)), ' 15:59:59.999'), 3, 'America/New_York')
-                GROUP BY ticker, date
-                ORDER BY ticker, date
-            ) c ON c.ticker = p.ticker AND p.date >= c.date
+                GROUP BY ticker
+            ) c ON c.ticker = p.ticker
             LEFT ANY JOIN screener_forecast_models_daily fc FINAL ON p.ticker = fc.ticker AND p.date = fc.date AND fc.model_type = 'historical_cagr_3y'
             WHERE p.date = toDate(%(as_of)s)
               AND position(p.category, 'Common Stock') > 0
@@ -1165,16 +1167,15 @@ def get_stock_introspection(
                     fc.valuation_spread_pct,
                     fc.valuation_status
                 FROM screener_price_tech_daily p FINAL
-                ASOF LEFT JOIN (
-                    SELECT ticker, date, argMax(industry, lastupdated) AS industry,
-                           argMax(sector, lastupdated) AS sector
+                LEFT JOIN (
+                    SELECT ticker, argMax(industry, (date, lastupdated)) AS industry,
+                           argMax(sector, (date, lastupdated)) AS sector
                     FROM ticker_classification_daily
                     WHERE date != toDate('1970-01-01')
                       AND date <= toDate(%(as_of)s)
                       AND lastupdated <= toDateTime64(concat(toString(toDate(%(as_of)s)), ' 15:59:59.999'), 3, 'America/New_York')
-                    GROUP BY ticker, date
-                    ORDER BY ticker, date
-                ) c ON c.ticker = p.ticker AND p.date >= c.date
+                    GROUP BY ticker
+                ) c ON c.ticker = p.ticker
                 LEFT ANY JOIN screener_forecast_models_daily fc FINAL ON p.ticker = fc.ticker AND p.date = fc.date AND fc.model_type = 'historical_cagr_3y'
                 WHERE p.date = toDate(%(as_of)s)
                   AND position(p.category, 'Common Stock') > 0
