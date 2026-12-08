@@ -309,17 +309,19 @@ class RuleSet:
 
 ### 4.6 Slots
 
-Each slot is one fixed SigmaRail class per LEAN slot. It declares its decision unit, the namespaces in its context, the effects it accepts, how effects combine, and what "no match" means.
+*Corrected 2026-12-08 to match `sigmarail_spec/rules/slots.py` ([ADR 0080](../adr/0080-slot-fixed-behaviours.md) rule 4). The rest of this document is historical.*
+
+Each slot is one fixed SigmaRail class per LEAN slot. It declares its decision unit, the namespaces in its context (every slot also reads `param`, `def`, `mkt` and `regime`, [ADR 0033](../adr/0033-market-regime-and-drawdown-pause.md)), the effects it accepts, how effects combine, and what "no match" means.
 
 | Slot | Decision unit | Context | Effects | No match means |
 |---|---|---|---|---|
-| Universe | each query row | `row`, `def`, `param` | `include`, `exclude` | not included |
-| Alpha | each member and each holding | `row`, `pos`, `param` | `insight(direction, period, confidence, weight, setup)`, terminal: the first matching rule names the setup ([0040](../adr/0040-named-setups.md)) | no new insight |
-| Portfolio | each symbol with an insight or holding, plus the book | `cand`, `pos`, `acct`, `order`, `row`, `grp` | `target_weight`, `target_quantity`, `scale_book` | **no change** to the position or working orders |
-| Risk | each open position | `pos`, `acct`, `order`, `row`, `grp` | `exit_fraction`, `set_stop`, `cooldown` | no change |
+| Universe | each query row | `row` | `include`, `exclude` | not included |
+| Alpha | each member and each holding | `row`, `pos` | `insight(direction, period, confidence, weight, setup)`, terminal: the first matching rule names the setup ([0040](../adr/0040-named-setups.md)) | no new insight |
+| Portfolio | each symbol with an insight or holding, plus the book | `cand`, `pos`, `sym`, `acct`, `order`, `row`, `grp` | `target_weight`, `target_quantity`, `exit` | **no change** to the position or working orders |
+| Risk | each open position | `pos`, `sym`, `acct`, `order`, `row`, `grp` | `exit_fraction`, `set_stop`, `cooldown`, `pause_entries` | no change |
 | Execution | each target that differs from holdings | `order`, `row`, `acct` | `order(type, session, limit, stop, attach_stop, tif)`: market at the open or close, limit at the open, close or for the day, buy stop and stop-limit for the day ([0028](../adr/0028-resting-session-orders.md)) | **not runnable**: every target must match a rule |
 
-The slot code only builds the context, runs its `RuleSet`, reduces effects by a documented policy (for example, Risk exits override Portfolio targets) and converts the result to LEAN `Insight`, `PortfolioTarget` and order objects.
+The slot code only builds the context, runs its `RuleSet`, reduces effects by a documented policy (a Risk `exit_fraction` scales the Portfolio's target rather than overriding it; [ADR 0080](../adr/0080-slot-fixed-behaviours.md) lists each slot's fixed behaviours) and converts the result to LEAN `Insight`, `PortfolioTarget` and order objects.
 
 Risk sees the stops its own decision sets: when `set_stop` changes a position's stop, the slot applies it and runs that position's Risk rules that have not matched yet again, on the new stop. `set_stop`, `cooldown` and `pause_entries` are applied after each pass, so a later pass reads them. A rule matches at most once per decision and `once` state carries between passes, so each effect applies once. A stop set at the first decision after a fill is therefore checked against the fill session's close in that decision, which is ADR 0015's `decision_time` exit at the next session.
 
