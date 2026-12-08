@@ -129,12 +129,13 @@ export function RunExecutionTab({ runId }: { runId: string }) {
           </p>
           <p data-testid="run-execution-purposes" className="text-ink-muted">
             What they were for: {purposes.open} opened a position, {purposes.add} added to one, {purposes.trim} trimmed one,{" "}
-            {purposes.close} sold all of one (a share target of zero)
+            {purposes.close} took one to zero shares (a share target of zero)
             {purposes.protective_stop ? `, ${purposes.protective_stop} were protective stops` : ""}
             {purposes.not_recorded ? `; for ${purposes.not_recorded} the target was not recorded` : ""}. An add or trim
             resizes a position already held to the share target recorded for that session. These count orders by what
-            they were placed for; Trades counts a trade as closed whenever its position goes flat, by whichever order
-            filled (a protective stop or a trim included), so the two counts can differ.
+            they were placed for; Trades counts a closed trade each time a fill reduces a position, matched to the
+            shares bought oldest first, whichever order filled (a trim or a protective stop included), so the two counts
+            can differ.
           </p>
           <div className="overflow-x-auto">
             <table data-testid="run-execution-sessions" className="w-full min-w-[560px] text-[11px]">

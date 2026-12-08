@@ -24,8 +24,9 @@ type OpenFilterMode = "all" | "gains" | "drawdowns";
 
 /**
  * The closed trades' win rate in words (#577): wins of closed trades, by closed trade before fees,
- * as LEAN marks a trade a win (profit above $0 before fees). A trade is closed when its position
- * goes flat, whichever order did it. When only part of the run's trades are loaded it says so.
+ * as LEAN marks a trade a win (profit above $0 before fees). LEAN closes a trade each time a fill
+ * reduces a position (fill to fill, oldest shares first), so a trim closes one too. When only part
+ * of the run's trades are loaded it says so.
  */
 export function closedWinRateWords(wins: number, loaded: number, total?: number | null): string {
   const pct = loaded ? Math.round((wins / loaded) * 100) : 0;

@@ -32,7 +32,8 @@ describe("Metrics in plain words with units (#577)", () => {
     expect(formatMetricValue("start_equity", 100000)).toBe("$100,000");
     expect(formatMetricValue("end_equity", 131234.56)).toBe("$131,235");
     expect(formatMetricValue("closed_record_win_rate", 0.6971)).toBe("69.71%");
-    expect(formatMetricValue("win_rate", 0.76)).toBe("76.00%");
+    expect(formatMetricValue("win_rate", 0.76)).toBe("76%");
+    expect(formatMetricValue("total_return", -0.0512)).toBe("−5.12%");
     expect(formatMetricValue("relative_return", -0.0512)).toBe("−5.12 pts");
     expect(formatMetricValue("relative_return", 0.1)).toBe("+10.00 pts");
     expect(formatMetricValue("total_orders", 412)).toBe("412");

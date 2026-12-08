@@ -986,13 +986,15 @@ RATE_DEFINITIONS: dict[str, str] = {
         "several fills counts once per fill. Recorded to the nearest whole percent."),
     "metrics.closed_record_win_rate": (
         "Win rate by closed trade, before fees: the percentage of LEAN's closed trades whose "
-        "profit in dollars, before fees, is above $0. A trade that broke even counts in the "
-        "total but not as a win. It differs from the win rate by closing fill, which counts "
+        "profit in dollars, before fees, is above $0. LEAN closes a trade each time a fill "
+        "reduces a position, matched to the shares bought oldest first, so a trim closes one "
+        "too. A trade that broke even counts in the total but not as a win. It differs from the win rate by closing fill, which counts "
         "each closing fill and takes fees off."),
     "trades_by_setup.by_setup[].win_rate": (
-        "Win rate by closed trade within one setup, before fees: winning trades as a percentage "
-        "of closed trades. A trade runs from its opening fill until the position is flat, at "
-        "average cost. A trade that broke even counts in the total but is neither a win nor a "
+        "Win rate by setup trade, before fees: winning trades as a percentage of closed trades "
+        "within one setup. These are SigmaRail's own trades, each running from its opening fill "
+        "until the position is flat, at average cost, so a trim does not close one; they can be "
+        "fewer than LEAN's closed trades. A trade that broke even counts in the total but is neither a win nor a "
         "loss. Open trades are not counted."),
     "trades_by_setup.by_entry_setup[].win_rate": (
         "As the win rate by setup, grouped by the setup that opened the trade."),

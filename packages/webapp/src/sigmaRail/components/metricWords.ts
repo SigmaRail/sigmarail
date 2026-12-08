@@ -44,7 +44,10 @@ export function formatMetricValue(key: string, value: number | null | undefined)
     return `${pts >= 0 ? "+" : "−"}${Math.abs(pts).toFixed(2)} pts`;
   }
   if (key.includes("return") || key.includes("drawdown") || key.endsWith("win_rate")) {
-    return `${(value * 100).toFixed(2)}%`;
+    // LEAN records its win rate to the whole percent; more digits would be false precision.
+    const digits = key === "win_rate" ? 0 : 2;
+    const sign = value < 0 ? "−" : "";
+    return `${sign}${Math.abs(value * 100).toFixed(digits)}%`;
   }
   if (key.includes("equity") || key === "total_fees") {
     const sign = value < 0 ? "−" : "";
