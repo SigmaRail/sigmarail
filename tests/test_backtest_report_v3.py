@@ -478,3 +478,23 @@ def test_every_rate_in_the_report_has_a_definition(client):
     # The two win rates are told apart: one by closing fill, one by closed trade.
     assert "closing fill" in report["rate_definitions"]["metrics.win_rate"]
     assert "closed trade" in report["rate_definitions"]["metrics.closed_record_win_rate"]
+
+
+def test_validity_actions_match_the_warning_details_and_name_v3_cost_settings():
+    """#540: each validity warning's action is its warning_details change, and the cost action
+    names the version 3 cost settings rather than the old per-share commission keys."""
+    unstated = {**V3_SESSIONS, "run_spec": {**V3_SESSIONS["run_spec"], "costs": None}}
+    report = get_backtest_report(_Client({"v3_sessions": json.dumps(unstated)}, benchmark_closes={}), RUN_ID)
+
+    changes = {d["code"]: d["change"] for d in report["warning_details"]}
+    assert len(report["validity_warnings"]) >= 3
+    for warning in report["validity_warnings"]:
+        assert warning["action"] == changes[warning["code"]]
+    costs = next(w["action"] for w in report["validity_warnings"] if w["code"] == "costs_unstated")
+    assert "commission_per_share" not in costs and "commission_minimum" not in costs
+    assert all(name in costs for name in ("slippage_bps", "commission", "fees", "max_fill_quantity"))
+
+
+def test_win_rate_metadata_says_lean_subtracts_twice_the_closing_fee(client):
+    basis = get_backtest_report(client, RUN_ID)["metric_metadata"]["win_rate"]["pnl_basis"]
+    assert "twice" in basis and "closing fill" in basis and "fees separate" not in basis

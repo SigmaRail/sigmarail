@@ -134,7 +134,7 @@ def get_stock_introspection(
     LEFT JOIN screener_fundamentals_daily f FINAL ON p.ticker = f.ticker AND p.date = f.date
     LEFT JOIN screener_ownership_daily o FINAL ON p.ticker = o.ticker AND p.date = o.date
     {estimate_join}
-    LEFT JOIN daily_valuation dv ON p.ticker = dv.ticker AND p.date = dv.date
+    LEFT JOIN daily_valuation dv FINAL ON p.ticker = dv.ticker AND p.date = dv.date
     ASOF LEFT JOIN (
         SELECT ticker, date, argMax(sector, lastupdated) AS sector,
                argMax(industry, lastupdated) AS industry
@@ -227,19 +227,16 @@ def get_stock_introspection(
     }
 
     # 3. Query historical and future chart candle series with partition-pruned subqueries & ANY JOIN
+    # The ticker and the first date are bound parameters, never SQL text (#531).
+    chart_params: dict[str, Any] = {"ticker": sym}
     min_date_clause = ""
-    min_date_spy = "WHERE ticker = 'SPY'"
-    min_date_f = f"WHERE ticker = '{sym}'"
     if history_days and history_days < 9000:
         try:
             as_of_dt = datetime.date.fromisoformat(as_of_date)
-            min_dt = as_of_dt - datetime.timedelta(days=history_days)
-            min_date_str = min_dt.isoformat()
-            min_date_clause = f"AND date >= toDate('{min_date_str}')"
-            min_date_spy = f"WHERE ticker = 'SPY' AND date >= toDate('{min_date_str}')"
-            min_date_f = f"WHERE ticker = '{sym}' AND date >= toDate('{min_date_str}')"
-        except Exception:
-            pass
+            chart_params["min_date"] = (as_of_dt - datetime.timedelta(days=history_days)).isoformat()
+            min_date_clause = "AND date >= toDate(%(min_date)s)"
+        except (ValueError, OverflowError):
+            pass  # an unreadable date or a bound before year 1: no lower bound, as before
 
     chart_sql = f"""
     SELECT
@@ -254,18 +251,20 @@ def get_stock_introspection(
         f.mrq_revenue,
         f.arq_revenue_growth_yoy
     FROM (
-        SELECT * FROM screener_price_tech_daily
+        SELECT * FROM screener_price_tech_daily FINAL
         WHERE ticker = %(ticker)s {min_date_clause}
     ) p
     LEFT ANY JOIN (
-        SELECT date, close FROM screener_price_tech_daily {min_date_spy}
+        SELECT date, close FROM screener_price_tech_daily FINAL
+        WHERE ticker = 'SPY' {min_date_clause}
     ) s ON p.date = s.date
     LEFT ANY JOIN (
-        SELECT * FROM screener_fundamentals_daily {min_date_f}
+        SELECT * FROM screener_fundamentals_daily FINAL
+        WHERE ticker = %(ticker)s {min_date_clause}
     ) f ON p.date = f.date
     ORDER BY p.date ASC
     """
-    res_chart = client.query(chart_sql, parameters={"ticker": sym})
+    res_chart = client.query(chart_sql, parameters=chart_params)
 
     # First pass: calculate historical median P/E ratio (for FastGraphs & MarketSurge Green EPS scaling)
     pe_samples = []
@@ -458,7 +457,7 @@ def get_stock_introspection(
     # 4. Point-in-Time Valuation Forecast Model Query (screener_forecast_models_daily)
     fc_sql = """
     SELECT growth_rate_pct, fwd_eps_1y, fwd_eps_2y, target_price_15x, target_price_normal_pe, fwd_cagr_2y_normal_pe, fwd_peg_ratio
-    FROM screener_forecast_models_daily
+    FROM screener_forecast_models_daily FINAL
     WHERE ticker = %(ticker)s AND date = toDate(%(as_of)s) AND model_type = 'historical_cagr_3y'
     LIMIT 1
     """
@@ -470,7 +469,7 @@ def get_stock_introspection(
         date,
         any(fwd_eps_1y * historical_median_pe) OVER (ORDER BY date ROWS BETWEEN 252 PRECEDING AND 252 PRECEDING) AS fwd_track_1y,
         any(target_price_normal_pe) OVER (ORDER BY date ROWS BETWEEN 504 PRECEDING AND 504 PRECEDING) AS fwd_track_2y
-    FROM screener_forecast_models_daily
+    FROM screener_forecast_models_daily FINAL
     WHERE ticker = %(ticker)s AND model_type = 'historical_cagr_3y'
     ORDER BY date ASC
     """
@@ -788,7 +787,7 @@ def get_stock_introspection(
         mrq_netmargin,
         arq_revenue_growth_yoy,
         arq_eps_growth_yoy
-    FROM screener_fundamentals_daily
+    FROM screener_fundamentals_daily FINAL
     WHERE ticker = %(ticker)s AND date <= toDate(%(as_of)s)
     ORDER BY date DESC
     LIMIT 3500
@@ -976,7 +975,7 @@ def get_stock_introspection(
                 argMin(ary_revenue_yoy_growth, date) AS yoy,
                 argMin(ary_epsdil, date) AS ary_eps,
                 argMin(ary_eps_growth_yoy, date) AS ary_eps_yoy
-            FROM screener_fundamentals_daily
+            FROM screener_fundamentals_daily FINAL
             WHERE ticker = %(ticker)s AND date <= toDate(%(as_of)s)
               AND ary_revenue IS NOT NULL AND ary_revenue > 0
             GROUP BY ary_revenue
@@ -1119,7 +1118,7 @@ def get_stock_introspection(
                 fc.fwd_cagr_2y_normal_pe,
                 fc.valuation_spread_pct,
                 fc.valuation_status
-            FROM screener_price_tech_daily p
+            FROM screener_price_tech_daily p FINAL
             ASOF LEFT JOIN (
                 SELECT ticker, date, argMax(industry, lastupdated) AS industry,
                        argMax(sector, lastupdated) AS sector
@@ -1130,7 +1129,7 @@ def get_stock_introspection(
                 GROUP BY ticker, date
                 ORDER BY ticker, date
             ) c ON c.ticker = p.ticker AND p.date >= c.date
-            LEFT ANY JOIN screener_forecast_models_daily fc ON p.ticker = fc.ticker AND p.date = fc.date AND fc.model_type = 'historical_cagr_3y'
+            LEFT ANY JOIN screener_forecast_models_daily fc FINAL ON p.ticker = fc.ticker AND p.date = fc.date AND fc.model_type = 'historical_cagr_3y'
             WHERE p.date = toDate(%(as_of)s)
               AND position(p.category, 'Common Stock') > 0
               AND c.industry = (
@@ -1165,7 +1164,7 @@ def get_stock_introspection(
                     fc.fwd_cagr_2y_normal_pe,
                     fc.valuation_spread_pct,
                     fc.valuation_status
-                FROM screener_price_tech_daily p
+                FROM screener_price_tech_daily p FINAL
                 ASOF LEFT JOIN (
                     SELECT ticker, date, argMax(industry, lastupdated) AS industry,
                            argMax(sector, lastupdated) AS sector
@@ -1176,7 +1175,7 @@ def get_stock_introspection(
                     GROUP BY ticker, date
                     ORDER BY ticker, date
                 ) c ON c.ticker = p.ticker AND p.date >= c.date
-                LEFT ANY JOIN screener_forecast_models_daily fc ON p.ticker = fc.ticker AND p.date = fc.date AND fc.model_type = 'historical_cagr_3y'
+                LEFT ANY JOIN screener_forecast_models_daily fc FINAL ON p.ticker = fc.ticker AND p.date = fc.date AND fc.model_type = 'historical_cagr_3y'
                 WHERE p.date = toDate(%(as_of)s)
                   AND position(p.category, 'Common Stock') > 0
                   AND (c.industry = (
