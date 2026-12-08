@@ -661,3 +661,29 @@ def test_examples_use_only_what_the_runtime_runs():
         import json
 
         load_document(json.loads(path.read_text()))
+
+
+def test_check_reports_each_refused_order_at_its_rule_and_action():
+    from sigmarail_spec.edits import diagnose
+
+    doc = _spy()
+    doc["execution"]["rules"] = [
+        {"id": "ok", "label": "Open", "when": TRUE, "then": [_order("market", "open")]},
+        {"id": "bad", "label": "Two orders", "when": TRUE,
+         "then": [_order("market", "open"), _order("limit", "close", limit=lit(10))]},
+    ]
+    found = [(d.path, d.rule_id) for d in diagnose(doc) if d.code == "unsupported_order"]
+    assert found == [("execution.rules[id=bad].then[1].session", "bad")]
+
+
+@pytest.mark.parametrize("action", [
+    _order("stop", "day", stop=lit(10)), _order("stop_limit", "day", stop=lit(10), limit=lit(10.5)),
+])
+def test_validate_accepts_buy_stops_for_the_day(action):
+    from sigmarail_spec.document import parse_document, validate_document
+
+    doc = _spy()
+    buy = {"type": "eq", "left": ref("order", "side"), "right": lit("buy")}
+    doc["execution"]["rules"] = [{"id": "e1", "label": "Stop", "when": buy, "then": [action]},
+                                 {"id": "e2", "label": "Rest", "when": TRUE, "then": [_order("market", "open")]}]
+    assert [d.code for d in validate_document(parse_document(doc))] == []
