@@ -1,7 +1,61 @@
+import type { BacktestSection } from "../routes";
+
 /**
- * A backtest report highlight as Studio shows it (#536). The report keeps "Model ir_id: <id>" as
- * it returns it to every client, MCP included; Studio names it in plain words.
+ * A backtest report highlight as Studio shows it (#536, #552). The report keeps
+ * "Model ir_id: <id>" as it returns it to every client, MCP included; Studio names the strategy
+ * by its title instead, and leaves the line out when the title isn't known (the id is under the
+ * run header's Details). Returns null for a line not to show.
  */
-export function highlightWords(highlight: string): string {
-  return highlight.replace(/^Model ir_id:\s*/, "Strategy ID: ");
+export function highlightWords(highlight: string, strategyTitle?: string | null): string | null {
+  if (/^Model ir_id:/.test(highlight)) {
+    const title = strategyTitle?.trim();
+    return title ? `Strategy: ${title}` : null;
+  }
+  return highlight;
 }
+
+/** Plain names for the report's provenance keys (#552); an unknown key reads with spaces. */
+const PROVENANCE_NAMES: Record<string, string> = {
+  git_commit: "Code commit",
+  git_branch: "Code branch",
+  image: "Runtime image",
+  ir_schema_version: "Strategy schema version",
+  ir_content_hash: "Strategy revision",
+  strategy_lineage: "Strategy lineage",
+};
+
+export function provenanceName(key: string): string {
+  const name = PROVENANCE_NAMES[key];
+  if (name) return name;
+  const spaced = key.replace(/_/g, " ");
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+/** A provenance value as text: objects and lists as JSON, never "[object Object]". */
+export function provenanceValue(value: unknown): string {
+  if (value != null && typeof value === "object") {
+    try {
+      return JSON.stringify(value, null, 1);
+    } catch {
+      return "(not shown: unreadable value)";
+    }
+  }
+  return String(value);
+}
+
+/** The report's sections as a person reads them, grouped (#552). */
+export const SECTION_NAMES: Record<BacktestSection, string> = {
+  overview: "Overview",
+  trades: "Trades",
+  attribution: "Attribution",
+  scrubber: "Day by day",
+  universe: "Universe",
+  alpha: "Alpha",
+  portfolio: "Portfolio",
+  risk: "Risk",
+  execution: "Execution",
+};
+
+export const RESULT_SECTIONS: BacktestSection[] = ["overview", "trades", "attribution", "scrubber"];
+/** The five slots in pipeline order. */
+export const SLOT_SECTIONS: BacktestSection[] = ["universe", "alpha", "portfolio", "risk", "execution"];

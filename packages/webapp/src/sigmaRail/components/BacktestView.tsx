@@ -6,6 +6,7 @@ import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { backtestRunFromPath, backtestRunPath, strategyPath, type BacktestSection } from "../routes";
 import {
   fetchBacktestReport,
+  fetchBacktestSpecDetail,
   fetchBacktestRuns,
   fetchBacktestJobs,
   fetchRunArtifactPreview,
@@ -53,7 +54,7 @@ import { BenchmarkComparisonPanel } from "./workbench/BenchmarkComparisonPanel";
 import { DayZeroShiftedTimelinePanel } from "./workbench/DayZeroShiftedTimelinePanel";
 import { RecommendationsPanel } from "./RecommendationsPanel";
 import { isVersion3Run } from "../lib/recommendations";
-import { highlightWords } from "../lib/reportWords";
+import { highlightWords, provenanceName, provenanceValue, RESULT_SECTIONS, SECTION_NAMES, SLOT_SECTIONS } from "../lib/reportWords";
 import { UnderwaterDrawdownPanel } from "./workbench/UnderwaterDrawdownPanel";
 import { AssetAllocationTreemap } from "./workbench/AssetAllocationTreemap";
 import { PortfolioExposurePanel } from "./workbench/PortfolioExposurePanel";
@@ -338,6 +339,15 @@ function ReportPanel({
     enabled: Boolean(report.run_id),
   });
 
+  // The strategy's title for the highlights (#552); the same query the slot tabs' rule names use.
+  const strategyQuery = useQuery({
+    queryKey: ["backtest-spec-detail", report.ir_id],
+    queryFn: () => fetchBacktestSpecDetail(String(report.ir_id)),
+    enabled: Boolean(report.ir_id),
+    staleTime: 60_000,
+  });
+  const strategyTitle = strategyQuery.data?.title ?? null;
+
   const artifactsQuery = useQuery({
     queryKey: ["backtest-artifacts", report.run_id],
     queryFn: () => fetchRunArtifacts(report.run_id),
@@ -487,28 +497,38 @@ function ReportPanel({
         ) : null}
       </div>
 
-      {/* One row of section tabs at every width; on a narrow screen it scrolls sideways (#536). */}
+      {/* One row of section tabs at every width, grouped: the results, then the five slots in
+          pipeline order (#552). On a narrow screen the row scrolls sideways (#536) and a line
+          above it names the section shown. */}
       <div className="mb-4 min-w-0 pb-1">
+        <p data-testid="report-section-current" className="mb-1 text-[11px] text-ink-muted md:hidden">
+          Showing: <span className="font-semibold text-ink">{SECTION_NAMES[runSubTab]}</span>
+        </p>
         <Tabs value={runSubTab} onValueChange={(value) => onRunSubTabChange(value as BacktestSection)}>
           <TabsList
             aria-label="Report sections"
             className="h-10 w-full justify-start overflow-x-auto overflow-y-hidden whitespace-nowrap rounded-none border-b bg-transparent p-0 [scrollbar-width:thin]"
           >
-            <TabsTrigger value="overview" className="h-9 rounded-none px-3 text-xs">Overview</TabsTrigger>
-            <TabsTrigger value="trades" className="h-9 rounded-none px-3 text-xs">
-              Trades & Excursions{closedTradesQuery.data?.total ? ` (${closedTradesQuery.data.total})` : ""}
-            </TabsTrigger>
-            <TabsTrigger value="attribution" className="h-9 rounded-none px-3 text-xs">Attribution & Macro</TabsTrigger>
-            <TabsTrigger value="scrubber" className="h-9 rounded-none px-3 text-xs">
-              Day Scrubber{snapshots.length > 0 ? ` (${snapshots.length}d)` : ""}
-            </TabsTrigger>
+            <span aria-hidden="true" className="px-2 text-[9.5px] font-semibold uppercase tracking-wider text-ink-faint">
+              Results
+            </span>
+            {RESULT_SECTIONS.map((section) => (
+              <TabsTrigger key={section} value={section} className="h-9 rounded-none px-3 text-xs">
+                {SECTION_NAMES[section]}
+                {section === "trades" && closedTradesQuery.data?.total ? ` (${closedTradesQuery.data.total})` : ""}
+                {section === "scrubber" && snapshots.length > 0 ? ` (${snapshots.length} days)` : ""}
+              </TabsTrigger>
+            ))}
             {isV3 ? (
               <>
-                <TabsTrigger value="universe" className="h-9 rounded-none px-3 text-xs">Universe</TabsTrigger>
-                <TabsTrigger value="alpha" className="h-9 rounded-none px-3 text-xs">Alpha</TabsTrigger>
-                <TabsTrigger value="portfolio" className="h-9 rounded-none px-3 text-xs">Portfolio</TabsTrigger>
-                <TabsTrigger value="risk" className="h-9 rounded-none px-3 text-xs">Risk</TabsTrigger>
-                <TabsTrigger value="execution" className="h-9 rounded-none px-3 text-xs">Execution</TabsTrigger>
+                <span aria-hidden="true" className="ml-2 border-l border-line px-2 text-[9.5px] font-semibold uppercase tracking-wider text-ink-faint">
+                  Strategy slots
+                </span>
+                {SLOT_SECTIONS.map((section) => (
+                  <TabsTrigger key={section} value={section} className="h-9 rounded-none px-3 text-xs">
+                    {SECTION_NAMES[section]}
+                  </TabsTrigger>
+                ))}
               </>
             ) : null}
           </TabsList>
@@ -829,73 +849,22 @@ function ReportPanel({
         )
       ) : null}
 
-      {artifactsQuery.data && artifactsQuery.data.count > 0 ? (
-        <section className="mb-4">
-          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
-            Artifacts
-          </h3>
-          <ul className="mt-2 space-y-1">
-            {artifactsQuery.data.artifacts.map((a) => {
-              const atype = String(a.artifact_type ?? "");
-              const open = expandedArtifact === atype;
-              return (
-                <li key={atype} className="rounded border border-line bg-surface">
-                  <Button
-                    type="button"
-                    className="flex h-auto w-full items-baseline justify-between gap-2 rounded-none px-2.5 py-1.5 text-left font-mono text-[11px]"
-                    variant="ghost"
-                    onClick={() =>
-                      setExpandedArtifact((prev) => (prev === atype ? null : atype))
-                    }
-                  >
-                    <span className="text-ink">{atype}</span>
-                    <span className="text-ink-faint">
-                      {a.json_bytes != null
-                        ? `${a.json_bytes.toLocaleString()} B`
-                        : "—"}{" "}
-                      · {open ? "Collapse" : "Expand"}
-                    </span>
-                  </Button>
-                  {open ? (
-                    <div className="border-t border-line px-2.5 py-2">
-                      {artifactPreviewQuery.isLoading ? (
-                        <p className="text-[11px] text-ink-muted">Loading…</p>
-                      ) : artifactPreviewQuery.isError ? (
-                        <p className="text-[11px] text-danger">
-                          {(artifactPreviewQuery.error as Error).message}
-                        </p>
-                      ) : artifactPreviewQuery.data?.error ? (
-                        <p className="text-[11px] text-warn">
-                          {artifactPreviewQuery.data.error}
-                        </p>
-                      ) : (
-                        <pre className="max-h-64 overflow-auto font-mono text-[10px] text-ink-muted whitespace-pre-wrap">
-                          {artifactPreviewQuery.data?.preview ?? "—"}
-                        </pre>
-                      )}
-                    </div>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ) : null}
-
       {report.highlights && report.highlights.length > 0 ? (
         <section className="mb-4">
           <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
             Highlights
           </h3>
           <ul className="mt-2 space-y-1">
-            {report.highlights.map((h) => (
-              <li
-                key={h}
-                className="rounded border border-line bg-surface px-2.5 py-1.5 text-[12px] text-ink"
-              >
-                {highlightWords(h)}
-              </li>
-            ))}
+            {report.highlights.flatMap((h) => {
+              const words = highlightWords(h, strategyTitle);
+              return words == null
+                ? []
+                : [
+                    <li key={h} className="rounded border border-line bg-surface px-2.5 py-1.5 text-[12px] text-ink">
+                      {words}
+                    </li>,
+                  ];
+            })}
           </ul>
         </section>
       ) : null}
@@ -918,22 +887,80 @@ function ReportPanel({
         </section>
       ) : null}
 
-      {report.provenance ? (
-        <section>
-          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
-            Provenance
-          </h3>
-          <dl className="mt-2 grid grid-cols-1 gap-1.5 text-[12px] sm:grid-cols-2">
-            {Object.entries(report.provenance)
-              .filter(([, v]) => v != null && v !== "")
-              .map(([key, value]) => (
-                <div key={key} className="flex gap-2">
-                  <dt className="font-mono text-[10px] text-ink-faint">{key}</dt>
-                  <dd className="font-mono text-ink-muted break-all">{String(value)}</dd>
-                </div>
-              ))}
-          </dl>
-        </section>
+      {/* Developer material sits behind one collapsed fold at the end (#552). */}
+      {report.provenance || (artifactsQuery.data && artifactsQuery.data.count > 0) ? (
+        <details data-testid="report-technical-details" className="mb-4 rounded border border-line bg-surface px-3 py-2">
+          <summary className="cursor-pointer select-none text-[12px] font-semibold text-ink-muted hover:text-ink">
+            Technical details
+          </summary>
+          {report.provenance ? (
+            <section className="mt-2">
+              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">Where this run came from</h3>
+              <dl className="mt-2 grid grid-cols-1 gap-1.5 text-[12px] sm:grid-cols-2">
+                {Object.entries(report.provenance)
+                  .filter(([, v]) => v != null && v !== "")
+                  .map(([key, value]) => (
+                    <div key={key} className="flex gap-2">
+                      <dt className="shrink-0 text-[10px] text-ink-faint">{provenanceName(key)}</dt>
+                      <dd className="whitespace-pre-wrap break-all font-mono text-ink-muted">{provenanceValue(value)}</dd>
+                    </div>
+                  ))}
+              </dl>
+            </section>
+          ) : null}
+          {artifactsQuery.data && artifactsQuery.data.count > 0 ? (
+            <section className="mt-3">
+              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
+                Artifacts
+              </h3>
+              <ul className="mt-2 space-y-1">
+                {artifactsQuery.data.artifacts.map((a) => {
+                  const atype = String(a.artifact_type ?? "");
+                  const open = expandedArtifact === atype;
+                  return (
+                    <li key={atype} className="rounded border border-line bg-surface">
+                      <Button
+                        type="button"
+                        className="flex h-auto w-full items-baseline justify-between gap-2 rounded-none px-2.5 py-1.5 text-left font-mono text-[11px]"
+                        variant="ghost"
+                        onClick={() =>
+                          setExpandedArtifact((prev) => (prev === atype ? null : atype))
+                        }
+                      >
+                        <span className="text-ink">{atype}</span>
+                        <span className="text-ink-faint">
+                          {a.json_bytes != null
+                            ? `${a.json_bytes.toLocaleString()} B`
+                            : "—"}{" "}
+                          · {open ? "Collapse" : "Expand"}
+                        </span>
+                      </Button>
+                      {open ? (
+                        <div className="border-t border-line px-2.5 py-2">
+                          {artifactPreviewQuery.isLoading ? (
+                            <p className="text-[11px] text-ink-muted">Loading…</p>
+                          ) : artifactPreviewQuery.isError ? (
+                            <p className="text-[11px] text-danger">
+                              {(artifactPreviewQuery.error as Error).message}
+                            </p>
+                          ) : artifactPreviewQuery.data?.error ? (
+                            <p className="text-[11px] text-warn">
+                              {artifactPreviewQuery.data.error}
+                            </p>
+                          ) : (
+                            <pre className="max-h-64 overflow-auto font-mono text-[10px] text-ink-muted whitespace-pre-wrap">
+                              {artifactPreviewQuery.data?.preview ?? "—"}
+                            </pre>
+                          )}
+                        </div>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ) : null}
+        </details>
       ) : null}
 
       {selectedTradeModal ? (
