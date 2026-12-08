@@ -62,6 +62,39 @@ SLOT_RULES: MappingProxyType[Slot, SlotRules] = MappingProxyType({
 })
 """Slot to rule contract, from the table in design section 4.6."""
 
+@dataclass(frozen=True)
+class NamespaceText:
+    """Plain text for one namespace a rule reads (ADR 0082 rule 3)."""
+
+    ns: str
+    title: str
+    meaning: str
+
+
+#: Every namespace a slot lists, with its title and meaning for a person (ADR 0082).
+NAMESPACE_TEXT: MappingProxyType[str, NamespaceText] = MappingProxyType({t.ns: t for t in (
+    NamespaceText("row", "Row",
+                  "The symbol's screener values for the decision's data date: in Universe, the query row; in "
+                  "later slots, the fields the query returns, plus row.in_universe."),
+    NamespaceText("param", "Parameter", "The document's own named values, which an optimization may vary."),
+    NamespaceText("def", "Definition",
+                  "The document's own named expressions, written once and read wherever they are used."),
+    NamespaceText("pos", "Position", "The strategy's open holding of this symbol."),
+    NamespaceText("sym", "Symbol history",
+                  "What happened to this symbol earlier in the run: exits, cooldowns and its last price."),
+    NamespaceText("order", "Order", "The symbol's latest order and whether it is still working."),
+    NamespaceText("acct", "Account", "The whole account: equity, cash, open positions, drawdown and pauses."),
+    NamespaceText("cand", "Candidate",
+                  "The symbol's live Alpha insight, as Portfolio rules see it."),
+    NamespaceText("grp", "Group",
+                  "The holdings in the symbol's group, such as its sector, for each group limit of the "
+                  "allocation."),
+    NamespaceText("mkt", "Market", "The market as a whole on the decision's data date: SPY's trend, breadth, "
+                  "volatility and risk-off signals."),
+    NamespaceText("regime", "Regime",
+                  "Whether the market regime the document declares is on, and its score."),
+)})
+
 SLOT_ACTIONS: MappingProxyType[Slot, frozenset[str]] = MappingProxyType(
     {slot: spec.actions for slot, spec in SLOT_RULES.items()}
 )
@@ -69,4 +102,4 @@ SLOT_NAMESPACES: MappingProxyType[Slot, frozenset[str]] = MappingProxyType(
     {slot: spec.namespaces for slot, spec in SLOT_RULES.items()}
 )
 
-__all__ = ["COMMON_NAMESPACES", "SLOTS", "SLOT_ACTIONS", "SLOT_NAMESPACES", "SLOT_RULES", "Slot", "SlotRules"]
+__all__ = ["COMMON_NAMESPACES", "NAMESPACE_TEXT", "NamespaceText", "SLOTS", "SLOT_ACTIONS", "SLOT_NAMESPACES", "SLOT_RULES", "Slot", "SlotRules"]

@@ -62,7 +62,7 @@ from .rule import (
     UnknownPart,
     unknown_parts,
 )
-from .slots import COMMON_NAMESPACES, SLOT_ACTIONS, SLOT_NAMESPACES, SLOT_RULES, SLOTS, Slot, SlotRules
+from .slots import COMMON_NAMESPACES, NAMESPACE_TEXT, SLOT_ACTIONS, SLOT_NAMESPACES, SLOT_RULES, SLOTS, Slot, SlotRules
 from .validate import validate_rules
 
 _ACTION_ADAPTER: TypeAdapter[ActionModel] = TypeAdapter(ActionModel)

@@ -4,6 +4,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.ticker
   kind: concept
   title: Ticker (text)
+  unit: text
   definition: Stock ticker symbol
   binds:
     column: ticker
@@ -12,6 +13,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.date
   kind: concept
   title: Date (date)
+  unit: date
   definition: Trading date
   binds:
     column: date
@@ -20,6 +22,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.lastupdated
   kind: concept
   title: Time the row was written (date and time)
+  unit: date
   definition: ReplacingMergeTree version column
   binds:
     column: lastupdated
@@ -28,6 +31,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.company_name
   kind: concept
   title: Company name (text)
+  unit: text
   definition: Company name (from tickers)
   binds:
     column: company_name
@@ -36,6 +40,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.sector
   kind: concept
   title: Sector (text)
+  unit: text
   definition: Sector (from tickers)
   binds:
     column: sector
@@ -44,6 +49,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.industry
   kind: concept
   title: Industry (text)
+  unit: text
   definition: Industry (from tickers)
   binds:
     column: industry
@@ -52,6 +58,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.exchange
   kind: concept
   title: Exchange (text)
+  unit: text
   definition: Primary exchange (from tickers)
   binds:
     column: exchange
@@ -60,6 +67,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.currency
   kind: concept
   title: Trading currency (text)
+  unit: text
   definition: Trading currency (from tickers)
   binds:
     column: currency
@@ -68,6 +76,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.category
   kind: concept
   title: Security category (text)
+  unit: text
   definition: Security category (from tickers)
   binds:
     column: category
@@ -76,6 +85,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.security_type
   kind: concept
   title: Security type (category)
+  unit: text
   definition: 'Instrument type mapped from tickers.category (ADR 0016 mapping v1): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown'
   binds:
     column: security_type
@@ -84,6 +94,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.closeunadj
   kind: concept
   title: Close, unadjusted as traded (price)
+  unit: price
   definition: 'Close - unadjusted, as traded (Sharadar SEP/SFP closeunadj via daily_prices)'
   binds:
     column: closeunadj
@@ -92,6 +103,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.marketcap
   kind: concept
   title: Market capitalization (USD millions)
+  unit: dollars_millions
   definition: 'Market capitalization in USD millions (Sharadar DAILY marketcap); NULL where DAILY has no row'
   binds:
     column: marketcap
@@ -100,6 +112,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.adv20_dollar
   kind: concept
   title: Average daily dollar volume, 20 sessions (USD)
+  unit: dollars
   definition: 'Average daily dollar volume over the last 20 sessions: avg(daily_metrics.close * daily_metrics.volume)'
   binds:
     column: adv20_dollar
@@ -108,6 +121,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.open
   kind: concept
   title: Open, split-adjusted (price)
+  unit: price
   definition: Open - split adjusted (daily_metrics.open)
   binds:
     column: open
@@ -116,6 +130,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.high
   kind: concept
   title: High, split-adjusted (price)
+  unit: price
   definition: High - split adjusted (daily_metrics.high)
   binds:
     column: high
@@ -124,6 +139,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.low
   kind: concept
   title: Low, split-adjusted (price)
+  unit: price
   definition: Low - split adjusted (daily_metrics.low)
   binds:
     column: low
@@ -132,6 +148,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.close
   kind: concept
   title: Close, split-adjusted (price)
+  unit: price
   definition: Close - split adjusted (daily_metrics.close)
   binds:
     column: close
@@ -140,6 +157,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.volume
   kind: concept
   title: Volume, split-adjusted (shares)
+  unit: shares
   definition: Volume - split adjusted (daily_metrics.volume)
   binds:
     column: volume
@@ -148,6 +166,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.openadj
   kind: concept
   title: Open, adjusted for splits and dividends (price)
+  unit: price
   definition: Open - fully adjusted
   binds:
     column: openadj
@@ -156,6 +175,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.highadj
   kind: concept
   title: High, adjusted for splits and dividends (price)
+  unit: price
   definition: High - fully adjusted
   binds:
     column: highadj
@@ -164,6 +184,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.lowadj
   kind: concept
   title: Low, adjusted for splits and dividends (price)
+  unit: price
   definition: Low - fully adjusted
   binds:
     column: lowadj
@@ -172,6 +193,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.closeadj
   kind: concept
   title: Close, adjusted for splits and dividends (price)
+  unit: price
   definition: Close - fully adjusted (daily_metrics.closeadj)
   binds:
     column: closeadj
@@ -180,6 +202,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.sma10d
   kind: concept
   title: 10-day simple moving average (price)
+  unit: price
   definition: 10-day SMA
   binds:
     column: sma10d
@@ -188,6 +211,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.sma20d
   kind: concept
   title: 20-day simple moving average (price)
+  unit: price
   definition: 20-day SMA
   binds:
     column: sma20d
@@ -196,6 +220,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.sma50d
   kind: concept
   title: 50-day simple moving average (price)
+  unit: price
   definition: 50-day SMA
   binds:
     column: sma50d
@@ -204,6 +229,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.sma150d
   kind: concept
   title: 150-day simple moving average (price)
+  unit: price
   definition: 150-day SMA
   binds:
     column: sma150d
@@ -212,6 +238,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.sma200d
   kind: concept
   title: 200-day simple moving average (price)
+  unit: price
   definition: 200-day SMA
   binds:
     column: sma200d
@@ -220,6 +247,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.sma200_lag_30d
   kind: concept
   title: 200-day moving average 30 sessions ago (price)
+  unit: price
   definition: 200-day SMA lagged 30 sessions (soft TT rising)
   binds:
     column: sma200_lag_30d
@@ -228,6 +256,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.ema21d
   kind: concept
   title: 21-day exponential moving average (price)
+  unit: price
   definition: "21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker's 21st price row; NULL before it (daily_metrics.ema21d)"
   binds:
     column: ema21d
@@ -236,6 +265,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.ema50d
   kind: concept
   title: 50-day exponential moving average (price)
+  unit: price
   definition: "50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker's 50th price row; NULL before it (daily_metrics.ema50d)"
   binds:
     column: ema50d
@@ -244,6 +274,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.ema30d
   kind: concept
   title: 30-day exponential moving average (price)
+  unit: price
   definition: 30-day EMA
   binds:
     column: ema30d
@@ -252,6 +283,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.ema130d
   kind: concept
   title: 130-day exponential moving average (price)
+  unit: price
   definition: 130-day EMA
   binds:
     column: ema130d
@@ -260,6 +292,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.high_5d
   kind: concept
   title: 5-day high (price)
+  unit: price
   definition: Highest split-adjusted high over the last 5 price rows of the ticker (daily_metrics.high_5d)
   binds:
     column: high_5d
@@ -268,6 +301,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.high_30d
   kind: concept
   title: 30-day high (price)
+  unit: price
   definition: Highest split-adjusted high over the last 30 price rows of the ticker (daily_metrics.high_30d)
   binds:
     column: high_30d
@@ -276,6 +310,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.high_90d
   kind: concept
   title: 90-day high (price)
+  unit: price
   definition: Highest split-adjusted high over the last 90 price rows of the ticker (daily_metrics.high_90d)
   binds:
     column: high_90d
@@ -284,6 +319,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.high_52w
   kind: concept
   title: 52-week high (price)
+  unit: price
   definition: Highest split-adjusted high over the last 252 price rows of the ticker (daily_metrics.high_52w)
   binds:
     column: high_52w
@@ -292,6 +328,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.low_5d
   kind: concept
   title: 5-day low (price)
+  unit: price
   definition: Lowest split-adjusted low over the last 5 price rows of the ticker (daily_metrics.low_5d)
   binds:
     column: low_5d
@@ -300,6 +337,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.low_30d
   kind: concept
   title: 30-day low (price)
+  unit: price
   definition: Lowest split-adjusted low over the last 30 price rows of the ticker (daily_metrics.low_30d)
   binds:
     column: low_30d
@@ -308,6 +346,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.low_90d
   kind: concept
   title: 90-day low (price)
+  unit: price
   definition: Lowest split-adjusted low over the last 90 price rows of the ticker (daily_metrics.low_90d)
   binds:
     column: low_90d
@@ -316,6 +355,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.low_52w
   kind: concept
   title: 52-week low (price)
+  unit: price
   definition: Lowest split-adjusted low over the last 252 price rows of the ticker (daily_metrics.low_52w)
   binds:
     column: low_52w
@@ -324,6 +364,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.avg_vol_5d
   kind: concept
   title: 5-day average volume (shares)
+  unit: shares
   definition: Average volume 5d
   binds:
     column: avg_vol_5d
@@ -332,6 +373,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.avg_vol_20d
   kind: concept
   title: 20-day average volume (shares)
+  unit: shares
   definition: Average volume 20d
   binds:
     column: avg_vol_20d
@@ -340,6 +382,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.avg_vol_30d
   kind: concept
   title: 30-day average volume (shares)
+  unit: shares
   definition: Average volume 30d
   binds:
     column: avg_vol_30d
@@ -348,6 +391,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.avg_vol_50d
   kind: concept
   title: 50-day average volume (shares)
+  unit: shares
   definition: Average volume 50d
   binds:
     column: avg_vol_50d
@@ -356,6 +400,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.avg_vol_60d
   kind: concept
   title: 60-day average volume (shares)
+  unit: shares
   definition: Average volume 60d
   binds:
     column: avg_vol_60d
@@ -364,6 +409,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.avg_vol_90d
   kind: concept
   title: 90-day average volume (shares)
+  unit: shares
   definition: Average volume 90d
   binds:
     column: avg_vol_90d
@@ -372,6 +418,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.true_range
   kind: concept
   title: True range (price)
+  unit: price
   definition: True range
   binds:
     column: true_range
@@ -380,6 +427,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.atr_5
   kind: concept
   title: Average true range, 5 days (price)
+  unit: price
   definition: ATR 5
   binds:
     column: atr_5
@@ -388,6 +436,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.atr_14
   kind: concept
   title: Average true range, 14 days (price)
+  unit: price
   definition: ATR 14
   binds:
     column: atr_14
@@ -396,6 +445,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.atr_21
   kind: concept
   title: Average true range, 21 days (price)
+  unit: price
   definition: ATR 21
   binds:
     column: atr_21
@@ -404,6 +454,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.atr_14_pct
   kind: concept
   title: Average true range, 14 days, as a percent of close (percent)
+  unit: percent
   definition: ATR_14 as percentage of closing price (e.g. 1.54 = 1.54%)
   binds:
     column: atr_14_pct
@@ -412,6 +463,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.sma10d_trend
   kind: concept
   title: Close distance from the 10-day moving average (fraction)
+  unit: fraction
   definition: From daily_metrics_derived
   binds:
     column: sma10d_trend
@@ -420,6 +472,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.sma20d_trend
   kind: concept
   title: Close distance from the 20-day moving average (fraction)
+  unit: fraction
   definition: From daily_metrics_derived
   binds:
     column: sma20d_trend
@@ -428,6 +481,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.sma50d_trend
   kind: concept
   title: Close distance from the 50-day moving average (fraction)
+  unit: fraction
   definition: From daily_metrics_derived
   binds:
     column: sma50d_trend
@@ -436,6 +490,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.sma150d_trend
   kind: concept
   title: Close distance from the 150-day moving average (fraction)
+  unit: fraction
   definition: From daily_metrics_derived
   binds:
     column: sma150d_trend
@@ -444,6 +499,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.sma200d_trend
   kind: concept
   title: Close distance from the 200-day moving average (fraction)
+  unit: fraction
   definition: From daily_metrics_derived.sma200d_trend
   binds:
     column: sma200d_trend
@@ -452,6 +508,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.sma50d_slope_20d
   kind: concept
   title: 50-day moving average change over 20 sessions (fraction)
+  unit: fraction
   definition: From daily_metrics_derived.sma50d_slope_20d
   binds:
     column: sma50d_slope_20d
@@ -460,6 +517,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.sma200d_slope_20d
   kind: concept
   title: 200-day moving average change over 20 sessions (fraction)
+  unit: fraction
   definition: From daily_metrics_derived
   binds:
     column: sma200d_slope_20d
@@ -468,6 +526,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.perf_5d
   kind: concept
   title: Price return, 5 sessions (fraction)
+  unit: fraction
   definition: From daily_metrics_derived
   binds:
     column: perf_5d
@@ -476,6 +535,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.perf_10d
   kind: concept
   title: Price return, 10 sessions (fraction)
+  unit: fraction
   definition: From daily_metrics_derived
   binds:
     column: perf_10d
@@ -484,6 +544,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.perf_1m
   kind: concept
   title: Price return, 1 month (fraction)
+  unit: fraction
   definition: From daily_metrics_derived
   binds:
     column: perf_1m
@@ -492,6 +553,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.perf_3m
   kind: concept
   title: Price return, 3 months (fraction)
+  unit: fraction
   definition: From daily_metrics_derived
   binds:
     column: perf_3m
@@ -500,6 +562,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.perf_6m
   kind: concept
   title: Price return, 6 months (fraction)
+  unit: fraction
   definition: From daily_metrics_derived
   binds:
     column: perf_6m
@@ -508,6 +571,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.perf_1y
   kind: concept
   title: Price return, 1 year (fraction)
+  unit: fraction
   definition: From daily_metrics_derived
   binds:
     column: perf_1y
@@ -516,6 +580,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.total_return_5d
   kind: concept
   title: Total return with dividends, 5 sessions (fraction)
+  unit: fraction
   definition: Dividend-adjusted total return projected from daily_metrics_derived.
   binds:
     column: total_return_5d
@@ -524,6 +589,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.total_return_10d
   kind: concept
   title: Total return with dividends, 10 sessions (fraction)
+  unit: fraction
   definition: Dividend-adjusted total return projected from daily_metrics_derived.
   binds:
     column: total_return_10d
@@ -532,6 +598,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.total_return_1m
   kind: concept
   title: Total return with dividends, 1 month (fraction)
+  unit: fraction
   definition: Dividend-adjusted total return projected from daily_metrics_derived.
   binds:
     column: total_return_1m
@@ -540,6 +607,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.total_return_3m
   kind: concept
   title: Total return with dividends, 3 months (fraction)
+  unit: fraction
   definition: Dividend-adjusted total return projected from daily_metrics_derived.
   binds:
     column: total_return_3m
@@ -548,6 +616,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.total_return_6m
   kind: concept
   title: Total return with dividends, 6 months (fraction)
+  unit: fraction
   definition: Dividend-adjusted total return projected from daily_metrics_derived.
   binds:
     column: total_return_6m
@@ -556,6 +625,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.total_return_1y
   kind: concept
   title: Total return with dividends, 1 year (fraction)
+  unit: fraction
   definition: Dividend-adjusted total return projected from daily_metrics_derived.
   binds:
     column: total_return_1y
@@ -564,6 +634,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.price_vs_sma50
   kind: concept
   title: Close as a percent of the 50-day moving average (percent)
+  unit: percent
   definition: From daily_metrics_derived
   binds:
     column: price_vs_sma50
@@ -572,6 +643,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.price_vs_sma150
   kind: concept
   title: Close as a percent of the 150-day moving average (percent)
+  unit: percent
   definition: From daily_metrics_derived
   binds:
     column: price_vs_sma150
@@ -580,6 +652,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.price_vs_sma200
   kind: concept
   title: Close as a percent of the 200-day moving average (percent)
+  unit: percent
   definition: From daily_metrics_derived
   binds:
     column: price_vs_sma200
@@ -588,6 +661,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.price_vs_sma20
   kind: concept
   title: Close as a percent of the 20-day moving average (percent)
+  unit: percent
   definition: From daily_metrics_derived
   binds:
     column: price_vs_sma20
@@ -596,6 +670,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.price_vs_52w_high
   kind: concept
   title: Close as a percent of the 52-week high (percent)
+  unit: percent
   definition: From daily_metrics_derived
   binds:
     column: price_vs_52w_high
@@ -604,6 +679,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.price_vs_52w_low
   kind: concept
   title: Close as a percent of the 52-week low (percent)
+  unit: percent
   definition: From daily_metrics_derived
   binds:
     column: price_vs_52w_low
@@ -612,6 +688,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.sma200d_rising_30d
   kind: concept
   title: 200-day moving average higher than 30 sessions ago (yes/no)
+  unit: bool
   definition: From daily_metrics_derived
   binds:
     column: sma200d_rising_30d
@@ -620,6 +697,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.sma200d_rising_150d
   kind: concept
   title: 200-day moving average higher than 150 sessions ago (yes/no)
+  unit: bool
   definition: From daily_metrics_derived
   binds:
     column: sma200d_rising_150d
@@ -628,6 +706,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.sma20d_crossover_up
   kind: concept
   title: Close crossed above the 20-day moving average today (yes/no)
+  unit: bool
   definition: From daily_metrics_derived
   binds:
     column: sma20d_crossover_up
@@ -636,6 +715,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.price_above_sma20d
   kind: concept
   title: Close above the 20-day moving average (yes/no)
+  unit: bool
   definition: From daily_metrics_derived
   binds:
     column: price_above_sma20d
@@ -644,6 +724,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.price_above_sma50d
   kind: concept
   title: Close above the 50-day moving average (yes/no)
+  unit: bool
   definition: From daily_metrics_derived
   binds:
     column: price_above_sma50d
@@ -652,6 +733,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.price_above_sma150d
   kind: concept
   title: Close above the 150-day moving average (yes/no)
+  unit: bool
   definition: From daily_metrics_derived
   binds:
     column: price_above_sma150d
@@ -660,6 +742,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.price_above_sma200d
   kind: concept
   title: Close above the 200-day moving average (yes/no)
+  unit: bool
   definition: From daily_metrics_derived
   binds:
     column: price_above_sma200d
@@ -668,6 +751,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.sma50d_above_sma150d
   kind: concept
   title: 50-day moving average above the 150-day (yes/no)
+  unit: bool
   definition: From daily_metrics_derived
   binds:
     column: sma50d_above_sma150d
@@ -676,6 +760,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.sma50d_above_sma200d
   kind: concept
   title: 50-day moving average above the 200-day (yes/no)
+  unit: bool
   definition: From daily_metrics_derived
   binds:
     column: sma50d_above_sma200d
@@ -684,6 +769,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.sma150d_above_sma200d
   kind: concept
   title: 150-day moving average above the 200-day (yes/no)
+  unit: bool
   definition: From daily_metrics_derived
   binds:
     column: sma150d_above_sma200d
@@ -692,6 +778,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.price_30pct_above_52w_low
   kind: concept
   title: Close at least 30% above the 52-week low (yes/no)
+  unit: bool
   definition: From daily_metrics_derived
   binds:
     column: price_30pct_above_52w_low
@@ -700,6 +787,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.price_70pct_above_52w_low
   kind: concept
   title: Close at least 70% above the 52-week low (yes/no)
+  unit: bool
   definition: From daily_metrics_derived
   binds:
     column: price_70pct_above_52w_low
@@ -708,6 +796,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.price_within_25pct_52w_high
   kind: concept
   title: Close within 25% of the 52-week high (yes/no)
+  unit: bool
   definition: From daily_metrics_derived
   binds:
     column: price_within_25pct_52w_high
@@ -716,6 +805,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.stage_code
   kind: concept
   title: Market stage with substage, such as 2A (code)
+  unit: text
   definition: 'Canonical detailed daily stage token projected from daily_metrics_derived.stage_code: 1A, 1B, 2A, 2B, 3A, 3B, 4A, or 4B. NULL until the required daily moving averages are available.'
   binds:
     column: stage_code
@@ -727,6 +817,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.stage_duration
   kind: concept
   title: Sessions in the current stage (sessions)
+  unit: sessions
   definition: 'Consecutive valid daily observations in the current detailed stage_code, projected from daily_metrics_derived.stage_duration. The source counts across full symbol history, so populate chunk boundaries do not reset the duration; NULL when stage_code is NULL.'
   binds:
     column: stage_duration
@@ -738,6 +829,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.stage_slope30_atr
   kind: concept
   title: 150-day moving average 30-session slope in ATR units (ratio)
+  unit: ratio
   definition: Normalized 30-session slope diagnostic from daily_metrics_derived.stage_slope30_atr; it is not a stage classifier.
   binds:
     column: stage_slope30_atr
@@ -746,6 +838,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.breakout_signal
   kind: concept
   title: High is a new 90-day high (yes/no)
+  unit: bool
   definition: From daily_metrics_derived
   binds:
     column: breakout_signal
@@ -754,6 +847,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.vcp_consolidation_days_5pct_30d
   kind: concept
   title: Sessions in the last 30 with a range under 5% of the 30-day high (sessions)
+  unit: sessions
   definition: From daily_metrics_derived
   binds:
     column: vcp_consolidation_days_5pct_30d
@@ -762,6 +856,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.vcp_atr_compression_5d_90d
   kind: concept
   title: 5-day price range to 90-day price range (ratio)
+  unit: ratio
   definition: From daily_metrics_derived.vcp_atr_compression_5d_90d
   binds:
     column: vcp_atr_compression_5d_90d
@@ -770,6 +865,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.vcp_volume_dryup_5d_90d
   kind: concept
   title: 5-day to 90-day average volume (ratio)
+  unit: ratio
   definition: From daily_metrics_derived.vcp_volume_dryup_5d_90d
   binds:
     column: vcp_volume_dryup_5d_90d
@@ -778,6 +874,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.vcp_tightness_5d_90d
   kind: concept
   title: 5-day price range as a share of the 90-day high (fraction)
+  unit: fraction
   definition: From daily_metrics_derived.vcp_tightness_5d_90d
   binds:
     column: vcp_tightness_5d_90d
@@ -786,6 +883,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.vcp_proximity_90d
   kind: concept
   title: Close as a share of the 90-day high (fraction)
+  unit: fraction
   definition: From daily_metrics_derived.vcp_proximity_90d
   binds:
     column: vcp_proximity_90d
@@ -794,6 +892,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.vcp_max_drawdown_90d
   kind: concept
   title: 90-day high-to-low range as a share of the high (fraction)
+  unit: fraction
   definition: From daily_metrics_derived.vcp_max_drawdown_90d
   binds:
     column: vcp_max_drawdown_90d
@@ -802,6 +901,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.rs_rating
   kind: concept
   title: Relative strength rating (percentile 0-100)
+  unit: percentile
   definition: From relative_strength.rs_rating
   binds:
     column: rs_rating
@@ -810,6 +910,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.rs_rating_1m
   kind: concept
   title: Relative strength rating, 1 month (percentile 0-100)
+  unit: percentile
   definition: From relative_strength.rs_rating_1m (1-month horizon RS rating, shared universe)
   binds:
     column: rs_rating_1m
@@ -818,6 +919,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.rs_rating_3m
   kind: concept
   title: Relative strength rating, 3 months (percentile 0-100)
+  unit: percentile
   definition: From relative_strength.rs_rating_3m (3-month horizon RS rating, shared universe)
   binds:
     column: rs_rating_3m
@@ -826,6 +928,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.rs_rating_6m
   kind: concept
   title: Relative strength rating, 6 months (percentile 0-100)
+  unit: percentile
   definition: From relative_strength.rs_rating_6m (6-month horizon RS rating, shared universe)
   binds:
     column: rs_rating_6m
@@ -834,6 +937,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.rs_rating_12m
   kind: concept
   title: Relative strength rating, 12 months (percentile 0-100)
+  unit: percentile
   definition: From relative_strength.rs_rating_12m (12-month horizon RS rating, shared universe)
   binds:
     column: rs_rating_12m
@@ -842,6 +946,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.sma10d_rs_rating
   kind: concept
   title: Relative strength rating, 10-day average (percentile 0-100)
+  unit: percentile
   definition: From relative_strength
   binds:
     column: sma10d_rs_rating
@@ -850,6 +955,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.sma21d_rs_rating
   kind: concept
   title: Relative strength rating, 21-day average (percentile 0-100)
+  unit: percentile
   definition: From relative_strength
   binds:
     column: sma21d_rs_rating
@@ -858,6 +964,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.sma50d_rs_rating
   kind: concept
   title: Relative strength rating, 50-day average (percentile 0-100)
+  unit: percentile
   definition: From relative_strength
   binds:
     column: sma50d_rs_rating
@@ -866,6 +973,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.sma200d_rs_rating
   kind: concept
   title: Relative strength rating, 200-day average (percentile 0-100)
+  unit: percentile
   definition: From relative_strength
   binds:
     column: sma200d_rs_rating
@@ -874,6 +982,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.avg_rs_rating
   kind: concept
   title: Industry group's average relative strength rating (0-100)
+  unit: percentile
   definition: From industry_group_strength
   binds:
     column: avg_rs_rating
@@ -882,6 +991,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.industry_group_rank
   kind: concept
   title: Industry group strength rank (percentile 0-100)
+  unit: percentile
   definition: From industry_group_strength
   binds:
     column: industry_group_rank
@@ -890,6 +1000,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.minervini_tt_score_full
   kind: concept
   title: Trend Template conditions met, standard (count of 8)
+  unit: count
   definition: From minervini_trend_template.tt_score_full
   binds:
     column: minervini_tt_score_full
@@ -898,6 +1009,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.minervini_tt_score_light
   kind: concept
   title: Trend Template conditions met, light (count)
+  unit: count
   definition: From minervini_trend_template.tt_score_light
   binds:
     column: minervini_tt_score_light
@@ -906,6 +1018,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.minervini_tt_score_enhanced
   kind: concept
   title: Trend Template conditions met, enhanced (count of 8)
+  unit: count
   definition: From minervini_trend_template.tt_score_enhanced
   binds:
     column: minervini_tt_score_enhanced
@@ -914,6 +1027,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.minervini_tt_all_conditions_full
   kind: concept
   title: Trend Template, all standard conditions met (yes/no)
+  unit: bool
   definition: From minervini_trend_template.tt_all_conditions_full
   binds:
     column: minervini_tt_all_conditions_full
@@ -922,6 +1036,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.minervini_tt_all_conditions_light
   kind: concept
   title: Trend Template, all light conditions met (yes/no)
+  unit: bool
   definition: From minervini_trend_template.tt_all_conditions_light
   binds:
     column: minervini_tt_all_conditions_light
@@ -930,6 +1045,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.minervini_tt_all_conditions_enhanced
   kind: concept
   title: Trend Template, all enhanced conditions met (yes/no)
+  unit: bool
   definition: From minervini_trend_template.tt_all_conditions_enhanced
   binds:
     column: minervini_tt_all_conditions_enhanced
@@ -938,6 +1054,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.famaindustry
   kind: concept
   title: Fama-French industry (text)
+  unit: text
   definition: 'Fama-French industry (Sharadar tickers.famaindustry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none'
   binds:
     column: famaindustry
@@ -946,6 +1063,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.sicsector
   kind: concept
   title: SIC sector (text)
+  unit: text
   definition: 'SIC sector (Sharadar tickers.sicsector) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none'
   binds:
     column: sicsector
@@ -954,6 +1072,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.sicindustry
   kind: concept
   title: SIC industry (text)
+  unit: text
   definition: 'SIC industry (Sharadar tickers.sicindustry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none; the key joining industry_group_strength'
   binds:
     column: sicindustry
@@ -962,6 +1081,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.classification_pit
   kind: concept
   title: Sector and industry were known on the day (yes/no)
+  unit: bool
   definition: 'True when the classification snapshot this row read was observed within one session of its date: observed_on on or after the snapshot date and no later than the next weekday (ADR 0047 rule 4). False for a seed, a backfill, a rewritten row or no snapshot. Never unknown.'
   binds:
     column: classification_pit
@@ -970,6 +1090,7 @@ entities:
 - id: sigmarail.mart.screener_price_tech_daily.build_id
   kind: concept
   title: Populate run that wrote the row (id)
+  unit: count
   definition: Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate
   binds:
     column: build_id
