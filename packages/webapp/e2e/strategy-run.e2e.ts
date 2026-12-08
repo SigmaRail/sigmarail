@@ -80,18 +80,20 @@ test(
     expect(Number(report.metrics.total_orders)).toBeGreaterThan(0);
     expect(report.accounting_evidence.order_count).toBe(Number(report.metrics.total_orders));
 
-    // Studio's queue shows the finished job with its result.
+    // The Runs list shows the finished run (its row carries the run id) with its status word,
+    // its strategy and its result (#553 replaced the jobs block with these rows).
     await page.reload();
-    const card = page.getByRole('listitem').filter({ has: page.getByTitle(job!.job_id) });
-    await expect(card).toContainText('done', { timeout: PAGE_TIMEOUT_MS });
-    await expect(card).toContainText(/Return -?\d/, { timeout: PAGE_TIMEOUT_MS });
-
-    // The run list names the run's strategy, and selecting the run opens its report with the
-    // same order count.
-    const row = page.getByTitle('Completed run').locator('xpath=ancestor::div[contains(@class, "cursor-pointer")][1]')
-      .filter({ hasText: 'E2E trend breakout' });
+    const row = page.getByTestId('run-list-item').filter({ has: page.getByTitle(`Run ${job!.run_id}`) });
     await expect(row).toHaveCount(1, { timeout: PAGE_TIMEOUT_MS });
+    await expect(row).toContainText('Done', { timeout: PAGE_TIMEOUT_MS });
+    await expect(row).toContainText('E2E trend breakout');
+    // A gain reads "Return +5.2%", a loss "Return -3.1%".
+    await expect(row).toContainText(/Return [+-]?\d/);
+
+    // Selecting the run opens its report with the same order count.
     await row.click();
-    await expect(page.getByText(`Orders: ${report.metrics.total_orders}`, { exact: true })).toBeVisible({ timeout: PAGE_TIMEOUT_MS });
+    const metrics = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Metrics', exact: true }) });
+    const orders = metrics.getByText('Orders', { exact: true }).locator('xpath=..');
+    await expect(orders).toHaveText(new RegExp(`^Orders\\s*${Number(report.metrics.total_orders)}$`), { timeout: PAGE_TIMEOUT_MS });
   }
 );
