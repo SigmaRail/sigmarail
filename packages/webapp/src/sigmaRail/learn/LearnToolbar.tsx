@@ -23,16 +23,20 @@ export function LearnToolbar({ tourId, className }: { tourId?: string; className
         onClick={() => learn.setEnabled(!learn.enabled)}
         className={cn(
           "inline-flex h-8 items-center gap-2 rounded-full border px-3 font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-          learn.enabled ? "border-accent bg-accent text-white" : "border-line bg-surface text-ink",
+          // Theme tokens: bg-accent is near-white in the dark theme, so the "on" text must use
+          // accent-foreground, not white, or the label disappears.
+          learn.enabled
+            ? "border-accent bg-accent text-accent-foreground"
+            : "border-line-strong bg-surface text-ink hover:bg-surface-sunk",
         )}
       >
-        <span aria-hidden="true" className={cn("h-2 w-2 rounded-full", learn.enabled ? "bg-white" : "bg-ink-faint")} />
-        Learn
+        <span aria-hidden="true" className={cn("h-2 w-2 rounded-full", learn.enabled ? "bg-emerald-500" : "bg-ink-faint")} />
+        {learn.enabled ? "Learn: on" : "Learn: off"}
       </button>
-      <span id={hintId} className={learn.enabled ? "text-[11px] text-ink-muted" : "sr-only"}>
+      <span id={hintId} className="text-[11px] text-ink-muted">
         {learn.enabled
           ? "Click a control, or press F1 on it, to read it on the right. Learn only explains: tabs still switch, and nothing edits until Learn is off."
-          : "When Learn is on, click a control or press F1 on it to read its explanation in the panel on the right."}
+          : "Turn Learn on, then click any tab, field or action to read what it does in a panel on the right."}
       </span>
       {tour && !running ? (
         saved != null && saved > 0 ? (
