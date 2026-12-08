@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>New strategy</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F5F6F7}
+a{color:#2F5BD3}a:hover{color:#1F3F99}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
+.h{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#5F6873;margin:0}
+.panel{background:#FFFFFF;border:1px solid #DDE1E6;border-radius:8px}
+.btn{font:inherit;font-weight:500;font-size:13px;min-height:36px;padding:0 14px;border-radius:6px;border:1px solid #CBD1D8;background:#FFFFFF;color:#16191D;display:inline-flex;align-items:center;gap:8px;text-decoration:none;cursor:pointer;box-sizing:border-box}
+.tag{display:inline-block;padding:1px 6px;border-radius:4px;font-size:11px;font-weight:500;background:#EEF0F2;color:#4A525C;white-space:nowrap}
+.navlink{color:#4A525C;text-decoration:none;padding:6px 10px;border-radius:6px;font-weight:500}
+.td{padding:9px 10px;border-bottom:1px solid #EEF0F2;vertical-align:top;text-align:left}
+.opt{display:flex;align-items:center;gap:10px;font-size:15px;font-weight:600}
+</style>
+
+<style>a[href^="javascript"]{cursor:default}a[href$=".html"],a[href*=".html#"]{outline:2px dashed transparent;transition:outline-color .2s}body.hint a[href$=".html"],body.hint a[href*=".html#"]{outline-color:#F2A900;outline-offset:2px}</style>
+</head><body>
+<div style="font-family: Inter, system-ui, sans-serif; color: #16191D; font-size: 13px; line-height: 1.45; background: #F5F6F7; min-height: 1420px; display: flex; flex-direction: column">
+
+<header style="background: #FFFFFF; border-bottom: 1px solid #DDE1E6; display: flex; align-items: center; gap: 24px; padding: 8px 20px; flex-wrap: wrap">
+<strong style="font-size: 14px; font-weight: 700; letter-spacing: -0.01em">SigmaRail Studio</strong>
+<nav aria-label="Studio pages" style="display: flex; gap: 2px; flex-wrap: wrap; align-items: center">
+<a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Market</a><a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Screens</a><a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Charts</a><a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Watchlists</a>
+<span aria-hidden="true" style="width: 1px; height: 18px; background: #DDE1E6; margin: 0 6px"></span>
+<a class="navlink" href="NewStrategy.html" target="_self" aria-current="page" style="color: #16191D; background: #EEF0F2">Strategies</a><a class="navlink" href="Trace.html" target="_self">Backtests</a><a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Optimize</a>
+<span aria-hidden="true" style="width: 1px; height: 18px; background: #DDE1E6; margin: 0 6px"></span>
+<a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Deploy</a><a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Monitor</a>
+</nav>
+</header>
+
+<main style="padding: 20px 24px 32px; display: flex; flex-direction: column; gap: 16px; max-width: 1392px; width: 100%; box-sizing: border-box">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<div style="font-size: 12px; color: #5F6873"><a href="javascript:void(0)" title="Not part of this prototype">Strategies</a> / new</div>
+<h1 style="margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.01em">New strategy</h1>
+<p style="margin: 0; color: #4A525C">Pick one way to begin. Everything it adds is ordinary rules you can edit afterwards.</p>
+</div>
+
+<section class="panel" aria-labelledby="ex-h" style="padding: 16px 18px; display: flex; flex-direction: column; gap: 10px">
+<label class="opt" id="ex-h"><input type="radio" name="start"> Start from an example</label>
+<p style="margin: 0 0 0 26px; color: #5F6873">Five complete strategies that pass Check. Each row says what every slot does.</p>
+<div style="overflow-x: auto; margin-left: 26px">
+<table style="border-collapse: collapse; width: 100%; min-width: 1040px">
+<thead><tr style="background: #F5F6F7"><th class="td h" scope="col" style="width: 200px">Example</th><th class="td h" scope="col">Universe</th><th class="td h" scope="col">Alpha</th><th class="td h" scope="col">Portfolio</th><th class="td h" scope="col">Risk</th><th class="td h" scope="col" style="width: 110px">Execution</th></tr></thead>
+<tbody>
+<tr><td class="td"><div style="font-weight: 600">SPY buy and hold</div><div class="mono" style="color: #5F6873">spy-buy-and-hold</div></td><td class="td">SPY only</td><td class="td">Always up</td><td class="td">Buy 95% once, then hold</td><td class="td" style="color: #5F6873">None</td><td class="td">Market at the open</td></tr>
+<tr><td class="td"><div style="font-weight: 600">ETF momentum rotation</div><div class="mono" style="color: #5F6873">etf-momentum-rotation</div></td><td class="td">Liquid ETFs above their 200-day average</td><td class="td">Up for 21 sessions, weighted by 3-month return</td><td class="td">Exit leavers; equal weight across the top 3</td><td class="td" style="color: #5F6873">None</td><td class="td">Market at the open</td></tr>
+<tr><td class="td"><div style="font-weight: 600">Liquid relative-strength leaders</div><div class="mono" style="color: #5F6873">liquid-rs-leaders</div></td><td class="td">Liquid stocks, RS rating 80 or more</td><td class="td">Up while above the 200-day average</td><td class="td">Exit below RS 70; equal weight across 10</td><td class="td" style="color: #5F6873">None</td><td class="td">Market at the open</td></tr>
+<tr><td class="td"><div style="font-weight: 600">Pullback in an uptrend</div><div class="mono" style="color: #5F6873">pullback-in-uptrend</div></td><td class="td">Down 5% in a week, above the 200-day average</td><td class="td">Up for 5 sessions</td><td class="td">Exit on time or recovery; 6% or 12% by volatility</td><td class="td">Stop out at −8%</td><td class="td">Market at the open</td></tr>
+<tr><td class="td"><div style="font-weight: 600">Trend template breakout with a risk ladder</div><div class="mono" style="color: #5F6873">trend-template-breakout</div></td><td class="td">Trend template, RS rating 80 or more</td><td class="td">Breakout, confidence from RS rating</td><td class="td">Shares from 1% account risk; scale to fit</td><td class="td">Stop, breakeven at 2R, sell a third at 3R, exit below the 50-day</td><td class="td">Market at the open</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<section aria-labelledby="m-h" style="background: #FFFFFF; border: 2px solid #2F5BD3; border-radius: 8px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px">
+<label class="opt" id="m-h"><input type="radio" name="start" checked> Add a method</label>
+<p style="margin: 0 0 0 26px; color: #5F6873">A well-known method written as rules for some slots. You see every change before it is added. Unverified means nobody has checked the rules against the source yet.</p>
+<div style="margin-left: 26px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px">
+<div style="border: 1px solid #DDE1E6; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; gap: 8px"><strong>Trend template and pivot breakout</strong><span class="tag" style="background: #FFF4E5; color: #7A4100">Unverified</span></div><div style="display: flex; gap: 4px; flex-wrap: wrap"><span class="tag">Universe</span><span class="tag">Alpha</span><span class="tag">Risk</span><span class="tag">Execution</span></div><div style="font-size: 12px; color: #5F6873">Cites Minervini, Trade Like a Stock Market Wizard (2013)</div></div>
+<div style="border: 2px solid #2F5BD3; background: #F3F6FD; border-radius: 8px; padding: 11px; display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; gap: 8px"><strong>CAN SLIM screen</strong><span class="tag" style="background: #FFF4E5; color: #7A4100">Unverified</span></div><div style="display: flex; gap: 4px; flex-wrap: wrap"><span class="tag">Universe</span><span class="tag">Alpha</span></div><div style="font-size: 12px; color: #5F6873">Cites O'Neil, How to Make Money in Stocks</div><a href="#preview" style="font-size: 12px; font-weight: 500">Selected: preview the changes</a></div>
+<div style="border: 1px solid #DDE1E6; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; gap: 8px"><strong>12-1 month momentum, hold buffer</strong><span class="tag" style="background: #FFF4E5; color: #7A4100">Unverified</span></div><div style="display: flex; gap: 4px; flex-wrap: wrap"><span class="tag">Universe</span><span class="tag">Alpha</span><span class="tag">Portfolio</span></div><div style="font-size: 12px; color: #5F6873">Cites Jegadeesh and Titman (1993)</div></div>
+<div style="border: 1px solid #DDE1E6; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; gap: 8px"><strong>Dual momentum, ETF rotation</strong><span class="tag" style="background: #FFF4E5; color: #7A4100">Unverified</span></div><div style="display: flex; gap: 4px; flex-wrap: wrap"><span class="tag">Universe</span><span class="tag">Alpha</span><span class="tag">Portfolio</span></div><div style="font-size: 12px; color: #5F6873">Cites Antonacci, Dual Momentum Investing (2014)</div></div>
+<div style="border: 1px solid #DDE1E6; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; gap: 8px"><strong>Pullback in an uptrend</strong><span class="tag" style="background: #FFF4E5; color: #7A4100">Unverified</span></div><div style="display: flex; gap: 4px; flex-wrap: wrap"><span class="tag">Universe</span><span class="tag">Alpha</span><span class="tag">Risk</span></div><div style="font-size: 12px; color: #5F6873">No source named yet</div></div>
+<div style="border: 1px solid #DDE1E6; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; gap: 8px"><strong>Risk overlays</strong><span class="tag">From SigmaRail records</span></div><div style="display: flex; gap: 4px; flex-wrap: wrap"><span class="tag">Portfolio</span><span class="tag">Risk</span></div><div style="font-size: 12px; color: #5F6873">Sector cap, drawdown pause, regime exit, R-multiple partial sells (ADRs 0045, 0033, 0044)</div></div>
+</div>
+</section>
+
+<section class="panel" aria-labelledby="b-h" style="padding: 16px 18px; display: flex; flex-direction: column; gap: 6px">
+<label class="opt" id="b-h"><input type="radio" name="start"> Blank</label>
+<p style="margin: 0 0 0 26px; color: #5F6873">Five empty slots. Useful when you bring a saved screen as the Universe, or ask your own Claude to write rules through SigmaRail MCP.</p>
+</section>
+
+<section class="panel" aria-labelledby="ready-h" style="padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; border-color: #8A939E">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap">
+<div>
+<h2 id="ready-h" style="margin: 0; font-size: 16px; font-weight: 600">3 of 5 slots ready to run</h2>
+<div style="color: #5F6873">CAN SLIM screen on a blank strategy. Save works now; a run needs all five.</div>
+</div>
+<div style="display: flex; gap: 8px"><a class="btn" href="javascript:void(0)" title="Not part of this prototype">Cancel</a><a class="btn" href="Main.html" target="_self" style="background: #2F5BD3; border-color: #2F5BD3; color: #FFFFFF">Create strategy</a></div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px">
+<div style="border: 1px solid #B7DEC8; background: #F1FAF5; border-radius: 6px; padding: 8px 10px"><div style="font-weight: 600">1 Universe</div><div style="font-size: 12px; color: #17603C">Ready: query and rules from the method</div></div>
+<div style="border: 1px solid #B7DEC8; background: #F1FAF5; border-radius: 6px; padding: 8px 10px"><div style="font-weight: 600">2 Alpha</div><div style="font-size: 12px; color: #17603C">Ready: insight rules from the method</div></div>
+<div style="border: 1px solid #F1B8B2; background: #FDECEA; border-radius: 6px; padding: 8px 10px"><div style="font-weight: 600">3 Portfolio</div><div style="font-size: 12px; color: #8A1C12">Missing: allocation limits and a sizing rule</div></div>
+<div style="border: 1px solid #B7DEC8; background: #F1FAF5; border-radius: 6px; padding: 8px 10px"><div style="font-weight: 600">4 Risk</div><div style="font-size: 12px; color: #17603C">Ready: none is allowed, but nothing will stop a position</div></div>
+<div style="border: 1px solid #F1B8B2; background: #FDECEA; border-radius: 6px; padding: 8px 10px"><div style="font-weight: 600">5 Execution</div><div style="font-size: 12px; color: #8A1C12">Missing: an order rule for buys and for sells</div></div>
+</div>
+</section>
+</main>
+</div>
+
+<script>{addEventListener('message',e=>{if(e.data&&e.data.hint!==undefined)document.body.classList.toggle('hint',!!e.data.hint)});}</script>
+</body></html>

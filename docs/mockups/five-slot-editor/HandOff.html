@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hand-off card: Alpha to Portfolio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F5F6F7}
+a{color:#2F5BD3}a:hover{color:#1F3F99}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
+.h{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#5F6873;margin:0}
+.panel{background:#FFFFFF;border:1px solid #DDE1E6;border-radius:8px}
+.btn{font:inherit;font-weight:500;font-size:13px;min-height:36px;padding:0 14px;border-radius:6px;border:1px solid #CBD1D8;background:#FFFFFF;color:#16191D;display:inline-flex;align-items:center;gap:8px;text-decoration:none;cursor:pointer;box-sizing:border-box}
+.tag{display:inline-block;padding:1px 6px;border-radius:4px;font-size:11px;font-weight:500;background:#EEF0F2;color:#4A525C;white-space:nowrap}
+.ns{display:inline-block;padding:1px 6px;border-radius:4px;background:#E8EEFB;color:#1F3F99;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;white-space:nowrap}
+.navlink{color:#4A525C;text-decoration:none;padding:6px 10px;border-radius:6px;font-weight:500}
+.chip{flex:1 1 170px;min-width:0;display:flex;flex-direction:column;gap:4px;padding:10px 12px;border:1px solid #DDE1E6;border-radius:8px;background:#FFFFFF;text-decoration:none;color:#16191D}
+.arrow{flex:0 0 96px;display:flex;flex-direction:column;align-items:stretch;gap:2px;text-decoration:none;color:#4A525C;font-size:12px;text-align:center;padding:0 4px}
+.td{padding:9px 12px;border-bottom:1px solid #EEF0F2;vertical-align:top;text-align:left}
+</style>
+
+<style>a[href^="javascript"]{cursor:default}a[href$=".html"],a[href*=".html#"]{outline:2px dashed transparent;transition:outline-color .2s}body.hint a[href$=".html"],body.hint a[href*=".html#"]{outline-color:#F2A900;outline-offset:2px}</style>
+</head><body>
+<div style="font-family: Inter, system-ui, sans-serif; color: #16191D; font-size: 13px; line-height: 1.45; background: #F5F6F7; min-height: 960px; display: flex; flex-direction: column">
+
+<header style="background: #FFFFFF; border-bottom: 1px solid #DDE1E6; display: flex; align-items: center; gap: 24px; padding: 8px 20px; flex-wrap: wrap">
+<strong style="font-size: 14px; font-weight: 700; letter-spacing: -0.01em">SigmaRail Studio</strong>
+<nav aria-label="Studio pages" style="display: flex; gap: 2px; flex-wrap: wrap; align-items: center">
+<a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Market</a><a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Screens</a><a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Charts</a><a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Watchlists</a>
+<span aria-hidden="true" style="width: 1px; height: 18px; background: #DDE1E6; margin: 0 6px"></span>
+<a class="navlink" href="NewStrategy.html" target="_self" aria-current="page" style="color: #16191D; background: #EEF0F2">Strategies</a><a class="navlink" href="Trace.html" target="_self">Backtests</a><a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Optimize</a>
+<span aria-hidden="true" style="width: 1px; height: 18px; background: #DDE1E6; margin: 0 6px"></span>
+<a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Deploy</a><a class="navlink" href="javascript:void(0)" title="Not part of this prototype">Monitor</a>
+</nav>
+</header>
+
+<section style="display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 16px 24px 12px">
+<div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
+<h1 style="margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em">Breakout with buy stops</h1>
+<span class="tag">Draft, saved</span>
+</div>
+<a class="btn" href="RunCheck.html" target="_self" style="background: #2F5BD3; border-color: #2F5BD3; color: #FFFFFF">Run backtest <span style="background: #FFFFFF; color: #B42318; border-radius: 10px; padding: 0 7px; font-size: 11px; font-weight: 600">2 problems</span></a>
+</section>
+
+<section aria-label="Strategy pipeline" style="padding: 0 24px 0">
+<div class="panel" style="padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap">
+<p class="h">Pipeline: each slot hands the next one its output</p>
+<div style="display: flex; align-items: center; gap: 10px; font-size: 12px; color: #5F6873"><span>Counts from the last run on 2025-03-14</span><span class="tag" style="background: #FFF4E5; color: #7A4100">Example values</span></div>
+</div>
+<nav aria-label="Slots" style="display: flex; align-items: center; flex-wrap: wrap; row-gap: 10px">
+<a class="chip" href="#universe"><span style="display: flex; justify-content: space-between"><span style="font-weight: 600">1 Universe</span><span style="color: #1F7A4D; font-size: 12px; font-weight: 500">Ready</span></span><span style="font-size: 12px; color: #5F6873">41 members</span></a>
+<a class="arrow" href="#handoff-members"><span>members</span><span style="display: flex; align-items: center"><span style="flex: 1; height: 2px; background: #8A939E"></span><svg width="8" height="10" viewBox="0 0 8 10" aria-hidden="true"><path d="M0 0 L8 5 L0 10 Z" fill="#8A939E"></path></svg></span></a>
+<a class="chip" href="#alpha"><span style="display: flex; justify-content: space-between"><span style="font-weight: 600">2 Alpha</span><span style="color: #1F7A4D; font-size: 12px; font-weight: 500">Ready</span></span><span style="font-size: 12px; color: #5F6873">3 insights</span></a>
+<a class="arrow" href="HandOff.html" target="_self" aria-current="true" aria-expanded="true" style="color: #2F5BD3; font-weight: 600"><span style="background: #E8EEFB; border-radius: 4px">insights</span><span style="display: flex; align-items: center"><span style="flex: 1; height: 2px; background: #2F5BD3"></span><svg width="8" height="10" viewBox="0 0 8 10" aria-hidden="true"><path d="M0 0 L8 5 L0 10 Z" fill="#2F5BD3"></path></svg></span></a>
+<a class="chip" href="Main.html" target="_self"><span style="display: flex; justify-content: space-between"><span style="font-weight: 600">3 Portfolio</span><span style="color: #B42318; font-size: 12px; font-weight: 600">1 problem</span></span><span style="font-size: 12px; color: #5F6873">3 targets</span></a>
+<a class="arrow" href="#handoff-targets"><span>targets</span><span style="display: flex; align-items: center"><span style="flex: 1; height: 2px; background: #8A939E"></span><svg width="8" height="10" viewBox="0 0 8 10" aria-hidden="true"><path d="M0 0 L8 5 L0 10 Z" fill="#8A939E"></path></svg></span></a>
+<a class="chip" href="#risk"><span style="display: flex; justify-content: space-between"><span style="font-weight: 600">4 Risk</span><span style="color: #1F7A4D; font-size: 12px; font-weight: 500">Ready</span></span><span style="font-size: 12px; color: #5F6873">2 stops set, 1 exit</span></a>
+<a class="arrow" href="#handoff-stops"><span>stops/exits</span><span style="display: flex; align-items: center"><span style="flex: 1; height: 2px; background: #8A939E"></span><svg width="8" height="10" viewBox="0 0 8 10" aria-hidden="true"><path d="M0 0 L8 5 L0 10 Z" fill="#8A939E"></path></svg></span></a>
+<a class="chip" href="Execution.html" target="_self"><span style="display: flex; justify-content: space-between"><span style="font-weight: 600">5 Execution</span><span style="color: #B42318; font-size: 12px; font-weight: 600">1 problem</span></span><span style="font-size: 12px; color: #5F6873">3 orders</span></a>
+<a class="arrow" href="#handoff-orders" style="flex-basis: 80px"><span>orders</span><span style="display: flex; align-items: center"><span style="flex: 1; height: 2px; background: #8A939E"></span><svg width="8" height="10" viewBox="0 0 8 10" aria-hidden="true"><path d="M0 0 L8 5 L0 10 Z" fill="#8A939E"></path></svg></span></a>
+</nav>
+</div>
+</section>
+
+<div style="padding: 0 24px 40px; position: relative">
+<div aria-hidden="true" style="padding-top: 16px; opacity: 0.35; display: flex; flex-direction: column; gap: 16px">
+<div class="panel" style="height: 96px"></div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px"><div class="panel" style="height: 300px"></div><div class="panel" style="height: 300px"></div><div style="height: 300px; background: #EEF0F2; border-radius: 8px"></div></div>
+<div class="panel" style="height: 240px"></div>
+</div>
+
+<section role="dialog" aria-labelledby="ho-title" style="position: absolute; top: 8px; left: max(24px, calc(50% - 560px)); width: min(720px, calc(100% - 48px)); box-sizing: border-box; background: #FFFFFF; border: 1px solid #CBD1D8; border-radius: 10px; box-shadow: 0 12px 32px rgba(22, 25, 29, 0.16); padding: 20px 22px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px">
+<div>
+<p class="h">Hand-off</p>
+<h2 id="ho-title" style="margin: 2px 0 0; font-size: 18px; font-weight: 600">Alpha → Portfolio: insights</h2>
+</div>
+<a class="btn" href="Main.html" target="_self" aria-label="Close" style="padding: 0 10px"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3 L11 11 M11 3 L3 11" stroke="#4A525C" stroke-width="1.8" stroke-linecap="round"></path></svg></a>
+</div>
+<p style="margin: 0; color: #4A525C">Alpha runs on Universe members and on open positions. Each session its first matching rule gives a symbol one insight. Portfolio rules read that insight as <span class="ns">cand</span>:</p>
+<table style="border-collapse: collapse; width: 100%; font-size: 13px">
+<thead><tr style="background: #F5F6F7"><th class="td h" scope="col">Portfolio reads</th><th class="td h" scope="col">Set in Alpha by</th><th class="td h" scope="col">In this strategy (rule a1)</th></tr></thead>
+<tbody>
+<tr><td class="td mono" style="font-weight: 600">cand.direction</td><td class="td mono">direction</td><td class="td">up. Only up is supported: Check refuses down and flat (ADR 0011).</td></tr>
+<tr><td class="td mono" style="font-weight: 600">cand.confidence</td><td class="td mono">confidence</td><td class="td"><span class="mono">row.rs_rating ÷ 100</span></td></tr>
+<tr><td class="td mono" style="font-weight: 600">cand.weight</td><td class="td mono">weight</td><td class="td">Not set, so rules that read it see unknown</td></tr>
+<tr><td class="td mono" style="font-weight: 600">cand.setup</td><td class="td mono">setup</td><td class="td">a1, the rule id, because no setup is named. After the buy fills it becomes <span class="mono">pos.entry_setup</span> (ADR 0040).</td></tr>
+</tbody>
+</table>
+<div style="background: #EEF0F2; border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px">
+<div style="font-weight: 600">How long an insight lives</div>
+<div style="color: #4A525C">An insight lives <span class="mono">period_days</span> sessions: 5 in a1. It stays alive after the symbol leaves the Universe, and Portfolio still sees it in <span class="mono">cand</span>.</div>
+<div style="color: #4A525C">To act when a symbol leaves, write a Portfolio rule on <span class="mono">row.in_universe</span>:</div>
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: #FFFFFF; border: 1px solid #DDE1E6; border-radius: 6px; padding: 8px 10px">
+<span class="mono">when pos.is_open and not row.in_universe → exit</span>
+<button class="btn" type="button">Add this rule to Portfolio</button>
+</div>
+</div>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; border-top: 1px solid #EEF0F2; padding-top: 12px">
+<div style="display: flex; align-items: center; gap: 8px; color: #4A525C"><span>Last run, 2025-03-14: 3 insights reached Portfolio</span><span class="tag" style="background: #FFF4E5; color: #7A4100">Example values</span></div>
+<div style="display: flex; gap: 14px"><a href="#alpha">Open Alpha rules</a><a href="Main.html" target="_self">Open Portfolio rules</a></div>
+</div>
+</section>
+</div>
+
+</div>
+
+<script>{addEventListener('message',e=>{if(e.data&&e.data.hint!==undefined)document.body.classList.toggle('hint',!!e.data.hint)});}</script>
+</body></html>

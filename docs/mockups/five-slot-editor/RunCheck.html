@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Run backtest: fix 2 problems</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F5F6F7}
+a{color:#2F5BD3}a:hover{color:#1F3F99}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
+.h{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#5F6873;margin:0}
+.panel{background:#FFFFFF;border:1px solid #DDE1E6;border-radius:8px}
+.btn{font:inherit;font-weight:500;font-size:13px;min-height:36px;padding:0 14px;border-radius:6px;border:1px solid #CBD1D8;background:#FFFFFF;color:#16191D;display:inline-flex;align-items:center;gap:8px;text-decoration:none;cursor:pointer;box-sizing:border-box}
+.tag{display:inline-block;padding:1px 6px;border-radius:4px;font-size:11px;font-weight:500;background:#EEF0F2;color:#4A525C;white-space:nowrap}
+.navlink{color:#4A525C;text-decoration:none;padding:6px 10px;border-radius:6px;font-weight:500}
+.field{font:inherit;font-size:13px;height:36px;border:1px solid #DDE1E6;border-radius:6px;padding:0 10px;background:#F5F6F7;color:#5F6873;box-sizing:border-box;width:100%}
+</style>
+
+<style>a[href^="javascript"]{cursor:default}a[href$=".html"],a[href*=".html#"]{outline:2px dashed transparent;transition:outline-color .2s}body.hint a[href$=".html"],body.hint a[href*=".html#"]{outline-color:#F2A900;outline-offset:2px}</style>
+</head><body>
+<div style="font-family: Inter, system-ui, sans-serif; color: #16191D; font-size: 13px; line-height: 1.45; background: #F5F6F7; min-height: 960px; position: relative">
+
+<div aria-hidden="true">
+<header style="background: #FFFFFF; border-bottom: 1px solid #DDE1E6; display: flex; align-items: center; gap: 24px; padding: 8px 20px">
+<strong style="font-size: 14px; font-weight: 700">SigmaRail Studio</strong>
+<span class="navlink">Market</span><span class="navlink">Screens</span><span class="navlink" style="background: #EEF0F2; color: #16191D">Strategies</span><span class="navlink">Backtests</span>
+</header>
+<div style="padding: 16px 24px; display: flex; justify-content: space-between; align-items: center">
+<div style="font-size: 20px; font-weight: 600">Breakout with buy stops</div>
+<span class="btn" style="background: #2F5BD3; border-color: #2F5BD3; color: #FFFFFF">Run backtest</span>
+</div>
+<div style="padding: 0 24px; display: flex; flex-direction: column; gap: 16px">
+<div class="panel" style="height: 84px"></div>
+<div class="panel" style="height: 96px"></div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px"><div class="panel" style="height: 300px"></div><div class="panel" style="height: 300px"></div><div style="height: 300px; background: #EEF0F2; border-radius: 8px"></div></div>
+<div class="panel" style="height: 220px"></div>
+</div>
+</div>
+
+<div style="position: absolute; inset: 0; background: rgba(22, 25, 29, 0.45)"></div>
+
+<section role="dialog" aria-modal="true" aria-labelledby="rb-title" style="position: absolute; top: 96px; left: 50%; transform: translateX(-50%); width: min(640px, calc(100% - 32px)); box-sizing: border-box; background: #FFFFFF; border-radius: 12px; box-shadow: 0 16px 48px rgba(22, 25, 29, 0.24); padding: 22px 24px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px">
+<div>
+<p class="h">Breakout with buy stops</p>
+<h2 id="rb-title" style="margin: 2px 0 0; font-size: 18px; font-weight: 600">Run backtest</h2>
+</div>
+<a class="btn" href="Main.html" target="_self" aria-label="Close" style="padding: 0 10px"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3 L11 11 M11 3 L3 11" stroke="#4A525C" stroke-width="1.8" stroke-linecap="round"></path></svg></a>
+</div>
+
+<div role="alert" style="background: #FDECEA; border: 1px solid #F1B8B2; border-radius: 8px; padding: 12px 14px">
+<div style="font-size: 15px; font-weight: 600; color: #8A1C12">Fix 2 problems to run</div>
+<div style="color: #4A525C">Your draft is saved. Problems only block runs.</div>
+</div>
+
+<ol style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px">
+<li style="border: 1px solid #DDE1E6; border-radius: 8px; padding: 12px 14px; display: flex; gap: 12px">
+<span style="flex: none; width: 22px; height: 22px; border-radius: 11px; background: #B42318; color: #FFFFFF; font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center">1</span>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+<div style="font-size: 12px; color: #5F6873">3 Portfolio · Allocation limits</div>
+<div style="font-weight: 600">Above Max weight is not chosen</div>
+<div style="color: #4A525C">Choose whether a target above Max weight (25%) is clipped to it or skipped.</div>
+<div style="display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin-top: 4px"><a class="btn" href="Main.html" target="_self">Go to Allocation limits</a><a href="#adr-0073" style="font-size: 12px">ADR 0073</a></div>
+</div>
+</li>
+<li style="border: 1px solid #DDE1E6; border-radius: 8px; padding: 12px 14px; display: flex; gap: 12px">
+<span style="flex: none; width: 22px; height: 22px; border-radius: 11px; background: #B42318; color: #FFFFFF; font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center">2</span>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+<div style="font-size: 12px; color: #5F6873">5 Execution · Rules</div>
+<div style="font-weight: 600">No Execution rule for sell orders</div>
+<div style="color: #4A525C">Sells come from Portfolio p1 and Risk r0, r3 and r4. Add a rule that matches every sell.</div>
+<div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 4px"><a class="btn" href="Execution.html" target="_self">Go to Execution</a><button class="btn" type="button">Add a catch-all sell rule</button><a href="#adr-0072" style="font-size: 12px; margin-left: 6px">ADR 0072</a></div>
+</div>
+</li>
+</ol>
+
+<fieldset disabled style="border: 1px solid #EEF0F2; border-radius: 8px; margin: 0; padding: 12px 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px">
+<legend class="h" style="padding: 0 4px">Run settings, available once the problems are fixed</legend>
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #5F6873">From<input class="field" type="text" placeholder="Start date"></label>
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #5F6873">To<input class="field" type="text" placeholder="End date"></label>
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #5F6873">Starting cash<input class="field" type="text" placeholder="Amount"></label>
+</fieldset>
+
+<div style="display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; border-top: 1px solid #EEF0F2; padding-top: 14px">
+<a class="btn" href="Main.html" target="_self">Cancel</a>
+<button class="btn" type="button" disabled style="background: #DDE1E6; border-color: #DDE1E6; color: #4A525C; cursor: not-allowed">Run backtest</button>
+</div>
+</section>
+</div>
+
+<script>{addEventListener('message',e=>{if(e.data&&e.data.hint!==undefined)document.body.classList.toggle('hint',!!e.data.hint)});}</script>
+</body></html>
