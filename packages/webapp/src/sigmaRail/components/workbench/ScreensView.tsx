@@ -2,16 +2,13 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import type { ChartOrigin } from "../../routes";
 import { savedScreenNotice } from "../../lib/screenStart";
-import { useQuery, useMutation } from "@tanstack/react-query";
-import {
-  fetchTemplate,
-  createSavedScreen,
-  updateSavedScreen,
-} from "../../api/screens";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { createSavedScreen, updateSavedScreen } from "../../api/screens";
 import {
   SAVED_SCREENS_QUERY,
   SCREEN_FIELDS_QUERY,
   SCREEN_TEMPLATES_QUERY,
+  screenTemplateDetailQuery,
 } from "../../lib/screenCatalogQueries";
 import { RequestError, useSlowPending } from "../RequestState";
 import { InlineScreenerPanel, type OriginScreen } from "./InlineScreenerPanel";
@@ -19,6 +16,7 @@ import { SaveScreenDialog } from "./SaveScreenDialog";
 import type {
   IrWhereNode,
   SavedScreen,
+  ScreenTemplateDetail,
   ScreenTemplateSummary,
   UniverseQueryV1,
 } from "../../types";
@@ -53,7 +51,16 @@ interface ScreensViewProps {
    * sends it (#515).
    */
   loadedScreen?: SavedScreen | null;
+  /**
+   * The address names a saved screen Studio is still looking up (`?screen=`). Until it arrives
+   * the page runs nothing and says it is loading, rather than running the default template (#416).
+   */
+  savedScreenPending?: boolean;
 }
+
+/** Where the panel's spec came from: a template (`t:<id>`) or a saved screen (`s:<id>`). */
+const templateSource = (id: string) => `t:${id}`;
+const savedSource = (id: string | number) => `s:${id}`;
 
 export function ScreensView({
   initialTemplateId = "minervini_trend_template",
@@ -68,7 +75,9 @@ export function ScreensView({
   onAsOfChange,
   initialWhere,
   loadedScreen = null,
+  savedScreenPending = false,
 }: ScreensViewProps) {
+  const queryClient = useQueryClient();
   const [selectedTemplateId, setSelectedTemplateId] = useState(initialTemplateId);
   const [asOfDate, setAsOfDate] = useState(initialAsOfDate);
 
@@ -93,11 +102,15 @@ export function ScreensView({
     [templatesQuery.data],
   );
 
+  // Which custom saved screen (if any) is loaded → Save overwrites it instead of creating new.
+  const [activeSaved, setActiveSaved] = useState<SavedScreen | null>(loadedScreen);
+  // A saved screen named by the address and not yet known: nothing else loads meanwhile (#416).
+  const savedLoading = savedScreenPending && !loadedScreen && !activeSaved;
+
+  // The template's definition is only needed when no saved screen is shown.
   const templateDetailQuery = useQuery({
-    queryKey: ["screen-template-detail", selectedTemplateId],
-    queryFn: () => fetchTemplate(selectedTemplateId),
-    enabled: !!selectedTemplateId,
-    staleTime: 600_000,
+    ...screenTemplateDetailQuery(selectedTemplateId),
+    enabled: !!selectedTemplateId && !loadedScreen && !savedLoading,
   });
 
   const fieldsQuery = useQuery({
@@ -113,16 +126,28 @@ export function ScreensView({
 
   // inlineSpec is the live spec the panel is editing (from template or loaded screen).
   const [inlineSpec, setInlineSpec] = useState<UniverseQueryV1 | null>(loadedScreen?.spec ?? baseSpec);
-  // Which custom saved screen (if any) is loaded → Save overwrites it instead of creating new.
-  const [activeSaved, setActiveSaved] = useState<SavedScreen | null>(loadedScreen);
+  // The screen inlineSpec was loaded from. While it is not the screen chosen, the chosen screen's
+  // definition is still on its way and the panel runs nothing (#416).
+  const [inlineFrom, setInlineFrom] = useState<string | null>(
+    loadedScreen ? savedSource(loadedScreen.id) : baseSpec ? templateSource(selectedTemplateId) : null,
+  );
 
   // This view remounts on every tab switch; the screen Studio has loaded comes back with it
   // rather than the default template (#515). A screen loaded from the address arrives the same way.
   const loadedId = loadedScreen ? String(loadedScreen.id) : null;
+  const previousLoadedId = useRef(loadedId);
   useEffect(() => {
-    if (!loadedScreen || String(activeSaved?.id ?? "") === loadedId) return;
+    const hadLoaded = previousLoadedId.current;
+    previousLoadedId.current = loadedId;
+    // Studio let the loaded screen go: the selected template is the screen again, once it is known.
+    if (!loadedScreen) {
+      if (hadLoaded) setActiveSaved(null);
+      return;
+    }
+    if (String(activeSaved?.id ?? "") === loadedId) return;
     setActiveSaved(loadedScreen);
     setInlineSpec(loadedScreen.spec);
+    setInlineFrom(savedSource(loadedScreen.id));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadedId]);
 
@@ -132,6 +157,7 @@ export function ScreensView({
     // template comes back.
     if (baseSpec && !loadedId) {
       setInlineSpec(baseSpec);
+      setInlineFrom(templateSource(selectedTemplateId));
       setActiveSaved(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -168,13 +194,21 @@ export function ScreensView({
       setSavedNotice(null);
       setActiveSaved(null);
       setSelectedTemplateId(id);
+      // A template already fetched shows at once; otherwise the panel waits for it.
+      const cached = queryClient.getQueryData<ScreenTemplateDetail>(screenTemplateDetailQuery(id).queryKey);
+      if (cached?.spec) {
+        setInlineSpec(cached.spec);
+        setInlineFrom(templateSource(id));
+      }
       onSavedScreenChange?.(null);
       onTemplateChange?.(id);
     },
-    [onSavedScreenChange, onTemplateChange],
+    [onSavedScreenChange, onTemplateChange, queryClient],
   );
 
   // ---- Load a saved screen (system template or custom) ----
+  // A load is not an edit: Studio is told which screen was chosen, not handed its spec as a
+  // change, so the address carries the screen's reference rather than its tree (#417).
   const handleSelectSaved = useCallback(
     (screen: SavedScreen) => {
       setSavedNotice(null);
@@ -186,7 +220,7 @@ export function ScreensView({
         onTemplateChange?.(String(screen.id));
         if (screen.spec) {
           setInlineSpec(screen.spec);
-          onSpecChange?.(screen.spec);
+          setInlineFrom(templateSource(String(screen.id)));
         }
       } else {
         setActiveSaved(screen);
@@ -194,10 +228,10 @@ export function ScreensView({
         setSelectedTemplateId((cur) => cur || initialTemplateId);
         onSavedScreenChange?.(screen);
         setInlineSpec(screen.spec);
-        onSpecChange?.(screen.spec);
+        setInlineFrom(savedSource(screen.id));
       }
     },
-    [initialTemplateId, onSavedScreenChange, onSpecChange, onTemplateChange],
+    [initialTemplateId, onSavedScreenChange, onTemplateChange],
   );
 
   // ---- Save dialog state ----
@@ -235,6 +269,7 @@ export function ScreensView({
     },
     onSuccess: (screen) => {
       setActiveSaved(screen);
+      setInlineFrom(savedSource(screen.id));
       // Studio keeps the saved screen loaded across tab switches and in the address.
       onSavedScreenChange?.(screen);
       setSaveOpen(false);
@@ -259,6 +294,28 @@ export function ScreensView({
     { key: "saved", what: "Could not load your saved screens", waiting: "your saved screens", query: savedScreensQuery },
     { key: "template", what: "Could not load the chosen screen", waiting: "the chosen screen", query: templateDetailQuery },
   ];
+  // The screen shown, by name and kind (#417), and the one still loading, if any (#416).
+  const templateLabel = (id: string) =>
+    templates.find((t) => t.id === id)?.label ??
+    (id === selectedTemplateId ? templateDetailQuery.data?.label : undefined) ??
+    savedScreens.find((s) => s.is_system && String(s.id) === id)?.name ??
+    id;
+  const shownSaved = activeSaved ?? loadedScreen;
+  // The chosen template's definition has not arrived (still loading, or failed).
+  const templateMissing = !shownSaved && Boolean(selectedTemplateId) && inlineFrom !== templateSource(selectedTemplateId);
+  const loadingScreen = savedLoading
+    ? "the saved screen"
+    : loadedScreen && inlineFrom !== savedSource(loadedScreen.id)
+      ? loadedScreen.name
+      : templateMissing && !templateDetailQuery.isError
+        ? templateLabel(selectedTemplateId)
+        : null;
+  // A template that failed to load shows no spec, never the previous screen's under its name: the
+  // page says what failed with a Retry, and only a tree the address carries can run (#416).
+  const panelSpec = templateMissing && templateDetailQuery.isError ? null : inlineSpec;
+  const screenName = shownSaved ? shownSaved.name : selectedTemplateId ? templateLabel(selectedTemplateId) : null;
+  const screenKind = shownSaved ? (shownSaved.is_shared ? "Shared screen" : "Saved screen") : screenName ? "System template" : null;
+
   const failedRequests = pageRequests.filter((r) => r.query.isError);
   const waitingFor = pageRequests.filter((r) => r.query.isLoading).map((r) => r.waiting);
   const slowPage = useSlowPending(waitingFor.length > 0);
@@ -302,7 +359,7 @@ export function ScreensView({
           </div>
         ) : null}
         <InlineScreenerPanel
-          spec={inlineSpec}
+          spec={panelSpec}
           activePresetId={null}
           asOf={asOfDate}
           onAsOfChange={(d) => {
@@ -345,6 +402,9 @@ export function ScreensView({
           initialViewMode={initialViewMode}
           onViewModeChange={onViewModeChange}
           initialWhere={initialWhere}
+          screenName={screenName}
+          screenKind={screenKind}
+          loadingScreen={loadingScreen}
         />
       <SaveScreenDialog
         open={saveOpen}

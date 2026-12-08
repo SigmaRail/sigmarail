@@ -63,8 +63,8 @@ async function useInStrategy() {
   // The template's spec arrives later; it must not replace the loaded screen.
   await new Promise((resolve) => setTimeout(resolve, 50));
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: /Actions/ }));
-  await user.click(await screen.findByRole("menuitem", { name: "Use in strategy" }));
+  // Next to the screen's name, not only inside a menu (#417).
+  await user.click(screen.getByRole("button", { name: "Use in strategy" }));
 }
 
 describe("Use in strategy sends the loaded screen (#515)", () => {

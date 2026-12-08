@@ -59,12 +59,8 @@ export function V3RuleListEditor({
 
   return (
     <section aria-label={`${slot} rules`} className="space-y-2">
-      <header className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">Rules</h3>
-        <p className="text-[11px] text-ink-muted">
-          Runs for {slotMeta.decision_unit}. No matching rule means <strong>{slotMeta.no_match}</strong>.
-        </p>
-      </header>
+      {/* The slot header above says what the rules run for and what no match means (#625). */}
+      <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">Rules</h3>
       <V3DiagnosticList diagnostics={diagnostics.filter((d) => d.path === path)} />
 
       {rules.length === 0 ? <p className="text-[11px] italic text-ink-muted">No rules yet.</p> : null}

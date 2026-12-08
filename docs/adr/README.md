@@ -52,6 +52,10 @@ Built: `yes`, `partly` or `no`, with the pull requests that built it and the iss
 | [0045](0045-group-limits.md) | Allocation can cap positions and weight per group, such as a sector | Accepted | partly (#232; Studio editor #230) | allocation `groups`, sector or industry limits, top N per group |
 | [0054](0054-slot-authoring-facts.md) | Studio's slot authoring is built from Spec facts: slot jobs, condition trees, requirements and methods | Accepted; partly deferred by 0064 | partly (#278); rest deferred | slot headers, condition display, per-condition funnels or ticker checks, required-rule checks, method or recipe catalogs, agent rule proposals |
 | [0058](0058-entry-values.md) | Positions keep values the author names, frozen at each entry | Accepted (2026-12-04, #277), by the Lead (ADR 0048) | no (#271) | `entry_values`, `first_entry`/`last_entry` namespaces, values at entry, entry pivots, `pos.sessions_since_entry` timing |
+| [0073](0073-max-weight-overflow.md) | The author chooses whether a target above `max_weight` is clipped or skipped | Accepted | — | allocation `max_weight`, `max_weight_overflow`, `capped_max_weight`, sizing above a per-name cap |
+| [0075](0075-insight-age.md) | Rules read how many sessions ago the candidate's insight was set: `cand.sessions_since_insight` | Accepted (2026-12-08, #652) | — | `cand` fields, insight age, stale signals, `period_days`, Portfolio entry guards |
+| [0076](0076-allocation-limits-read-market.md) | Allocation limits can read the market and the regime | Proposed | — | allocation limits, `mkt` or `regime` in `max_exposure`, `max_positions`, `max_weight`, `cash_buffer` or group limits, regime-scaled exposure |
+| [0077](0077-allocation-tie-break.md) | The author states the last allocation tie-break | Proposed | — | allocation `order_by`, ties, `row.ticker`, `order_by_not_unique` |
 
 ### Expressions and queries
 
@@ -65,6 +69,7 @@ Built: `yes`, `partly` or `no`, with the pull requests that built it and the iss
 | [0041](0041-holding-ranks.md) | A holding outside the universe is ranked against the universe's population | Accepted | yes (#170) | `rank` for held symbols, hold buffers, the capture's held rows |
 | [0043](0043-as-raw-conversion.md) | `as_raw` converts an adjusted price to the data date's traded price | Accepted | yes (#221) | price bases, order prices from history or adjusted fields, pivots |
 | [0049](0049-raw-history-inputs.md) | A history input may read raw prices when its result carries no price basis | Accepted | yes (#219) | `raw` fields inside `lag`, `window`, `count`, `since` or `value_at`; price-level history |
+| [0071](0071-screener-source-reads-sibling-tables.md) | The version 3 `screener` source reads the screener's sibling tables, so a built-in screen is a Universe query | Accepted | — | the `screener` source and `row` catalog, screener sibling tables, joins in query or range lowering, screen → version 3 conversion, "Use in strategy" |
 | [0055](0055-screen-metric-facts.md) | Rules read a declared screen's daily components as of the data date | Accepted; deferred by 0064 | deferred | the `screens` block, the `scr` namespace, breadth or screen-count gates in rules |
 
 ### Runs and execution
@@ -77,6 +82,9 @@ Built: `yes`, `partly` or `no`, with the pull requests that built it and the iss
 | [0028](0028-resting-session-orders.md) | Resting session orders: buy stops at a pivot and limit targets | Accepted (refined by 0050) | yes (#235) | Execution order types, sessions, fill models, entry stops |
 | [0046](0046-cost-expressions.md) | A run's costs and fill limit are expressions over each fill | Accepted | yes (#242) | run cost model, slippage, commissions and fees, participation limits, the fill model |
 | [0050](0050-order-side.md) | Execution rules read the order's side | Accepted | yes (#235) | Execution rules, `order` fields, buy-only order types, sizing of stop or limit orders |
+| [0072](0072-execution-covers-every-side.md) | Validation checks that Execution always matches a buy and a sell; a rule places one order | Accepted | — | Execution rules, `uncovered_side`, `multiple_orders`, `NotRunnable`, Execution coverage in Validate |
+| [0078](0078-entry-stop-lifetime-and-price.md) | An entry stop rests one session at an authored raw price; the trace states gap fills | Accepted (2026-12-08, #654) | — | entry stops, buy stops at a pivot, how long an entry order lives, pivot price sources, gap-up fills, `entry_fill` in the trace |
+| [0079](0079-pending-orders-as-rules.md) | Execution rules decide what happens to a pending order | Proposed | — | the pending-order skip, `order.pending_*` fields, `keep_order`/`cancel_order`, cancel and replace |
 | [0061](0061-run-facts-and-tab-readers.md) | A run's session record is projected into queryable run facts; one reader serves Studio and MCP | Accepted (2026-12-04, #325); partly deferred by 0064 | partly (#327, #329); #330, #331 open; rest deferred | backtest results, `run_session`/`run_slot_row`/`run_position`/`run_order`, stop levels in the trace, Backtest view, MCP report tools, `strategy_run_artifacts` |
 | [0062](0062-stored-condition-results.md) | Per-ticker condition results are stored per session like screen membership, for previews before a run | Accepted (2026-12-04, #325); deferred by 0064 | deferred | Universe and Alpha previews, `condition_results`, per-ticker/per-date/run-only conditions, per-condition funnels |
 
@@ -113,3 +121,4 @@ Built: `yes`, `partly` or `no`, with the pull requests that built it and the iss
 | [0029](0029-application-boundaries.md) | One application service, one MCP, one library per layer | Accepted | partly (#331) | where SigmaRail code goes, backend, MCP, UI, worker, anything under `studio/` |
 | [0038](0038-v3-validate-in-mcp.md) | SigmaRail MCP validates a version 3 document without saving; the schema 2 tools are removed | Accepted | no (#123) | MCP validate or lint tools, schema 2 MCP tools, diagnostics outside Save |
 | [0069](0069-stock-summary-reader.md) | One reader returns a stock's stored summary as of a date, for one ticker or a list | Proposed | — | `sigmarailStockSummaries`, stock summary or snapshot readers, Watchlists and the summary panel's data, stock-overview |
+| [0074](0074-serve-v3-examples.md) | The Spec ships its version 3 examples; one GraphQL field and MCP tool serve them | Accepted (2026-12-08, #652) | — | `examples/v3` and its manifest, Spec package data, `sigmarailStrategyExamples`, `GetSigmaRailStrategyExamples`, starting a strategy from an example |

@@ -43,6 +43,6 @@ describe("starting a screen (#554)", () => {
   );
 
   it("confirms where a saved screen is found again", () => {
-    expect(savedScreenNotice("Momentum")).toBe("Saved “Momentum”. Find it again under Actions → Load screen → Saved.");
+    expect(savedScreenNotice("Momentum")).toBe("Saved “Momentum”. Find it again under Load screen → Saved.");
   });
 });

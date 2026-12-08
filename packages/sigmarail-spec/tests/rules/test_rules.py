@@ -370,6 +370,25 @@ def test_every_action_is_allowed_in_exactly_one_slot():
     }
 
 
+# ADR 0011: version 1 is long only. down and flat still parse, but validation rejects them at the rule.
+@pytest.mark.parametrize("direction", ["down", "flat"])
+def test_short_and_flat_insights_are_rejected_at_the_rule(direction):
+    rules = [
+        rule("a1", TRUE, {"type": "insight", "direction": "up", "period_days": lit(1)}),
+        rule("a2", TRUE, {"type": "insight", "direction": direction, "period_days": lit(1)}),
+    ]
+    found = validate_rules([parse_rule(r) for r in rules], "alpha", CATALOG)
+    assert [(d.code, d.path, d.message, d.rule_id) for d in found] == [(
+        "unsupported_direction", "rules[1].then[0].direction",
+        "Short and flat insights are not supported in version 1 (ADR 0011)", "a2",
+    )]
+
+
+def test_an_up_insight_has_no_direction_diagnostic():
+    rules = [rule("a1", TRUE, {"type": "insight", "direction": "up", "period_days": lit(1)})]
+    assert _codes(rules, "alpha") == []
+
+
 def test_when_must_be_bool():
     assert _codes([rule("r", ref("row", "rs"), {"type": "include"})], "universe") == [
         ("type_mismatch", "rules[0].when"),
