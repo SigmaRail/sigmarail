@@ -44,16 +44,14 @@ The root `spec/` contains SigmaRail implementation manifests. The package's
 
 ## Working and validation rules
 
-- The primary checkout (`~/FinanceProjects/sigmarail`) stays clean on `main`: only fast-forward
-  it to `origin/main`. Do not edit, commit or switch branches there; the local Docker dev stack
-  builds from it, and several sessions may share it.
-- Do branch work in a per-task Git worktree outside the repository, at
-  `~/FinanceProjects/.worktrees/sigmarail-<branch>`, created from `origin/main`. Remove it with
-  `git worktree remove` once its PR merges or closes.
+- This Mac is staging, not production. The main checkout (`~/FinanceProjects/sigmarail`) is the
+  one shared work folder: it holds the current goal's branch, and the staging stack and port 4300
+  run from it ([ADR 0085](docs/adr/0085-standing-team-and-live-review.md) rule 7). Only the Lead
+  switches its branch. Per-task worktrees are retired.
 - Change `main` only through a pull request; `main` requires the `ci-ok` check.
-- Nothing machine-wide may point into a worktree: no editable installs, launch agents or Compose
-  stacks run from one, and no absolute paths into one are committed.
-- Worktrees share the stash. Do not use bare `git stash`; set work aside with a temporary commit.
+- No absolute paths into the work folder are committed.
+- The work folder is shared. Do not use `git stash`, `git add -A`, `git commit -a`, `git reset`
+  or `git checkout -- .`; commit only your own paths.
 - Preserve existing changes and inspect status before editing or committing.
 - Follow the nearest component guidance and existing focused validation commands. Tests use
   synthetic data and never touch production ClickHouse. No live broker actions.
@@ -67,7 +65,8 @@ A small standing team, one session per role ([ADR 0085](docs/adr/0085-standing-t
 amending [ADR 0065](docs/adr/0065-two-issue-threads-and-owner-approvals.md)):
 
 - **Lead:** holds the only queue, runs the `cycle` and `research-cycle` skills, gives each role its
-  next item, owns the goal's branch, worktree and pull request, pushes and merges. Never builds.
+  next item, owns the goal's branch, the work folder and the pull request, pushes, merges and rebuilds
+  staging. Never builds.
 - **Area developers:** one per code area, never two in one area: UI (`packages/webapp/`); Spec and backend (`packages/sigmarail-spec/`, `packages/backend/apps/sigmarail_bridge/`); MCP (`packages/mcp-server/`); data (`src/sigmarail/`); LEAN runtime (`src/sigmarail_lab/`, `trading_lab/`, the Lean fork). The paths in `SOURCES` (`packages/sigmarail-spec/tools/build.py`) count as one area. The Lead starts
   one when that area has queued work, paced to the Mac's load. Each follows the `quant-developer`
   or `data-engineer` playbook.
@@ -82,8 +81,8 @@ validator) is dormant until the Lead runs a research cycle. In flight at once: o
 and one goal. Every role follows these rules:
 
 - **One goal at a time** (ADR 0085 rule 7). The Lead picks one issue, or a group that lands as one
-  pull request, claims its first issue (which creates the goal branch and the shared worktree
-  `~/FinanceProjects/.worktrees/sigmarail-<goal branch>`), and opens the draft pull request at its first push.
+  pull request, claims its first issue (which creates the goal branch), switches the work folder
+  `~/FinanceProjects/sigmarail` to it, and opens the draft pull request at its first push.
   Developers on the goal work in that folder, each only in its own area's files. Commit only your
   own paths (`git commit -- <your files>`; never `git add -A` or `git commit -a`). Developers never
   push, merge or touch the pull request; the Lead pushes at review checkpoints and when CI is
@@ -94,8 +93,8 @@ and one goal. Every role follows these rules:
 - **Role files are playbooks.** Follow your `.claude/agents/` file for the step you are on. Run
   checks as fresh subagents given only their brief; never check your own work in your own
   context.
-- **Review live on port 4300.** It serves one branch's Vite dev server against the live backend,
-  at turnip:8445 on the tailnet (#690). It serves the goal worktree, so every change shows live.
+- **Review live on port 4300.** It serves the work folder's Vite dev server against the staging
+  backend, at turnip:8445 on the tailnet (#690), so the owner and every role see one build.
   When a change has something to see, message the reviewers: the Product designer always, the
   Architect for Spec or record text, the Lead in one line. Reviewers reply to the developer within
   the hour; fix live and ping again. The pull request's sign-off checklist: the designer's usable,
@@ -105,9 +104,9 @@ and one goal. Every role follows these rules:
   role within minutes; the Lead never builds.
 - **No one waits on the owner.** Decide, act, and report what you did. Never end a turn waiting:
   record what is held and why, and carry on.
-- **Claim before you start.** The Lead claims a goal, and the Architect a record, with
-  `scripts/agent-board.py claim <issue> <type>/<issue>-<slug> --session "<role>: <item>" --area
-  <area>`. It creates the branch and worktree and fails if the issue is taken. Session names stay out of issues, pull requests and commits, because the repository is
+- **Claim before you start.** The Lead claims a goal with `scripts/agent-board.py claim <issue>
+  <type>/<issue>-<slug> --session "Lead: <goal>" --area <area>`. It creates the branch and fails if
+  the issue is taken; remove the worktree it also creates (per-task worktrees are retired). Session names stay out of issues, pull requests and commits, because the repository is
   public.
 - **Deliver to the goal.** A developer is done with its part when focused tests pass locally,
   its paths are committed, and its reviewers say usable; it tells the Lead with the status block.
@@ -130,8 +129,7 @@ containers must be recognisable and removable without touching the live stack.
   `clickhouse` (pytest's ClickHouse, project `sigmarail-test-clickhouse-<pid>`) and `e2e`
   (project `sigmarail-test-e2e`, `deploy/compose.e2e.yml`).
 - Test stacks are temporary: no named volumes, no fixed host ports except the e2e UI (4310),
-  and they are torn down when the run ends. They are the one exception to "no Compose stacks
-  run from a worktree".
+  and they are torn down when the run ends.
 - One test stack at a time. Local runs (`scripts/e2e-local.sh`, `scripts/lean-smoke-local.sh`)
   refuse to start while a test or LEAN container runs; CI's e2e jobs wait for the slot instead
   (`SIGMARAIL_TEST_SLOT_WAIT`), up to 15 minutes.
@@ -152,10 +150,12 @@ containers must be recognisable and removable without touching the live stack.
   `docker exec sigmarail-data-updater-1 python -c "from sigmarail.database import get_client; ..."`.
   Never use stored credentials. Production also holds views defined in no source file; audit
   `system.tables` as well as the repository.
-- Deploys are automatic: the launchd agent `org.sigmarail.operator` runs
-  `scripts/deploy-on-merge.sh` every two minutes and redeploys what merged to `main`. Don't rebuild
-  live services by hand; run that script instead. See
-  [`docs/PRODUCTION_COORDINATOR.md`](docs/PRODUCTION_COORDINATOR.md).
+- This Mac runs staging; production will run later on another host. The deploy-on-merge agent
+  (`org.sigmarail.operator`, [`docs/PRODUCTION_COORDINATOR.md`](docs/PRODUCTION_COORDINATOR.md))
+  is paused. The Lead rebuilds the staging services from the work folder when a goal changes
+  backend code, after checking that no backtest is running:
+  `env -u SIGMARAIL_LEAN_IMAGE SIGMARAIL_BUILD_REVISION=<sha> docker compose -p sigmarail -f
+  deploy/compose.primary.yml up -d --build --no-deps <services>`.
 - Run the lean-smoke tests locally with `scripts/lean-smoke-local.sh [image]`. It uses CI's exact
   command and refuses to start while a test container or LEAN container is running.
 - The LEAN runtime is the fork `SigmaRail/Lean`. Its working branch is `SigmaRail/master`; `master`
