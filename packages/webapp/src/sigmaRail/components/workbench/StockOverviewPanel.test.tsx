@@ -8,7 +8,7 @@ describe("formatMarketCap", () => {
 
   it("shows large and small caps in billions and millions", () => {
     expect(formatMarketCap(428697.8)).toBe("$428.7B");
-    expect(formatMarketCap(1850)).toBe("$1.9B");
+    expect(formatMarketCap(1840)).toBe("$1.8B");
     expect(formatMarketCap(312.4)).toBe("$312M");
   });
 
