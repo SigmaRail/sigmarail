@@ -65,6 +65,7 @@ Built: `yes`, `partly` or `no`, with the pull requests that built it and the iss
 | [0041](0041-holding-ranks.md) | A holding outside the universe is ranked against the universe's population | Accepted | yes (#170) | `rank` for held symbols, hold buffers, the capture's held rows |
 | [0043](0043-as-raw-conversion.md) | `as_raw` converts an adjusted price to the data date's traded price | Accepted | yes (#221) | price bases, order prices from history or adjusted fields, pivots |
 | [0049](0049-raw-history-inputs.md) | A history input may read raw prices when its result carries no price basis | Accepted | yes (#219) | `raw` fields inside `lag`, `window`, `count`, `since` or `value_at`; price-level history |
+| [0071](0071-screener-source-reads-sibling-tables.md) | The version 3 `screener` source reads the screener's sibling tables, so a built-in screen is a Universe query | Accepted | — | the `screener` source and `row` catalog, screener sibling tables, joins in query or range lowering, screen → version 3 conversion, "Use in strategy" |
 | [0055](0055-screen-metric-facts.md) | Rules read a declared screen's daily components as of the data date | Accepted; deferred by 0064 | deferred | the `screens` block, the `scr` namespace, breadth or screen-count gates in rules |
 
 ### Runs and execution
