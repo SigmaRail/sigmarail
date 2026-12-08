@@ -84,4 +84,11 @@ describe("Screens from empty (#554)", () => {
     expect(screen.getByTitle(/Highest first\. Click for lowest first\./)).toBeInTheDocument();
     expect(screen.getByLabelText("Keep the top N stocks each day")).toBeInTheDocument();
   });
+
+  it("runs nothing while a template's spec has not reached the panel yet", async () => {
+    renderPanel(null as unknown as UniverseQueryV1, FILTERED);
+    expect(screen.getByTestId("screen-start")).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(previewIr).not.toHaveBeenCalled();
+  });
 });
