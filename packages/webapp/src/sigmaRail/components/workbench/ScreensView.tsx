@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { Button } from "@sb/webapp-core/components/ui/button";
 import type { ChartOrigin } from "../../routes";
+import { savedScreenNotice } from "../../lib/screenStart";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import {
   fetchTemplates,
@@ -161,8 +163,12 @@ export function ScreensView({
     [onSpecChange],
   );
 
+  // Said once a save succeeds: the name it was saved under and where to find it again (#554).
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+
   const handleSelectTemplate = useCallback(
     (id: string) => {
+      setSavedNotice(null);
       setActiveSaved(null);
       setSelectedTemplateId(id);
       onSavedScreenChange?.(null);
@@ -174,6 +180,7 @@ export function ScreensView({
   // ---- Load a saved screen (system template or custom) ----
   const handleSelectSaved = useCallback(
     (screen: SavedScreen) => {
+      setSavedNotice(null);
       if (screen.is_system) {
         // A system screen id matches a template id → load via template detail.
         setActiveSaved(null);
@@ -234,6 +241,7 @@ export function ScreensView({
       // Studio keeps the saved screen loaded across tab switches and in the address.
       onSavedScreenChange?.(screen);
       setSaveOpen(false);
+      setSavedNotice(savedScreenNotice(screen.name));
       savedScreensQuery.refetch();
     },
     onError: (err: Error) => {
@@ -248,6 +256,23 @@ export function ScreensView({
 
   return (
     <div className="h-full min-h-0 w-full overflow-y-auto overscroll-y-contain bg-canvas">
+        {savedNotice ? (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-2 border-b border-line bg-accent-soft/40 px-3 py-1.5 text-xs text-ink"
+          >
+            <span>{savedNotice}</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-6 px-2 text-xs"
+              onClick={() => setSavedNotice(null)}
+            >
+              Dismiss
+            </Button>
+          </div>
+        ) : null}
         <InlineScreenerPanel
           spec={inlineSpec}
           activePresetId={null}

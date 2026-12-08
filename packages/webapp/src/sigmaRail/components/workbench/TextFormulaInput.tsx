@@ -5,6 +5,7 @@ import {
   validateFilterExpression,
   formatFilterRowToExpression,
 } from "../../lib/formulaParser";
+import { FILTER_FORMULA_EXAMPLE, FILTER_FORMULA_START, PRESET_FORMULA_EXAMPLE } from "../../lib/screenStart";
 import { FieldInfoPopover } from "./FieldInfoPopover";
 import { authenticatedFetch } from "../../api/authenticatedFetch";
 
@@ -53,7 +54,7 @@ export function TextFormulaInput({
   title = "Filter & Formula Builder",
 }: TextFormulaInputProps) {
   const [expression, setExpression] = useState(() => {
-    return initialRow ? formatFilterRowToExpression(initialRow) : "px.close > px.sma50d";
+    return initialRow ? formatFilterRowToExpression(initialRow) : FILTER_FORMULA_START;
   });
 
   const [activeSuggestionIdx, setActiveSuggestionIdx] = useState(0);
@@ -219,7 +220,7 @@ export function TextFormulaInput({
           onClick={(e) => setCursorPos((e.target as HTMLInputElement).selectionStart || 0)}
           onKeyUp={(e) => setCursorPos((e.target as HTMLInputElement).selectionStart || 0)}
           onKeyDown={handleKeyDown}
-          placeholder="e.g. (px.close - px.sma50d) / px.atr_14 >= 2.0"
+          placeholder={FILTER_FORMULA_EXAMPLE}
           className="w-full rounded border border-line bg-surface-sunk px-3 py-1.5 font-mono text-[11.5px] text-ink focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/40"
           autoFocus
         />
@@ -345,7 +346,7 @@ export function TextFormulaInput({
                       type="text"
                       value={editingPreset ? editingPreset.expr : newPreset.expr}
                       onChange={(e) => setNewPreset({ ...newPreset, expr: e.target.value })}
-                      placeholder="e.g. close > high[-1]"
+                      placeholder={PRESET_FORMULA_EXAMPLE}
                       className="w-full rounded border border-line bg-surface px-2 py-1.5 text-[11px] font-mono text-ink"
                       disabled={savingPreset}
                     />

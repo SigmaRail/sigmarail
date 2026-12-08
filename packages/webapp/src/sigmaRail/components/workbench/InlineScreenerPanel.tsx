@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import type { ChartOrigin } from "../../routes";
 import { TickerLink } from "../TickerLink";
 import { V3TickerQuickLook } from "../strategyV3/V3TickerQuickLook";
+import { SCREEN_CONTROL_HINTS, screenCanRun } from "../../lib/screenStart";
 import { useQuery } from "@tanstack/react-query";
 import { UniverseTreeEditor, asGroup } from "./UniverseTreeEditor";
 import { MembershipOverTime } from "./MembershipOverTime";
@@ -337,6 +338,14 @@ export function InlineScreenerPanel({
   // Current query spec derived from the screen tree, sort terms, and limit
   const querySpec = buildSpec(spec, stripIds(whereRoot), sortBy, activeLimit);
   const querySpecKey = JSON.stringify(querySpec);
+  // An empty screen nobody loaded doesn't query the whole market (#416, #554): it waits for a
+  // filter, and shows the first steps instead. A loaded screen runs as it came, even with no
+  // filter; once edited down to no filter it waits again. Nothing runs while the tree still lags a
+  // newly loaded spec (the tree is re-synced in an effect, a render later): in that render the
+  // tree is the previous one, often the empty one, which would query the whole market.
+  const treeInSync = editedRef.current || Boolean(initialWhere) || incomingWhere === appliedWhereRef.current;
+  const loaded = Boolean(activePresetId || originScreen || (templateSpec && spec));
+  const canRun = treeInSync && screenCanRun(stripIds(whereRoot), loaded && !editedRef.current);
   // Another date, screen or preset gives other results: a summary left open would describe the old ones (#528).
   useEffect(() => {
     setQuickTickerState(null);
@@ -472,7 +481,7 @@ export function InlineScreenerPanel({
     openSharedPicker({
       use: "sort",
       fields,
-      title: "Choose Sort Key (Field or Expression)",
+      title: "Sort by a field or formula",
       actionLabel: "Sort by this",
       initialFieldName: sortBy[0]?.field ?? null,
       onPick: handleSortPick,
@@ -493,7 +502,7 @@ export function InlineScreenerPanel({
       }
       return null;
     },
-    enabled: Boolean(asOf) && (Boolean(activePresetId) || Boolean(querySpec)),
+    enabled: canRun && Boolean(asOf) && (Boolean(activePresetId) || Boolean(querySpec)),
     staleTime: 30_000,
   });
 
@@ -658,7 +667,7 @@ export function InlineScreenerPanel({
       <div className="flex flex-col gap-2 border-b border-border px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-2">
           <Badge variant="muted" className="shrink-0 px-2 py-0.5 text-[10px] tabular-nums">
-            {previewQuery.isFetching && !previewQuery.data ? "Loading" : `${count} matches`}
+            {!canRun ? "No filter yet" : previewQuery.isFetching && !previewQuery.data ? "Loading" : `${count} matches`}
           </Badge>
           {previewQuery.isFetching && previewQuery.data && (
             <span className="text-[11px] text-muted-foreground animate-pulse">Updating…</span>
@@ -716,17 +725,17 @@ export function InlineScreenerPanel({
         {/* Left: Spec Order By & Limit Controls */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">Sort:</span>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">Sort by:</span>
             <Button
               type="button"
               onClick={handleOpenSortPicker}
               variant="outline"
               size="sm"
               className="h-auto max-w-[300px] gap-1 px-2 py-1 text-[10.5px] font-semibold text-accent"
-              title="Open the shared field/expression browser to set ORDER BY"
+              title={SCREEN_CONTROL_HINTS.sortBy}
             >
               {sortBy.length === 0 ? (
-                <span className="text-ink-muted italic">— pick field or expression —</span>
+                <span className="text-ink-muted italic">Pick how to rank</span>
               ) : (
                 <span className="truncate">{sortBy[0].label ?? sortBy[0].field ?? "expression"}</span>
               )}
@@ -740,20 +749,20 @@ export function InlineScreenerPanel({
             disabled={sortBy.length === 0}
             variant="outline"
             size="sm"
-            className="h-auto gap-1 px-2 py-1 font-mono text-[10.5px] font-semibold"
-            title="Toggle Spec sort direction"
+            className="h-auto gap-1 px-2 py-1 text-[10.5px] font-semibold"
+            title={SCREEN_CONTROL_HINTS.sortDirection(activeSortDir)}
           >
-            <span>{activeSortDir === "desc" ? "DESC" : "ASC"}</span>
+            <span>{activeSortDir === "desc" ? "Highest first" : "Lowest first"}</span>
             <span className="text-accent">{activeSortDir === "desc" ? "▼" : "▲"}</span>
           </Button>
 
           <div className="flex items-center gap-1 border-l border-line pl-2">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">Top:</span>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">Keep top:</span>
             <Select value={String(activeLimit)} onValueChange={(value) => handleLimitChange(Number(value))}>
               <SelectTrigger
                 className="h-8 w-[76px] border-line bg-surface px-2 py-1 font-mono text-[10.5px]"
-                title="ClickHouse Spec limit_per_day"
-                aria-label="Maximum results per day"
+                title={SCREEN_CONTROL_HINTS.keepTop}
+                aria-label={SCREEN_CONTROL_HINTS.keepTop}
               >
                 <SelectValue />
               </SelectTrigger>
@@ -809,6 +818,7 @@ export function InlineScreenerPanel({
       <ScreenerFilterSummary
         where={whereRoot}
         fields={fields}
+        emptyLabel={canRun ? undefined : "No filter yet"}
         editorOpen={criteriaOpen}
         onToggleEditor={() => setCriteriaOpen((open) => !open)}
       />
@@ -843,6 +853,40 @@ export function InlineScreenerPanel({
       </Dialog>
 
       {/* Candidates Results */}
+      {!canRun ? (
+        <section className="mx-3 my-4 rounded-lg border border-dashed border-line p-4 text-sm" data-testid="screen-start">
+          <h3 className="font-semibold text-ink">Start a screen</h3>
+          <p className="mt-1 text-xs text-ink-muted">Results appear once the screen has a filter.</p>
+          <ol className="mt-3 space-y-2 text-xs text-ink">
+            <li className="flex flex-wrap items-center gap-2">
+              <span>1.</span>
+              <Button type="button" size="sm" className="h-7 px-2 text-xs" onClick={() => setCriteriaOpen(true)}>
+                Add a filter
+              </Button>
+              <span className="text-ink-muted">which stocks qualify, e.g. price above its 50-day average</span>
+            </li>
+            <li className="flex flex-wrap items-center gap-2">
+              <span>2.</span>
+              <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={handleOpenSortPicker}>
+                Pick how to rank
+              </Button>
+              <span className="text-ink-muted">the field or formula that orders them</span>
+            </li>
+            <li className="flex flex-wrap items-center gap-2">
+              <span>3.</span>
+              <span className="font-medium">Choose how many to keep</span>
+              <span className="text-ink-muted">with Keep top, above</span>
+            </li>
+          </ol>
+          <p className="mt-3 text-xs text-ink-muted">
+            Or{" "}
+            <Button type="button" variant="link" className="h-auto p-0 text-xs" onClick={() => setPickerOpen(true)}>
+              load a saved screen
+            </Button>
+            .
+          </p>
+        </section>
+      ) : (
       <div className="min-w-0">
         <ScreenerMembershipHistory>
           <MembershipOverTime
@@ -861,7 +905,7 @@ export function InlineScreenerPanel({
         </ScreenerMembershipHistory>
         {previewQuery.isError && (
           <div className="p-4 text-center text-[12px] text-danger">
-            Query failed: {(previewQuery.error as Error)?.message || "Check ClickHouse connection"}
+            The screen could not run: {(previewQuery.error as Error)?.message || "no reason was given"}
           </div>
         )}
         {!previewQuery.isError && rows.length === 0 && !previewQuery.isLoading && (
@@ -945,6 +989,7 @@ export function InlineScreenerPanel({
           />
         ) : null}
       </div>
+      )}
 
       {/* Unified Screen Picker Dialog */}
       <ScreenPickerDialog

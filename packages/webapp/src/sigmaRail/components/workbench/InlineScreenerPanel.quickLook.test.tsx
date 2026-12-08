@@ -30,7 +30,12 @@ jest.mock("./ScreenerMembershipHistory", () => ({
   ScreenerMembershipHistory: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
 }));
 
-const SPEC = { version: 1, from: "daily_screener", where: null } as unknown as UniverseQueryV1;
+// A screen with a filter: an empty, unloaded screen waits for one and runs nothing (#554).
+const SPEC = {
+  version: 1,
+  from: "daily_screener",
+  where: { type: "all", items: [{ type: "gte", left: { type: "col", name: "rs_rating" }, right: { type: "lit", value: 80 } }] },
+} as unknown as UniverseQueryV1;
 
 function renderPanel(
   onOpenTicker = jest.fn(),
