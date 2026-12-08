@@ -5,7 +5,7 @@ import { fetchRunFacts, type RunFacts } from "../../api/runFacts";
 import { RunExecutionTab } from "./RunExecutionTab";
 import { RunRiskTab } from "./RunRiskTab";
 import { RunUniverseTab } from "./RunUniverseTab";
-import { noRiskRules, orderOrigin, riskRuleTotals, universeExcludedBy, universeSummaries } from "./runSlotModel";
+import { noRiskRules, orderOrigin, orderPurpose, riskRuleTotals, universeExcludedBy, universeSummaries } from "./runSlotModel";
 
 jest.mock("../../api/runFacts", () => ({ fetchRunFacts: jest.fn() }));
 const facts = jest.mocked(fetchRunFacts);
@@ -200,13 +200,50 @@ describe("Execution (#330)", () => {
     expect(cells(within(table).getByRole("button", { name: "2026-11-02" }).closest("tr")!)).toEqual(["3", "1", "0", "1", "1", "2", "$1.00"]);
     fireEvent.click(within(table).getByRole("button", { name: "2026-11-02" }));
     const session = screen.getByTestId("execution-session");
-    expect(session.querySelector('[data-order="1"]')).toHaveTextContent("AAA+100Market on openFilled100 @ 41.25$1.00rule e1 · target 20.0% · setup breakout");
+    expect(session.querySelector('[data-order="1"]')).toHaveTextContent("AAAOpen: buy 100 shares (20% of equity)+100Market on openFilled100 @ 41.25$1.00rule e1 · entry setup “breakout”");
     expect(session.querySelector('[data-order="2"]')).toHaveTextContent("Limit, for the day · limit 25.00Canceled (expired at the close)");
-    expect(session.querySelector('[data-order="3"]')).toHaveTextContent("EEE-10Market on openRejected");
+    expect(session.querySelector('[data-order="3"]')).toHaveTextContent("EEEnot recorded-10Market on openRejected");
+    expect(screen.getByTestId("run-execution-purposes")).toHaveTextContent(
+      "What they were for: 1 opened a position, 0 added to one, 0 trimmed one, 0 closed one; for 2 the target was not recorded.",
+    );
     const unplaced = screen.getByTestId("execution-not-placed");
     expect(unplaced).toHaveTextContent("CCC: no price for the data date to convert a weight to shares");
     expect(unplaced).toHaveTextContent("DDD: rule e2: a buy decided, but at 80 the target gives 0 shares, so none was placed");
     expect(screen.getByText(/Slippage is not recorded for this run/)).toBeTruthy();
+  });
+
+  it("says what each order was for, from the recorded target and order shares (#566)", () => {
+    const intent = (quantity: number, target: number | null, weight: number | null = 0.1) => ({
+      symbol: "AAA",
+      quantity,
+      order_type: "moo",
+      reason: { target_quantity: target, target_weight: weight },
+    });
+    const order = { tag: "v3:e1", quantity: 0 };
+    expect(orderPurpose(order, intent(22, 22))).toEqual({ kind: "open", words: "Open: buy 22 shares (10% of equity)" });
+    expect(orderPurpose(order, intent(1, 65))).toEqual({ kind: "add", words: "Add 1 share: 64 → 65 shares (10% of equity)" });
+    expect(orderPurpose(order, intent(-158, 1154))).toEqual({ kind: "trim", words: "Trim 158 shares: 1,312 → 1,154 shares (10% of equity)" });
+    expect(orderPurpose(order, intent(-40, 0, null))).toEqual({ kind: "close", words: "Close: sell all 40 shares" });
+    expect(orderPurpose({ tag: "v3:attach_stop:7", quantity: -10 }, null)?.kind).toBe("protective_stop");
+    expect(orderPurpose(order, intent(5, null))).toBeNull();
+    expect(orderPurpose(order, null)).toBeNull();
+  });
+
+  it("states a skipped session's recorded reason, or that none was recorded (#566)", async () => {
+    facts.mockResolvedValue(
+      page("execution", [
+        { session: "2026-09-01", skipped: "no completed 2026-08-31 bar for any symbol: data not loaded", traces: [], intents: [], orders: [] },
+        { session: "2026-09-02", skipped: "", traces: [], intents: [], orders: [] },
+        { session: "2026-09-03", skipped: null, traces: [], intents: [EXECUTION_ROWS[0]!.intents[0]], orders: [EXECUTION_ROWS[0]!.orders[0]] },
+      ]),
+    );
+    wrap(<RunExecutionTab runId="run-1" />);
+    const table = await screen.findByTestId("run-execution-sessions");
+    expect(within(table).getByRole("button", { name: "2026-09-01" }).closest("tr")).toHaveTextContent(
+      "skipped: no completed 2026-08-31 bar for any symbol: data not loaded",
+    );
+    expect(within(table).getByRole("button", { name: "2026-09-02" }).closest("tr")).toHaveTextContent("skipped: reason not recorded");
+    expect(within(table).getByRole("button", { name: "2026-09-03" }).closest("tr")).not.toHaveTextContent("skipped");
   });
 
   it("says when no orders were placed", async () => {

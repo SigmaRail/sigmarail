@@ -8,7 +8,9 @@ import {
   intentFor,
   notPlaced,
   orderOrigin,
+  orderPurpose,
   orderTypeWords,
+  purposeCounts,
   type OrderRecord,
   type SlotRow,
 } from "./runSlotModel";
@@ -45,22 +47,26 @@ function ExecutionSession({ row }: { row: SlotRow }) {
           <thead className="text-[10px] uppercase text-ink-muted">
             <tr>
               <th className="px-2 py-1 text-left font-medium">Ticker</th>
+              <th className="px-2 py-1 text-left font-medium">What for</th>
               <th className={`${cell} font-medium`}>Shares</th>
               <th className="px-2 py-1 text-left font-medium">Type</th>
               <th className="px-2 py-1 text-left font-medium">Status</th>
               <th className={`${cell} font-medium`}>Filled</th>
               <th className={`${cell} font-medium`}>Fees</th>
-              <th className="px-2 py-1 text-left font-medium">From</th>
+              <th className="px-2 py-1 text-left font-medium">Rule</th>
             </tr>
           </thead>
           <tbody>
             {orders.map((o) => {
               const intent = intentFor(row, o);
-              const target = intent?.reason?.target_weight;
+              const purpose = orderPurpose(o, intent);
               const prices = orderPrice(o);
               return (
                 <tr key={o.order_id} data-order={o.order_id} className="border-t border-line/60 align-top">
                   <td className="px-2 py-1 font-mono">{o.symbol}</td>
+                  <td className="px-2 py-1" data-purpose={purpose?.kind ?? "not_recorded"}>
+                    {purpose ? purpose.words : <span className="text-ink-muted">not recorded</span>}
+                  </td>
                   <td className={cell}>{o.quantity > 0 ? `+${o.quantity}` : o.quantity}</td>
                   <td className="px-2 py-1">
                     {orderTypeWords(o.order_type)}
@@ -73,9 +79,8 @@ function ExecutionSession({ row }: { row: SlotRow }) {
                   <td className={cell}>{o.fill_quantity ? `${o.fill_quantity} @ ${price(o.fill_price)}` : "—"}</td>
                   <td className={cell}>{money(o.fees ?? 0)}</td>
                   <td className="px-2 py-1">
-                    {orderOrigin(o, ruleName) ?? "—"}
-                    {target != null ? <span className="text-ink-muted"> · target {(target * 100).toFixed(1)}%</span> : null}
-                    {o.setup ? <span className="text-ink-muted"> · setup {o.setup}</span> : null}
+                    {orderOrigin(o, ruleName) ?? <span className="text-ink-muted">not recorded</span>}
+                    {o.setup ? <span className="text-ink-muted"> · entry setup “{o.setup}”</span> : null}
                   </td>
                 </tr>
               );
@@ -109,6 +114,7 @@ export function RunExecutionTab({ runId }: { runId: string }) {
   const [picked, setPicked] = useState<string | null>(null);
   const summaries = useMemo(() => rows.map(executionSessionSummary), [rows]);
   const totals = useMemo(() => executionTotals(summaries), [summaries]);
+  const purposes = useMemo(() => purposeCounts(rows), [rows]);
   const pickedRow = rows.find((r) => r.session === picked) ?? null;
   const anyActivity = summaries.some((s) => s.orders > 0 || s.intents > 0 || s.notPlaced > 0);
 
@@ -120,6 +126,13 @@ export function RunExecutionTab({ runId }: { runId: string }) {
           <p data-testid="run-execution-totals">
             Loaded sessions: {totals.orders} orders, {totals.filled} filled, {totals.rejected} rejected, {totals.canceled}{" "}
             canceled; fees {money(totals.fees)}.
+          </p>
+          <p data-testid="run-execution-purposes" className="text-ink-muted">
+            What they were for: {purposes.open} opened a position, {purposes.add} added to one, {purposes.trim} trimmed one,{" "}
+            {purposes.close} closed one
+            {purposes.protective_stop ? `, ${purposes.protective_stop} were protective stops` : ""}
+            {purposes.not_recorded ? `; for ${purposes.not_recorded} the target was not recorded` : ""}. An add or trim
+            resizes a position already held to the share target recorded for that session.
           </p>
           <div className="overflow-x-auto">
             <table data-testid="run-execution-sessions" className="w-full min-w-[560px] text-[11px]">

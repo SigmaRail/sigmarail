@@ -6,6 +6,7 @@ import {
   accountRow,
   decisionOutcome,
   portfolioSessionSummary,
+  skippedReason,
   type AllocationDecision,
   type SlotRow,
 } from "./runSlotModel";
@@ -30,8 +31,8 @@ function PortfolioSession({ row }: { row: SlotRow }) {
   return (
     <section data-testid="portfolio-session" aria-label={`Portfolio on ${row.session}`} className="space-y-2 rounded border border-line bg-surface px-3 py-2">
       <h4 className="text-[12px] font-semibold text-ink">Portfolio on {row.session}</h4>
-      {row.skipped ? <p className="text-ink-muted">The session decided nothing: {row.skipped}.</p> : null}
-      {!row.skipped && !allocation ? <p className="text-ink-muted">No allocation was recorded this session.</p> : null}
+      {row.skipped != null ? <p className="text-ink-muted">The session decided nothing: {skippedReason(row.skipped)}.</p> : null}
+      {row.skipped == null && !allocation ? <p className="text-ink-muted">No allocation was recorded this session.</p> : null}
       {limits.length ? (
         <p data-testid="portfolio-limits" className="text-[11px] text-ink-muted">
           Limits: {limits.join("; ")}.
@@ -170,7 +171,7 @@ export function RunPortfolioTab({ runId }: { runId: string }) {
                       <button type="button" className="font-mono text-accent hover:underline" onClick={() => setPicked(s.session)}>
                         {s.session}
                       </button>
-                      {s.skipped ? <span className="ml-1 text-ink-muted">skipped</span> : null}
+                      {s.skipped != null ? <span className="ml-1 text-ink-muted">skipped: {skippedReason(s.skipped)}</span> : null}
                     </th>
                     <td className={cell}>{s.outcomes.taken}</td>
                     <td className={cell}>{s.outcomes.held}</td>

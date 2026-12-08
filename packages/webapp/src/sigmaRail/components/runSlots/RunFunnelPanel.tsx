@@ -5,6 +5,7 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { RequestError, RequestPending } from "../RequestState";
 import { NotRecorded, RunFactsProgress } from "./RunFactsProgress";
 import { FUNNEL_STAGES, funnelSessions, funnelSummary } from "./runFunnel";
+import { skippedReason } from "./runSlotModel";
 import { useRunFactsPages } from "./useRunFactsPages";
 
 const cell = "px-2 py-1 text-right tabular-nums";
@@ -110,7 +111,7 @@ export function RunFunnelPanel({ runId }: { runId: string }) {
                   <tr key={s.session} className="border-t border-line/60">
                     <th scope="row" className="px-2 py-1 text-left font-mono font-normal">
                       {s.session}
-                      {s.skipped ? <span className="ml-1 font-sans text-ink-muted">skipped</span> : null}
+                      {s.skipped != null ? <span className="ml-1 font-sans text-ink-muted">skipped: {skippedReason(s.skipped)}</span> : null}
                     </th>
                     {FUNNEL_STAGES.map((stage) => (
                       <td key={stage.key} className={cell}>

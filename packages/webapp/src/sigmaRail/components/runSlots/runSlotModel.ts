@@ -339,6 +339,11 @@ export function noRiskRules(rows: SlotRow[]): boolean {
   return heldIntoDecision && !anyTrace;
 }
 
+/** A skipped session's recorded reason, or that none was recorded (#566). */
+export function skippedReason(skipped: string): string {
+  return skipped.trim() ? skipped.trim() : "reason not recorded";
+}
+
 // -- Execution --------------------------------------------------------------------------------
 
 /** An order as the run recorded it (sigmarail_lab.v3.lean_algorithm). */
@@ -453,6 +458,46 @@ export function orderTypeWords(orderType: string): string {
   if (words) return words;
   const plain = orderType.replace(/_/g, " ");
   return plain.charAt(0).toUpperCase() + plain.slice(1);
+}
+
+/** What an order was for (#566). */
+export type OrderPurposeKind = "open" | "add" | "trim" | "close" | "protective_stop";
+export type OrderPurpose = { kind: OrderPurposeKind; words: string };
+
+const shares = (n: number) => `${n.toLocaleString("en-US")} share${Math.abs(n) === 1 ? "" : "s"}`;
+
+/**
+ * What an order was for, read from the run's record (#566): a protective stop from its tag, else
+ * the intent's recorded target shares and order shares. The shares held before the order are the
+ * target less the order, as the runtime sized it. Null when the intent or its target wasn't
+ * recorded: the page says so rather than guessing.
+ */
+export function orderPurpose(order: Pick<OrderRecord, "tag" | "quantity">, intent: OrderIntentRecord | null): OrderPurpose | null {
+  if (/^v3:attach_stop:/.test(order.tag ?? "")) return { kind: "protective_stop", words: "Protective stop" };
+  const target = num(intent?.reason?.target_quantity);
+  const qty = num(intent?.quantity);
+  if (target == null || qty == null || qty === 0) return null;
+  const held = target - qty;
+  const weight = num(intent?.reason?.target_weight);
+  const goal = weight != null && target !== 0 ? ` (${parseFloat((weight * 100).toFixed(2))}% of equity)` : "";
+  if (target === 0) return { kind: "close", words: `Close: sell all ${shares(held)}` };
+  if (held === 0) return { kind: "open", words: `Open: buy ${shares(qty)}${goal}` };
+  if (qty > 0) return { kind: "add", words: `Add ${shares(qty)}: ${held.toLocaleString("en-US")} → ${shares(target)}${goal}` };
+  return { kind: "trim", words: `Trim ${shares(-qty)}: ${held.toLocaleString("en-US")} → ${shares(target)}${goal}` };
+}
+
+export type PurposeCounts = Record<OrderPurposeKind | "not_recorded", number>;
+
+/** How many of the loaded sessions' orders were for each purpose (#566). */
+export function purposeCounts(rows: SlotRow[]): PurposeCounts {
+  const counts: PurposeCounts = { open: 0, add: 0, trim: 0, close: 0, protective_stop: 0, not_recorded: 0 };
+  for (const row of rows) {
+    for (const order of ordersOf(row)) {
+      const purpose = orderPurpose(order, intentFor(row, order));
+      counts[purpose ? purpose.kind : "not_recorded"] += 1;
+    }
+  }
+  return counts;
 }
 
 /** The intent behind an order: the same symbol and tag in the session's intents. */
