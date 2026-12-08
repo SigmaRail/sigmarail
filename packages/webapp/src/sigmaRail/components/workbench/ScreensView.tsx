@@ -279,7 +279,8 @@ export function ScreensView({
           onSaveTemplate={openSave}
           onSendToStrategy={
             onSendToStrategy
-              ? (sp) => onSendToStrategy(sp, activeSaved?.name ?? defaultSaveName)
+              ? (sp, edited) =>
+                  onSendToStrategy(sp, activeSaved ? (edited ? `${activeSaved.name} (edited)` : activeSaved.name) : defaultSaveName)
               : undefined
           }
           onOpenTicker={openTicker}
