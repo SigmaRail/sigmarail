@@ -252,12 +252,14 @@ def test_a_429_retry_after_is_capped_and_a_date_is_read(mock_get, tmp_path, no_w
     from datetime import datetime, timedelta, timezone
 
     later = format_datetime(datetime.now(timezone.utc) + timedelta(seconds=61), usegmt=True)
-    mock_get.side_effect = [_limited("900"), _limited(later), _limited("soon"),
+    naive = format_datetime(datetime.now(timezone.utc) + timedelta(seconds=40)).replace("+0000", "-0000")
+    mock_get.side_effect = [_limited("900"), _limited(later), _limited("soon"), _limited(naive),
                             _Response(200, [ROW]), _Response(200, [])]
     assert _download(tmp_path) == 1
     assert no_wait[0] == sharadar_client.RETRY_AFTER_MAX_SECONDS == 120.0
     assert 55.0 <= no_wait[1] <= 61.0
     assert no_wait[2] == 8.0  # unreadable Retry-After: the plain backoff
+    assert 34.0 <= no_wait[3] <= 40.0  # a "-0000" date is read as UTC
 
 
 @patch("sigmarail.sharadar_client.requests.get")

@@ -44,7 +44,10 @@ class _RedactApiKey(logging.Filter):
     (#562), and ``--log-level DEBUG`` sets the root logger, which it inherits, to DEBUG."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        message = record.getMessage()
+        try:
+            message = record.getMessage()
+        except Exception:  # noqa: BLE001 - a malformed record is left to logging's own handling
+            return True
         redacted = _API_KEY_IN_TEXT.sub(r"\1***", message)
         if redacted != message:
             record.msg, record.args = redacted, None
@@ -87,6 +90,8 @@ def _retry_after_seconds(response: Any) -> Optional[float]:
         return None
     from datetime import datetime, timezone
 
+    if when.tzinfo is None:  # "-0000" parses to a naive time; RFC 9110 dates are UTC
+        when = when.replace(tzinfo=timezone.utc)
     return max(0.0, (when - datetime.now(timezone.utc)).total_seconds())
 
 

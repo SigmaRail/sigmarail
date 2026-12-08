@@ -71,6 +71,9 @@ def test_the_load_exits_1_when_a_download_runs_out_of_retries(monkeypatch, tmp_p
     monkeypatch.setattr(sys, "argv", ["sigmarail-load", "--download", "--tables", "SEP", "--no-splice",
                                       "--start-date", "2026-12-04", "--end-date", "2026-12-04"])
     loaded = []
+    stale = tmp_path / "data" / "SHARADAR_SEP_2026-12-04.csv"
+    stale.parent.mkdir()
+    stale.write_text("ticker,date\nOLD,2026-12-04\n", encoding="utf-8")
 
     with (
         patch("sigmarail.load.get_client", return_value=MagicMock()),
@@ -87,21 +90,38 @@ def test_the_load_exits_1_when_a_download_runs_out_of_retries(monkeypatch, tmp_p
 
     assert len(calls) == sharadar_client.RETRY_ATTEMPTS
     assert loaded == [{"tables": ["sep"]}]
+    assert not stale.exists()  # the earlier run's file is not loaded as this run's download
 
 
-def test_a_failed_tickers_download_removes_the_combined_csv_of_an_earlier_run(tmp_path) -> None:
-    """#562: TICKERS joins its stock and fund parts into one CSV; a failed part removes that file
-    when an earlier run left one, so it is not loaded as this run's download."""
-    import pytest
-
+def _loader(tmp_path):
     from sigmarail.load import DataLoader
-    from sigmarail.sharadar_client import SharadarDownloadError
 
     loader = DataLoader.__new__(DataLoader)
-    loader.api_key, loader.base_url = "secret-key", "https://api.sharadar.com/v1.0"
-    combined = tmp_path / "SHARADAR_TICKERS.csv"
-    combined.write_text("ticker,table\nOLD,SEP\n", encoding="utf-8")
-    with patch("sigmarail.load.download_table_with_pagination", side_effect=SharadarDownloadError("HTTP 503")):
-        with pytest.raises(SharadarDownloadError):
-            loader._download_tickers_sep_and_sfp(combined, {})
-    assert not combined.exists()
+    loader.api_key, loader.base_url, loader.data_dir = "secret-key", "https://api.sharadar.com/v1.0", tmp_path
+    return loader
+
+
+def test_a_failed_download_removes_the_joined_csv_of_an_earlier_run(tmp_path) -> None:
+    """#562: the per-ticker and TICKERS paths join parts into one CSV; when a part fails, a file an
+    earlier run left under that name is removed, so it is not loaded as this run's download."""
+    import pytest
+
+    from sigmarail.sharadar_client import SharadarDownloadError
+
+    def second_part_fails(**kwargs):
+        if kwargs["params"].get("ticker") == "MSFT" or kwargs["params"].get("table") == "funds":
+            raise SharadarDownloadError("HTTP 503")
+        pd.DataFrame([{"ticker": "AAPL"}]).to_csv(kwargs["output_path"], index=False)
+        return 1
+
+    scoped = tmp_path / "SHARADAR_SEP_AAPL-MSFT_2026-12-04.csv"
+    tickers = tmp_path / "SHARADAR_TICKERS_2026-12-04.csv"
+    loader = _loader(tmp_path)
+    with patch("sigmarail.load.download_table_with_pagination", side_effect=second_part_fails), \
+            patch("sigmarail.load._ticker_slug", return_value="AAPL-MSFT"):
+        for path, table, kwargs in ((scoped, "SEP", {"tickers": ["AAPL", "MSFT"]}), (tickers, "TICKERS", {})):
+            path.write_text("ticker\nOLD\n", encoding="utf-8")
+            with pytest.raises(SharadarDownloadError):
+                loader.download_data(table, "2026-12-04", "2026-12-04", incremental=False, **kwargs)
+            assert not path.exists(), path.name
+            assert list(tmp_path.iterdir()) == []
