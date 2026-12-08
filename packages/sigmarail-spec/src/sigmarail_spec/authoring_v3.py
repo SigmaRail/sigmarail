@@ -171,6 +171,11 @@ def v3_authoring() -> dict[str, Any]:
                 "namespaces": sorted(SLOT_RULES[slot].namespaces),
                 "actions": sorted(SLOT_RULES[slot].actions),
                 "no_match": SLOT_RULES[slot].no_match,
+                # ADR 0054 rule 1 and ADR 0081: the slot's question and what runs in it on its own.
+                "question": SLOT_RULES[slot].question,
+                "fixed": [
+                    {"id": f.id, "text": f.text, "records": list(f.records)} for f in SLOT_RULES[slot].fixed
+                ],
             }
             for slot in SLOTS
         ],
