@@ -82,7 +82,7 @@ function StrategiesHome({ go }: { go: (route: string) => void }) {
             <p className="text-[13px] font-semibold text-ink">{EXAMPLE.name}</p>
             <p className="text-[11px] text-ink-muted">Example · version 3 · last run {RUN_ID.slice(0, 8)}</p>
           </div>
-          <Button type="button" size="sm" onClick={() => go(ROUTES.strategy("universe"))}>
+          <Button type="button" size="sm" data-learn-pass="" onClick={() => go(ROUTES.strategy("universe"))}>
             Open
           </Button>
         </Card>

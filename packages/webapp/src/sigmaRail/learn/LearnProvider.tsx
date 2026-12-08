@@ -29,7 +29,13 @@ export type LearnApi = {
   prevStep: () => void;
   /** Leaves the tour; it can be resumed from the same step later. */
   skipTour: () => void;
+  /** Changes when a topic was opened from the keyboard, so the sidecar takes focus. */
+  focusRequest: number;
+  /** Opens a topic from the keyboard: the sidecar takes focus, and gives it back to `origin` on close. */
+  openFromKeyboard: (topic: string, value: string | undefined, origin: HTMLElement) => void;
 };
+
+const NO_TOURS: LearnTour[] = [];
 
 const LearnContext = createContext<LearnApi | null>(null);
 
@@ -76,7 +82,7 @@ function write(store: KeyValueStore | null, key: string, value: string | null) {
 /** Holds Learn mode, the sidecar's topic history and the tour position (#684). */
 export function LearnProvider({
   content,
-  tours = [],
+  tours = NO_TOURS,
   userId,
   route,
   navigate,
@@ -92,13 +98,18 @@ export function LearnProvider({
   const [history, setHistory] = useState<{ entries: LearnEntry[]; index: number }>({ entries: [], index: -1 });
   const [active, setActive] = useState<{ id: string; step: number } | null>(null);
   const [, setSavedTick] = useState(0);
+  const [focusRequest, setFocusRequest] = useState(0);
+  const origin = useRef<HTMLElement | null>(null);
 
   // A different user (or store) reads its own setting.
   const firstPrefix = useRef(prefix);
   useEffect(() => {
     if (firstPrefix.current === prefix) return;
     firstPrefix.current = prefix;
+    // Another user's topic and tour don't carry over.
     setEnabledState(read(store, `${prefix}:on`) === "on");
+    setHistory({ entries: [], index: -1 });
+    setActive(null);
   }, [prefix, store]);
 
   const setEnabled = useCallback(
@@ -133,7 +144,19 @@ export function LearnProvider({
 
   const close = useCallback(() => {
     setHistory({ entries: [], index: -1 });
+    const back = origin.current;
+    origin.current = null;
+    if (back?.isConnected) back.focus();
   }, []);
+
+  const openFromKeyboard = useCallback(
+    (topic: string, value: string | undefined, from: HTMLElement) => {
+      origin.current = from;
+      open(topic, value);
+      setFocusRequest((n) => n + 1);
+    },
+    [open],
+  );
   const back = useCallback(() => setHistory((h) => (h.index > 0 ? { ...h, index: h.index - 1 } : h)), []);
   const forward = useCallback(
     () => setHistory((h) => (h.index < h.entries.length - 1 ? { ...h, index: h.index + 1 } : h)),
@@ -169,9 +192,11 @@ export function LearnProvider({
     (id: string) => {
       const raw = read(store, `${prefix}:tour:${id}`);
       const n = raw === null ? NaN : Number(raw);
-      return Number.isInteger(n) && n >= 0 ? n : null;
+      const steps = tourById(id)?.steps.length ?? 0;
+      // A step the tour no longer has is forgotten rather than offered.
+      return Number.isInteger(n) && n >= 0 && n < steps ? n : null;
     },
-    [store, prefix],
+    [store, prefix, tourById],
   );
 
   const nextStep = useCallback(() => {
@@ -222,8 +247,10 @@ export function LearnProvider({
       nextStep,
       prevStep,
       skipTour,
+      focusRequest,
+      openFromKeyboard,
     }),
-    [enabled, setEnabled, content, history, open, setValue, close, back, forward, tours, activeTour, startTour, savedStep, nextStep, prevStep, skipTour],
+    [focusRequest, openFromKeyboard, enabled, setEnabled, content, history, open, setValue, close, back, forward, tours, activeTour, startTour, savedStep, nextStep, prevStep, skipTour],
   );
 
   return <LearnContext.Provider value={api}>{children}</LearnContext.Provider>;

@@ -134,10 +134,10 @@ describe("Learnable targets", () => {
     expect(screen.getByRole("button", { name: /Risk tab/ }).getAttribute("data-learn")).toBe("slot:risk");
   });
 
-  it("in Learn mode, a click opens the topic in the sidecar and the control still works", () => {
+  it("in Learn mode, a click opens the topic in the sidecar and doesn't run the control", () => {
     render(<Harness store={new MemoryStore()} initialEnabled />);
     fireEvent.click(screen.getByRole("button", { name: /Risk tab 0/ }));
-    expect(screen.getByRole("button", { name: /Risk tab 1/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Risk tab 0/ })).toBeTruthy();
     const panel = within(sidecar()!);
     expect(panel.getByRole("heading", { name: "Risk" })).toBeTruthy();
     expect(panel.getByTestId("learn-line").textContent).toBe("Q-risk");
@@ -174,8 +174,22 @@ describe("Learnable targets", () => {
     expect(article.getAttribute("tabindex")).toBe("0");
     fireEvent.keyDown(article, { key: "Enter" });
     expect(screen.getByTestId("probe").textContent).toBe("b|glossary:rule|");
-    fireEvent.keyDown(screen.getByRole("textbox", { name: "Rule priority" }), { key: "F1" });
+    const input = screen.getByRole("textbox", { name: "Rule priority" });
+    input.focus();
+    fireEvent.keyDown(input, { key: "F1" });
     expect(screen.getByTestId("probe").textContent).toBe("b|glossary:priority|40");
+    // Focus moves into the sidecar, and Escape gives it back to the control.
+    expect(document.activeElement).toBe(within(sidecar()!).getByRole("heading", { name: "Priority" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(sidecar()).toBeNull();
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("forgets a saved step the tour no longer has", () => {
+    const store = new MemoryStore();
+    store.setItem("sr-learn:u1:tour:walk", "18");
+    render(<Harness store={store} />);
+    expect(screen.getByRole("button", { name: "Take the tour" })).toBeTruthy();
   });
 
   it("shows a plain notice for a topic the Spec doesn't serve yet", () => {

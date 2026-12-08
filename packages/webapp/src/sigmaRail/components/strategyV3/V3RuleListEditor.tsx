@@ -121,7 +121,7 @@ export function V3RuleListEditor({
                 </Learnable>
               ) : null}
               {onceMeta ? (
-                <Learnable topic="glossary:once" id={`rule:${rule.id}.once`} value={rule.once ? `${rule.id}: once per ${rule.once}` : `${rule.id}: no limit`}>
+                <Learnable topic="glossary:once" id={`rule:${rule.id}.once`} value={`${rule.id}: once ${rule.once ?? "none"}`}>
                 <label className="inline-flex items-center gap-1 text-[10px] text-ink-muted">
                   once
                   <select

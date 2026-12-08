@@ -50,21 +50,28 @@ export function LearnSurface({
     const targetOf = (node: EventTarget | null) =>
       node instanceof Element ? (node.closest("[data-learn]") as HTMLElement | null) : null;
     const show = (el: HTMLElement) => open(el.dataset.learn!, el.dataset.learnValue);
-    // Capture, so the explanation opens even when a control stops the click; the control still
-    // does what it does.
+    // In Learn mode a click on a target explains it and does nothing else, so reading never
+    // edits or deletes. Navigation still works: tabs (which switch on mouse down) and controls
+    // marked `data-learn-pass`, such as Open.
     const onClick = (event: MouseEvent) => {
       const el = targetOf(event.target);
-      if (el && main.contains(el)) show(el);
+      if (!el || !main.contains(el)) return;
+      show(el);
+      const node = event.target instanceof Element ? event.target : null;
+      if (node?.closest('[role="tab"], [data-learn-pass]')) return;
+      event.preventDefault();
+      event.stopPropagation();
     };
     const onKey = (event: KeyboardEvent) => {
       const el = targetOf(event.target);
       if (!el || !main.contains(el)) return;
+      const fromKeyboard = () => learn?.openFromKeyboard(el.dataset.learn!, el.dataset.learnValue, event.target as HTMLElement);
       if (event.key === "F1") {
         event.preventDefault();
-        show(el);
+        fromKeyboard();
       } else if ((event.key === "Enter" || event.key === " ") && event.target === el && !NATIVE.has(el.tagName)) {
         event.preventDefault();
-        show(el);
+        fromKeyboard();
       }
     };
     main.addEventListener("click", onClick, true);
@@ -73,7 +80,8 @@ export function LearnSurface({
       main.removeEventListener("click", onClick, true);
       main.removeEventListener("keydown", onKey, true);
     };
-  }, [enabled, open]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, open, learn?.openFromKeyboard]);
 
   // The tour's spotlight: outline the step's target and scroll to it, waiting for a new route
   // to render it.

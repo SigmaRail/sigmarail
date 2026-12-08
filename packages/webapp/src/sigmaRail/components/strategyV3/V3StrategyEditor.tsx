@@ -213,7 +213,7 @@ const ruleWords = (n: number) => `${n} rule${n === 1 ? "" : "s"}`;
 /** A slot tab's value for Learn mode: how many rules this strategy gives it. */
 function tabValue(doc: V3Document, tab: string): string | undefined {
   if (tab === "settings") return undefined;
-  if (tab === "risk" && "mode" in doc.risk) return "no risk management";
+  if (tab === "risk" && "mode" in doc.risk) return `mode ${doc.risk.mode}`;
   return ruleWords(slotRules(doc, tab as V3SlotKey)?.length ?? 0);
 }
 

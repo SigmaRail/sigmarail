@@ -43,6 +43,8 @@ jobs:
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
       - name: Build Storybook
+        # A Storybook failure must not stop the mockups from publishing.
+        continue-on-error: true
         run: pnpm --filter webapp exec storybook build -o "$GITHUB_WORKSPACE/_storybook" --quiet
       - name: Assemble the site
         run: |
@@ -50,7 +52,7 @@ jobs:
           cp -R docs/mockups _site/mockups
           cp docs/mockups/index.html _site/index.html
           sed -i 's#href="\([a-z0-9-]*\)/"#href="mockups/\1/"#g' _site/index.html
-          cp -R _storybook _site/storybook
+          if [ -d _storybook ]; then cp -R _storybook _site/storybook; fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

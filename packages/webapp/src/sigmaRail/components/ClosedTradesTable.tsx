@@ -45,12 +45,12 @@ export function closedWinRateWords(wins: number, loaded: number, total?: number 
   return `${wins} of ${ofWhat} won (${pct}%): win rate by closed trade, before fees`;
 }
 
-/** A trade row's value for Learn mode: what it bought and sold, at which prices. */
+/** A trade row's value for Learn mode: its recorded side, size, entry, exit and result. */
 function tradeValue(t: ClosedTradeItem, closed: boolean): string {
-  const entry = `bought ${t.quantity.toLocaleString()} ${t.symbol} at $${t.entry_price.toFixed(2)} on ${t.entry_time.slice(0, 10)}`;
+  const entry = `${t.direction} ${Math.abs(t.quantity).toLocaleString()} ${t.symbol}, entry $${t.entry_price.toFixed(2)} on ${t.entry_time.slice(0, 10)}`;
   if (!closed || t.exit_price == null) return entry;
   const sign = t.profit_loss >= 0 ? "+" : "-";
-  return `${entry}; sold at $${t.exit_price.toFixed(2)}${t.exit_time ? ` on ${t.exit_time.slice(0, 10)}` : ""} (${sign}$${Math.abs(t.profit_loss).toFixed(2)})`;
+  return `${entry}, exit $${t.exit_price.toFixed(2)}${t.exit_time ? ` on ${t.exit_time.slice(0, 10)}` : ""}, ${sign}$${Math.abs(t.profit_loss).toFixed(2)}`;
 }
 
 export function ClosedTradesTable({

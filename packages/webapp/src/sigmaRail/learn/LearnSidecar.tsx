@@ -1,4 +1,4 @@
-import { useId, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, type KeyboardEvent } from "react";
 import { useLearn } from "./LearnProvider";
 import type { LearnRecord } from "./types";
 
@@ -27,6 +27,11 @@ const navButton =
 export function LearnSidecar() {
   const learn = useLearn();
   const headingId = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const focusRequest = learn?.focusRequest ?? 0;
+  useEffect(() => {
+    if (focusRequest) headingRef.current?.focus();
+  }, [focusRequest]);
   if (!learn) return null;
   const { entry, activeTour } = learn;
   const topic = entry ? learn.topic(entry.topic) : undefined;
@@ -92,7 +97,7 @@ export function LearnSidecar() {
       ) : null}
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
-        <h2 id={headingId} className="text-[15px] font-semibold" aria-live="polite">
+        <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold focus:outline-none" aria-live="polite">
           {topic?.title ?? (entry ? entry.topic : "Explanation")}
         </h2>
         {!entry ? null : !topic ? (
