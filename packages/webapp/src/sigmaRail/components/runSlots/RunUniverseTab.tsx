@@ -1,68 +1,79 @@
 import { useMemo, useState } from "react";
 
 import { NotRecorded } from "./RunFactsProgress";
-import { cell, RunSlotShell, SessionCell, SessionDetail, Tickers } from "./RunSlotShell";
+import { cell, RunSlotShell, SessionCell, SessionDetail } from "./RunSlotShell";
 import { universeExcludedBy, universeSummaries, type SlotRow, type UniverseSessionSummary, type UniverseTrace } from "./runSlotModel";
+import { useRuleName, type RuleName } from "./ruleNames";
 import { useRunFactsPages } from "./useRunFactsPages";
 
 const pct = (v: number | null) => (v == null ? "—" : `${(v * 100).toFixed(1)}%`);
 
+function includedBy(trace: UniverseTrace): string | null {
+  const rule = trace.rules?.find((r) => r.status === "matched" && (r.effects ?? []).some((e) => e.kind === "include"));
+  return rule?.id ?? null;
+}
+
+type MemberRow = { symbol: string; member: boolean; change: "entered" | "left" | null; why: string };
+
+/** One row per ticker the session decided, members first, then those left out (#536). */
+function memberRows(traces: UniverseTrace[], summary: UniverseSessionSummary, ruleName: RuleName): MemberRow[] {
+  const entered = new Set(summary.entered ?? []);
+  const left = new Set(summary.left ?? []);
+  const rows: MemberRow[] = traces.map((t) => {
+    if (t.included) {
+      const rule = includedBy(t);
+      return { symbol: t.symbol, member: true, change: entered.has(t.symbol) ? "entered" : null, why: rule ? `included by ${ruleName(rule)}` : "included" };
+    }
+    const rule = universeExcludedBy(t);
+    return {
+      symbol: t.symbol,
+      member: false,
+      change: left.has(t.symbol) ? "left" : null,
+      why: rule ? `left out by ${ruleName(rule)}` : "no include rule matched",
+    };
+  });
+  const traced = new Set(traces.map((t) => t.symbol));
+  for (const symbol of left) {
+    if (!traced.has(symbol)) rows.push({ symbol, member: false, change: "left", why: "no longer returned by the Universe query" });
+  }
+  return rows.sort((a, b) => Number(b.member) - Number(a.member) || a.symbol.localeCompare(b.symbol));
+}
+
 function UniverseSession({ row, summary }: { row: SlotRow; summary: UniverseSessionSummary }) {
   const traces = (row.traces ?? []) as UniverseTrace[];
-  const out = traces.filter((t) => !t.included);
-  const byRule = new Map<string, string[]>();
-  const noInclude: string[] = [];
-  for (const t of out) {
-    const rule = universeExcludedBy(t);
-    if (rule) byRule.set(rule, [...(byRule.get(rule) ?? []), t.symbol]);
-    else noInclude.push(t.symbol);
-  }
+  const ruleName = useRuleName();
+  const rows = memberRows(traces, summary, ruleName);
   return (
     <SessionDetail testId="universe-session" slot="Universe" row={row}>
       {!traces.length ? <p className="text-ink-muted">No rows reached the Universe rules this session.</p> : null}
-      {traces.length ? (
-        <dl className="space-y-1">
-          <div>
-            <dt className="inline font-medium">Members ({summary.members.length}): </dt>
-            <dd className="inline">
-              <Tickers symbols={summary.members} />
-            </dd>
-          </div>
-          {summary.entered ? (
-            <div data-universe="entered">
-              <dt className="inline font-medium">Entered: </dt>
-              <dd className="inline">
-                <Tickers symbols={summary.entered} />
-              </dd>
-            </div>
-          ) : null}
-          {summary.left ? (
-            <div data-universe="left">
-              <dt className="inline font-medium">Left: </dt>
-              <dd className="inline">
-                <Tickers symbols={summary.left} />
-              </dd>
-            </div>
-          ) : null}
-          {[...byRule].map(([rule, symbols]) => (
-            <div key={rule} data-universe-excluded={rule}>
-              <dt className="inline font-medium">
-                Left out by rule <span className="font-mono">{rule}</span>:{" "}
-              </dt>
-              <dd className="inline">
-                <Tickers symbols={symbols} />
-              </dd>
-            </div>
-          ))}
-          {noInclude.length ? (
-            <div data-universe-excluded="no-include">
-              <dt className="inline font-medium">No include rule matched: </dt>
-              <dd className="inline">
-                <Tickers symbols={noInclude} />
-              </dd>
-            </div>
-          ) : null}
-        </dl>
+      {rows.length ? (
+        <div className="max-h-[420px] overflow-auto">
+          <table data-testid="universe-members" className="w-full text-[11px]">
+            <caption className="pb-1 text-left text-ink-muted">
+              {summary.members.length} {summary.members.length === 1 ? "member" : "members"}
+              {summary.entered ? `, ${summary.entered.length} entered` : ""}
+              {summary.left ? `, ${summary.left.length} left` : ""}.
+            </caption>
+            <thead className="sticky top-0 bg-surface text-[10px] uppercase text-ink-muted">
+              <tr>
+                <th className="px-2 py-1 text-left font-medium">Ticker</th>
+                <th className="px-2 py-1 text-left font-medium">In the Universe</th>
+                <th className="px-2 py-1 text-left font-medium">Change</th>
+                <th className="px-2 py-1 text-left font-medium">Why</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.symbol} data-universe-ticker={r.symbol} className="border-t border-line/60">
+                  <td className="px-2 py-1 font-mono font-semibold">{r.symbol}</td>
+                  <td className="px-2 py-1">{r.member ? "Member" : <span className="text-ink-muted">Left out</span>}</td>
+                  <td className="px-2 py-1">{r.change === "entered" ? "Entered" : r.change === "left" ? "Left" : "—"}</td>
+                  <td className="px-2 py-1 text-ink-muted">{r.why}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : null}
     </SessionDetail>
   );

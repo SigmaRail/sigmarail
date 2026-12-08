@@ -425,12 +425,34 @@ export function notPlaced(row: SlotRow): NotPlaced[] {
 }
 
 /** The rule an order came from, read from its recorded tag (`v3:<rule>`, `v3:attach_stop:<order>`). */
-export function orderOrigin(order: Pick<OrderRecord, "tag" | "entry_order_id">): string | null {
+export function orderOrigin(
+  order: Pick<OrderRecord, "tag" | "entry_order_id">,
+  ruleName: (id: string) => string = (id) => `rule ${id}`,
+): string | null {
   const tag = order.tag ?? "";
   const stop = /^v3:attach_stop:(.+)$/.exec(tag);
   if (stop) return stop[1]!.startsWith("restored-") ? "protective stop, restored after a restart" : `protective stop for order ${stop[1]}`;
   const rule = /^v3:(.+)$/.exec(tag);
-  return rule ? `rule ${rule[1]}` : null;
+  return rule ? ruleName(rule[1]!) : null;
+}
+
+const ORDER_TYPE_WORDS: Record<string, string> = {
+  moo: "Market on open",
+  moc: "Market on close",
+  market: "Market",
+  limit_day: "Limit, for the day",
+  stop_day: "Stop, for the day",
+  stop_limit_day: "Stop limit, for the day",
+  stop: "Stop",
+  limit: "Limit",
+};
+
+/** An order type in words (#536): "moo" is "Market on open". */
+export function orderTypeWords(orderType: string): string {
+  const words = ORDER_TYPE_WORDS[orderType];
+  if (words) return words;
+  const plain = orderType.replace(/_/g, " ");
+  return plain.charAt(0).toUpperCase() + plain.slice(1);
 }
 
 /** The intent behind an order: the same symbol and tag in the session's intents. */

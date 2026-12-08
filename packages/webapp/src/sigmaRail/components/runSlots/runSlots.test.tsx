@@ -152,7 +152,7 @@ describe("RunAlphaTab (#330)", () => {
     const session = screen.getByTestId("alpha-session");
     const aaa = session.querySelector('[data-alpha-ticker="AAA"]')!;
     expect(aaa).toHaveTextContent("signal from rule a1 · up · 20 days · setup breakout");
-    expect(aaa).toHaveTextContent("Also true, shadowed by a1: a2");
+    expect(aaa).toHaveTextContent("Also true, shadowed by rule a1: rule a2");
     const bbb = session.querySelector('[data-alpha-ticker="BBB"]')!;
     expect(bbb).toHaveTextContent("No rule matched: no new insight.");
     expect(bbb).toHaveTextContent("Rule a2 could not be decided: no value for row.eps_growth.");
@@ -234,10 +234,13 @@ describe("RunPortfolioTab (#330)", () => {
 
     fireEvent.click(within(table).getByRole("button", { name: "2026-11-02" }));
     const session = screen.getByTestId("portfolio-session");
-    expect(session).toHaveTextContent("Limits: max positions 2 · max weight 0.3 · max exposure 1 · cash buffer 0.05");
+    // In words, with percentages (#536).
+    expect(session.querySelector('[data-testid="portfolio-limits"]')).toHaveTextContent(
+      "Limits: at most 2 positions; at most 30% in one position; invested at most 100%; cash kept back 5%.",
+    );
     expect(session.querySelector('[data-decision="AAA"]')).toHaveTextContent("Taken");
-    expect(session.querySelector('[data-decision="BBB"]')).toHaveTextContent("Scaled (capped max weight)30.0%capped to max_weight 0.3");
-    expect(session.querySelector('[data-decision="CCC"]')).toHaveTextContent("Skipped0.0%max_positions 2 reached");
+    expect(session.querySelector('[data-decision="BBB"]')).toHaveTextContent("Scaled (capped per position)30.0%capped at the 30% limit per position");
+    expect(session.querySelector('[data-decision="CCC"]')).toHaveTextContent("Skipped0.0%the strategy already holds its limit of 2 positions");
     expect(session).toHaveTextContent("Targets: AAA 30.0%, BBB 30.0%");
   });
 

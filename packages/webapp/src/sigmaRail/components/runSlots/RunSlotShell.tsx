@@ -104,8 +104,3 @@ export function SessionDetail({
     </section>
   );
 }
-
-/** A comma-separated list of tickers, or a word when there are none. */
-export function Tickers({ symbols, none = "none" }: { symbols: string[]; none?: string }) {
-  return symbols.length ? <span className="font-mono">{symbols.join(", ")}</span> : <span className="text-ink-muted">{none}</span>;
-}

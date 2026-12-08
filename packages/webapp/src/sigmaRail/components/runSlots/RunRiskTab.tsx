@@ -12,15 +12,17 @@ import {
   type SlotRow,
   type StopInForce,
 } from "./runSlotModel";
+import { useRuleName, type RuleName } from "./ruleNames";
 import { useRunFactsPages } from "./useRunFactsPages";
 
 const price = (v: number | null | undefined) => (v == null ? "—" : v.toFixed(2));
 
-function describeAction(a: RiskAction): string {
-  if (a.kind === "exit") return a.fraction == null || a.fraction === 1 ? `exit by rule ${a.rule}` : `sell ${(a.fraction * 100).toFixed(0)}% by rule ${a.rule}`;
-  if (a.kind === "set_stop") return `stop set to ${price(a.price)} by rule ${a.rule}`;
-  if (a.kind === "cooldown") return `cooldown of ${a.sessions ?? "?"} sessions by rule ${a.rule}`;
-  return `entries paused for ${a.days ?? "?"} days by rule ${a.rule}`;
+function describeAction(a: RiskAction, ruleName: RuleName): string {
+  const by = `by ${ruleName(a.rule)}`;
+  if (a.kind === "exit") return a.fraction == null || a.fraction === 1 ? `exit ${by}` : `sell ${(a.fraction * 100).toFixed(0)}% ${by}`;
+  if (a.kind === "set_stop") return `stop set to ${price(a.price)} ${by}`;
+  if (a.kind === "cooldown") return `cooldown of ${a.sessions ?? "?"} sessions ${by}`;
+  return `entries paused for ${a.days ?? "?"} days ${by}`;
 }
 
 type Position = { quantity?: number; close?: number | null; close_session?: string | null };
@@ -30,6 +32,7 @@ function RiskSession({ row }: { row: SlotRow }) {
   const traces = new Map(((row.traces ?? []) as RuleTrace[]).map((t) => [t.symbol, t]));
   const positions = (row.positions ?? {}) as Record<string, Position>;
   const symbols = [...new Set([...Object.keys(positions), ...stops.keys(), ...traces.keys()])].sort();
+  const ruleName = useRuleName();
   return (
     <SessionDetail testId="risk-session" slot="Risk" row={row}>
       {!symbols.length ? <p className="text-ink-muted">No positions were held this session.</p> : null}
@@ -59,14 +62,14 @@ function RiskSession({ row }: { row: SlotRow }) {
                     {stop?.stop != null ? (
                       <>
                         {price(stop.stop)}
-                        {stop.rule ? <span className="text-ink-muted"> ({stop.rule})</span> : null}
+                        {stop.rule ? <span className="text-ink-muted"> ({ruleName(stop.rule)})</span> : null}
                       </>
                     ) : (
                       "none"
                     )}
                   </td>
                   <td className="px-2 py-1">
-                    {actions.length ? actions.map(describeAction).join("; ") : trace ? <span className="text-ink-muted">no rule matched</span> : "—"}
+                    {actions.length ? actions.map((a) => describeAction(a, ruleName)).join("; ") : trace ? <span className="text-ink-muted">no rule matched</span> : "—"}
                   </td>
                 </tr>
               );
@@ -88,6 +91,7 @@ export function RunRiskTab({ runId }: { runId: string }) {
   const [picked, setPicked] = useState<string | null>(null);
   const summaries = useMemo(() => rows.map(riskSessionSummary), [rows]);
   const totals = useMemo(() => riskRuleTotals(rows), [rows]);
+  const ruleName = useRuleName();
   const withoutRules = useMemo(() => noRiskRules(rows), [rows]);
   const pickedRow = rows.find((r) => r.session === picked) ?? null;
   const anyHeld = summaries.some((s) => s.held > 0 || s.traced > 0);
@@ -113,7 +117,7 @@ export function RunRiskTab({ runId }: { runId: string }) {
           <tbody>
             {totals.map((t) => (
               <tr key={t.rule} data-risk-rule={t.rule} className="border-t border-line/60">
-                <td className="px-2 py-1 font-mono">{t.rule}</td>
+                <td className="px-2 py-1" title={`rule ${t.rule}`}>{ruleName(t.rule)}</td>
                 <td className={cell}>{t.exits}</td>
                 <td className={cell}>{t.stopChanges}</td>
                 <td className={cell}>{t.other}</td>

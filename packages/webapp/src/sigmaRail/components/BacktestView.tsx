@@ -37,6 +37,7 @@ import { RunExecutionTab } from "./runSlots/RunExecutionTab";
 import { RunPortfolioTab } from "./runSlots/RunPortfolioTab";
 import { RunRiskTab } from "./runSlots/RunRiskTab";
 import { RunUniverseTab } from "./runSlots/RunUniverseTab";
+import { RunRuleNames } from "./runSlots/ruleNames";
 import { MonthlyReturnsHeatmap } from "./MonthlyReturnsHeatmap";
 import { TradeAnalyticsPanel } from "./TradeAnalyticsPanel";
 import { ClosedTradesTable } from "./ClosedTradesTable";
@@ -70,7 +71,6 @@ import {
 } from "@sb/webapp-core/components/ui/alert";
 import { Checkbox } from "@sb/webapp-core/components/forms/checkbox";
 import { Tabs, TabsList, TabsTrigger } from "@sb/webapp-core/components/ui/tabs";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@sb/webapp-core/components/ui/select";
 import { Slider } from "@sb/webapp-core/components/ui/slider";
 import {
   Table as WorkspaceTable,
@@ -486,29 +486,13 @@ function ReportPanel({
         ) : null}
       </div>
 
-      {/* Section navigation stays compact on phones and keeps full labels on desktop. */}
+      {/* One row of section tabs at every width; on a narrow screen it scrolls sideways (#536). */}
       <div className="mb-4 min-w-0 pb-1">
-        <div className="md:hidden">
-          <Select value={runSubTab} onValueChange={(value) => onRunSubTabChange(value as BacktestSection)}>
-            <SelectTrigger aria-label="Report section" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="overview">Overview</SelectItem>
-              <SelectItem value="trades">Trades &amp; Excursions</SelectItem>
-              <SelectItem value="attribution">Attribution &amp; Macro</SelectItem>
-              <SelectItem value="scrubber">Day Scrubber</SelectItem>
-              {isV3 ? <SelectItem value="universe">Universe</SelectItem> : null}
-              {isV3 ? <SelectItem value="alpha">Alpha</SelectItem> : null}
-              {isV3 ? <SelectItem value="portfolio">Portfolio</SelectItem> : null}
-              {isV3 ? <SelectItem value="risk">Risk</SelectItem> : null}
-              {isV3 ? <SelectItem value="execution">Execution</SelectItem> : null}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="hidden md:block">
         <Tabs value={runSubTab} onValueChange={(value) => onRunSubTabChange(value as BacktestSection)}>
-          <TabsList className="h-10 w-full justify-start rounded-none border-b bg-transparent p-0">
+          <TabsList
+            aria-label="Report sections"
+            className="h-10 w-full justify-start overflow-x-auto overflow-y-hidden whitespace-nowrap rounded-none border-b bg-transparent p-0 [scrollbar-width:thin]"
+          >
             <TabsTrigger value="overview" className="h-9 rounded-none px-3 text-xs">Overview</TabsTrigger>
             <TabsTrigger value="trades" className="h-9 rounded-none px-3 text-xs">
               Trades & Excursions{closedTradesQuery.data?.total ? ` (${closedTradesQuery.data.total})` : ""}
@@ -528,7 +512,6 @@ function ReportPanel({
             ) : null}
           </TabsList>
         </Tabs>
-        </div>
       </div>
 
       {zeroOrders ? (
@@ -736,6 +719,7 @@ function ReportPanel({
       ) : null}
 
       {/* SLOT TABS (#330): what a version 3 run's rules and allocation did, from runFacts. */}
+      <RunRuleNames irId={report.ir_id} runHash={report.provenance?.ir_content_hash}>
       {runSubTab === "universe" ? (
         isV3 ? <RunUniverseTab runId={report.run_id} /> : <p className="text-[12px] text-ink-muted">Universe results are recorded for version 3 runs only.</p>
       ) : null}
@@ -751,6 +735,7 @@ function ReportPanel({
       {runSubTab === "execution" ? (
         isV3 ? <RunExecutionTab runId={report.run_id} /> : <p className="text-[12px] text-ink-muted">Execution results are recorded for version 3 runs only.</p>
       ) : null}
+      </RunRuleNames>
 
       {/* ATTRIBUTION & MACRO SUBTAB */}
       {runSubTab === "attribution" ? (

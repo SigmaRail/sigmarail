@@ -244,6 +244,8 @@ describe("the Universe funnel (issue #506)", () => {
     expect(second).toHaveTextContent("removes no tickers");
     expect(second).not.toHaveTextContent("unknown");
     expect(within(funnel).getByTestId("v3-universe-funnel-matched")).toHaveTextContent("412 matched, limit keeps 50");
+    // Why "removes alone" can move when another condition removes nothing (#536).
+    expect(within(funnel).getByTestId("v3-universe-funnel-note")).toHaveTextContent(/only this condition rules out/);
   });
 
   test("says only how many matched when the limit cuts nothing", async () => {

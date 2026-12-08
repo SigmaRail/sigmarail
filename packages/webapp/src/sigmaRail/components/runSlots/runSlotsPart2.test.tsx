@@ -69,11 +69,14 @@ describe("Universe (#330)", () => {
     expect(cells(within(table).getByRole("button", { name: "2026-11-04" }).closest("tr")!)).toEqual(["4", "2", "1", "1", "50.0%"]);
     fireEvent.click(within(table).getByRole("button", { name: "2026-11-04" }));
     const session = screen.getByTestId("universe-session");
-    expect(session).toHaveTextContent("Members (2): AAA, CCC");
-    expect(session.querySelector('[data-universe="entered"]')).toHaveTextContent("Entered: CCC");
-    expect(session.querySelector('[data-universe="left"]')).toHaveTextContent("Left: BBB");
-    expect(session.querySelector('[data-universe-excluded="u2"]')).toHaveTextContent("Left out by rule u2: BBB");
-    expect(session.querySelector('[data-universe-excluded="no-include"]')).toHaveTextContent("No include rule matched: DDD");
+    // One row per ticker, members first (#536).
+    const members = within(session).getByTestId("universe-members");
+    expect(members).toHaveTextContent("2 members, 1 entered, 1 left.");
+    const tickers = [...members.querySelectorAll("[data-universe-ticker]")].map((r) => r.getAttribute("data-universe-ticker"));
+    expect(tickers).toEqual(["AAA", "CCC", "BBB", "DDD"]);
+    expect(cells(members.querySelector('[data-universe-ticker="CCC"]')!)).toEqual(["CCC", "Member", "Entered", expect.stringMatching(/^included/)]);
+    expect(cells(members.querySelector('[data-universe-ticker="BBB"]')!)).toEqual(["BBB", "Left out", "Left", "left out by rule u2"]);
+    expect(cells(members.querySelector('[data-universe-ticker="DDD"]')!)).toEqual(["DDD", "Left out", "—", "no include rule matched"]);
     fireEvent.click(within(table).getByRole("button", { name: "2026-11-03" }));
     expect(screen.getByTestId("universe-session")).toHaveTextContent("The session decided nothing: no data for the session.");
     expect(screen.getByText(/how many rows each query condition removed, are not recorded/)).toBeTruthy();
@@ -131,12 +134,12 @@ describe("Risk (#330)", () => {
     facts.mockResolvedValue(page("risk", RISK_ROWS));
     wrap(<RunRiskTab runId="run-1" />);
     const rules = await screen.findByTestId("run-risk-rules");
-    expect(cells(rules.querySelector('[data-risk-rule="r2"]')!)).toEqual(["r2", "1", "0", "0"]);
+    expect(cells(rules.querySelector('[data-risk-rule="r2"]')!)).toEqual(["rule r2", "1", "0", "0"]);
     const table = screen.getByTestId("run-risk-sessions");
     expect(cells(within(table).getByRole("button", { name: "2026-11-02" }).closest("tr")!)).toEqual(["2", "1", "1", "1"]);
     fireEvent.click(within(table).getByRole("button", { name: "2026-11-02" }));
     const session = screen.getByTestId("risk-session");
-    expect(session.querySelector('[data-risk-ticker="AAA"]')).toHaveTextContent("AAA10041.2038.50 (r1)stop set to 38.50 by rule r1");
+    expect(session.querySelector('[data-risk-ticker="AAA"]')).toHaveTextContent("AAA10041.2038.50 (rule r1)stop set to 38.50 by rule r1");
     expect(session.querySelector('[data-risk-ticker="BBB"]')).toHaveTextContent("BBB5012.00noneexit by rule r2");
   });
 
@@ -197,9 +200,9 @@ describe("Execution (#330)", () => {
     expect(cells(within(table).getByRole("button", { name: "2026-11-02" }).closest("tr")!)).toEqual(["3", "1", "0", "1", "1", "2", "$1.00"]);
     fireEvent.click(within(table).getByRole("button", { name: "2026-11-02" }));
     const session = screen.getByTestId("execution-session");
-    expect(session.querySelector('[data-order="1"]')).toHaveTextContent("AAA+100mooFilled100 @ 41.25$1.00rule e1 · target 20.0% · setup breakout");
-    expect(session.querySelector('[data-order="2"]')).toHaveTextContent("limit_day · limit 25.00Canceled (expired at the close)");
-    expect(session.querySelector('[data-order="3"]')).toHaveTextContent("EEE-10mooRejected");
+    expect(session.querySelector('[data-order="1"]')).toHaveTextContent("AAA+100Market on openFilled100 @ 41.25$1.00rule e1 · target 20.0% · setup breakout");
+    expect(session.querySelector('[data-order="2"]')).toHaveTextContent("Limit, for the day · limit 25.00Canceled (expired at the close)");
+    expect(session.querySelector('[data-order="3"]')).toHaveTextContent("EEE-10Market on openRejected");
     const unplaced = screen.getByTestId("execution-not-placed");
     expect(unplaced).toHaveTextContent("CCC: no price for the data date to convert a weight to shares");
     expect(unplaced).toHaveTextContent("DDD: rule e2: a buy decided, but at 80 the target gives 0 shares, so none was placed");
