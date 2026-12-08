@@ -67,7 +67,7 @@ describe("The run report opens with the verdict and the run's settings (#550)", 
   });
 
   it("marks annual return from a run shorter than a year", () => {
-    expect(annualReturnLabel(base)).toBe("Annual return (annualised from 87 days)");
+    expect(annualReturnLabel(base)).toBe("Annual return (annualised from 87 calendar days)");
     expect(annualReturnLabel({ ...base, period: { start: "2020-01-02", end: "2023-12-29" } })).toBe("Annual return");
   });
 
