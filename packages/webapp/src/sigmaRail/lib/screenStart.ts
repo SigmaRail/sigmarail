@@ -36,5 +36,5 @@ export const SCREEN_CONTROL_HINTS = {
 
 /** The confirmation after a save: the name it was saved under and where to find it again. */
 export function savedScreenNotice(name: string): string {
-  return `Saved “${name}”. Find it again under Actions → Load screen → Saved.`;
+  return `Saved “${name}”. Find it again under Load screen → Saved.`;
 }
