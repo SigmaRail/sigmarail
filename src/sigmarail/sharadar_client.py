@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import io
 import logging
+import re
 import time
 import zipfile
+from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, TypeVar
 
 import pandas as pd
 import requests
@@ -29,6 +31,29 @@ RETRY_ATTEMPTS = 5
 RETRY_BASE_SECONDS = 2.0
 RETRY_MAX_SLEEP_SECONDS = 30.0
 RETRY_BUDGET_SECONDS = 300.0
+#: A 429's ``Retry-After`` is honoured up to this many seconds (#562), within the budget.
+RETRY_AFTER_MAX_SECONDS = 120.0
+
+_T = TypeVar("_T")
+
+_API_KEY_IN_TEXT = re.compile(r"(api_key=)[^&\s\"']+")
+
+
+class _RedactApiKey(logging.Filter):
+    """Masks ``api_key=...`` in a record: urllib3 logs each request URL, key included, at DEBUG
+    (#562), and ``--log-level DEBUG`` sets the root logger, which it inherits, to DEBUG."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        redacted = _API_KEY_IN_TEXT.sub(r"\1***", message)
+        if redacted != message:
+            record.msg, record.args = redacted, None
+        return True
+
+
+_URLLIB3_LOGGER = logging.getLogger("urllib3.connectionpool")
+if not any(isinstance(f, _RedactApiKey) for f in _URLLIB3_LOGGER.filters):
+    _URLLIB3_LOGGER.addFilter(_RedactApiKey())
 
 # Tests replace these to run without waiting.
 _sleep = time.sleep
@@ -44,30 +69,73 @@ def _describe(table: str, params: Dict[str, Any]) -> str:
     return f"{table} {shown}"
 
 
-def _get(url: str, params: Dict[str, Any], *, timeout: float, what: str, **kwargs: Any) -> requests.Response:
+def _retry_after_seconds(response: Any) -> Optional[float]:
+    """A 429's ``Retry-After``, in seconds (a number or an HTTP date), or None."""
+    headers = getattr(response, "headers", None) or {}
+    value = headers.get("Retry-After") if hasattr(headers, "get") else None
+    if not value:
+        return None
+    try:
+        return max(0.0, float(value))
+    except (TypeError, ValueError):
+        pass
+    try:
+        when = parsedate_to_datetime(str(value))
+    except (TypeError, ValueError, IndexError):
+        return None
+    if when is None:
+        return None
+    from datetime import datetime, timezone
+
+    return max(0.0, (when - datetime.now(timezone.utc)).total_seconds())
+
+
+def _get(
+    url: str,
+    params: Dict[str, Any],
+    *,
+    timeout: float,
+    what: str,
+    parse: Optional[Callable[[requests.Response], _T]] = None,
+    **kwargs: Any,
+) -> Any:
     """``requests.get`` with bounded retries for transient failures.
 
-    Retries a status in ``RETRY_STATUSES`` or a connection or read failure, sleeping
-    ``RETRY_BASE_SECONDS * 2**n`` (capped at ``RETRY_MAX_SLEEP_SECONDS``) between attempts, up
-    to ``RETRY_ATTEMPTS`` attempts and no sleep that would pass ``RETRY_BUDGET_SECONDS`` since
-    the first. The final failure raises ``SharadarDownloadError`` without the API key, which
-    ``requests``' own error text would carry in the URL.
+    Retries a status in ``RETRY_STATUSES``, a connection, read or content-decoding failure, and
+    (with ``parse``) a 200 whose body does not parse, sleeping ``RETRY_BASE_SECONDS * 2**n``
+    (capped at ``RETRY_MAX_SLEEP_SECONDS``) between attempts. A 429's ``Retry-After`` raises
+    that sleep, up to ``RETRY_AFTER_MAX_SECONDS``. At most ``RETRY_ATTEMPTS`` attempts, and no
+    sleep that would pass ``RETRY_BUDGET_SECONDS`` since the first. The final failure raises
+    ``SharadarDownloadError`` without the API key, which ``requests``' own error text would
+    carry in the URL. Returns the response, or ``parse(response)`` when ``parse`` is given.
     """
     started = _clock()
     attempt = 0
     while True:
         attempt += 1
+        retry_after: Optional[float] = None
         try:
             response = requests.get(url, params=params, timeout=timeout, **kwargs)
             status = response.status_code
             if status not in RETRY_STATUSES:
                 if status >= 400:
                     raise SharadarDownloadError(f"Sharadar request {what} failed: HTTP {status} {response.reason}")
-                return response
-            failure = f"HTTP {status} {response.reason}"
-        except (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError) as exc:
+                if parse is None:
+                    return response
+                try:
+                    return parse(response)
+                except ValueError as exc:  # requests' JSONDecodeError is a ValueError
+                    failure = f"HTTP {status} with an unreadable body ({type(exc).__name__})"
+            else:
+                failure = f"HTTP {status} {response.reason}"
+                if status == 429:
+                    retry_after = _retry_after_seconds(response)
+        except (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError,
+                requests.exceptions.ContentDecodingError) as exc:
             failure = type(exc).__name__
         delay = min(RETRY_MAX_SLEEP_SECONDS, RETRY_BASE_SECONDS * 2 ** (attempt - 1))
+        if retry_after is not None:
+            delay = max(delay, min(retry_after, RETRY_AFTER_MAX_SECONDS))
         if attempt >= RETRY_ATTEMPTS or _clock() - started + delay > RETRY_BUDGET_SECONDS:
             logger.error("Sharadar request %s failed after %s attempt(s): %s", what, attempt, failure)
             raise SharadarDownloadError(
@@ -92,6 +160,13 @@ def api_table_name(code: str) -> str:
     return raw.upper()
 
 
+def _json_object(response: requests.Response) -> Dict[str, Any]:
+    payload = response.json()
+    if not isinstance(payload, dict):
+        raise ValueError("JSON body is not an object")
+    return payload
+
+
 def download_table_with_pagination(
     code: str,
     output_path: Path,
@@ -106,7 +181,26 @@ def download_table_with_pagination(
 
     When ``params`` contains ``years`` (5|10|full), follow the 302 zip redirect
     instead of paging (llms.txt: do not page a full table with limit/skip).
+
+    A failed download removes any file already at ``output_path`` (#562), so a CSV from an
+    earlier run is not loaded or spliced as if it were this run's download.
     """
+    try:
+        return _download_table(code, output_path, api_key, params, base_url=base_url, page_limit=page_limit)
+    except Exception:
+        output_path.unlink(missing_ok=True)
+        raise
+
+
+def _download_table(
+    code: str,
+    output_path: Path,
+    api_key: str,
+    params: Optional[Dict[str, Any]],
+    *,
+    base_url: Optional[str],
+    page_limit: int,
+) -> int:
     if params is None:
         params = {}
     cfg_base = base_url
@@ -139,8 +233,8 @@ def download_table_with_pagination(
         page_params = dict(query)
         page_params["skip"] = skip
         logger.info("Fetching page %s for %s (skip=%s)...", page_num, table, skip)
-        response = _get(url, page_params, timeout=120, what=_describe(table, page_params))
-        payload = response.json()
+        payload = _get(url, page_params, timeout=120, what=_describe(table, page_params),
+                       parse=_json_object)
         rows = payload.get("data") or []
         if not rows:
             logger.info("No more data for %s. Download complete.", table)

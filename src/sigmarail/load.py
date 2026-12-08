@@ -441,13 +441,18 @@ class DataLoader:
                 part_params["table"] = query_table
                 if ticker:
                     part_params["ticker"] = ticker
-                n = download_table_with_pagination(
-                    code="TICKERS",
-                    output_path=part_path,
-                    api_key=self.api_key,
-                    params=part_params,
-                    base_url=self.base_url,
-                )
+                try:
+                    n = download_table_with_pagination(
+                        code="TICKERS",
+                        output_path=part_path,
+                        api_key=self.api_key,
+                        params=part_params,
+                        base_url=self.base_url,
+                    )
+                except Exception:
+                    # A combined CSV from an earlier run must not stand in for this one (#562).
+                    output_path.unlink(missing_ok=True)
+                    raise
                 total += n
                 if part_path.is_file() and part_path.stat().st_size > 0:
                     try:
