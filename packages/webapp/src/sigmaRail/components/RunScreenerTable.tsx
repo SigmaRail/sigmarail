@@ -11,6 +11,7 @@ import {
   TableHeader as WorkspaceTableHeader,
   TableRow as WorkspaceTableRow,
 } from "@sb/webapp-core/components/ui/table";
+import { failureWords } from "../lib/runFailureWords";
 import type { BacktestRunSummary } from "../types";
 import { CopyIdBadge } from "./CopyIdBadge";
 
@@ -313,7 +314,7 @@ export function RunScreenerTable({
                       renderStatus(r)
                     ) : (
                       <div className="inline-flex items-center gap-1">
-                        <Badge variant="destructive" title={r.error_message || "Execution failed"} className="px-2 py-0.5 text-[10px] uppercase">Failed</Badge>
+                        <Badge variant="destructive" title={failureWords(r.error_message).sentence} className="px-2 py-0.5 text-[10px] uppercase">Failed</Badge>
                         {onViewLog ? (
                           <Button
                             type="button"

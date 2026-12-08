@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { backtestRunFromPath, backtestRunPath, strategyPath, type BacktestSection } from "../routes";
+import { defaultRunId, failureWords } from "../lib/runFailureWords";
 import {
   fetchBacktestReport,
   fetchBacktestSpecDetail,
@@ -191,7 +192,7 @@ function RunListItem({
             ) : isRunning ? (
               <span className="h-2 w-2 shrink-0 rounded-full bg-sky-400 animate-pulse" title="Running backtest" />
             ) : isFailed ? (
-              <span className="h-2 w-2 shrink-0 rounded-full bg-rose-400" title={run.error_message || "Failed"} />
+              <span className="h-2 w-2 shrink-0 rounded-full bg-rose-400" title={failureWords(run.error_message).sentence} />
             ) : (
               <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400" />
             )}
@@ -277,8 +278,8 @@ function RunListItem({
             </span>
           </div>
         ) : isFailed ? (
-          <div className="mt-1 text-[9.5px] text-rose-400 truncate" title={run.error_message || "Failed"}>
-            {run.error_message || "Execution failed"}
+          <div className="mt-1 text-[9.5px] text-rose-400 truncate" title={failureWords(run.error_message).sentence}>
+            {failureWords(run.error_message).sentence}
           </div>
         ) : null}
 
@@ -1121,9 +1122,9 @@ function JobsStrip({
                   {metrics.join(" · ")}
                 </div>
               ) : null}
-              {j.status === "failed" && j.error_message ? (
-                <div className="mt-1 truncate text-[9px] text-danger" title={j.error_message}>
-                  {j.error_message}
+              {j.status === "failed" ? (
+                <div className="mt-1 truncate text-[9px] text-danger" title={failureWords(j.error_message).sentence}>
+                  {failureWords(j.error_message).sentence}
                 </div>
               ) : null}
             </li>
@@ -1287,12 +1288,12 @@ function RunsTab({
     });
   }, [runs, filters]);
 
-  // Auto-select the first run when on the bare /backtests list (no runId in the path).
+  // The bare /backtests list opens on the newest finished run (#567): never a failed or running
+  // one. With no finished run, nothing is selected.
   useEffect(() => {
     if (selectedRunId || isCompareMode) return;
-    if (filteredRuns.length > 0) {
-      navigate(localePath(generateLocalePath, backtestRunPath(filteredRuns[0].run_id)), { replace: true });
-    }
+    const opening = defaultRunId(filteredRuns);
+    if (opening) navigate(localePath(generateLocalePath, backtestRunPath(opening)), { replace: true });
   }, [selectedRunId, isCompareMode, filteredRuns, navigate, generateLocalePath]);
 
   // Canonicalize /backtests/:runId (no section) -> /overview.
@@ -1505,22 +1506,28 @@ function RunsTab({
                     <Badge variant="destructive">Failed</Badge>
                     <h3 className="text-base font-semibold text-foreground">Backtest run</h3>
                   </div>
-                  <p className="mt-2 text-xs text-ink-muted">
-                    This run stopped with an error before it recorded any results.
-                  </p>
-                  <div className="mt-4 rounded bg-surface p-3 text-left font-mono text-[11px] text-rose-300 border border-line">
-                    <div className="font-semibold text-ink-faint">
-                      Run ID: {selectedRunId}
-                    </div>
-                    <div className="mt-1">
-                      Error: {runs.find((r) => r.run_id === selectedRunId)?.error_message || "Non-zero exit code"}
-                    </div>
-                    {runs.find((r) => r.run_id === selectedRunId)?.spec_title ? (
-                      <div className="mt-1 text-ink-muted">
-                        Strategy: {runs.find((r) => r.run_id === selectedRunId)?.spec_title}
+                  {(() => {
+                    const failed = runs.find((r) => r.run_id === selectedRunId);
+                    const words = failureWords(failed?.error_message);
+                    return (
+                      <div data-testid="run-failure" className="space-y-2">
+                        <p className="text-sm text-foreground">{words.sentence}</p>
+                        <p className="text-xs text-ink-muted">{words.next}</p>
+                        {failed?.spec_title ? <p className="text-xs text-ink-muted">Strategy: {failed.spec_title}</p> : null}
+                        <details className="text-xs text-ink-muted">
+                          <summary className="cursor-pointer select-none hover:text-ink">Details</summary>
+                          <div className="mt-2 space-y-1 rounded border border-line bg-surface p-3 font-mono text-[11px]">
+                            <div>Run ID: {selectedRunId}</div>
+                            {words.details ? (
+                              <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all text-rose-300">{words.details}</pre>
+                            ) : (
+                              <div>No error message was recorded.</div>
+                            )}
+                          </div>
+                        </details>
                       </div>
-                    ) : null}
-                  </div>
+                    );
+                  })()}
                   <div className="mt-4 flex justify-center gap-2">
                     <Button
                       type="button"

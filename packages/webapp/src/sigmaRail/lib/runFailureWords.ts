@@ -1,0 +1,72 @@
+/**
+ * A failed run's error in words (#567): one sentence on what failed and what to do next, with
+ * the recorded error kept for a Details control, minus local file paths. The sentence is chosen
+ * from the error's recorded text; an error it doesn't recognise says only that the run stopped
+ * with an error. The cause in words belongs to the backend (#445); this names the known kinds.
+ */
+export type FailureWords = { sentence: string; next: string; details: string | null };
+
+const KINDS: Array<{ test: RegExp; sentence: string | ((m: RegExpMatchArray) => string); next: string }> = [
+  { test: /^Cancell?ed by user/i, sentence: "This run was cancelled.", next: "Run it again when you're ready." },
+  {
+    test: /worker restarted while this job was running/i,
+    sentence: "The backtest worker restarted while this run was in progress, so it was stopped.",
+    next: "Submit the backtest again.",
+  },
+  {
+    test: /^Queued .*is missing its/i,
+    sentence: "The run was queued without its strategy, date range or run settings.",
+    next: "Submit it again from the strategy.",
+  },
+  {
+    test: /^Backtest result persistence failed/i,
+    sentence: "The backtest finished, but its results could not be saved.",
+    next: "Run it again; if it fails the same way, send the details to support.",
+  },
+  {
+    test: /OOMKilled|out of memory|rc=137\b/i,
+    sentence: "The backtest ran out of memory and was stopped.",
+    next: "Shorten the date range or narrow the universe, then run it again.",
+  },
+  {
+    test: /Traceback \(most recent call last\)|\bRuntime Error\b|Exception:/,
+    sentence: "The strategy stopped with an error while the backtest ran.",
+    next: "Open the execution log to see where, fix the strategy, and run it again.",
+  },
+  {
+    test: /lean exited rc=(\d+)/i,
+    sentence: (m) => `The backtest engine stopped with an error (exit code ${m[1]}).`,
+    next: "Open the execution log to see the error, then run it again.",
+  },
+];
+
+/** Local file paths in an error, cut to their file name: no user or machine folders shown. */
+export function withoutLocalPaths(text: string): string {
+  return text.replace(
+    /(?:[A-Za-z]:\\|\/(?:Users|home|private|var|tmp|opt|root|Volumes|app|workspace)\/)[^\s"'()<>:,]*/g,
+    (path) => {
+      const name = path.split(/[\\/]/).filter(Boolean).pop();
+      return name ? `…/${name}` : "…";
+    },
+  );
+}
+
+export function failureWords(error: string | null | undefined): FailureWords {
+  const raw = (error ?? "").trim();
+  const details = raw ? withoutLocalPaths(raw) : null;
+  for (const kind of KINDS) {
+    const m = raw.match(kind.test);
+    if (m) return { sentence: typeof kind.sentence === "string" ? kind.sentence : kind.sentence(m), next: kind.next, details };
+  }
+  return raw
+    ? { sentence: "The run stopped with an error.", next: "See the details below or open the execution log.", details }
+    : { sentence: "The run stopped with an error, and no error message was recorded.", next: "Open the execution log.", details: null };
+}
+
+/**
+ * The run the Backtests list opens on (#567): the newest finished run, never a failed or running
+ * one; none when no run has finished. `runs` are newest first, as the list shows them.
+ */
+export function defaultRunId<T extends { run_id: string; status?: string | null }>(runs: T[]): string | null {
+  return runs.find((r) => r.status === "done")?.run_id ?? null;
+}
