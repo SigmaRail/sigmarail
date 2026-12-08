@@ -415,7 +415,7 @@ describe("V3StrategyPanel: run from the strategy (issue #436)", () => {
     start_date: "2025-01-02",
     end_date: "2025-12-31",
     cost_assumptions: { commission_per_share: 0.005, commission_minimum: 1, slippage_bps: 5 },
-    evaluation: { "initial-cash": "50000" },
+    evaluation: { "initial-cash": "50000", benchmark: "SPY" },
   };
   const header = () => screen.getByRole("button", { name: "Strategy library" }).parentElement as HTMLElement;
 
@@ -455,10 +455,32 @@ describe("V3StrategyPanel: run from the strategy (issue #436)", () => {
       start_date: "2025-01-02",
       end_date: "2025-12-31",
       cost_assumptions: LAST_JOB.cost_assumptions,
-      extra_env: { "initial-cash": "50000" },
+      extra_env: { "initial-cash": "50000", benchmark: "SPY" },
     });
     const queued = await screen.findByTestId("run-queued");
     expect(within(queued).getByRole("link", { name: "Open the run" })).toHaveAttribute("href", "/en/backtests/run-new/overview");
+  });
+
+  it("offers no re-run when the last run stored no starting cash and benchmark", async () => {
+    (fetchBacktestRuns as jest.Mock).mockResolvedValue([{ run_id: "run-old", status: "done" }]);
+    (fetchBacktestJob as jest.Mock).mockResolvedValue({ ...LAST_JOB, evaluation: {} });
+    renderPanel("strat-1");
+    await nameInput();
+    await waitFor(() => expect(within(header()).getByRole("button", { name: "Run backtest" })).toBeEnabled());
+    await waitFor(() => expect(fetchBacktestJob).toHaveBeenCalled());
+    expect(within(header()).queryByRole("button", { name: "Re-run with last settings" })).toBeNull();
+  });
+
+  it("falls back to the run's dates when its job record is gone, and offers no re-run", async () => {
+    (fetchBacktestRuns as jest.Mock).mockResolvedValue([
+      { run_id: "run-old", status: "done", period_start: "2024-01-02", period_end: "2024-06-28" },
+    ]);
+    (fetchBacktestJob as jest.Mock).mockRejectedValue(new Error("not found"));
+    renderPanel("strat-1");
+    await nameInput();
+    await waitFor(() => expect(fetchBacktestJob).toHaveBeenCalled());
+    await waitFor(() => expect(within(header()).getByRole("button", { name: "Run backtest" })).toBeEnabled());
+    expect(within(header()).queryByRole("button", { name: "Re-run with last settings" })).toBeNull();
   });
 
   it("offers no re-run while there are unsaved edits", async () => {

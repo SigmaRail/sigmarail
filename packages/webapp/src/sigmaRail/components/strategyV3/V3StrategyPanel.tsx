@@ -729,6 +729,10 @@ export function V3StrategyPanel({
     },
   });
   const lastRun = lastRunQuery.data ?? null;
+  // A version 3 run needs its starting cash and benchmark; a run that stored none can't be repeated as is.
+  const canRerun = Boolean(
+    canRun && lastRun?.costs && lastRun.extraEnv["initial-cash"] && lastRun.extraEnv.benchmark,
+  );
   const queued = (runId: string | null | undefined) => {
     setQueuedRunId(runId ?? null);
     if (!runId) setRemoteNotice("Backtest queued. Its results are in Backtests.");
@@ -748,6 +752,12 @@ export function V3StrategyPanel({
       queued(response.run_id ?? response.job_id);
     },
   });
+  const resetRerun = rerun.reset;
+  // A queued notice and a re-run error belong to the strategy they were made for.
+  useEffect(() => {
+    setQueuedRunId(null);
+    resetRerun();
+  }, [loaded?.ir_id, resetRerun]);
   const isLegacy = Boolean(loaded?.ir_id) && !doc;
   const conflictCount = pending?.conflicts.length ?? 0;
   const lastSaved = loaded?.last_saved;
@@ -834,12 +844,12 @@ export function V3StrategyPanel({
                 >
                   Run backtest
                 </Button>
-                {canRun && lastRun?.costs ? (
+                {canRerun && lastRun ? (
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={rerun.isPending}
+                    disabled={rerun.isPending || runOpen}
                     title={`Queue this revision from ${lastRun.start_date} to ${lastRun.end_date} with the last run's costs`}
                     onClick={() => rerun.mutate()}
                   >

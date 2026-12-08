@@ -76,14 +76,31 @@ export function BacktestRunSetupDialog({
       setFilledNote(null);
       return;
     }
-    if (!lastRun || irId !== initialIrId || touched.current || filledFrom.current === lastRun.runId) return;
+    if (irId !== initialIrId) {
+      // Another strategy was chosen: the filled costs and note were the first strategy's.
+      if (filledFrom.current && !touched.current) {
+        filledFrom.current = null;
+        setCosts(EMPTY_RUN_COSTS);
+        setFilledNote(null);
+      }
+      return;
+    }
+    if (!lastRun || touched.current || filledFrom.current === lastRun.runId) return;
     filledFrom.current = lastRun.runId;
-    setConfig((current) => ({ ...current, start_date: lastRun.start_date, end_date: lastRun.end_date }));
+    const cash = Number(lastRun.extraEnv["initial-cash"]);
+    const benchmark = lastRun.extraEnv.benchmark;
+    setConfig((current) => ({
+      ...current,
+      start_date: lastRun.start_date,
+      end_date: lastRun.end_date,
+      ...(Number.isFinite(cash) && cash > 0 ? { initial_cash: cash } : {}),
+      ...(benchmark ? { benchmark } : {}),
+    }));
     if (lastRun.costs) setCosts(costsDraft(lastRun.costs));
     setFilledNote(
       lastRun.costs
-        ? `Dates and costs from the last run (${lastRun.start_date} to ${lastRun.end_date}).`
-        : `Dates from the last run (${lastRun.start_date} to ${lastRun.end_date}); enter its costs.`,
+        ? `Settings from the last run (${lastRun.start_date} to ${lastRun.end_date}), costs included.`
+        : `Settings from the last run (${lastRun.start_date} to ${lastRun.end_date}); enter its costs.`,
     );
   }, [open, lastRun, irId, initialIrId]);
 

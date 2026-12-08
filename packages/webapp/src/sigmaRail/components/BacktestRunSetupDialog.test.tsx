@@ -77,7 +77,7 @@ describe("BacktestRunSetupDialog from a strategy (#436)", () => {
     const onQueued = jest.fn();
     renderDialog({ lastRun: LAST, onQueued });
     expect(await screen.findByTestId("backtest-setup-filled")).toHaveTextContent(
-      "Dates and costs from the last run (2025-01-02 to 2025-12-31).",
+      "Settings from the last run (2025-01-02 to 2025-12-31), costs included.",
     );
     expect(screen.getByLabelText("Commission / share ($)")).toHaveValue(0.005);
     expect(screen.getByLabelText("Min commission / order ($)")).toHaveValue(1);
@@ -111,6 +111,19 @@ describe("BacktestRunSetupDialog from a strategy (#436)", () => {
     );
     expect(screen.getByLabelText("Slippage (bps)")).toHaveValue(9);
     expect(screen.queryByTestId("backtest-setup-filled")).toBeNull();
+  });
+
+  it("drops the filled costs when another strategy is chosen", async () => {
+    window.HTMLElement.prototype.hasPointerCapture = jest.fn();
+    window.HTMLElement.prototype.scrollIntoView = jest.fn();
+    renderDialog({ lastRun: LAST });
+    expect(await screen.findByTestId("backtest-setup-filled")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("backtest-setup-strategy")).toHaveTextContent("Leaders"));
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Strategy" }), { key: "Enter" });
+    // The list marks the legacy strategy.
+    fireEvent.click(await screen.findByRole("option", { name: /Old breakout · old-1\s*\(legacy\)/ }));
+    await waitFor(() => expect(screen.queryByTestId("backtest-setup-filled")).toBeNull());
+    expect(screen.getByLabelText("Slippage (bps)")).toHaveValue(null);
   });
 
   it("marks the open strategy's problems and legacy strategies", async () => {
