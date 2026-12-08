@@ -20,20 +20,30 @@ jest.mock("../../api/screens", () => ({
   fetchStockIntrospection: jest.fn().mockReturnValue(new Promise(() => undefined)),
 }));
 jest.mock("./FieldPickerProvider", () => ({ useFieldPicker: () => ({ openPicker: jest.fn() }) }));
-jest.mock("./MembershipOverTime", () => ({ MembershipOverTime: () => null }));
-jest.mock("./ScreenerMembershipHistory", () => ({ ScreenerMembershipHistory: () => null }));
+jest.mock("./MembershipOverTime", () => ({
+  // Shows which ticker the membership chart draws.
+  MembershipOverTime: ({ priceTicker }: { priceTicker?: string | null }) => (
+    <div data-testid="membership-ticker">{priceTicker ?? ""}</div>
+  ),
+}));
+jest.mock("./ScreenerMembershipHistory", () => ({
+  ScreenerMembershipHistory: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+}));
 
 const SPEC = { version: 1, from: "daily_screener", where: null } as unknown as UniverseQueryV1;
 
-function renderPanel(onOpenTicker = jest.fn()) {
+function renderPanel(
+  onOpenTicker = jest.fn(),
+  { viewMode = "list" as "list" | "grid" }: { viewMode?: "list" | "grid" } = {},
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  const tree = (asOf: string, spec: UniverseQueryV1) => (
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <InlineScreenerPanel
-          spec={SPEC}
+          spec={spec}
           activePresetId={null}
-          asOf="2026-12-07"
+          asOf={asOf}
           presets={[]}
           savedScreens={[]}
           fields={[]}
@@ -41,11 +51,13 @@ function renderPanel(onOpenTicker = jest.fn()) {
           onSelectPreset={jest.fn()}
           onSelectSaved={jest.fn()}
           onOpenTicker={onOpenTicker}
+          initialViewMode={viewMode}
         />
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
-  return { onOpenTicker };
+  const { rerender } = render(tree("2026-12-07", SPEC));
+  return { onOpenTicker, rerender: (asOf: string, spec: UniverseQueryV1 = SPEC) => rerender(tree(asOf, spec)) };
 }
 
 describe("Screens ticker click (issue #516)", () => {
@@ -73,5 +85,28 @@ describe("Screens ticker click (issue #516)", () => {
     // Not prevented: the browser opens the address in a new tab.
     expect(fireEvent.click(link, { metaKey: true })).toBe(true);
     expect(screen.queryByTestId("v3-quick-look")).toBeNull();
+  });
+
+  it("closes the summary when the date or the screen changes, as it describes the old results (#528)", async () => {
+    const { rerender } = renderPanel();
+    fireEvent.click(await screen.findByRole("link", { name: "AAA" }));
+    expect(await screen.findByTestId("v3-quick-look")).toBeInTheDocument();
+    rerender("2026-12-04");
+    expect(screen.queryByTestId("v3-quick-look")).toBeNull();
+
+    fireEvent.click(await screen.findByRole("link", { name: "AAA" }));
+    expect(await screen.findByTestId("v3-quick-look")).toBeInTheDocument();
+    rerender("2026-12-04", { ...SPEC, limit_per_day: 40 } as UniverseQueryV1);
+    expect(screen.queryByTestId("v3-quick-look")).toBeNull();
+  });
+
+  it("in the grid, a ticker click opens the summary and selects the card for the membership chart (#528)", async () => {
+    renderPanel(jest.fn(), { viewMode: "grid" });
+    const link = await screen.findByRole("link", { name: "BBB" });
+    expect(link).toHaveAttribute("title", "BBB summary for 2026-12-07; open in a new tab for the full chart");
+    expect(screen.getByTestId("membership-ticker")).toHaveTextContent("AAA");
+    fireEvent.click(link);
+    expect(await screen.findByTestId("v3-quick-look")).toHaveTextContent("2 of 2");
+    expect(screen.getByTestId("membership-ticker")).toHaveTextContent("BBB");
   });
 });
