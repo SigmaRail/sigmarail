@@ -515,7 +515,8 @@ def validate_document(doc: StrategyDocument, *, screener: FieldCatalog | None = 
     out: list[Diagnostic] = []
 
     def prefixed(prefix: str, diags: list[Diagnostic]) -> list[Diagnostic]:
-        return [Diagnostic(d.code, prefix if d.path in ("", "$") else f"{prefix}.{d.path}", d.message) for d in diags]
+        return [Diagnostic(d.code, prefix if d.path in ("", "$") else f"{prefix}.{d.path}", d.message, d.rule_id)
+                for d in diags]
 
     query = doc.universe.query
     out += prefixed("universe.query", check_query(query, FieldCatalog(list(screener) + params)))
