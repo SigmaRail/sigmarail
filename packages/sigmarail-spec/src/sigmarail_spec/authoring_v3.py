@@ -3,8 +3,9 @@
 Editors render from this data instead of hand-written per-node code. Everything here is
 derived from the models and tables that validation uses, so the UI cannot drift from the
 contract: slot rules from ``SLOT_RULES`` (ADR 0006), actions from ``ACTION_TYPES`` (ADR 0005),
-expression nodes from ``NODE_TYPES``, state fields from ``STATE_FIELDS`` (ADR 0012) and
-screener fields from the generated screener catalog.
+expression nodes from ``NODE_TYPES``, state fields from ``STATE_FIELDS`` (ADR 0012), market and
+regime fields (ADR 0033) and screener fields from the generated screener catalog. Fields,
+actions, action fields and namespaces carry a ``title``, ``unit`` and ``meaning`` (ADR 0082).
 """
 
 from __future__ import annotations
@@ -19,6 +20,10 @@ from .document import (
     DOCUMENT_KIND,
     DOCUMENT_VERSION,
     GROUP_FIELD_SUFFIXES,
+    GROUP_FIELD_TEXT,
+    IN_UNIVERSE,
+    MARKET_FIELDS,
+    REGIME_FIELDS,
     STATE_FIELDS,
     Allocation,
     GroupLimit,
@@ -28,7 +33,7 @@ from .document import (
 from .lang import FieldSpec
 from .lang.nodes import NODE_TYPES, Expr, Node
 from .lang.screener import screener_catalog
-from .rules import ACTION_TYPES, SLOT_RULES, SLOTS, Rule
+from .rules import ACTION_TYPES, NAMESPACE_TEXT, SLOT_RULES, SLOTS, Rule
 
 AUTHORING_VERSION = 1
 
@@ -64,6 +69,7 @@ def _describe_field(name: str, info: Any, owner: str = "") -> dict[str, Any]:
     args = _union_args(annotation)
     optional = type(None) in args
     out: dict[str, Any] = {"name": name, "required": info.is_required() and not optional}
+    _add_text(out, info)
     if _is_expr(annotation) or name in _EXPR_ANY.get(owner, set()):
         out["kind"] = "expr"
         _add_bounds(out, info)
@@ -94,6 +100,18 @@ def _describe_field(name: str, info: Any, owner: str = "") -> dict[str, Any]:
     if not info.is_required() and info.default is not None:
         out["default"] = info.default
     return out
+
+
+def _add_text(out: dict[str, Any], info: Any) -> None:
+    """A model field's plain text (ADR 0082 rule 3): Pydantic ``title``, ``description`` as the
+    meaning, and ``unit`` from ``json_schema_extra``. Fields without text add nothing."""
+    extra = info.json_schema_extra if isinstance(info.json_schema_extra, dict) else {}
+    if info.title:
+        out["title"] = info.title
+    if extra.get("unit"):
+        out["unit"] = extra["unit"]
+    if info.description:
+        out["meaning"] = info.description
 
 
 def _add_bounds(out: dict[str, Any], info: Any) -> None:
@@ -127,7 +145,15 @@ def _field(spec: FieldSpec) -> dict[str, Any]:
     out: dict[str, Any] = {"ns": spec.ns, "name": spec.name, "type": spec.type, "basis": spec.basis}
     if spec.description:
         out["description"] = spec.description
+    for key in ("title", "unit", "meaning"):
+        if getattr(spec, key):
+            out[key] = getattr(spec, key)
     return out
+
+
+def authoring_fields() -> tuple[FieldSpec, ...]:
+    """Every field with a fixed name that a rule can read, in the order authoring serves them."""
+    return (*screener_catalog(), IN_UNIVERSE, *STATE_FIELDS, *MARKET_FIELDS, *REGIME_FIELDS)
 
 
 def v3_authoring() -> dict[str, Any]:
@@ -151,15 +177,27 @@ def v3_authoring() -> dict[str, Any]:
                 "type": action_type,
                 "fields": _model_fields(action_by_type[action_type], discriminated=True),
                 "terminal": action_type in {"exit", "insight"},
+                "title": action_by_type[action_type].title,
+                "meaning": action_by_type[action_type].meaning,
                 "doc": (action_by_type[action_type].__doc__ or "").strip() or None,
             }
             for action_type in sorted(action_by_type)
         ],
         "nodes": [_node(cls) for cls in NODE_TYPES],
-        "fields": [_field(s) for s in screener_catalog()] + [_field(s) for s in STATE_FIELDS],
+        "namespaces": [
+            {"ns": t.ns, "title": t.title, "meaning": t.meaning} for t in NAMESPACE_TEXT.values()
+        ],
+        "fields": [_field(s) for s in authoring_fields()],
         "allocation": {"fields": _model_fields(Allocation)},
         # ADR 0045: each group limit adds grp.<by>_<suffix> for the slots that list grp.
-        "group_fields": {"ns": "grp", "type": "number", "suffixes": list(GROUP_FIELD_SUFFIXES)},
+        "group_fields": {
+            "ns": "grp", "type": "number", "suffixes": list(GROUP_FIELD_SUFFIXES),
+            # ADR 0082: {by} in each title and meaning is the group limit's field.
+            "suffix_text": {
+                suffix: {"title": f"{title} ({{by}})", "unit": unit, "meaning": meaning}
+                for suffix, (title, unit, meaning) in GROUP_FIELD_TEXT.items()
+            },
+        },
         "schedule": {"fields": _model_fields(Schedule)},
         "param": {"fields": _model_fields(ParamSpec)},
         "rule": {"fields": _model_fields(Rule)},
@@ -167,4 +205,4 @@ def v3_authoring() -> dict[str, Any]:
     }
 
 
-__all__ = ["AUTHORING_VERSION", "v3_authoring"]
+__all__ = ["AUTHORING_VERSION", "authoring_fields", "v3_authoring"]

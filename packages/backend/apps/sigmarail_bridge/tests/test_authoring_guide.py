@@ -83,6 +83,18 @@ def test_every_listed_namespace_has_its_fields_or_says_where_they_come_from():
     assert listed <= set(served["guide"]["namespaces"])
 
 
+def test_field_and_namespace_text_comes_from_the_spec():
+    """ADR 0082: the backend serves the Spec's text and writes none of its own."""
+    served = strategy_authoring()
+    keys = [(f["ns"], f["name"]) for f in served["fields"]]
+    assert len(keys) == len(set(keys))
+    by_key = {(f["ns"], f["name"]): f for f in served["fields"]}
+    for spec in (*MARKET_FIELDS, *REGIME_FIELDS):
+        field = by_key[(spec.ns, spec.name)]
+        assert (field["title"], field["unit"], field["meaning"]) == (spec.title, spec.unit, spec.meaning)
+    assert {t["ns"] for t in served["namespaces"]} >= {ns for slot in served["slots"] for ns in slot["namespaces"]}
+
+
 @pytest.mark.parametrize(("position", "place"), [
     ("universe.query.fields", lambda doc, ref: doc["universe"]["query"]["fields"].__setitem__("x", ref)),
     ("universe.query.where", lambda doc, ref: doc["universe"]["query"].__setitem__("where", _gt(ref))),

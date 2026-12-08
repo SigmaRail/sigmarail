@@ -1,8 +1,9 @@
 """The version 3 authoring response the SigmaRail MCP and Studio read (#450, ADR 0025, ADR 0038).
 
 ``sigmarail_spec.authoring_v3.v3_authoring`` lists the slots, actions, nodes and fields from the
-tables validation uses. This adds what an author needs to write a first valid document from it:
-the namespaces' own fields (``mkt``, ``regime``), a minimal runnable document, an outline of
+tables validation uses, with each field's, action's and namespace's title, unit and meaning
+(ADR 0082). This adds what an author needs to write a first valid document from it: a minimal
+runnable document, an outline of
 every position saying whether it takes a literal or an expression and which namespaces an
 expression there may read, and the ``irId`` rules for Save. Every namespace list below is the
 one ``validate_document`` checks that position with; the tests hold them to it.
@@ -14,7 +15,6 @@ import copy
 from typing import Any
 
 from sigmarail_spec.authoring_v3 import v3_authoring
-from sigmarail_spec.document import MARKET_FIELDS, MARKET_TABLE, REGIME_FIELDS
 from sigmarail_spec.lang.query import QUERY_NAMESPACES
 from sigmarail_spec.rules import SLOT_RULES, SLOTS
 
@@ -92,19 +92,6 @@ MINIMAL_DOCUMENT: dict[str, Any] = {
 }
 
 
-def _field(spec: Any, description: str) -> dict[str, Any]:
-    return {"ns": spec.ns, "name": spec.name, "type": spec.type, "basis": spec.basis, "description": description}
-
-
-def _namespace_fields() -> list[dict[str, Any]]:
-    """``mkt`` and ``regime`` fields, which every slot lists but ``v3_authoring`` leaves out."""
-    market = [_field(s, f"Column {s.name} of the SPY row of {MARKET_TABLE} for the decision's data date"
-                        + ("; unscaled." if s.name.endswith("_raw") else "; normalized to 0..1.")) for s in MARKET_FIELDS]
-    regime = [_field(s, "The confirmed regime state; readable only when the document declares a regime block.")
-              for s in REGIME_FIELDS]
-    return market + regime
-
-
 def _slot_outline() -> dict[str, Any]:
     return {
         slot: {
@@ -125,10 +112,10 @@ def guide() -> dict[str, Any]:
             "gives every node type and its inputs. Positions marked literal take plain JSON values."
         ),
         "namespaces": {
-            "row": ("In universe.query, the screener's fields (the fields entries with ns row). Everywhere else "
-                    "(rules in every slot, portfolio.allocation.order_by), only the names universe.query.fields "
-                    "returns, plus row.in_universe: add a screener field to universe.query.fields before a rule "
-                    "reads it."),
+            "row": ("In universe.query, the screener's fields (the fields entries with ns row, except "
+                    "in_universe). Everywhere else (rules in every slot, portfolio.allocation.order_by), only the "
+                    "names universe.query.fields returns, plus row.in_universe: add a screener field to "
+                    "universe.query.fields before a rule reads it."),
             "param": "The document's own params, by name.",
             "def": "The document's own defs, by name; a def is inlined where it is used, so it may read only "
                    "the namespaces of that position.",
@@ -202,9 +189,8 @@ def guide() -> dict[str, Any]:
 
 
 def strategy_authoring() -> dict[str, Any]:
-    """The authoring metadata with the ``mkt`` and ``regime`` fields and the guide added."""
+    """The Spec's authoring metadata with the guide added."""
     data = v3_authoring()
-    data["fields"] = data["fields"] + _namespace_fields()
     data["guide"] = guide()
     return data
 
