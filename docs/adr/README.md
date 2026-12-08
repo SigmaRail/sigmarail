@@ -53,6 +53,8 @@ Built: `yes`, `partly` or `no`, with the pull requests that built it and the iss
 | [0054](0054-slot-authoring-facts.md) | Studio's slot authoring is built from Spec facts: slot jobs, condition trees, requirements and methods | Accepted; partly deferred by 0064 | partly (#278); rest deferred | slot headers, condition display, per-condition funnels or ticker checks, required-rule checks, method or recipe catalogs, agent rule proposals |
 | [0058](0058-entry-values.md) | Positions keep values the author names, frozen at each entry | Accepted (2026-12-04, #277), by the Lead (ADR 0048) | no (#271) | `entry_values`, `first_entry`/`last_entry` namespaces, values at entry, entry pivots, `pos.sessions_since_entry` timing |
 | [0073](0073-max-weight-overflow.md) | The author chooses whether a target above `max_weight` is clipped or skipped | Accepted | — | allocation `max_weight`, `max_weight_overflow`, `capped_max_weight`, sizing above a per-name cap |
+| [0074](0074-allocation-limits-read-market.md) | Allocation limits can read the market and the regime | Proposed | — | allocation limits, `mkt` or `regime` in `max_exposure`, `max_positions`, `max_weight`, `cash_buffer` or group limits, regime-scaled exposure |
+| [0075](0075-allocation-tie-break.md) | The author states the last allocation tie-break | Proposed | — | allocation `order_by`, ties, `row.ticker`, `order_by_not_unique` |
 
 ### Expressions and queries
 
