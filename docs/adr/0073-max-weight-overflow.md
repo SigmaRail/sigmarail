@@ -18,7 +18,7 @@
 
 ## Why
 
-The runtime has two legitimate answers and no physical reason to pick one (principles 3–4). A capped position takes more risk per point of stop than the sizing rule asked for, and a skipped one gives up the trade. That is the author's choice, as 0013's `overflow` and 0045's group `overflow` already are. Rejected alternatives:
+The runtime has two legitimate answers and no physical reason to pick one (principles 3–4). A clipped position takes less total risk than the sizing rule asked for, so the tightest-stop trades add less to the portfolio than their R-multiples suggest, and a skipped one gives up the trade. That is the author's choice, as 0013's `overflow` and 0045's group `overflow` already are. Rejected alternatives:
 - an optional field whose absence means `clip`, which keeps saved documents runnable but is a default the document doesn't state;
 - writing `clip` into saved documents, which is the platform choosing for the authors.
 
