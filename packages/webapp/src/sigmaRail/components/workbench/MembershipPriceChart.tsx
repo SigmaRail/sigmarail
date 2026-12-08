@@ -190,19 +190,17 @@ export function MembershipPriceChart({
           </Button>
         ) : null}
       </div>
-      {candlesQuery.isError || candlesQuery.isLoading || candles.length === 0 ? (
-        // Holds the chart's space, so what sits below doesn't move when the chart arrives (#548).
+      {candlesQuery.isError ? (
+        <p role="alert" className="font-mono text-[10px] text-danger">
+          {candlesQuery.error instanceof Error ? candlesQuery.error.message : "Unable to load prices."}
+        </p>
+      ) : candlesQuery.isLoading ? (
+        // Holds the chart's space while it loads, so what sits below doesn't move when it arrives (#548).
         <div data-testid="membership-price-reserve" style={{ height: ownChartHeight(PRICE_CHART_HEIGHT_KEY) }}>
-          {candlesQuery.isError ? (
-            <p role="alert" className="font-mono text-[10px] text-danger">
-              {candlesQuery.error instanceof Error ? candlesQuery.error.message : "Unable to load prices."}
-            </p>
-          ) : candlesQuery.isLoading ? (
-            <p className="font-mono text-[10px] text-ink-faint">Loading {ticker} prices…</p>
-          ) : (
-            <p className="font-mono text-[10px] text-ink-faint">No prices found for {ticker}.</p>
-          )}
+          <p className="font-mono text-[10px] text-ink-faint">Loading {ticker} prices…</p>
         </div>
+      ) : candles.length === 0 ? (
+        <p className="font-mono text-[10px] text-ink-faint">No prices found for {ticker}.</p>
       ) : (
         <StockChartEngine
           ticker={shownTicker}

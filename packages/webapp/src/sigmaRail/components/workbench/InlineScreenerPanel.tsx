@@ -650,10 +650,16 @@ export function InlineScreenerPanel({
    */
   // A loaded template or saved screen that this person has since changed (#548): the strategy
   // builder names it "(edited)", and Screens says so too.
-  const editedFrom =
-    editedRef.current && originScreen && !chartOrigin
-      ? "saved screen"
-      : editedRef.current && !originScreen && templateSpec && querySpecKey !== JSON.stringify(loadedQuerySpec(templateSpec))
+  // Judged on the whole query (filters, sort and limit), once the tree shows what was loaded or
+  // what this person sent up, so a load still catching up doesn't read as an edit.
+  const treeShowsSpec = incomingWhere === appliedWhereRef.current;
+  const editedFrom = !treeShowsSpec
+    ? null
+    : originScreen
+      ? chartOrigin
+        ? null
+        : "saved screen"
+      : templateSpec && querySpecKey !== JSON.stringify(loadedQuerySpec(templateSpec))
         ? "template"
         : null;
 

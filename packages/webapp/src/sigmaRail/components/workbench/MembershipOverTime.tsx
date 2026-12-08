@@ -165,7 +165,12 @@ export function MembershipOverTime({
         <div
           data-testid="membership-chart-reserve"
           aria-busy="true"
-          style={{ height: (priceTicker ? ownChartHeight(PRICE_CHART_HEIGHT_KEY) : height) + 40 }}
+          // The chart's height plus the summary line above it, and the sector chart's title row.
+          style={{
+            height: priceTicker
+              ? ownChartHeight(PRICE_CHART_HEIGHT_KEY) + 40
+              : height + (showSectorComposition ? 40 : 20),
+          }}
         >
           <p className="font-mono text-[10px] text-ink-faint">Loading membership history…</p>
         </div>

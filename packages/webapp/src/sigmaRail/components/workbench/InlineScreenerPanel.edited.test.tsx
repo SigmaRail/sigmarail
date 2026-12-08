@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 
 import type { UniverseQueryV1 } from "../../types";
@@ -46,28 +47,33 @@ const TEMPLATE = {
 describe("Screens says when a loaded template was edited (#548)", () => {
   it("shows nothing for the template as loaded, and says so once it is edited", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={client}>
-        <MemoryRouter>
-          <InlineScreenerPanel
-            spec={TEMPLATE}
-            activePresetId={null}
-            asOf="2026-12-07"
-            presets={[]}
-            savedScreens={[]}
-            fields={[]}
-            onSpecChange={jest.fn()}
-            onSelectPreset={jest.fn()}
-            onSelectSaved={jest.fn()}
-            templateSpec={TEMPLATE}
-          />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
+    // The page passes each edit back down, as Screens does.
+    function Page() {
+      const [spec, setSpec] = useState(TEMPLATE);
+      return (
+        <QueryClientProvider client={client}>
+          <MemoryRouter>
+            <InlineScreenerPanel
+              spec={spec}
+              activePresetId={null}
+              asOf="2026-12-07"
+              presets={[]}
+              savedScreens={[]}
+              fields={[]}
+              onSpecChange={setSpec}
+              onSelectPreset={jest.fn()}
+              onSelectSaved={jest.fn()}
+              templateSpec={TEMPLATE}
+            />
+          </MemoryRouter>
+        </QueryClientProvider>
+      );
+    }
+    render(<Page />);
     await screen.findByText("1 matches");
     expect(screen.queryByTestId("screen-edited")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     fireEvent.click(screen.getByRole("button", { name: "Apply edit" }));
-    expect(screen.getByTestId("screen-edited")).toHaveTextContent("Edited from the template, not saved");
+    expect(await screen.findByTestId("screen-edited")).toHaveTextContent("Edited from the template, not saved");
   });
 });
