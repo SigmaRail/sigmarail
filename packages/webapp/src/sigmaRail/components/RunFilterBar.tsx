@@ -60,11 +60,14 @@ export function RunFilterBar({
   onChange,
   runs,
   filteredCount,
+  updating = false,
 }: {
   filters: RunFilters;
   onChange: (filters: RunFilters) => void;
   runs: BacktestRunSummary[];
   filteredCount: number;
+  /** A new search or filter is loading: the counts shown are the previous list's (#576). */
+  updating?: boolean;
 }) {
   const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(
     () => typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches,
@@ -199,6 +202,7 @@ export function RunFilterBar({
         {/* Filter Count & Reset */}
         <div className="flex items-center gap-2">
             <span className="whitespace-nowrap text-xs text-muted-foreground">
+            {updating ? "Searching… " : ""}
             {filteredCount} / {runs.length} runs
           </span>
           {isFiltered ? (
