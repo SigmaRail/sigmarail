@@ -402,3 +402,84 @@ def test_get_run_closed_trades_filtered_by_symbol_and_id() -> None:
     out_id = get_run_closed_trades(client, "run-1", trade_id="t-1")
     assert out_id["count"] == 1
     assert out_id["trades"][0]["id"] == "t-1"
+
+
+def _v3_benchmark_run(*, captured: bool = True, ticker: str = "SPY"):
+    """A three-session version 3 run whose SPY paid a dividend, so price and total return differ."""
+    from datetime import datetime, timezone
+
+    days = ["2026-09-01", "2026-09-02", "2026-09-03"]
+    stamp = lambda d: int(datetime.fromisoformat(d).replace(tzinfo=timezone.utc).timestamp())  # noqa: E731
+    equity = {"charts": {"Strategy Equity": {"series": {"Equity": {"values": [
+        [stamp(d), eq] for d, eq in zip(days, (100000.0, 100400.0, 99800.0))
+    ]}}}}}
+    v3_sessions = {
+        "run_spec": {"benchmark": ticker},
+        "sessions": [{"session": d} for d in days],
+    }
+    if captured:
+        v3_sessions["benchmark"] = {
+            "symbol": ticker, "price_basis": "raw", "captured": True,
+            "closes": [{"session": d, "close": c} for d, c in zip(days, (100.0, 99.0, 98.0))],
+            "corporate_actions": [{"session": "2026-09-02", "type": "dividend", "distribution": 0.5}],
+        }
+
+    class Client:
+        def __init__(self):
+            self.price_reads = []
+
+        def query(self, sql, parameters=None):
+            result = MagicMock()
+            result.result_rows = []
+            if "strategy_run_artifacts" in sql:
+                if "'v3_sessions'" in sql:
+                    result.result_rows = [(json.dumps(v3_sessions),)]
+                elif (parameters or {}).get("atype") == "backtest_results":
+                    result.result_rows = [(json.dumps(equity),)]
+            elif "screener_price_tech_daily" in sql or "FROM sep" in sql:
+                self.price_reads.append(parameters["sym"])
+                result.result_rows = [(d, c) for d, c in zip(days, (100.0, 99.0, 98.0))]
+            return result
+
+    return Client(), v3_sessions
+
+
+def test_v3_benchmark_strip_and_report_show_one_return() -> None:
+    """#565: the benchmark strip read SPY's raw close (a price return) while the run report chained
+    the run's captured closes and dividends (a total return), so one run showed two SPY returns.
+    Both now read the captured series: same period, same basis, same number."""
+    from sigmarail.features.backtest_report import v3_benchmark_metrics
+    from screens.run_artifacts import get_run_benchmark_comparison
+
+    client, v3_sessions = _v3_benchmark_run()
+    strip = get_run_benchmark_comparison(client, "run-1", benchmark="SPY")
+    report = v3_benchmark_metrics(None, v3_sessions)
+
+    assert report["status"] == "available" and report["price_basis"] == "total_return"
+    assert (report["base_session"], report["end_session"]) == ("2026-09-01", "2026-09-03")
+    assert strip["metrics"]["benchmark_total_return"] == round(report["benchmark_return"], 4) == -0.0151
+    assert client.price_reads == []  # no warehouse close read for the captured benchmark
+    assert [row["date"] for row in strip["series"]] == ["2026-09-01", "2026-09-02", "2026-09-03"]
+    assert [row["benchmark_price"] for row in strip["series"]] == [100.0, 99.0, 98.0]
+    assert strip["series"][-1]["benchmark_normalized"] == round((1 + report["benchmark_return"]) * 100, 2)
+
+    # The page asks for "SPY"; a run spec may spell its benchmark in lower case.
+    client, _ = _v3_benchmark_run(ticker="spy")
+    assert get_run_benchmark_comparison(client, "run-1", benchmark="SPY")["metrics"]["benchmark_total_return"] == -0.0151
+    assert client.price_reads == []
+
+
+def test_benchmark_strip_without_a_captured_series_reads_the_price_return() -> None:
+    """Runs recorded before the capture, and benchmarks other than the run's, keep the raw-close
+    price return."""
+    from screens.run_artifacts import get_run_benchmark_comparison
+
+    client, _ = _v3_benchmark_run(captured=False)
+    strip = get_run_benchmark_comparison(client, "run-1", benchmark="SPY")
+    assert strip["metrics"]["benchmark_total_return"] == -0.02
+    assert client.price_reads == ["SPY"]
+
+    client, _ = _v3_benchmark_run()
+    strip = get_run_benchmark_comparison(client, "run-1", benchmark="QQQ")
+    assert strip["metrics"]["benchmark_total_return"] == -0.02
+    assert client.price_reads == ["QQQ"]
