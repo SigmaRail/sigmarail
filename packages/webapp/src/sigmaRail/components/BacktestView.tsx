@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { backtestRunFromPath, backtestRunPath, strategyPath, type BacktestSection } from "../routes";
+import { isPlainClick } from "../lib/plainClick";
 import { defaultRunId, failureWords } from "../lib/runFailureWords";
 import { byRunTime, isLiveRun, runHeadline, runRevision, runStatusWord, runStrategyName, runTimeLabel } from "../lib/runListWords";
 import { latestOrderEvents } from "../lib/orderEvents";
@@ -149,6 +150,7 @@ function formatMetricValue(key: string, value: number | null | undefined): strin
 
 function RunListItem({
   run,
+  href,
   selected,
   checked,
   onSelect,
@@ -156,6 +158,8 @@ function RunListItem({
   onViewLog,
 }: {
   run: BacktestRunSummary;
+  /** The run's own address, so a row opens in a new tab and can be shared (#610). */
+  href: string;
   selected: boolean;
   checked?: boolean;
   onSelect: () => void;
@@ -189,7 +193,18 @@ function RunListItem({
           aria-label="Select for comparison"
         />
       </div>
-      <div className="min-w-0 flex-1">
+      <a
+        href={href}
+        data-testid="run-list-link"
+        aria-current={selected ? "page" : undefined}
+        onClick={(event) => {
+          // A plain click opens the run in this tab through the row's handler; any other click
+          // (command, control, shift, middle) is the browser's: a new tab or window.
+          if (isPlainClick(event)) event.preventDefault();
+          else event.stopPropagation();
+        }}
+        className="block min-w-0 flex-1 rounded-sm text-inherit no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+      >
         <div className="flex items-start justify-between gap-1.5">
           <span className="min-w-0 truncate text-[12px] font-semibold text-ink" title={strategy}>
             {strategy}
@@ -231,24 +246,26 @@ function RunListItem({
           <span className="min-w-0 truncate" title={`Run ${run.run_id}`}>
             {runTimeLabel(run.run_timestamp) ? `${runTimeLabel(run.run_timestamp)} · ` : ""}run {truncateId(run.run_id)}
           </span>
-          {hasLog && onViewLog ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={(e) => {
-                e.stopPropagation();
-                onViewLog(run.run_id, run.ir_id, run.status);
-              }}
-              className="h-6 px-1.5 text-[10px]"
-              title="View error log"
-              aria-label="View error log"
-            >
-              Log
-            </Button>
-          ) : null}
         </div>
-      </div>
+      </a>
+      {hasLog && onViewLog ? (
+        <div className="self-end">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={(e) => {
+              e.stopPropagation();
+              onViewLog(run.run_id, run.ir_id, run.status);
+            }}
+            className="h-6 px-1.5 text-[10px]"
+            title="View error log"
+            aria-label="View error log"
+          >
+            Log
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -1317,6 +1334,7 @@ function RunsTab({
                   <RunListItem
                     key={run.run_id}
                     run={run}
+                    href={localePath(generateLocalePath, backtestRunPath(run.run_id))}
                     selected={run.run_id === selectedRunId && !isCompareMode}
                     checked={checkedRunIds.includes(run.run_id)}
                     onSelect={() => {
