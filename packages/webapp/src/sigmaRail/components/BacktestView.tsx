@@ -1031,7 +1031,8 @@ function RunsTab({
   const typedSearch = filters.search.trim();
   const [search, setSearch] = useState(typedSearch);
   useEffect(() => {
-    const timer = setTimeout(() => setSearch(typedSearch), 300);
+    // Clearing the box (Reset) shows every run at once; typed terms wait for a pause.
+    const timer = setTimeout(() => setSearch(typedSearch), typedSearch ? 300 : 0);
     return () => clearTimeout(timer);
   }, [typedSearch]);
 

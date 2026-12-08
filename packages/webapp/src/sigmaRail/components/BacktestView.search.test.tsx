@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 import { fetchBacktestRuns } from "../api/backtests";
@@ -55,8 +55,13 @@ describe("Backtests list search (#576)", () => {
     for (const v of ["4", "4f", "4fd", "4fde", "4fdeb", "4fdebd", "4fdebd5", "4fdebd57"]) {
       fireEvent.change(box, { target: { value: v } });
     }
-    // While the search waits and loads, the last list stays, marked as updating.
+    // While the search waits, the last list stays, marked as updating.
     expect(screen.getByText(/Searching…/)).toBeInTheDocument();
+    expect(screen.queryByText("0 / 0 runs")).toBeNull();
+    // Once the request is sent and still loading, the last list still stays.
+    await waitFor(() => expect(searchTerms()).toEqual(["4fdebd57"]));
+    expect(screen.getByText(/Searching…/)).toBeInTheDocument();
+    expect(screen.getByText(/2 \/ 2 runs/)).toBeInTheDocument();
     expect(screen.queryByText("0 / 0 runs")).toBeNull();
     expect(await screen.findByText("1 / 1 runs", {}, { timeout: 3000 })).toBeInTheDocument();
     expect(screen.queryByText(/Searching…/)).toBeNull();
