@@ -1,9 +1,10 @@
 # 0083. The Spec ships a glossary of strategy concepts; one GraphQL field and MCP tool serve it
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-08, #676), by the Lead (ADR 0065 rule 8)
 - **Date:** 2026-12-08
 - **Context doc:** [contracts.md](../architecture/contracts.md), GraphQL operations and SigmaRail MCP tools. Follows [0074](0074-serve-v3-examples.md)'s pattern for Spec package data; applies principle 8. Issue #664.
 - **Need:** #33 M3, the all-slots MVP (#267), and the owner's teaching priority of 2026-12-08 (#673): insight, setup, candidate, target, R, raw and adjusted prices, data date and decision session, unknown, terminal, `once` and priority are defined only in records written for developers. Studio's glossary and hovers (#672) need one source that agents read too.
+- **Build order:** queued after 0081 and 0082 are built, per the scope critic (LATER), so its entries can cite them.
 - **Cost:** none stored; one JSON file of about 40 entries in the Spec wheel, one loader, one GraphQL field, one MCP operation, two tests
 
 ## Decision

@@ -1,6 +1,6 @@
 # 0082. Every field a rule reads and every action it returns carries a title, a unit and a meaning in the Spec
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-08, #676), by the Lead (ADR 0065 rule 8)
 - **Date:** 2026-12-08
 - **Context doc:** `sigmarail_spec/lang` (`FieldSpec`), `document.py` (`STATE_FIELDS`, `MARKET_FIELDS`), `authoring_v3.py`. Builds on [0012](0012-strategy-state.md), [0015](0015-timing-price-basis-stops.md), [0021](0021-source-field-names.md), [0033](0033-market-regime-and-drawdown-pause.md), [0054](0054-slot-authoring-facts.md) rule 2 (`FieldSpec.group`). Issue #664.
 - **Need:** #33 M3, the all-slots MVP (#267), and the owner's teaching priority of 2026-12-08 (#673): a person reading its rules meets `pos.r`, `acct.cash_pct` or `exit_fraction` with no meaning. None of the 46 state fields has one; `mkt` and `regime` text is written in the backend (`authoring_guide.py:99-105`); #605's plain `row` titles stop at Screens.
