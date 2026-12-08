@@ -1,6 +1,6 @@
 # 0074. The Spec ships its version 3 examples; one GraphQL field and MCP tool serve them
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-08, #652), by the Lead (ADR 0065 rule 8)
 - **Date:** 2026-12-08
 - **Context doc:** [example-strategies.md](../architecture/reference/example-strategies.md) (the examples and their tests); [contracts.md](../architecture/contracts.md), GraphQL operations and SigmaRail MCP tools. Applies 0029 and principle 8. Issue #430.
 - **Need:** #33 M3, the all-slots MVP (#267): a person writing it starts from a blank draft that validates with 9–11 problems and nothing to copy (#430, confirmed live by the owner). #431 has New strategy start from an example or blank; the schema 2 setup recipes it first named can't be saved or run (0025), so the version 3 examples are the only starting point.

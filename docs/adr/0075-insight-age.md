@@ -1,6 +1,6 @@
 # 0075. Rules read how many sessions ago the candidate's insight was set: `cand.sessions_since_insight`
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-08, #652), by the Lead (ADR 0065 rule 8)
 - **Date:** 2026-12-08
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.2 (the `cand` namespace). Adds a state field, as [0012](0012-strategy-state.md) requires. Builds on [0040](0040-named-setups.md) rule 2 (a new insight replaces a live one) and [0058](0058-entry-values.md) rule 7 (`pos.sessions_since_entry`). Issue #643.
 - **Need:** #33 M3, the all-slots MVP (#267): its Portfolio entry gate P4 reads "enter only a fresh breakout". Today that holds only because its Alpha insight period is 1 session (A2). An insight with `period_days` N keeps a name a candidate for N sessions (`src/sigmarail_lab/v3/runtime.py:299-309`), so any longer period, for example one M3's parameter sweep tries, lets a slot freed later buy a breakout well past its pivot, and no rule can say "fresh" because `cand` has no age (quant review of the slots, 2026-12-08). For the MVP as written the field always reads 0.
