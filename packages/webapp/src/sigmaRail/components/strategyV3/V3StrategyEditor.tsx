@@ -8,6 +8,7 @@ import { V3DiagnosticList } from "./V3DiagnosticList";
 import { V3ExprEditor } from "./V3ExprEditor";
 import { useExprView, V3ExprViewProvider, type V3ExprDescriptions } from "./V3ExprView";
 import { V3RuleListEditor } from "./V3RuleListEditor";
+import { V3SlotHeader } from "./V3SlotHeader";
 import {
   blankV3Document,
   diagnosticsUnder,
@@ -89,6 +90,8 @@ export function V3StrategyEditor({
     />
   );
 
+  const header = (slot: V3SlotKey) => <V3SlotHeader slot={slot} authoring={authoring} doc={doc} />;
+
   return (
     <V3ExprViewProvider descriptions={expressionDescriptions}>
     <Tabs value={activeTab} onValueChange={onTabChange} className="space-y-3">
@@ -110,6 +113,7 @@ export function V3StrategyEditor({
 
       <TabsContent value="universe">
         <Card className="space-y-4 p-3.5 shadow-sm">
+          {header("universe")}
           <UniverseQueryEditor doc={doc} onChange={onChange} authoring={authoring} diagnostics={diagnostics} />
           {universeResults}
           {rulesEditor("universe")}
@@ -118,6 +122,7 @@ export function V3StrategyEditor({
 
       <TabsContent value="alpha">
         <Card className="space-y-3 p-3.5 shadow-sm">
+          {header("alpha")}
           {runNote?.("alpha")}
           {rulesEditor("alpha")}
         </Card>
@@ -125,6 +130,7 @@ export function V3StrategyEditor({
 
       <TabsContent value="portfolio">
         <Card className="space-y-4 p-3.5 shadow-sm">
+          {header("portfolio")}
           {runNote?.("portfolio")}
           {rulesEditor("portfolio")}
           <AllocationEditor
@@ -139,6 +145,7 @@ export function V3StrategyEditor({
 
       <TabsContent value="risk">
         <Card className="space-y-3 p-3.5 shadow-sm">
+          {header("risk")}
           {runNote?.("risk")}
           <fieldset className="flex flex-wrap items-center gap-3 text-[12px]">
             <legend className="sr-only">Risk mode</legend>
@@ -177,6 +184,7 @@ export function V3StrategyEditor({
 
       <TabsContent value="execution">
         <Card className="space-y-3 p-3.5 shadow-sm">
+          {header("execution")}
           {runNote?.("execution")}
           {rulesEditor("execution")}
         </Card>
