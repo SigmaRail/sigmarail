@@ -22,6 +22,61 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_PAGE_LIMIT = 10_000
 
+#: Transient vendor failures retried with bounded backoff (#542): server errors, rate limiting,
+#: and connection or read failures. Any other status (a 4xx such as a bad key) fails at once.
+RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+RETRY_ATTEMPTS = 5
+RETRY_BASE_SECONDS = 2.0
+RETRY_MAX_SLEEP_SECONDS = 30.0
+RETRY_BUDGET_SECONDS = 300.0
+
+# Tests replace these to run without waiting.
+_sleep = time.sleep
+_clock = time.monotonic
+
+
+class SharadarDownloadError(RuntimeError):
+    """A vendor request that failed for good; the message never contains the API key."""
+
+
+def _describe(table: str, params: Dict[str, Any]) -> str:
+    shown = {k: v for k, v in params.items() if k != "api_key"}
+    return f"{table} {shown}"
+
+
+def _get(url: str, params: Dict[str, Any], *, timeout: float, what: str, **kwargs: Any) -> requests.Response:
+    """``requests.get`` with bounded retries for transient failures.
+
+    Retries a status in ``RETRY_STATUSES`` or a connection or read failure, sleeping
+    ``RETRY_BASE_SECONDS * 2**n`` (capped at ``RETRY_MAX_SLEEP_SECONDS``) between attempts, up
+    to ``RETRY_ATTEMPTS`` attempts and no sleep that would pass ``RETRY_BUDGET_SECONDS`` since
+    the first. The final failure raises ``SharadarDownloadError`` without the API key, which
+    ``requests``' own error text would carry in the URL.
+    """
+    started = _clock()
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            response = requests.get(url, params=params, timeout=timeout, **kwargs)
+            status = response.status_code
+            if status not in RETRY_STATUSES:
+                if status >= 400:
+                    raise SharadarDownloadError(f"Sharadar request {what} failed: HTTP {status} {response.reason}")
+                return response
+            failure = f"HTTP {status} {response.reason}"
+        except (requests.ConnectionError, requests.Timeout) as exc:
+            failure = type(exc).__name__
+        delay = min(RETRY_MAX_SLEEP_SECONDS, RETRY_BASE_SECONDS * 2 ** (attempt - 1))
+        if attempt >= RETRY_ATTEMPTS or _clock() - started + delay > RETRY_BUDGET_SECONDS:
+            logger.error("Sharadar request %s failed after %s attempt(s): %s", what, attempt, failure)
+            raise SharadarDownloadError(
+                f"Sharadar request {what} failed after {attempt} attempt(s): {failure}")
+        logger.warning("Sharadar request %s: %s (attempt %s of %s); retrying in %.0fs",
+                       what, failure, attempt, RETRY_ATTEMPTS, delay)
+        _sleep(delay)
+
+
 # Query filter values for dual TICKERS download (stocks + funds).
 TICKERS_QUERY_TABLE = {
     "SEP": "stocks",
@@ -84,8 +139,7 @@ def download_table_with_pagination(
         page_params = dict(query)
         page_params["skip"] = skip
         logger.info("Fetching page %s for %s (skip=%s)...", page_num, table, skip)
-        response = requests.get(url, params=page_params, timeout=120)
-        response.raise_for_status()
+        response = _get(url, page_params, timeout=120, what=_describe(table, page_params))
         payload = response.json()
         rows = payload.get("data") or []
         if not rows:
@@ -124,8 +178,8 @@ def _download_bulk_zip(
     params["api_key"] = api_key
     params["years"] = years
     logger.info("Bulk download %s years=%s ...", url, years)
-    response = requests.get(url, params=params, timeout=600, allow_redirects=True)
-    response.raise_for_status()
+    response = _get(url, params, timeout=600, what=_describe(url.rsplit("/", 1)[-1], params),
+                    allow_redirects=True)
     content_type = (response.headers.get("Content-Type") or "").lower()
     raw = response.content
     output_path.parent.mkdir(parents=True, exist_ok=True)
