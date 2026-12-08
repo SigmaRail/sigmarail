@@ -57,14 +57,15 @@ EXIT_UNCHECKED = 2
 #   E  database  table  part  message  (still active, but could not be read)
 # A part whose directory is missing is asked about again; only a part that is no longer
 # active counts as gone, so a wrong container or data mount fails the check instead. That
-# query reads /dev/null: stdin is the part list the loop is reading.
+# Every clickhouse-client reads /dev/null: stdin is this script (bash -s), and inside the
+# loop it is the part list.
 COLLECTOR = r"""
 set -u -o pipefail
 still_active() {
   [ "$(clickhouse-client --param_d="$1" --param_t="$2" --param_p="$3" --query \
     "SELECT count() FROM system.parts WHERE active AND database = {d:String} AND table = {t:String} AND name = {p:String}" </dev/null)" != 0 ]
 }
-clickhouse-client --query "SELECT database, table, name, path FROM system.parts WHERE active AND ($1) ORDER BY database, table, name FORMAT TSV" |
+clickhouse-client --query "SELECT database, table, name, path FROM system.parts WHERE active AND ($1) ORDER BY database, table, name FORMAT TSV" </dev/null |
 while IFS="$(printf '\t')" read -r db tbl part dir; do
   sums="$dir/checksums.txt"
   status=P
