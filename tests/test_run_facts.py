@@ -192,3 +192,17 @@ def test_refused_and_unpriced_rows_follow_the_ticker_filter():
 
 def test_a_run_without_a_session_record_is_not_found():
     assert get_run_facts(_Client(None), RUN_ID, "overview")["code"] == "not_found"
+
+
+def test_a_skip_without_a_recorded_reason_is_served_as_an_empty_reason():
+    """#574: ``skipped`` keeps its shape (a string = skipped, None = not skipped). A skip with no
+    recorded reason is ``""``, not the made-up reason "skipped"."""
+    from sigmarail.features.run_facts import _skipped
+
+    assert _skipped({"skipped": "no captured universe"}, None) == "no captured universe"
+    assert _skipped(None, {"skipped": True, "reason": "no data for the session"}) == "no data for the session"
+    assert _skipped(None, {"skipped": True}) == ""
+    assert _skipped(None, {"skipped": True, "reason": None}) == ""
+    assert _skipped({"skipped": ""}, None) == ""
+    assert _skipped({"skipped": None}, {"skipped": False}) is None
+    assert _skipped(None, None) is None
