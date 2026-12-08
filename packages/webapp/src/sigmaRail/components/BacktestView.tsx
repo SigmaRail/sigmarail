@@ -5,7 +5,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { backtestRunFromPath, backtestRunPath, strategyPath, type BacktestSection } from "../routes";
 import { defaultRunId, failureWords } from "../lib/runFailureWords";
-import { isLiveRun, runHeadline, runRevision, runStatusWord, runStrategyName } from "../lib/runListWords";
+import { byRunTime, isLiveRun, runHeadline, runRevision, runStatusWord, runStrategyName, runTimeLabel } from "../lib/runListWords";
 import { latestOrderEvents } from "../lib/orderEvents";
 import {
   fetchBacktestReport,
@@ -229,7 +229,7 @@ function RunListItem({
 
         <div className="mt-1 flex items-center justify-between gap-1 font-mono text-[9px] text-ink-faint">
           <span className="min-w-0 truncate" title={`Run ${run.run_id}`}>
-            {run.run_timestamp ? `${run.run_timestamp.slice(0, 16)} · ` : ""}run {truncateId(run.run_id)}
+            {runTimeLabel(run.run_timestamp) ? `${runTimeLabel(run.run_timestamp)} · ` : ""}run {truncateId(run.run_id)}
           </span>
           {hasLog && onViewLog ? (
             <Button
@@ -465,7 +465,7 @@ function ReportPanel({
             </span>
             {report.run_timestamp ? (
               <span className="ml-3 font-mono text-[11px] text-ink-faint">
-                · {report.run_timestamp}
+                · {runTimeLabel(report.run_timestamp) ?? report.run_timestamp}
               </span>
             ) : null}
           </div>
@@ -1106,7 +1106,8 @@ function RunsTab({
   });
   const runsUpdating = typedSearch !== search || runsQuery.isPlaceholderData;
 
-  const runs = runsQuery.data ?? [];
+  // Newest first by when each run was made, whatever form its time came in (#596).
+  const runs = useMemo(() => byRunTime(runsQuery.data ?? []), [runsQuery.data]);
   const jobs = jobsQuery.data ?? [];
 
   // Client-side additional facet filtering
@@ -1164,10 +1165,21 @@ function RunsTab({
     });
   };
 
+  // A search or filter can hide the open run (#596): the list no longer offers it, so the page
+  // asks for one it does offer instead of loading a run the person can't see in the list.
+  const narrowed = filters.search.trim() !== "" ||
+    (Object.keys(INITIAL_RUN_FILTERS) as (keyof RunFilters)[]).some(
+      (key) => key !== "search" && key !== "irId" && filters[key] !== INITIAL_RUN_FILTERS[key],
+    );
+  const openRunHidden = Boolean(
+    selectedRunId && narrowed && runsQuery.isSuccess && !runsUpdating && !filteredRuns.some((r) => r.run_id === selectedRunId),
+  );
+  const nextVisibleRun = defaultRunId(filteredRuns) ?? filteredRuns[0]?.run_id ?? null;
+
   const reportQuery = useQuery({
     queryKey: ["backtest-report", selectedRunId],
     queryFn: () => fetchBacktestReport(selectedRunId!),
-    enabled: Boolean(selectedRunId && !isCompareMode && viewMode === "split"),
+    enabled: Boolean(selectedRunId && !isCompareMode && viewMode === "split" && !openRunHidden),
   });
 
   return (
@@ -1340,6 +1352,30 @@ function RunsTab({
                   : filteredRuns.length === 0
                     ? "No runs match filters. Adjust filters above to inspect runs."
                     : "Select a run from the list."}
+              </div>
+            ) : openRunHidden ? (
+              <div data-testid="run-hidden" className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center text-[13px] text-ink-muted">
+                <p>The open run isn&apos;t in the list: your search or filters hide it.</p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  {nextVisibleRun ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => navigate(localePath(generateLocalePath, backtestRunPath(nextVisibleRun, "overview")))}
+                    >
+                      Open {runStrategyName(filteredRuns.find((r) => r.run_id === nextVisibleRun)!)}
+                    </Button>
+                  ) : null}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setFilters((current) => ({ ...INITIAL_RUN_FILTERS, irId: current.irId }))}
+                  >
+                    Clear search and filters
+                  </Button>
+                </div>
+                {nextVisibleRun ? <p className="text-[11px]">Or pick a run from the list.</p> : null}
               </div>
             ) : runs.find((r) => r.run_id === selectedRunId)?.status === "failed" ? (
               <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">

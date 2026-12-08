@@ -86,4 +86,26 @@ describe("Backtests list search (#576)", () => {
     expect(await screen.findByText("1 / 1 runs", {}, { timeout: 3000 })).toBeInTheDocument();
     expect(searchTerms()).toEqual(["RS leaders"]);
   });
+
+  it("asks for a run the list still shows when a search hides the open one (#596)", async () => {
+    renderList();
+    expect(await screen.findByText("2 / 2 runs")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Search backtest runs"), { target: { value: "RS leaders" } });
+    await waitFor(() => expect(searchTerms()).toEqual(["RS leaders"]));
+    act(releaseAll);
+    const hidden = await screen.findByTestId("run-hidden", {}, { timeout: 3000 });
+    expect(hidden).toHaveTextContent("The open run isn't in the list: your search or filters hide it.");
+    expect(screen.getByRole("button", { name: "Open RS leaders" })).toBeInTheDocument();
+    expect(screen.queryByText(/Unable to load/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear search and filters" }));
+    expect(await screen.findByText("2 / 2 runs", {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.queryByTestId("run-hidden")).toBeNull();
+  });
+
+  it("names the search box where it can be seen (#596)", () => {
+    renderList();
+    expect(screen.getByText("Search runs")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Search backtest runs" })).toHaveAttribute("placeholder", "Run ID or strategy name");
+  });
 });

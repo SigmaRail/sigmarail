@@ -1,5 +1,5 @@
 import type { BacktestRunSummary } from "../types";
-import { isLiveRun, runHeadline, runRevision, runStatusWord, runStrategyName } from "./runListWords";
+import { byRunTime, isLiveRun, runHeadline, runRevision, runStatusWord, runStrategyName, runTime, runTimeLabel } from "./runListWords";
 
 const run = (over: Partial<BacktestRunSummary>): BacktestRunSummary => ({ run_id: "r-1", ...over });
 
@@ -44,5 +44,24 @@ describe("Backtests list rows in words (#553)", () => {
 
   it("treats only queued and running runs as live", () => {
     expect(["pending", "running", "done", "failed"].map((status) => isLiveRun({ status }))).toEqual([true, true, false, false]);
+  });
+});
+
+describe("run times in one form and order (#596)", () => {
+  it("reads the job's zoned ISO time and the results' plain time as the same UTC instant", () => {
+    expect(runTime("2026-12-07T21:19:05+00:00")?.toISOString()).toBe("2026-12-07T21:19:05.000Z");
+    expect(runTime("2026-12-07 21:19:05")?.toISOString()).toBe("2026-12-07T21:19:05.000Z");
+    expect(runTimeLabel("2026-12-07T21:19:05+00:00")).toBe(runTimeLabel("2026-12-07 21:19:05"));
+    expect(runTimeLabel("2026-12-07 21:19:05")).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+    expect(runTime(null)).toBeNull();
+    expect(runTimeLabel("not a time")).toBeNull();
+  });
+
+  it("lists a finished run at 21:19 above a failed one at 17:04, with live runs first", () => {
+    const failed = run({ run_id: "failed", status: "failed", run_timestamp: "2026-12-07T17:04:20+00:00" });
+    const done = run({ run_id: "done", status: "done", run_timestamp: "2026-12-07 21:19:05" });
+    const live = run({ run_id: "live", status: "running", run_timestamp: "2026-12-01T00:00:00+00:00" });
+    const unknown = run({ run_id: "unknown", status: "done", run_timestamp: null });
+    expect(byRunTime([failed, unknown, done, live]).map((r) => r.run_id)).toEqual(["live", "done", "failed", "unknown"]);
   });
 });
