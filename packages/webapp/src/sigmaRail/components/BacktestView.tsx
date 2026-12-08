@@ -6,6 +6,7 @@ import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { backtestRunFromPath, backtestRunPath, strategyPath, type BacktestSection } from "../routes";
 import { defaultRunId, failureWords } from "../lib/runFailureWords";
 import { isLiveRun, runHeadline, runRevision, runStatusWord, runStrategyName } from "../lib/runListWords";
+import { latestOrderEvents } from "../lib/orderEvents";
 import {
   fetchBacktestReport,
   fetchBacktestSpecDetail,
@@ -332,8 +333,9 @@ function ReportPanel({
   });
 
   const ordersQuery = useQuery({
-    queryKey: ["backtest-orders", report.run_id],
-    queryFn: () => fetchRunOrders(report.run_id, 100),
+    // Order events: two or more per order, so the log reads as many as the trade chart does (#578).
+    queryKey: ["backtest-orders", report.run_id, 2000],
+    queryFn: () => fetchRunOrders(report.run_id, 2000),
     enabled: Boolean(report.run_id),
   });
 
@@ -389,6 +391,21 @@ function ReportPanel({
   const zeroOrders =
     report.metrics?.total_orders === 0 ||
     (ordersQuery.data?.total === 0 && ordersQuery.isSuccess);
+
+  // One row per order with its latest status, not one per order event (#578).
+  const orderRows = useMemo(() => latestOrderEvents(ordersQuery.data?.orders ?? []), [ordersQuery.data?.orders]);
+  /** What clicking an order opens: its trade when one matches, else the order's own details. */
+  const orderLabels = useMemo(() => {
+    const allTrades = [...(closedTradesQuery.data?.trades ?? []), ...(closedTradesQuery.data?.open_trades ?? [])];
+    return new Map(
+      orderRows.map((row) => {
+        const sym = String(row.symbolValue ?? row.Symbol ?? row.symbol ?? "—");
+        const label = !sym || sym === "—" ? "No details" : tradeForOrder(row, sym, allTrades) ? "Open trade" : "Open order details";
+        return [row, label] as const;
+      }),
+    );
+  }, [orderRows, closedTradesQuery.data]);
+  const orderOpensLabel = (row: Record<string, unknown>, _sym: string) => orderLabels.get(row) ?? "Open order details";
 
   const selectOrder = (
     row: Record<string, unknown>,
@@ -622,11 +639,15 @@ function ReportPanel({
           {ordersQuery.data && ordersQuery.data.count > 0 ? (
             <section className="mb-4">
               <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
-                Execution Orders Log ({ordersQuery.data.total})
+                Orders ({orderRows.length})
               </h3>
+              {ordersQuery.data.truncated ? (
+                <p className="mt-0.5 text-[11px] text-ink-muted">
+                  From the first {ordersQuery.data.count} of {ordersQuery.data.total ?? "?"} order events; later orders are not shown.
+                </p>
+              ) : null}
               <div className="mt-2 md:hidden max-h-56 space-y-2 overflow-auto rounded border border-line bg-surface p-2">
-                {ordersQuery.data.orders.map((o, idx) => {
-                  const row = o as Record<string, unknown>;
+                {orderRows.map((row, idx) => {
                   const timeNum = typeof row.time === "number" ? row.time : Number(row.time);
                   const timeStr = !Number.isNaN(timeNum) && timeNum > 0
                     ? new Date(timeNum > 1e12 ? timeNum : timeNum * 1000).toISOString().slice(0, 10)
@@ -636,7 +657,20 @@ function ReportPanel({
                   const fillPx = row.fillPrice != null && Number(row.fillPrice) > 0 ? `$${Number(row.fillPrice).toFixed(2)}` : "—";
                   const sym = String(row.symbolValue ?? row.Symbol ?? row.symbol ?? "—");
                   return (
-                    <Card key={String(row.id ?? idx)} className="space-y-2 p-3 shadow-none">
+                    <Card
+                      key={String(row.orderId ?? row.id ?? idx)}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`${orderOpensLabel(row, sym)}: ${sym} ${dir} ${timeStr}`}
+                      onClick={() => selectOrder(row, idx, timeStr, dir, sym)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          selectOrder(row, idx, timeStr, dir, sym);
+                        }
+                      }}
+                      className="cursor-pointer space-y-2 p-3 shadow-none hover:bg-surface-sunk/60"
+                    >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="font-mono text-sm font-semibold text-ink">{sym}</div>
@@ -651,9 +685,7 @@ function ReportPanel({
                         <span className="text-muted-foreground">Fill price</span><span className="text-right tabular-nums">{fillPx}</span>
                         <span className="text-muted-foreground">Status</span><span className="text-right">{String(row.status ?? row.Status ?? "—")}</span>
                       </div>
-                      <Button type="button" variant="outline" size="sm" onClick={() => selectOrder(row, idx, timeStr, dir, sym)}>
-                        View chart
-                      </Button>
+                      <span className="block text-xs font-medium text-accent-ink">{orderOpensLabel(row, sym)} →</span>
                     </Card>
                   );
                 })}
@@ -671,8 +703,7 @@ function ReportPanel({
                     </WorkspaceTableRow>
                   </WorkspaceTableHeader>
                   <WorkspaceTableBody>
-                    {ordersQuery.data.orders.map((o, idx) => {
-                      const row = o as Record<string, unknown>;
+                    {orderRows.map((row, idx) => {
                       const timeNum = typeof row.time === "number" ? row.time : Number(row.time);
                       const timeStr = !Number.isNaN(timeNum) && timeNum > 0
                         ? new Date(timeNum > 1e12 ? timeNum : timeNum * 1000).toISOString().slice(0, 10)
@@ -683,10 +714,10 @@ function ReportPanel({
                       const sym = String(row.symbolValue ?? row.Symbol ?? row.symbol ?? "—");
                       return (
                         <WorkspaceTableRow
-                          key={idx}
+                          key={String(row.orderId ?? row.id ?? idx)}
                           onClick={() => selectOrder(row, idx, timeStr, dir, sym)}
                           className="border-t border-line hover:bg-surface-sunk/60 cursor-pointer transition-colors"
-                          title={`Click to view ${sym} candlestick chart & campaign`}
+                          title={`${orderOpensLabel(row, sym)}: ${sym}`}
                         >
                           <WorkspaceTableCell className="px-2 py-1 font-mono text-[10px] text-ink-muted">{timeStr}</WorkspaceTableCell>
                           <WorkspaceTableCell className="px-2 py-1 font-mono font-medium text-ink">
