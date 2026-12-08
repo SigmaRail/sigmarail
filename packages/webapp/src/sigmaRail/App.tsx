@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useCurrentTenant } from "@sb/webapp-tenants/providers/currentTenantProvider/currentTenantProvider.hook";
 import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -27,6 +27,8 @@ import { FieldPickerProvider } from "./components/workbench/FieldPickerProvider"
 import { fetchV3Authoring } from "./api/strategyV3";
 import { LearnProvider } from "./learn/LearnProvider";
 import { LearnSurface } from "./learn/LearnSurface";
+import { useLearn } from "./learn/LearnProvider";
+import { LayoutContext } from "../shared/components/layout/layout.context";
 import { slotTeachingFromFacts } from "./components/strategyV3/v3SlotFacts";
 import { learnContentFromSpec, specTeachingFromAuthoring } from "./learn/specContent";
 import { useCommonQuery } from "@sb/webapp-api-client/providers";
@@ -179,6 +181,17 @@ function TenantBoundSigmaRailApp() {
  * server serves: today the field and action text of the authoring payload; the glossary and
  * slot facts join when #680, #682 and #656 serve them (ADR 0081–0083). Studio adds none.
  */
+/** While Learn is open, the app menu shows its icon rail below 1280px, so the page keeps its width (#684). */
+function LearnRail() {
+  const enabled = Boolean(useLearn()?.enabled);
+  const { setRailRequested } = useContext(LayoutContext);
+  useEffect(() => {
+    setRailRequested(enabled);
+    return () => setRailRequested(false);
+  }, [enabled, setRailRequested]);
+  return null;
+}
+
 function LearnHost({ children }: { children: ReactNode }) {
   const { data: common } = useCommonQuery();
   // The fragment-masked user still carries its id (commonQueryCurrentUserFragment).
@@ -197,6 +210,7 @@ function LearnHost({ children }: { children: ReactNode }) {
   );
   return (
     <LearnProvider content={content} userId={userId} route={location.pathname} navigate={navigate}>
+      <LearnRail />
       {children}
     </LearnProvider>
   );

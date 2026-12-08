@@ -791,7 +791,7 @@ export function V3StrategyPanel({
                 value={doc.name}
                 placeholder="Name this strategy"
                 onCommit={commitName}
-                className="min-w-[10rem] max-w-full flex-1 basis-56 rounded border border-transparent bg-transparent px-1.5 py-0.5 text-[15px] font-semibold text-ink hover:border-line focus:border-accent focus:outline-none sm:max-w-md"
+                className="min-w-[10rem] max-w-full flex-none rounded border border-transparent bg-transparent px-1.5 py-0.5 text-[15px] font-semibold text-ink [field-sizing:content] hover:border-line focus:border-accent focus:outline-none"
               />
             ) : isLegacy && showBody && loaded ? (
               <h2 data-testid="strategy-name" className="min-w-0 truncate px-1.5 text-[15px] font-semibold text-ink">

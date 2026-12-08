@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useLearn } from "./LearnProvider";
 import type { LearnRecord } from "./types";
 
@@ -82,9 +82,11 @@ export function LearnSidecar() {
     if (focusRequest) headingRef.current?.focus();
   }, [focusRequest]);
   const { entry, activeTour } = learn ?? { entry: null, activeTour: null };
-  // The intro fills the body whenever no topic is open, so the first open always shows it;
-  // after that it waits behind the header's "?".
-  const showIntro = !entry && !activeTour;
+  // The first time Learn opens, the intro fills the body. After that, with no topic open, the
+  // body has one line and the intro waits behind the header's "?".
+  const [firstOpen] = useState(() => !learn?.introSeen);
+  const noTopic = !entry && !activeTour;
+  const showIntro = noTopic && firstOpen;
   const markIntroSeen = learn?.markIntroSeen;
   useEffect(() => {
     if (showIntro) markIntroSeen?.();
@@ -106,7 +108,9 @@ export function LearnSidecar() {
       aria-labelledby={headingId}
       data-testid="learn-sidecar"
       onKeyDown={onKeyDown}
-      className="flex w-[22rem] max-w-[40vw] shrink-0 flex-col border-l border-line bg-surface-raised text-[13px] leading-snug text-ink"
+      // Beside the page from 900px up; below that a sheet over the page from the right, so the
+      // page keeps its width.
+      className="flex w-[22rem] max-w-[40vw] shrink-0 flex-col border-l border-line bg-surface-raised text-[13px] leading-snug text-ink max-[899px]:fixed max-[899px]:inset-y-0 max-[899px]:right-0 max-[899px]:z-40 max-[899px]:max-w-[85vw] max-[899px]:shadow-2xl"
     >
       <div className="flex items-center gap-1.5 border-b border-line px-3 py-2">
         {/* During a tour its own Back and Next move between explanations. */}
@@ -121,7 +125,7 @@ export function LearnSidecar() {
           </>
         )}
         <span className="flex-1" />
-        {showIntro || !learn.introSeen ? null : (
+        {showIntro ? null : (
           <span className="group relative">
             <button type="button" className={navButton} aria-label="How Learn works" aria-describedby={helpId}>
               ?
@@ -181,6 +185,17 @@ export function LearnSidecar() {
             )}
             <LearnIntro />
             {activeTour ? null : <TourStart />}
+          </section>
+        ) : null}
+        {noTopic && !showIntro ? (
+          <section aria-label="Learn" className="space-y-2">
+            <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold focus:outline-none">
+              Learn
+            </h2>
+            <p className="text-[12px] text-ink-muted" data-testid="learn-empty">
+              Click anything on the page to read about it here.
+            </p>
+            <TourStart />
           </section>
         ) : null}
         {entry ? (

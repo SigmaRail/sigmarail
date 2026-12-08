@@ -39,6 +39,7 @@ const renderSidebar = ({ collapsed, route = '/', role }: { collapsed: boolean; r
         isSidebarCollapsed: collapsed,
         setSideMenuOpen: () => null,
         setSidebarCollapsed: () => null,
+        setRailRequested: () => null,
         toggleSidebar: () => null,
       }}
     >

@@ -172,6 +172,13 @@ describe("LearnProvider", () => {
     const help = panel().getByRole("button", { name: "How Learn works" });
     expect(document.getElementById(help.getAttribute("aria-describedby")!)!.textContent).toContain("press F1");
     unmount();
+    // Opened again with no topic: one line and the ?, not the intro.
+    const again = render(<Harness store={store} />);
+    expect(within(sidecar()!).queryByTestId("learn-intro")).not.toBeNull(); // only inside the ? tooltip
+    expect(within(sidecar()!).getByTestId("learn-empty")).toBeTruthy();
+    expect(within(sidecar()!).getByRole("button", { name: "How Learn works" })).toBeTruthy();
+    expect(within(sidecar()!).getAllByTestId("learn-intro")).toHaveLength(1);
+    again.unmount();
     // No instructions anywhere on the page itself.
     render(<Harness store={new MemoryStore()} />);
     expect(screen.queryByText(/F1/)).toBeNull();

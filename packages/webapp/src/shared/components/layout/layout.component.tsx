@@ -1,5 +1,5 @@
 import { isNil } from 'ramda';
-import { ReactNode, useMemo, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { matchPath, useLocation } from 'react-router-dom';
 
 import { NO_NAVIGATION_ROUTES } from '../../../app/config/routes';
@@ -38,7 +38,23 @@ const saveSidebarPreference = (collapsed: boolean) => {
 export const Layout = ({ children }: LayoutProps) => {
   const [isSideMenuOpen, setSideMenuOpen] = useState(false);
   const [isSidebarCollapsed, setSidebarCollapsed] = useState(getInitialSidebarCollapsed);
+  const [railRequested, setRailRequested] = useState(false);
+  const [isBelowWide, setBelowWide] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 1279px)').matches
+  );
   const { pathname } = useLocation();
+
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 1279px)');
+    const onChange = () => setBelowWide(query.matches);
+    onChange();
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
+
+  // A rail request (the Learn sidecar is open) shows the rail below 1280px without changing
+  // the remembered choice.
+  const collapsed = isSidebarCollapsed || (railRequested && isBelowWide);
 
   const rememberSidebarCollapsed = useMemo(
     () => (collapsed: boolean) => {
@@ -75,12 +91,20 @@ export const Layout = ({ children }: LayoutProps) => {
   }, [pathname]);
 
   const toggleSidebar = useMemo(
-    () => () => setSidebarCollapsed((prev) => {
-      const next = !prev;
-      saveSidebarPreference(next);
-      return next;
-    }),
-    []
+    () => () => {
+      // Expanding the rail by hand wins over a rail request.
+      if (railRequested && isBelowWide && !isSidebarCollapsed) {
+        setRailRequested(false);
+        return;
+      }
+      setRailRequested(false);
+      setSidebarCollapsed((prev) => {
+        const next = !prev;
+        saveSidebarPreference(next);
+        return next;
+      });
+    },
+    [railRequested, isBelowWide, isSidebarCollapsed]
   );
 
   const value = useMemo(
@@ -88,14 +112,15 @@ export const Layout = ({ children }: LayoutProps) => {
       isSidebarAvailable: shouldDisplaySidebar,
       isSideMenuOpen,
       setSideMenuOpen,
-      isSidebarCollapsed,
+      isSidebarCollapsed: collapsed,
       setSidebarCollapsed: rememberSidebarCollapsed,
       toggleSidebar,
+      setRailRequested,
     }),
-    [shouldDisplaySidebar, isSideMenuOpen, isSidebarCollapsed, toggleSidebar, rememberSidebarCollapsed]
+    [shouldDisplaySidebar, isSideMenuOpen, collapsed, toggleSidebar, rememberSidebarCollapsed]
   );
 
-  const sidebarWidth = isSidebarCollapsed ? 'md:pl-16' : 'md:pl-72';
+  const sidebarWidth = collapsed ? 'md:pl-16' : 'md:pl-72';
 
   return (
     <LayoutContext.Provider value={value}>

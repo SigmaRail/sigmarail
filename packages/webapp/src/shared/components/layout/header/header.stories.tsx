@@ -19,6 +19,7 @@ const Template: StoryFn<{ isLoggedIn?: boolean }> = ({ isLoggedIn = false }) => 
       isSidebarCollapsed: false,
       setSideMenuOpen: () => null,
       setSidebarCollapsed: () => null,
+      setRailRequested: () => null,
       toggleSidebar: () => null,
     }),
     []
