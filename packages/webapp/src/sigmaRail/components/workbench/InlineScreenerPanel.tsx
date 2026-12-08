@@ -267,6 +267,36 @@ export function InlineScreenerPanel({
   );
   const activeSortDir = sortBy[0]?.direction === "asc" ? "asc" : "desc";
   const activeLimit = spec?.limit_per_day || DEFAULT_LIMIT;
+
+  // Which of the sort and the limit the screen's author chose (#520). The panel fills in a
+  // default ranking (overall_score) and a 50-row cap so its own query is deterministic; once that
+  // query echoes back through `spec` the defaults look chosen. So the panel remembers what it
+  // reported, and only a spec from elsewhere (a template, a saved screen, the address) or the
+  // user's own sort and limit changes decide what was chosen.
+  const reported = useRef<string | null>(null);
+  const chosen = useRef({ sort: (spec?.order_by ?? []).length > 0, limit: spec?.limit_per_day != null });
+  useEffect(() => {
+    if (specKey === reported.current) return;
+    chosen.current = { sort: (spec?.order_by ?? []).length > 0, limit: spec?.limit_per_day != null };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [specKey]);
+  const report = useCallback(
+    (next: UniverseQueryV1) => {
+      reported.current = JSON.stringify(next);
+      onSpecChange(next);
+    },
+    [onSpecChange],
+  );
+  /** The query without the defaults the author did not choose: what the screen itself is. */
+  const authoredOnly = (query: UniverseQueryV1): UniverseQueryV1 => {
+    const { order_by, limit_per_day, ...rest } = query;
+    return {
+      ...rest,
+      ...(chosen.current.sort ? { order_by } : {}),
+      ...(chosen.current.limit ? { limit_per_day } : {}),
+    } as UniverseQueryV1;
+  };
+
   useEffect(() => {
     const next = (spec?.order_by ?? []).map((ob) =>
       ob.field
@@ -323,7 +353,7 @@ export function InlineScreenerPanel({
     appliedWhereRef.current = incomingWhereProp;
     editedRef.current = false;
     setWhereRoot(treeFrom(initialWhere));
-    onSpecChange(buildSpec(spec, initialWhere, sortBy, activeLimit));
+    report(buildSpec(spec, initialWhere, sortBy, activeLimit));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [incomingWhereProp]);
 
@@ -333,10 +363,10 @@ export function InlineScreenerPanel({
       if (debounceRef.current) clearTimeout(debounceRef.current);
       debounceRef.current = setTimeout(() => {
         const nextSpec = buildSpec(spec, where, sorts, limit);
-        onSpecChange(nextSpec);
+        report(nextSpec);
       }, 350);
     },
-    [spec, onSpecChange]
+    [spec, report]
   );
 
   const handleWhereChange = useCallback(
@@ -354,6 +384,7 @@ export function InlineScreenerPanel({
   const handleSortByChange = useCallback(
     (sorts: SortSpec[]) => {
       setSortBy(sorts);
+      chosen.current = { ...chosen.current, sort: sorts.length > 0 };
       updateSpecAndNotify(stripIds(whereRoot), sorts, activeLimit);
     },
     [updateSpecAndNotify, whereRoot, activeLimit]
@@ -366,6 +397,7 @@ export function InlineScreenerPanel({
   };
 
   const handleLimitChange = (newLimit: number) => {
+    chosen.current = { ...chosen.current, limit: true };
     updateSpecAndNotify(stripIds(whereRoot), sortBy, newLimit);
   };
 
@@ -660,7 +692,9 @@ export function InlineScreenerPanel({
                 <DropdownMenuItem
                   // An unedited saved screen goes as it is stored, not in the panel's filled-in form (#515).
                   onSelect={() =>
-                    chartOrigin && originScreen ? onSendToStrategy(originScreen.spec, false) : onSendToStrategy(querySpec, true)
+                    chartOrigin && originScreen
+                      ? onSendToStrategy(originScreen.spec, false)
+                      : onSendToStrategy(authoredOnly(querySpec), true)
                   }
                 >
                   Use in strategy

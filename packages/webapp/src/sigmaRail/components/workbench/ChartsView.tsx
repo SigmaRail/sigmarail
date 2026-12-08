@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "react-router-dom";
 import { fetchStockIntrospection } from "../../api/screens";
+import { RequestPending } from "../RequestState";
 import { StockChartEngine } from "./StockChartEngine";
 import { QuoteHeader } from "./QuoteHeader";
 import { StockOverviewPanel } from "./StockOverviewPanel";
@@ -151,8 +152,12 @@ export function ChartsView({
         <StockOverviewPanel ticker={ticker} data={data} showYearlyEarnings={false} />
         <main className="relative isolate z-0 flex w-full min-w-0 flex-col border-b border-border lg:p-2">
           {chartQuery.isLoading && !data ? (
-            <div className="flex h-full items-center justify-center font-mono text-xs text-ink-muted animate-pulse">
-              Loading ClickHouse candlestick series for {ticker}…
+            <div className="flex h-full items-center justify-center py-6">
+              <RequestPending
+                testId="chart-pending"
+                label={`Loading the ${ticker} chart…`}
+                slowLabel={`Still loading the ${ticker} chart; long price histories take a while.`}
+              />
             </div>
           ) : chartQuery.isError ? (
             <div className="flex h-full items-center justify-center px-6 text-center font-mono text-xs text-rose-500">

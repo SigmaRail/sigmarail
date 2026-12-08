@@ -700,7 +700,6 @@ export function PromotePanel({
                       label="Deployment"
                       head={10}
                       tail={8}
-                      sqlQuery={`SELECT * FROM live_deployments FINAL WHERE deployment_id = '${selectedDeploymentId}'`}
                     />
                   </div>
                   {statusQuery.data.highlights?.map((h) => (

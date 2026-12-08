@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { astToWhere } from "../../lib/screenAst";
 import type { SavedScreen, UniverseQueryV1 } from "../../types";
 import { screenToV3Query } from "../../lib/screenToV3Query";
+import { fetchTemplate } from "../../api/screens";
 import { ScreensView } from "./ScreensView";
 
 jest.mock("@sb/webapp-core/hooks", () => ({ useGenerateLocalePath: () => (path: string) => `/en/${path}` }));
@@ -111,5 +112,40 @@ describe("Use in strategy sends the loaded screen (#515)", () => {
     const [spec, name] = send.mock.calls[0]!;
     expect(name).toBe("Minervini Trend Template (edited)");
     expect(JSON.stringify(spec)).toContain('"close"');
+  });
+
+  describe("the screener's default ranking and cap are not sent (#520)", () => {
+    const known = new Set(["ticker", "close", "dollar_volume"]);
+
+    it("an edited saved screen with no sort chosen opens as a version 3 draft", async () => {
+      const edited = astToWhere({ type: "all", items: [{ type: "gte", left: { type: "col", name: "dollar_volume" }, right: { type: "lit", value: 2e7 } }] });
+      const send = renderScreens(LIQUIDITY, jest.fn(), edited as never);
+      await useInStrategy();
+      const [spec] = send.mock.calls[0]!;
+      expect((spec as UniverseQueryV1).order_by).toBeUndefined();
+      expect((spec as UniverseQueryV1).limit_per_day).toBeUndefined();
+      expect(screenToV3Query(spec, known).ok).toBe(true);
+    });
+
+    it("a template with no sort chosen opens as a version 3 draft", async () => {
+      const send = renderScreens(null);
+      await useInStrategy();
+      const [spec] = send.mock.calls[0]!;
+      expect((spec as UniverseQueryV1).order_by).toBeUndefined();
+      expect(screenToV3Query(spec, known).ok).toBe(true);
+    });
+
+    it("a template whose author chose overall_score is still refused, naming it", async () => {
+      jest.mocked(fetchTemplate).mockResolvedValueOnce({
+        id: "minervini_trend_template",
+        spec: { ...mockTemplateSpec, order_by: [{ field: "overall_score", direction: "desc" }], limit_per_day: 25 },
+      } as never);
+      const send = renderScreens(null);
+      await useInStrategy();
+      const [spec] = send.mock.calls[0]!;
+      expect((spec as UniverseQueryV1).order_by).toEqual([{ field: "overall_score", direction: "desc" }]);
+      expect((spec as UniverseQueryV1).limit_per_day).toBe(25);
+      expect(screenToV3Query(spec, known)).toMatchObject({ ok: false, reason: expect.stringContaining("overall_score") });
+    });
   });
 });

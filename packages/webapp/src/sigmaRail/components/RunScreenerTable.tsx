@@ -349,7 +349,6 @@ export function RunScreenerTable({
                           label="run"
                           head={6}
                           tail={4}
-                          sqlQuery={`SELECT * FROM strategy_runs FINAL WHERE run_id = '${r.run_id}'`}
                         />
                         <span>{r.run_timestamp?.slice(0, 16) || "—"}</span>
                       </div>
