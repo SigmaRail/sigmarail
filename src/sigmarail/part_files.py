@@ -43,6 +43,7 @@ SYSTEM_DATABASES = ("system", "INFORMATION_SCHEMA", "information_schema")
 DEFAULT_CONTAINER = "sigmarail-db-clickhouse-1"
 DEFAULT_SSH_HOST = os.environ.get("SIGMARAIL_CLICKHOUSE_ADDR", "10.77.0.2")
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9_]+$")
+_CONTAINER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 _HASHED_NAME = re.compile(r"^[0-9a-f]{32}\.")
 
 EXIT_OK = 0
@@ -52,27 +53,37 @@ EXIT_UNCHECKED = 2
 # Runs inside the ClickHouse container. $1 is the WHERE clause on system.parts. It prints
 # one tab-separated line per active part:
 #   P  database  table  part  base64(header)  base64(listing)  base64(checksums body)
-#   G  database  table  part   (the part directory or its checksums.txt is gone: merged away)
-#   E  database  table  part  message   (the body could not be decompressed)
+#   G  database  table  part           (gone: dropped or merged away and removed during the scan)
+#   E  database  table  part  message  (still active, but could not be read)
+# A part whose directory is missing is asked about again; only a part that is no longer
+# active counts as gone, so a wrong container or data mount fails the check instead. That
+# query reads /dev/null: stdin is the part list the loop is reading.
 COLLECTOR = r"""
 set -u -o pipefail
+still_active() {
+  [ "$(clickhouse-client --param_d="$1" --param_t="$2" --param_p="$3" --query \
+    "SELECT count() FROM system.parts WHERE active AND database = {d:String} AND table = {t:String} AND name = {p:String}" </dev/null)" != 0 ]
+}
 clickhouse-client --query "SELECT database, table, name, path FROM system.parts WHERE active AND ($1) ORDER BY database, table, name FORMAT TSV" |
 while IFS="$(printf '\t')" read -r db tbl part dir; do
   sums="$dir/checksums.txt"
   status=P
   listing= header= body= message=
-  if [ -f "$sums" ]; then
-    listing=$(ls -A "$dir" | base64 -w0) || status=G
-    header=$(head -c 28 "$sums" | base64 -w0) || status=G
-    if [ "$(head -c 28 "$sums")" = "checksums format version: 4" ]; then
-      body=$(tail -c +29 "$sums" | clickhouse-compressor --decompress 2>/dev/null | base64 -w0) ||
-        { status=E; message="clickhouse-compressor could not decompress checksums.txt"; }
-    else
-      body=$(tail -c +29 "$sums" | base64 -w0) || status=G
-    fi
+  if ! listing=$(ls -A "$dir" | base64 -w0); then
+    status=E; message="cannot list the part directory $dir"
+  elif [ ! -f "$sums" ]; then
+    status=E; message="checksums.txt is missing"
+  elif ! header=$(head -c 28 "$sums" | base64 -w0); then
+    status=E; message="cannot read checksums.txt"
+  elif [ "$(head -c 28 "$sums")" = "checksums format version: 4" ]; then
+    body=$(tail -c +29 "$sums" | clickhouse-compressor --decompress 2>/dev/null | base64 -w0) ||
+      { status=E; message="clickhouse-compressor could not decompress checksums.txt"; }
+  else
+    body=$(tail -c +29 "$sums" | base64 -w0) || { status=E; message="cannot read checksums.txt"; }
   fi
-  # A part merged away during the scan loses its directory; don't report its files missing.
-  [ -f "$sums" ] || status=G
+  if [ ! -d "$dir" ] && ! still_active "$db" "$tbl" "$part"; then
+    status=G
+  fi
   case $status in
     P) printf 'P\t%s\t%s\t%s\t%s\t%s\t%s\n' "$db" "$tbl" "$part" "$header" "$listing" "$body" ;;
     G) printf 'G\t%s\t%s\t%s\n' "$db" "$tbl" "$part" ;;
@@ -173,6 +184,11 @@ class TableResult:
 @dataclass
 class Report:
     tables: dict[tuple[str, str], TableResult] = field(default_factory=lambda: defaultdict(TableResult))
+    stray: list[str] = field(default_factory=list)
+
+    @property
+    def parts_read(self) -> int:
+        return sum(result.parts - len(result.unchecked) for result in self.tables.values())
 
     @property
     def missing_count(self) -> int:
@@ -185,7 +201,7 @@ class Report:
     def exit_code(self) -> int:
         if self.missing_count:
             return EXIT_MISSING
-        if self.unchecked_count:
+        if self.unchecked_count or self.stray or not self.parts_read:
             return EXIT_UNCHECKED
         return EXIT_OK
 
@@ -198,28 +214,27 @@ def check_line(line: str, report: Report) -> None:
     """Add one collector line to ``report``."""
     fields = line.rstrip("\n").split("\t")
     kind = fields[0]
-    if kind not in ("P", "G", "E") or len(fields) < 4:
-        raise ValueError(f"unexpected collector line: {line[:200]!r}")
+    if kind not in ("P", "G", "E") or len(fields) < 4 or (kind == "P" and len(fields) != 7):
+        report.stray.append(line[:200].rstrip("\n"))
+        return
     database, table, part = fields[1:4]
     result = report.tables[(database, table)]
     if kind == "G":
         result.vanished += 1
         return
+    result.parts += 1
     if kind == "E":
         result.unchecked.append((part, fields[4] if len(fields) > 4 else "collector error"))
         return
-    if len(fields) != 7:
-        raise ValueError(f"part line has {len(fields)} fields, expected 7: {line[:200]!r}")
-    result.parts += 1
     try:
         version = parse_header(_decode(fields[4]))
         if version not in SUPPORTED_VERSIONS:
             raise ChecksumsFormatError(f"checksums format version {version} is not read by this check")
         entries = parse_checksums_body(_decode(fields[6]))
+        listing = [name for name in _decode(fields[5]).decode("utf-8").split("\n") if name]
     except (ChecksumsFormatError, ValueError) as exc:
         result.unchecked.append((part, str(exc)))
         return
-    listing = [name for name in _decode(fields[5]).decode("utf-8").split("\n") if name]
     result.entries += len(entries)
     result.missing.extend((part, name) for name in missing_entries(entries, listing))
 
@@ -243,7 +258,7 @@ def format_report(report: Report, *, limit: int = 20) -> str:
             f"{len(result.missing)} missing"
         )
         if result.vanished:
-            line += f", {result.vanished} merged away during the scan"
+            line += f", {result.vanished} gone during the scan (dropped or merged away)"
         if result.unchecked:
             line += f", {len(result.unchecked)} parts unchecked"
         out.append(line)
@@ -254,10 +269,16 @@ def format_report(report: Report, *, limit: int = 20) -> str:
             out.append(f"  ... and {len(result.missing) - limit} more")
         for part, reason in result.unchecked[:limit]:
             out.append(f"  unchecked {part}: {reason}")
+    for line in report.stray[:limit]:
+        out.append(f"unexpected collector output: {line}")
+    vanished = sum(result.vanished for result in report.tables.values())
     out.append(
         f"total: {len(report.tables)} tables, {total_parts} parts, {total_entries} entries, "
-        f"{report.missing_count} missing, {report.unchecked_count} parts unchecked"
+        f"{report.missing_count} missing, {report.unchecked_count} parts unchecked, "
+        f"{vanished} gone during the scan (dropped or merged away)"
     )
+    if not report.parts_read:
+        out.append("no part was read: nothing was checked")
     return "\n".join(out)
 
 
@@ -273,14 +294,15 @@ def where_clause(databases: Sequence[str]) -> str:
 
 def collector_command(container: str, ssh_host: str | None, where: str) -> list[str]:
     """``docker exec`` into the container, through ssh when the server is another machine."""
-    if not _IDENTIFIER.match(container.replace("-", "_")):
+    if not _CONTAINER.match(container):
         raise ValueError(f"container name {container!r} is not a plain name")
     docker_exec = ["docker", "exec", "-i", container, "bash", "-s", "--", where]
     if ssh_host is None:
         return docker_exec
     # Docker Desktop's CLI is not on a non-interactive ssh PATH on macOS.
     remote = 'PATH="$HOME/.docker/bin:$PATH" ' + " ".join(shlex.quote(arg) for arg in docker_exec)
-    return ["ssh", "-o", "BatchMode=yes", ssh_host, remote]
+    keepalive = ["-o", "BatchMode=yes", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=4"]
+    return ["ssh", *keepalive, ssh_host, remote]
 
 
 def run_collector(command: Sequence[str]) -> Iterator[str]:
@@ -341,9 +363,6 @@ def main(argv: Sequence[str] | None = None, stdout: IO[str] = sys.stdout) -> int
         print(f"check-part-files: {exc}", file=sys.stderr)
         return EXIT_UNCHECKED
     print(format_report(report, limit=args.limit), file=stdout)
-    if not report.tables:
-        print("check-part-files: no active parts found", file=sys.stderr)
-        return EXIT_UNCHECKED
     return report.exit_code()
 
 

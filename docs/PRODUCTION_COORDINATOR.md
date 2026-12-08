@@ -78,14 +78,18 @@ scripts/check-part-files.sh --database sigmarail # one database only
 
 It checks that every file each active part's `checksums.txt` names is in the part's directory.
 On 2026-12-08 135,968 entries named hashed file names that weren't on disk, and queries failed
-with Code 107/228 (#618). It prints one line per table and each missing entry, and exits 0 when
-none are missing, 1 when some are, and 2 when a part couldn't be read or the scan failed.
-Anything but 0 holds the migration until the tables it names are repaired.
+with Code 107/228 (#618). It prints one line per table and each missing entry. It exits 0
+when every part was read and no entry is missing, 1 when some are missing, and 2 when a part
+still active couldn't be read (no `checksums.txt`, an unreadable or unknown format), nothing was
+read, or the scan failed. Anything but 0 holds the migration until the tables it names are
+repaired. A part dropped or merged away during the scan is counted, not failed.
 
 The check is read-only and runs in one pass: one SELECT on `system.parts`, then a directory
 listing and a read of `checksums.txt` per part inside the `sigmarail-db-clickhouse-1`
-container, through ssh to `SIGMARAIL_CLICKHOUSE_ADDR` (default `10.77.0.2`). Use `--local`
-when the container runs on this machine, and `--help` for the rest.
+container, through ssh to `SIGMARAIL_CLICKHOUSE_ADDR` (default `10.77.0.2`). It checks every
+non-system database by default. On 2026-12-08 it read 26,538 parts in 186 tables in about
+five minutes. Use `--local` when the container runs on this machine, and `--help` for the
+rest.
 
 ## What it doesn't do yet
 

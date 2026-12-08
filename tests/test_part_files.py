@@ -139,7 +139,7 @@ def test_reports_entries_whose_file_is_missing_per_table():
     text = format_report(report)
     assert "sigmarail.daily_prices: 1 parts, 7 entries, 0 missing" in text
     assert f"missing 199801_1_1_0/{HASHED}.bin (hashed name)" in text
-    assert "1 merged away during the scan" in text
+    assert "1 gone during the scan" in text
 
 
 def test_a_clean_scan_exits_zero():
@@ -159,6 +159,36 @@ def test_a_part_that_cannot_be_read_is_reported_unchecked_and_fails_the_run():
     assert [part for part, _ in result.unchecked] == ["all_1_1_0", "all_2_2_0", "all_3_3_0"]
     assert "version 2" in result.unchecked[0][1]
     assert report.exit_code() == part_files.EXIT_UNCHECKED
+
+
+def test_a_version_3_body_is_read_uncompressed():
+    files = [entry.name for entry in parse_checksums_body(SYNTHETIC_BODY)][1:]
+    line = _part_line("db", "t", "all_1_1_0", files, SYNTHETIC_BODY, header=b"checksums format version: 3\n")
+    report = check_lines([line])
+    assert report.tables[("db", "t")].missing == [("all_1_1_0", "checksums.txt")]
+
+
+def test_a_scan_where_every_part_is_gone_or_unreadable_is_not_a_pass():
+    gone = check_lines(["G\tdb\tt\tall_1_1_0\n", "G\tdb\tt\tall_2_2_0\n"])
+    assert gone.exit_code() == part_files.EXIT_UNCHECKED
+    assert "no part was read" in format_report(gone)
+    unreadable = check_lines(["E\tdb\tt\tall_1_1_0\tchecksums.txt is missing\n"])
+    assert unreadable.exit_code() == part_files.EXIT_UNCHECKED
+    assert "unchecked all_1_1_0: checksums.txt is missing" in format_report(unreadable)
+
+
+def test_unexpected_collector_output_is_reported_and_fails_the_run_without_losing_the_rest():
+    files = [entry.name for entry in parse_checksums_body(SYNTHETIC_BODY)]
+    report = check_lines(["warning: something\n", _part_line("db", "t", "all_1_1_0", files, SYNTHETIC_BODY)])
+    assert report.tables[("db", "t")].parts == 1
+    assert report.exit_code() == part_files.EXIT_UNCHECKED
+    assert "unexpected collector output: warning: something" in format_report(report)
+
+
+def test_a_bad_listing_marks_only_that_part_unchecked():
+    line = "\t".join(["P", "db", "t", "all_1_1_0", _b64(HEADER_V4), "!!", _b64(SYNTHETIC_BODY)])
+    report = check_lines([line])
+    assert [part for part, _ in report.tables[("db", "t")].unchecked] == ["all_1_1_0"]
 
 
 def test_missing_outranks_unchecked_in_the_exit_code():
@@ -198,8 +228,8 @@ def test_collector_command_runs_docker_locally_or_through_ssh():
         "docker", "exec", "-i", "ch-1", "bash", "-s", "--", where,
     ]
     ssh = collector_command("ch-1", "10.0.0.9", where)
-    assert ssh[:4] == ["ssh", "-o", "BatchMode=yes", "10.0.0.9"]
-    assert ssh[4].endswith("docker exec -i ch-1 bash -s -- 'database IN ('\"'\"'sigmarail'\"'\"')'")
+    assert ssh[0] == "ssh" and "BatchMode=yes" in ssh and ssh[-2] == "10.0.0.9"
+    assert ssh[-1].endswith("docker exec -i ch-1 bash -s -- 'database IN ('\"'\"'sigmarail'\"'\"')'")
 
 
 def test_collector_script_is_valid_shell():
