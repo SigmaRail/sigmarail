@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchBacktestSpecs, submitBacktest } from "../api/backtests";
-import { fetchAsOfRange } from "../api/screens";
+import { AS_OF_RANGE_QUERY } from "../lib/asOfRangeQuery";
 import type { EvaluationConfig } from "../types";
 import { INITIAL_EVALUATION_CONFIG, EvaluationSettingsPanel } from "./workbench/EvaluationSettingsPanel";
 import { evaluationExtraEnv, stampEvaluation } from "../lib/evaluationSpec";
@@ -32,9 +32,7 @@ export function BacktestRunSetupDialog({
     enabled: open,
   });
   const datesQuery = useQuery({
-    queryKey: ["as-of-range-compose"],
-    queryFn: () => fetchAsOfRange(10000),
-    staleTime: 5 * 60_000,
+    ...AS_OF_RANGE_QUERY,
     enabled: open,
   });
 

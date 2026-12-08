@@ -8,7 +8,6 @@ import { retryOnceUnlessUnavailable, SERVER_UNREADABLE } from "./api/httpErrors"
 import {
   createSavedScreen,
   deleteSavedScreen,
-  fetchAsOfRange,
   fetchFields,
   fetchPresets,
   fetchSavedScreens,
@@ -19,6 +18,7 @@ import {
   previewScreen,
   updateSavedScreen,
 } from "./api/screens";
+import { AS_OF_RANGE_QUERY } from "./lib/asOfRangeQuery";
 import { NameDialog } from "./components/NameDialog";
 import { HistoryNavigation } from "./components/HistoryNavigation";
 import { FieldPickerProvider } from "./components/workbench/FieldPickerProvider";
@@ -411,8 +411,7 @@ function SigmaRailAppContent() {
   });
 
   const rangeQuery = useQuery({
-    queryKey: ["as-of-range"],
-    queryFn: () => fetchAsOfRange(10000),
+    ...AS_OF_RANGE_QUERY,
   });
 
   const datesDesc = rangeQuery.data ?? [];

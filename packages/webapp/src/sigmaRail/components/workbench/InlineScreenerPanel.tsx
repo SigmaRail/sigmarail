@@ -37,7 +37,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@sb/webapp-core/components/ui/dialog";
-import { previewScreen, previewIr, fetchAsOfRange, fetchScreenSparklines } from "../../api/screens";
+import { previewScreen, previewIr, fetchScreenSparklines } from "../../api/screens";
+import { AS_OF_RANGE_QUERY } from "../../lib/asOfRangeQuery";
 import { nextFilterId } from "../../lib/irFilters";
 import {
   emptyGroup,
@@ -338,8 +339,7 @@ export function InlineScreenerPanel({
 
   // Fetch available dates for the as-of picker
   const datesQuery = useQuery({
-    queryKey: ["backtest-as-of-range"],
-    queryFn: () => fetchAsOfRange(10000),
+    ...AS_OF_RANGE_QUERY,
   });
   const datesDesc: string[] = datesQuery.data ?? [];
   useEffect(() => {

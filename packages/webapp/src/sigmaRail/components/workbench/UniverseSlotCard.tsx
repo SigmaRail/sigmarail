@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { fetchAsOfRange, fetchFields, fetchUniverseSectorSummary, previewIr } from "../../api/screens";
+import { fetchFields, fetchUniverseSectorSummary, previewIr } from "../../api/screens";
+import { AS_OF_RANGE_QUERY } from "../../lib/asOfRangeQuery";
 import type {
   OrderDirection,
   ScreenField,
@@ -185,9 +186,7 @@ export function UniverseSlotCard({
   });
   const fields: ScreenField[] = fieldsQuery.data ?? [];
   const datesQuery = useQuery({
-    queryKey: ["as-of-range-compose"],
-    queryFn: () => fetchAsOfRange(10000),
-    staleTime: 5 * 60_000,
+    ...AS_OF_RANGE_QUERY,
   });
   // Strategy routes may not receive BacktestComposePanel's as-of date. Resolve it here so
   // Universe still previews the latest available market session instead of showing 0 matches.

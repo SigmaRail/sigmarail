@@ -9,7 +9,7 @@ import {
 import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchRunEquityCurve, fetchRunOrders } from "../../api/backtests";
-import { fetchAsOfRange } from "../../api/screens";
+import { AS_OF_RANGE_QUERY } from "../../lib/asOfRangeQuery";
 import { Button } from "@sb/webapp-core/components/ui/button";
 
 export interface ShiftedTimelineDay {
@@ -63,9 +63,7 @@ export function DayZeroShiftedTimelinePanel({
   });
 
   const sessionsQuery = useQuery({
-    queryKey: ["as-of-range-compose"],
-    queryFn: () => fetchAsOfRange(10000),
-    staleTime: 5 * 60_000,
+    ...AS_OF_RANGE_QUERY,
     enabled: Boolean(runId) && isV3,
   });
   const sessions = useMemo(
