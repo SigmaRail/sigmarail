@@ -117,8 +117,12 @@ export const FIXED_BEHAVIOUR: Record<V3SlotKey, FixedBehaviour[]> = {
       record: SLOTS_DESIGN,
     },
     {
-      text: "While entries are paused, from the decision that paused them, targets that open a position are dropped and raises are held at the current weight. Exits still run.",
+      text: "While entries are paused, targets that open a position are dropped. Exits still run.",
       record: adr("0033", "market-regime-and-drawdown-pause", "3"),
+    },
+    {
+      text: "A pause applies from the decision that sets it, and a raise to a holding is held at its current weight while paused.",
+      record: null,
     },
   ],
   execution: [
@@ -127,8 +131,12 @@ export const FIXED_BEHAVIOUR: Record<V3SlotKey, FixedBehaviour[]> = {
       record: null,
     },
     {
-      text: "A stop or limit order is sized at its stop or limit price instead.",
+      text: "A weight target placed as a stop or limit order is sized at its stop or limit price instead.",
       record: adr("0028", "resting-session-orders", "2"),
+    },
+    {
+      text: "A weight target other than 0 for a symbol with no close for the data date isn't placed; the decision record marks it unsized. Exits and share targets are placed without a price.",
+      record: adr("0042", "unpriced-symbols", "3"),
     },
     {
       text: "When several rules match a target, only the first order, in priority order, is placed.",
