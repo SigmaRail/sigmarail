@@ -379,7 +379,9 @@ def test_as_of_range_lists_distinct_sessions_and_preserves_legacy_response(user,
 
     assert response.status_code == 200, response.json()
     assert response.json() == {"dates": ["2026-11-16", "2026-11-13"], "count": 2}
-    assert sessions.call_args.kwargs == {"through": "2026-11-16", "limit": 10000, "client": readonly_client}
+    assert sessions.call_args.kwargs == {
+        "through": "2026-11-16", "limit": 10000, "client": readonly_client, "loaded_only": True,
+    }
 
 
 def test_as_of_range_caps_limit_and_rejects_non_integer_before_clickhouse(user, tenant, tenant_membership_factory):

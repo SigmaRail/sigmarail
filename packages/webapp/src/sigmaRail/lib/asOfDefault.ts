@@ -1,0 +1,19 @@
+/**
+ * The date Screens and the chart page open on when the address names none (#579): the latest
+ * loaded session from the as-of range (newest first), not the calendar day, which may have no
+ * session yet. `null` while the range is loading. If the range cannot be read, today.
+ */
+export function defaultAsOfDate(
+  datesDesc: readonly string[],
+  rangeFailed: boolean,
+  today: string,
+): string | null {
+  if (datesDesc.length > 0) return datesDesc[0]!;
+  return rangeFailed ? today : null;
+}
+
+/** Says which date is shown when the latest loaded session is not today; otherwise null. */
+export function asOfDefaultNote(asOf: string, latestLoaded: string | null, today: string): string | null {
+  if (!latestLoaded || asOf !== latestLoaded || latestLoaded === today) return null;
+  return `Showing ${latestLoaded}, the latest loaded session. ${today} has no data loaded yet.`;
+}

@@ -600,29 +600,58 @@ def universe_measure_series(
     }
 
 
-def universe_session_dates(*, through: str, limit: int = 10000, client: Any | None = None) -> list[str]:
+LOADED_SESSION_MIN_SHARE = 0.5
+
+
+def universe_session_dates(
+    *, through: str, limit: int = 10000, client: Any | None = None, loaded_only: bool = False,
+) -> list[str]:
     """Distinct screener sessions on or before ``through``, newest first (as-of scrubber).
 
     The screener has one row per ticker per session, so a plain date listing repeats
     each session thousands of times; group by date before limiting.
+
+    ``loaded_only`` drops newest dates that are not yet loaded: while a date holds fewer than
+    ``LOADED_SESSION_MIN_SHARE`` of the rows of the session before it (a load in progress, or a
+    few stray rows), it is not offered. Only the newest dates are tested, so the smaller
+    universes of early history stay listed.
     """
     n = min(max(int(limit), 1), 10000)
     if client is None:
         from sigmarail.database import get_client
 
         client = get_client()
+    if not loaded_only:
+        result = client.query(
+            f"""
+            SELECT date
+            FROM screener_price_tech_daily
+            WHERE date <= toDate(%(through)s)
+            GROUP BY date
+            ORDER BY date DESC
+            LIMIT {n}
+            """,
+            parameters={"through": str(through)},
+        )
+        return [row[0].isoformat() if hasattr(row[0], "isoformat") else str(row[0]) for row in result.result_rows]
+
+    # A few extra rows so dates dropped at the head still leave ``n`` sessions.
     result = client.query(
         f"""
-        SELECT date
+        SELECT date, count() AS rows
         FROM screener_price_tech_daily
         WHERE date <= toDate(%(through)s)
         GROUP BY date
         ORDER BY date DESC
-        LIMIT {n}
+        LIMIT {n + 5}
         """,
         parameters={"through": str(through)},
     )
-    return [row[0].isoformat() if hasattr(row[0], "isoformat") else str(row[0]) for row in result.result_rows]
+    sessions = [(row[0].isoformat() if hasattr(row[0], "isoformat") else str(row[0]), int(row[1]))
+                for row in result.result_rows]
+    while len(sessions) > 1 and sessions[0][1] < LOADED_SESSION_MIN_SHARE * sessions[1][1]:
+        sessions.pop(0)
+    return [day for day, _ in sessions[:n]]
 
 
 def universe_membership_by_ticker(
