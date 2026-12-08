@@ -13,24 +13,37 @@ const num = (v: unknown): number | null => (typeof v === "number" && Number.isFi
 
 /** One-line definitions for metrics the report serves no definition for. */
 const LOCAL_DEFINITIONS: Record<string, string> = {
-  total_return: "The portfolio's net return over the run, after fees.",
-  annual_return: "Total return compounded to a yearly rate.",
-  max_drawdown: "The largest fall in equity from a previous high.",
-  win_rate: "The share of closing fills that made money after fees.",
+  total_return: "The portfolio's return over the run, after fees, in percent.",
+  annual_return: "The total return compounded to a yearly rate, in percent.",
+  max_drawdown: "The largest fall in equity from a previous high, as a percentage of that high.",
+  win_rate: "Win rate by closing fill, after fees: the percentage of closing fills that made money after fees.",
+  closed_record_win_rate: "Win rate by closed trade, before fees: the percentage of closed trades that made money before fees.",
+  benchmark_return: "The benchmark's total return over the run's sessions, in percent.",
+  relative_return: "The portfolio's total return minus the benchmark's, in percentage points.",
   sharpe_ratio:
     "Return per unit of volatility, as LEAN computes it: from daily returns, scaled to a year of 252 sessions. On a run shorter than a year it is an estimate from fewer sessions.",
   sortino_ratio:
     "Like Sharpe, but counting only downside volatility; also scaled to a year of 252 sessions, so on a run shorter than a year it is an estimate.",
-  profit_factor: "Gross profit of winning trades divided by gross loss of losing trades.",
-  average_win_loss_ratio: "Average winning trade divided by the average losing trade's size.",
+  profit_factor: "Total dollars won on winning trades divided by total dollars lost on losing trades, before fees.",
+  average_win_loss_ratio: "The average winning trade in dollars divided by the average losing trade's size in dollars.",
   total_orders: "Orders the run placed, filled or not.",
-  total_fees: "Fees charged over the run, separate from trade P&L.",
-  start_equity: "The portfolio's value when the run started.",
-  end_equity: "The portfolio's value when the run ended.",
+  total_fees: "Fees charged over the run, in dollars, kept apart from each trade's profit.",
+  start_equity: "The portfolio's value in dollars when the run started.",
+  end_equity: "The portfolio's value in dollars when the run ended.",
   alpha:
     "Return not explained by the benchmark, as LEAN computes it, scaled to a yearly rate. On a run shorter than a year it is an estimate from fewer sessions.",
   beta: "How much the portfolio moved with the benchmark.",
   information_ratio: "Excess return over the benchmark per unit of tracking error.",
+};
+
+/**
+ * Which count a win rate is taken over, said beside its number (#577): LEAN's win rate counts
+ * closing fills after fees, the closed-trade one counts whole trades before fees. Their full
+ * definitions are the report's own (`rate_definitions`).
+ */
+export const WIN_RATE_BASIS: Record<string, string> = {
+  win_rate: "by closing fill, after fees",
+  closed_record_win_rate: "by closed trade, before fees",
 };
 
 /** The definition of a headline metric: the report's own, else a plain local one. */
@@ -129,7 +142,7 @@ export function totalCosts(report: BacktestReport): { value: number; title: stri
   return fees != null ? { value: fees, title: "Fees", label: "Fees charged over the run; slippage and commission are not included." } : null;
 }
 
-function Metric({ label, value, definition }: { label: string; value: string; definition?: string }) {
+function Metric({ label, value, definition, note }: { label: string; value: string; definition?: string; note?: string }) {
   return (
     <div className="min-w-0" title={definition}>
       <div className="text-[10px] text-ink-muted">
@@ -137,6 +150,7 @@ function Metric({ label, value, definition }: { label: string; value: string; de
         {definition ? <span className="ml-1 cursor-help text-ink-faint" aria-label={`${label}: ${definition}`}>ⓘ</span> : null}
       </div>
       <div className="text-[14px] font-semibold tabular-nums text-ink">{value}</div>
+      {note ? <div className="text-[10px] text-ink-muted">{note}</div> : null}
     </div>
   );
 }
@@ -179,7 +193,12 @@ export function RunVerdict({ report, trades }: { report: BacktestReport; trades:
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Metric label="Worst drawdown" value={drawdown != null ? pct(Math.abs(drawdown)) : "not recorded"} definition={metricDefinition(report, "max_drawdown")} />
         <Metric label="Trades" value={trades === "loading" ? "loading…" : trades != null ? String(trades) : "not recorded"} definition="Closed trades the run recorded, each from entry to exit." />
-        <Metric label="Win rate" value={winRate != null ? pct(winRate, 0) : "not recorded"} definition={metricDefinition(report, "win_rate")} />
+        <Metric
+          label="Win rate"
+          value={winRate != null ? pct(winRate, 0) : "not recorded"}
+          note={WIN_RATE_BASIS.win_rate}
+          definition={metricDefinition(report, "win_rate")}
+        />
         <Metric
           label={costs?.title ?? "Costs"}
           value={costs ? money(costs.value) : "not recorded"}

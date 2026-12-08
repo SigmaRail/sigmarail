@@ -204,7 +204,11 @@ describe("Execution (#330)", () => {
     expect(session.querySelector('[data-order="2"]')).toHaveTextContent("Limit, for the day · limit 25.00Canceled (expired at the close)");
     expect(session.querySelector('[data-order="3"]')).toHaveTextContent("EEEnot recorded-10Market on openRejected");
     expect(screen.getByTestId("run-execution-purposes")).toHaveTextContent(
-      "What they were for: 1 opened a position, 0 added to one, 0 trimmed one, 0 closed one; for 2 the target was not recorded.",
+      "What they were for: 1 opened a position, 0 added to one, 0 trimmed one, 0 sold all of one (a share target of zero); for 2 the target was not recorded.",
+    );
+    // #577: says what Trades counts as closed, so the two counts don't read as a contradiction.
+    expect(screen.getByTestId("run-execution-purposes")).toHaveTextContent(
+      "Trades counts a trade as closed whenever its position goes flat, by whichever order filled",
     );
     const unplaced = screen.getByTestId("execution-not-placed");
     expect(unplaced).toHaveTextContent("CCC: no price for the data date to convert a weight to shares");

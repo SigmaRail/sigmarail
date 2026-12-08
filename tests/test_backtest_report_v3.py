@@ -7,6 +7,7 @@ lieu, and open positions at the end. Version 3 runs record no ``accounting_ledge
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
@@ -478,6 +479,9 @@ def test_every_rate_in_the_report_has_a_definition(client):
     # The two win rates are told apart: one by closing fill, one by closed trade.
     assert "closing fill" in report["rate_definitions"]["metrics.win_rate"]
     assert "closed trade" in report["rate_definitions"]["metrics.closed_record_win_rate"]
+    # #577: definitions are in plain words, with no field names (snake_case or camelCase).
+    for key, text in report["rate_definitions"].items():
+        assert not re.search(r"\b[a-z]+_[a-z_]+\b|\b[a-z]+[A-Z]\w*", text), (key, text)
 
 
 def test_validity_actions_match_the_warning_details_and_name_v3_cost_settings():
