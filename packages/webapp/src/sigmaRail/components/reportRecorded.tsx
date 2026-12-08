@@ -163,21 +163,29 @@ function samePrice(a: number | null | undefined, b: number): boolean {
   return a != null && Number.isFinite(a) && Math.abs(a - b) <= SAME_PRICE;
 }
 
-/** Of several trades, the one whose quantity equals the order's filled quantity, else null. */
+/**
+ * Of several trades one fill fits: the one whose quantity equals the order's filled quantity. When
+ * the trades' quantities add up to it, they are all this order's lots (one buy opening several, or
+ * one sell closing several), and the earliest opened is shown. Otherwise null.
+ */
 function onlyOne(candidates: ClosedTradeItem[], row: Record<string, unknown>): ClosedTradeItem | null {
   if (candidates.length === 1) return candidates[0]!;
   if (candidates.length === 0) return null;
   const qty = finite(row.fillQuantity) ?? finite(row.quantity);
   if (qty == null) return null;
-  const sized = candidates.filter((trade) => Math.abs(Math.abs(trade.quantity) - Math.abs(qty)) < 1e-9);
-  return sized.length === 1 ? sized[0]! : null;
+  const same = (a: number, b: number) => Math.abs(Math.abs(a) - Math.abs(b)) < 1e-9;
+  const sized = candidates.filter((trade) => same(trade.quantity, qty));
+  if (sized.length === 1) return sized[0]!;
+  const total = candidates.reduce((sum, trade) => sum + Math.abs(trade.quantity), 0);
+  if (!same(total, qty)) return null;
+  return [...candidates].sort((a, b) => Date.parse(a.entry_time) - Date.parse(b.entry_time) || a.id.localeCompare(b.id))[0]!;
 }
 
 /**
  * The trade an order belongs to (#560). First by its fill: a fill is recorded as the trade's entry
  * (for an order in the trade's direction) or its exit (for the opposite order), at the same time and
  * price. Lots that share one entry are told apart by their exits, so each sell opens the trade it
- * closed. When the fill fits several trades, the order's filled quantity decides. Only when no fill
+ * closed. When the fill fits several trades, the order's filled quantity decides (see onlyOne). Only when no fill
  * matches does the order fall back to the one trade whose entry and exit contain its time. No time,
  * no trade, or more than one trade means no match, and the order's own details are shown instead:
  * a trade is never picked by symbol alone.

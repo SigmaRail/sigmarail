@@ -117,9 +117,14 @@ describe("An order opens the trade it belongs to (#560)", () => {
     // Each sell opens the trade it closed, though both lie inside both lots' spans.
     expect(tradeForOrder(order("2026-09-11T13:30:00Z", "sell", 137.84, 4), "MRNA", lots)?.id).toBe("m1");
     expect(tradeForOrder(order("2026-09-14T13:30:00Z", "sell", 144.85, 6), "MRNA", lots)?.id).toBe("m2");
-    // The one buy that opened both lots: its filled quantity decides, else its own details show.
+    // The one buy of 10 that opened both lots (4 + 6): all are its lots, so the earliest opens.
+    expect(tradeForOrder(order("2026-09-03T13:30:00Z", "buy", 120.5, 10), "MRNA", lots)?.id).toBe("m1");
+    // A fill whose quantity is one lot's opens that lot; one that fits neither a lot nor the sum, nothing.
     expect(tradeForOrder(order("2026-09-03T13:30:00Z", "buy", 120.5, 6), "MRNA", lots)?.id).toBe("m2");
-    expect(tradeForOrder(order("2026-09-03T13:30:00Z", "buy", 120.5, 10), "MRNA", lots)).toBeNull();
+    expect(tradeForOrder(order("2026-09-03T13:30:00Z", "buy", 120.5, 7), "MRNA", lots)).toBeNull();
+    // One sell of 10 that closed both lots at once opens the earliest of them, not "no trade".
+    const together = lots.map((l) => ({ ...l, exit_time: "2026-09-20T13:30:00Z", exit_price: 150 }));
+    expect(tradeForOrder(order("2026-09-20T13:30:00Z", "sell", 150, 10), "MRNA", together)?.id).toBe("m1");
     // A fill at another price is not that trade's exit, and the span rule still finds no single trade.
     expect(tradeForOrder(order("2026-09-11T13:30:00Z", "sell", 130, 4), "MRNA", lots)).toBeNull();
   });
