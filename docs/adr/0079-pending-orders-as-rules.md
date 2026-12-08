@@ -17,7 +17,7 @@
    | `cancel_order` | cancel it; place nothing | nothing |
    | `order` (0028) | replace it: cancel, then place the new order sized against held shares | place it |
 
-   All are traced. A rule has at most one of the three: 0072's `multiple_orders` counts all three, and its coverage counts `keep_order` and `cancel_order` as matching, like `order`.
+   All are traced. This extends ADR 0072's two checks to the new actions and does not reopen 0072: a rule has at most one of the three, so `multiple_orders` counts all three, and coverage counts `keep_order` and `cancel_order` as matching, like `order`.
    - **Side and size.** `order.side` stays target shares minus held shares (0050 rule 2); a pending order is not netted. A replacement is sized against held shares, as if nothing were pending, and 0050 rule 3's `side_changed` applies unchanged.
    - **Allocation.** Allocation runs before Execution (0042 rule 3). A pending entry counts against the limits as a resting entry does (0028 rule 5) at the decision it is pending; a `cancel_order` takes it out from the next decision.
 3. **What the runtime forces.**
