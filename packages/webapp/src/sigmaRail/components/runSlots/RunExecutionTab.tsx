@@ -8,9 +8,11 @@ import {
   intentFor,
   notPlaced,
   orderOrigin,
+  orderTypeWords,
   type OrderRecord,
   type SlotRow,
 } from "./runSlotModel";
+import { useRuleName } from "./ruleNames";
 import { useRunFactsPages } from "./useRunFactsPages";
 
 const money = (v: number) => v.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2 });
@@ -34,6 +36,7 @@ function orderPrice(o: OrderRecord): string {
 function ExecutionSession({ row }: { row: SlotRow }) {
   const orders = (row.orders ?? []) as OrderRecord[];
   const unplaced = notPlaced(row);
+  const ruleName = useRuleName("execution");
   return (
     <SessionDetail testId="execution-session" slot="Execution" row={row}>
       {!orders.length && !unplaced.length ? <p className="text-ink-muted">No orders were placed for this session.</p> : null}
@@ -60,7 +63,7 @@ function ExecutionSession({ row }: { row: SlotRow }) {
                   <td className="px-2 py-1 font-mono">{o.symbol}</td>
                   <td className={cell}>{o.quantity > 0 ? `+${o.quantity}` : o.quantity}</td>
                   <td className="px-2 py-1">
-                    {o.order_type}
+                    {orderTypeWords(o.order_type)}
                     {prices ? <span className="text-ink-muted"> · {prices}</span> : null}
                   </td>
                   <td className="px-2 py-1">
@@ -70,7 +73,7 @@ function ExecutionSession({ row }: { row: SlotRow }) {
                   <td className={cell}>{o.fill_quantity ? `${o.fill_quantity} @ ${price(o.fill_price)}` : "—"}</td>
                   <td className={cell}>{money(o.fees ?? 0)}</td>
                   <td className="px-2 py-1">
-                    {orderOrigin(o) ?? "—"}
+                    {orderOrigin(o, ruleName) ?? "—"}
                     {target != null ? <span className="text-ink-muted"> · target {(target * 100).toFixed(1)}%</span> : null}
                     {o.setup ? <span className="text-ink-muted"> · setup {o.setup}</span> : null}
                   </td>
