@@ -184,6 +184,8 @@ interface InlineScreenerPanelProps {
   onOpenTicker?: (ticker: string, from: ChartOrigin | null) => void;
   /** The loaded saved screen; ticker links name it as their origin while it is unedited (#473). */
   originScreen?: OriginScreen | null;
+  /** The loaded template's query as stored, when no saved screen is loaded (#534). */
+  templateSpec?: UniverseQueryV1 | null;
   /** Initial results layout, from the URL (`?view=`). */
   initialViewMode?: "list" | "grid" | null;
   /** Report layout changes so the address can carry them. */
@@ -214,6 +216,7 @@ export function InlineScreenerPanel({
   onSendToStrategy,
   onOpenTicker,
   originScreen = null,
+  templateSpec = null,
   initialViewMode,
   onViewModeChange,
   initialWhere,
@@ -690,11 +693,14 @@ export function InlineScreenerPanel({
               )}
               {onSendToStrategy && (
                 <DropdownMenuItem
-                  // An unedited saved screen goes as it is stored, not in the panel's filled-in form (#515).
+                  // An unedited saved screen or template goes as it is stored, not in the panel's
+                  // filled-in form (#515, #534).
                   onSelect={() =>
                     chartOrigin && originScreen
                       ? onSendToStrategy(originScreen.spec, false)
-                      : onSendToStrategy(authoredOnly(querySpec), true)
+                      : !originScreen && templateSpec && querySpecKey === JSON.stringify(loadedQuerySpec(templateSpec))
+                        ? onSendToStrategy(templateSpec, false)
+                        : onSendToStrategy(authoredOnly(querySpec), true)
                   }
                 >
                   Use in strategy
