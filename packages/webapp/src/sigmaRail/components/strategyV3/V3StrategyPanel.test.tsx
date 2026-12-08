@@ -11,7 +11,7 @@ import { ApiError as HttpApiError, SERVER_TIMEOUT } from "../../api/httpErrors";
 import { RequestPending, SLOW_REQUEST_MS } from "../RequestState";
 import { DRAFT_WRITE_MS, V3StrategyPanel } from "./V3StrategyPanel";
 import { draftKey, readDraft, TAB_ID, writeDraft, type V3Draft } from "./v3Draft";
-import { blankV3Document, documentForSave, type V3Authoring, type V3Document } from "./v3Document";
+import { blankV3Document, documentForEditing, documentForSave, type V3Authoring, type V3Document } from "./v3Document";
 
 jest.mock("../../api/backtests", () => ({
   ApiError: class ApiError extends Error {
@@ -546,6 +546,27 @@ describe("V3StrategyPanel: a newer edit after the other tab loaded this one (iss
     await waitFor(() => expect(readDraft("strat-1")).toMatchObject({ tab: TAB_ID, doc: { name: "Edited twice" } }), {
       timeout: DRAFT_WRITE_MS + 1_000,
     });
+  });
+
+  it("takes over a restored draft left by an earlier page load, so Revert clears it", async () => {
+    const saveForm = (doc: V3Document) => documentForSave(documentForEditing(doc));
+    const key = draftKey("strat-1");
+    window.localStorage.setItem(
+      key,
+      JSON.stringify({
+        doc: saveForm({ ...example, name: "Kept from before" }),
+        base: saveForm(example),
+        baseHash: "h1",
+        savedAt: "2026-12-07T10:00:00Z",
+        tab: "previous-page-load",
+      }),
+    );
+    renderPanel("strat-1");
+    fireEvent.click(within(await screen.findByTestId("draft-offer")).getByRole("button", { name: "Restore" }));
+    expect((await nameInput()).value).toBe("Kept from before");
+    await waitFor(() => expect(readDraft("strat-1")?.tab).toBe(TAB_ID), { timeout: DRAFT_WRITE_MS + 1_000 });
+    fireEvent.click(screen.getByRole("button", { name: "Revert" }));
+    await waitFor(() => expect(readDraft("strat-1")).toBeNull());
   });
 });
 

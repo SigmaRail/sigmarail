@@ -159,6 +159,8 @@ export function V3StrategyPanel({
   const [otherTab, setOtherTab] = useState<V3Draft | null>(null);
   /** Counts the other tab clearing the stored draft, so edits this tab skipped as already stored are written (#533). */
   const [storedCleared, setStoredCleared] = useState(0);
+  /** Tabs open on this strategy now, as heard from their drafts; a draft from an earlier page load is none of them. */
+  const liveTabs = useRef<Set<string>>(new Set());
   /** The Run backtest dialog for this saved strategy (#506, #436). */
   const [runOpen, setRunOpen] = useState(false);
 
@@ -436,10 +438,13 @@ export function V3StrategyPanel({
     // The same edits are stored already, perhaps by the other tab after loading this one's: writing
     // them again would only tell the other tab, which would answer in kind, over and over, and each
     // write there would cancel a newer edit waiting here to be written (issue #533).
-    const stored = readDraft(draftId);
+    // Only a draft this tab, or a tab open now, wrote: one left by an earlier page load is
+    // rewritten as this tab's, so a later revert here can clear it.
+    const stored = draftId ? readDraft(draftId) : null;
     if (
       !otherTab &&
-      stored &&
+      stored?.tab &&
+      (stored.tab === TAB_ID || liveTabs.current.has(stored.tab)) &&
       stored.baseHash === draft.baseHash &&
       canonical(stored.doc) === canonical(draft.doc) &&
       canonical(stored.base) === canonical(draft.base)
@@ -498,6 +503,7 @@ export function V3StrategyPanel({
         return;
       }
       if (!draft.tab || draft.tab === TAB_ID) return;
+      liveTabs.current.add(draft.tab);
       if (draftOfferRef.current) {
         // A kept draft is already on offer: offer the latest one instead of a second choice.
         setDraftOffer(draft);
