@@ -16,7 +16,7 @@
         "definition": "Average daily dollar volume over the last 20 sessions: avg(daily_metrics.close * daily_metrics.volume)",
         "id": "sigmarail.mart.screener_price_tech_daily.adv20_dollar",
         "kind": "concept",
-        "title": "adv20_dollar"
+        "title": "Average daily dollar volume, 20 sessions (USD)"
       },
       "name": "adv20_dollar",
       "sql": "screener_price_tech_daily.adv20_dollar",
@@ -38,7 +38,7 @@
         "definition": "ATR 14",
         "id": "sigmarail.mart.screener_price_tech_daily.atr_14",
         "kind": "concept",
-        "title": "atr 14"
+        "title": "Average true range, 14 days (price)"
       },
       "name": "atr_14",
       "sql": "screener_price_tech_daily.atr_14",
@@ -60,7 +60,7 @@
         "definition": "ATR_14 as percentage of closing price (e.g. 1.54 = 1.54%)",
         "id": "sigmarail.mart.screener_price_tech_daily.atr_14_pct",
         "kind": "concept",
-        "title": "atr 14 pct"
+        "title": "Average true range, 14 days, as a percent of close (percent)"
       },
       "name": "atr_14_pct",
       "sql": "screener_price_tech_daily.atr_14_pct",
@@ -82,7 +82,7 @@
         "definition": "ATR 21",
         "id": "sigmarail.mart.screener_price_tech_daily.atr_21",
         "kind": "concept",
-        "title": "atr 21"
+        "title": "Average true range, 21 days (price)"
       },
       "name": "atr_21",
       "sql": "screener_price_tech_daily.atr_21",
@@ -104,7 +104,7 @@
         "definition": "ATR 5",
         "id": "sigmarail.mart.screener_price_tech_daily.atr_5",
         "kind": "concept",
-        "title": "atr 5"
+        "title": "Average true range, 5 days (price)"
       },
       "name": "atr_5",
       "sql": "screener_price_tech_daily.atr_5",
@@ -126,7 +126,7 @@
         "definition": "From industry_group_strength",
         "id": "sigmarail.mart.screener_price_tech_daily.avg_rs_rating",
         "kind": "concept",
-        "title": "avg rs rating"
+        "title": "Industry group's average relative strength rating (0-100)"
       },
       "name": "avg_rs_rating",
       "sql": "screener_price_tech_daily.avg_rs_rating",
@@ -148,7 +148,7 @@
         "definition": "Average volume 20d",
         "id": "sigmarail.mart.screener_price_tech_daily.avg_vol_20d",
         "kind": "concept",
-        "title": "avg vol 20d"
+        "title": "20-day average volume (shares)"
       },
       "name": "avg_vol_20d",
       "sql": "screener_price_tech_daily.avg_vol_20d",
@@ -170,7 +170,7 @@
         "definition": "Average volume 30d",
         "id": "sigmarail.mart.screener_price_tech_daily.avg_vol_30d",
         "kind": "concept",
-        "title": "avg vol 30d"
+        "title": "30-day average volume (shares)"
       },
       "name": "avg_vol_30d",
       "sql": "screener_price_tech_daily.avg_vol_30d",
@@ -192,7 +192,7 @@
         "definition": "Average volume 50d",
         "id": "sigmarail.mart.screener_price_tech_daily.avg_vol_50d",
         "kind": "concept",
-        "title": "avg vol 50d"
+        "title": "50-day average volume (shares)"
       },
       "name": "avg_vol_50d",
       "sql": "screener_price_tech_daily.avg_vol_50d",
@@ -214,7 +214,7 @@
         "definition": "Average volume 5d",
         "id": "sigmarail.mart.screener_price_tech_daily.avg_vol_5d",
         "kind": "concept",
-        "title": "avg vol 5d"
+        "title": "5-day average volume (shares)"
       },
       "name": "avg_vol_5d",
       "sql": "screener_price_tech_daily.avg_vol_5d",
@@ -236,7 +236,7 @@
         "definition": "Average volume 60d",
         "id": "sigmarail.mart.screener_price_tech_daily.avg_vol_60d",
         "kind": "concept",
-        "title": "avg vol 60d"
+        "title": "60-day average volume (shares)"
       },
       "name": "avg_vol_60d",
       "sql": "screener_price_tech_daily.avg_vol_60d",
@@ -258,7 +258,7 @@
         "definition": "Average volume 90d",
         "id": "sigmarail.mart.screener_price_tech_daily.avg_vol_90d",
         "kind": "concept",
-        "title": "avg vol 90d"
+        "title": "90-day average volume (shares)"
       },
       "name": "avg_vol_90d",
       "sql": "screener_price_tech_daily.avg_vol_90d",
@@ -280,7 +280,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.breakout_signal",
         "kind": "concept",
-        "title": "breakout signal"
+        "title": "High is a new 90-day high (yes/no)"
       },
       "name": "breakout_signal",
       "sql": "screener_price_tech_daily.breakout_signal",
@@ -292,7 +292,13 @@
       "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
       "id": "sigmarail.field.screener_price_tech_daily.build_id.build_id",
       "lineage_roots": [],
-      "metadata": {},
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+        "id": "sigmarail.mart.screener_price_tech_daily.build_id",
+        "kind": "concept",
+        "title": "Populate run that wrote the row (id)"
+      },
       "name": "build_id",
       "sql": "screener_price_tech_daily.build_id",
       "table": "screener_price_tech_daily",
@@ -313,7 +319,7 @@
         "definition": "Security category (from tickers)",
         "id": "sigmarail.mart.screener_price_tech_daily.category",
         "kind": "concept",
-        "title": "category"
+        "title": "Security category (text)"
       },
       "name": "category",
       "sql": "screener_price_tech_daily.category",
@@ -330,7 +336,13 @@
         "sfp",
         "tickers"
       ],
-      "metadata": {},
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "True when the classification snapshot this row read was observed within one session of its date: observed_on on or after the snapshot date and no later than the next weekday (ADR 0047 rule 4). False for a seed, a backfill, a rewritten row or no snapshot. Never unknown.",
+        "id": "sigmarail.mart.screener_price_tech_daily.classification_pit",
+        "kind": "concept",
+        "title": "Sector and industry were known on the day (yes/no)"
+      },
       "name": "classification_pit",
       "sql": "screener_price_tech_daily.classification_pit",
       "table": "screener_price_tech_daily",
@@ -351,7 +363,7 @@
         "definition": "Close - split adjusted (daily_metrics.close)",
         "id": "sigmarail.mart.screener_price_tech_daily.close",
         "kind": "concept",
-        "title": "close"
+        "title": "Close, split-adjusted (price)"
       },
       "name": "close",
       "sql": "screener_price_tech_daily.close",
@@ -373,7 +385,7 @@
         "definition": "Close - fully adjusted (daily_metrics.closeadj)",
         "id": "sigmarail.mart.screener_price_tech_daily.closeadj",
         "kind": "concept",
-        "title": "closeadj"
+        "title": "Close, adjusted for splits and dividends (price)"
       },
       "name": "closeadj",
       "sql": "screener_price_tech_daily.closeadj",
@@ -395,7 +407,7 @@
         "definition": "Close - unadjusted, as traded (Sharadar SEP/SFP closeunadj via daily_prices)",
         "id": "sigmarail.mart.screener_price_tech_daily.closeunadj",
         "kind": "concept",
-        "title": "closeunadj"
+        "title": "Close, unadjusted as traded (price)"
       },
       "name": "closeunadj",
       "sql": "screener_price_tech_daily.closeunadj",
@@ -417,7 +429,7 @@
         "definition": "Company name (from tickers)",
         "id": "sigmarail.mart.screener_price_tech_daily.company_name",
         "kind": "concept",
-        "title": "company name"
+        "title": "Company name (text)"
       },
       "name": "company_name",
       "sql": "screener_price_tech_daily.company_name",
@@ -439,7 +451,7 @@
         "definition": "Trading currency (from tickers)",
         "id": "sigmarail.mart.screener_price_tech_daily.currency",
         "kind": "concept",
-        "title": "currency"
+        "title": "Trading currency (text)"
       },
       "name": "currency",
       "sql": "screener_price_tech_daily.currency",
@@ -461,7 +473,7 @@
         "definition": "Trading date",
         "id": "sigmarail.mart.screener_price_tech_daily.date",
         "kind": "concept",
-        "title": "date"
+        "title": "Date (date)"
       },
       "name": "date",
       "sql": "screener_price_tech_daily.date",
@@ -483,7 +495,7 @@
         "definition": "130-day EMA",
         "id": "sigmarail.mart.screener_price_tech_daily.ema130d",
         "kind": "concept",
-        "title": "ema130d"
+        "title": "130-day exponential moving average (price)"
       },
       "name": "ema130d",
       "sql": "screener_price_tech_daily.ema130d",
@@ -505,7 +517,7 @@
         "definition": "21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker's 21st price row; NULL before it (daily_metrics.ema21d)",
         "id": "sigmarail.mart.screener_price_tech_daily.ema21d",
         "kind": "concept",
-        "title": "ema21d"
+        "title": "21-day exponential moving average (price)"
       },
       "name": "ema21d",
       "sql": "screener_price_tech_daily.ema21d",
@@ -527,7 +539,7 @@
         "definition": "30-day EMA",
         "id": "sigmarail.mart.screener_price_tech_daily.ema30d",
         "kind": "concept",
-        "title": "ema30d"
+        "title": "30-day exponential moving average (price)"
       },
       "name": "ema30d",
       "sql": "screener_price_tech_daily.ema30d",
@@ -549,7 +561,7 @@
         "definition": "50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker's 50th price row; NULL before it (daily_metrics.ema50d)",
         "id": "sigmarail.mart.screener_price_tech_daily.ema50d",
         "kind": "concept",
-        "title": "ema50d"
+        "title": "50-day exponential moving average (price)"
       },
       "name": "ema50d",
       "sql": "screener_price_tech_daily.ema50d",
@@ -571,7 +583,7 @@
         "definition": "Primary exchange (from tickers)",
         "id": "sigmarail.mart.screener_price_tech_daily.exchange",
         "kind": "concept",
-        "title": "exchange"
+        "title": "Exchange (text)"
       },
       "name": "exchange",
       "sql": "screener_price_tech_daily.exchange",
@@ -588,7 +600,13 @@
         "sfp",
         "tickers"
       ],
-      "metadata": {},
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Fama-French industry (Sharadar tickers.famaindustry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
+        "id": "sigmarail.mart.screener_price_tech_daily.famaindustry",
+        "kind": "concept",
+        "title": "Fama-French industry (text)"
+      },
       "name": "famaindustry",
       "sql": "screener_price_tech_daily.famaindustry",
       "table": "screener_price_tech_daily",
@@ -609,7 +627,7 @@
         "definition": "High - split adjusted (daily_metrics.high)",
         "id": "sigmarail.mart.screener_price_tech_daily.high",
         "kind": "concept",
-        "title": "high"
+        "title": "High, split-adjusted (price)"
       },
       "name": "high",
       "sql": "screener_price_tech_daily.high",
@@ -631,7 +649,7 @@
         "definition": "Highest split-adjusted high over the last 30 price rows of the ticker (daily_metrics.high_30d)",
         "id": "sigmarail.mart.screener_price_tech_daily.high_30d",
         "kind": "concept",
-        "title": "high 30d"
+        "title": "30-day high (price)"
       },
       "name": "high_30d",
       "sql": "screener_price_tech_daily.high_30d",
@@ -653,7 +671,7 @@
         "definition": "Highest split-adjusted high over the last 252 price rows of the ticker (daily_metrics.high_52w)",
         "id": "sigmarail.mart.screener_price_tech_daily.high_52w",
         "kind": "concept",
-        "title": "high 52w"
+        "title": "52-week high (price)"
       },
       "name": "high_52w",
       "sql": "screener_price_tech_daily.high_52w",
@@ -675,7 +693,7 @@
         "definition": "Highest split-adjusted high over the last 5 price rows of the ticker (daily_metrics.high_5d)",
         "id": "sigmarail.mart.screener_price_tech_daily.high_5d",
         "kind": "concept",
-        "title": "high 5d"
+        "title": "5-day high (price)"
       },
       "name": "high_5d",
       "sql": "screener_price_tech_daily.high_5d",
@@ -697,7 +715,7 @@
         "definition": "Highest split-adjusted high over the last 90 price rows of the ticker (daily_metrics.high_90d)",
         "id": "sigmarail.mart.screener_price_tech_daily.high_90d",
         "kind": "concept",
-        "title": "high 90d"
+        "title": "90-day high (price)"
       },
       "name": "high_90d",
       "sql": "screener_price_tech_daily.high_90d",
@@ -719,7 +737,7 @@
         "definition": "High - fully adjusted",
         "id": "sigmarail.mart.screener_price_tech_daily.highadj",
         "kind": "concept",
-        "title": "highadj"
+        "title": "High, adjusted for splits and dividends (price)"
       },
       "name": "highadj",
       "sql": "screener_price_tech_daily.highadj",
@@ -741,7 +759,7 @@
         "definition": "Industry (from tickers)",
         "id": "sigmarail.mart.screener_price_tech_daily.industry",
         "kind": "concept",
-        "title": "industry"
+        "title": "Industry (text)"
       },
       "name": "industry",
       "sql": "screener_price_tech_daily.industry",
@@ -763,7 +781,7 @@
         "definition": "From industry_group_strength",
         "id": "sigmarail.mart.screener_price_tech_daily.industry_group_rank",
         "kind": "concept",
-        "title": "industry group rank"
+        "title": "Industry group strength rank (percentile 0-100)"
       },
       "name": "industry_group_rank",
       "sql": "screener_price_tech_daily.industry_group_rank",
@@ -780,7 +798,7 @@
         "definition": "ReplacingMergeTree version column",
         "id": "sigmarail.mart.screener_price_tech_daily.lastupdated",
         "kind": "concept",
-        "title": "lastupdated"
+        "title": "Time the row was written (date and time)"
       },
       "name": "lastupdated",
       "sql": "screener_price_tech_daily.lastupdated",
@@ -802,7 +820,7 @@
         "definition": "Low - split adjusted (daily_metrics.low)",
         "id": "sigmarail.mart.screener_price_tech_daily.low",
         "kind": "concept",
-        "title": "low"
+        "title": "Low, split-adjusted (price)"
       },
       "name": "low",
       "sql": "screener_price_tech_daily.low",
@@ -824,7 +842,7 @@
         "definition": "Lowest split-adjusted low over the last 30 price rows of the ticker (daily_metrics.low_30d)",
         "id": "sigmarail.mart.screener_price_tech_daily.low_30d",
         "kind": "concept",
-        "title": "low 30d"
+        "title": "30-day low (price)"
       },
       "name": "low_30d",
       "sql": "screener_price_tech_daily.low_30d",
@@ -846,7 +864,7 @@
         "definition": "Lowest split-adjusted low over the last 252 price rows of the ticker (daily_metrics.low_52w)",
         "id": "sigmarail.mart.screener_price_tech_daily.low_52w",
         "kind": "concept",
-        "title": "low 52w"
+        "title": "52-week low (price)"
       },
       "name": "low_52w",
       "sql": "screener_price_tech_daily.low_52w",
@@ -868,7 +886,7 @@
         "definition": "Lowest split-adjusted low over the last 5 price rows of the ticker (daily_metrics.low_5d)",
         "id": "sigmarail.mart.screener_price_tech_daily.low_5d",
         "kind": "concept",
-        "title": "low 5d"
+        "title": "5-day low (price)"
       },
       "name": "low_5d",
       "sql": "screener_price_tech_daily.low_5d",
@@ -890,7 +908,7 @@
         "definition": "Lowest split-adjusted low over the last 90 price rows of the ticker (daily_metrics.low_90d)",
         "id": "sigmarail.mart.screener_price_tech_daily.low_90d",
         "kind": "concept",
-        "title": "low 90d"
+        "title": "90-day low (price)"
       },
       "name": "low_90d",
       "sql": "screener_price_tech_daily.low_90d",
@@ -912,7 +930,7 @@
         "definition": "Low - fully adjusted",
         "id": "sigmarail.mart.screener_price_tech_daily.lowadj",
         "kind": "concept",
-        "title": "lowadj"
+        "title": "Low, adjusted for splits and dividends (price)"
       },
       "name": "lowadj",
       "sql": "screener_price_tech_daily.lowadj",
@@ -934,7 +952,7 @@
         "definition": "Market capitalization in USD millions (Sharadar DAILY marketcap); NULL where DAILY has no row",
         "id": "sigmarail.mart.screener_price_tech_daily.marketcap",
         "kind": "concept",
-        "title": "marketcap"
+        "title": "Market capitalization (USD millions)"
       },
       "name": "marketcap",
       "sql": "screener_price_tech_daily.marketcap",
@@ -956,7 +974,7 @@
         "definition": "From minervini_trend_template.tt_all_conditions_enhanced",
         "id": "sigmarail.mart.screener_price_tech_daily.minervini_tt_all_conditions_enhanced",
         "kind": "concept",
-        "title": "minervini tt all conditions enhanced"
+        "title": "Trend Template, all enhanced conditions met (yes/no)"
       },
       "name": "minervini_tt_all_conditions_enhanced",
       "sql": "screener_price_tech_daily.minervini_tt_all_conditions_enhanced",
@@ -978,7 +996,7 @@
         "definition": "From minervini_trend_template.tt_all_conditions_full",
         "id": "sigmarail.mart.screener_price_tech_daily.minervini_tt_all_conditions_full",
         "kind": "concept",
-        "title": "minervini tt all conditions full"
+        "title": "Trend Template, all standard conditions met (yes/no)"
       },
       "name": "minervini_tt_all_conditions_full",
       "sql": "screener_price_tech_daily.minervini_tt_all_conditions_full",
@@ -1000,7 +1018,7 @@
         "definition": "From minervini_trend_template.tt_all_conditions_light",
         "id": "sigmarail.mart.screener_price_tech_daily.minervini_tt_all_conditions_light",
         "kind": "concept",
-        "title": "minervini tt all conditions light"
+        "title": "Trend Template, all light conditions met (yes/no)"
       },
       "name": "minervini_tt_all_conditions_light",
       "sql": "screener_price_tech_daily.minervini_tt_all_conditions_light",
@@ -1022,7 +1040,7 @@
         "definition": "From minervini_trend_template.tt_score_enhanced",
         "id": "sigmarail.mart.screener_price_tech_daily.minervini_tt_score_enhanced",
         "kind": "concept",
-        "title": "minervini tt score enhanced"
+        "title": "Trend Template conditions met, enhanced (count of 8)"
       },
       "name": "minervini_tt_score_enhanced",
       "sql": "screener_price_tech_daily.minervini_tt_score_enhanced",
@@ -1044,7 +1062,7 @@
         "definition": "From minervini_trend_template.tt_score_full",
         "id": "sigmarail.mart.screener_price_tech_daily.minervini_tt_score_full",
         "kind": "concept",
-        "title": "minervini tt score full"
+        "title": "Trend Template conditions met, standard (count of 8)"
       },
       "name": "minervini_tt_score_full",
       "sql": "screener_price_tech_daily.minervini_tt_score_full",
@@ -1066,7 +1084,7 @@
         "definition": "From minervini_trend_template.tt_score_light",
         "id": "sigmarail.mart.screener_price_tech_daily.minervini_tt_score_light",
         "kind": "concept",
-        "title": "minervini tt score light"
+        "title": "Trend Template conditions met, light (count)"
       },
       "name": "minervini_tt_score_light",
       "sql": "screener_price_tech_daily.minervini_tt_score_light",
@@ -1088,7 +1106,7 @@
         "definition": "Open - split adjusted (daily_metrics.open)",
         "id": "sigmarail.mart.screener_price_tech_daily.open",
         "kind": "concept",
-        "title": "open"
+        "title": "Open, split-adjusted (price)"
       },
       "name": "open",
       "sql": "screener_price_tech_daily.open",
@@ -1110,7 +1128,7 @@
         "definition": "Open - fully adjusted",
         "id": "sigmarail.mart.screener_price_tech_daily.openadj",
         "kind": "concept",
-        "title": "openadj"
+        "title": "Open, adjusted for splits and dividends (price)"
       },
       "name": "openadj",
       "sql": "screener_price_tech_daily.openadj",
@@ -1132,7 +1150,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.perf_10d",
         "kind": "concept",
-        "title": "perf 10d"
+        "title": "Price return, 10 sessions (fraction)"
       },
       "name": "perf_10d",
       "sql": "screener_price_tech_daily.perf_10d",
@@ -1154,7 +1172,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.perf_1m",
         "kind": "concept",
-        "title": "perf 1m"
+        "title": "Price return, 1 month (fraction)"
       },
       "name": "perf_1m",
       "sql": "screener_price_tech_daily.perf_1m",
@@ -1176,7 +1194,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.perf_1y",
         "kind": "concept",
-        "title": "perf 1y"
+        "title": "Price return, 1 year (fraction)"
       },
       "name": "perf_1y",
       "sql": "screener_price_tech_daily.perf_1y",
@@ -1198,7 +1216,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.perf_3m",
         "kind": "concept",
-        "title": "perf 3m"
+        "title": "Price return, 3 months (fraction)"
       },
       "name": "perf_3m",
       "sql": "screener_price_tech_daily.perf_3m",
@@ -1220,7 +1238,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.perf_5d",
         "kind": "concept",
-        "title": "perf 5d"
+        "title": "Price return, 5 sessions (fraction)"
       },
       "name": "perf_5d",
       "sql": "screener_price_tech_daily.perf_5d",
@@ -1242,7 +1260,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.perf_6m",
         "kind": "concept",
-        "title": "perf 6m"
+        "title": "Price return, 6 months (fraction)"
       },
       "name": "perf_6m",
       "sql": "screener_price_tech_daily.perf_6m",
@@ -1264,7 +1282,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.price_30pct_above_52w_low",
         "kind": "concept",
-        "title": "price 30pct above 52w low"
+        "title": "Close at least 30% above the 52-week low (yes/no)"
       },
       "name": "price_30pct_above_52w_low",
       "sql": "screener_price_tech_daily.price_30pct_above_52w_low",
@@ -1286,7 +1304,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.price_70pct_above_52w_low",
         "kind": "concept",
-        "title": "price 70pct above 52w low"
+        "title": "Close at least 70% above the 52-week low (yes/no)"
       },
       "name": "price_70pct_above_52w_low",
       "sql": "screener_price_tech_daily.price_70pct_above_52w_low",
@@ -1308,7 +1326,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.price_above_sma150d",
         "kind": "concept",
-        "title": "price above sma150d"
+        "title": "Close above the 150-day moving average (yes/no)"
       },
       "name": "price_above_sma150d",
       "sql": "screener_price_tech_daily.price_above_sma150d",
@@ -1330,7 +1348,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.price_above_sma200d",
         "kind": "concept",
-        "title": "price above sma200d"
+        "title": "Close above the 200-day moving average (yes/no)"
       },
       "name": "price_above_sma200d",
       "sql": "screener_price_tech_daily.price_above_sma200d",
@@ -1352,7 +1370,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.price_above_sma20d",
         "kind": "concept",
-        "title": "price above sma20d"
+        "title": "Close above the 20-day moving average (yes/no)"
       },
       "name": "price_above_sma20d",
       "sql": "screener_price_tech_daily.price_above_sma20d",
@@ -1374,7 +1392,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.price_above_sma50d",
         "kind": "concept",
-        "title": "price above sma50d"
+        "title": "Close above the 50-day moving average (yes/no)"
       },
       "name": "price_above_sma50d",
       "sql": "screener_price_tech_daily.price_above_sma50d",
@@ -1396,7 +1414,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.price_vs_52w_high",
         "kind": "concept",
-        "title": "price vs 52w high"
+        "title": "Close as a percent of the 52-week high (percent)"
       },
       "name": "price_vs_52w_high",
       "sql": "screener_price_tech_daily.price_vs_52w_high",
@@ -1418,7 +1436,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.price_vs_52w_low",
         "kind": "concept",
-        "title": "price vs 52w low"
+        "title": "Close as a percent of the 52-week low (percent)"
       },
       "name": "price_vs_52w_low",
       "sql": "screener_price_tech_daily.price_vs_52w_low",
@@ -1440,7 +1458,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.price_vs_sma150",
         "kind": "concept",
-        "title": "price vs sma150"
+        "title": "Close as a percent of the 150-day moving average (percent)"
       },
       "name": "price_vs_sma150",
       "sql": "screener_price_tech_daily.price_vs_sma150",
@@ -1462,7 +1480,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.price_vs_sma20",
         "kind": "concept",
-        "title": "price vs sma20"
+        "title": "Close as a percent of the 20-day moving average (percent)"
       },
       "name": "price_vs_sma20",
       "sql": "screener_price_tech_daily.price_vs_sma20",
@@ -1484,7 +1502,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.price_vs_sma200",
         "kind": "concept",
-        "title": "price vs sma200"
+        "title": "Close as a percent of the 200-day moving average (percent)"
       },
       "name": "price_vs_sma200",
       "sql": "screener_price_tech_daily.price_vs_sma200",
@@ -1506,7 +1524,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.price_vs_sma50",
         "kind": "concept",
-        "title": "price vs sma50"
+        "title": "Close as a percent of the 50-day moving average (percent)"
       },
       "name": "price_vs_sma50",
       "sql": "screener_price_tech_daily.price_vs_sma50",
@@ -1528,7 +1546,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.price_within_25pct_52w_high",
         "kind": "concept",
-        "title": "price within 25pct 52w high"
+        "title": "Close within 25% of the 52-week high (yes/no)"
       },
       "name": "price_within_25pct_52w_high",
       "sql": "screener_price_tech_daily.price_within_25pct_52w_high",
@@ -1550,7 +1568,7 @@
         "definition": "From relative_strength.rs_rating",
         "id": "sigmarail.mart.screener_price_tech_daily.rs_rating",
         "kind": "concept",
-        "title": "rs rating"
+        "title": "Relative strength rating (percentile 0-100)"
       },
       "name": "rs_rating",
       "sql": "screener_price_tech_daily.rs_rating",
@@ -1572,7 +1590,7 @@
         "definition": "From relative_strength.rs_rating_12m (12-month horizon RS rating, shared universe)",
         "id": "sigmarail.mart.screener_price_tech_daily.rs_rating_12m",
         "kind": "concept",
-        "title": "rs rating 12m"
+        "title": "Relative strength rating, 12 months (percentile 0-100)"
       },
       "name": "rs_rating_12m",
       "sql": "screener_price_tech_daily.rs_rating_12m",
@@ -1594,7 +1612,7 @@
         "definition": "From relative_strength.rs_rating_1m (1-month horizon RS rating, shared universe)",
         "id": "sigmarail.mart.screener_price_tech_daily.rs_rating_1m",
         "kind": "concept",
-        "title": "rs rating 1m"
+        "title": "Relative strength rating, 1 month (percentile 0-100)"
       },
       "name": "rs_rating_1m",
       "sql": "screener_price_tech_daily.rs_rating_1m",
@@ -1616,7 +1634,7 @@
         "definition": "From relative_strength.rs_rating_3m (3-month horizon RS rating, shared universe)",
         "id": "sigmarail.mart.screener_price_tech_daily.rs_rating_3m",
         "kind": "concept",
-        "title": "rs rating 3m"
+        "title": "Relative strength rating, 3 months (percentile 0-100)"
       },
       "name": "rs_rating_3m",
       "sql": "screener_price_tech_daily.rs_rating_3m",
@@ -1638,7 +1656,7 @@
         "definition": "From relative_strength.rs_rating_6m (6-month horizon RS rating, shared universe)",
         "id": "sigmarail.mart.screener_price_tech_daily.rs_rating_6m",
         "kind": "concept",
-        "title": "rs rating 6m"
+        "title": "Relative strength rating, 6 months (percentile 0-100)"
       },
       "name": "rs_rating_6m",
       "sql": "screener_price_tech_daily.rs_rating_6m",
@@ -1660,7 +1678,7 @@
         "definition": "Sector (from tickers)",
         "id": "sigmarail.mart.screener_price_tech_daily.sector",
         "kind": "concept",
-        "title": "sector"
+        "title": "Sector (text)"
       },
       "name": "sector",
       "sql": "screener_price_tech_daily.sector",
@@ -1682,7 +1700,7 @@
         "definition": "Instrument type mapped from tickers.category (ADR 0016 mapping v1): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown",
         "id": "sigmarail.mart.screener_price_tech_daily.security_type",
         "kind": "concept",
-        "title": "security type"
+        "title": "Security type (category)"
       },
       "name": "security_type",
       "sql": "screener_price_tech_daily.security_type",
@@ -1699,7 +1717,13 @@
         "sfp",
         "tickers"
       ],
-      "metadata": {},
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "SIC industry (Sharadar tickers.sicindustry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none; the key joining industry_group_strength",
+        "id": "sigmarail.mart.screener_price_tech_daily.sicindustry",
+        "kind": "concept",
+        "title": "SIC industry (text)"
+      },
       "name": "sicindustry",
       "sql": "screener_price_tech_daily.sicindustry",
       "table": "screener_price_tech_daily",
@@ -1715,7 +1739,13 @@
         "sfp",
         "tickers"
       ],
-      "metadata": {},
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "SIC sector (Sharadar tickers.sicsector) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
+        "id": "sigmarail.mart.screener_price_tech_daily.sicsector",
+        "kind": "concept",
+        "title": "SIC sector (text)"
+      },
       "name": "sicsector",
       "sql": "screener_price_tech_daily.sicsector",
       "table": "screener_price_tech_daily",
@@ -1736,7 +1766,7 @@
         "definition": "10-day SMA",
         "id": "sigmarail.mart.screener_price_tech_daily.sma10d",
         "kind": "concept",
-        "title": "sma10d"
+        "title": "10-day simple moving average (price)"
       },
       "name": "sma10d",
       "sql": "screener_price_tech_daily.sma10d",
@@ -1758,7 +1788,7 @@
         "definition": "From relative_strength",
         "id": "sigmarail.mart.screener_price_tech_daily.sma10d_rs_rating",
         "kind": "concept",
-        "title": "sma10d rs rating"
+        "title": "Relative strength rating, 10-day average (percentile 0-100)"
       },
       "name": "sma10d_rs_rating",
       "sql": "screener_price_tech_daily.sma10d_rs_rating",
@@ -1780,7 +1810,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.sma10d_trend",
         "kind": "concept",
-        "title": "sma10d trend"
+        "title": "Close distance from the 10-day moving average (fraction)"
       },
       "name": "sma10d_trend",
       "sql": "screener_price_tech_daily.sma10d_trend",
@@ -1802,7 +1832,7 @@
         "definition": "150-day SMA",
         "id": "sigmarail.mart.screener_price_tech_daily.sma150d",
         "kind": "concept",
-        "title": "sma150d"
+        "title": "150-day simple moving average (price)"
       },
       "name": "sma150d",
       "sql": "screener_price_tech_daily.sma150d",
@@ -1824,7 +1854,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.sma150d_above_sma200d",
         "kind": "concept",
-        "title": "sma150d above sma200d"
+        "title": "150-day moving average above the 200-day (yes/no)"
       },
       "name": "sma150d_above_sma200d",
       "sql": "screener_price_tech_daily.sma150d_above_sma200d",
@@ -1846,7 +1876,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.sma150d_trend",
         "kind": "concept",
-        "title": "sma150d trend"
+        "title": "Close distance from the 150-day moving average (fraction)"
       },
       "name": "sma150d_trend",
       "sql": "screener_price_tech_daily.sma150d_trend",
@@ -1868,7 +1898,7 @@
         "definition": "200-day SMA lagged 30 sessions (soft TT rising)",
         "id": "sigmarail.mart.screener_price_tech_daily.sma200_lag_30d",
         "kind": "concept",
-        "title": "sma200 lag 30d"
+        "title": "200-day moving average 30 sessions ago (price)"
       },
       "name": "sma200_lag_30d",
       "sql": "screener_price_tech_daily.sma200_lag_30d",
@@ -1890,7 +1920,7 @@
         "definition": "200-day SMA",
         "id": "sigmarail.mart.screener_price_tech_daily.sma200d",
         "kind": "concept",
-        "title": "sma200d"
+        "title": "200-day simple moving average (price)"
       },
       "name": "sma200d",
       "sql": "screener_price_tech_daily.sma200d",
@@ -1912,7 +1942,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.sma200d_rising_150d",
         "kind": "concept",
-        "title": "sma200d rising 150d"
+        "title": "200-day moving average higher than 150 sessions ago (yes/no)"
       },
       "name": "sma200d_rising_150d",
       "sql": "screener_price_tech_daily.sma200d_rising_150d",
@@ -1934,7 +1964,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.sma200d_rising_30d",
         "kind": "concept",
-        "title": "sma200d rising 30d"
+        "title": "200-day moving average higher than 30 sessions ago (yes/no)"
       },
       "name": "sma200d_rising_30d",
       "sql": "screener_price_tech_daily.sma200d_rising_30d",
@@ -1956,7 +1986,7 @@
         "definition": "From relative_strength",
         "id": "sigmarail.mart.screener_price_tech_daily.sma200d_rs_rating",
         "kind": "concept",
-        "title": "sma200d rs rating"
+        "title": "Relative strength rating, 200-day average (percentile 0-100)"
       },
       "name": "sma200d_rs_rating",
       "sql": "screener_price_tech_daily.sma200d_rs_rating",
@@ -1978,7 +2008,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.sma200d_slope_20d",
         "kind": "concept",
-        "title": "sma200d slope 20d"
+        "title": "200-day moving average change over 20 sessions (fraction)"
       },
       "name": "sma200d_slope_20d",
       "sql": "screener_price_tech_daily.sma200d_slope_20d",
@@ -2000,7 +2030,7 @@
         "definition": "From daily_metrics_derived.sma200d_trend",
         "id": "sigmarail.mart.screener_price_tech_daily.sma200d_trend",
         "kind": "concept",
-        "title": "sma200d trend"
+        "title": "Close distance from the 200-day moving average (fraction)"
       },
       "name": "sma200d_trend",
       "sql": "screener_price_tech_daily.sma200d_trend",
@@ -2022,7 +2052,7 @@
         "definition": "20-day SMA",
         "id": "sigmarail.mart.screener_price_tech_daily.sma20d",
         "kind": "concept",
-        "title": "sma20d"
+        "title": "20-day simple moving average (price)"
       },
       "name": "sma20d",
       "sql": "screener_price_tech_daily.sma20d",
@@ -2044,7 +2074,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.sma20d_crossover_up",
         "kind": "concept",
-        "title": "sma20d crossover up"
+        "title": "Close crossed above the 20-day moving average today (yes/no)"
       },
       "name": "sma20d_crossover_up",
       "sql": "screener_price_tech_daily.sma20d_crossover_up",
@@ -2066,7 +2096,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.sma20d_trend",
         "kind": "concept",
-        "title": "sma20d trend"
+        "title": "Close distance from the 20-day moving average (fraction)"
       },
       "name": "sma20d_trend",
       "sql": "screener_price_tech_daily.sma20d_trend",
@@ -2088,7 +2118,7 @@
         "definition": "From relative_strength",
         "id": "sigmarail.mart.screener_price_tech_daily.sma21d_rs_rating",
         "kind": "concept",
-        "title": "sma21d rs rating"
+        "title": "Relative strength rating, 21-day average (percentile 0-100)"
       },
       "name": "sma21d_rs_rating",
       "sql": "screener_price_tech_daily.sma21d_rs_rating",
@@ -2110,7 +2140,7 @@
         "definition": "50-day SMA",
         "id": "sigmarail.mart.screener_price_tech_daily.sma50d",
         "kind": "concept",
-        "title": "sma50d"
+        "title": "50-day simple moving average (price)"
       },
       "name": "sma50d",
       "sql": "screener_price_tech_daily.sma50d",
@@ -2132,7 +2162,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.sma50d_above_sma150d",
         "kind": "concept",
-        "title": "sma50d above sma150d"
+        "title": "50-day moving average above the 150-day (yes/no)"
       },
       "name": "sma50d_above_sma150d",
       "sql": "screener_price_tech_daily.sma50d_above_sma150d",
@@ -2154,7 +2184,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.sma50d_above_sma200d",
         "kind": "concept",
-        "title": "sma50d above sma200d"
+        "title": "50-day moving average above the 200-day (yes/no)"
       },
       "name": "sma50d_above_sma200d",
       "sql": "screener_price_tech_daily.sma50d_above_sma200d",
@@ -2176,7 +2206,7 @@
         "definition": "From relative_strength",
         "id": "sigmarail.mart.screener_price_tech_daily.sma50d_rs_rating",
         "kind": "concept",
-        "title": "sma50d rs rating"
+        "title": "Relative strength rating, 50-day average (percentile 0-100)"
       },
       "name": "sma50d_rs_rating",
       "sql": "screener_price_tech_daily.sma50d_rs_rating",
@@ -2198,7 +2228,7 @@
         "definition": "From daily_metrics_derived.sma50d_slope_20d",
         "id": "sigmarail.mart.screener_price_tech_daily.sma50d_slope_20d",
         "kind": "concept",
-        "title": "sma50d slope 20d"
+        "title": "50-day moving average change over 20 sessions (fraction)"
       },
       "name": "sma50d_slope_20d",
       "sql": "screener_price_tech_daily.sma50d_slope_20d",
@@ -2220,7 +2250,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.sma50d_trend",
         "kind": "concept",
-        "title": "sma50d trend"
+        "title": "Close distance from the 50-day moving average (fraction)"
       },
       "name": "sma50d_trend",
       "sql": "screener_price_tech_daily.sma50d_trend",
@@ -2242,7 +2272,7 @@
         "definition": "Canonical detailed daily stage token projected from daily_metrics_derived.stage_code: 1A, 1B, 2A, 2B, 3A, 3B, 4A, or 4B. NULL until the required daily moving averages are available.",
         "id": "sigmarail.mart.screener_price_tech_daily.stage_code",
         "kind": "concept",
-        "title": "daily stage code"
+        "title": "Market stage with substage, such as 2A (code)"
       },
       "name": "stage_code",
       "sql": "screener_price_tech_daily.stage_code",
@@ -2264,7 +2294,7 @@
         "definition": "Consecutive valid daily observations in the current detailed stage_code, projected from daily_metrics_derived.stage_duration. The source counts across full symbol history, so populate chunk boundaries do not reset the duration; NULL when stage_code is NULL.",
         "id": "sigmarail.mart.screener_price_tech_daily.stage_duration",
         "kind": "concept",
-        "title": "daily stage duration"
+        "title": "Sessions in the current stage (sessions)"
       },
       "name": "stage_duration",
       "sql": "screener_price_tech_daily.stage_duration",
@@ -2286,7 +2316,7 @@
         "definition": "Normalized 30-session slope diagnostic from daily_metrics_derived.stage_slope30_atr; it is not a stage classifier.",
         "id": "sigmarail.mart.screener_price_tech_daily.stage_slope30_atr",
         "kind": "concept",
-        "title": "normalized 150-day moving-average slope"
+        "title": "150-day moving average 30-session slope in ATR units (ratio)"
       },
       "name": "stage_slope30_atr",
       "sql": "screener_price_tech_daily.stage_slope30_atr",
@@ -2308,7 +2338,7 @@
         "definition": "Stock ticker symbol",
         "id": "sigmarail.mart.screener_price_tech_daily.ticker",
         "kind": "concept",
-        "title": "ticker"
+        "title": "Ticker (text)"
       },
       "name": "ticker",
       "sql": "screener_price_tech_daily.ticker",
@@ -2330,7 +2360,7 @@
         "definition": "Dividend-adjusted total return projected from daily_metrics_derived.",
         "id": "sigmarail.mart.screener_price_tech_daily.total_return_10d",
         "kind": "concept",
-        "title": "total return 10d"
+        "title": "Total return with dividends, 10 sessions (fraction)"
       },
       "name": "total_return_10d",
       "sql": "screener_price_tech_daily.total_return_10d",
@@ -2352,7 +2382,7 @@
         "definition": "Dividend-adjusted total return projected from daily_metrics_derived.",
         "id": "sigmarail.mart.screener_price_tech_daily.total_return_1m",
         "kind": "concept",
-        "title": "total return 1m"
+        "title": "Total return with dividends, 1 month (fraction)"
       },
       "name": "total_return_1m",
       "sql": "screener_price_tech_daily.total_return_1m",
@@ -2374,7 +2404,7 @@
         "definition": "Dividend-adjusted total return projected from daily_metrics_derived.",
         "id": "sigmarail.mart.screener_price_tech_daily.total_return_1y",
         "kind": "concept",
-        "title": "total return 1y"
+        "title": "Total return with dividends, 1 year (fraction)"
       },
       "name": "total_return_1y",
       "sql": "screener_price_tech_daily.total_return_1y",
@@ -2396,7 +2426,7 @@
         "definition": "Dividend-adjusted total return projected from daily_metrics_derived.",
         "id": "sigmarail.mart.screener_price_tech_daily.total_return_3m",
         "kind": "concept",
-        "title": "total return 3m"
+        "title": "Total return with dividends, 3 months (fraction)"
       },
       "name": "total_return_3m",
       "sql": "screener_price_tech_daily.total_return_3m",
@@ -2418,7 +2448,7 @@
         "definition": "Dividend-adjusted total return projected from daily_metrics_derived.",
         "id": "sigmarail.mart.screener_price_tech_daily.total_return_5d",
         "kind": "concept",
-        "title": "total return 5d"
+        "title": "Total return with dividends, 5 sessions (fraction)"
       },
       "name": "total_return_5d",
       "sql": "screener_price_tech_daily.total_return_5d",
@@ -2440,7 +2470,7 @@
         "definition": "Dividend-adjusted total return projected from daily_metrics_derived.",
         "id": "sigmarail.mart.screener_price_tech_daily.total_return_6m",
         "kind": "concept",
-        "title": "total return 6m"
+        "title": "Total return with dividends, 6 months (fraction)"
       },
       "name": "total_return_6m",
       "sql": "screener_price_tech_daily.total_return_6m",
@@ -2462,7 +2492,7 @@
         "definition": "True range",
         "id": "sigmarail.mart.screener_price_tech_daily.true_range",
         "kind": "concept",
-        "title": "true range"
+        "title": "True range (price)"
       },
       "name": "true_range",
       "sql": "screener_price_tech_daily.true_range",
@@ -2484,7 +2514,7 @@
         "definition": "From daily_metrics_derived.vcp_atr_compression_5d_90d",
         "id": "sigmarail.mart.screener_price_tech_daily.vcp_atr_compression_5d_90d",
         "kind": "concept",
-        "title": "vcp atr compression 5d 90d"
+        "title": "5-day price range to 90-day price range (ratio)"
       },
       "name": "vcp_atr_compression_5d_90d",
       "sql": "screener_price_tech_daily.vcp_atr_compression_5d_90d",
@@ -2506,7 +2536,7 @@
         "definition": "From daily_metrics_derived",
         "id": "sigmarail.mart.screener_price_tech_daily.vcp_consolidation_days_5pct_30d",
         "kind": "concept",
-        "title": "vcp consolidation days 5pct 30d"
+        "title": "Sessions in the last 30 with a range under 5% of the 30-day high (sessions)"
       },
       "name": "vcp_consolidation_days_5pct_30d",
       "sql": "screener_price_tech_daily.vcp_consolidation_days_5pct_30d",
@@ -2528,7 +2558,7 @@
         "definition": "From daily_metrics_derived.vcp_max_drawdown_90d",
         "id": "sigmarail.mart.screener_price_tech_daily.vcp_max_drawdown_90d",
         "kind": "concept",
-        "title": "vcp max drawdown 90d"
+        "title": "90-day high-to-low range as a share of the high (fraction)"
       },
       "name": "vcp_max_drawdown_90d",
       "sql": "screener_price_tech_daily.vcp_max_drawdown_90d",
@@ -2550,7 +2580,7 @@
         "definition": "From daily_metrics_derived.vcp_proximity_90d",
         "id": "sigmarail.mart.screener_price_tech_daily.vcp_proximity_90d",
         "kind": "concept",
-        "title": "vcp proximity 90d"
+        "title": "Close as a share of the 90-day high (fraction)"
       },
       "name": "vcp_proximity_90d",
       "sql": "screener_price_tech_daily.vcp_proximity_90d",
@@ -2572,7 +2602,7 @@
         "definition": "From daily_metrics_derived.vcp_tightness_5d_90d",
         "id": "sigmarail.mart.screener_price_tech_daily.vcp_tightness_5d_90d",
         "kind": "concept",
-        "title": "vcp tightness 5d 90d"
+        "title": "5-day price range as a share of the 90-day high (fraction)"
       },
       "name": "vcp_tightness_5d_90d",
       "sql": "screener_price_tech_daily.vcp_tightness_5d_90d",
@@ -2594,7 +2624,7 @@
         "definition": "From daily_metrics_derived.vcp_volume_dryup_5d_90d",
         "id": "sigmarail.mart.screener_price_tech_daily.vcp_volume_dryup_5d_90d",
         "kind": "concept",
-        "title": "vcp volume dryup 5d 90d"
+        "title": "5-day to 90-day average volume (ratio)"
       },
       "name": "vcp_volume_dryup_5d_90d",
       "sql": "screener_price_tech_daily.vcp_volume_dryup_5d_90d",
@@ -2616,7 +2646,7 @@
         "definition": "Volume - split adjusted (daily_metrics.volume)",
         "id": "sigmarail.mart.screener_price_tech_daily.volume",
         "kind": "concept",
-        "title": "volume"
+        "title": "Volume, split-adjusted (shares)"
       },
       "name": "volume",
       "sql": "screener_price_tech_daily.volume",
@@ -2637,7 +2667,7 @@
         "definition": "Legacy allocation fraction projected from stage_analysis for existing consumers. This compatibility surface does not change allocation behavior. See the SigmaRail core compatibility contract.",
         "id": "sigmarail.mart.screener_stage_weekly_daily.allocation_fraction",
         "kind": "concept",
-        "title": "allocation fraction"
+        "title": "Allocation implied by the stage (fraction)"
       },
       "name": "allocation_fraction",
       "sql": "screener_stage_weekly_daily.allocation_fraction",
@@ -2658,7 +2688,7 @@
         "definition": "Breakout strength",
         "id": "sigmarail.mart.screener_stage_weekly_daily.breakout_strength",
         "kind": "concept",
-        "title": "breakout strength"
+        "title": "Up-day volume breakout strength (0 to 3)"
       },
       "name": "breakout_strength",
       "sql": "screener_stage_weekly_daily.breakout_strength",
@@ -2670,7 +2700,13 @@
       "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
       "id": "sigmarail.field.screener_stage_weekly_daily.build_id.build_id",
       "lineage_roots": [],
-      "metadata": {},
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+        "id": "sigmarail.mart.screener_stage_weekly_daily.build_id",
+        "kind": "concept",
+        "title": "Populate run that wrote the row (id)"
+      },
       "name": "build_id",
       "sql": "screener_stage_weekly_daily.build_id",
       "table": "screener_stage_weekly_daily",
@@ -2690,7 +2726,7 @@
         "definition": "Trading date",
         "id": "sigmarail.mart.screener_stage_weekly_daily.date",
         "kind": "concept",
-        "title": "date"
+        "title": "Date (date)"
       },
       "name": "date",
       "sql": "screener_stage_weekly_daily.date",
@@ -2711,7 +2747,7 @@
         "definition": "Legacy stage_analysis duration field retained for compatibility. It is not the canonical daily stage_duration or completed-week stage_duration.",
         "id": "sigmarail.mart.screener_stage_weekly_daily.days_in_stage",
         "kind": "concept",
-        "title": "legacy days in stage"
+        "title": "Sessions in the current stage (sessions)"
       },
       "name": "days_in_stage",
       "sql": "screener_stage_weekly_daily.days_in_stage",
@@ -2732,7 +2768,7 @@
         "definition": "Legacy stage_analysis duration field retained for compatibility. It is not the canonical daily stage_duration or completed-week stage_duration.",
         "id": "sigmarail.mart.screener_stage_weekly_daily.days_in_substage",
         "kind": "concept",
-        "title": "legacy days in substage"
+        "title": "Sessions in the current substage (sessions)"
       },
       "name": "days_in_substage",
       "sql": "screener_stage_weekly_daily.days_in_substage",
@@ -2749,7 +2785,7 @@
         "definition": "ReplacingMergeTree version column",
         "id": "sigmarail.mart.screener_stage_weekly_daily.lastupdated",
         "kind": "concept",
-        "title": "lastupdated"
+        "title": "Time the row was written (date and time)"
       },
       "name": "lastupdated",
       "sql": "screener_stage_weekly_daily.lastupdated",
@@ -2770,7 +2806,7 @@
         "definition": "MA alignment score",
         "id": "sigmarail.mart.screener_stage_weekly_daily.ma_alignment_score",
         "kind": "concept",
-        "title": "ma alignment score"
+        "title": "Moving average alignment (score 0-100)"
       },
       "name": "ma_alignment_score",
       "sql": "screener_stage_weekly_daily.ma_alignment_score",
@@ -2791,7 +2827,7 @@
         "definition": "Price vs 10w SMA",
         "id": "sigmarail.mart.screener_stage_weekly_daily.price_vs_sma10w",
         "kind": "concept",
-        "title": "price vs sma10w"
+        "title": "Close distance from the 10-week moving average (fraction)"
       },
       "name": "price_vs_sma10w",
       "sql": "screener_stage_weekly_daily.price_vs_sma10w",
@@ -2812,7 +2848,7 @@
         "definition": "Price vs 30w SMA",
         "id": "sigmarail.mart.screener_stage_weekly_daily.price_vs_sma30w",
         "kind": "concept",
-        "title": "price vs sma30w"
+        "title": "Close distance from the 30-week moving average (fraction)"
       },
       "name": "price_vs_sma30w",
       "sql": "screener_stage_weekly_daily.price_vs_sma30w",
@@ -2833,7 +2869,7 @@
         "definition": "Price vs 50d SMA",
         "id": "sigmarail.mart.screener_stage_weekly_daily.price_vs_sma50d",
         "kind": "concept",
-        "title": "price vs sma50d"
+        "title": "Close distance from the 50-day moving average (fraction)"
       },
       "name": "price_vs_sma50d",
       "sql": "screener_stage_weekly_daily.price_vs_sma50d",
@@ -2854,7 +2890,7 @@
         "definition": "Price vs 50w SMA",
         "id": "sigmarail.mart.screener_stage_weekly_daily.price_vs_sma50w",
         "kind": "concept",
-        "title": "price vs sma50w"
+        "title": "Close distance from the 50-week moving average (fraction)"
       },
       "name": "price_vs_sma50w",
       "sql": "screener_stage_weekly_daily.price_vs_sma50w",
@@ -2875,7 +2911,7 @@
         "definition": "RS vs sector (stage_analysis)",
         "id": "sigmarail.mart.screener_stage_weekly_daily.relative_strength_vs_sector",
         "kind": "concept",
-        "title": "relative strength vs sector"
+        "title": "3-month performance rank within sector (percentile 0-100)"
       },
       "name": "relative_strength_vs_sector",
       "sql": "screener_stage_weekly_daily.relative_strength_vs_sector",
@@ -2896,7 +2932,7 @@
         "definition": "RS vs SPY (stage_analysis)",
         "id": "sigmarail.mart.screener_stage_weekly_daily.relative_strength_vs_spy",
         "kind": "concept",
-        "title": "relative strength vs spy"
+        "title": "Relative strength against the market (0-100)"
       },
       "name": "relative_strength_vs_spy",
       "sql": "screener_stage_weekly_daily.relative_strength_vs_spy",
@@ -2917,7 +2953,7 @@
         "definition": "Risk level",
         "id": "sigmarail.mart.screener_stage_weekly_daily.risk_level",
         "kind": "concept",
-        "title": "risk level"
+        "title": "Risk level from average true range (category)"
       },
       "name": "risk_level",
       "sql": "screener_stage_weekly_daily.risk_level",
@@ -2938,7 +2974,7 @@
         "definition": "10w SMA slope from stage_analysis",
         "id": "sigmarail.mart.screener_stage_weekly_daily.sma10w_slope",
         "kind": "concept",
-        "title": "sma10w slope"
+        "title": "10-week moving average change over 1 week (fraction)"
       },
       "name": "sma10w_slope",
       "sql": "screener_stage_weekly_daily.sma10w_slope",
@@ -2959,7 +2995,7 @@
         "definition": "200d trend from stage_analysis",
         "id": "sigmarail.mart.screener_stage_weekly_daily.sma200d_trend",
         "kind": "concept",
-        "title": "sma200d trend"
+        "title": "Close distance from the 200-day moving average (fraction)"
       },
       "name": "sma200d_trend",
       "sql": "screener_stage_weekly_daily.sma200d_trend",
@@ -2980,7 +3016,7 @@
         "definition": "30w SMA slope from stage_analysis",
         "id": "sigmarail.mart.screener_stage_weekly_daily.sma30w_slope",
         "kind": "concept",
-        "title": "sma30w slope"
+        "title": "30-week moving average change over 1 week (fraction)"
       },
       "name": "sma30w_slope",
       "sql": "screener_stage_weekly_daily.sma30w_slope",
@@ -3001,7 +3037,7 @@
         "definition": "50d SMA slope ~20d from stage_analysis",
         "id": "sigmarail.mart.screener_stage_weekly_daily.sma50d_slope_20d",
         "kind": "concept",
-        "title": "sma50d slope 20d"
+        "title": "50-day moving average change over 20 sessions (fraction)"
       },
       "name": "sma50d_slope_20d",
       "sql": "screener_stage_weekly_daily.sma50d_slope_20d",
@@ -3022,7 +3058,7 @@
         "definition": "50w SMA slope from stage_analysis",
         "id": "sigmarail.mart.screener_stage_weekly_daily.sma50w_slope",
         "kind": "concept",
-        "title": "sma50w slope"
+        "title": "50-week moving average change over 1 week (fraction)"
       },
       "name": "sma50w_slope",
       "sql": "screener_stage_weekly_daily.sma50w_slope",
@@ -3043,7 +3079,7 @@
         "definition": "Legacy broad-stage value projected from stage_analysis for existing daily-keyed allocation/screen consumers. This compatibility field is not the canonical detailed daily or completed-week stage output; weekly stage_code and stage_duration remain on weekly_metrics_derived at weekly grain. See the SigmaRail core compatibility contract.",
         "id": "sigmarail.mart.screener_stage_weekly_daily.stage_primary",
         "kind": "concept",
-        "title": "legacy primary stage"
+        "title": "Broad stage (stage 1-4)"
       },
       "name": "stage_primary",
       "sql": "screener_stage_weekly_daily.stage_primary",
@@ -3064,7 +3100,7 @@
         "definition": "Stage quality 0-100",
         "id": "sigmarail.mart.screener_stage_weekly_daily.stage_quality",
         "kind": "concept",
-        "title": "stage quality"
+        "title": "Stage quality (score 0-100)"
       },
       "name": "stage_quality",
       "sql": "screener_stage_weekly_daily.stage_quality",
@@ -3085,7 +3121,7 @@
         "definition": "Stage transition label",
         "id": "sigmarail.mart.screener_stage_weekly_daily.stage_transition",
         "kind": "concept",
-        "title": "stage transition"
+        "title": "Stage transition, new or continuing (category)"
       },
       "name": "stage_transition",
       "sql": "screener_stage_weekly_daily.stage_transition",
@@ -3106,7 +3142,7 @@
         "definition": "Stock ticker symbol",
         "id": "sigmarail.mart.screener_stage_weekly_daily.ticker",
         "kind": "concept",
-        "title": "ticker"
+        "title": "Ticker (text)"
       },
       "name": "ticker",
       "sql": "screener_stage_weekly_daily.ticker",
@@ -3127,7 +3163,7 @@
         "definition": "Trend consistency",
         "id": "sigmarail.mart.screener_stage_weekly_daily.trend_consistency",
         "kind": "concept",
-        "title": "trend consistency"
+        "title": "Trend consistency (0, 0.5 or 1)"
       },
       "name": "trend_consistency",
       "sql": "screener_stage_weekly_daily.trend_consistency",
@@ -3148,7 +3184,7 @@
         "definition": "Legacy stage_analysis trend-duration field retained for compatibility. It is not the canonical completed-week stage_duration.",
         "id": "sigmarail.mart.screener_stage_weekly_daily.trend_duration_weeks",
         "kind": "concept",
-        "title": "trend duration weeks"
+        "title": "Weeks in the current trend (weeks)"
       },
       "name": "trend_duration_weeks",
       "sql": "screener_stage_weekly_daily.trend_duration_weeks",
@@ -3169,7 +3205,7 @@
         "definition": "Trend regime",
         "id": "sigmarail.mart.screener_stage_weekly_daily.trend_regime",
         "kind": "concept",
-        "title": "trend regime"
+        "title": "Trend regime from the 50-week moving average (category)"
       },
       "name": "trend_regime",
       "sql": "screener_stage_weekly_daily.trend_regime",
@@ -3190,7 +3226,7 @@
         "definition": "Volatility regime",
         "id": "sigmarail.mart.screener_stage_weekly_daily.volatility_regime",
         "kind": "concept",
-        "title": "volatility regime"
+        "title": "Volatility regime (category)"
       },
       "name": "volatility_regime",
       "sql": "screener_stage_weekly_daily.volatility_regime",
@@ -3211,7 +3247,7 @@
         "definition": "Volume accumulation",
         "id": "sigmarail.mart.screener_stage_weekly_daily.volume_accumulation",
         "kind": "concept",
-        "title": "volume accumulation"
+        "title": "Heavy-volume up day or down day (-1, 0 or 1)"
       },
       "name": "volume_accumulation",
       "sql": "screener_stage_weekly_daily.volume_accumulation",
@@ -3232,7 +3268,7 @@
         "definition": "Breakout volume ratio",
         "id": "sigmarail.mart.screener_stage_weekly_daily.volume_breakout_ratio",
         "kind": "concept",
-        "title": "volume breakout ratio"
+        "title": "Volume to its 20-day average, banded (1, 1.5 or 2)"
       },
       "name": "volume_breakout_ratio",
       "sql": "screener_stage_weekly_daily.volume_breakout_ratio",
@@ -3253,7 +3289,7 @@
         "definition": "Breakout strength",
         "id": "sigmarail.mart.screener_stage_weekly_daily.volume_breakout_strength",
         "kind": "concept",
-        "title": "volume breakout strength"
+        "title": "Volume surge strength (0 to 3)"
       },
       "name": "volume_breakout_strength",
       "sql": "screener_stage_weekly_daily.volume_breakout_strength",
@@ -3274,7 +3310,7 @@
         "definition": "Volume divergence",
         "id": "sigmarail.mart.screener_stage_weekly_daily.volume_divergence",
         "kind": "concept",
-        "title": "volume divergence"
+        "title": "Volume diverging from the day's price move (-1, 0 or 1)"
       },
       "name": "volume_divergence",
       "sql": "screener_stage_weekly_daily.volume_divergence",
@@ -3295,7 +3331,7 @@
         "definition": "Volume vs MA ratio",
         "id": "sigmarail.mart.screener_stage_weekly_daily.volume_sma_ratio",
         "kind": "concept",
-        "title": "volume sma ratio"
+        "title": "Volume to its 20-day average (ratio)"
       },
       "name": "volume_sma_ratio",
       "sql": "screener_stage_weekly_daily.volume_sma_ratio",
@@ -3316,7 +3352,7 @@
         "definition": "Volume trend",
         "id": "sigmarail.mart.screener_stage_weekly_daily.volume_trend",
         "kind": "concept",
-        "title": "volume trend"
+        "title": "Volume against its 20-day average, from distribution to accumulation (signal -1 to 1)"
       },
       "name": "volume_trend",
       "sql": "screener_stage_weekly_daily.volume_trend",

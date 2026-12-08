@@ -3,7 +3,7 @@ source: 178-schema-screener_ratings_daily.sql
 entities:
 - id: sigmarail.mart.screener_ratings_daily.ticker
   kind: concept
-  title: ticker
+  title: Ticker (text)
   definition: Stock ticker symbol
   binds:
     column: ticker
@@ -11,7 +11,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.date
   kind: concept
-  title: date
+  title: Date (date)
   definition: Trading date
   binds:
     column: date
@@ -19,7 +19,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.lastupdated
   kind: concept
-  title: lastupdated
+  title: Time the row was written (date and time)
   definition: ReplacingMergeTree version column
   binds:
     column: lastupdated
@@ -27,7 +27,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.technical_rating
   kind: concept
-  title: technical rating
+  title: Technical rating (score 0-100)
   definition: From technical_ratings
   binds:
     column: technical_rating
@@ -35,7 +35,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.setup_quality_rating
   kind: concept
-  title: setup quality rating
+  title: Setup quality rating (score 0-100)
   definition: From technical_ratings
   binds:
     column: setup_quality_rating
@@ -43,7 +43,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.technical_composite
   kind: concept
-  title: technical composite
+  title: Technical composite, average of technical and setup ratings (score 0-100)
   definition: From technical_ratings
   binds:
     column: technical_composite
@@ -51,7 +51,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.growth_rating
   kind: concept
-  title: growth rating
+  title: Growth rating (score 0-100)
   definition: From screener_ratings
   binds:
     column: growth_rating
@@ -59,7 +59,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.valuation_rating
   kind: concept
-  title: valuation rating
+  title: Valuation rating (score 0-100)
   definition: From screener_ratings
   binds:
     column: valuation_rating
@@ -67,7 +67,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.health_rating
   kind: concept
-  title: health rating
+  title: Financial health rating (score 0-100)
   definition: From screener_ratings
   binds:
     column: health_rating
@@ -75,7 +75,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.profitability_rating
   kind: concept
-  title: profitability rating
+  title: Profitability rating (score 0-100)
   definition: From screener_ratings
   binds:
     column: profitability_rating
@@ -83,7 +83,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.dividend_rating
   kind: concept
-  title: dividend rating
+  title: Dividend rating, not computed yet (score 0-100)
   definition: From screener_ratings
   binds:
     column: dividend_rating
@@ -91,7 +91,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.high_growth_momentum_rating
   kind: concept
-  title: high growth momentum rating
+  title: High-growth momentum rating (score 0-100)
   definition: From screener_ratings
   binds:
     column: high_growth_momentum_rating
@@ -99,7 +99,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.fundamental_composite
   kind: concept
-  title: fundamental composite
+  title: Fundamental composite rating (score 0-100)
   definition: From screener_ratings
   binds:
     column: fundamental_composite
@@ -107,7 +107,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.weinstein_score
   kind: concept
-  title: weinstein score
+  title: Weinstein stage analysis score (score 0-100)
   definition: From screener_ratings
   binds:
     column: weinstein_score
@@ -115,7 +115,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.oneil_score
   kind: concept
-  title: oneil score
+  title: O'Neil CAN SLIM score (score 0-100)
   definition: From screener_ratings
   binds:
     column: oneil_score
@@ -123,7 +123,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.minervini_score
   kind: concept
-  title: minervini score
+  title: Minervini SEPA score (score 0-100)
   definition: From screener_ratings
   binds:
     column: minervini_score
@@ -131,7 +131,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.overall_score
   kind: concept
-  title: overall score
+  title: Overall quality score (score 0-100)
   definition: From screener_ratings
   binds:
     column: overall_score
@@ -139,7 +139,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.classification
   kind: concept
-  title: classification
+  title: Overall classification, strong buy to avoid (category)
   definition: From screener_ratings
   binds:
     column: classification
@@ -147,7 +147,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.screen_eps_yearly
   kind: concept
-  title: screen eps yearly
+  title: Passes the yearly EPS growth screen (yes/no)
   definition: From screener_ratings
   binds:
     column: screen_eps_yearly
@@ -155,7 +155,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.screen_eps_quarterly
   kind: concept
-  title: screen eps quarterly
+  title: Passes the quarterly EPS growth screen (yes/no)
   definition: From screener_ratings
   binds:
     column: screen_eps_quarterly
@@ -163,7 +163,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.screen_revenue_yearly
   kind: concept
-  title: screen revenue yearly
+  title: Passes the yearly revenue growth screen (yes/no)
   definition: From screener_ratings
   binds:
     column: screen_revenue_yearly
@@ -171,7 +171,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.screen_revenue_quarterly
   kind: concept
-  title: screen revenue quarterly
+  title: Passes the quarterly revenue growth screen (yes/no)
   definition: From screener_ratings
   binds:
     column: screen_revenue_quarterly
@@ -179,7 +179,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.screen_combo_yearly
   kind: concept
-  title: screen combo yearly
+  title: Passes both yearly EPS and revenue screens (yes/no)
   definition: From screener_ratings
   binds:
     column: screen_combo_yearly
@@ -187,7 +187,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.screen_combo_quarterly
   kind: concept
-  title: screen combo quarterly
+  title: Passes both quarterly EPS and revenue screens (yes/no)
   definition: From screener_ratings
   binds:
     column: screen_combo_quarterly
@@ -195,7 +195,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.screens_passed
   kind: concept
-  title: screens passed
+  title: Fundamental growth screens passed (count of 6)
   definition: From screener_ratings
   binds:
     column: screens_passed
@@ -203,7 +203,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.has_vcp_setup
   kind: concept
-  title: has vcp setup
+  title: Volatility contraction pattern setup (yes/no)
   definition: From screener_ratings
   binds:
     column: has_vcp_setup
@@ -211,7 +211,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.has_vcp_breakout
   kind: concept
-  title: has vcp breakout
+  title: Volatility contraction pattern breakout (yes/no)
   definition: From screener_ratings
   binds:
     column: has_vcp_breakout
@@ -219,7 +219,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.is_bull_market
   kind: concept
-  title: is bull market
+  title: Market in a bull regime (yes/no)
   definition: From screener_ratings
   binds:
     column: is_bull_market
@@ -227,7 +227,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.is_leading_industry
   kind: concept
-  title: is leading industry
+  title: In a leading industry group (yes/no)
   definition: From screener_ratings
   binds:
     column: is_leading_industry
@@ -235,7 +235,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.is_stage_2_advancing
   kind: concept
-  title: is stage 2 advancing
+  title: Stage 2 advancing (yes/no)
   definition: From screener_ratings
   binds:
     column: is_stage_2_advancing
@@ -243,7 +243,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.accumulation_distribution_rating
   kind: concept
-  title: accumulation distribution rating
+  title: Accumulation/distribution rating (score 1-99)
   definition: From accumulation_distribution_rating
   binds:
     column: accumulation_distribution_rating
@@ -251,7 +251,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.volume_score
   kind: concept
-  title: volume score
+  title: Up-day versus down-day volume score (points, up to 40)
   definition: ADR volume_score
   binds:
     column: volume_score
@@ -259,7 +259,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.pocket_pivot_score
   kind: concept
-  title: pocket pivot score
+  title: Pocket pivot score (points, 0 or 30)
   definition: ADR pocket_pivot_score
   binds:
     column: pocket_pivot_score
@@ -267,7 +267,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.volume_ratio_score
   kind: concept
-  title: volume ratio score
+  title: Up/down volume ratio score, 50 days (points)
   definition: ADR volume_ratio_score
   binds:
     column: volume_ratio_score
@@ -275,9 +275,17 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings_daily.obv_score
   kind: concept
-  title: obv score
+  title: On-balance volume trend score (points, -10 to 10)
   definition: ADR obv_score
   binds:
     column: obv_score
+    table: screener_ratings_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.screener_ratings_daily.build_id
+  kind: concept
+  title: Populate run that wrote the row (id)
+  definition: Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate
+  binds:
+    column: build_id
     table: screener_ratings_daily
   computability: sigmarail_native

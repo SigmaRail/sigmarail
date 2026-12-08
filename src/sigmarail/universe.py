@@ -9,8 +9,10 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import date
+from pathlib import Path
 from typing import Any
 
+import yaml
 from pydantic import ValidationError
 
 from sigmarail_spec.expr import drop_legacy_offset
@@ -50,6 +52,34 @@ _COMPARISONS = {"eq", "neq", "gt", "gte", "lt", "lte"}
 UNIVERSE_FIELD_ALIASES = {
     "atr_pct_14d": "atr_14_pct",
 }
+
+
+_SCHEMA_DIR = Path(__file__).resolve().parent / "sql" / "schema"
+_TITLE_CACHE: dict[str, tuple[tuple[int, ...], dict[str, str]]] = {}
+
+
+def _field_titles(table: str) -> dict[str, str]:
+    """Plain-words label of each column of a universe table, keyed by column name (#605).
+
+    The label is the ``title`` of the column's entity in the table's ``*.entities.yaml``
+    sidecar, written as words followed by the unit in parentheses. The column name stays
+    the field's id (ADR 0021); only this label is for people.
+    """
+    paths = sorted(_SCHEMA_DIR.glob(f"*-schema-{table}.entities.yaml"))
+    version = tuple(path.stat().st_mtime_ns for path in paths)
+    cached = _TITLE_CACHE.get(table)
+    if cached is not None and cached[0] == version:
+        return cached[1]
+    titles: dict[str, str] = {}
+    for path in paths:
+        document = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        for entity in document.get("entities") or []:
+            binds = entity.get("binds") or {}
+            title = str(entity.get("title") or "").strip()
+            if binds.get("table") == table and binds.get("column") and title:
+                titles.setdefault(str(binds["column"]), title)
+    _TITLE_CACHE[table] = (version, titles)
+    return titles
 
 
 class UniverseRequestError(ValueError):
@@ -777,11 +807,13 @@ def field_catalog() -> list[dict[str, Any]]:
         if registered is None:
             continue
         dataset_id, _ = registered
+        titles = _field_titles(table_name)
         for column in tables[table_name]["columns"]:
             rows.append(
                 {
                     "field_id": column["id"],
                     "name": column["name"],
+                    "label": titles.get(column["name"], column["name"]),
                     "prefix": prefix,
                     "table": table_name,
                     "dataset_id": dataset_id,

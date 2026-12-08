@@ -6,7 +6,13 @@
       "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
       "id": "sigmarail.field.screener_ownership_daily.build_id.build_id",
       "lineage_roots": [],
-      "metadata": {},
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+        "id": "sigmarail.mart.screener_ownership_daily.build_id",
+        "kind": "concept",
+        "title": "Populate run that wrote the row (id)"
+      },
       "name": "build_id",
       "sql": "screener_ownership_daily.build_id",
       "table": "screener_ownership_daily",
@@ -28,7 +34,7 @@
         "definition": "Trading date",
         "id": "sigmarail.mart.screener_ownership_daily.date",
         "kind": "concept",
-        "title": "date"
+        "title": "Date (date)"
       },
       "name": "date",
       "sql": "screener_ownership_daily.date",
@@ -51,7 +57,7 @@
         "definition": "Cluster buy flag",
         "id": "sigmarail.mart.screener_ownership_daily.insider_cluster_buy_flag",
         "kind": "concept",
-        "title": "insider cluster buy flag"
+        "title": "Insider cluster buying (yes/no)"
       },
       "name": "insider_cluster_buy_flag",
       "sql": "screener_ownership_daily.insider_cluster_buy_flag",
@@ -74,7 +80,7 @@
         "definition": "Days since last buy; 65535 if none",
         "id": "sigmarail.mart.screener_ownership_daily.insider_days_since_open_buy",
         "kind": "concept",
-        "title": "insider days since open buy"
+        "title": "Days since the last insider open-market buy, 65535 when none (days)"
       },
       "name": "insider_days_since_open_buy",
       "sql": "screener_ownership_daily.insider_days_since_open_buy",
@@ -97,7 +103,7 @@
         "definition": "Latest Form 4 filingdate in window",
         "id": "sigmarail.mart.screener_ownership_daily.insider_last_filingdate",
         "kind": "concept",
-        "title": "insider last filingdate"
+        "title": "Latest insider filing (date)"
       },
       "name": "insider_last_filingdate",
       "sql": "screener_ownership_daily.insider_last_filingdate",
@@ -120,7 +126,7 @@
         "definition": "Net insider buy value 90d",
         "id": "sigmarail.mart.screener_ownership_daily.insider_net_buy_value_90d",
         "kind": "concept",
-        "title": "insider net buy value 90d"
+        "title": "Insider open-market buying minus selling, last 90 days (USD)"
       },
       "name": "insider_net_buy_value_90d",
       "sql": "screener_ownership_daily.insider_net_buy_value_90d",
@@ -143,7 +149,7 @@
         "definition": "Officer buys 90d",
         "id": "sigmarail.mart.screener_ownership_daily.insider_officer_buys_90d",
         "kind": "concept",
-        "title": "insider officer buys 90d"
+        "title": "Officer open-market buys of $100k or more, last 90 days (count)"
       },
       "name": "insider_officer_buys_90d",
       "sql": "screener_ownership_daily.insider_officer_buys_90d",
@@ -166,7 +172,7 @@
         "definition": "Officer sells 90d",
         "id": "sigmarail.mart.screener_ownership_daily.insider_officer_sells_90d",
         "kind": "concept",
-        "title": "insider officer sells 90d"
+        "title": "Officer open-market sells of $100k or more, last 90 days (count)"
       },
       "name": "insider_officer_sells_90d",
       "sql": "screener_ownership_daily.insider_officer_sells_90d",
@@ -189,7 +195,7 @@
         "definition": "Open-market insider buys 90d",
         "id": "sigmarail.mart.screener_ownership_daily.insider_open_buys_90d",
         "kind": "concept",
-        "title": "insider open buys 90d"
+        "title": "Insider open-market buys of $100k or more, last 90 days (count)"
       },
       "name": "insider_open_buys_90d",
       "sql": "screener_ownership_daily.insider_open_buys_90d",
@@ -212,7 +218,7 @@
         "definition": "Open-market insider sells 90d",
         "id": "sigmarail.mart.screener_ownership_daily.insider_open_sells_90d",
         "kind": "concept",
-        "title": "insider open sells 90d"
+        "title": "Insider open-market sells of $100k or more, last 90 days (count)"
       },
       "name": "insider_open_sells_90d",
       "sql": "screener_ownership_daily.insider_open_sells_90d",
@@ -235,7 +241,7 @@
         "definition": "Insider sentiment 90d",
         "id": "sigmarail.mart.screener_ownership_daily.insider_sentiment_90d",
         "kind": "concept",
-        "title": "insider sentiment 90d"
+        "title": "Insider sentiment, last 90 days (category)"
       },
       "name": "insider_sentiment_90d",
       "sql": "screener_ownership_daily.insider_sentiment_90d",
@@ -258,7 +264,7 @@
         "definition": "13F holdings as-of quarter end",
         "id": "sigmarail.mart.screener_ownership_daily.inst_calendardate",
         "kind": "concept",
-        "title": "inst calendardate"
+        "title": "Institutional holdings quarter end (date)"
       },
       "name": "inst_calendardate",
       "sql": "screener_ownership_daily.inst_calendardate",
@@ -281,7 +287,7 @@
         "definition": "1 when 13F quarter passes quality gate",
         "id": "sigmarail.mart.screener_ownership_daily.inst_calendardate_complete",
         "kind": "concept",
-        "title": "inst calendardate complete"
+        "title": "Institutional holdings quarter passes the quality check (yes/no)"
       },
       "name": "inst_calendardate_complete",
       "sql": "screener_ownership_daily.inst_calendardate_complete",
@@ -304,7 +310,7 @@
         "definition": "Session date minus inst_public_asof_date",
         "id": "sigmarail.mart.screener_ownership_daily.inst_data_lag_days",
         "kind": "concept",
-        "title": "inst data lag days"
+        "title": "Days since the institutional holdings became public (days)"
       },
       "name": "inst_data_lag_days",
       "sql": "screener_ownership_daily.inst_data_lag_days",
@@ -327,7 +333,7 @@
         "definition": "Session date minus inst_calendardate",
         "id": "sigmarail.mart.screener_ownership_daily.inst_holdings_lag_days",
         "kind": "concept",
-        "title": "inst holdings lag days"
+        "title": "Days since the institutional holdings quarter end (days)"
       },
       "name": "inst_holdings_lag_days",
       "sql": "screener_ownership_daily.inst_holdings_lag_days",
@@ -350,7 +356,7 @@
         "definition": "First public session for 13F quarter",
         "id": "sigmarail.mart.screener_ownership_daily.inst_public_asof_date",
         "kind": "concept",
-        "title": "inst public asof date"
+        "title": "Institutional holdings first public session (date)"
       },
       "name": "inst_public_asof_date",
       "sql": "screener_ownership_daily.inst_public_asof_date",
@@ -373,7 +379,7 @@
         "definition": "Institutional holder count",
         "id": "sigmarail.mart.screener_ownership_daily.inst_shrholders",
         "kind": "concept",
-        "title": "inst shrholders"
+        "title": "Institutional holders (count)"
       },
       "name": "inst_shrholders",
       "sql": "screener_ownership_daily.inst_shrholders",
@@ -396,7 +402,7 @@
         "definition": "QoQ change in holders",
         "id": "sigmarail.mart.screener_ownership_daily.inst_shrholders_qoq_delta",
         "kind": "concept",
-        "title": "inst shrholders qoq delta"
+        "title": "Institutional holders, change from the prior quarter (count)"
       },
       "name": "inst_shrholders_qoq_delta",
       "sql": "screener_ownership_daily.inst_shrholders_qoq_delta",
@@ -419,7 +425,7 @@
         "definition": "QoQ pct change in holders",
         "id": "sigmarail.mart.screener_ownership_daily.inst_shrholders_qoq_pct",
         "kind": "concept",
-        "title": "inst shrholders qoq pct"
+        "title": "Institutional holders, change from the prior quarter (percent)"
       },
       "name": "inst_shrholders_qoq_pct",
       "sql": "screener_ownership_daily.inst_shrholders_qoq_pct",
@@ -442,7 +448,7 @@
         "definition": "Sponsorship trend",
         "id": "sigmarail.mart.screener_ownership_daily.inst_sponsor_trend",
         "kind": "concept",
-        "title": "inst sponsor trend"
+        "title": "Institutional sponsorship trend (category)"
       },
       "name": "inst_sponsor_trend",
       "sql": "screener_ownership_daily.inst_sponsor_trend",
@@ -459,7 +465,7 @@
         "definition": "ReplacingMergeTree version column",
         "id": "sigmarail.mart.screener_ownership_daily.lastupdated",
         "kind": "concept",
-        "title": "lastupdated"
+        "title": "Time the row was written (date and time)"
       },
       "name": "lastupdated",
       "sql": "screener_ownership_daily.lastupdated",
@@ -482,7 +488,7 @@
         "definition": "Stock ticker symbol",
         "id": "sigmarail.mart.screener_ownership_daily.ticker",
         "kind": "concept",
-        "title": "ticker"
+        "title": "Ticker (text)"
       },
       "name": "ticker",
       "sql": "screener_ownership_daily.ticker",

@@ -101,6 +101,20 @@ def test_list_screen_fields_from_sigmarail_registry() -> None:
     assert not {"eps_cq_mean", "eps_ny_rev_pct_90d", "eps_last_surprise_pct"} & names
 
 
+def test_list_screen_fields_shows_the_catalog_label() -> None:
+    """#605: the browser shows the catalog's label and unit; the name stays the id."""
+    rows = [
+        {**_CORE_FIELDS[0], "name": "arq_currentratio", "prefix": "fd", "table": "screener_fundamentals_daily",
+         "label": "Current ratio, quarter as reported (ratio)"},
+        {**_CORE_FIELDS[1], "label": ""},
+    ]
+    with patch("sigmarail.universe.field_catalog", return_value=rows):
+        by_name = {f["name"]: f for f in list_screen_fields()}
+    assert by_name["arq_currentratio"]["label"] == "Current ratio, quarter as reported (ratio)"
+    assert by_name["arq_currentratio"]["prefixed_name"] == "fd.arq_currentratio"
+    assert by_name["date"]["label"] == "Date"
+
+
 @pytest.mark.django_db
 def test_fields_endpoint() -> None:
     c = Client()

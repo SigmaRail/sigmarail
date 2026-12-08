@@ -16,7 +16,7 @@
         "definition": "Current Ratio (ARQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_currentratio",
         "kind": "concept",
-        "title": "arq currentratio"
+        "title": "Current ratio, quarter as reported (ratio)"
       },
       "name": "arq_currentratio",
       "sql": "screener_fundamentals_daily.arq_currentratio",
@@ -38,7 +38,7 @@
         "definition": "Debt to Equity (ARQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_de",
         "kind": "concept",
-        "title": "arq de"
+        "title": "Debt to equity, quarter as reported (ratio)"
       },
       "name": "arq_de",
       "sql": "screener_fundamentals_daily.arq_de",
@@ -60,7 +60,7 @@
         "definition": "EBIT (ARQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_ebit",
         "kind": "concept",
-        "title": "arq ebit"
+        "title": "EBIT, earnings before interest and taxes, quarter as reported (reporting currency)"
       },
       "name": "arq_ebit",
       "sql": "screener_fundamentals_daily.arq_ebit",
@@ -82,7 +82,7 @@
         "definition": "EBITDA (ARQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_ebitda",
         "kind": "concept",
-        "title": "arq ebitda"
+        "title": "EBITDA, earnings before interest, taxes, depreciation and amortization, quarter as reported (reporting currency)"
       },
       "name": "arq_ebitda",
       "sql": "screener_fundamentals_daily.arq_ebitda",
@@ -104,7 +104,7 @@
         "definition": "EBITDA Margin (ARQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_ebitdamargin",
         "kind": "concept",
-        "title": "arq ebitdamargin"
+        "title": "EBITDA margin, quarter as reported (fraction)"
       },
       "name": "arq_ebitdamargin",
       "sql": "screener_fundamentals_daily.arq_ebitdamargin",
@@ -126,7 +126,7 @@
         "definition": "ChartMill s_epsaQ2: YoY EPS acceleration (2 consecutive increases); NULL if incomplete",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_eps_acceleration_q2",
         "kind": "concept",
-        "title": "arq eps acceleration q2"
+        "title": "Year-over-year EPS growth rose 2 quarters in a row, quarter as reported (yes/no)"
       },
       "name": "arq_eps_acceleration_q2",
       "sql": "screener_fundamentals_daily.arq_eps_acceleration_q2",
@@ -148,7 +148,7 @@
         "definition": "ChartMill s_epsaQ3: YoY EPS acceleration (3 consecutive increases); NULL if incomplete",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_eps_acceleration_q3",
         "kind": "concept",
-        "title": "arq eps acceleration q3"
+        "title": "Year-over-year EPS growth rose 3 quarters in a row, quarter as reported (yes/no)"
       },
       "name": "arq_eps_acceleration_q3",
       "sql": "screener_fundamentals_daily.arq_eps_acceleration_q3",
@@ -170,7 +170,7 @@
         "definition": "EPS acceleration QoQ (ARQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_eps_acceleration_qoq",
         "kind": "concept",
-        "title": "arq eps acceleration qoq"
+        "title": "EPS growth from the prior quarter is faster than a quarter earlier, quarter as reported (yes/no)"
       },
       "name": "arq_eps_acceleration_qoq",
       "sql": "screener_fundamentals_daily.arq_eps_acceleration_qoq",
@@ -192,7 +192,7 @@
         "definition": "QoQ EPS growth (ARQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_eps_growth_qoq",
         "kind": "concept",
-        "title": "arq eps growth qoq"
+        "title": "Diluted EPS growth from the prior quarter, quarter as reported (fraction)"
       },
       "name": "arq_eps_growth_qoq",
       "sql": "screener_fundamentals_daily.arq_eps_growth_qoq",
@@ -214,7 +214,7 @@
         "definition": "YoY EPS growth (ARQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_eps_growth_yoy",
         "kind": "concept",
-        "title": "arq eps growth yoy"
+        "title": "Diluted EPS growth from a year earlier, quarter as reported (fraction)"
       },
       "name": "arq_eps_growth_yoy",
       "sql": "screener_fundamentals_daily.arq_eps_growth_yoy",
@@ -236,7 +236,7 @@
         "definition": "Diluted EPS (ARQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_epsdil",
         "kind": "concept",
-        "title": "arq epsdil"
+        "title": "Diluted earnings per share, quarter as reported (reporting currency per share)"
       },
       "name": "arq_epsdil",
       "sql": "screener_fundamentals_daily.arq_epsdil",
@@ -258,7 +258,7 @@
         "definition": "Free Cash Flow (ARQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_fcf",
         "kind": "concept",
-        "title": "arq fcf"
+        "title": "Free cash flow, quarter as reported (reporting currency)"
       },
       "name": "arq_fcf",
       "sql": "screener_fundamentals_daily.arq_fcf",
@@ -280,7 +280,7 @@
         "definition": "YoY FCF growth (ARQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_fcf_growth_yoy",
         "kind": "concept",
-        "title": "arq fcf growth yoy"
+        "title": "Free cash flow growth from a year earlier, quarter as reported (fraction)"
       },
       "name": "arq_fcf_growth_yoy",
       "sql": "screener_fundamentals_daily.arq_fcf_growth_yoy",
@@ -302,7 +302,7 @@
         "definition": "Gross Profit (ARQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_gp",
         "kind": "concept",
-        "title": "arq gp"
+        "title": "Gross profit, quarter as reported (reporting currency)"
       },
       "name": "arq_gp",
       "sql": "screener_fundamentals_daily.arq_gp",
@@ -324,7 +324,7 @@
         "definition": "Gross Margin (ARQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_grossmargin",
         "kind": "concept",
-        "title": "arq grossmargin"
+        "title": "Gross margin, quarter as reported (fraction)"
       },
       "name": "arq_grossmargin",
       "sql": "screener_fundamentals_daily.arq_grossmargin",
@@ -346,7 +346,7 @@
         "definition": "Net Income Common (ARQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_netinccmn",
         "kind": "concept",
-        "title": "arq netinccmn"
+        "title": "Net income to common shareholders, quarter as reported (reporting currency)"
       },
       "name": "arq_netinccmn",
       "sql": "screener_fundamentals_daily.arq_netinccmn",
@@ -368,7 +368,7 @@
         "definition": "YoY net income growth (ARQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_netincome_growth_yoy",
         "kind": "concept",
-        "title": "arq netincome growth yoy"
+        "title": "Net income growth from a year earlier, quarter as reported (fraction)"
       },
       "name": "arq_netincome_growth_yoy",
       "sql": "screener_fundamentals_daily.arq_netincome_growth_yoy",
@@ -390,7 +390,7 @@
         "definition": "Net Margin (ARQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_netmargin",
         "kind": "concept",
-        "title": "arq netmargin"
+        "title": "Net margin, quarter as reported (fraction)"
       },
       "name": "arq_netmargin",
       "sql": "screener_fundamentals_daily.arq_netmargin",
@@ -412,7 +412,7 @@
         "definition": "ChartMill s_pmiQ2: ARQ net-margin up 2 consecutive quarters; NULL if incomplete",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_pmi_up_q2",
         "kind": "concept",
-        "title": "arq pmi up q2"
+        "title": "Net margin rose 2 quarters in a row, quarter as reported (yes/no)"
       },
       "name": "arq_pmi_up_q2",
       "sql": "screener_fundamentals_daily.arq_pmi_up_q2",
@@ -434,7 +434,7 @@
         "definition": "ChartMill s_pmiQ3: ARQ net-margin up 3 consecutive quarters; NULL if incomplete",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_pmi_up_q3",
         "kind": "concept",
-        "title": "arq pmi up q3"
+        "title": "Net margin rose 3 quarters in a row, quarter as reported (yes/no)"
       },
       "name": "arq_pmi_up_q3",
       "sql": "screener_fundamentals_daily.arq_pmi_up_q3",
@@ -456,7 +456,7 @@
         "definition": "Revenue (ARQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_revenue",
         "kind": "concept",
-        "title": "arq revenue"
+        "title": "Revenue, quarter as reported (reporting currency)"
       },
       "name": "arq_revenue",
       "sql": "screener_fundamentals_daily.arq_revenue",
@@ -478,7 +478,7 @@
         "definition": "ChartMill s_revaQ2: YoY revenue acceleration (2 consecutive increases); NULL if incomplete",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_revenue_acceleration_q2",
         "kind": "concept",
-        "title": "arq revenue acceleration q2"
+        "title": "Year-over-year revenue growth rose 2 quarters in a row, quarter as reported (yes/no)"
       },
       "name": "arq_revenue_acceleration_q2",
       "sql": "screener_fundamentals_daily.arq_revenue_acceleration_q2",
@@ -500,7 +500,7 @@
         "definition": "ChartMill s_revaQ3: YoY revenue acceleration (3 consecutive increases); NULL if incomplete",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_revenue_acceleration_q3",
         "kind": "concept",
-        "title": "arq revenue acceleration q3"
+        "title": "Year-over-year revenue growth rose 3 quarters in a row, quarter as reported (yes/no)"
       },
       "name": "arq_revenue_acceleration_q3",
       "sql": "screener_fundamentals_daily.arq_revenue_acceleration_q3",
@@ -522,7 +522,7 @@
         "definition": "Revenue acceleration QoQ (ARQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_revenue_acceleration_qoq",
         "kind": "concept",
-        "title": "arq revenue acceleration qoq"
+        "title": "Revenue growth from the prior quarter is faster than a quarter earlier, quarter as reported (yes/no)"
       },
       "name": "arq_revenue_acceleration_qoq",
       "sql": "screener_fundamentals_daily.arq_revenue_acceleration_qoq",
@@ -544,7 +544,7 @@
         "definition": "QoQ revenue growth (ARQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_revenue_growth_qoq",
         "kind": "concept",
-        "title": "arq revenue growth qoq"
+        "title": "Revenue growth from the prior quarter, quarter as reported (fraction)"
       },
       "name": "arq_revenue_growth_qoq",
       "sql": "screener_fundamentals_daily.arq_revenue_growth_qoq",
@@ -566,7 +566,7 @@
         "definition": "YoY revenue growth (ARQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_revenue_growth_yoy",
         "kind": "concept",
-        "title": "arq revenue growth yoy"
+        "title": "Revenue growth from a year earlier, quarter as reported (fraction)"
       },
       "name": "arq_revenue_growth_yoy",
       "sql": "screener_fundamentals_daily.arq_revenue_growth_yoy",
@@ -588,7 +588,7 @@
         "definition": "CapEx (ART)",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_capex",
         "kind": "concept",
-        "title": "art capex"
+        "title": "Capital spending, negative when spent, trailing 12 months as reported (reporting currency)"
       },
       "name": "art_capex",
       "sql": "screener_fundamentals_daily.art_capex",
@@ -610,7 +610,7 @@
         "definition": "abs(capex) ART",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_capex_abs",
         "kind": "concept",
-        "title": "art capex abs"
+        "title": "Capital spending, absolute amount, trailing 12 months as reported (reporting currency)"
       },
       "name": "art_capex_abs",
       "sql": "screener_fundamentals_daily.art_capex_abs",
@@ -632,7 +632,7 @@
         "definition": "CapEx/DA ART",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_capex_to_da",
         "kind": "concept",
-        "title": "art capex to da"
+        "title": "Capital spending to depreciation and amortization, trailing 12 months as reported (ratio)"
       },
       "name": "art_capex_to_da",
       "sql": "screener_fundamentals_daily.art_capex_to_da",
@@ -654,7 +654,7 @@
         "definition": "CapEx/OCF ART",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_capex_to_ocf",
         "kind": "concept",
-        "title": "art capex to ocf"
+        "title": "Capital spending to operating cash flow, trailing 12 months as reported (ratio)"
       },
       "name": "art_capex_to_ocf",
       "sql": "screener_fundamentals_daily.art_capex_to_ocf",
@@ -676,7 +676,7 @@
         "definition": "Industry rank ART CapEx/OCF",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_capex_to_ocf_industry_rank",
         "kind": "concept",
-        "title": "art capex to ocf industry rank"
+        "title": "Capital spending to operating cash flow, trailing 12 months as reported, rank within industry (percentile 0-100)"
       },
       "name": "art_capex_to_ocf_industry_rank",
       "sql": "screener_fundamentals_daily.art_capex_to_ocf_industry_rank",
@@ -698,7 +698,7 @@
         "definition": "Sector rank ART CapEx/OCF",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_capex_to_ocf_sector_rank",
         "kind": "concept",
-        "title": "art capex to ocf sector rank"
+        "title": "Capital spending to operating cash flow, trailing 12 months as reported, rank within sector (percentile 0-100)"
       },
       "name": "art_capex_to_ocf_sector_rank",
       "sql": "screener_fundamentals_daily.art_capex_to_ocf_sector_rank",
@@ -720,7 +720,7 @@
         "definition": "CapEx vs 5y ART",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_capex_vs_5y",
         "kind": "concept",
-        "title": "art capex vs 5y"
+        "title": "Capital spending to its 5-year average, trailing 12 months as reported (ratio)"
       },
       "name": "art_capex_vs_5y",
       "sql": "screener_fundamentals_daily.art_capex_vs_5y",
@@ -742,7 +742,7 @@
         "definition": "CapEx YoY ART",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_capex_yoy_growth",
         "kind": "concept",
-        "title": "art capex yoy growth"
+        "title": "Capital spending growth from a year earlier, trailing 12 months as reported (fraction)"
       },
       "name": "art_capex_yoy_growth",
       "sql": "screener_fundamentals_daily.art_capex_yoy_growth",
@@ -764,7 +764,7 @@
         "definition": "Cash posture ART",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_cash_posture",
         "kind": "concept",
-        "title": "art cash posture"
+        "title": "Cash posture, capital spending share of operating cash flow: 0 under 20%, 1 from 20%, 2 from 50%, trailing 12 months as reported (code 0-2)"
       },
       "name": "art_cash_posture",
       "sql": "screener_fundamentals_daily.art_cash_posture",
@@ -786,7 +786,7 @@
         "definition": "ART vs MRT cash_posture disagree",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_cash_posture_disagree",
         "kind": "concept",
-        "title": "art cash posture disagree"
+        "title": "Cash posture differs between as-reported and restated figures, trailing 12 months as reported (yes/no)"
       },
       "name": "art_cash_posture_disagree",
       "sql": "screener_fundamentals_daily.art_cash_posture_disagree",
@@ -808,7 +808,7 @@
         "definition": "Depreciation/Amortization (ART)",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_depamor",
         "kind": "concept",
-        "title": "art depamor"
+        "title": "Depreciation and amortization, trailing 12 months as reported (reporting currency)"
       },
       "name": "art_depamor",
       "sql": "screener_fundamentals_daily.art_depamor",
@@ -830,7 +830,7 @@
         "definition": "Free Cash Flow (ART)",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_fcf",
         "kind": "concept",
-        "title": "art fcf"
+        "title": "Free cash flow, trailing 12 months as reported (reporting currency)"
       },
       "name": "art_fcf",
       "sql": "screener_fundamentals_daily.art_fcf",
@@ -852,7 +852,7 @@
         "definition": "FCF margin ART",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_fcf_margin",
         "kind": "concept",
-        "title": "art fcf margin"
+        "title": "Free cash flow margin, trailing 12 months as reported (fraction)"
       },
       "name": "art_fcf_margin",
       "sql": "screener_fundamentals_daily.art_fcf_margin",
@@ -874,7 +874,7 @@
         "definition": "FCF recon gap ART",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_fcf_recon_gap",
         "kind": "concept",
-        "title": "art fcf recon gap"
+        "title": "Free cash flow minus operating cash flow and capital spending, trailing 12 months as reported (reporting currency)"
       },
       "name": "art_fcf_recon_gap",
       "sql": "screener_fundamentals_daily.art_fcf_recon_gap",
@@ -896,7 +896,7 @@
         "definition": "FCF/OCF ART",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_fcf_to_ocf",
         "kind": "concept",
-        "title": "art fcf to ocf"
+        "title": "Free cash flow to operating cash flow, trailing 12 months as reported (ratio)"
       },
       "name": "art_fcf_to_ocf",
       "sql": "screener_fundamentals_daily.art_fcf_to_ocf",
@@ -918,7 +918,7 @@
         "definition": "FXUSD (ART)",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_fxusd",
         "kind": "concept",
-        "title": "art fxusd"
+        "title": "Exchange rate to US dollars, trailing 12 months as reported (USD per unit of reporting currency)"
       },
       "name": "art_fxusd",
       "sql": "screener_fundamentals_daily.art_fxusd",
@@ -940,7 +940,7 @@
         "definition": "Net Cash Flow from Operations (ART)",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_ncfo",
         "kind": "concept",
-        "title": "art ncfo"
+        "title": "Operating cash flow, trailing 12 months as reported (reporting currency)"
       },
       "name": "art_ncfo",
       "sql": "screener_fundamentals_daily.art_ncfo",
@@ -962,7 +962,7 @@
         "definition": "OCF margin ART",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_ocf_margin",
         "kind": "concept",
-        "title": "art ocf margin"
+        "title": "Operating cash flow margin, trailing 12 months as reported (fraction)"
       },
       "name": "art_ocf_margin",
       "sql": "screener_fundamentals_daily.art_ocf_margin",
@@ -984,7 +984,7 @@
         "definition": "Revenue (ART)",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_revenue",
         "kind": "concept",
-        "title": "art revenue"
+        "title": "Revenue, trailing 12 months as reported (reporting currency)"
       },
       "name": "art_revenue",
       "sql": "screener_fundamentals_daily.art_revenue",
@@ -1006,7 +1006,7 @@
         "definition": "ROIC (ART)",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_roic",
         "kind": "concept",
-        "title": "art roic"
+        "title": "Return on invested capital, trailing 12 months as reported (fraction)"
       },
       "name": "art_roic",
       "sql": "screener_fundamentals_daily.art_roic",
@@ -1028,7 +1028,7 @@
         "definition": "Current Ratio (ARY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_currentratio",
         "kind": "concept",
-        "title": "ary currentratio"
+        "title": "Current ratio, fiscal year as reported (ratio)"
       },
       "name": "ary_currentratio",
       "sql": "screener_fundamentals_daily.ary_currentratio",
@@ -1050,7 +1050,7 @@
         "definition": "Debt to Equity (ARY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_de",
         "kind": "concept",
-        "title": "ary de"
+        "title": "Debt to equity, fiscal year as reported (ratio)"
       },
       "name": "ary_de",
       "sql": "screener_fundamentals_daily.ary_de",
@@ -1072,7 +1072,7 @@
         "definition": "Dividends Per Share (ARY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_dps",
         "kind": "concept",
-        "title": "ary dps"
+        "title": "Dividends per share, fiscal year as reported (reporting currency per share)"
       },
       "name": "ary_dps",
       "sql": "screener_fundamentals_daily.ary_dps",
@@ -1094,7 +1094,7 @@
         "definition": "EBIT (ARY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_ebit",
         "kind": "concept",
-        "title": "ary ebit"
+        "title": "EBIT, earnings before interest and taxes, fiscal year as reported (reporting currency)"
       },
       "name": "ary_ebit",
       "sql": "screener_fundamentals_daily.ary_ebit",
@@ -1116,7 +1116,7 @@
         "definition": "EBITDA (ARY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_ebitda",
         "kind": "concept",
-        "title": "ary ebitda"
+        "title": "EBITDA, earnings before interest, taxes, depreciation and amortization, fiscal year as reported (reporting currency)"
       },
       "name": "ary_ebitda",
       "sql": "screener_fundamentals_daily.ary_ebitda",
@@ -1138,7 +1138,7 @@
         "definition": "EBITDA Margin (ARY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_ebitdamargin",
         "kind": "concept",
-        "title": "ary ebitdamargin"
+        "title": "EBITDA margin, fiscal year as reported (fraction)"
       },
       "name": "ary_ebitdamargin",
       "sql": "screener_fundamentals_daily.ary_ebitdamargin",
@@ -1160,7 +1160,7 @@
         "definition": "Industry rank ARY EBITDA margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_ebitdamargin_industry_rank",
         "kind": "concept",
-        "title": "ary ebitdamargin industry rank"
+        "title": "EBITDA margin, fiscal year as reported, rank within industry (percentile 0-100)"
       },
       "name": "ary_ebitdamargin_industry_rank",
       "sql": "screener_fundamentals_daily.ary_ebitdamargin_industry_rank",
@@ -1182,7 +1182,7 @@
         "definition": "Sector rank ARY EBITDA margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_ebitdamargin_sector_rank",
         "kind": "concept",
-        "title": "ary ebitdamargin sector rank"
+        "title": "EBITDA margin, fiscal year as reported, rank within sector (percentile 0-100)"
       },
       "name": "ary_ebitdamargin_sector_rank",
       "sql": "screener_fundamentals_daily.ary_ebitdamargin_sector_rank",
@@ -1204,7 +1204,7 @@
         "definition": "EPS acceleration FY (ARY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_eps_acceleration_fy",
         "kind": "concept",
-        "title": "ary eps acceleration fy"
+        "title": "EPS growth from the prior year is faster than a year earlier, fiscal year as reported (yes/no)"
       },
       "name": "ary_eps_acceleration_fy",
       "sql": "screener_fundamentals_daily.ary_eps_acceleration_fy",
@@ -1226,7 +1226,7 @@
         "definition": "3y EPS CAGR (ARY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_eps_growth_3y_cagr",
         "kind": "concept",
-        "title": "ary eps growth 3y cagr"
+        "title": "Diluted EPS growth, 3-year annual rate, fiscal year as reported (fraction)"
       },
       "name": "ary_eps_growth_3y_cagr",
       "sql": "screener_fundamentals_daily.ary_eps_growth_3y_cagr",
@@ -1248,7 +1248,7 @@
         "definition": "YoY EPS growth (ARY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_eps_growth_yoy",
         "kind": "concept",
-        "title": "ary eps growth yoy"
+        "title": "Diluted EPS growth from a year earlier, fiscal year as reported (fraction)"
       },
       "name": "ary_eps_growth_yoy",
       "sql": "screener_fundamentals_daily.ary_eps_growth_yoy",
@@ -1270,7 +1270,7 @@
         "definition": "Diluted EPS (ARY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_epsdil",
         "kind": "concept",
-        "title": "ary epsdil"
+        "title": "Diluted earnings per share, fiscal year as reported (reporting currency per share)"
       },
       "name": "ary_epsdil",
       "sql": "screener_fundamentals_daily.ary_epsdil",
@@ -1292,7 +1292,7 @@
         "definition": "Free Cash Flow (ARY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_fcf",
         "kind": "concept",
-        "title": "ary fcf"
+        "title": "Free cash flow, fiscal year as reported (reporting currency)"
       },
       "name": "ary_fcf",
       "sql": "screener_fundamentals_daily.ary_fcf",
@@ -1314,7 +1314,7 @@
         "definition": "Gross Profit (ARY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_gp",
         "kind": "concept",
-        "title": "ary gp"
+        "title": "Gross profit, fiscal year as reported (reporting currency)"
       },
       "name": "ary_gp",
       "sql": "screener_fundamentals_daily.ary_gp",
@@ -1336,7 +1336,7 @@
         "definition": "Gross Margin (ARY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_grossmargin",
         "kind": "concept",
-        "title": "ary grossmargin"
+        "title": "Gross margin, fiscal year as reported (fraction)"
       },
       "name": "ary_grossmargin",
       "sql": "screener_fundamentals_daily.ary_grossmargin",
@@ -1358,7 +1358,7 @@
         "definition": "Net Income Common (ARY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_netinccmn",
         "kind": "concept",
-        "title": "ary netinccmn"
+        "title": "Net income to common shareholders, fiscal year as reported (reporting currency)"
       },
       "name": "ary_netinccmn",
       "sql": "screener_fundamentals_daily.ary_netinccmn",
@@ -1380,7 +1380,7 @@
         "definition": "Net Margin (ARY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_netmargin",
         "kind": "concept",
-        "title": "ary netmargin"
+        "title": "Net margin, fiscal year as reported (fraction)"
       },
       "name": "ary_netmargin",
       "sql": "screener_fundamentals_daily.ary_netmargin",
@@ -1402,7 +1402,7 @@
         "definition": "Industry rank ARY net margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_netmargin_industry_rank",
         "kind": "concept",
-        "title": "ary netmargin industry rank"
+        "title": "Net margin, fiscal year as reported, rank within industry (percentile 0-100)"
       },
       "name": "ary_netmargin_industry_rank",
       "sql": "screener_fundamentals_daily.ary_netmargin_industry_rank",
@@ -1424,7 +1424,7 @@
         "definition": "Sector rank ARY net margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_netmargin_sector_rank",
         "kind": "concept",
-        "title": "ary netmargin sector rank"
+        "title": "Net margin, fiscal year as reported, rank within sector (percentile 0-100)"
       },
       "name": "ary_netmargin_sector_rank",
       "sql": "screener_fundamentals_daily.ary_netmargin_sector_rank",
@@ -1446,7 +1446,7 @@
         "definition": "Revenue (ARY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_revenue",
         "kind": "concept",
-        "title": "ary revenue"
+        "title": "Revenue, fiscal year as reported (reporting currency)"
       },
       "name": "ary_revenue",
       "sql": "screener_fundamentals_daily.ary_revenue",
@@ -1468,7 +1468,7 @@
         "definition": "Revenue acceleration FY (ARY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_revenue_acceleration_fy",
         "kind": "concept",
-        "title": "ary revenue acceleration fy"
+        "title": "Revenue growth from the prior year is faster than a year earlier, fiscal year as reported (yes/no)"
       },
       "name": "ary_revenue_acceleration_fy",
       "sql": "screener_fundamentals_daily.ary_revenue_acceleration_fy",
@@ -1490,7 +1490,7 @@
         "definition": "3y revenue CAGR (ARY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_revenue_growth_3y_cagr",
         "kind": "concept",
-        "title": "ary revenue growth 3y cagr"
+        "title": "Revenue growth, 3-year annual rate, fiscal year as reported (fraction)"
       },
       "name": "ary_revenue_growth_3y_cagr",
       "sql": "screener_fundamentals_daily.ary_revenue_growth_3y_cagr",
@@ -1512,7 +1512,7 @@
         "definition": "YoY revenue growth (ARY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_revenue_yoy_growth",
         "kind": "concept",
-        "title": "ary revenue yoy growth"
+        "title": "Revenue growth from a year earlier, fiscal year as reported (fraction)"
       },
       "name": "ary_revenue_yoy_growth",
       "sql": "screener_fundamentals_daily.ary_revenue_yoy_growth",
@@ -1534,7 +1534,7 @@
         "definition": "Industry rank ARY revenue YoY",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_revenue_yoy_growth_industry_rank",
         "kind": "concept",
-        "title": "ary revenue yoy growth industry rank"
+        "title": "Revenue growth from a year earlier, fiscal year as reported, rank within industry (percentile 0-100)"
       },
       "name": "ary_revenue_yoy_growth_industry_rank",
       "sql": "screener_fundamentals_daily.ary_revenue_yoy_growth_industry_rank",
@@ -1556,7 +1556,7 @@
         "definition": "Sector rank ARY revenue YoY",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_revenue_yoy_growth_sector_rank",
         "kind": "concept",
-        "title": "ary revenue yoy growth sector rank"
+        "title": "Revenue growth from a year earlier, fiscal year as reported, rank within sector (percentile 0-100)"
       },
       "name": "ary_revenue_yoy_growth_sector_rank",
       "sql": "screener_fundamentals_daily.ary_revenue_yoy_growth_sector_rank",
@@ -1568,7 +1568,13 @@
       "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
       "id": "sigmarail.field.screener_fundamentals_daily.build_id.build_id",
       "lineage_roots": [],
-      "metadata": {},
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+        "id": "sigmarail.mart.screener_fundamentals_daily.build_id",
+        "kind": "concept",
+        "title": "Populate run that wrote the row (id)"
+      },
       "name": "build_id",
       "sql": "screener_fundamentals_daily.build_id",
       "table": "screener_fundamentals_daily",
@@ -1589,7 +1595,7 @@
         "definition": "Company name",
         "id": "sigmarail.mart.screener_fundamentals_daily.company_name",
         "kind": "concept",
-        "title": "company name"
+        "title": "Company name (text)"
       },
       "name": "company_name",
       "sql": "screener_fundamentals_daily.company_name",
@@ -1611,7 +1617,7 @@
         "definition": "Trading date",
         "id": "sigmarail.mart.screener_fundamentals_daily.date",
         "kind": "concept",
-        "title": "date"
+        "title": "Date (date)"
       },
       "name": "date",
       "sql": "screener_fundamentals_daily.date",
@@ -1633,7 +1639,7 @@
         "definition": "Industry",
         "id": "sigmarail.mart.screener_fundamentals_daily.industry",
         "kind": "concept",
-        "title": "industry"
+        "title": "Industry (text)"
       },
       "name": "industry",
       "sql": "screener_fundamentals_daily.industry",
@@ -1650,7 +1656,7 @@
         "definition": "ReplacingMergeTree version column",
         "id": "sigmarail.mart.screener_fundamentals_daily.lastupdated",
         "kind": "concept",
-        "title": "lastupdated"
+        "title": "Time the row was written (date and time)"
       },
       "name": "lastupdated",
       "sql": "screener_fundamentals_daily.lastupdated",
@@ -1672,7 +1678,7 @@
         "definition": "Current Ratio (MRQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_currentratio",
         "kind": "concept",
-        "title": "mrq currentratio"
+        "title": "Current ratio, quarter, restated (ratio)"
       },
       "name": "mrq_currentratio",
       "sql": "screener_fundamentals_daily.mrq_currentratio",
@@ -1694,7 +1700,7 @@
         "definition": "Debt to Equity (MRQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_de",
         "kind": "concept",
-        "title": "mrq de"
+        "title": "Debt to equity, quarter, restated (ratio)"
       },
       "name": "mrq_de",
       "sql": "screener_fundamentals_daily.mrq_de",
@@ -1716,7 +1722,7 @@
         "definition": "EBIT (MRQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_ebit",
         "kind": "concept",
-        "title": "mrq ebit"
+        "title": "EBIT, earnings before interest and taxes, quarter, restated (reporting currency)"
       },
       "name": "mrq_ebit",
       "sql": "screener_fundamentals_daily.mrq_ebit",
@@ -1738,7 +1744,7 @@
         "definition": "EBITDA (MRQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_ebitda",
         "kind": "concept",
-        "title": "mrq ebitda"
+        "title": "EBITDA, earnings before interest, taxes, depreciation and amortization, quarter, restated (reporting currency)"
       },
       "name": "mrq_ebitda",
       "sql": "screener_fundamentals_daily.mrq_ebitda",
@@ -1760,7 +1766,7 @@
         "definition": "EBITDA Margin (MRQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_ebitdamargin",
         "kind": "concept",
-        "title": "mrq ebitdamargin"
+        "title": "EBITDA margin, quarter, restated (fraction)"
       },
       "name": "mrq_ebitdamargin",
       "sql": "screener_fundamentals_daily.mrq_ebitdamargin",
@@ -1782,7 +1788,7 @@
         "definition": "Industry rank MRQ EBITDA margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_ebitdamargin_industry_rank",
         "kind": "concept",
-        "title": "mrq ebitdamargin industry rank"
+        "title": "EBITDA margin, quarter, restated, rank within industry (percentile 0-100)"
       },
       "name": "mrq_ebitdamargin_industry_rank",
       "sql": "screener_fundamentals_daily.mrq_ebitdamargin_industry_rank",
@@ -1804,7 +1810,7 @@
         "definition": "Sector rank MRQ EBITDA margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_ebitdamargin_sector_rank",
         "kind": "concept",
-        "title": "mrq ebitdamargin sector rank"
+        "title": "EBITDA margin, quarter, restated, rank within sector (percentile 0-100)"
       },
       "name": "mrq_ebitdamargin_sector_rank",
       "sql": "screener_fundamentals_daily.mrq_ebitdamargin_sector_rank",
@@ -1826,7 +1832,7 @@
         "definition": "Diluted EPS (MRQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_epsdil",
         "kind": "concept",
-        "title": "mrq epsdil"
+        "title": "Diluted earnings per share, quarter, restated (reporting currency per share)"
       },
       "name": "mrq_epsdil",
       "sql": "screener_fundamentals_daily.mrq_epsdil",
@@ -1848,7 +1854,7 @@
         "definition": "Free Cash Flow (MRQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_fcf",
         "kind": "concept",
-        "title": "mrq fcf"
+        "title": "Free cash flow, quarter, restated (reporting currency)"
       },
       "name": "mrq_fcf",
       "sql": "screener_fundamentals_daily.mrq_fcf",
@@ -1870,7 +1876,7 @@
         "definition": "Gross Profit (MRQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_gp",
         "kind": "concept",
-        "title": "mrq gp"
+        "title": "Gross profit, quarter, restated (reporting currency)"
       },
       "name": "mrq_gp",
       "sql": "screener_fundamentals_daily.mrq_gp",
@@ -1892,7 +1898,7 @@
         "definition": "Gross Margin (MRQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_grossmargin",
         "kind": "concept",
-        "title": "mrq grossmargin"
+        "title": "Gross margin, quarter, restated (fraction)"
       },
       "name": "mrq_grossmargin",
       "sql": "screener_fundamentals_daily.mrq_grossmargin",
@@ -1914,7 +1920,7 @@
         "definition": "Industry rank MRQ gross margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_grossmargin_industry_rank",
         "kind": "concept",
-        "title": "mrq grossmargin industry rank"
+        "title": "Gross margin, quarter, restated, rank within industry (percentile 0-100)"
       },
       "name": "mrq_grossmargin_industry_rank",
       "sql": "screener_fundamentals_daily.mrq_grossmargin_industry_rank",
@@ -1936,7 +1942,7 @@
         "definition": "Sector rank MRQ gross margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_grossmargin_sector_rank",
         "kind": "concept",
-        "title": "mrq grossmargin sector rank"
+        "title": "Gross margin, quarter, restated, rank within sector (percentile 0-100)"
       },
       "name": "mrq_grossmargin_sector_rank",
       "sql": "screener_fundamentals_daily.mrq_grossmargin_sector_rank",
@@ -1958,7 +1964,7 @@
         "definition": "Net Income Common (MRQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_netinccmn",
         "kind": "concept",
-        "title": "mrq netinccmn"
+        "title": "Net income to common shareholders, quarter, restated (reporting currency)"
       },
       "name": "mrq_netinccmn",
       "sql": "screener_fundamentals_daily.mrq_netinccmn",
@@ -1980,7 +1986,7 @@
         "definition": "Net Margin (MRQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_netmargin",
         "kind": "concept",
-        "title": "mrq netmargin"
+        "title": "Net margin, quarter, restated (fraction)"
       },
       "name": "mrq_netmargin",
       "sql": "screener_fundamentals_daily.mrq_netmargin",
@@ -2002,7 +2008,7 @@
         "definition": "Industry rank MRQ net margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_netmargin_industry_rank",
         "kind": "concept",
-        "title": "mrq netmargin industry rank"
+        "title": "Net margin, quarter, restated, rank within industry (percentile 0-100)"
       },
       "name": "mrq_netmargin_industry_rank",
       "sql": "screener_fundamentals_daily.mrq_netmargin_industry_rank",
@@ -2024,7 +2030,7 @@
         "definition": "Sector rank MRQ net margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_netmargin_sector_rank",
         "kind": "concept",
-        "title": "mrq netmargin sector rank"
+        "title": "Net margin, quarter, restated, rank within sector (percentile 0-100)"
       },
       "name": "mrq_netmargin_sector_rank",
       "sql": "screener_fundamentals_daily.mrq_netmargin_sector_rank",
@@ -2046,7 +2052,7 @@
         "definition": "Revenue (MRQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_revenue",
         "kind": "concept",
-        "title": "mrq revenue"
+        "title": "Revenue, quarter, restated (reporting currency)"
       },
       "name": "mrq_revenue",
       "sql": "screener_fundamentals_daily.mrq_revenue",
@@ -2068,7 +2074,7 @@
         "definition": "Average Assets (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_assetsavg",
         "kind": "concept",
-        "title": "mrt assetsavg"
+        "title": "Average total assets, trailing 12 months, restated (reporting currency)"
       },
       "name": "mrt_assetsavg",
       "sql": "screener_fundamentals_daily.mrt_assetsavg",
@@ -2090,7 +2096,7 @@
         "definition": "CapEx (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_capex",
         "kind": "concept",
-        "title": "mrt capex"
+        "title": "Capital spending, negative when spent, trailing 12 months, restated (reporting currency)"
       },
       "name": "mrt_capex",
       "sql": "screener_fundamentals_daily.mrt_capex",
@@ -2112,7 +2118,7 @@
         "definition": "abs(capex) TTM",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_capex_abs",
         "kind": "concept",
-        "title": "mrt capex abs"
+        "title": "Capital spending, absolute amount, trailing 12 months, restated (reporting currency)"
       },
       "name": "mrt_capex_abs",
       "sql": "screener_fundamentals_daily.mrt_capex_abs",
@@ -2134,7 +2140,7 @@
         "definition": "CapEx/DA TTM",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_capex_to_da",
         "kind": "concept",
-        "title": "mrt capex to da"
+        "title": "Capital spending to depreciation and amortization, trailing 12 months, restated (ratio)"
       },
       "name": "mrt_capex_to_da",
       "sql": "screener_fundamentals_daily.mrt_capex_to_da",
@@ -2156,7 +2162,7 @@
         "definition": "CapEx/OCF TTM",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_capex_to_ocf",
         "kind": "concept",
-        "title": "mrt capex to ocf"
+        "title": "Capital spending to operating cash flow, trailing 12 months, restated (ratio)"
       },
       "name": "mrt_capex_to_ocf",
       "sql": "screener_fundamentals_daily.mrt_capex_to_ocf",
@@ -2178,7 +2184,7 @@
         "definition": "Industry rank CapEx/OCF",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_capex_to_ocf_industry_rank",
         "kind": "concept",
-        "title": "mrt capex to ocf industry rank"
+        "title": "Capital spending to operating cash flow, trailing 12 months, restated, rank within industry (percentile 0-100)"
       },
       "name": "mrt_capex_to_ocf_industry_rank",
       "sql": "screener_fundamentals_daily.mrt_capex_to_ocf_industry_rank",
@@ -2200,7 +2206,7 @@
         "definition": "Sector rank CapEx/OCF",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_capex_to_ocf_sector_rank",
         "kind": "concept",
-        "title": "mrt capex to ocf sector rank"
+        "title": "Capital spending to operating cash flow, trailing 12 months, restated, rank within sector (percentile 0-100)"
       },
       "name": "mrt_capex_to_ocf_sector_rank",
       "sql": "screener_fundamentals_daily.mrt_capex_to_ocf_sector_rank",
@@ -2222,7 +2228,7 @@
         "definition": "CapEx vs 5y avg TTM",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_capex_vs_5y",
         "kind": "concept",
-        "title": "mrt capex vs 5y"
+        "title": "Capital spending to its 5-year average, trailing 12 months, restated (ratio)"
       },
       "name": "mrt_capex_vs_5y",
       "sql": "screener_fundamentals_daily.mrt_capex_vs_5y",
@@ -2244,7 +2250,7 @@
         "definition": "CapEx YoY TTM",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_capex_yoy_growth",
         "kind": "concept",
-        "title": "mrt capex yoy growth"
+        "title": "Capital spending growth from a year earlier, trailing 12 months, restated (fraction)"
       },
       "name": "mrt_capex_yoy_growth",
       "sql": "screener_fundamentals_daily.mrt_capex_yoy_growth",
@@ -2266,7 +2272,7 @@
         "definition": "Cash posture TTM",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_cash_posture",
         "kind": "concept",
-        "title": "mrt cash posture"
+        "title": "Cash posture, capital spending share of operating cash flow: 0 under 20%, 1 from 20%, 2 from 50%, trailing 12 months, restated (code 0-2)"
       },
       "name": "mrt_cash_posture",
       "sql": "screener_fundamentals_daily.mrt_cash_posture",
@@ -2288,7 +2294,7 @@
         "definition": "Current Ratio (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_currentratio",
         "kind": "concept",
-        "title": "mrt currentratio"
+        "title": "Current ratio, trailing 12 months, restated (ratio)"
       },
       "name": "mrt_currentratio",
       "sql": "screener_fundamentals_daily.mrt_currentratio",
@@ -2310,7 +2316,7 @@
         "definition": "Debt to Equity (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_de",
         "kind": "concept",
-        "title": "mrt de"
+        "title": "Debt to equity, trailing 12 months, restated (ratio)"
       },
       "name": "mrt_de",
       "sql": "screener_fundamentals_daily.mrt_de",
@@ -2332,7 +2338,7 @@
         "definition": "Depreciation/Amortization (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_depamor",
         "kind": "concept",
-        "title": "mrt depamor"
+        "title": "Depreciation and amortization, trailing 12 months, restated (reporting currency)"
       },
       "name": "mrt_depamor",
       "sql": "screener_fundamentals_daily.mrt_depamor",
@@ -2354,7 +2360,7 @@
         "definition": "EBIT (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_ebit",
         "kind": "concept",
-        "title": "mrt ebit"
+        "title": "EBIT, earnings before interest and taxes, trailing 12 months, restated (reporting currency)"
       },
       "name": "mrt_ebit",
       "sql": "screener_fundamentals_daily.mrt_ebit",
@@ -2376,7 +2382,7 @@
         "definition": "EBITDA (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_ebitda",
         "kind": "concept",
-        "title": "mrt ebitda"
+        "title": "EBITDA, earnings before interest, taxes, depreciation and amortization, trailing 12 months, restated (reporting currency)"
       },
       "name": "mrt_ebitda",
       "sql": "screener_fundamentals_daily.mrt_ebitda",
@@ -2398,7 +2404,7 @@
         "definition": "Diluted EPS (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_epsdil",
         "kind": "concept",
-        "title": "mrt epsdil"
+        "title": "Diluted earnings per share, trailing 12 months, restated (reporting currency per share)"
       },
       "name": "mrt_epsdil",
       "sql": "screener_fundamentals_daily.mrt_epsdil",
@@ -2420,7 +2426,7 @@
         "definition": "Average Equity (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_equityavg",
         "kind": "concept",
-        "title": "mrt equityavg"
+        "title": "Average shareholders' equity, trailing 12 months, restated (reporting currency)"
       },
       "name": "mrt_equityavg",
       "sql": "screener_fundamentals_daily.mrt_equityavg",
@@ -2442,7 +2448,7 @@
         "definition": "Free Cash Flow (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_fcf",
         "kind": "concept",
-        "title": "mrt fcf"
+        "title": "Free cash flow, trailing 12 months, restated (reporting currency)"
       },
       "name": "mrt_fcf",
       "sql": "screener_fundamentals_daily.mrt_fcf",
@@ -2464,7 +2470,7 @@
         "definition": "FCF margin TTM",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_fcf_margin",
         "kind": "concept",
-        "title": "mrt fcf margin"
+        "title": "Free cash flow margin, trailing 12 months, restated (fraction)"
       },
       "name": "mrt_fcf_margin",
       "sql": "screener_fundamentals_daily.mrt_fcf_margin",
@@ -2486,7 +2492,7 @@
         "definition": "FCF recon gap TTM",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_fcf_recon_gap",
         "kind": "concept",
-        "title": "mrt fcf recon gap"
+        "title": "Free cash flow minus operating cash flow and capital spending, trailing 12 months, restated (reporting currency)"
       },
       "name": "mrt_fcf_recon_gap",
       "sql": "screener_fundamentals_daily.mrt_fcf_recon_gap",
@@ -2508,7 +2514,7 @@
         "definition": "FCF/OCF TTM",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_fcf_to_ocf",
         "kind": "concept",
-        "title": "mrt fcf to ocf"
+        "title": "Free cash flow to operating cash flow, trailing 12 months, restated (ratio)"
       },
       "name": "mrt_fcf_to_ocf",
       "sql": "screener_fundamentals_daily.mrt_fcf_to_ocf",
@@ -2530,7 +2536,7 @@
         "definition": "FXUSD (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_fxusd",
         "kind": "concept",
-        "title": "mrt fxusd"
+        "title": "Exchange rate to US dollars, trailing 12 months, restated (USD per unit of reporting currency)"
       },
       "name": "mrt_fxusd",
       "sql": "screener_fundamentals_daily.mrt_fxusd",
@@ -2552,7 +2558,7 @@
         "definition": "Gross Profit (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_gp",
         "kind": "concept",
-        "title": "mrt gp"
+        "title": "Gross profit, trailing 12 months, restated (reporting currency)"
       },
       "name": "mrt_gp",
       "sql": "screener_fundamentals_daily.mrt_gp",
@@ -2574,7 +2580,7 @@
         "definition": "Gross Margin (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_grossmargin",
         "kind": "concept",
-        "title": "mrt grossmargin"
+        "title": "Gross margin, trailing 12 months, restated (fraction)"
       },
       "name": "mrt_grossmargin",
       "sql": "screener_fundamentals_daily.mrt_grossmargin",
@@ -2596,7 +2602,7 @@
         "definition": "Average Invested Capital (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_invcapavg",
         "kind": "concept",
-        "title": "mrt invcapavg"
+        "title": "Average invested capital, trailing 12 months, restated (reporting currency)"
       },
       "name": "mrt_invcapavg",
       "sql": "screener_fundamentals_daily.mrt_invcapavg",
@@ -2618,7 +2624,7 @@
         "definition": "Net Cash Flow from Operations (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_ncfo",
         "kind": "concept",
-        "title": "mrt ncfo"
+        "title": "Operating cash flow, trailing 12 months, restated (reporting currency)"
       },
       "name": "mrt_ncfo",
       "sql": "screener_fundamentals_daily.mrt_ncfo",
@@ -2640,7 +2646,7 @@
         "definition": "Net Income Common (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_netinccmn",
         "kind": "concept",
-        "title": "mrt netinccmn"
+        "title": "Net income to common shareholders, trailing 12 months, restated (reporting currency)"
       },
       "name": "mrt_netinccmn",
       "sql": "screener_fundamentals_daily.mrt_netinccmn",
@@ -2662,7 +2668,7 @@
         "definition": "Net Margin (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_netmargin",
         "kind": "concept",
-        "title": "mrt netmargin"
+        "title": "Net margin, trailing 12 months, restated (fraction)"
       },
       "name": "mrt_netmargin",
       "sql": "screener_fundamentals_daily.mrt_netmargin",
@@ -2684,7 +2690,7 @@
         "definition": "OCF margin TTM",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_ocf_margin",
         "kind": "concept",
-        "title": "mrt ocf margin"
+        "title": "Operating cash flow margin, trailing 12 months, restated (fraction)"
       },
       "name": "mrt_ocf_margin",
       "sql": "screener_fundamentals_daily.mrt_ocf_margin",
@@ -2706,7 +2712,7 @@
         "definition": "Revenue (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_revenue",
         "kind": "concept",
-        "title": "mrt revenue"
+        "title": "Revenue, trailing 12 months, restated (reporting currency)"
       },
       "name": "mrt_revenue",
       "sql": "screener_fundamentals_daily.mrt_revenue",
@@ -2728,7 +2734,7 @@
         "definition": "Return on Assets (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roa",
         "kind": "concept",
-        "title": "mrt roa"
+        "title": "Return on assets, trailing 12 months, restated (fraction)"
       },
       "name": "mrt_roa",
       "sql": "screener_fundamentals_daily.mrt_roa",
@@ -2750,7 +2756,7 @@
         "definition": "Industry rank TTM ROA",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roa_industry_rank",
         "kind": "concept",
-        "title": "mrt roa industry rank"
+        "title": "Return on assets, trailing 12 months, restated, rank within industry (percentile 0-100)"
       },
       "name": "mrt_roa_industry_rank",
       "sql": "screener_fundamentals_daily.mrt_roa_industry_rank",
@@ -2772,7 +2778,7 @@
         "definition": "Sector rank TTM ROA",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roa_sector_rank",
         "kind": "concept",
-        "title": "mrt roa sector rank"
+        "title": "Return on assets, trailing 12 months, restated, rank within sector (percentile 0-100)"
       },
       "name": "mrt_roa_sector_rank",
       "sql": "screener_fundamentals_daily.mrt_roa_sector_rank",
@@ -2794,7 +2800,7 @@
         "definition": "YoY ROA growth (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roa_yoy_growth",
         "kind": "concept",
-        "title": "mrt roa yoy growth"
+        "title": "Growth in return on assets from a year earlier, trailing 12 months, restated (fraction)"
       },
       "name": "mrt_roa_yoy_growth",
       "sql": "screener_fundamentals_daily.mrt_roa_yoy_growth",
@@ -2816,7 +2822,7 @@
         "definition": "Return on Equity (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roe",
         "kind": "concept",
-        "title": "mrt roe"
+        "title": "Return on equity, trailing 12 months, restated (fraction)"
       },
       "name": "mrt_roe",
       "sql": "screener_fundamentals_daily.mrt_roe",
@@ -2838,7 +2844,7 @@
         "definition": "Industry rank TTM ROE",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roe_industry_rank",
         "kind": "concept",
-        "title": "mrt roe industry rank"
+        "title": "Return on equity, trailing 12 months, restated, rank within industry (percentile 0-100)"
       },
       "name": "mrt_roe_industry_rank",
       "sql": "screener_fundamentals_daily.mrt_roe_industry_rank",
@@ -2860,7 +2866,7 @@
         "definition": "Sector rank TTM ROE",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roe_sector_rank",
         "kind": "concept",
-        "title": "mrt roe sector rank"
+        "title": "Return on equity, trailing 12 months, restated, rank within sector (percentile 0-100)"
       },
       "name": "mrt_roe_sector_rank",
       "sql": "screener_fundamentals_daily.mrt_roe_sector_rank",
@@ -2882,7 +2888,7 @@
         "definition": "YoY ROE growth (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roe_yoy_growth",
         "kind": "concept",
-        "title": "mrt roe yoy growth"
+        "title": "Growth in return on equity from a year earlier, trailing 12 months, restated (fraction)"
       },
       "name": "mrt_roe_yoy_growth",
       "sql": "screener_fundamentals_daily.mrt_roe_yoy_growth",
@@ -2904,7 +2910,7 @@
         "definition": "Return on Invested Capital (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roic",
         "kind": "concept",
-        "title": "mrt roic"
+        "title": "Return on invested capital, trailing 12 months, restated (fraction)"
       },
       "name": "mrt_roic",
       "sql": "screener_fundamentals_daily.mrt_roic",
@@ -2926,7 +2932,7 @@
         "definition": "Industry rank TTM ROIC",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roic_industry_rank",
         "kind": "concept",
-        "title": "mrt roic industry rank"
+        "title": "Return on invested capital, trailing 12 months, restated, rank within industry (percentile 0-100)"
       },
       "name": "mrt_roic_industry_rank",
       "sql": "screener_fundamentals_daily.mrt_roic_industry_rank",
@@ -2948,7 +2954,7 @@
         "definition": "Sector rank TTM ROIC",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roic_sector_rank",
         "kind": "concept",
-        "title": "mrt roic sector rank"
+        "title": "Return on invested capital, trailing 12 months, restated, rank within sector (percentile 0-100)"
       },
       "name": "mrt_roic_sector_rank",
       "sql": "screener_fundamentals_daily.mrt_roic_sector_rank",
@@ -2970,7 +2976,7 @@
         "definition": "YoY ROIC growth (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roic_yoy_growth",
         "kind": "concept",
-        "title": "mrt roic yoy growth"
+        "title": "Growth in return on invested capital from a year earlier, trailing 12 months, restated (fraction)"
       },
       "name": "mrt_roic_yoy_growth",
       "sql": "screener_fundamentals_daily.mrt_roic_yoy_growth",
@@ -2992,7 +2998,7 @@
         "definition": "Dividends Per Share (MRY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_dps",
         "kind": "concept",
-        "title": "mry dps"
+        "title": "Dividends per share, fiscal year, restated (reporting currency per share)"
       },
       "name": "mry_dps",
       "sql": "screener_fundamentals_daily.mry_dps",
@@ -3014,7 +3020,7 @@
         "definition": "EBIT (MRY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_ebit",
         "kind": "concept",
-        "title": "mry ebit"
+        "title": "EBIT, earnings before interest and taxes, fiscal year, restated (reporting currency)"
       },
       "name": "mry_ebit",
       "sql": "screener_fundamentals_daily.mry_ebit",
@@ -3036,7 +3042,7 @@
         "definition": "EBITDA (MRY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_ebitda",
         "kind": "concept",
-        "title": "mry ebitda"
+        "title": "EBITDA, earnings before interest, taxes, depreciation and amortization, fiscal year, restated (reporting currency)"
       },
       "name": "mry_ebitda",
       "sql": "screener_fundamentals_daily.mry_ebitda",
@@ -3058,7 +3064,7 @@
         "definition": "EBITDA Margin (MRY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_ebitdamargin",
         "kind": "concept",
-        "title": "mry ebitdamargin"
+        "title": "EBITDA margin, fiscal year, restated (fraction)"
       },
       "name": "mry_ebitdamargin",
       "sql": "screener_fundamentals_daily.mry_ebitdamargin",
@@ -3080,7 +3086,7 @@
         "definition": "Industry rank MRY EBITDA margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_ebitdamargin_industry_rank",
         "kind": "concept",
-        "title": "mry ebitdamargin industry rank"
+        "title": "EBITDA margin, fiscal year, restated, rank within industry (percentile 0-100)"
       },
       "name": "mry_ebitdamargin_industry_rank",
       "sql": "screener_fundamentals_daily.mry_ebitdamargin_industry_rank",
@@ -3102,7 +3108,7 @@
         "definition": "Sector rank MRY EBITDA margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_ebitdamargin_sector_rank",
         "kind": "concept",
-        "title": "mry ebitdamargin sector rank"
+        "title": "EBITDA margin, fiscal year, restated, rank within sector (percentile 0-100)"
       },
       "name": "mry_ebitdamargin_sector_rank",
       "sql": "screener_fundamentals_daily.mry_ebitdamargin_sector_rank",
@@ -3124,7 +3130,7 @@
         "definition": "Diluted EPS (MRY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_epsdil",
         "kind": "concept",
-        "title": "mry epsdil"
+        "title": "Diluted earnings per share, fiscal year, restated (reporting currency per share)"
       },
       "name": "mry_epsdil",
       "sql": "screener_fundamentals_daily.mry_epsdil",
@@ -3146,7 +3152,7 @@
         "definition": "Free Cash Flow (MRY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_fcf",
         "kind": "concept",
-        "title": "mry fcf"
+        "title": "Free cash flow, fiscal year, restated (reporting currency)"
       },
       "name": "mry_fcf",
       "sql": "screener_fundamentals_daily.mry_fcf",
@@ -3168,7 +3174,7 @@
         "definition": "Gross Profit (MRY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_gp",
         "kind": "concept",
-        "title": "mry gp"
+        "title": "Gross profit, fiscal year, restated (reporting currency)"
       },
       "name": "mry_gp",
       "sql": "screener_fundamentals_daily.mry_gp",
@@ -3190,7 +3196,7 @@
         "definition": "Gross Margin (MRY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_grossmargin",
         "kind": "concept",
-        "title": "mry grossmargin"
+        "title": "Gross margin, fiscal year, restated (fraction)"
       },
       "name": "mry_grossmargin",
       "sql": "screener_fundamentals_daily.mry_grossmargin",
@@ -3212,7 +3218,7 @@
         "definition": "Net Income Common (MRY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_netinccmn",
         "kind": "concept",
-        "title": "mry netinccmn"
+        "title": "Net income to common shareholders, fiscal year, restated (reporting currency)"
       },
       "name": "mry_netinccmn",
       "sql": "screener_fundamentals_daily.mry_netinccmn",
@@ -3234,7 +3240,7 @@
         "definition": "Net Margin (MRY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_netmargin",
         "kind": "concept",
-        "title": "mry netmargin"
+        "title": "Net margin, fiscal year, restated (fraction)"
       },
       "name": "mry_netmargin",
       "sql": "screener_fundamentals_daily.mry_netmargin",
@@ -3256,7 +3262,7 @@
         "definition": "Industry rank MRY net margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_netmargin_industry_rank",
         "kind": "concept",
-        "title": "mry netmargin industry rank"
+        "title": "Net margin, fiscal year, restated, rank within industry (percentile 0-100)"
       },
       "name": "mry_netmargin_industry_rank",
       "sql": "screener_fundamentals_daily.mry_netmargin_industry_rank",
@@ -3278,7 +3284,7 @@
         "definition": "Sector rank MRY net margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_netmargin_sector_rank",
         "kind": "concept",
-        "title": "mry netmargin sector rank"
+        "title": "Net margin, fiscal year, restated, rank within sector (percentile 0-100)"
       },
       "name": "mry_netmargin_sector_rank",
       "sql": "screener_fundamentals_daily.mry_netmargin_sector_rank",
@@ -3300,7 +3306,7 @@
         "definition": "Revenue (MRY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_revenue",
         "kind": "concept",
-        "title": "mry revenue"
+        "title": "Revenue, fiscal year, restated (reporting currency)"
       },
       "name": "mry_revenue",
       "sql": "screener_fundamentals_daily.mry_revenue",
@@ -3322,7 +3328,7 @@
         "definition": "YoY revenue growth (MRY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_revenue_yoy_growth",
         "kind": "concept",
-        "title": "mry revenue yoy growth"
+        "title": "Revenue growth from a year earlier, fiscal year, restated (fraction)"
       },
       "name": "mry_revenue_yoy_growth",
       "sql": "screener_fundamentals_daily.mry_revenue_yoy_growth",
@@ -3344,7 +3350,7 @@
         "definition": "Industry rank MRY revenue YoY",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_revenue_yoy_growth_industry_rank",
         "kind": "concept",
-        "title": "mry revenue yoy growth industry rank"
+        "title": "Revenue growth from a year earlier, fiscal year, restated, rank within industry (percentile 0-100)"
       },
       "name": "mry_revenue_yoy_growth_industry_rank",
       "sql": "screener_fundamentals_daily.mry_revenue_yoy_growth_industry_rank",
@@ -3366,7 +3372,7 @@
         "definition": "Sector rank MRY revenue YoY",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_revenue_yoy_growth_sector_rank",
         "kind": "concept",
-        "title": "mry revenue yoy growth sector rank"
+        "title": "Revenue growth from a year earlier, fiscal year, restated, rank within sector (percentile 0-100)"
       },
       "name": "mry_revenue_yoy_growth_sector_rank",
       "sql": "screener_fundamentals_daily.mry_revenue_yoy_growth_sector_rank",
@@ -3388,7 +3394,7 @@
         "definition": "Sector",
         "id": "sigmarail.mart.screener_fundamentals_daily.sector",
         "kind": "concept",
-        "title": "sector"
+        "title": "Sector (text)"
       },
       "name": "sector",
       "sql": "screener_fundamentals_daily.sector",
@@ -3410,7 +3416,7 @@
         "definition": "Stock ticker symbol",
         "id": "sigmarail.mart.screener_fundamentals_daily.ticker",
         "kind": "concept",
-        "title": "ticker"
+        "title": "Ticker (text)"
       },
       "name": "ticker",
       "sql": "screener_fundamentals_daily.ticker",
