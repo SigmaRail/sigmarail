@@ -1169,7 +1169,7 @@ function RunsTab({
   // asks for one it does offer instead of loading a run the person can't see in the list.
   const narrowed = filters.search.trim() !== "" ||
     (Object.keys(INITIAL_RUN_FILTERS) as (keyof RunFilters)[]).some(
-      (key) => key !== "search" && filters[key] !== INITIAL_RUN_FILTERS[key],
+      (key) => key !== "search" && filters[key] !== INITIAL_RUN_FILTERS[key] && !(key === "irId" && filters.irId === "all"),
     );
   const openRunHidden = Boolean(
     selectedRunId && narrowed && runsQuery.isSuccess && !runsUpdating && !filteredRuns.some((r) => r.run_id === selectedRunId),

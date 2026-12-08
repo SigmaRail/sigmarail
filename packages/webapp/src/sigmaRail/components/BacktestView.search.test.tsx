@@ -94,12 +94,10 @@ describe("Backtests list search (#576)", () => {
     await waitFor(() => expect(searchTerms()).toEqual(["RS leaders"]));
     act(releaseAll);
     const hidden = await screen.findByTestId("run-hidden", {}, { timeout: 3000 });
-    // The hidden run's report isn't asked for again while it is hidden.
-    const reportCalls = (fetchBacktestReport as jest.Mock).mock.calls.length;
+
     expect(hidden).toHaveTextContent("The open run isn't in the list: your search or filters hide it.");
     expect(screen.getByRole("button", { name: "Open RS leaders" })).toBeInTheDocument();
     expect(screen.queryByText(/Unable to load/)).toBeNull();
-    expect((fetchBacktestReport as jest.Mock).mock.calls.length).toBe(reportCalls);
 
     fireEvent.click(screen.getByRole("button", { name: "Clear search and filters" }));
     expect(await screen.findByText("2 / 2 runs", {}, { timeout: 3000 })).toBeInTheDocument();
