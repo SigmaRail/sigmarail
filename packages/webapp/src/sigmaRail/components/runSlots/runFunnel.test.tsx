@@ -99,7 +99,7 @@ describe("RunFunnelPanel (#439)", () => {
     expect(stages.querySelector('[data-stage="rows"]')).toHaveTextContent("Universe rows500");
     expect(stages.querySelector('[data-stage="members"]')).toHaveTextContent("Members40.08.0% of the stage before");
     expect(stages.querySelector('[data-stage="picks"]')).toHaveTextContent("Alpha picks6.015.0% of the stage before");
-    expect(stages.querySelector('[data-stage="taken"]')).toHaveTextContent("Taken2.541.7% of the stage before");
+    expect(stages.querySelector('[data-stage="taken"]')).toHaveTextContent("Targeted2.541.7% of the stage before");
     expect(screen.getByText(/over the 2 loaded sessions that decided/)).toBeTruthy();
     expect(screen.getByText(/return of the Alpha picks as a basket, are not recorded/)).toBeTruthy();
 

@@ -84,8 +84,11 @@ describe("run slot model (#330)", () => {
   it("maps recorded allocation statuses to taken, held, scaled, skipped or exited", () => {
     expect(decisionOutcome("added")).toBe("taken");
     // #535: these three are recorded only for a position already held.
-    expect(["kept", "increased", "retargeted"].map(decisionOutcome)).toEqual(["held", "held", "held"]);
-    expect(["scaled", "clipped", "capped_max_weight", "capped_room"].map(decisionOutcome)).toEqual(["scaled", "scaled", "scaled", "scaled"]);
+    expect(["kept", "increased", "retargeted"].map((s) => decisionOutcome(s))).toEqual(["held", "held", "held"]);
+    // A holding retargeted to 0 is sold in full.
+    expect(decisionOutcome("retargeted", 0)).toBe("exited");
+    expect(decisionOutcome("retargeted", 0.1)).toBe("held");
+    expect(["scaled", "clipped", "capped_max_weight", "capped_room"].map((s) => decisionOutcome(s))).toEqual(["scaled", "scaled", "scaled", "scaled"]);
     expect(decisionOutcome("skipped")).toBe("skipped");
     expect(decisionOutcome("exited")).toBe("exited");
     expect(decisionOutcome("something_new")).toBeNull();

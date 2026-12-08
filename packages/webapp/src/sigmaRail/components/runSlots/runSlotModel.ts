@@ -137,8 +137,12 @@ const OUTCOMES: Record<string, Outcome> = {
   exited: "exited",
 };
 
-/** Taken, held, scaled, skipped or exited, from the recorded decision status; null for a status this UI doesn't know. */
-export function decisionOutcome(status: string): Outcome | null {
+/**
+ * Taken, held, scaled, skipped or exited, from the recorded decision status; null for a status this
+ * UI doesn't know. A holding retargeted to weight 0 is sold in full, so it is Exited (#535).
+ */
+export function decisionOutcome(status: string, weight?: number | null): Outcome | null {
+  if (status === "retargeted" && typeof weight === "number" && weight <= 0) return "exited";
   return OUTCOMES[status] ?? null;
 }
 
@@ -160,7 +164,7 @@ export function portfolioSessionSummary(row: SlotRow): PortfolioSessionSummary {
   const last = new Map<string, AllocationDecision>();
   for (const d of allocation?.decisions ?? []) last.set(d.symbol, d);
   for (const d of last.values()) {
-    const o = decisionOutcome(d.status);
+    const o = decisionOutcome(d.status, d.weight);
     if (o) outcomes[o] += 1;
   }
   let largestTarget: PortfolioSessionSummary["largestTarget"] = null;
