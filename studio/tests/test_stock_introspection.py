@@ -125,3 +125,64 @@ def test_stock_overview_happy_path():
     assert "close" in kpis
     assert "stage_code" in kpis
     assert "stage_duration" in kpis
+
+
+import datetime  # noqa: E402
+
+
+class _RecordingClient:
+    """Records every query; answers the snapshot with one row and everything else with none."""
+
+    def __init__(self):
+        self.calls = []
+
+    def query(self, sql, parameters=None):
+        self.calls.append((sql, dict(parameters or {})))
+        if "SELECT\n        p.ticker" in sql:
+            columns = ["ticker", "date", "close", "high_52w", "low_52w", "sma50d", "sma150d", "sma200d"]
+            row = ("ODD'T", datetime.date(2026, 12, 4), 10.0, 12.0, 6.0, 9.0, 8.5, 8.0)
+            return type("Result", (), {"result_rows": [row], "column_names": columns})()
+        return type("Result", (), {"result_rows": [], "column_names": []})()
+
+
+def _overview_calls(ticker="odd't", **kwargs):
+    client = _RecordingClient()
+    stock_introspection.get_stock_introspection(client, ticker, "2026-12-04", **kwargs)
+    return client.calls
+
+
+def test_the_chart_series_binds_the_ticker_and_first_date_as_parameters():
+    """#531: no ticker or date is written into the series SQL; both are bound parameters."""
+    calls = _overview_calls(history_days=30, include_dossier=False)
+    series = [(sql, params) for sql, params in calls if "AS rs_line" in sql]
+    assert len(series) == 1
+    sql, params = series[0]
+    assert "ODD" not in sql and "2026-11-04" not in sql
+    assert params == {"ticker": "ODD'T", "min_date": "2026-11-04"}
+    assert sql.count("%(min_date)s") == 3
+
+
+def test_the_chart_series_without_a_history_bound_reads_every_date():
+    sql, params = next((s, p) for s, p in _overview_calls(history_days=10000, include_dossier=False)
+                       if "AS rs_line" in s)
+    assert "min_date" not in sql and params == {"ticker": "ODD'T"}
+
+
+def test_value_reads_of_replacing_tables_are_deduplicated():
+    """#531: every read of a ReplacingMergeTree table's values uses FINAL, so a load never
+    sees duplicate rows that haven't merged yet. Latest-date lookups and the classification
+    lookup (argMax by lastupdated) are unaffected by duplicates and stay as they are."""
+    import re
+
+    replacing = ("screener_price_tech_daily", "screener_fundamentals_daily",
+                 "screener_forecast_models_daily", "daily_valuation")
+    calls = _overview_calls(history_days=30, include_dossier=True)
+    reads = 0
+    for sql, _ in calls:
+        if re.search(r"SELECT (max\()?date\)? FROM", sql):
+            continue
+        for table in replacing:
+            for match in re.finditer(rf"(?:FROM|JOIN) {table}\b([^\n]*)", sql):
+                reads += 1
+                assert "FINAL" in match.group(1), f"{table} read without FINAL: {match.group(0)}"
+    assert reads >= 8
