@@ -22,7 +22,7 @@ import {
 import { NameDialog } from "./components/NameDialog";
 import { HistoryNavigation } from "./components/HistoryNavigation";
 import { FieldPickerProvider } from "./components/workbench/FieldPickerProvider";
-import { stockChartPath, stockFromPath, type ChartOrigin, stockPath, strategyIrIdFromPath, strategyPath, tabForPath, TAB_PATHS } from "./routes";
+import { chartSearch, stockChartPath, stockFromPath, type ChartOrigin, stockPath, strategyIrIdFromPath, strategyPath, tabForPath, TAB_PATHS } from "./routes";
 import { buildScreenerSearch, readScreenerState } from "./lib/screenerUrl";
 import { whereToAst } from "./lib/screenAst";
 import {
@@ -212,6 +212,13 @@ function SigmaRailAppContent() {
     null,
   );
   const [baselineSpecJson, setBaselineSpecJson] = useState("");
+  // A saved screen named by the address on arrival (`?screen=<id>`), held until the saved
+  // screens have loaded. Without it the first address sync, which runs before they load, wrote
+  // the address without the screen and the screen never opened (#514).
+  const [pendingScreenId, setPendingScreenId] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("screen") || params.get("saved") || null;
+  });
   // A load is not an edit: the address keeps the reference until the user changes the screen.
   const [screenEdited, setScreenEdited] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -305,7 +312,7 @@ function SigmaRailAppContent() {
         {
           template: source === "ir" ? templateId : null,
           preset: source === "preset" && preset ? preset : null,
-          screen: savedScreenId != null ? String(savedScreenId) : null,
+          screen: savedScreenId != null ? String(savedScreenId) : pendingScreenId,
           asOf,
           view: screenerView,
           where: altered && spec ? whereToAst(spec.where) : null,
@@ -314,13 +321,7 @@ function SigmaRailAppContent() {
       );
       target = search ? `${path}?${search}` : path;
     } else {
-      const params = new URLSearchParams(location.search);
-      for (const key of ["ticker", "template", "preset", "screen", "filters", "view", "universe", "deprecated"]) {
-        params.delete(key);
-      }
-      if (asOf && asOf !== todayIso) params.set("as_of", asOf);
-      else params.delete("as_of");
-      const search = params.toString();
+      const search = chartSearch(location.search, asOf, todayIso);
       target = search ? `${path}?${search}` : path;
     }
 
@@ -334,6 +335,7 @@ function SigmaRailAppContent() {
     preset,
     templateId,
     savedScreenId,
+    pendingScreenId,
     screenerView,
     spec,
     screenEdited,
@@ -378,6 +380,21 @@ function SigmaRailAppContent() {
     queryKey: ["saved-screens"],
     queryFn: fetchSavedScreens,
   });
+
+  // The screen the address named on arrival opens once the saved screens are known.
+  useEffect(() => {
+    if (!pendingScreenId) return;
+    // The saved screens failed to load, or the user has already changed the screen: let it go.
+    if (savedScreensQuery.isError || screenEdited) {
+      setPendingScreenId(null);
+      return;
+    }
+    if (!savedScreensQuery.data) return;
+    const found = savedScreensQuery.data.screens.find((s) => String(s.id) === pendingScreenId);
+    if (found && savedScreenId == null) selectSavedScreen(found);
+    setPendingScreenId(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingScreenId, savedScreensQuery.data, savedScreensQuery.isError, screenEdited]);
 
   // Going back/forward onto a ?screen= entry re-opens that saved screen (spec + baseline).
   useEffect(() => {
@@ -431,11 +448,13 @@ function SigmaRailAppContent() {
     Boolean(liveSpec) &&
     liveSpecJson !== baselineSpecJson;
 
-  // A saved screen is a ticker link's origin only while its results are that screen's (issue #473).
-  const screenOrigin: ChartOrigin | null =
-    savedScreenId != null && (!liveSpec || liveSpecJson === baselineSpecJson)
-      ? { kind: "screen", id: String(savedScreenId) }
-      : null;
+  // The loaded saved screen. The screener shows it after a tab switch or from the address, names
+  // it as its ticker links' origin while the query it runs is still that screen's (issues #473,
+  // #514), and sends it on Use in strategy (#515).
+  const loadedScreen = useMemo(() => {
+    if (savedScreenId == null) return null;
+    return (savedScreensQuery.data?.screens ?? []).find((s) => String(s.id) === String(savedScreenId)) ?? null;
+  }, [savedScreenId, savedScreensQuery.data]);
 
   const debouncedSpec = useDebouncedValue(liveSpec, IR_DEBOUNCE_MS);
   const debouncedSpecKey = useMemo(
@@ -553,6 +572,7 @@ function SigmaRailAppContent() {
   };
 
   const selectPreset = (id: string) => {
+    setPendingScreenId(null);
     setScreenEdited(false);
     setSource("preset");
     setPreset(id);
@@ -564,6 +584,7 @@ function SigmaRailAppContent() {
   };
 
   const selectTemplate = async (id: string) => {
+    setPendingScreenId(null);
     setScreenEdited(false);
     setSource("ir");
     setTemplateId(id);
@@ -1002,7 +1023,7 @@ function SigmaRailAppContent() {
         <ScreensView
           initialTemplateId={templateId || (source === "preset" ? preset : undefined)}
           initialAsOfDate={asOf || todayIso}
-          chartOrigin={screenOrigin}
+          loadedScreen={loadedScreen}
           onNavigateToChart={(t, d, from) => {
             // Push so back/forward walks screener -> chart -> screener.
             setSelectedChartTicker(t);
