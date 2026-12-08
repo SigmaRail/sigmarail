@@ -9,7 +9,7 @@
 ## Decision
 
 1. **`order_by` must end in a unique key.** The last key of `portfolio.allocation.order_by` is `row.ticker`, in either direction: the one key the Spec knows is unique per row. Any other last key, or an empty `order_by`, is an `order_by_not_unique` diagnostic. Save accepts it and runs are refused (0027).
-2. **`row.ticker` is already there.** Every query must return `ticker` as `row.ticker` (`missing_ticker`, `document.py:524`), so it is a `row` field for members and held non-members (0014, 0041). The build checks that `order_by` can read it.
+2. **`row.ticker` is already there.** Every query must return `ticker` as `row.ticker` (`missing_ticker`, `document.py:526`), so it is a `row` field for members and held non-members (0014, 0041). The build checks that `order_by` can read it.
 3. **The runtime adds no key.** Candidates and increases (0044) sort by `order_by` alone, so no tie is left for the platform to break. Unknown values still sort last (0013). The holdings pass keeps every holding, so its order picks nothing.
 4. **Choosing a fairer order is the author's.** An author who doesn't want the alphabet to decide puts finer keys first, such as an unrounded score or `row.marketcap`, so `row.ticker` decides only exact ties.
 
