@@ -3,10 +3,14 @@
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+import requests
+
 import pandas as pd
 
 from sigmarail.config import normalize_sharadar_base_url
-from sigmarail.sharadar_client import api_table_name, download_table_with_pagination
+from sigmarail import sharadar_client
+from sigmarail.sharadar_client import SharadarDownloadError, api_table_name, download_table_with_pagination
 
 
 def test_normalize_sharadar_base_url_rewrites_v2():
@@ -28,6 +32,7 @@ def test_api_table_name_normalizes_internal_codes():
 def test_download_pagination_writes_retail_rows_unchanged(mock_get, tmp_path):
     page1 = MagicMock()
     page1.raise_for_status = MagicMock()
+    page1.status_code = 200
     page1.json.return_value = {
         "count": 2,
         "data": [
@@ -59,6 +64,7 @@ def test_download_pagination_writes_retail_rows_unchanged(mock_get, tmp_path):
     }
     page2 = MagicMock()
     page2.raise_for_status = MagicMock()
+    page2.status_code = 200
     page2.json.return_value = {"count": 0, "data": []}
     mock_get.side_effect = [page1, page2]
 
@@ -84,6 +90,7 @@ def test_download_pagination_writes_retail_rows_unchanged(mock_get, tmp_path):
 def test_download_tickers_preserves_source_table_identity(mock_get, tmp_path):
     page1 = MagicMock()
     page1.raise_for_status = MagicMock()
+    page1.status_code = 200
     page1.json.return_value = {
         "count": 1,
         "data": [
@@ -98,6 +105,7 @@ def test_download_tickers_preserves_source_table_identity(mock_get, tmp_path):
     }
     page2 = MagicMock()
     page2.raise_for_status = MagicMock()
+    page2.status_code = 200
     page2.json.return_value = {"count": 0, "data": []}
     mock_get.side_effect = [page1, page2]
 
@@ -113,3 +121,106 @@ def test_download_tickers_preserves_source_table_identity(mock_get, tmp_path):
     df = pd.read_csv(out)
     assert df.iloc[0]["table"] == "SEP"
     assert "figi" in df.columns
+
+
+# --- retries on transient vendor failures (#542) -------------------------------------------------
+
+class _Response:
+    """A stubbed HTTP response: status, reason and one JSON page."""
+
+    def __init__(self, status: int, rows=None, reason: str = ""):
+        self.status_code = status
+        self.reason = reason or {200: "OK", 503: "Service Unavailable", 401: "Unauthorized"}.get(status, "")
+        self._rows = rows or []
+
+    def json(self):
+        return {"data": self._rows}
+
+
+ROW = {"ticker": "AAPL", "date": "2026-12-04", "close": 1.0}
+
+
+@pytest.fixture
+def no_wait(monkeypatch):
+    """Record the backoff sleeps instead of sleeping; the clock advances by each sleep."""
+    slept: list[float] = []
+    now = [0.0]
+
+    def sleep(seconds):
+        slept.append(seconds)
+        now[0] += seconds
+
+    monkeypatch.setattr(sharadar_client, "_sleep", sleep)
+    monkeypatch.setattr(sharadar_client, "_clock", lambda: now[0])
+    return slept
+
+
+def _download(tmp_path, page_limit=1):
+    return download_table_with_pagination(
+        "SEP", tmp_path / "SEP.csv", api_key="secret-key", params={"lastupdated.gte": "2026-12-04"},
+        base_url="https://api.sharadar.com/v1.0", page_limit=page_limit,
+    )
+
+
+@patch("sigmarail.sharadar_client.requests.get")
+def test_a_503_then_success_retries_the_same_page(mock_get, tmp_path, no_wait):
+    # Page 1 is fine; page 2 (skip=1) fails twice with 503, then succeeds; page 3 is empty.
+    mock_get.side_effect = [_Response(200, [ROW]), _Response(503), _Response(503),
+                            _Response(200, [ROW]), _Response(200, [])]
+    assert _download(tmp_path) == 2
+    skips = [call.kwargs["params"]["skip"] for call in mock_get.call_args_list]
+    assert skips == [0, 1, 1, 1, 2]
+    assert no_wait == [2.0, 4.0]
+
+
+@patch("sigmarail.sharadar_client.requests.get")
+def test_a_connection_error_is_retried(mock_get, tmp_path, no_wait):
+    mock_get.side_effect = [requests.ConnectionError("reset"), requests.Timeout("slow"),
+                            _Response(200, [ROW], ), _Response(200, [])]
+    assert _download(tmp_path) == 1
+    assert no_wait == [2.0, 4.0]
+
+
+@patch("sigmarail.sharadar_client.requests.get")
+def test_a_persistent_503_fails_after_bounded_attempts_without_the_key(mock_get, tmp_path, no_wait, caplog):
+    mock_get.return_value = _Response(503)
+    with pytest.raises(SharadarDownloadError) as failure:
+        _download(tmp_path)
+    assert mock_get.call_count == sharadar_client.RETRY_ATTEMPTS == 5
+    assert no_wait == [2.0, 4.0, 8.0, 16.0]
+    assert "after 5 attempt(s): HTTP 503 Service Unavailable" in str(failure.value)
+    assert "secret-key" not in str(failure.value)
+    assert "secret-key" not in caplog.text
+    assert any(r.levelname == "ERROR" and "failed after 5" in r.getMessage() for r in caplog.records)
+
+
+@patch("sigmarail.sharadar_client.requests.get")
+def test_the_time_budget_stops_retries_before_the_attempt_limit(mock_get, tmp_path, no_wait, monkeypatch):
+    monkeypatch.setattr(sharadar_client, "RETRY_BUDGET_SECONDS", 10.0)
+    mock_get.return_value = _Response(503)
+    with pytest.raises(SharadarDownloadError, match="after 3 attempt"):
+        _download(tmp_path)
+    assert no_wait == [2.0, 4.0]  # the next 8 s sleep would pass the 10 s budget
+
+
+@patch("sigmarail.sharadar_client.requests.get")
+def test_a_client_error_is_not_retried(mock_get, tmp_path, no_wait):
+    mock_get.return_value = _Response(401)
+    with pytest.raises(SharadarDownloadError, match="HTTP 401 Unauthorized"):
+        _download(tmp_path)
+    assert mock_get.call_count == 1 and no_wait == []
+
+
+@patch("sigmarail.sharadar_client.requests.get")
+def test_the_bulk_zip_download_retries_too(mock_get, tmp_path, no_wait):
+    import io, zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("SEP.csv", "ticker,date,close\nAAPL,2026-12-04,1.0\n")
+    ok = _Response(200)
+    ok.headers, ok.content = {"Content-Type": "application/zip"}, buf.getvalue()
+    mock_get.side_effect = [requests.exceptions.ChunkedEncodingError("cut"), _Response(503), ok]
+    n = download_table_with_pagination("SEP", tmp_path / "SEP.csv", api_key="secret-key",
+                                       params={"years": 5}, base_url="https://api.sharadar.com/v1.0")
+    assert n == 1 and no_wait == [2.0, 4.0]
+    assert all(call.kwargs["allow_redirects"] for call in mock_get.call_args_list)
