@@ -439,8 +439,10 @@ class StrategyRuntime:
                 continue
             if not orders:
                 raise NotRunnable(f"{context.session}: no Execution rule matched the {symbol} target of {want} shares")
-            order = _rescaled(orders[0], context.splits.get(symbol))
-            rule_id = trace.matched[0] if trace.matched else "execution"
+            # #637: the order used is the first one placed, by the rule that placed it. A
+            # higher-priority rule that matched with an unknown price placed nothing (ADR 0042).
+            rule_id, first = next((r.rule_id, e) for r in trace.rules for e in r.effects if isinstance(e, fx.Order))
+            order = _rescaled(first, context.splits.get(symbol))
             kind = _intent_type(symbol, order, delta, rule_id, context.session)
             price = order.stop if order.stop is not None else order.limit
             if price is not None and symbol not in quantity_targets and targets[symbol] != 0:
@@ -458,7 +460,7 @@ class StrategyRuntime:
                 want = held_qty + sized
                 record["execution"][-1]["quantity"] = delta
             intents.append(OrderIntent(symbol=symbol, quantity=int(delta), order_type=kind,
-                                       tag=f"v3:{trace.matched[0] if trace.matched else 'execution'}",
+                                       tag=f"v3:{rule_id}",
                                        reason={"target_weight": targets[symbol], "target_quantity": want,
                                                "setup": setup},
                                        limit=order.limit, stop=order.stop, attach_stop=order.attach_stop))
