@@ -1,6 +1,6 @@
 # 0065. At most two issue threads, each owning one issue end to end; agents don't wait on the owner
 
-- **Status:** Accepted (2026-12-05, #352), by the owner; rule 8 refined by [0066](0066-contract-changes-and-principles.md) (removals, renames and redefinitions of a contract surface need the owner)
+- **Status:** Accepted (2026-12-05, #352), by the owner; rule 8 refined by [0066](0066-contract-changes-and-principles.md) (removals, renames and redefinitions of a contract surface need the owner); rules 2 and 4 superseded by [0085](0085-standing-team-and-live-review.md) (standing roles, one record and one build per code area in flight, live review on port 4300)
 - **Date:** 2026-12-05
 - **Context doc:** `AGENTS.md`, "Development cycle"; the `cycle` and `research-cycle` skills. Refines [0035](0035-team-operating-model.md); supersedes rule 3 of [0048](0048-merge-on-green-and-lead-acceptance.md) and rule 3 of [0063](0063-scope-gate.md)
 - **Need:** owner requests: PR #351, "Remove rules that make agents stop and ask the owner" (merged 2026-12-05), and the owner's approval of the two-thread model on 2026-12-05 ("Ok I want you to implement that"), after nine role sessions and five concurrent sessions drifted from scope

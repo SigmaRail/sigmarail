@@ -1,6 +1,6 @@
 # 0035. Agents work as a quant team: platform, research and independent validation
 
-- **Status:** Accepted (2026-12-01, #120); rule 5 refined by [0048](0048-merge-on-green-and-lead-acceptance.md); sessions per role replaced by [0065](0065-two-issue-threads-and-owner-approvals.md)
+- **Status:** Accepted (2026-12-01, #120); rule 5 refined by [0048](0048-merge-on-green-and-lead-acceptance.md); sessions per role replaced by [0065](0065-two-issue-threads-and-owner-approvals.md), then restored as one standing session per role by [0085](0085-standing-team-and-live-review.md)
 - **Date:** 2026-12-01
 - **Context doc:** none yet; the procedures are the `cycle` and `review-panel` skills
 
