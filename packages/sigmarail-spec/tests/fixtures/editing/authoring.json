@@ -258,13 +258,13 @@
           "required": true,
           "title": "Sessions",
           "unit": "sessions",
-          "meaning": "How many sessions the cooldown runs, counting this one.",
+          "meaning": "How many sessions the cooldown runs, counting this one; a fraction is cut to a whole number (2.9 gives 2).",
           "kind": "expr"
         }
       ],
       "terminal": false,
       "title": "Start a cooldown",
-      "meaning": "Makes sym.cooldown_active true for this symbol for the given number of sessions, counting this decision. It is only a fact: nothing stops a new entry unless a rule reads it.",
+      "meaning": "Makes sym.cooldown_active true for the given number of sessions, counting this decision. Portfolio has already run this decision, so its rules see it on the next sessions − 1 decisions. It is only a fact: nothing stops an entry unless a rule reads it.",
       "doc": null
     },
     {
@@ -280,7 +280,7 @@
       "fields": [],
       "terminal": true,
       "title": "Exit the position",
-      "meaning": "Sells the whole position. Later Portfolio rules don't run for the symbol.",
+      "meaning": "Sells the whole position. The sale fills as its Execution order does: a market order fills at the next open. Later Portfolio rules don't run for the symbol. Use it when the setup is over; Risk sells for protection with exit_fraction 1.",
       "doc": "Exit the whole position. Terminal."
     },
     {
@@ -297,7 +297,7 @@
       ],
       "terminal": false,
       "title": "Sell part of the position",
-      "meaning": "Multiplies the symbol's new target weight, after the allocation, by 1 − fraction. With no new weight, with a share target or without a price, it sells that fraction of the share target or of the position, rounded down to whole shares, so half of one share sells nothing. A full Portfolio exit stays full, and several fractions apply in rule order.",
+      "meaning": "Multiplies the symbol's new target weight, after the allocation, by 1 − fraction. With no new weight, with a share target or without a price, it sells that fraction of the share target or of the position, rounded down to whole shares, so half of one share sells nothing. A full Portfolio exit stays full, and several fractions apply in rule order. A fraction of 1 sells everything, and later Risk rules don't run for the symbol.",
       "doc": "Exit a fraction of the position. A fraction of 1 is terminal."
     },
     {
@@ -316,7 +316,7 @@
           "required": true,
           "title": "Direction",
           "unit": "text",
-          "meaning": "up, down or flat. Only Portfolio rules that read cand.direction use it.",
+          "meaning": "Only up is accepted: version 3 is long only, and Check refuses down or flat.",
           "kind": "enum",
           "values": [
             "up",
@@ -329,7 +329,7 @@
           "required": true,
           "title": "Life in sessions",
           "unit": "sessions",
-          "meaning": "How many decisions the insight lives, counting the one that made it; rounded half to even (2.5 gives 2), at least 1. Sessions, not calendar days.",
+          "meaning": "How many decisions the insight lives, counting the one that made it; rounded half to even (2.5 gives 2), at least 1. Sessions, not calendar days. 1 allows a buy only at the decision that made it; 3 to 5 also allows an entry on the next few sessions.",
           "kind": "expr"
         },
         {
@@ -337,7 +337,7 @@
           "required": false,
           "title": "Confidence",
           "unit": "ratio",
-          "meaning": "Optional number that Portfolio rules can read as cand.confidence.",
+          "meaning": "Optional number you define, such as row.rs_rating / 100. Portfolio rules can read it as cand.confidence, for example to prefer stronger setups. Nothing else uses it.",
           "kind": "expr"
         },
         {
@@ -353,13 +353,13 @@
           "required": false,
           "title": "Setup name",
           "unit": "text",
-          "meaning": "Optional name of the setup; without it the setup is the rule's id. A position the insight opens keeps it as pos.entry_setup.",
+          "meaning": "Optional name of the setup; without it the setup is the rule's id. A position the insight opens keeps it as pos.entry_setup. SigmaRail doesn't detect chart patterns: the rule's conditions define the setup.",
           "kind": "string"
         }
       ],
       "terminal": true,
       "title": "Emit an insight",
-      "meaning": "Gives the symbol an insight that Portfolio rules read as cand; later Alpha rules don't run for it. By itself an insight buys and sells nothing, and when it ends, or the symbol leaves the universe, nothing is sold.",
+      "meaning": "Gives the symbol an insight that Portfolio rules read as cand; later Alpha rules don't run for it. By itself an insight buys and sells nothing. It stays live for its whole life even if the symbol leaves the universe, and when it ends nothing is sold.",
       "doc": "Set the symbol's insight. Terminal: later Alpha rules do not run for the symbol (ADR 0040).\n\n    ``setup`` names the setup the insight comes from; without it, the setup is the rule's id."
     },
     {
@@ -370,7 +370,7 @@
           "required": true,
           "title": "Order type",
           "unit": "text",
-          "meaning": "market, limit, stop or stop_limit. stop and stop_limit orders only buy; one that would sell stops the run.",
+          "meaning": "market, limit, stop or stop_limit. market fills at the open, whatever the price; limit fills only when the price reaches its limit; stop is a buy stop that buys once the price rises to it, the usual breakout entry; stop_limit is a buy stop that won't pay more than its limit. stop and stop_limit only buy: Check requires order.side = \"buy\" in the rule's condition.",
           "kind": "enum",
           "values": [
             "market",
@@ -384,7 +384,7 @@
           "required": true,
           "title": "When it works",
           "unit": "text",
-          "meaning": "open for a market order, day for a limit, stop or stop_limit order. The document also accepts market at the close and limit at the open or close, but a run stops on them.",
+          "meaning": "open: a market order fills at the session's open. day: a limit, stop or stop_limit order works the whole session and is judged on that session's daily bar (open, high, low, close). The schema also accepts market at the close and limit at the open or close, but Check refuses them: the runtime doesn't place them yet.",
           "kind": "enum",
           "values": [
             "open",
@@ -397,7 +397,7 @@
           "required": false,
           "title": "Limit price",
           "unit": "price",
-          "meaning": "The worst price the order accepts, as traded.",
+          "meaning": "The worst price the order should get, as traded. A buy limit fills if the day's low reaches it, at the open or the limit, whichever is lower; a sell limit fills if the high reaches it, at the open or the limit, whichever is higher. A stop_limit's limit is at or above its stop, and it doesn't fill if the open is already above the limit. The run's slippage is added to the fill, so a recorded price can be past the limit by that much.",
           "kind": "expr"
         },
         {
@@ -405,7 +405,7 @@
           "required": false,
           "title": "Time in force",
           "unit": "text",
-          "meaning": "Only day: the order ends with the session.",
+          "meaning": "Only day: an order not filled by the close is canceled. The next decision may place it again.",
           "kind": "enum",
           "values": [
             "day"
@@ -417,7 +417,7 @@
           "required": false,
           "title": "Buy stop price",
           "unit": "price",
-          "meaning": "The price that triggers a stop or stop_limit buy, as traded.",
+          "meaning": "The price that triggers a stop or stop_limit buy, as traded. It triggers if the day's high reaches the stop, and fills at the stop, or at the open if the open is already above it (a gap fills worse). The run's slippage is added on top.",
           "kind": "expr"
         },
         {
@@ -425,13 +425,13 @@
           "required": false,
           "title": "Attached stop",
           "unit": "price",
-          "meaning": "A protective sell stop, as traded, placed once the entry fills. It rests at the broker and sells during the session at the stop, or at the open if the open is below it. A Risk set_stop moves it from the next session.",
+          "meaning": "A protective sell stop, as traded, placed once the entry fills. It keeps working until it fills, the position is sold, or a Risk set_stop moves it from the next session. It sells when the day's low reaches it, at the stop, or at the open if the open is already below it; the run's slippage is added on top. It can fill in the entry's own session: when the daily bar can't tell which came first, it is assumed to fill and the report marks it. Use it only on buys.",
           "kind": "expr"
         }
       ],
       "terminal": false,
       "title": "Place an order",
-      "meaning": "How Execution carries out a target: the order type, when it works and its prices. A run carries out a market order at the open, and a limit, stop or stop_limit order for the day; any other combination stops the run. Every order ends before the next decision. A symbol with an order still working gets no new order.",
+      "meaning": "How Execution carries out a target: the order type, when it works and its prices. A run carries out a market order at the open, and a limit, stop or stop_limit order for the day; Check refuses any other combination. A day order not filled by the close is canceled, so every order ends before the next decision, except an attached stop, which keeps working and doesn't block new orders. A symbol with an order still open at the broker gets no new order, which only happens live. Every fill pays the run's stated slippage and commission.",
       "doc": "Order instructions for a target (ADR 0028 rule 1).\n\n    Each order type rests for the sessions and needs exactly the prices of ``ORDER_TABLE``:\n    ``market`` at the open or close; ``limit`` at the open, close or for the whole ``day``;\n    ``stop`` and ``stop_limit`` for the ``day``. Prices are raw (ADR 0015). ``stop`` and\n    ``stop_limit`` are buy orders. ``attach_stop`` is the only sell stop that rests at the\n    broker, once the entry fills; Risk's ``set_stop`` moves it, and without it a stop is a value\n    Risk rules compare with the price."
     },
     {
@@ -442,13 +442,13 @@
           "required": true,
           "title": "Calendar days",
           "unit": "calendar_days",
-          "meaning": "How many calendar days after this decision's date the pause lasts.",
+          "meaning": "How many calendar days after this decision's date the pause lasts, including that last day; a fraction is cut to whole days.",
           "kind": "expr"
         }
       ],
       "terminal": false,
       "title": "Pause new entries",
-      "meaning": "From this decision until the given number of calendar days after it, drops Portfolio targets that open or add to a position; sales still run. A pause already in force is not extended.",
+      "meaning": "From this decision until the given number of calendar days after it, drops Portfolio targets that open a position and holds a raise at the current weight; sales still run. A pause already in force is not extended.",
       "doc": "Pause new entries for a number of calendar days (ADR 0033). Exits still run."
     },
     {
@@ -476,13 +476,13 @@
           "required": true,
           "title": "Shares",
           "unit": "shares",
-          "meaning": "Number of shares to hold.",
+          "meaning": "Number of shares to hold; a fraction is cut to a whole number (12.9 holds 12).",
           "kind": "expr"
         }
       ],
       "terminal": false,
       "title": "Target a share count",
-      "meaning": "Sets how many shares of the symbol to hold.",
+      "meaning": "Sets how many whole shares of the symbol to hold; a fraction is cut (270.27 holds 270). The allocation counts it against its limits and may leave the symbol out, but doesn't yet resize it (#722). Like target_weight, it applies again at every decision the rule matches, so a partial sale is bought back unless the rule's condition has not pos.is_open.",
       "doc": null
     },
     {
@@ -499,7 +499,7 @@
       ],
       "terminal": false,
       "title": "Target a weight",
-      "meaning": "Sets how much of equity the symbol should be, before the allocation's limits. Execution turns it into whole shares, rounded down: at the data date's close for a market order, at its own price for a limit or stop order. A rule that matches every decision resizes the holding whenever its weight has drifted.",
+      "meaning": "Sets how much of equity the symbol should be, before the allocation's limits. Execution turns it into whole shares, rounded down: at the data date's close for a market order, at the limit price for a limit order, and at the stop price for a stop or stop_limit order. The target applies again at every decision the rule matches: a holding that grew past it is trimmed back, one that shrank or was partly sold is bought back up to it. To buy once and let the position run, add not pos.is_open to the rule's condition. A weight fixes the dollars in a position, not the loss at its stop; to fix the risk, use target_quantity.",
       "doc": null
     }
   ],
@@ -986,7 +986,7 @@
     {
       "ns": "row",
       "title": "Row",
-      "meaning": "The symbol's screener values for the decision's data date: in Universe, the query row; in later slots, the fields the query returns, plus row.in_universe."
+      "meaning": "The symbol's screener values as of the last close before the decision: a decision before session D's open reads D−1's close. In Universe, the query row; in later slots, the fields the query returns, plus row.in_universe."
     },
     {
       "ns": "param",
@@ -1006,7 +1006,7 @@
     {
       "ns": "sym",
       "title": "Symbol history",
-      "meaning": "What happened to this symbol earlier in the run: exits, cooldowns and its last price."
+      "meaning": "What happened to this symbol earlier in the run: exits, cooldowns and its last close."
     },
     {
       "ns": "order",
@@ -1021,7 +1021,7 @@
     {
       "ns": "cand",
       "title": "Candidate",
-      "meaning": "The symbol's live Alpha insight, as Portfolio rules see it."
+      "meaning": "The symbol's live Alpha insight, as Portfolio rules see it. For a holding whose insight has ended, every cand field is unknown: that is how a rule can tell the setup is over."
     },
     {
       "ns": "grp",
@@ -1031,7 +1031,7 @@
     {
       "ns": "mkt",
       "title": "Market",
-      "meaning": "The market as a whole on the decision's data date: SPY's trend, breadth, volatility and risk-off signals."
+      "meaning": "The market as a whole as of the last close before the decision: SPY's trend, breadth, volatility and risk-off signals."
     },
     {
       "ns": "regime",
@@ -2265,10 +2265,10 @@
       "name": "entry_price",
       "type": "number",
       "basis": "raw",
-      "description": "The average price paid for the shares held, as traded. Buying more re-averages it; selling part leaves it unchanged.",
+      "description": "The average price paid for the shares held, as traded, divided by the split ratio when the stock splits. Buying more re-averages it; selling part leaves it unchanged.",
       "title": "Average entry price",
       "unit": "price",
-      "meaning": "The average price paid for the shares held, as traded. Buying more re-averages it; selling part leaves it unchanged."
+      "meaning": "The average price paid for the shares held, as traded, divided by the split ratio when the stock splits. Buying more re-averages it; selling part leaves it unchanged."
     },
     {
       "ns": "pos",
@@ -2295,30 +2295,30 @@
       "name": "last_price",
       "type": "number",
       "basis": "raw",
-      "description": "The symbol's close on the decision's data date (the session before the decision), as traded. If that session has no close, the last close known.",
+      "description": "The symbol's close on the decision's data date (the session before the decision), as traded, divided by the ratio when a split takes effect at this decision. With no close for that session, the last close known, or the fill price if there is none since the fill.",
       "title": "Last close",
       "unit": "price",
-      "meaning": "The symbol's close on the decision's data date (the session before the decision), as traded. If that session has no close, the last close known."
+      "meaning": "The symbol's close on the decision's data date (the session before the decision), as traded, divided by the ratio when a split takes effect at this decision. With no close for that session, the last close known, or the fill price if there is none since the fill."
     },
     {
       "ns": "pos",
       "name": "highest_price",
       "type": "number",
       "basis": "raw",
-      "description": "The highest of the entry fill price and every close since the position opened, as traded.",
+      "description": "The highest of the entry fill price and every close since the position opened, as traded. Divided by the ratio on a split. An add's fill price is not included.",
       "title": "Highest close since entry",
       "unit": "price",
-      "meaning": "The highest of the entry fill price and every close since the position opened, as traded."
+      "meaning": "The highest of the entry fill price and every close since the position opened, as traded. Divided by the ratio on a split. An add's fill price is not included."
     },
     {
       "ns": "pos",
       "name": "lowest_price",
       "type": "number",
       "basis": "raw",
-      "description": "The lowest of the entry fill price and every close since the position opened, as traded.",
+      "description": "The lowest of the entry fill price and every close since the position opened, as traded. Divided by the ratio on a split. An add's fill price is not included.",
       "title": "Lowest close since entry",
       "unit": "price",
-      "meaning": "The lowest of the entry fill price and every close since the position opened, as traded."
+      "meaning": "The lowest of the entry fill price and every close since the position opened, as traded. Divided by the ratio on a split. An add's fill price is not included."
     },
     {
       "ns": "pos",
@@ -2345,30 +2345,30 @@
       "name": "initial_stop",
       "type": "number",
       "basis": "raw",
-      "description": "The first stop price set on the position, by a Risk set_stop or an order's attached stop, as traded. Later stops do not change it. Unknown until a stop is set.",
+      "description": "The first stop price set on the position, by a Risk set_stop or an order's attached stop, as traded. Later stops do not change it. Unknown until a stop is set. Divided by the ratio on a split.",
       "title": "First stop",
       "unit": "price",
-      "meaning": "The first stop price set on the position, by a Risk set_stop or an order's attached stop, as traded. Later stops do not change it. Unknown until a stop is set."
+      "meaning": "The first stop price set on the position, by a Risk set_stop or an order's attached stop, as traded. Later stops do not change it. Unknown until a stop is set. Divided by the ratio on a split."
     },
     {
       "ns": "pos",
       "name": "stop",
       "type": "number",
       "basis": "raw",
-      "description": "The latest stop price set on the position, as traded. A stop set only by a Risk rule places no order: a Risk rule must compare the price with it and exit, and that sale fills as its Execution order does. Only an entry's attached stop rests at the broker. Unknown until a stop is set.",
+      "description": "The latest stop price set on the position, as traded. A stop set only by a Risk rule places no order: a Risk rule must compare the price with it and exit, and that sale fills as its Execution order does. If the entry attached a stop, the resting broker order moves to each later stop from the next session. Unknown until a stop is set. Divided by the ratio on a split.",
       "title": "Current stop",
       "unit": "price",
-      "meaning": "The latest stop price set on the position, as traded. A stop set only by a Risk rule places no order: a Risk rule must compare the price with it and exit, and that sale fills as its Execution order does. Only an entry's attached stop rests at the broker. Unknown until a stop is set."
+      "meaning": "The latest stop price set on the position, as traded. A stop set only by a Risk rule places no order: a Risk rule must compare the price with it and exit, and that sale fills as its Execution order does. If the entry attached a stop, the resting broker order moves to each later stop from the next session. Unknown until a stop is set. Divided by the ratio on a split."
     },
     {
       "ns": "pos",
       "name": "r",
       "type": "number",
       "basis": "none",
-      "description": "The gain per share divided by the risk per share at the first stop: (last close − average entry price) ÷ (average entry price − first stop). 1 means the gain equals that risk. Unknown until a stop is set, or when the first stop equals the average entry price.",
+      "description": "The gain per share divided by the risk per share at the first stop: (last close − average entry price) ÷ (average entry price − first stop). 1 means the gain equals that risk. Unknown until a stop is set, or when the first stop equals the average entry price. Measured against the first stop, it only means something when that stop is below the entry price.",
       "title": "Gain in R",
       "unit": "ratio",
-      "meaning": "The gain per share divided by the risk per share at the first stop: (last close − average entry price) ÷ (average entry price − first stop). 1 means the gain equals that risk. Unknown until a stop is set, or when the first stop equals the average entry price."
+      "meaning": "The gain per share divided by the risk per share at the first stop: (last close − average entry price) ÷ (average entry price − first stop). 1 means the gain equals that risk. Unknown until a stop is set, or when the first stop equals the average entry price. Measured against the first stop, it only means something when that stop is below the entry price."
     },
     {
       "ns": "pos",
@@ -2395,20 +2395,20 @@
       "name": "first_entry_price",
       "type": "number",
       "basis": "raw",
-      "description": "The average fill price of the order that opened the position, as traded.",
+      "description": "The average fill price of the order that opened the position, as traded. Divided by the ratio on a split.",
       "title": "First entry price",
       "unit": "price",
-      "meaning": "The average fill price of the order that opened the position, as traded."
+      "meaning": "The average fill price of the order that opened the position, as traded. Divided by the ratio on a split."
     },
     {
       "ns": "pos",
       "name": "last_entry_price",
       "type": "number",
       "basis": "raw",
-      "description": "The average fill price of the latest order that bought shares into the position, as traded.",
+      "description": "The average fill price of the latest order that bought shares into the position, as traded. Divided by the ratio on a split.",
       "title": "Latest entry price",
       "unit": "price",
-      "meaning": "The average fill price of the latest order that bought shares into the position, as traded."
+      "meaning": "The average fill price of the latest order that bought shares into the position, as traded. Divided by the ratio on a split."
     },
     {
       "ns": "pos",
@@ -2485,40 +2485,40 @@
       "name": "is_pending",
       "type": "bool",
       "basis": "none",
-      "description": "True when an order for this symbol is still waiting to fill. Execution places no new order for a symbol while one is working.",
+      "description": "True when an order for this symbol is still open at the broker; Execution places no new order for it. In a backtest it is false at every decision, because each order ends before the next one. A resting attached stop does not count.",
       "title": "Order working",
       "unit": "bool",
-      "meaning": "True when an order for this symbol is still waiting to fill. Execution places no new order for a symbol while one is working."
+      "meaning": "True when an order for this symbol is still open at the broker; Execution places no new order for it. In a backtest it is false at every decision, because each order ends before the next one. A resting attached stop does not count."
     },
     {
       "ns": "order",
       "name": "pending_quantity",
       "type": "number",
       "basis": "none",
-      "description": "Shares the working order still has to fill: positive to buy, negative to sell, 0 with no working order.",
+      "description": "Shares the working order still has to fill: positive to buy, negative to sell, 0 with no working order. A resting attached stop does not count.",
       "title": "Shares still to fill",
       "unit": "shares",
-      "meaning": "Shares the working order still has to fill: positive to buy, negative to sell, 0 with no working order."
+      "meaning": "Shares the working order still has to fill: positive to buy, negative to sell, 0 with no working order. A resting attached stop does not count."
     },
     {
       "ns": "order",
       "name": "last_status",
       "type": "string",
       "basis": "none",
-      "description": "What happened to the symbol's latest order, as known at this decision: none, submitted, partial, filled, rejected or canceled. A day order that ends unfilled reads canceled; one that filled in part reads partial.",
+      "description": "What happened to the symbol's latest order, as known at this decision: none, submitted, partial, filled, rejected or canceled. A day order that ends unfilled reads canceled; one that filled in part reads partial. With daily bars an order fills whole unless the run's costs cap how many shares a fill may take; then it reads partial and the rest is canceled at the close.",
       "title": "Latest order status",
       "unit": "text",
-      "meaning": "What happened to the symbol's latest order, as known at this decision: none, submitted, partial, filled, rejected or canceled. A day order that ends unfilled reads canceled; one that filled in part reads partial."
+      "meaning": "What happened to the symbol's latest order, as known at this decision: none, submitted, partial, filled, rejected or canceled. A day order that ends unfilled reads canceled; one that filled in part reads partial. With daily bars an order fills whole unless the run's costs cap how many shares a fill may take; then it reads partial and the rest is canceled at the close."
     },
     {
       "ns": "order",
       "name": "days_since_reject",
       "type": "number",
       "basis": "none",
-      "description": "Trading sessions since the symbol's last rejected order. It counts sessions, not calendar days. Unknown if no order was rejected.",
+      "description": "Trading sessions since the symbol's last rejected order. It counts sessions, not calendar days. Unknown if no order was rejected. An order is rejected when it needs more buying power than the account has at submission, priced at the data date's close; a gap at the open doesn't reject an order.",
       "title": "Sessions since rejection",
       "unit": "sessions",
-      "meaning": "Trading sessions since the symbol's last rejected order. It counts sessions, not calendar days. Unknown if no order was rejected."
+      "meaning": "Trading sessions since the symbol's last rejected order. It counts sessions, not calendar days. Unknown if no order was rejected. An order is rejected when it needs more buying power than the account has at submission, priced at the data date's close; a gap at the open doesn't reject an order."
     },
     {
       "ns": "order",
@@ -2595,10 +2595,10 @@
       "name": "slots_free",
       "type": "number",
       "basis": "none",
-      "description": "The allocation's max_positions minus the open positions, never below 0. Unknown when max_positions is unknown.",
+      "description": "The allocation's max_positions minus the open positions, never below 0.",
       "title": "Free position slots",
       "unit": "count",
-      "meaning": "The allocation's max_positions minus the open positions, never below 0. Unknown when max_positions is unknown."
+      "meaning": "The allocation's max_positions minus the open positions, never below 0."
     },
     {
       "ns": "acct",
@@ -2615,20 +2615,20 @@
       "name": "drawdown",
       "type": "number",
       "basis": "none",
-      "description": "How far equity is below its peak: (peak − equity) ÷ peak, so 0.1 is 10% below and 0 is at the peak.",
+      "description": "How far equity is below its peak: (peak − equity) ÷ peak, so 0.1 is 10% below and 0 is at the peak. Unknown when the peak is not above 0.",
       "title": "Drawdown",
       "unit": "fraction",
-      "meaning": "How far equity is below its peak: (peak − equity) ÷ peak, so 0.1 is 10% below and 0 is at the peak."
+      "meaning": "How far equity is below its peak: (peak − equity) ÷ peak, so 0.1 is 10% below and 0 is at the peak. Unknown when the peak is not above 0."
     },
     {
       "ns": "acct",
       "name": "paused",
       "type": "bool",
       "basis": "none",
-      "description": "True while a pause a Risk rule started is in force. Portfolio targets that open or add to a position are then dropped; sales still run.",
+      "description": "True while a pause a Risk rule started is in force. Portfolio targets that open a position are then dropped and a raise is held at the current weight; sales still run.",
       "title": "Entries paused",
       "unit": "bool",
-      "meaning": "True while a pause a Risk rule started is in force. Portfolio targets that open or add to a position are then dropped; sales still run."
+      "meaning": "True while a pause a Risk rule started is in force. Portfolio targets that open a position are then dropped and a raise is held at the current weight; sales still run."
     },
     {
       "ns": "acct",
@@ -2655,10 +2655,10 @@
       "name": "direction",
       "type": "string",
       "basis": "none",
-      "description": "up, down or flat, from the symbol's live Alpha insight. It is only an input: it buys or sells nothing unless a Portfolio rule reads it. Unknown when the symbol has no live insight.",
+      "description": "up, from the symbol's live Alpha insight: version 3 is long only, and Check refuses any other direction. It is only an input: it buys or sells nothing unless a Portfolio rule reads it. Unknown when the symbol has no live insight.",
       "title": "Insight direction",
       "unit": "text",
-      "meaning": "up, down or flat, from the symbol's live Alpha insight. It is only an input: it buys or sells nothing unless a Portfolio rule reads it. Unknown when the symbol has no live insight."
+      "meaning": "up, from the symbol's live Alpha insight: version 3 is long only, and Check refuses any other direction. It is only an input: it buys or sells nothing unless a Portfolio rule reads it. Unknown when the symbol has no live insight."
     },
     {
       "ns": "cand",
@@ -2705,10 +2705,10 @@
       "name": "s_ma200_macro",
       "type": "number",
       "basis": "none",
-      "description": "How far SPY's close is above its 200-day average, compared with the last 504 sessions and squeezed to 0–1: 0.5 is a usual distance, higher is a stronger uptrend. Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
+      "description": "How far SPY's close is above its 200-day average, compared with the last 504 sessions and squeezed to 0–1: 0.5 is a usual distance, higher is a stronger uptrend. Read for the decision's data date; unknown when there is no market row for it. A missing SPY distance reads 0.5, not unknown.",
       "title": "Market trend score",
       "unit": "ratio",
-      "meaning": "How far SPY's close is above its 200-day average, compared with the last 504 sessions and squeezed to 0–1: 0.5 is a usual distance, higher is a stronger uptrend. Read for the decision's data date; unknown when there is no market row for it or the row has no value."
+      "meaning": "How far SPY's close is above its 200-day average, compared with the last 504 sessions and squeezed to 0–1: 0.5 is a usual distance, higher is a stronger uptrend. Read for the decision's data date; unknown when there is no market row for it. A missing SPY distance reads 0.5, not unknown."
     },
     {
       "ns": "mkt",
@@ -2765,10 +2765,10 @@
       "name": "s_vix",
       "type": "number",
       "basis": "none",
-      "description": "The VIX close compared with the last 63 sessions and squeezed to 0–1: 0.5 is usual, higher is more stress. Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
+      "description": "The VIX close compared with the last 63 sessions and squeezed to 0–1: 0.5 is usual, higher is more stress. Read for the decision's data date; unknown when there is no market row for it. A missing VIX close reads 0.5, not unknown.",
       "title": "Volatility stress score",
       "unit": "ratio",
-      "meaning": "The VIX close compared with the last 63 sessions and squeezed to 0–1: 0.5 is usual, higher is more stress. Read for the decision's data date; unknown when there is no market row for it or the row has no value."
+      "meaning": "The VIX close compared with the last 63 sessions and squeezed to 0–1: 0.5 is usual, higher is more stress. Read for the decision's data date; unknown when there is no market row for it. A missing VIX close reads 0.5, not unknown."
     },
     {
       "ns": "mkt",
@@ -2795,10 +2795,10 @@
       "name": "s_thrust_raw",
       "type": "number",
       "basis": "none",
-      "description": "1 on a session with a breadth thrust, otherwise 0. A thrust is the 5-session average of breadth above the 50-day average rising by 0.18 in 10 sessions, or crossing from below 0.45 to 0.60 or more within 5 sessions. Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
+      "description": "1 on a session with a breadth thrust, otherwise 0. A thrust is the 5-session average of breadth above the 50-day average rising by 0.18 in 10 sessions, or at 0.60 or more while it was below 0.45 five sessions earlier. Read for the decision's data date; unknown when there is no market row for it or the row has no value.",
       "title": "Breadth thrust today",
       "unit": "count",
-      "meaning": "1 on a session with a breadth thrust, otherwise 0. A thrust is the 5-session average of breadth above the 50-day average rising by 0.18 in 10 sessions, or crossing from below 0.45 to 0.60 or more within 5 sessions. Read for the decision's data date; unknown when there is no market row for it or the row has no value."
+      "meaning": "1 on a session with a breadth thrust, otherwise 0. A thrust is the 5-session average of breadth above the 50-day average rising by 0.18 in 10 sessions, or at 0.60 or more while it was below 0.45 five sessions earlier. Read for the decision's data date; unknown when there is no market row for it or the row has no value."
     },
     {
       "ns": "mkt",
