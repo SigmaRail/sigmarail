@@ -262,6 +262,9 @@ jobs:
           SIGMARAIL_LEAN_PYTHON: ${{ steps.setup-python.outputs.python-path }}
           SIGMARAIL_LEAN_IMAGE: ${{ env.LEAN_IMAGE }}
           SIGMARAIL_TEST_DB_CACHE: ${{ github.workspace }}/.ci-cache/test-db
+          # LEAN's containers reach the test ClickHouse at host.docker.internal, which the LEAN
+          # CLI maps to 172.17.0.1 on Linux; publish it beyond loopback on this VM only.
+          SIGMARAIL_TEST_CLICKHOUSE_BIND: 0.0.0.0
         run: python -m pytest -s -q tests/test_lean_smoke.py tests/test_v3_lean_spy_reference.py tests/test_v3_lean_corporate_actions.py tests/test_v3_lean_trend_breakout.py tests/test_v3_lean_resting_orders.py tests/test_v3_lean_expression_costs.py --sigmarail-clickhouse --basetemp="$RUNNER_TEMP/lean-smoke"
 
       - name: Upload LEAN smoke logs
