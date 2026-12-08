@@ -89,22 +89,29 @@ class TestScreenerRatingsData:
         assert len(screener_ratings_data) > 0, "screener_ratings table is empty"
         logger.info(f"✓ screener_ratings has {len(screener_ratings_data)} rows")
     
-    def test_no_null_primary_ratings(self, screener_ratings_data: pd.DataFrame):
-        """Test that primary ratings are not NULL."""
-        df = screener_ratings_data
-        
-        null_growth = df['growth_rating'].isna().sum()
-        null_overall = df['overall_score'].isna().sum()
-        null_weinstein = df['weinstein_score'].isna().sum()
-        
-        # Allow some nulls in test data for stocks with insufficient fundamental data
-        total_rows = len(df)
-        assert null_growth < total_rows * 0.1, f"Too many NULL growth_ratings: {null_growth}/{total_rows}"
-        assert null_overall < total_rows * 0.1, f"Too many NULL overall_scores: {null_overall}/{total_rows}"
-        assert null_weinstein < total_rows * 0.1, f"Too many NULL weinstein_scores: {null_weinstein}/{total_rows}"
-        
-        logger.info("✓ Minimal NULL ratings found in primary fields")
-    
+    def test_ratings_are_null_only_without_inputs(self, global_client: clickhouse_connect.driver.Client):
+        """A rating is NULL exactly when an input it reads is unavailable (ADR 0003, #508)."""
+        query = """
+        SELECT
+            countIf(sr.growth_rating IS NULL AND isFinite(df.ary_eps_growth_3y_cagr)
+                    AND isFinite(df.ary_revenue_growth_3y_cagr)) AS growth_null_with_inputs,
+            countIf(sr.growth_rating IS NOT NULL AND NOT (isFinite(df.ary_eps_growth_3y_cagr)
+                    AND isFinite(df.ary_revenue_growth_3y_cagr))) AS growth_set_without_inputs,
+            countIf(sr.profitability_rating IS NULL AND isFinite(df.mrt_roe)) AS profit_null_with_input,
+            countIf(sr.profitability_rating IS NOT NULL AND NOT isFinite(df.mrt_roe)) AS profit_set_without_input,
+            countIf(sr.dividend_rating IS NOT NULL) AS dividend_set,
+            countIf(sr.profitability_rating IS NOT NULL) AS profit_set
+        FROM screener_ratings AS sr FINAL
+        INNER JOIN daily_fundamentals AS df FINAL ON sr.ticker = df.ticker AND sr.date = df.date
+        """
+        row = global_client.query_df(query).iloc[0]
+        assert row["growth_null_with_inputs"] == 0
+        assert row["growth_set_without_inputs"] == 0
+        assert row["profit_null_with_input"] == 0
+        assert row["profit_set_without_input"] == 0
+        assert row["dividend_set"] == 0, "dividend_rating is not computed, so it is always NULL"
+        assert row["profit_set"] > 0, "the fixture has tickers with a reported ROE"
+
     def test_all_ratings_in_valid_range(self, screener_ratings_data: pd.DataFrame):
         """Test that all ratings are within 0-100 range."""
         df = screener_ratings_data
@@ -119,12 +126,11 @@ class TestScreenerRatingsData:
             min_val = df[field].min()
             max_val = df[field].max()
             
-            # Allow negative profitability (companies can have negative ROE)
-            if field == 'profitability_rating':
-                assert max_val <= 100, f"{field} has values > 100: {max_val}"
-            else:
-                assert min_val >= 0, f"{field} has values < 0: {min_val}"
-                assert max_val <= 100, f"{field} has values > 100: {max_val}"
+            if pd.isna(min_val):
+                continue  # all NULL in this sample: unavailable, not out of range
+            # Negative ROE rates 0, the bottom of the scale (#508).
+            assert min_val >= 0, f"{field} has values < 0: {min_val}"
+            assert max_val <= 100, f"{field} has values > 100: {max_val}"
             
             logger.info(f"✓ {field}: {min_val:.1f} - {max_val:.1f}")
     
@@ -153,14 +159,17 @@ class TestOverallScoreCalculation:
         SELECT 
             sr.ticker, sr.date, sr.overall_score,
             sr.fundamental_composite,
-            COALESCE(tr.technical_composite, 0) AS technical_composite
+            tr.technical_composite AS technical_composite
         FROM screener_ratings sr FINAL
-        LEFT JOIN technical_ratings tr FINAL ON sr.ticker = tr.ticker AND sr.date = tr.date
+        INNER JOIN technical_ratings tr FINAL ON sr.ticker = tr.ticker AND sr.date = tr.date
         WHERE sr.date = '2024-12-31'
+          AND sr.overall_score IS NOT NULL
         LIMIT 100
         """
         df = global_client.query_df(query)
-        
+        if df.empty:
+            pytest.skip("no ticker with both composites on 2024-12-31 in this fixture")
+
         df['calculated_overall'] = (
             (df['technical_composite'] * 0.6) + (df['fundamental_composite'] * 0.4)
         ).clip(lower=0, upper=100)
@@ -181,6 +190,9 @@ class TestOverallScoreCalculation:
         LIMIT 100
         """
         df = global_client.query_df(query)
+        unknown = df[df['overall_score'].isna()]
+        assert unknown['classification'].isna().all(), "no overall_score, no classification (#508)"
+        df = df[df['overall_score'].notna()]
         
         # Verify classification logic
         for idx, row in df.iterrows():
@@ -303,12 +315,12 @@ class TestScreenFlags:
         
         # Calculate expected screens_passed
         df['calculated_screens'] = (
-            df['screen_eps_yearly'].astype(int) +
-            df['screen_eps_quarterly'].astype(int) +
-            df['screen_revenue_yearly'].astype(int) +
-            df['screen_revenue_quarterly'].astype(int) +
-            df['screen_combo_yearly'].astype(int) +
-            df['screen_combo_quarterly'].astype(int)
+            df['screen_eps_yearly'].fillna(False).astype(int) +
+            df['screen_eps_quarterly'].fillna(False).astype(int) +
+            df['screen_revenue_yearly'].fillna(False).astype(int) +
+            df['screen_revenue_quarterly'].fillna(False).astype(int) +
+            df['screen_combo_yearly'].fillna(False).astype(int) +
+            df['screen_combo_quarterly'].fillna(False).astype(int)
         )
         
         df['diff'] = abs(df['screens_passed'] - df['calculated_screens'])
@@ -327,6 +339,7 @@ class TestClassificationDistribution:
         SELECT classification, COUNT(*) as count
         FROM screener_ratings
         WHERE date = '2024-12-31'
+          AND classification IS NOT NULL
         GROUP BY classification
         ORDER BY count DESC
         """

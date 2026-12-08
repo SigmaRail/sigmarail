@@ -2464,7 +2464,7 @@
         },
         {
           "name": "mrt_roa",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Return on Assets (TTM)",
           "id": "sigmarail.field.daily_fundamentals.mrt_roa.mrt_roa",
           "classification": "sharadar_derived",
@@ -2478,7 +2478,7 @@
         },
         {
           "name": "mrt_roe",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Return on Equity (TTM)",
           "id": "sigmarail.field.daily_fundamentals.mrt_roe.mrt_roe",
           "classification": "sharadar_derived",
@@ -2492,7 +2492,7 @@
         },
         {
           "name": "mrt_roic",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Return on Invested Capital (TTM)",
           "id": "sigmarail.field.daily_fundamentals.mrt_roic.mrt_roic",
           "classification": "sharadar_derived",
@@ -2506,7 +2506,7 @@
         },
         {
           "name": "mrt_revenue",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Revenue (TTM)",
           "id": "sigmarail.field.daily_fundamentals.mrt_revenue.mrt_revenue",
           "classification": "sharadar_derived",
@@ -2520,7 +2520,7 @@
         },
         {
           "name": "mrt_gp",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Gross Profit (TTM)",
           "id": "sigmarail.field.daily_fundamentals.mrt_gp.mrt_gp",
           "classification": "sharadar_derived",
@@ -2534,7 +2534,7 @@
         },
         {
           "name": "mrt_ebit",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBIT (TTM)",
           "id": "sigmarail.field.daily_fundamentals.mrt_ebit.mrt_ebit",
           "classification": "sharadar_derived",
@@ -2548,7 +2548,7 @@
         },
         {
           "name": "mrt_ebitda",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBITDA (TTM)",
           "id": "sigmarail.field.daily_fundamentals.mrt_ebitda.mrt_ebitda",
           "classification": "sharadar_derived",
@@ -2562,7 +2562,7 @@
         },
         {
           "name": "mrt_netinccmn",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Net Income Common (TTM)",
           "id": "sigmarail.field.daily_fundamentals.mrt_netinccmn.mrt_netinccmn",
           "classification": "sharadar_derived",
@@ -2576,7 +2576,7 @@
         },
         {
           "name": "mrt_epsdil",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Diluted EPS (TTM)",
           "id": "sigmarail.field.daily_fundamentals.mrt_epsdil.mrt_epsdil",
           "classification": "sharadar_derived",
@@ -2590,7 +2590,7 @@
         },
         {
           "name": "mrt_fcf",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Free Cash Flow (TTM)",
           "id": "sigmarail.field.daily_fundamentals.mrt_fcf.mrt_fcf",
           "classification": "sharadar_derived",
@@ -2604,7 +2604,7 @@
         },
         {
           "name": "mrt_assetsavg",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Average Assets (TTM context)",
           "id": "sigmarail.field.daily_fundamentals.mrt_assetsavg.mrt_assetsavg",
           "classification": "sharadar_derived",
@@ -2618,7 +2618,7 @@
         },
         {
           "name": "mrt_equityavg",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Average Equity (TTM context)",
           "id": "sigmarail.field.daily_fundamentals.mrt_equityavg.mrt_equityavg",
           "classification": "sharadar_derived",
@@ -2632,7 +2632,7 @@
         },
         {
           "name": "mrt_invcapavg",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Average Invested Capital (TTM context)",
           "id": "sigmarail.field.daily_fundamentals.mrt_invcapavg.mrt_invcapavg",
           "classification": "sharadar_derived",
@@ -2646,7 +2646,7 @@
         },
         {
           "name": "mrt_currentratio",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Current Ratio (TTM)",
           "id": "sigmarail.field.daily_fundamentals.mrt_currentratio.mrt_currentratio",
           "classification": "sharadar_derived",
@@ -2660,7 +2660,7 @@
         },
         {
           "name": "mrt_de",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Debt to Equity Ratio (TTM)",
           "id": "sigmarail.field.daily_fundamentals.mrt_de.mrt_de",
           "classification": "sharadar_derived",
@@ -2674,7 +2674,7 @@
         },
         {
           "name": "mrt_grossmargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Gross Margin (TTM)",
           "id": "sigmarail.field.daily_fundamentals.mrt_grossmargin.mrt_grossmargin",
           "classification": "sharadar_derived",
@@ -2688,7 +2688,7 @@
         },
         {
           "name": "mrt_netmargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Net Margin (TTM)",
           "id": "sigmarail.field.daily_fundamentals.mrt_netmargin.mrt_netmargin",
           "classification": "sharadar_derived",
@@ -2702,7 +2702,7 @@
         },
         {
           "name": "mrt_roa_yoy_growth",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Year over year ROA growth (TTM vs TTM)",
           "id": "sigmarail.field.daily_fundamentals.mrt_roa_yoy_growth.mrt_roa_yoy_growth",
           "classification": "sharadar_derived",
@@ -2716,7 +2716,7 @@
         },
         {
           "name": "mrt_roe_yoy_growth",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Year over year ROE growth (TTM vs TTM)",
           "id": "sigmarail.field.daily_fundamentals.mrt_roe_yoy_growth.mrt_roe_yoy_growth",
           "classification": "sharadar_derived",
@@ -2730,7 +2730,7 @@
         },
         {
           "name": "mrt_roic_yoy_growth",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Year over year ROIC growth (TTM vs TTM)",
           "id": "sigmarail.field.daily_fundamentals.mrt_roic_yoy_growth.mrt_roic_yoy_growth",
           "classification": "sharadar_derived",
@@ -3052,7 +3052,7 @@
         },
         {
           "name": "mrq_revenue",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Revenue (Most Recent Quarter)",
           "id": "sigmarail.field.daily_fundamentals.mrq_revenue.mrq_revenue",
           "classification": "sharadar_derived",
@@ -3066,7 +3066,7 @@
         },
         {
           "name": "mrq_gp",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Gross Profit (Most Recent Quarter)",
           "id": "sigmarail.field.daily_fundamentals.mrq_gp.mrq_gp",
           "classification": "sharadar_derived",
@@ -3080,7 +3080,7 @@
         },
         {
           "name": "mrq_ebit",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBIT (Most Recent Quarter)",
           "id": "sigmarail.field.daily_fundamentals.mrq_ebit.mrq_ebit",
           "classification": "sharadar_derived",
@@ -3094,7 +3094,7 @@
         },
         {
           "name": "mrq_ebitda",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBITDA (Most Recent Quarter)",
           "id": "sigmarail.field.daily_fundamentals.mrq_ebitda.mrq_ebitda",
           "classification": "sharadar_derived",
@@ -3108,7 +3108,7 @@
         },
         {
           "name": "mrq_netinccmn",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Net Income Common (Most Recent Quarter)",
           "id": "sigmarail.field.daily_fundamentals.mrq_netinccmn.mrq_netinccmn",
           "classification": "sharadar_derived",
@@ -3122,7 +3122,7 @@
         },
         {
           "name": "mrq_epsdil",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Diluted EPS (Most Recent Quarter)",
           "id": "sigmarail.field.daily_fundamentals.mrq_epsdil.mrq_epsdil",
           "classification": "sharadar_derived",
@@ -3136,7 +3136,7 @@
         },
         {
           "name": "mrq_grossmargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Gross Margin (MRQ context)",
           "id": "sigmarail.field.daily_fundamentals.mrq_grossmargin.mrq_grossmargin",
           "classification": "sharadar_derived",
@@ -3150,7 +3150,7 @@
         },
         {
           "name": "mrq_netmargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Net Margin (MRQ context)",
           "id": "sigmarail.field.daily_fundamentals.mrq_netmargin.mrq_netmargin",
           "classification": "sharadar_derived",
@@ -3164,7 +3164,7 @@
         },
         {
           "name": "mrq_ebitdamargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBITDA Margin (MRQ context)",
           "id": "sigmarail.field.daily_fundamentals.mrq_ebitdamargin.mrq_ebitdamargin",
           "classification": "sharadar_derived",
@@ -3178,7 +3178,7 @@
         },
         {
           "name": "mrq_currentratio",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Current Ratio (MRQ context)",
           "id": "sigmarail.field.daily_fundamentals.mrq_currentratio.mrq_currentratio",
           "classification": "sharadar_derived",
@@ -3192,7 +3192,7 @@
         },
         {
           "name": "mrq_de",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Debt to Equity Ratio (MRQ context)",
           "id": "sigmarail.field.daily_fundamentals.mrq_de.mrq_de",
           "classification": "sharadar_derived",
@@ -3206,7 +3206,7 @@
         },
         {
           "name": "mrq_fcf",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Free Cash Flow (MRQ context)",
           "id": "sigmarail.field.daily_fundamentals.mrq_fcf.mrq_fcf",
           "classification": "sharadar_derived",
@@ -3304,7 +3304,7 @@
         },
         {
           "name": "arq_revenue",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Revenue (As Reported Quarter)",
           "id": "sigmarail.field.daily_fundamentals.arq_revenue.arq_revenue",
           "classification": "sharadar_derived",
@@ -3318,7 +3318,7 @@
         },
         {
           "name": "arq_gp",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Gross Profit (As Reported Quarter)",
           "id": "sigmarail.field.daily_fundamentals.arq_gp.arq_gp",
           "classification": "sharadar_derived",
@@ -3332,7 +3332,7 @@
         },
         {
           "name": "arq_ebit",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBIT (As Reported Quarter)",
           "id": "sigmarail.field.daily_fundamentals.arq_ebit.arq_ebit",
           "classification": "sharadar_derived",
@@ -3346,7 +3346,7 @@
         },
         {
           "name": "arq_ebitda",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBITDA (As Reported Quarter)",
           "id": "sigmarail.field.daily_fundamentals.arq_ebitda.arq_ebitda",
           "classification": "sharadar_derived",
@@ -3360,7 +3360,7 @@
         },
         {
           "name": "arq_netinccmn",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Net Income Common (As Reported Quarter)",
           "id": "sigmarail.field.daily_fundamentals.arq_netinccmn.arq_netinccmn",
           "classification": "sharadar_derived",
@@ -3374,7 +3374,7 @@
         },
         {
           "name": "arq_epsdil",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Diluted EPS (As Reported Quarter)",
           "id": "sigmarail.field.daily_fundamentals.arq_epsdil.arq_epsdil",
           "classification": "sharadar_derived",
@@ -3388,7 +3388,7 @@
         },
         {
           "name": "arq_fcf",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Free Cash Flow (As Reported Quarter)",
           "id": "sigmarail.field.daily_fundamentals.arq_fcf.arq_fcf",
           "classification": "sharadar_derived",
@@ -3402,7 +3402,7 @@
         },
         {
           "name": "arq_grossmargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Gross Margin (ARQ context)",
           "id": "sigmarail.field.daily_fundamentals.arq_grossmargin.arq_grossmargin",
           "classification": "sharadar_derived",
@@ -3416,7 +3416,7 @@
         },
         {
           "name": "arq_netmargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Net Margin (ARQ context)",
           "id": "sigmarail.field.daily_fundamentals.arq_netmargin.arq_netmargin",
           "classification": "sharadar_derived",
@@ -3430,7 +3430,7 @@
         },
         {
           "name": "arq_ebitdamargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBITDA Margin (ARQ context)",
           "id": "sigmarail.field.daily_fundamentals.arq_ebitdamargin.arq_ebitdamargin",
           "classification": "sharadar_derived",
@@ -3444,7 +3444,7 @@
         },
         {
           "name": "arq_currentratio",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Current Ratio (ARQ context)",
           "id": "sigmarail.field.daily_fundamentals.arq_currentratio.arq_currentratio",
           "classification": "sharadar_derived",
@@ -3458,7 +3458,7 @@
         },
         {
           "name": "arq_de",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Debt to Equity Ratio (ARQ context)",
           "id": "sigmarail.field.daily_fundamentals.arq_de.arq_de",
           "classification": "sharadar_derived",
@@ -3472,7 +3472,7 @@
         },
         {
           "name": "arq_revenue_growth_yoy",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Year over year Revenue growth (ARQ vs ARQ)",
           "id": "sigmarail.field.daily_fundamentals.arq_revenue_growth_yoy.arq_revenue_growth_yoy",
           "classification": "sharadar_derived",
@@ -3486,7 +3486,7 @@
         },
         {
           "name": "arq_eps_growth_yoy",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Year over year EPS growth (ARQ vs ARQ)",
           "id": "sigmarail.field.daily_fundamentals.arq_eps_growth_yoy.arq_eps_growth_yoy",
           "classification": "sharadar_derived",
@@ -3500,7 +3500,7 @@
         },
         {
           "name": "arq_fcf_growth_yoy",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Year over year FCF growth (ARQ vs ARQ)",
           "id": "sigmarail.field.daily_fundamentals.arq_fcf_growth_yoy.arq_fcf_growth_yoy",
           "classification": "sharadar_derived",
@@ -3514,7 +3514,7 @@
         },
         {
           "name": "arq_netincome_growth_yoy",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Year over year Net Income growth (ARQ vs ARQ)",
           "id": "sigmarail.field.daily_fundamentals.arq_netincome_growth_yoy.arq_netincome_growth_yoy",
           "classification": "sharadar_derived",
@@ -3668,7 +3668,7 @@
         },
         {
           "name": "mry_revenue",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Revenue (Most Recent Year)",
           "id": "sigmarail.field.daily_fundamentals.mry_revenue.mry_revenue",
           "classification": "sharadar_derived",
@@ -3682,7 +3682,7 @@
         },
         {
           "name": "mry_gp",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Gross Profit (Most Recent Year)",
           "id": "sigmarail.field.daily_fundamentals.mry_gp.mry_gp",
           "classification": "sharadar_derived",
@@ -3696,7 +3696,7 @@
         },
         {
           "name": "mry_ebit",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBIT (Most Recent Year)",
           "id": "sigmarail.field.daily_fundamentals.mry_ebit.mry_ebit",
           "classification": "sharadar_derived",
@@ -3710,7 +3710,7 @@
         },
         {
           "name": "mry_ebitda",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBITDA (Most Recent Year)",
           "id": "sigmarail.field.daily_fundamentals.mry_ebitda.mry_ebitda",
           "classification": "sharadar_derived",
@@ -3724,7 +3724,7 @@
         },
         {
           "name": "mry_netinccmn",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Net Income Common (Most Recent Year)",
           "id": "sigmarail.field.daily_fundamentals.mry_netinccmn.mry_netinccmn",
           "classification": "sharadar_derived",
@@ -3738,7 +3738,7 @@
         },
         {
           "name": "mry_epsdil",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Diluted EPS (Most Recent Year)",
           "id": "sigmarail.field.daily_fundamentals.mry_epsdil.mry_epsdil",
           "classification": "sharadar_derived",
@@ -3752,7 +3752,7 @@
         },
         {
           "name": "mry_fcf",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Free Cash Flow (Most Recent Year)",
           "id": "sigmarail.field.daily_fundamentals.mry_fcf.mry_fcf",
           "classification": "sharadar_derived",
@@ -3766,7 +3766,7 @@
         },
         {
           "name": "mry_dps",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Dividends Per Share (Most Recent Year)",
           "id": "sigmarail.field.daily_fundamentals.mry_dps.mry_dps",
           "classification": "sharadar_derived",
@@ -3780,7 +3780,7 @@
         },
         {
           "name": "mry_grossmargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Gross Margin (MRY context)",
           "id": "sigmarail.field.daily_fundamentals.mry_grossmargin.mry_grossmargin",
           "classification": "sharadar_derived",
@@ -3794,7 +3794,7 @@
         },
         {
           "name": "mry_netmargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Net Margin (MRY context)",
           "id": "sigmarail.field.daily_fundamentals.mry_netmargin.mry_netmargin",
           "classification": "sharadar_derived",
@@ -3808,7 +3808,7 @@
         },
         {
           "name": "mry_ebitdamargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBITDA Margin (MRY context)",
           "id": "sigmarail.field.daily_fundamentals.mry_ebitdamargin.mry_ebitdamargin",
           "classification": "sharadar_derived",
@@ -3822,7 +3822,7 @@
         },
         {
           "name": "mry_revenue_yoy_growth",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Year over year Revenue growth (MRY vs MRY)",
           "id": "sigmarail.field.daily_fundamentals.mry_revenue_yoy_growth.mry_revenue_yoy_growth",
           "classification": "sharadar_derived",
@@ -3920,7 +3920,7 @@
         },
         {
           "name": "ary_revenue",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Revenue (ARY)",
           "id": "sigmarail.field.daily_fundamentals.ary_revenue.ary_revenue",
           "classification": "sharadar_derived",
@@ -3934,7 +3934,7 @@
         },
         {
           "name": "ary_gp",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Gross Profit (ARY)",
           "id": "sigmarail.field.daily_fundamentals.ary_gp.ary_gp",
           "classification": "sharadar_derived",
@@ -3948,7 +3948,7 @@
         },
         {
           "name": "ary_ebit",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBIT (ARY)",
           "id": "sigmarail.field.daily_fundamentals.ary_ebit.ary_ebit",
           "classification": "sharadar_derived",
@@ -3962,7 +3962,7 @@
         },
         {
           "name": "ary_ebitda",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBITDA (ARY)",
           "id": "sigmarail.field.daily_fundamentals.ary_ebitda.ary_ebitda",
           "classification": "sharadar_derived",
@@ -3976,7 +3976,7 @@
         },
         {
           "name": "ary_netinccmn",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Net Income Common (ARY)",
           "id": "sigmarail.field.daily_fundamentals.ary_netinccmn.ary_netinccmn",
           "classification": "sharadar_derived",
@@ -3990,7 +3990,7 @@
         },
         {
           "name": "ary_epsdil",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Diluted EPS (ARY)",
           "id": "sigmarail.field.daily_fundamentals.ary_epsdil.ary_epsdil",
           "classification": "sharadar_derived",
@@ -4004,7 +4004,7 @@
         },
         {
           "name": "ary_fcf",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Free Cash Flow (ARY)",
           "id": "sigmarail.field.daily_fundamentals.ary_fcf.ary_fcf",
           "classification": "sharadar_derived",
@@ -4018,7 +4018,7 @@
         },
         {
           "name": "ary_dps",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Dividends Per Share (ARY)",
           "id": "sigmarail.field.daily_fundamentals.ary_dps.ary_dps",
           "classification": "sharadar_derived",
@@ -4032,7 +4032,7 @@
         },
         {
           "name": "ary_grossmargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Gross Margin (ARY context)",
           "id": "sigmarail.field.daily_fundamentals.ary_grossmargin.ary_grossmargin",
           "classification": "sharadar_derived",
@@ -4046,7 +4046,7 @@
         },
         {
           "name": "ary_netmargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Net Margin (ARY context)",
           "id": "sigmarail.field.daily_fundamentals.ary_netmargin.ary_netmargin",
           "classification": "sharadar_derived",
@@ -4060,7 +4060,7 @@
         },
         {
           "name": "ary_ebitdamargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBITDA Margin (ARY context)",
           "id": "sigmarail.field.daily_fundamentals.ary_ebitdamargin.ary_ebitdamargin",
           "classification": "sharadar_derived",
@@ -4074,7 +4074,7 @@
         },
         {
           "name": "ary_currentratio",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Current Ratio (ARY context)",
           "id": "sigmarail.field.daily_fundamentals.ary_currentratio.ary_currentratio",
           "classification": "sharadar_derived",
@@ -4088,7 +4088,7 @@
         },
         {
           "name": "ary_de",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Debt to Equity Ratio (ARY context)",
           "id": "sigmarail.field.daily_fundamentals.ary_de.ary_de",
           "classification": "sharadar_derived",
@@ -4102,7 +4102,7 @@
         },
         {
           "name": "ary_revenue_yoy_growth",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Year over year Revenue growth (ARY vs ARY)",
           "id": "sigmarail.field.daily_fundamentals.ary_revenue_yoy_growth.ary_revenue_yoy_growth",
           "classification": "sharadar_derived",
@@ -13509,7 +13509,7 @@
         },
         {
           "name": "mrt_roa",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Return on Assets (TTM)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_roa.mrt_roa",
           "classification": "sharadar_derived",
@@ -13523,7 +13523,7 @@
         },
         {
           "name": "mrt_roe",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Return on Equity (TTM)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_roe.mrt_roe",
           "classification": "sharadar_derived",
@@ -13537,7 +13537,7 @@
         },
         {
           "name": "mrt_roic",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Return on Invested Capital (TTM)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_roic.mrt_roic",
           "classification": "sharadar_derived",
@@ -13551,7 +13551,7 @@
         },
         {
           "name": "mrt_revenue",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Revenue (TTM)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_revenue.mrt_revenue",
           "classification": "sharadar_derived",
@@ -13565,7 +13565,7 @@
         },
         {
           "name": "mrt_gp",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Gross Profit (TTM)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_gp.mrt_gp",
           "classification": "sharadar_derived",
@@ -13579,7 +13579,7 @@
         },
         {
           "name": "mrt_ebit",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBIT (TTM)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_ebit.mrt_ebit",
           "classification": "sharadar_derived",
@@ -13593,7 +13593,7 @@
         },
         {
           "name": "mrt_ebitda",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBITDA (TTM)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_ebitda.mrt_ebitda",
           "classification": "sharadar_derived",
@@ -13607,7 +13607,7 @@
         },
         {
           "name": "mrt_netinccmn",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Net Income Common (TTM)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_netinccmn.mrt_netinccmn",
           "classification": "sharadar_derived",
@@ -13621,7 +13621,7 @@
         },
         {
           "name": "mrt_epsdil",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Diluted EPS (TTM)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_epsdil.mrt_epsdil",
           "classification": "sharadar_derived",
@@ -13635,7 +13635,7 @@
         },
         {
           "name": "mrt_fcf",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Free Cash Flow (TTM)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_fcf.mrt_fcf",
           "classification": "sharadar_derived",
@@ -13649,7 +13649,7 @@
         },
         {
           "name": "mrt_assetsavg",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Average Assets (TTM)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_assetsavg.mrt_assetsavg",
           "classification": "sharadar_derived",
@@ -13663,7 +13663,7 @@
         },
         {
           "name": "mrt_equityavg",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Average Equity (TTM)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_equityavg.mrt_equityavg",
           "classification": "sharadar_derived",
@@ -13677,7 +13677,7 @@
         },
         {
           "name": "mrt_invcapavg",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Average Invested Capital (TTM)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_invcapavg.mrt_invcapavg",
           "classification": "sharadar_derived",
@@ -13691,7 +13691,7 @@
         },
         {
           "name": "mrt_currentratio",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Current Ratio (TTM)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_currentratio.mrt_currentratio",
           "classification": "sharadar_derived",
@@ -13705,7 +13705,7 @@
         },
         {
           "name": "mrt_de",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Debt to Equity (TTM)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_de.mrt_de",
           "classification": "sharadar_derived",
@@ -13719,7 +13719,7 @@
         },
         {
           "name": "mrt_grossmargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Gross Margin (TTM)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_grossmargin.mrt_grossmargin",
           "classification": "sharadar_derived",
@@ -13733,7 +13733,7 @@
         },
         {
           "name": "mrt_netmargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Net Margin (TTM)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_netmargin.mrt_netmargin",
           "classification": "sharadar_derived",
@@ -13747,7 +13747,7 @@
         },
         {
           "name": "mrt_roa_yoy_growth",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "YoY ROA growth (TTM)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_roa_yoy_growth.mrt_roa_yoy_growth",
           "classification": "sharadar_derived",
@@ -13761,7 +13761,7 @@
         },
         {
           "name": "mrt_roe_yoy_growth",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "YoY ROE growth (TTM)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_roe_yoy_growth.mrt_roe_yoy_growth",
           "classification": "sharadar_derived",
@@ -13775,7 +13775,7 @@
         },
         {
           "name": "mrt_roic_yoy_growth",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "YoY ROIC growth (TTM)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_roic_yoy_growth.mrt_roic_yoy_growth",
           "classification": "sharadar_derived",
@@ -14097,7 +14097,7 @@
         },
         {
           "name": "mrq_revenue",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Revenue (MRQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrq_revenue.mrq_revenue",
           "classification": "sharadar_derived",
@@ -14111,7 +14111,7 @@
         },
         {
           "name": "mrq_gp",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Gross Profit (MRQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrq_gp.mrq_gp",
           "classification": "sharadar_derived",
@@ -14125,7 +14125,7 @@
         },
         {
           "name": "mrq_ebit",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBIT (MRQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrq_ebit.mrq_ebit",
           "classification": "sharadar_derived",
@@ -14139,7 +14139,7 @@
         },
         {
           "name": "mrq_ebitda",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBITDA (MRQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrq_ebitda.mrq_ebitda",
           "classification": "sharadar_derived",
@@ -14153,7 +14153,7 @@
         },
         {
           "name": "mrq_netinccmn",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Net Income Common (MRQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrq_netinccmn.mrq_netinccmn",
           "classification": "sharadar_derived",
@@ -14167,7 +14167,7 @@
         },
         {
           "name": "mrq_epsdil",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Diluted EPS (MRQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrq_epsdil.mrq_epsdil",
           "classification": "sharadar_derived",
@@ -14181,7 +14181,7 @@
         },
         {
           "name": "mrq_grossmargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Gross Margin (MRQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrq_grossmargin.mrq_grossmargin",
           "classification": "sharadar_derived",
@@ -14195,7 +14195,7 @@
         },
         {
           "name": "mrq_netmargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Net Margin (MRQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrq_netmargin.mrq_netmargin",
           "classification": "sharadar_derived",
@@ -14209,7 +14209,7 @@
         },
         {
           "name": "mrq_ebitdamargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBITDA Margin (MRQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrq_ebitdamargin.mrq_ebitdamargin",
           "classification": "sharadar_derived",
@@ -14223,7 +14223,7 @@
         },
         {
           "name": "mrq_currentratio",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Current Ratio (MRQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrq_currentratio.mrq_currentratio",
           "classification": "sharadar_derived",
@@ -14237,7 +14237,7 @@
         },
         {
           "name": "mrq_de",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Debt to Equity (MRQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrq_de.mrq_de",
           "classification": "sharadar_derived",
@@ -14251,7 +14251,7 @@
         },
         {
           "name": "mrq_fcf",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Free Cash Flow (MRQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.mrq_fcf.mrq_fcf",
           "classification": "sharadar_derived",
@@ -14349,7 +14349,7 @@
         },
         {
           "name": "arq_revenue",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Revenue (ARQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.arq_revenue.arq_revenue",
           "classification": "sharadar_derived",
@@ -14363,7 +14363,7 @@
         },
         {
           "name": "arq_gp",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Gross Profit (ARQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.arq_gp.arq_gp",
           "classification": "sharadar_derived",
@@ -14377,7 +14377,7 @@
         },
         {
           "name": "arq_ebit",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBIT (ARQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.arq_ebit.arq_ebit",
           "classification": "sharadar_derived",
@@ -14391,7 +14391,7 @@
         },
         {
           "name": "arq_ebitda",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBITDA (ARQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.arq_ebitda.arq_ebitda",
           "classification": "sharadar_derived",
@@ -14405,7 +14405,7 @@
         },
         {
           "name": "arq_netinccmn",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Net Income Common (ARQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.arq_netinccmn.arq_netinccmn",
           "classification": "sharadar_derived",
@@ -14419,7 +14419,7 @@
         },
         {
           "name": "arq_epsdil",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Diluted EPS (ARQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.arq_epsdil.arq_epsdil",
           "classification": "sharadar_derived",
@@ -14433,7 +14433,7 @@
         },
         {
           "name": "arq_fcf",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Free Cash Flow (ARQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.arq_fcf.arq_fcf",
           "classification": "sharadar_derived",
@@ -14447,7 +14447,7 @@
         },
         {
           "name": "arq_grossmargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Gross Margin (ARQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.arq_grossmargin.arq_grossmargin",
           "classification": "sharadar_derived",
@@ -14461,7 +14461,7 @@
         },
         {
           "name": "arq_netmargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Net Margin (ARQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.arq_netmargin.arq_netmargin",
           "classification": "sharadar_derived",
@@ -14475,7 +14475,7 @@
         },
         {
           "name": "arq_ebitdamargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBITDA Margin (ARQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.arq_ebitdamargin.arq_ebitdamargin",
           "classification": "sharadar_derived",
@@ -14489,7 +14489,7 @@
         },
         {
           "name": "arq_currentratio",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Current Ratio (ARQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.arq_currentratio.arq_currentratio",
           "classification": "sharadar_derived",
@@ -14503,7 +14503,7 @@
         },
         {
           "name": "arq_de",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Debt to Equity (ARQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.arq_de.arq_de",
           "classification": "sharadar_derived",
@@ -14517,7 +14517,7 @@
         },
         {
           "name": "arq_revenue_growth_yoy",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "YoY revenue growth (ARQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.arq_revenue_growth_yoy.arq_revenue_growth_yoy",
           "classification": "sharadar_derived",
@@ -14531,7 +14531,7 @@
         },
         {
           "name": "arq_eps_growth_yoy",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "YoY EPS growth (ARQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.arq_eps_growth_yoy.arq_eps_growth_yoy",
           "classification": "sharadar_derived",
@@ -14545,7 +14545,7 @@
         },
         {
           "name": "arq_fcf_growth_yoy",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "YoY FCF growth (ARQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.arq_fcf_growth_yoy.arq_fcf_growth_yoy",
           "classification": "sharadar_derived",
@@ -14559,7 +14559,7 @@
         },
         {
           "name": "arq_netincome_growth_yoy",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "YoY net income growth (ARQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.arq_netincome_growth_yoy.arq_netincome_growth_yoy",
           "classification": "sharadar_derived",
@@ -14713,7 +14713,7 @@
         },
         {
           "name": "mry_revenue",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Revenue (MRY)",
           "id": "sigmarail.field.screener_fundamentals_daily.mry_revenue.mry_revenue",
           "classification": "sharadar_derived",
@@ -14727,7 +14727,7 @@
         },
         {
           "name": "mry_gp",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Gross Profit (MRY)",
           "id": "sigmarail.field.screener_fundamentals_daily.mry_gp.mry_gp",
           "classification": "sharadar_derived",
@@ -14741,7 +14741,7 @@
         },
         {
           "name": "mry_ebit",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBIT (MRY)",
           "id": "sigmarail.field.screener_fundamentals_daily.mry_ebit.mry_ebit",
           "classification": "sharadar_derived",
@@ -14755,7 +14755,7 @@
         },
         {
           "name": "mry_ebitda",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBITDA (MRY)",
           "id": "sigmarail.field.screener_fundamentals_daily.mry_ebitda.mry_ebitda",
           "classification": "sharadar_derived",
@@ -14769,7 +14769,7 @@
         },
         {
           "name": "mry_netinccmn",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Net Income Common (MRY)",
           "id": "sigmarail.field.screener_fundamentals_daily.mry_netinccmn.mry_netinccmn",
           "classification": "sharadar_derived",
@@ -14783,7 +14783,7 @@
         },
         {
           "name": "mry_epsdil",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Diluted EPS (MRY)",
           "id": "sigmarail.field.screener_fundamentals_daily.mry_epsdil.mry_epsdil",
           "classification": "sharadar_derived",
@@ -14797,7 +14797,7 @@
         },
         {
           "name": "mry_fcf",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Free Cash Flow (MRY)",
           "id": "sigmarail.field.screener_fundamentals_daily.mry_fcf.mry_fcf",
           "classification": "sharadar_derived",
@@ -14811,7 +14811,7 @@
         },
         {
           "name": "mry_dps",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Dividends Per Share (MRY)",
           "id": "sigmarail.field.screener_fundamentals_daily.mry_dps.mry_dps",
           "classification": "sharadar_derived",
@@ -14825,7 +14825,7 @@
         },
         {
           "name": "mry_grossmargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Gross Margin (MRY)",
           "id": "sigmarail.field.screener_fundamentals_daily.mry_grossmargin.mry_grossmargin",
           "classification": "sharadar_derived",
@@ -14839,7 +14839,7 @@
         },
         {
           "name": "mry_netmargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Net Margin (MRY)",
           "id": "sigmarail.field.screener_fundamentals_daily.mry_netmargin.mry_netmargin",
           "classification": "sharadar_derived",
@@ -14853,7 +14853,7 @@
         },
         {
           "name": "mry_ebitdamargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBITDA Margin (MRY)",
           "id": "sigmarail.field.screener_fundamentals_daily.mry_ebitdamargin.mry_ebitdamargin",
           "classification": "sharadar_derived",
@@ -14867,7 +14867,7 @@
         },
         {
           "name": "mry_revenue_yoy_growth",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "YoY revenue growth (MRY)",
           "id": "sigmarail.field.screener_fundamentals_daily.mry_revenue_yoy_growth.mry_revenue_yoy_growth",
           "classification": "sharadar_derived",
@@ -14965,7 +14965,7 @@
         },
         {
           "name": "ary_revenue",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Revenue (ARY)",
           "id": "sigmarail.field.screener_fundamentals_daily.ary_revenue.ary_revenue",
           "classification": "sharadar_derived",
@@ -14979,7 +14979,7 @@
         },
         {
           "name": "ary_gp",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Gross Profit (ARY)",
           "id": "sigmarail.field.screener_fundamentals_daily.ary_gp.ary_gp",
           "classification": "sharadar_derived",
@@ -14993,7 +14993,7 @@
         },
         {
           "name": "ary_ebit",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBIT (ARY)",
           "id": "sigmarail.field.screener_fundamentals_daily.ary_ebit.ary_ebit",
           "classification": "sharadar_derived",
@@ -15007,7 +15007,7 @@
         },
         {
           "name": "ary_ebitda",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBITDA (ARY)",
           "id": "sigmarail.field.screener_fundamentals_daily.ary_ebitda.ary_ebitda",
           "classification": "sharadar_derived",
@@ -15021,7 +15021,7 @@
         },
         {
           "name": "ary_netinccmn",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Net Income Common (ARY)",
           "id": "sigmarail.field.screener_fundamentals_daily.ary_netinccmn.ary_netinccmn",
           "classification": "sharadar_derived",
@@ -15035,7 +15035,7 @@
         },
         {
           "name": "ary_epsdil",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Diluted EPS (ARY)",
           "id": "sigmarail.field.screener_fundamentals_daily.ary_epsdil.ary_epsdil",
           "classification": "sharadar_derived",
@@ -15049,7 +15049,7 @@
         },
         {
           "name": "ary_fcf",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Free Cash Flow (ARY)",
           "id": "sigmarail.field.screener_fundamentals_daily.ary_fcf.ary_fcf",
           "classification": "sharadar_derived",
@@ -15063,7 +15063,7 @@
         },
         {
           "name": "ary_dps",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Dividends Per Share (ARY)",
           "id": "sigmarail.field.screener_fundamentals_daily.ary_dps.ary_dps",
           "classification": "sharadar_derived",
@@ -15077,7 +15077,7 @@
         },
         {
           "name": "ary_grossmargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Gross Margin (ARY)",
           "id": "sigmarail.field.screener_fundamentals_daily.ary_grossmargin.ary_grossmargin",
           "classification": "sharadar_derived",
@@ -15091,7 +15091,7 @@
         },
         {
           "name": "ary_netmargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Net Margin (ARY)",
           "id": "sigmarail.field.screener_fundamentals_daily.ary_netmargin.ary_netmargin",
           "classification": "sharadar_derived",
@@ -15105,7 +15105,7 @@
         },
         {
           "name": "ary_ebitdamargin",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "EBITDA Margin (ARY)",
           "id": "sigmarail.field.screener_fundamentals_daily.ary_ebitdamargin.ary_ebitdamargin",
           "classification": "sharadar_derived",
@@ -15119,7 +15119,7 @@
         },
         {
           "name": "ary_currentratio",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Current Ratio (ARY)",
           "id": "sigmarail.field.screener_fundamentals_daily.ary_currentratio.ary_currentratio",
           "classification": "sharadar_derived",
@@ -15133,7 +15133,7 @@
         },
         {
           "name": "ary_de",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "Debt to Equity (ARY)",
           "id": "sigmarail.field.screener_fundamentals_daily.ary_de.ary_de",
           "classification": "sharadar_derived",
@@ -15147,7 +15147,7 @@
         },
         {
           "name": "ary_revenue_yoy_growth",
-          "type": "Float64",
+          "type": "Nullable(Float64)",
           "comment": "YoY revenue growth (ARY)",
           "id": "sigmarail.field.screener_fundamentals_daily.ary_revenue_yoy_growth.ary_revenue_yoy_growth",
           "classification": "sharadar_derived",
@@ -17707,7 +17707,7 @@
         },
         {
           "name": "growth_rating",
-          "type": "Float32",
+          "type": "Nullable(Float32)",
           "comment": "Long-term steady growth rating (0-100) - 3-year EPS/Revenue CAGR, YoY acceleration [O\\",
           "id": "sigmarail.field.screener_ratings.growth_rating.growth_rating",
           "classification": "sharadar_derived",
@@ -17723,7 +17723,7 @@
         },
         {
           "name": "valuation_rating",
-          "type": "Float32",
+          "type": "Nullable(Float32)",
           "comment": "Valuation rating (0-100) - P/E, PEG, Price/Book ratios vs industry",
           "id": "sigmarail.field.screener_ratings.valuation_rating.valuation_rating",
           "classification": "sharadar_derived",
@@ -17739,7 +17739,7 @@
         },
         {
           "name": "health_rating",
-          "type": "Float32",
+          "type": "Nullable(Float32)",
           "comment": "Financial health rating (0-100) - Balance sheet, debt/equity, liquidity",
           "id": "sigmarail.field.screener_ratings.health_rating.health_rating",
           "classification": "sharadar_derived",
@@ -17755,7 +17755,7 @@
         },
         {
           "name": "profitability_rating",
-          "type": "Float32",
+          "type": "Nullable(Float32)",
           "comment": "Profitability rating (0-100) - ROE, ROA, ROIC, margins",
           "id": "sigmarail.field.screener_ratings.profitability_rating.profitability_rating",
           "classification": "sharadar_derived",
@@ -17771,8 +17771,8 @@
         },
         {
           "name": "dividend_rating",
-          "type": "Float32",
-          "comment": "Dividend quality rating (0-100) - Yield, payout ratio, growth consistency",
+          "type": "Nullable(Float32)",
+          "comment": "Dividend quality rating (0-100) - Yield, payout ratio, growth consistency; not computed yet, so NULL",
           "id": "sigmarail.field.screener_ratings.dividend_rating.dividend_rating",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -17787,7 +17787,7 @@
         },
         {
           "name": "high_growth_momentum_rating",
-          "type": "Float32",
+          "type": "Nullable(Float32)",
           "comment": "High-growth momentum (0-100) - SigmaRail blend of ARQ YoY/QoQ growth, 3y CAGR, and TTM margins [CAN SLIM / Minervini oriented]",
           "id": "sigmarail.field.screener_ratings.high_growth_momentum_rating.high_growth_momentum_rating",
           "classification": "sharadar_derived",
@@ -17803,8 +17803,8 @@
         },
         {
           "name": "fundamental_composite",
-          "type": "Float32",
-          "comment": "Average of 5 core ratings (0-100) - growth, valuation, health, profitability, dividend; excludes high_growth_momentum (specialty rating)",
+          "type": "Nullable(Float32)",
+          "comment": "Average of 5 core ratings (0-100) - growth, valuation, health, profitability, dividend; excludes high_growth_momentum (specialty rating); the uncomputed dividend pillar counts 0; NULL when any other pillar is NULL",
           "id": "sigmarail.field.screener_ratings.fundamental_composite.fundamental_composite",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -17819,7 +17819,7 @@
         },
         {
           "name": "weinstein_score",
-          "type": "Float32",
+          "type": "Nullable(Float32)",
           "comment": "Weinstein Stage Analysis quality (0-100) - Stage 2 advancing strength [Stan Weinstein 1988]",
           "id": "sigmarail.field.screener_ratings.weinstein_score.weinstein_score",
           "classification": "sharadar_derived",
@@ -17835,7 +17835,7 @@
         },
         {
           "name": "oneil_score",
-          "type": "Float32",
+          "type": "Nullable(Float32)",
           "comment": "O\\",
           "id": "sigmarail.field.screener_ratings.oneil_score.oneil_score",
           "classification": "sharadar_derived",
@@ -17851,7 +17851,7 @@
         },
         {
           "name": "minervini_score",
-          "type": "Float32",
+          "type": "Nullable(Float32)",
           "comment": "Minervini SEPA score (0-100) - (Weinstein + O\\",
           "id": "sigmarail.field.screener_ratings.minervini_score.minervini_score",
           "classification": "sharadar_derived",
@@ -17883,7 +17883,7 @@
         },
         {
           "name": "classification",
-          "type": "Enum8('STRONG_BUY' = 1, 'BUY' = 2, 'WATCHLIST' = 3, 'MONITOR' = 4, 'AVOID' = 5)",
+          "type": "Nullable(Enum8('STRONG_BUY' = 1, 'BUY' = 2, 'WATCHLIST' = 3, 'MONITOR' = 4, 'AVOID' = 5))",
           "comment": "Overall classification based on composite scores",
           "id": "sigmarail.field.screener_ratings.classification.classification",
           "classification": "sharadar_derived",
@@ -17899,7 +17899,7 @@
         },
         {
           "name": "screen_eps_yearly",
-          "type": "Bool",
+          "type": "Nullable(Bool)",
           "comment": "Passes yearly EPS growth screen (25%+ 3-year) [O\\",
           "id": "sigmarail.field.screener_ratings.screen_eps_yearly.screen_eps_yearly",
           "classification": "sharadar_derived",
@@ -17915,7 +17915,7 @@
         },
         {
           "name": "screen_eps_quarterly",
-          "type": "Bool",
+          "type": "Nullable(Bool)",
           "comment": "Passes quarterly EPS growth screen (25%+ QoQ) [O\\",
           "id": "sigmarail.field.screener_ratings.screen_eps_quarterly.screen_eps_quarterly",
           "classification": "sharadar_derived",
@@ -17931,7 +17931,7 @@
         },
         {
           "name": "screen_revenue_yearly",
-          "type": "Bool",
+          "type": "Nullable(Bool)",
           "comment": "Passes yearly revenue growth screen (25%+ 3-year) [O\\",
           "id": "sigmarail.field.screener_ratings.screen_revenue_yearly.screen_revenue_yearly",
           "classification": "sharadar_derived",
@@ -17947,7 +17947,7 @@
         },
         {
           "name": "screen_revenue_quarterly",
-          "type": "Bool",
+          "type": "Nullable(Bool)",
           "comment": "Passes quarterly revenue growth screen (25%+ QoQ)",
           "id": "sigmarail.field.screener_ratings.screen_revenue_quarterly.screen_revenue_quarterly",
           "classification": "sharadar_derived",
@@ -17963,7 +17963,7 @@
         },
         {
           "name": "screen_combo_yearly",
-          "type": "Bool",
+          "type": "Nullable(Bool)",
           "comment": "Passes both EPS + Revenue yearly screens [Minervini]",
           "id": "sigmarail.field.screener_ratings.screen_combo_yearly.screen_combo_yearly",
           "classification": "sharadar_derived",
@@ -17979,7 +17979,7 @@
         },
         {
           "name": "screen_combo_quarterly",
-          "type": "Bool",
+          "type": "Nullable(Bool)",
           "comment": "Passes both EPS + Revenue quarterly screens [Minervini]",
           "id": "sigmarail.field.screener_ratings.screen_combo_quarterly.screen_combo_quarterly",
           "classification": "sharadar_derived",
@@ -18011,7 +18011,7 @@
         },
         {
           "name": "has_vcp_setup",
-          "type": "Bool",
+          "type": "Nullable(Bool)",
           "comment": "Has Volatility Contraction Pattern forming [Minervini]",
           "id": "sigmarail.field.screener_ratings.has_vcp_setup.has_vcp_setup",
           "classification": "sharadar_derived",
@@ -18027,7 +18027,7 @@
         },
         {
           "name": "has_vcp_breakout",
-          "type": "Bool",
+          "type": "Nullable(Bool)",
           "comment": "Has VCP breakout signal [Minervini]",
           "id": "sigmarail.field.screener_ratings.has_vcp_breakout.has_vcp_breakout",
           "classification": "sharadar_derived",
@@ -18043,7 +18043,7 @@
         },
         {
           "name": "is_bull_market",
-          "type": "Bool",
+          "type": "Nullable(Bool)",
           "comment": "Market in bull regime (from market_regime_signals)",
           "id": "sigmarail.field.screener_ratings.is_bull_market.is_bull_market",
           "classification": "sharadar_derived",
@@ -18059,7 +18059,7 @@
         },
         {
           "name": "is_leading_industry",
-          "type": "Bool",
+          "type": "Nullable(Bool)",
           "comment": "Industry in top quartile (industry_group_rank >= 75; percent_rank of industry avg RS, higher = stronger)",
           "id": "sigmarail.field.screener_ratings.is_leading_industry.is_leading_industry",
           "classification": "sharadar_derived",
@@ -18075,7 +18075,7 @@
         },
         {
           "name": "is_stage_2_advancing",
-          "type": "Bool",
+          "type": "Nullable(Bool)",
           "comment": "In Weinstein Stage 2 [Stan Weinstein]",
           "id": "sigmarail.field.screener_ratings.is_stage_2_advancing.is_stage_2_advancing",
           "classification": "sharadar_derived",
@@ -18171,7 +18171,7 @@
         },
         {
           "name": "technical_rating",
-          "type": "Float32",
+          "type": "Nullable(Float32)",
           "comment": "From technical_ratings",
           "id": "sigmarail.field.screener_ratings_daily.technical_rating.technical_rating",
           "classification": "sharadar_derived",
@@ -18187,7 +18187,7 @@
         },
         {
           "name": "setup_quality_rating",
-          "type": "Float32",
+          "type": "Nullable(Float32)",
           "comment": "From technical_ratings",
           "id": "sigmarail.field.screener_ratings_daily.setup_quality_rating.setup_quality_rating",
           "classification": "sharadar_derived",
@@ -18203,7 +18203,7 @@
         },
         {
           "name": "technical_composite",
-          "type": "Float32",
+          "type": "Nullable(Float32)",
           "comment": "From technical_ratings",
           "id": "sigmarail.field.screener_ratings_daily.technical_composite.technical_composite",
           "classification": "sharadar_derived",
@@ -18219,7 +18219,7 @@
         },
         {
           "name": "growth_rating",
-          "type": "Float32",
+          "type": "Nullable(Float32)",
           "comment": "From screener_ratings",
           "id": "sigmarail.field.screener_ratings_daily.growth_rating.growth_rating",
           "classification": "sharadar_derived",
@@ -18235,7 +18235,7 @@
         },
         {
           "name": "valuation_rating",
-          "type": "Float32",
+          "type": "Nullable(Float32)",
           "comment": "From screener_ratings",
           "id": "sigmarail.field.screener_ratings_daily.valuation_rating.valuation_rating",
           "classification": "sharadar_derived",
@@ -18251,7 +18251,7 @@
         },
         {
           "name": "health_rating",
-          "type": "Float32",
+          "type": "Nullable(Float32)",
           "comment": "From screener_ratings",
           "id": "sigmarail.field.screener_ratings_daily.health_rating.health_rating",
           "classification": "sharadar_derived",
@@ -18267,7 +18267,7 @@
         },
         {
           "name": "profitability_rating",
-          "type": "Float32",
+          "type": "Nullable(Float32)",
           "comment": "From screener_ratings",
           "id": "sigmarail.field.screener_ratings_daily.profitability_rating.profitability_rating",
           "classification": "sharadar_derived",
@@ -18283,7 +18283,7 @@
         },
         {
           "name": "dividend_rating",
-          "type": "Float32",
+          "type": "Nullable(Float32)",
           "comment": "From screener_ratings",
           "id": "sigmarail.field.screener_ratings_daily.dividend_rating.dividend_rating",
           "classification": "sharadar_derived",
@@ -18299,7 +18299,7 @@
         },
         {
           "name": "high_growth_momentum_rating",
-          "type": "Float32",
+          "type": "Nullable(Float32)",
           "comment": "From screener_ratings",
           "id": "sigmarail.field.screener_ratings_daily.high_growth_momentum_rating.high_growth_momentum_rating",
           "classification": "sharadar_derived",
@@ -18315,7 +18315,7 @@
         },
         {
           "name": "fundamental_composite",
-          "type": "Float32",
+          "type": "Nullable(Float32)",
           "comment": "From screener_ratings",
           "id": "sigmarail.field.screener_ratings_daily.fundamental_composite.fundamental_composite",
           "classification": "sharadar_derived",
@@ -18331,7 +18331,7 @@
         },
         {
           "name": "weinstein_score",
-          "type": "Float32",
+          "type": "Nullable(Float32)",
           "comment": "From screener_ratings",
           "id": "sigmarail.field.screener_ratings_daily.weinstein_score.weinstein_score",
           "classification": "sharadar_derived",
@@ -18347,7 +18347,7 @@
         },
         {
           "name": "oneil_score",
-          "type": "Float32",
+          "type": "Nullable(Float32)",
           "comment": "From screener_ratings",
           "id": "sigmarail.field.screener_ratings_daily.oneil_score.oneil_score",
           "classification": "sharadar_derived",
@@ -18363,7 +18363,7 @@
         },
         {
           "name": "minervini_score",
-          "type": "Float32",
+          "type": "Nullable(Float32)",
           "comment": "From screener_ratings",
           "id": "sigmarail.field.screener_ratings_daily.minervini_score.minervini_score",
           "classification": "sharadar_derived",
@@ -18395,7 +18395,7 @@
         },
         {
           "name": "classification",
-          "type": "Enum8('STRONG_BUY' = 1, 'BUY' = 2, 'WATCHLIST' = 3, 'MONITOR' = 4, 'AVOID' = 5)",
+          "type": "Nullable(Enum8('STRONG_BUY' = 1, 'BUY' = 2, 'WATCHLIST' = 3, 'MONITOR' = 4, 'AVOID' = 5))",
           "comment": "From screener_ratings",
           "id": "sigmarail.field.screener_ratings_daily.classification.classification",
           "classification": "sharadar_derived",
@@ -18411,7 +18411,7 @@
         },
         {
           "name": "screen_eps_yearly",
-          "type": "Bool",
+          "type": "Nullable(Bool)",
           "comment": "From screener_ratings",
           "id": "sigmarail.field.screener_ratings_daily.screen_eps_yearly.screen_eps_yearly",
           "classification": "sharadar_derived",
@@ -18427,7 +18427,7 @@
         },
         {
           "name": "screen_eps_quarterly",
-          "type": "Bool",
+          "type": "Nullable(Bool)",
           "comment": "From screener_ratings",
           "id": "sigmarail.field.screener_ratings_daily.screen_eps_quarterly.screen_eps_quarterly",
           "classification": "sharadar_derived",
@@ -18443,7 +18443,7 @@
         },
         {
           "name": "screen_revenue_yearly",
-          "type": "Bool",
+          "type": "Nullable(Bool)",
           "comment": "From screener_ratings",
           "id": "sigmarail.field.screener_ratings_daily.screen_revenue_yearly.screen_revenue_yearly",
           "classification": "sharadar_derived",
@@ -18459,7 +18459,7 @@
         },
         {
           "name": "screen_revenue_quarterly",
-          "type": "Bool",
+          "type": "Nullable(Bool)",
           "comment": "From screener_ratings",
           "id": "sigmarail.field.screener_ratings_daily.screen_revenue_quarterly.screen_revenue_quarterly",
           "classification": "sharadar_derived",
@@ -18475,7 +18475,7 @@
         },
         {
           "name": "screen_combo_yearly",
-          "type": "Bool",
+          "type": "Nullable(Bool)",
           "comment": "From screener_ratings",
           "id": "sigmarail.field.screener_ratings_daily.screen_combo_yearly.screen_combo_yearly",
           "classification": "sharadar_derived",
@@ -18491,7 +18491,7 @@
         },
         {
           "name": "screen_combo_quarterly",
-          "type": "Bool",
+          "type": "Nullable(Bool)",
           "comment": "From screener_ratings",
           "id": "sigmarail.field.screener_ratings_daily.screen_combo_quarterly.screen_combo_quarterly",
           "classification": "sharadar_derived",
@@ -18523,7 +18523,7 @@
         },
         {
           "name": "has_vcp_setup",
-          "type": "Bool",
+          "type": "Nullable(Bool)",
           "comment": "From screener_ratings",
           "id": "sigmarail.field.screener_ratings_daily.has_vcp_setup.has_vcp_setup",
           "classification": "sharadar_derived",
@@ -18539,7 +18539,7 @@
         },
         {
           "name": "has_vcp_breakout",
-          "type": "Bool",
+          "type": "Nullable(Bool)",
           "comment": "From screener_ratings",
           "id": "sigmarail.field.screener_ratings_daily.has_vcp_breakout.has_vcp_breakout",
           "classification": "sharadar_derived",
@@ -18555,7 +18555,7 @@
         },
         {
           "name": "is_bull_market",
-          "type": "Bool",
+          "type": "Nullable(Bool)",
           "comment": "From screener_ratings",
           "id": "sigmarail.field.screener_ratings_daily.is_bull_market.is_bull_market",
           "classification": "sharadar_derived",
@@ -18571,7 +18571,7 @@
         },
         {
           "name": "is_leading_industry",
-          "type": "Bool",
+          "type": "Nullable(Bool)",
           "comment": "From screener_ratings",
           "id": "sigmarail.field.screener_ratings_daily.is_leading_industry.is_leading_industry",
           "classification": "sharadar_derived",
@@ -18587,7 +18587,7 @@
         },
         {
           "name": "is_stage_2_advancing",
-          "type": "Bool",
+          "type": "Nullable(Bool)",
           "comment": "From screener_ratings",
           "id": "sigmarail.field.screener_ratings_daily.is_stage_2_advancing.is_stage_2_advancing",
           "classification": "sharadar_derived",
@@ -18603,7 +18603,7 @@
         },
         {
           "name": "accumulation_distribution_rating",
-          "type": "UInt8",
+          "type": "Nullable(UInt8)",
           "comment": "From accumulation_distribution_rating",
           "id": "sigmarail.field.screener_ratings_daily.accumulation_distribution_rating.accumulation_distribution_rating",
           "classification": "sharadar_derived",
@@ -18619,7 +18619,7 @@
         },
         {
           "name": "volume_score",
-          "type": "Float32",
+          "type": "Nullable(Float32)",
           "comment": "ADR volume_score",
           "id": "sigmarail.field.screener_ratings_daily.volume_score.volume_score",
           "classification": "sharadar_derived",
@@ -18635,7 +18635,7 @@
         },
         {
           "name": "pocket_pivot_score",
-          "type": "Float32",
+          "type": "Nullable(Float32)",
           "comment": "ADR pocket_pivot_score",
           "id": "sigmarail.field.screener_ratings_daily.pocket_pivot_score.pocket_pivot_score",
           "classification": "sharadar_derived",
@@ -18651,7 +18651,7 @@
         },
         {
           "name": "volume_ratio_score",
-          "type": "Float32",
+          "type": "Nullable(Float32)",
           "comment": "ADR volume_ratio_score",
           "id": "sigmarail.field.screener_ratings_daily.volume_ratio_score.volume_ratio_score",
           "classification": "sharadar_derived",
@@ -18667,7 +18667,7 @@
         },
         {
           "name": "obv_score",
-          "type": "Float32",
+          "type": "Nullable(Float32)",
           "comment": "ADR obv_score",
           "id": "sigmarail.field.screener_ratings_daily.obv_score.obv_score",
           "classification": "sharadar_derived",

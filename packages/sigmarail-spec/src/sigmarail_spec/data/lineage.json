@@ -2629,7 +2629,7 @@
             "tickers"
           ],
           "name": "mrt_roa",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -2643,7 +2643,7 @@
             "tickers"
           ],
           "name": "mrt_roe",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -2657,7 +2657,7 @@
             "tickers"
           ],
           "name": "mrt_roic",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -2671,7 +2671,7 @@
             "tickers"
           ],
           "name": "mrt_revenue",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -2685,7 +2685,7 @@
             "tickers"
           ],
           "name": "mrt_gp",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -2699,7 +2699,7 @@
             "tickers"
           ],
           "name": "mrt_ebit",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -2713,7 +2713,7 @@
             "tickers"
           ],
           "name": "mrt_ebitda",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -2727,7 +2727,7 @@
             "tickers"
           ],
           "name": "mrt_netinccmn",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -2741,7 +2741,7 @@
             "tickers"
           ],
           "name": "mrt_epsdil",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -2755,7 +2755,7 @@
             "tickers"
           ],
           "name": "mrt_fcf",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -2769,7 +2769,7 @@
             "tickers"
           ],
           "name": "mrt_assetsavg",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -2783,7 +2783,7 @@
             "tickers"
           ],
           "name": "mrt_equityavg",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -2797,7 +2797,7 @@
             "tickers"
           ],
           "name": "mrt_invcapavg",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -2811,7 +2811,7 @@
             "tickers"
           ],
           "name": "mrt_currentratio",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -2825,7 +2825,7 @@
             "tickers"
           ],
           "name": "mrt_de",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -2839,7 +2839,7 @@
             "tickers"
           ],
           "name": "mrt_grossmargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -2853,7 +2853,7 @@
             "tickers"
           ],
           "name": "mrt_netmargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -2867,7 +2867,7 @@
             "tickers"
           ],
           "name": "mrt_roa_yoy_growth",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -2881,7 +2881,7 @@
             "tickers"
           ],
           "name": "mrt_roe_yoy_growth",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -2895,7 +2895,7 @@
             "tickers"
           ],
           "name": "mrt_roic_yoy_growth",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3217,7 +3217,7 @@
             "tickers"
           ],
           "name": "mrq_revenue",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3231,7 +3231,7 @@
             "tickers"
           ],
           "name": "mrq_gp",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3245,7 +3245,7 @@
             "tickers"
           ],
           "name": "mrq_ebit",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3259,7 +3259,7 @@
             "tickers"
           ],
           "name": "mrq_ebitda",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3273,7 +3273,7 @@
             "tickers"
           ],
           "name": "mrq_netinccmn",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3287,7 +3287,7 @@
             "tickers"
           ],
           "name": "mrq_epsdil",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3301,7 +3301,7 @@
             "tickers"
           ],
           "name": "mrq_grossmargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3315,7 +3315,7 @@
             "tickers"
           ],
           "name": "mrq_netmargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3329,7 +3329,7 @@
             "tickers"
           ],
           "name": "mrq_ebitdamargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3343,7 +3343,7 @@
             "tickers"
           ],
           "name": "mrq_currentratio",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3357,7 +3357,7 @@
             "tickers"
           ],
           "name": "mrq_de",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3371,7 +3371,7 @@
             "tickers"
           ],
           "name": "mrq_fcf",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3469,7 +3469,7 @@
             "tickers"
           ],
           "name": "arq_revenue",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3483,7 +3483,7 @@
             "tickers"
           ],
           "name": "arq_gp",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3497,7 +3497,7 @@
             "tickers"
           ],
           "name": "arq_ebit",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3511,7 +3511,7 @@
             "tickers"
           ],
           "name": "arq_ebitda",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3525,7 +3525,7 @@
             "tickers"
           ],
           "name": "arq_netinccmn",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3539,7 +3539,7 @@
             "tickers"
           ],
           "name": "arq_epsdil",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3553,7 +3553,7 @@
             "tickers"
           ],
           "name": "arq_fcf",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3567,7 +3567,7 @@
             "tickers"
           ],
           "name": "arq_grossmargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3581,7 +3581,7 @@
             "tickers"
           ],
           "name": "arq_netmargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3595,7 +3595,7 @@
             "tickers"
           ],
           "name": "arq_ebitdamargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3609,7 +3609,7 @@
             "tickers"
           ],
           "name": "arq_currentratio",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3623,7 +3623,7 @@
             "tickers"
           ],
           "name": "arq_de",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3637,7 +3637,7 @@
             "tickers"
           ],
           "name": "arq_revenue_growth_yoy",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3651,7 +3651,7 @@
             "tickers"
           ],
           "name": "arq_eps_growth_yoy",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3665,7 +3665,7 @@
             "tickers"
           ],
           "name": "arq_fcf_growth_yoy",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3679,7 +3679,7 @@
             "tickers"
           ],
           "name": "arq_netincome_growth_yoy",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3833,7 +3833,7 @@
             "tickers"
           ],
           "name": "mry_revenue",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3847,7 +3847,7 @@
             "tickers"
           ],
           "name": "mry_gp",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3861,7 +3861,7 @@
             "tickers"
           ],
           "name": "mry_ebit",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3875,7 +3875,7 @@
             "tickers"
           ],
           "name": "mry_ebitda",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3889,7 +3889,7 @@
             "tickers"
           ],
           "name": "mry_netinccmn",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3903,7 +3903,7 @@
             "tickers"
           ],
           "name": "mry_epsdil",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3917,7 +3917,7 @@
             "tickers"
           ],
           "name": "mry_fcf",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3931,7 +3931,7 @@
             "tickers"
           ],
           "name": "mry_dps",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3945,7 +3945,7 @@
             "tickers"
           ],
           "name": "mry_grossmargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3959,7 +3959,7 @@
             "tickers"
           ],
           "name": "mry_netmargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3973,7 +3973,7 @@
             "tickers"
           ],
           "name": "mry_ebitdamargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -3987,7 +3987,7 @@
             "tickers"
           ],
           "name": "mry_revenue_yoy_growth",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -4085,7 +4085,7 @@
             "tickers"
           ],
           "name": "ary_revenue",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -4099,7 +4099,7 @@
             "tickers"
           ],
           "name": "ary_gp",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -4113,7 +4113,7 @@
             "tickers"
           ],
           "name": "ary_ebit",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -4127,7 +4127,7 @@
             "tickers"
           ],
           "name": "ary_ebitda",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -4141,7 +4141,7 @@
             "tickers"
           ],
           "name": "ary_netinccmn",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -4155,7 +4155,7 @@
             "tickers"
           ],
           "name": "ary_epsdil",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -4169,7 +4169,7 @@
             "tickers"
           ],
           "name": "ary_fcf",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -4183,7 +4183,7 @@
             "tickers"
           ],
           "name": "ary_dps",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -4197,7 +4197,7 @@
             "tickers"
           ],
           "name": "ary_grossmargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -4211,7 +4211,7 @@
             "tickers"
           ],
           "name": "ary_netmargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -4225,7 +4225,7 @@
             "tickers"
           ],
           "name": "ary_ebitdamargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -4239,7 +4239,7 @@
             "tickers"
           ],
           "name": "ary_currentratio",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -4253,7 +4253,7 @@
             "tickers"
           ],
           "name": "ary_de",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -4267,7 +4267,7 @@
             "tickers"
           ],
           "name": "ary_revenue_yoy_growth",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -13715,7 +13715,7 @@
             "tickers"
           ],
           "name": "mrt_roa",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -13729,7 +13729,7 @@
             "tickers"
           ],
           "name": "mrt_roe",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -13743,7 +13743,7 @@
             "tickers"
           ],
           "name": "mrt_roic",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -13757,7 +13757,7 @@
             "tickers"
           ],
           "name": "mrt_revenue",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -13771,7 +13771,7 @@
             "tickers"
           ],
           "name": "mrt_gp",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -13785,7 +13785,7 @@
             "tickers"
           ],
           "name": "mrt_ebit",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -13799,7 +13799,7 @@
             "tickers"
           ],
           "name": "mrt_ebitda",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -13813,7 +13813,7 @@
             "tickers"
           ],
           "name": "mrt_netinccmn",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -13827,7 +13827,7 @@
             "tickers"
           ],
           "name": "mrt_epsdil",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -13841,7 +13841,7 @@
             "tickers"
           ],
           "name": "mrt_fcf",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -13855,7 +13855,7 @@
             "tickers"
           ],
           "name": "mrt_assetsavg",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -13869,7 +13869,7 @@
             "tickers"
           ],
           "name": "mrt_equityavg",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -13883,7 +13883,7 @@
             "tickers"
           ],
           "name": "mrt_invcapavg",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -13897,7 +13897,7 @@
             "tickers"
           ],
           "name": "mrt_currentratio",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -13911,7 +13911,7 @@
             "tickers"
           ],
           "name": "mrt_de",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -13925,7 +13925,7 @@
             "tickers"
           ],
           "name": "mrt_grossmargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -13939,7 +13939,7 @@
             "tickers"
           ],
           "name": "mrt_netmargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -13953,7 +13953,7 @@
             "tickers"
           ],
           "name": "mrt_roa_yoy_growth",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -13967,7 +13967,7 @@
             "tickers"
           ],
           "name": "mrt_roe_yoy_growth",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -13981,7 +13981,7 @@
             "tickers"
           ],
           "name": "mrt_roic_yoy_growth",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14303,7 +14303,7 @@
             "tickers"
           ],
           "name": "mrq_revenue",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14317,7 +14317,7 @@
             "tickers"
           ],
           "name": "mrq_gp",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14331,7 +14331,7 @@
             "tickers"
           ],
           "name": "mrq_ebit",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14345,7 +14345,7 @@
             "tickers"
           ],
           "name": "mrq_ebitda",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14359,7 +14359,7 @@
             "tickers"
           ],
           "name": "mrq_netinccmn",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14373,7 +14373,7 @@
             "tickers"
           ],
           "name": "mrq_epsdil",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14387,7 +14387,7 @@
             "tickers"
           ],
           "name": "mrq_grossmargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14401,7 +14401,7 @@
             "tickers"
           ],
           "name": "mrq_netmargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14415,7 +14415,7 @@
             "tickers"
           ],
           "name": "mrq_ebitdamargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14429,7 +14429,7 @@
             "tickers"
           ],
           "name": "mrq_currentratio",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14443,7 +14443,7 @@
             "tickers"
           ],
           "name": "mrq_de",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14457,7 +14457,7 @@
             "tickers"
           ],
           "name": "mrq_fcf",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14555,7 +14555,7 @@
             "tickers"
           ],
           "name": "arq_revenue",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14569,7 +14569,7 @@
             "tickers"
           ],
           "name": "arq_gp",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14583,7 +14583,7 @@
             "tickers"
           ],
           "name": "arq_ebit",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14597,7 +14597,7 @@
             "tickers"
           ],
           "name": "arq_ebitda",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14611,7 +14611,7 @@
             "tickers"
           ],
           "name": "arq_netinccmn",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14625,7 +14625,7 @@
             "tickers"
           ],
           "name": "arq_epsdil",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14639,7 +14639,7 @@
             "tickers"
           ],
           "name": "arq_fcf",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14653,7 +14653,7 @@
             "tickers"
           ],
           "name": "arq_grossmargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14667,7 +14667,7 @@
             "tickers"
           ],
           "name": "arq_netmargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14681,7 +14681,7 @@
             "tickers"
           ],
           "name": "arq_ebitdamargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14695,7 +14695,7 @@
             "tickers"
           ],
           "name": "arq_currentratio",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14709,7 +14709,7 @@
             "tickers"
           ],
           "name": "arq_de",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14723,7 +14723,7 @@
             "tickers"
           ],
           "name": "arq_revenue_growth_yoy",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14737,7 +14737,7 @@
             "tickers"
           ],
           "name": "arq_eps_growth_yoy",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14751,7 +14751,7 @@
             "tickers"
           ],
           "name": "arq_fcf_growth_yoy",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14765,7 +14765,7 @@
             "tickers"
           ],
           "name": "arq_netincome_growth_yoy",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14919,7 +14919,7 @@
             "tickers"
           ],
           "name": "mry_revenue",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14933,7 +14933,7 @@
             "tickers"
           ],
           "name": "mry_gp",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14947,7 +14947,7 @@
             "tickers"
           ],
           "name": "mry_ebit",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14961,7 +14961,7 @@
             "tickers"
           ],
           "name": "mry_ebitda",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14975,7 +14975,7 @@
             "tickers"
           ],
           "name": "mry_netinccmn",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -14989,7 +14989,7 @@
             "tickers"
           ],
           "name": "mry_epsdil",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -15003,7 +15003,7 @@
             "tickers"
           ],
           "name": "mry_fcf",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -15017,7 +15017,7 @@
             "tickers"
           ],
           "name": "mry_dps",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -15031,7 +15031,7 @@
             "tickers"
           ],
           "name": "mry_grossmargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -15045,7 +15045,7 @@
             "tickers"
           ],
           "name": "mry_netmargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -15059,7 +15059,7 @@
             "tickers"
           ],
           "name": "mry_ebitdamargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -15073,7 +15073,7 @@
             "tickers"
           ],
           "name": "mry_revenue_yoy_growth",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -15171,7 +15171,7 @@
             "tickers"
           ],
           "name": "ary_revenue",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -15185,7 +15185,7 @@
             "tickers"
           ],
           "name": "ary_gp",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -15199,7 +15199,7 @@
             "tickers"
           ],
           "name": "ary_ebit",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -15213,7 +15213,7 @@
             "tickers"
           ],
           "name": "ary_ebitda",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -15227,7 +15227,7 @@
             "tickers"
           ],
           "name": "ary_netinccmn",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -15241,7 +15241,7 @@
             "tickers"
           ],
           "name": "ary_epsdil",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -15255,7 +15255,7 @@
             "tickers"
           ],
           "name": "ary_fcf",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -15269,7 +15269,7 @@
             "tickers"
           ],
           "name": "ary_dps",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -15283,7 +15283,7 @@
             "tickers"
           ],
           "name": "ary_grossmargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -15297,7 +15297,7 @@
             "tickers"
           ],
           "name": "ary_netmargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -15311,7 +15311,7 @@
             "tickers"
           ],
           "name": "ary_ebitdamargin",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -15325,7 +15325,7 @@
             "tickers"
           ],
           "name": "ary_currentratio",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -15339,7 +15339,7 @@
             "tickers"
           ],
           "name": "ary_de",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -15353,7 +15353,7 @@
             "tickers"
           ],
           "name": "ary_revenue_yoy_growth",
-          "type": "Float64"
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
@@ -17909,7 +17909,7 @@
             "tickers"
           ],
           "name": "growth_rating",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -17925,7 +17925,7 @@
             "tickers"
           ],
           "name": "valuation_rating",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -17941,7 +17941,7 @@
             "tickers"
           ],
           "name": "health_rating",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -17957,11 +17957,11 @@
             "tickers"
           ],
           "name": "profitability_rating",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Dividend quality rating (0-100) - Yield, payout ratio, growth consistency",
+          "comment": "Dividend quality rating (0-100) - Yield, payout ratio, growth consistency; not computed yet, so NULL",
           "id": "sigmarail.field.screener_ratings.dividend_rating.dividend_rating",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17973,7 +17973,7 @@
             "tickers"
           ],
           "name": "dividend_rating",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -17989,11 +17989,11 @@
             "tickers"
           ],
           "name": "high_growth_momentum_rating",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Average of 5 core ratings (0-100) - growth, valuation, health, profitability, dividend; excludes high_growth_momentum (specialty rating)",
+          "comment": "Average of 5 core ratings (0-100) - growth, valuation, health, profitability, dividend; excludes high_growth_momentum (specialty rating); the uncomputed dividend pillar counts 0; NULL when any other pillar is NULL",
           "id": "sigmarail.field.screener_ratings.fundamental_composite.fundamental_composite",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -18005,7 +18005,7 @@
             "tickers"
           ],
           "name": "fundamental_composite",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -18021,7 +18021,7 @@
             "tickers"
           ],
           "name": "weinstein_score",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -18037,7 +18037,7 @@
             "tickers"
           ],
           "name": "oneil_score",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -18053,7 +18053,7 @@
             "tickers"
           ],
           "name": "minervini_score",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -18085,7 +18085,7 @@
             "tickers"
           ],
           "name": "classification",
-          "type": "Enum8('STRONG_BUY' = 1, 'BUY' = 2, 'WATCHLIST' = 3, 'MONITOR' = 4, 'AVOID' = 5)"
+          "type": "Nullable(Enum8('STRONG_BUY' = 1, 'BUY' = 2, 'WATCHLIST' = 3, 'MONITOR' = 4, 'AVOID' = 5))"
         },
         {
           "classification": "sharadar_derived",
@@ -18101,7 +18101,7 @@
             "tickers"
           ],
           "name": "screen_eps_yearly",
-          "type": "Bool"
+          "type": "Nullable(Bool)"
         },
         {
           "classification": "sharadar_derived",
@@ -18117,7 +18117,7 @@
             "tickers"
           ],
           "name": "screen_eps_quarterly",
-          "type": "Bool"
+          "type": "Nullable(Bool)"
         },
         {
           "classification": "sharadar_derived",
@@ -18133,7 +18133,7 @@
             "tickers"
           ],
           "name": "screen_revenue_yearly",
-          "type": "Bool"
+          "type": "Nullable(Bool)"
         },
         {
           "classification": "sharadar_derived",
@@ -18149,7 +18149,7 @@
             "tickers"
           ],
           "name": "screen_revenue_quarterly",
-          "type": "Bool"
+          "type": "Nullable(Bool)"
         },
         {
           "classification": "sharadar_derived",
@@ -18165,7 +18165,7 @@
             "tickers"
           ],
           "name": "screen_combo_yearly",
-          "type": "Bool"
+          "type": "Nullable(Bool)"
         },
         {
           "classification": "sharadar_derived",
@@ -18181,7 +18181,7 @@
             "tickers"
           ],
           "name": "screen_combo_quarterly",
-          "type": "Bool"
+          "type": "Nullable(Bool)"
         },
         {
           "classification": "sharadar_derived",
@@ -18213,7 +18213,7 @@
             "tickers"
           ],
           "name": "has_vcp_setup",
-          "type": "Bool"
+          "type": "Nullable(Bool)"
         },
         {
           "classification": "sharadar_derived",
@@ -18229,7 +18229,7 @@
             "tickers"
           ],
           "name": "has_vcp_breakout",
-          "type": "Bool"
+          "type": "Nullable(Bool)"
         },
         {
           "classification": "sharadar_derived",
@@ -18245,7 +18245,7 @@
             "tickers"
           ],
           "name": "is_bull_market",
-          "type": "Bool"
+          "type": "Nullable(Bool)"
         },
         {
           "classification": "sharadar_derived",
@@ -18261,7 +18261,7 @@
             "tickers"
           ],
           "name": "is_leading_industry",
-          "type": "Bool"
+          "type": "Nullable(Bool)"
         },
         {
           "classification": "sharadar_derived",
@@ -18277,7 +18277,7 @@
             "tickers"
           ],
           "name": "is_stage_2_advancing",
-          "type": "Bool"
+          "type": "Nullable(Bool)"
         },
         {
           "classification": "operational_metadata",
@@ -18379,7 +18379,7 @@
             "tickers"
           ],
           "name": "technical_rating",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -18395,7 +18395,7 @@
             "tickers"
           ],
           "name": "setup_quality_rating",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -18411,7 +18411,7 @@
             "tickers"
           ],
           "name": "technical_composite",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -18427,7 +18427,7 @@
             "tickers"
           ],
           "name": "growth_rating",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -18443,7 +18443,7 @@
             "tickers"
           ],
           "name": "valuation_rating",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -18459,7 +18459,7 @@
             "tickers"
           ],
           "name": "health_rating",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -18475,7 +18475,7 @@
             "tickers"
           ],
           "name": "profitability_rating",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -18491,7 +18491,7 @@
             "tickers"
           ],
           "name": "dividend_rating",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -18507,7 +18507,7 @@
             "tickers"
           ],
           "name": "high_growth_momentum_rating",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -18523,7 +18523,7 @@
             "tickers"
           ],
           "name": "fundamental_composite",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -18539,7 +18539,7 @@
             "tickers"
           ],
           "name": "weinstein_score",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -18555,7 +18555,7 @@
             "tickers"
           ],
           "name": "oneil_score",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -18571,7 +18571,7 @@
             "tickers"
           ],
           "name": "minervini_score",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -18603,7 +18603,7 @@
             "tickers"
           ],
           "name": "classification",
-          "type": "Enum8('STRONG_BUY' = 1, 'BUY' = 2, 'WATCHLIST' = 3, 'MONITOR' = 4, 'AVOID' = 5)"
+          "type": "Nullable(Enum8('STRONG_BUY' = 1, 'BUY' = 2, 'WATCHLIST' = 3, 'MONITOR' = 4, 'AVOID' = 5))"
         },
         {
           "classification": "sharadar_derived",
@@ -18619,7 +18619,7 @@
             "tickers"
           ],
           "name": "screen_eps_yearly",
-          "type": "Bool"
+          "type": "Nullable(Bool)"
         },
         {
           "classification": "sharadar_derived",
@@ -18635,7 +18635,7 @@
             "tickers"
           ],
           "name": "screen_eps_quarterly",
-          "type": "Bool"
+          "type": "Nullable(Bool)"
         },
         {
           "classification": "sharadar_derived",
@@ -18651,7 +18651,7 @@
             "tickers"
           ],
           "name": "screen_revenue_yearly",
-          "type": "Bool"
+          "type": "Nullable(Bool)"
         },
         {
           "classification": "sharadar_derived",
@@ -18667,7 +18667,7 @@
             "tickers"
           ],
           "name": "screen_revenue_quarterly",
-          "type": "Bool"
+          "type": "Nullable(Bool)"
         },
         {
           "classification": "sharadar_derived",
@@ -18683,7 +18683,7 @@
             "tickers"
           ],
           "name": "screen_combo_yearly",
-          "type": "Bool"
+          "type": "Nullable(Bool)"
         },
         {
           "classification": "sharadar_derived",
@@ -18699,7 +18699,7 @@
             "tickers"
           ],
           "name": "screen_combo_quarterly",
-          "type": "Bool"
+          "type": "Nullable(Bool)"
         },
         {
           "classification": "sharadar_derived",
@@ -18731,7 +18731,7 @@
             "tickers"
           ],
           "name": "has_vcp_setup",
-          "type": "Bool"
+          "type": "Nullable(Bool)"
         },
         {
           "classification": "sharadar_derived",
@@ -18747,7 +18747,7 @@
             "tickers"
           ],
           "name": "has_vcp_breakout",
-          "type": "Bool"
+          "type": "Nullable(Bool)"
         },
         {
           "classification": "sharadar_derived",
@@ -18763,7 +18763,7 @@
             "tickers"
           ],
           "name": "is_bull_market",
-          "type": "Bool"
+          "type": "Nullable(Bool)"
         },
         {
           "classification": "sharadar_derived",
@@ -18779,7 +18779,7 @@
             "tickers"
           ],
           "name": "is_leading_industry",
-          "type": "Bool"
+          "type": "Nullable(Bool)"
         },
         {
           "classification": "sharadar_derived",
@@ -18795,7 +18795,7 @@
             "tickers"
           ],
           "name": "is_stage_2_advancing",
-          "type": "Bool"
+          "type": "Nullable(Bool)"
         },
         {
           "classification": "sharadar_derived",
@@ -18811,7 +18811,7 @@
             "tickers"
           ],
           "name": "accumulation_distribution_rating",
-          "type": "UInt8"
+          "type": "Nullable(UInt8)"
         },
         {
           "classification": "sharadar_derived",
@@ -18827,7 +18827,7 @@
             "tickers"
           ],
           "name": "volume_score",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -18843,7 +18843,7 @@
             "tickers"
           ],
           "name": "pocket_pivot_score",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -18859,7 +18859,7 @@
             "tickers"
           ],
           "name": "volume_ratio_score",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -18875,7 +18875,7 @@
             "tickers"
           ],
           "name": "obv_score",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "operational_metadata",

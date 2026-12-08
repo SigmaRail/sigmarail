@@ -55,6 +55,8 @@ Coverage: 1997-12-31 onward, with future-dated rows for announced actions. The l
 
 Indexed by `dimension` (6 values: as-reported and most-recent, by quarter, trailing twelve months and year) and `calendardate` (1990-06-30 onward). `reportperiod` is the fiscal period end. Production `sf1` has no `datekey` column.
 
+A ticker-date with no SF1 value (a fund, a filer without that dimension, or a field SF1 leaves empty) is NULL in `daily_fundamentals` and `screener_fundamentals_daily`, and every rating, score and flag in `screener_ratings` and `screener_ratings_daily` that reads it is NULL too, never 0 ([ADR 0003](../adr/0003-three-valued-logic.md), #508). A reported zero stays 0. `dividend_rating` is not computed yet, so it is always NULL; `fundamental_composite` still counts that pillar as 0, as it always has.
+
 ## Five-minute bars
 
 Two vendors supply five-minute bars, stored as delivered in `ext_price_5m` ([INTRADAY_BARS.md](../INTRADAY_BARS.md)). Neither is a source of daily bars. Measured on 2026-11-30:

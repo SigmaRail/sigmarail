@@ -21,7 +21,7 @@
       "name": "arq_currentratio",
       "sql": "screener_fundamentals_daily.arq_currentratio",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "arq_de",
@@ -43,7 +43,7 @@
       "name": "arq_de",
       "sql": "screener_fundamentals_daily.arq_de",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "arq_ebit",
@@ -65,7 +65,7 @@
       "name": "arq_ebit",
       "sql": "screener_fundamentals_daily.arq_ebit",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "arq_ebitda",
@@ -87,7 +87,7 @@
       "name": "arq_ebitda",
       "sql": "screener_fundamentals_daily.arq_ebitda",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "arq_ebitdamargin",
@@ -109,7 +109,7 @@
       "name": "arq_ebitdamargin",
       "sql": "screener_fundamentals_daily.arq_ebitdamargin",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "arq_eps_acceleration_q2",
@@ -219,7 +219,7 @@
       "name": "arq_eps_growth_yoy",
       "sql": "screener_fundamentals_daily.arq_eps_growth_yoy",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "arq_epsdil",
@@ -241,7 +241,7 @@
       "name": "arq_epsdil",
       "sql": "screener_fundamentals_daily.arq_epsdil",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "arq_fcf",
@@ -263,7 +263,7 @@
       "name": "arq_fcf",
       "sql": "screener_fundamentals_daily.arq_fcf",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "arq_fcf_growth_yoy",
@@ -285,7 +285,7 @@
       "name": "arq_fcf_growth_yoy",
       "sql": "screener_fundamentals_daily.arq_fcf_growth_yoy",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "arq_gp",
@@ -307,7 +307,7 @@
       "name": "arq_gp",
       "sql": "screener_fundamentals_daily.arq_gp",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "arq_grossmargin",
@@ -329,7 +329,7 @@
       "name": "arq_grossmargin",
       "sql": "screener_fundamentals_daily.arq_grossmargin",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "arq_netinccmn",
@@ -351,7 +351,7 @@
       "name": "arq_netinccmn",
       "sql": "screener_fundamentals_daily.arq_netinccmn",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "arq_netincome_growth_yoy",
@@ -373,7 +373,7 @@
       "name": "arq_netincome_growth_yoy",
       "sql": "screener_fundamentals_daily.arq_netincome_growth_yoy",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "arq_netmargin",
@@ -395,7 +395,7 @@
       "name": "arq_netmargin",
       "sql": "screener_fundamentals_daily.arq_netmargin",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "arq_pmi_up_q2",
@@ -461,7 +461,7 @@
       "name": "arq_revenue",
       "sql": "screener_fundamentals_daily.arq_revenue",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "arq_revenue_acceleration_q2",
@@ -571,7 +571,7 @@
       "name": "arq_revenue_growth_yoy",
       "sql": "screener_fundamentals_daily.arq_revenue_growth_yoy",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "art_capex",
@@ -1033,7 +1033,7 @@
       "name": "ary_currentratio",
       "sql": "screener_fundamentals_daily.ary_currentratio",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "ary_de",
@@ -1055,7 +1055,7 @@
       "name": "ary_de",
       "sql": "screener_fundamentals_daily.ary_de",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "ary_dps",
@@ -1077,7 +1077,7 @@
       "name": "ary_dps",
       "sql": "screener_fundamentals_daily.ary_dps",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "ary_ebit",
@@ -1099,7 +1099,7 @@
       "name": "ary_ebit",
       "sql": "screener_fundamentals_daily.ary_ebit",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "ary_ebitda",
@@ -1121,7 +1121,7 @@
       "name": "ary_ebitda",
       "sql": "screener_fundamentals_daily.ary_ebitda",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "ary_ebitdamargin",
@@ -1143,7 +1143,7 @@
       "name": "ary_ebitdamargin",
       "sql": "screener_fundamentals_daily.ary_ebitdamargin",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "ary_ebitdamargin_industry_rank",
@@ -1275,7 +1275,7 @@
       "name": "ary_epsdil",
       "sql": "screener_fundamentals_daily.ary_epsdil",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "ary_fcf",
@@ -1297,7 +1297,7 @@
       "name": "ary_fcf",
       "sql": "screener_fundamentals_daily.ary_fcf",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "ary_gp",
@@ -1319,7 +1319,7 @@
       "name": "ary_gp",
       "sql": "screener_fundamentals_daily.ary_gp",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "ary_grossmargin",
@@ -1341,7 +1341,7 @@
       "name": "ary_grossmargin",
       "sql": "screener_fundamentals_daily.ary_grossmargin",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "ary_netinccmn",
@@ -1363,7 +1363,7 @@
       "name": "ary_netinccmn",
       "sql": "screener_fundamentals_daily.ary_netinccmn",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "ary_netmargin",
@@ -1385,7 +1385,7 @@
       "name": "ary_netmargin",
       "sql": "screener_fundamentals_daily.ary_netmargin",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "ary_netmargin_industry_rank",
@@ -1451,7 +1451,7 @@
       "name": "ary_revenue",
       "sql": "screener_fundamentals_daily.ary_revenue",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "ary_revenue_acceleration_fy",
@@ -1517,7 +1517,7 @@
       "name": "ary_revenue_yoy_growth",
       "sql": "screener_fundamentals_daily.ary_revenue_yoy_growth",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "ary_revenue_yoy_growth_industry_rank",
@@ -1677,7 +1677,7 @@
       "name": "mrq_currentratio",
       "sql": "screener_fundamentals_daily.mrq_currentratio",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrq_de",
@@ -1699,7 +1699,7 @@
       "name": "mrq_de",
       "sql": "screener_fundamentals_daily.mrq_de",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrq_ebit",
@@ -1721,7 +1721,7 @@
       "name": "mrq_ebit",
       "sql": "screener_fundamentals_daily.mrq_ebit",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrq_ebitda",
@@ -1743,7 +1743,7 @@
       "name": "mrq_ebitda",
       "sql": "screener_fundamentals_daily.mrq_ebitda",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrq_ebitdamargin",
@@ -1765,7 +1765,7 @@
       "name": "mrq_ebitdamargin",
       "sql": "screener_fundamentals_daily.mrq_ebitdamargin",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrq_ebitdamargin_industry_rank",
@@ -1831,7 +1831,7 @@
       "name": "mrq_epsdil",
       "sql": "screener_fundamentals_daily.mrq_epsdil",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrq_fcf",
@@ -1853,7 +1853,7 @@
       "name": "mrq_fcf",
       "sql": "screener_fundamentals_daily.mrq_fcf",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrq_gp",
@@ -1875,7 +1875,7 @@
       "name": "mrq_gp",
       "sql": "screener_fundamentals_daily.mrq_gp",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrq_grossmargin",
@@ -1897,7 +1897,7 @@
       "name": "mrq_grossmargin",
       "sql": "screener_fundamentals_daily.mrq_grossmargin",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrq_grossmargin_industry_rank",
@@ -1963,7 +1963,7 @@
       "name": "mrq_netinccmn",
       "sql": "screener_fundamentals_daily.mrq_netinccmn",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrq_netmargin",
@@ -1985,7 +1985,7 @@
       "name": "mrq_netmargin",
       "sql": "screener_fundamentals_daily.mrq_netmargin",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrq_netmargin_industry_rank",
@@ -2051,7 +2051,7 @@
       "name": "mrq_revenue",
       "sql": "screener_fundamentals_daily.mrq_revenue",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrt_assetsavg",
@@ -2073,7 +2073,7 @@
       "name": "mrt_assetsavg",
       "sql": "screener_fundamentals_daily.mrt_assetsavg",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrt_capex",
@@ -2293,7 +2293,7 @@
       "name": "mrt_currentratio",
       "sql": "screener_fundamentals_daily.mrt_currentratio",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrt_de",
@@ -2315,7 +2315,7 @@
       "name": "mrt_de",
       "sql": "screener_fundamentals_daily.mrt_de",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrt_depamor",
@@ -2359,7 +2359,7 @@
       "name": "mrt_ebit",
       "sql": "screener_fundamentals_daily.mrt_ebit",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrt_ebitda",
@@ -2381,7 +2381,7 @@
       "name": "mrt_ebitda",
       "sql": "screener_fundamentals_daily.mrt_ebitda",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrt_epsdil",
@@ -2403,7 +2403,7 @@
       "name": "mrt_epsdil",
       "sql": "screener_fundamentals_daily.mrt_epsdil",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrt_equityavg",
@@ -2425,7 +2425,7 @@
       "name": "mrt_equityavg",
       "sql": "screener_fundamentals_daily.mrt_equityavg",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrt_fcf",
@@ -2447,7 +2447,7 @@
       "name": "mrt_fcf",
       "sql": "screener_fundamentals_daily.mrt_fcf",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrt_fcf_margin",
@@ -2557,7 +2557,7 @@
       "name": "mrt_gp",
       "sql": "screener_fundamentals_daily.mrt_gp",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrt_grossmargin",
@@ -2579,7 +2579,7 @@
       "name": "mrt_grossmargin",
       "sql": "screener_fundamentals_daily.mrt_grossmargin",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrt_invcapavg",
@@ -2601,7 +2601,7 @@
       "name": "mrt_invcapavg",
       "sql": "screener_fundamentals_daily.mrt_invcapavg",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrt_ncfo",
@@ -2645,7 +2645,7 @@
       "name": "mrt_netinccmn",
       "sql": "screener_fundamentals_daily.mrt_netinccmn",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrt_netmargin",
@@ -2667,7 +2667,7 @@
       "name": "mrt_netmargin",
       "sql": "screener_fundamentals_daily.mrt_netmargin",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrt_ocf_margin",
@@ -2711,7 +2711,7 @@
       "name": "mrt_revenue",
       "sql": "screener_fundamentals_daily.mrt_revenue",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrt_roa",
@@ -2733,7 +2733,7 @@
       "name": "mrt_roa",
       "sql": "screener_fundamentals_daily.mrt_roa",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrt_roa_industry_rank",
@@ -2799,7 +2799,7 @@
       "name": "mrt_roa_yoy_growth",
       "sql": "screener_fundamentals_daily.mrt_roa_yoy_growth",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrt_roe",
@@ -2821,7 +2821,7 @@
       "name": "mrt_roe",
       "sql": "screener_fundamentals_daily.mrt_roe",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrt_roe_industry_rank",
@@ -2887,7 +2887,7 @@
       "name": "mrt_roe_yoy_growth",
       "sql": "screener_fundamentals_daily.mrt_roe_yoy_growth",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrt_roic",
@@ -2909,7 +2909,7 @@
       "name": "mrt_roic",
       "sql": "screener_fundamentals_daily.mrt_roic",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mrt_roic_industry_rank",
@@ -2975,7 +2975,7 @@
       "name": "mrt_roic_yoy_growth",
       "sql": "screener_fundamentals_daily.mrt_roic_yoy_growth",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mry_dps",
@@ -2997,7 +2997,7 @@
       "name": "mry_dps",
       "sql": "screener_fundamentals_daily.mry_dps",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mry_ebit",
@@ -3019,7 +3019,7 @@
       "name": "mry_ebit",
       "sql": "screener_fundamentals_daily.mry_ebit",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mry_ebitda",
@@ -3041,7 +3041,7 @@
       "name": "mry_ebitda",
       "sql": "screener_fundamentals_daily.mry_ebitda",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mry_ebitdamargin",
@@ -3063,7 +3063,7 @@
       "name": "mry_ebitdamargin",
       "sql": "screener_fundamentals_daily.mry_ebitdamargin",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mry_ebitdamargin_industry_rank",
@@ -3129,7 +3129,7 @@
       "name": "mry_epsdil",
       "sql": "screener_fundamentals_daily.mry_epsdil",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mry_fcf",
@@ -3151,7 +3151,7 @@
       "name": "mry_fcf",
       "sql": "screener_fundamentals_daily.mry_fcf",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mry_gp",
@@ -3173,7 +3173,7 @@
       "name": "mry_gp",
       "sql": "screener_fundamentals_daily.mry_gp",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mry_grossmargin",
@@ -3195,7 +3195,7 @@
       "name": "mry_grossmargin",
       "sql": "screener_fundamentals_daily.mry_grossmargin",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mry_netinccmn",
@@ -3217,7 +3217,7 @@
       "name": "mry_netinccmn",
       "sql": "screener_fundamentals_daily.mry_netinccmn",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mry_netmargin",
@@ -3239,7 +3239,7 @@
       "name": "mry_netmargin",
       "sql": "screener_fundamentals_daily.mry_netmargin",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mry_netmargin_industry_rank",
@@ -3305,7 +3305,7 @@
       "name": "mry_revenue",
       "sql": "screener_fundamentals_daily.mry_revenue",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mry_revenue_yoy_growth",
@@ -3327,7 +3327,7 @@
       "name": "mry_revenue_yoy_growth",
       "sql": "screener_fundamentals_daily.mry_revenue_yoy_growth",
       "table": "screener_fundamentals_daily",
-      "type": "Float64"
+      "type": "Nullable(Float64)"
     },
     {
       "column": "mry_revenue_yoy_growth_industry_rank",
