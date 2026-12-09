@@ -441,8 +441,12 @@ function ScreenForEditor({
   useEffect(() => {
     if (undo && where !== undo.after) setUndo(null);
   }, [where, undo]);
-  const items = where?.type === "all" && Array.isArray(where.items) ? (where.items as V3Expr[]) : null;
-  const setItems = (next: V3Expr[]) => onChange({ ...where!, items: next });
+  // A cleared filter reads as an `all` with no conditions yet (#836): an empty line and + Condition,
+  // never a bare expression select. Its first condition makes it an `all` again.
+  const items =
+    where == null ? [] : where.type === "all" && Array.isArray(where.items) ? (where.items as V3Expr[]) : null;
+  const setItems = (next: V3Expr[]) =>
+    onChange(where?.type === "all" ? { ...where, items: next } : { type: "all", items: next });
   const removeItem = (i: number) => {
     const rest = items!.filter((_, j) => j !== i);
     // An `all` needs at least one condition: removing the last clears the filter (#834 review).
@@ -458,6 +462,11 @@ function ScreenForEditor({
         <CombineControl where={where} onChange={onChange} />
         {items ? (
           <>
+            {items.length === 0 ? (
+              <p data-testid="query-conditions-empty" className="mt-1 text-[11px] text-ink-muted">
+                No conditions yet.
+              </p>
+            ) : null}
             <ol data-testid="query-conditions" className="space-y-1">
               {items.map((item, i) => (
                 <li

@@ -170,13 +170,15 @@ describe("collapsed expressions (issue #152)", () => {
     const doc = example("spy-buy-and-hold");
     const blank = { ...doc, universe: { ...doc.universe, query: { ...doc.universe.query!, where: null } } };
     const { container, onChange, rerender } = renderEditor(blank, { activeTab: "universe" });
-    fireEvent.change(at(container, "universe.query.where") as HTMLSelectElement, { target: { value: "eq" } });
+    // An empty filter starts from + Condition (#836); its new condition's editor stays open.
+    fireEvent.click(at(container, "universe.query.where.items:add") as HTMLButtonElement);
+    fireEvent.change(at(container, "universe.query.where.items[0]") as HTMLSelectElement, { target: { value: "eq" } });
     const edited = lastChange(onChange);
     rerender(
       <V3StrategyEditor doc={edited} onChange={onChange} authoring={authoring} diagnostics={[]}
         activeTab="universe" onTabChange={() => undefined} />,
     );
-    expect((at(container, "universe.query.where") as HTMLSelectElement).value).toBe("eq");
+    expect((at(container, "universe.query.where.items[0]") as HTMLSelectElement).value).toBe("eq");
   });
 
   it("remembers what is open across tabs", () => {

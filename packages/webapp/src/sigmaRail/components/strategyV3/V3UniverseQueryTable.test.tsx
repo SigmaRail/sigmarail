@@ -181,6 +181,22 @@ describe("funnel counts on each query condition (#833)", () => {
     expect(current.universe.query!.where).toBeNull();
   });
 
+  test("a cleared filter shows an empty state with + Condition, never a bare select (#836)", async () => {
+    renderPage();
+    for (let n = 5; n >= 1; n--) fireEvent.click(screen.getByRole("button", { name: `Remove condition ${n}` }));
+    expect(screen.getByTestId("query-conditions-empty")).toHaveTextContent("No conditions yet.");
+    expect(screen.queryByLabelText("Query filter")).toBeNull();
+    // The last removal can still be undone from the empty state.
+    expect(screen.getByTestId("condition-undo")).toHaveTextContent("Removed condition 1.");
+    // + Condition opens a new condition; choosing its kind makes the filter an all again.
+    fireEvent.click(screen.getByRole("button", { name: "+ Condition" }));
+    const kind = screen.getByLabelText("New condition") as HTMLSelectElement;
+    const first = Array.from(kind.options).find((o) => o.value)!.value;
+    fireEvent.change(kind, { target: { value: first } });
+    expect(current.universe.query!.where).toMatchObject({ type: "all", items: [{ type: first }] });
+    expect(screen.queryByTestId("query-conditions-empty")).toBeNull();
+  });
+
   test("the conditions combine as all or any, and can be wrapped in not and unwrapped (#834 review)", async () => {
     renderPage();
     const items = (current.universe.query!.where as unknown as { items: unknown[] }).items;
