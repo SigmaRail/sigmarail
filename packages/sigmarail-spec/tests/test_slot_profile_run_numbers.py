@@ -316,3 +316,13 @@ def test_the_attached_stop_what_if_is_first_hit_on_9_june():
     lows = {s: F("bars", s, "RBRK", "low") for s in ("2025-06-03", "2025-06-04", "2025-06-05", "2025-06-06", "2025-06-09")}
     assert [s for s, low in lows.items() if low <= stop] == ["2025-06-09"]
     assert F("bars", "2025-06-09", "RBRK", "open") > stop  # so it fills at the stop, not at a gap open
+
+
+def test_aeva_matched_at_seven_decisions_in_a_row():
+    """Alpha's "How long a flag lasts": a1 matched AEVA at seven decisions, 4 to 12 June, and not on 3 June."""
+    assert "seven decisions in a row, 4 to 12 June" in _topic_text("alpha", "flag_life")
+    sessions = sorted(f["session"] for f in _extract()["facts"] if f["view"] == "alpha" and f["symbol"] == "AEVA"
+                      and f["traces"][0]["rules"][0]["status"] == "matched")
+    assert sessions == ["2025-06-04", "2025-06-05", "2025-06-06", "2025-06-09", "2025-06-10", "2025-06-11",
+                        "2025-06-12"]
+    assert "AEVA" not in {d["symbol"] for d in F("portfolio", "2025-06-03", None, "allocation.decisions")}

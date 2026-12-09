@@ -294,7 +294,7 @@
             "id": "flag_life",
             "title": "How long a flag lasts",
             "summary": "`period_days` counts decisions, not calendar days.",
-            "text": "A flag lives for `period_days` decisions: the data dates the strategy actually decided on, counting the one that made it. 2.5 rounds to 2, and the minimum is 1. A session the run skipped doesn't count. With 1, a stock can be bought only on the day it's flagged; with 3 to 5 it can also be bought on the next few decisions.\n\nExample: the example's rule gives 5, so a stock flagged on one day's data is a candidate for about a trading week.\n\nA new flag for the same stock replaces the live one and restarts its life, so a rule that matches every day keeps the flag alive. Example: the rule matched AEVA at every decision from 4 to 12 June (a new 90-day high each day), so each match replaced its flag and restarted its life: it matched at seven decisions while it waited: the first made the flag and six renewed it for a free slot. It was bought on 12 June, when a sale freed one.",
+            "text": "A flag lives for `period_days` decisions: the data dates the strategy actually decided on, counting the one that made it. 2.5 rounds to 2, and the minimum is 1. A session the run skipped doesn't count. With 1, a stock can be bought only on the day it's flagged; with 3 to 5 it can also be bought on the next few decisions.\n\nExample: the example's rule gives 5, so a stock flagged on one day's data is a candidate for about a trading week.\n\nA new flag for the same stock replaces the live one and restarts its life, so a rule that matches every day keeps the flag alive. Example: the rule matched AEVA at seven decisions in a row, 4 to 12 June (a new 90-day high each day). The first match made its flag and the other six renewed it, each restarting its life, while it waited for a free slot. It was bought on 12 June, when a sale freed one.",
             "rules": [
               "a1"
             ],
@@ -573,7 +573,7 @@
             "id": "allocation_holdings_first",
             "title": "Allocation: Holdings first",
             "summary": null,
-            "text": "The allocation keeps holdings first, then raises them to their targets, then adds new candidates. Limits only restrain buying.",
+            "text": "The allocation keeps holdings first, then raises them to their targets, then adds new candidates. Limits only restrain buying. Raising a holding you already own comes after the other holdings are kept and before any new candidate is considered, and it doesn't use up a position slot: only new stocks count against Most positions.",
             "rules": [],
             "records": [
               "0013",
