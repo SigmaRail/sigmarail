@@ -96,16 +96,12 @@ export function V3UniverseFunnelLine({ target }: { target: FunnelTarget }) {
   );
 }
 
-/** The served topic that explains left, alone and unknown; Screen for's own until it is served. */
-function useCountsTopic(): string {
-  const learn = useLearn();
-  return learn?.topic("slot:universe.funnel") ? "slot:universe.funnel" : "slot:universe.screen_for";
-}
+/** The served Universe topic that explains left, alone and unknown (#833). */
+const COUNTS_TOPIC = "slot:universe.funnel";
 
 /** Numbers that open the topic explaining them (#833); plain text outside Learn. */
 function CountsButton({ children, className, testId, label }: { children: ReactNode; className?: string; testId?: string; label?: string }) {
   const learn = useLearn();
-  const topic = useCountsTopic();
   const classes = cn("tabular-nums", className);
   if (!learn) {
     return (
@@ -124,7 +120,7 @@ function CountsButton({ children, className, testId, label }: { children: ReactN
       className={cn(classes, "rounded text-left hover:text-ink hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-accent")}
       onClick={() => {
         if (!learn.enabled) learn.setEnabled(true);
-        learn.open(topic);
+        learn.open(COUNTS_TOPIC);
       }}
     >
       {children}
