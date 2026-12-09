@@ -769,10 +769,12 @@ function SettingsEditor({
       <fieldset className="space-y-1.5 text-[12px]">
         <legend className="sr-only">{decideField?.title ?? "decide"}</legend>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="w-28 font-semibold text-ink-muted" title="schedule.decide">
+          {/* On a phone the label has its own line and the modes line up under it (#816 review). */}
+          <span className="w-28 font-semibold text-ink-muted max-sm:w-full" title="schedule.decide">
             {decideField?.title ?? "decide"}
           </span>
           {/* The served values with their served titles and meanings (ADR 0096); each is a Learn target. */}
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {decideValues.map((value) => {
             const text = decideField?.value_text?.find((t) => t.value === value);
             return (
@@ -799,11 +801,13 @@ function SettingsEditor({
               </Learnable>
             );
           })}
+          </span>
         </div>
         {doc.schedule.decide === "before_open" ? (
           <Learnable topic="model:schedule.minutes" value={`${doc.schedule.minutes ?? ""}`}>
             <label className="flex items-center gap-2">
-              <span className="w-28 font-semibold text-ink-muted" title="schedule.minutes">
+              {/* The served title is longer than the label column: it stays on one line (#816 review). */}
+              <span className="min-w-28 whitespace-nowrap font-semibold text-ink-muted" title="schedule.minutes">
                 {minutes?.title ?? "minutes"}
               </span>
               <Input
