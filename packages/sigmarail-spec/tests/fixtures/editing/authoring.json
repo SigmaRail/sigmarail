@@ -1076,7 +1076,7 @@
       "description": "ATR_14 as percentage of closing price (e.g. 1.54 = 1.54%)",
       "title": "Average true range, 14 days, as a percent of close (percent)",
       "unit": "percent",
-      "meaning": "ATR_14 as percentage of closing price (e.g. 1.54 = 1.54%)"
+      "meaning": "The 14-session average true range as a percent of the close (1.54 = 1.54%)."
     },
     {
       "ns": "row",

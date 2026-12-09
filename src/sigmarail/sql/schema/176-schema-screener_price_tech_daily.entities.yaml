@@ -455,7 +455,7 @@ entities:
   kind: concept
   title: Average true range, 14 days, as a percent of close (percent)
   unit: percent
-  definition: ATR_14 as percentage of closing price (e.g. 1.54 = 1.54%)
+  definition: "The 14-session average true range as a percent of the close (1.54 = 1.54%)."
   binds:
     column: atr_14_pct
     table: screener_price_tech_daily

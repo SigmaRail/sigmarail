@@ -131,7 +131,8 @@ def test_counts_are_sessions_or_calendar_days_as_the_runtime_counts():
 #: Table names, SQL files and record numbers: what a row meaning must not lean on (#715).
 _SOURCE_TEXT = re.compile(
     r"\b(daily_metrics\w*|daily_prices|relative_strength\w*|industry_group_strength|screener_\w+|"
-    r"minervini_trend_template|tickers\.\w+)\b|\.sql\b|\bADR \d{4}\b|\b0\d{3}\b")
+    r"minervini_trend_template|tickers\.\w+)\b|\.sql\b|\bADR \d{4}\b|\b0\d{3}\b|"
+    r"\b[A-Z][A-Z0-9]*_\w+\b")  # an upper-case code name such as ATR_14
 
 
 def test_row_meanings_are_the_entity_definitions_not_source_names():
