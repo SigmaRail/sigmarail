@@ -1168,7 +1168,7 @@
       ],
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/50-schema-relative_strength.sql",
-      "sql_sha256": "62241b7c9988e92647dfc59067145a939d504bca86b11a6385c68f016235f02a",
+      "sql_sha256": "f097ef43339832905f6d5e1e9bac6d5a77778ca0a5352ed5f3862af305512dc9",
       "target": "relative_strength",
       "view": "xform_relative_strength"
     },

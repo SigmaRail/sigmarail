@@ -25,10 +25,14 @@ def test_the_data_updater_carries_its_build_revision_in_its_environment():
     assert service["environment"]["SIGMARAIL_BUILD_REVISION"] == REVISION
 
 
-def test_the_data_updater_script_passes_the_checkout_revision():
+def test_the_data_updater_script_stamps_origin_main_before_it_builds():
+    """up and build export origin/main and stamp its commit before building (#708)."""
     script = (ROOT / "scripts" / "data-updater.sh").read_text()
-    export = script.index('export SIGMARAIL_BUILD_REVISION="${SIGMARAIL_BUILD_REVISION:-$(git -C "$REPO_ROOT" rev-parse HEAD')
+    body = script[script.index("\nexport_main() {"):]
+    body = body[: body.index("\n}\n")]
+    assert "export SIGMARAIL_BUILD_REVISION=" in body
     up = script.index("\n  up)\n")
-    build = script.index("compose build data-updater", up)
-    recreate = script.index("compose up -d --no-build data-updater", up)
-    assert export < build < recreate, "the revision is exported before up builds, and up recreates the image it built"
+    exported = script.index("export_main", up)
+    build = script.index("compose_main build data-updater", up)
+    recreate = script.index("compose_main up -d --no-build data-updater", up)
+    assert exported < build < recreate, "up exports main before it builds, and recreates the image it built"

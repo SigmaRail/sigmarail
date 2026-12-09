@@ -44,6 +44,11 @@ commands. The SigmaRail loader also accepts mounted secret-file paths through
 ./scripts/data-updater.sh stop
 ```
 
+`build` and `up` build the image from a clean export of `origin/main` (`git fetch`, then
+`git archive` into a temporary folder), never from this checkout, and stamp it with that
+commit. Whatever branch, uncommitted or untracked files the work folder holds never reach the
+updater. Both refuse while an update runs or a hold is set (#708).
+
 `up` builds and starts only the `data-updater` service. It waits for the next scheduled
 weekday time; it does not launch a production update immediately. `run` is the explicit
 one-off production update. Both require acknowledgement. The updater's input CSVs and
