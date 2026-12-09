@@ -95,6 +95,8 @@ def _security_initializer_for(run_costs, algorithm=None):
 
 #: Order kinds that rest for the session's day (ADR 0028) and expire at its close.
 DAY_ORDER_TYPES = ("limit_day", "stop_day", "stop_limit_day")
+#: ADR 0087: slippage never takes these fills past their limit; market and stop fills stay uncapped.
+LIMIT_CAPPED_TYPES = ("limit_day", "stop_limit_day")
 #: The order record kind of a position's protective sell stop (ADR 0028 rule 3).
 PROTECTIVE_STOP = "protective_stop"
 ASSUMED_FILL = "SigmaRail assumed fill: "
@@ -651,7 +653,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         slip = float(asset.SlippageModel.GetSlippageApproximation(asset, order))
         event.Status = OrderStatus.Filled
         event.FillQuantity = order.Quantity
-        event.FillPrice = fill.price + slip if order.Quantity > 0 else fill.price - slip
+        event.FillPrice = _capped_at_limit(record, order, fill.price + slip if order.Quantity > 0 else fill.price - slip)
         event.Message = (ASSUMED_FILL if fill.assumed else "SigmaRail fill: ") + fill.reason
         return event
 
@@ -704,7 +706,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         row = {f: row.get(f) for f in (self._package.capture.get("cost_fields") or [])}
         try:
             fill = costs.apply(symbol=ticker, side=side, opens=side == "buy", order_type=order_type, session=session,
-                               ordered_quantity=abs(int(order.Quantity)), price=float(event.FillPrice), row=row)
+                               ordered_quantity=abs(int(order.Quantity)), price=float(event.FillPrice), row=row,
+                               limit=_limit_of(record, order))
         except Exception as exc:  # CostEvaluationError: the run fails, naming the term and symbol
             self._cost_failure = f"{type(exc).__name__}: {exc}"
             self._write_sessions_artifact(failure={"session": _as_date(self.Time).isoformat(), "error": self._cost_failure})
@@ -973,3 +976,16 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         with (output / SESSIONS_ARTIFACT).open("w", encoding="utf-8") as handle:
             json.dump(artifact, handle, separators=(",", ":"), sort_keys=True)
         self.Log(f"SigmaRail v3 sessions written: {len(self._sessions)} sessions, {len(self._orders)} orders")
+
+
+def _limit_of(record, order):
+    """ADR 0087: the limit a fill of this order may not pass, or None for market and stop fills."""
+    return float(order.LimitPrice) if record.get("order_type") in LIMIT_CAPPED_TYPES else None
+
+
+def _capped_at_limit(record, order, price):
+    """ADR 0087: a buy pays at most its limit and a sell gets at least it, after slippage."""
+    limit = _limit_of(record, order)
+    if limit is None:
+        return price
+    return min(price, limit) if order.Quantity > 0 else max(price, limit)

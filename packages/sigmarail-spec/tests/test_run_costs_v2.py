@@ -108,3 +108,31 @@ def test_basis_rules_apply_to_cost_expressions():
     with pytest.raises(RunCostsError, match="basis"):
         parse_run_costs({**V2, "fees": mul(ref("row", "close"), ref("fill", "fill_price"))})
     parse_run_costs({**V2, "commission": mul(lit(0.0001), mul(ref("fill", "fill_price"), ref("fill", "quantity")))})
+
+
+#: 10 bps of slippage, a commission that reads the price after slippage, no fees or fill limit.
+CAPPED = {"schema_version": 2, "max_fill_quantity": lit(1_000_000), "slippage_bps": lit(10),
+          "commission": mul(lit(0.01), ref("fill", "fill_price")), "fees": lit(0)}
+
+
+@pytest.mark.parametrize(("side", "price", "limit", "expected"), [
+    ("buy", 99.95, 100.0, 100.0),    # 10 bps would fill at 100.04995; the limit caps the buy
+    ("buy", 99.0, 100.0, 99.099),    # inside the limit, slippage applies in full
+    ("sell", 100.05, 100.0, 100.0),  # 10 bps would fill at 99.94995; the sale gets its limit
+    ("sell", 101.0, 100.0, 100.899),
+])
+def test_slippage_never_moves_a_limit_fill_past_its_limit(side, price, limit, expected):
+    """ADR 0087: the cap comes before commission and fees, which read the capped fill_price."""
+    capped = parse_run_costs(CAPPED).apply(symbol="AAA", side=side, opens=side == "buy", order_type="limit",
+                                           session="day", ordered_quantity=100, price=price, row={}, limit=limit)
+    assert capped.fill_price == pytest.approx(expected)
+    assert capped.slippage_bps == 10  # recorded as evaluated, even when the cap binds
+    assert capped.commission == pytest.approx(0.01 * expected)
+
+
+def test_without_a_limit_the_fill_is_unchanged():
+    costs = parse_run_costs(CAPPED)
+    args = dict(symbol="AAA", side="buy", opens=True, order_type="moo", session="open", ordered_quantity=100,
+                price=99.95, row={})
+    assert costs.apply(**args) == costs.apply(**args, limit=None)
+    assert costs.apply(**args).fill_price == pytest.approx(99.95 * 1.001)
