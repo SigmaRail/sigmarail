@@ -378,6 +378,10 @@ describe("Check messages read as plain text (#845)", () => {
     expect(item.textContent).toBe(message);
     expect(item).toHaveAttribute("title", path);
     expect(screen.queryByText(path, { exact: false })).toBeNull();
+    // A screen reader reads the message, not the path (#851 review).
+    const li = item.closest("li")!;
+    expect(li).not.toHaveAttribute("title");
+    expect(li).toHaveAccessibleName("");
   });
 
   it("a field's own message carries its path on hover too", () => {

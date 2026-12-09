@@ -427,8 +427,8 @@ function FieldDiagnostics({ diagnostics }: { diagnostics: V3Diagnostic[] }) {
   return (
     <ul role="alert" className="basis-full space-y-0.5 rounded border border-warn/30 bg-warn-soft px-2 py-1 text-[11px] text-warn">
       {diagnostics.map((d, i) => (
-        <li key={`${d.code}-${i}`} title={d.path} data-path={d.path}>
-          {d.message}
+        <li key={`${d.code}-${i}`} data-path={d.path}>
+          <span title={d.path}>{d.message}</span>
         </li>
       ))}
     </ul>
