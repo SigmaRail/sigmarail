@@ -1,4 +1,4 @@
-import type { BacktestRunSummary } from "../types";
+import type { BacktestRunSummary, RunSchedule } from "../types";
 import { failureWords } from "./runFailureWords";
 
 /** A run's status as a word (#553): readable without colour and by a screen reader. */
@@ -95,4 +95,13 @@ export function runTimeLabel(timestamp: string | null | undefined): string | nul
 export function byRunTime<T extends Pick<BacktestRunSummary, "status" | "run_timestamp">>(runs: T[]): T[] {
   const at = (run: T) => runTime(run.run_timestamp)?.getTime() ?? -Infinity;
   return [...runs].sort((a, b) => Number(isLiveRun(b)) - Number(isLiveRun(a)) || at(b) - at(a));
+}
+
+/**
+ * A run's timing in the Spec's own words (#842): the served title of its schedule ("Trade at the
+ * close"), else the stored value as is, else null when the run recorded no schedule.
+ */
+export function runTiming(schedule: RunSchedule | null | undefined): string | null {
+  if (!schedule?.decide) return null;
+  return schedule.title || schedule.decide;
 }

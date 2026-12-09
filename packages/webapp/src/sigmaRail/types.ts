@@ -254,8 +254,20 @@ export type RankedRow = ScreenRow & {
   deltaRank: number | null;
 };
 
+/**
+ * When the run's document decides and trades (ADR 0096, #816): its Spec value and that value's
+ * served title, e.g. "Trade at the close". Absent on runs that stored no version 3 document.
+ */
+export type RunSchedule = {
+  decide: string;
+  minutes?: number | null;
+  /** The Spec's title for the value; null when the stored value is not one the Spec knows. */
+  title?: string | null;
+};
+
 export type BacktestRunSummary = {
   run_id: string;
+  schedule?: RunSchedule | null;
   is_shared?: boolean;
   strategy_id?: string | null;
   run_timestamp?: string | null;
@@ -335,6 +347,7 @@ export type BacktestPrefill = {
 
 export type BacktestReport = {
   run_id: string;
+  schedule?: RunSchedule | null;
   /** The version 3 session record, or an index of it; present only on version 3 runs. */
   v3_sessions?: Record<string, unknown> | null;
   ir_id?: string | null;

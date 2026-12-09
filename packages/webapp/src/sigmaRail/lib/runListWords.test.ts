@@ -1,5 +1,5 @@
 import type { BacktestRunSummary } from "../types";
-import { byRunTime, isLiveRun, runHeadline, runRevision, runStatusWord, runStrategyName, runTime, runTimeLabel } from "./runListWords";
+import { byRunTime, isLiveRun, runHeadline, runRevision, runStatusWord, runStrategyName, runTime, runTimeLabel, runTiming } from "./runListWords";
 
 const run = (over: Partial<BacktestRunSummary>): BacktestRunSummary => ({ run_id: "r-1", ...over });
 
@@ -63,5 +63,15 @@ describe("run times in one form and order (#596)", () => {
     const live = run({ run_id: "live", status: "running", run_timestamp: "2026-12-01T00:00:00+00:00" });
     const unknown = run({ run_id: "unknown", status: "done", run_timestamp: null });
     expect(byRunTime([failed, unknown, done, live]).map((r) => r.run_id)).toEqual(["live", "done", "failed", "unknown"]);
+  });
+});
+
+describe("a run's timing in the Spec's words (#842)", () => {
+  it("gives the served title, else the stored value, else nothing", () => {
+    expect(runTiming({ decide: "at_close", title: "Trade at the close" })).toBe("Trade at the close");
+    expect(runTiming({ decide: "before_open", minutes: 30, title: "Trade at the open" })).toBe("Trade at the open");
+    expect(runTiming({ decide: "at_noon", title: null })).toBe("at_noon");
+    expect(runTiming(null)).toBeNull();
+    expect(runTiming(undefined)).toBeNull();
   });
 });

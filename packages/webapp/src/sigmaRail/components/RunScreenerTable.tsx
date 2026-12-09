@@ -12,6 +12,7 @@ import {
   TableRow as WorkspaceTableRow,
 } from "@sb/webapp-core/components/ui/table";
 import { failureWords } from "../lib/runFailureWords";
+import { runTiming } from "../lib/runListWords";
 import type { BacktestRunSummary } from "../types";
 import { CopyIdBadge } from "./CopyIdBadge";
 
@@ -186,6 +187,7 @@ export function RunScreenerTable({
                     {renderStatus(run)}
                     {run.is_shared ? <Badge variant="muted" className="px-2 py-0.5 text-[10px]">Shared</Badge> : null}
                     <span>{run.run_timestamp?.slice(0, 16) || "—"}</span>
+                    {runTiming(run.schedule) ? <span data-testid="run-timing">{runTiming(run.schedule)}</span> : null}
                   </div>
                 </div>
               </div>
@@ -352,6 +354,9 @@ export function RunScreenerTable({
                           tail={4}
                         />
                         <span>{r.run_timestamp?.slice(0, 16) || "—"}</span>
+                        {runTiming(r.schedule) ? (
+                          <span data-testid="run-timing" className="font-sans">{runTiming(r.schedule)}</span>
+                        ) : null}
                       </div>
                     </div>
                   </WorkspaceTableCell>

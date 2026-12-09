@@ -6,7 +6,7 @@ import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { backtestRunFromPath, backtestRunPath, strategyPath, type BacktestSection } from "../routes";
 import { isPlainClick } from "../lib/plainClick";
 import { defaultRunId, failureWords } from "../lib/runFailureWords";
-import { byRunTime, isLiveRun, runHeadline, runRevision, runStatusWord, runStrategyName, runTimeLabel } from "../lib/runListWords";
+import { byRunTime, isLiveRun, runHeadline, runRevision, runStatusWord, runStrategyName, runTimeLabel, runTiming } from "../lib/runListWords";
 import { latestOrderEvents } from "../lib/orderEvents";
 import {
   fetchBacktestReport,
@@ -134,6 +134,7 @@ function RunListItem({
   const revision = runRevision(run);
   const headline = runHeadline(run);
   const strategy = runStrategyName(run);
+  const timing = runTiming(run.schedule);
 
   return (
     <div
@@ -192,6 +193,11 @@ function RunListItem({
             </span>
           ) : null}
           <span>{formatPeriod(run)}</span>
+          {timing ? (
+            <span data-testid="run-timing" className="font-sans">
+              · {timing}
+            </span>
+          ) : null}
         </div>
 
         {headline ? (
@@ -241,12 +247,15 @@ const RUN_STATUS_STYLE: Record<string, string> = {
 
 function ReportPanel({
   report,
+  schedule,
   runSubTab,
   onRunSubTabChange,
   onPromote,
   onEditInComposer,
 }: {
   report: BacktestReport;
+  /** The run's schedule from the runs list, when the report itself does not carry one (#842). */
+  schedule?: BacktestRunSummary["schedule"];
   runSubTab: BacktestSection;
   onRunSubTabChange: (section: BacktestSection) => void;
   onPromote?: () => void;
@@ -296,6 +305,7 @@ function ReportPanel({
     staleTime: 60_000,
   });
   const strategyTitle = strategyQuery.data?.title ?? null;
+  const timing = runTiming(report.schedule ?? schedule);
   // Warnings for the reader stay in Warnings; developer lines go to Technical details (#548).
   const readerWarnings = (report.warnings ?? []).filter((w) => developerWarning(w) === null);
   const developerNotes = (report.warnings ?? []).flatMap((w) => developerWarning(w) ?? []);
@@ -432,14 +442,23 @@ function ReportPanel({
             ) : null}
           </div>
         </div>
-        {report.period ? (
-          <div className="mt-1 text-[12px] text-ink-muted">
-            Period:{" "}
-            <span className="font-medium text-ink">
-              {report.period.start || "—"} → {report.period.end || "—"}
-            </span>
-            {report.run_timestamp ? (
-              <span className="ml-3 font-mono text-[11px] text-ink-faint">
+        {report.period || timing ? (
+          <div className="mt-1 flex flex-wrap items-baseline gap-x-3 text-[12px] text-ink-muted">
+            {report.period ? (
+              <span>
+                Period:{" "}
+                <span className="font-medium text-ink">
+                  {report.period.start || "—"} → {report.period.end || "—"}
+                </span>
+              </span>
+            ) : null}
+            {timing ? (
+              <span data-testid="report-timing">
+                Timing: <span className="font-medium text-ink">{timing}</span>
+              </span>
+            ) : null}
+            {report.period && report.run_timestamp ? (
+              <span className="font-mono text-[11px] text-ink-faint">
                 · {runTimeLabel(report.run_timestamp) ?? report.run_timestamp}
               </span>
             ) : null}
@@ -1466,6 +1485,7 @@ function RunsTab({
             ) : reportQuery.data ? (
               <ReportPanel
                 report={reportQuery.data}
+                schedule={runs.find((item) => item.run_id === selectedRunId)?.schedule}
                 runSubTab={section}
                 onRunSubTabChange={(s) => {
                   if (selectedRunId) navigate(localePath(generateLocalePath, backtestRunPath(selectedRunId, s)));
