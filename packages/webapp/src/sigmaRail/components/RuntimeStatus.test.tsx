@@ -61,7 +61,41 @@ describe("RuntimeStatus (#715 C9)", () => {
     fireEvent.click(screen.getByTestId("runtime-status"));
     expect(await screen.findByText(/Same branch; the UI is at a different revision/)).toBeTruthy();
     expect(screen.getByTestId("runtime-status").textContent).toBe("Build");
-    expect(screen.getByText("def456")).toBeTruthy();
+    expect(screen.getByText("def456").getAttribute("title")).toBe("def456");
+  });
+
+  it("closes on Escape, a click outside, or its ✕, and keeps Escape from reaching the page (#688 review)", async () => {
+    serve(api, { ...ui, revision: "def4567890abcdef", source_tree: "/Users/x/repo" });
+    const pageEscape = jest.fn();
+    render(
+      <div onKeyDown={(e) => e.key === "Escape" && pageEscape()}>
+        <RuntimeStatus />
+        <button type="button">Save</button>
+      </div>,
+    );
+    await waitFor(() => expect(authenticatedFetch).toHaveBeenCalledTimes(2));
+    const button = screen.getByTestId("runtime-status");
+    const panel = () => screen.queryByRole("region", { name: "Runtime identity" });
+
+    fireEvent.click(button);
+    // Status comes first; revisions show 8 characters, with the full hash as the tooltip.
+    expect(panel()!.querySelector("p")!.textContent).toMatch(/^Same branch/);
+    expect(screen.getByText("def45678").getAttribute("title")).toBe("def4567890abcdef");
+    expect(screen.getByText("Serve config").closest("details")).not.toBeNull();
+    fireEvent.keyDown(button, { key: "Escape" });
+    expect(panel()).toBeNull();
+    expect(pageEscape).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(button);
+
+    fireEvent.click(button);
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Save" }));
+    expect(panel()).toBeNull();
+
+    fireEvent.click(button);
+    fireEvent.pointerDown(panel()!);
+    expect(panel()).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Close build identity" }));
+    expect(panel()).toBeNull();
   });
 
   it("stays a quiet Build when the identity can't be read", async () => {
