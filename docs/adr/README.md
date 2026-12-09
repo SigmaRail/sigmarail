@@ -90,7 +90,7 @@ Built: `yes`, `partly` or `no`, with the pull requests that built it and the iss
 | [0007](0007-explicit-run-settings.md) | Require explicit run settings | Accepted; refined by 0046, 0087 | yes (#60, #69) | backtest, optimization, live submission |
 | [0014](0014-run-input-capture.md) | Capture run inputs for reproducibility | Accepted | yes (#65, #69) | run packages, backtest data loading, optimization |
 | [0015](0015-timing-price-basis-stops.md) | Decision timing, price basis and stops | Accepted; refined by 0042, 0080 | yes (#49, #134) | schedules, price fields, stops, Execution |
-| [0028](0028-resting-session-orders.md) | Resting session orders: buy stops at a pivot and limit targets | Accepted (refined by 0050, 0080, 0087) | yes (#235) | Execution order types, sessions, fill models, entry stops |
+| [0028](0028-resting-session-orders.md) | Resting session orders: buy stops at a pivot and limit targets | Accepted (refined by 0050, 0080, 0087); amended 2026-12-09 (rule 6, confirmed cancel before a closing sale, #807) | yes (#235) | Execution order types, sessions, fill models, entry stops |
 | [0046](0046-cost-expressions.md) | A run's costs and fill limit are expressions over each fill | Accepted; refined by 0087 | yes (#242) | run cost model, slippage, commissions and fees, participation limits, the fill model |
 | [0087](0087-limit-fills-capped-at-the-limit.md) | Slippage never moves a limit fill past its limit | Accepted (2026-12-08, #717) | no (#717) | limit and stop_limit fills, slippage caps, the fill model, version 1 slippage |
 | [0050](0050-order-side.md) | Execution rules read the order's side | Accepted | yes (#235) | Execution rules, `order` fields, buy-only order types, sizing of stop or limit orders |
