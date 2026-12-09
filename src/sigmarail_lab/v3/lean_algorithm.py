@@ -149,6 +149,14 @@ def _rejected_on(record):
     return date.fromisoformat(times[-1][:10]) if times else date.fromisoformat(record["submitted_for"])
 
 
+def _enable_close_fills(decide):
+    """ADR 0096 rule 2: under at_close, turn on the SigmaRail LEAN image's opt-in: a daily-data
+    market-on-close order sent at a session's close (with DailyPreciseEndTime) fills at that
+    close in that step. before_open leaves LEAN's behaviour alone."""
+    if decide == "at_close":
+        MarketOnCloseOrder.FillDailyDataAtSubmissionClose = True
+
+
 def _decision_time_rule(time_rules, anchor, decide, live):
     """When the decision runs, by ``schedule.decide`` (ADR 0015, 0096). Each known value has its
     own branch; any other value is refused, never mapped to one of these (ADR 0096)."""
@@ -295,6 +303,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._pending_splits = {}
         self._fills_since_decision = []
         self._decide_mode = self._runtime.doc.schedule.decide
+        _enable_close_fills(self._decide_mode)
         self.Schedule.On(
             self.DateRules.EveryDay(anchor),
             _decision_time_rule(self.TimeRules, anchor, self._decide_mode, getattr(self, "LiveMode", False)),

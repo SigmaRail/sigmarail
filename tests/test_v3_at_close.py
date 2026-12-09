@@ -191,7 +191,9 @@ def harness(monkeypatch):
             return "lean market on close fill"
 
     stub.EquityFillModel = _EquityFillModel
-    stub.__all__ = ["QCAlgorithm", "FeeModel", "OrderStatus", "UpdateOrderFields", "SplitType", "EquityFillModel"]
+    stub.MarketOnCloseOrder = types.SimpleNamespace(FillDailyDataAtSubmissionClose=False)
+    stub.__all__ = ["QCAlgorithm", "FeeModel", "OrderStatus", "UpdateOrderFields", "SplitType", "EquityFillModel",
+                    "MarketOnCloseOrder"]
     monkeypatch.setitem(sys.modules, "AlgorithmImports", stub)
     monkeypatch.delitem(sys.modules, "sigmarail_lab.v3.lean_algorithm", raising=False)
     module = importlib.import_module("sigmarail_lab.v3.lean_algorithm")
@@ -465,6 +467,14 @@ def test_an_order_rejected_at_the_close_carries_its_rejection_session(harness):
     record["events"] = [{"time": "2024-12-03T16:00:00"}, {"time": "2024-12-04T16:00:00"}]
     assert harness._rejected_on(record) == D[4]
     assert harness._rejected_on({**record, "status": "canceled"}) is None
+
+
+def test_only_at_close_turns_on_the_images_close_fill(harness):
+    """The LEAN image's at-close fill is opt-in; before_open leaves LEAN's behaviour alone."""
+    harness._enable_close_fills("before_open")
+    assert harness.MarketOnCloseOrder.FillDailyDataAtSubmissionClose is False
+    harness._enable_close_fills("at_close")
+    assert harness.MarketOnCloseOrder.FillDailyDataAtSubmissionClose is True
 
 
 def test_the_decision_time_follows_the_schedule_and_live_at_close_is_refused(harness):
