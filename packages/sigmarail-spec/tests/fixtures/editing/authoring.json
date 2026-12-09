@@ -3216,10 +3216,10 @@
       "name": "days_held",
       "type": "number",
       "basis": "none",
-      "description": "Trading sessions since the session the position opened in: 0 at the first decision after the fill, then one more each session. It counts sessions, not calendar days, and buying more does not reset it.",
+      "description": "Trading sessions from the session the position opened in to the decision's data date, one more each session. Under Trade at the open it is 0 at the first decision after the fill. Under Trade at the close, a fill at the close reads 1 at the next decision, and a fill during a session reads 0 at that session's closing decision. It counts sessions, not calendar days, and buying more does not reset it.",
       "title": "Sessions held",
       "unit": "sessions",
-      "meaning": "Trading sessions since the session the position opened in: 0 at the first decision after the fill, then one more each session. It counts sessions, not calendar days, and buying more does not reset it."
+      "meaning": "Trading sessions from the session the position opened in to the decision's data date, one more each session. Under Trade at the open it is 0 at the first decision after the fill. Under Trade at the close, a fill at the close reads 1 at the next decision, and a fill during a session reads 0 at that session's closing decision. It counts sessions, not calendar days, and buying more does not reset it."
     },
     {
       "ns": "pos",
@@ -3346,10 +3346,10 @@
       "name": "sessions_since_entry",
       "type": "number",
       "basis": "none",
-      "description": "Trading sessions since the session of the latest order that bought shares: 0 at the first decision after its fill.",
+      "description": "Trading sessions from the session of the latest order that bought shares to the decision's data date. Under Trade at the open it is 0 at the first decision after its fill. Under Trade at the close, a fill at the close reads 1 at the next decision, and a fill during a session reads 0 at that session's closing decision.",
       "title": "Sessions since latest entry",
       "unit": "sessions",
-      "meaning": "Trading sessions since the session of the latest order that bought shares: 0 at the first decision after its fill."
+      "meaning": "Trading sessions from the session of the latest order that bought shares to the decision's data date. Under Trade at the open it is 0 at the first decision after its fill. Under Trade at the close, a fill at the close reads 1 at the next decision, and a fill during a session reads 0 at that session's closing decision."
     },
     {
       "ns": "pos",
@@ -3426,10 +3426,10 @@
       "name": "days_since_exit",
       "type": "number",
       "basis": "none",
-      "description": "Trading sessions since the session in which a position in this symbol was last fully sold: 0 at the first decision after that sale. It counts sessions, not calendar days. Unknown if no position in it was closed in this run.",
+      "description": "Trading sessions from the session in which a position in this symbol was last fully sold to the decision's data date. Under Trade at the open it is 0 at the first decision after that sale. Under Trade at the close, a sale at the close reads 1 at the next decision, and a sale during a session reads 0 at that session's closing decision. It counts sessions, not calendar days. Unknown if no position in it was closed in this run.",
       "title": "Sessions since exit",
       "unit": "sessions",
-      "meaning": "Trading sessions since the session in which a position in this symbol was last fully sold: 0 at the first decision after that sale. It counts sessions, not calendar days. Unknown if no position in it was closed in this run."
+      "meaning": "Trading sessions from the session in which a position in this symbol was last fully sold to the decision's data date. Under Trade at the open it is 0 at the first decision after that sale. Under Trade at the close, a sale at the close reads 1 at the next decision, and a sale during a session reads 0 at that session's closing decision. It counts sessions, not calendar days. Unknown if no position in it was closed in this run."
     },
     {
       "ns": "sym",

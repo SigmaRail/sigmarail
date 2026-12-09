@@ -66,8 +66,10 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
     _state("pos", "entry_date", "string", "date", "Entry date",
            "The date of the session whose fill opened the position. Buying more does not change it."),
     _state("pos", "days_held", "number", "sessions", "Sessions held",
-           "Trading sessions since the session the position opened in: 0 at the first decision after the "
-           "fill, then one more each session. It counts sessions, not calendar days, and buying more does "
+           "Trading sessions from the session the position opened in to the decision's data date, one more "
+           "each session. Under Trade at the open it is 0 at the first decision after the fill. Under Trade "
+           "at the close, a fill at the close reads 1 at the next decision, and a fill during a session reads "
+           "0 at that session's closing decision. It counts sessions, not calendar days, and buying more does "
            "not reset it."),
     _state("pos", "last_price", "number", "price", "Last close",
            "The symbol's close on the decision's data date (the session before the decision), as traded, "
@@ -115,8 +117,10 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
            "The average fill price of the latest order that bought shares into the position, as traded. "
            "Divided by the ratio on a split.", "raw"),
     _state("pos", "sessions_since_entry", "number", "sessions", "Sessions since latest entry",
-           "Trading sessions since the session of the latest order that bought shares: 0 at the first "
-           "decision after its fill."),
+           "Trading sessions from the session of the latest order that bought shares to the decision's data "
+           "date. Under Trade at the open it is 0 at the first decision after its fill. Under Trade at the "
+           "close, a fill at the close reads 1 at the next decision, and a fill during a session reads 0 at "
+           "that session's closing decision."),
     _state("pos", "last_entry_setup", "string", "text", "Latest entry setup",
            "The setup of the latest order that bought shares into the position."),
     # ADR 0091 rule 1: open risk to the stop, as a share of equity.
@@ -144,9 +148,11 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
            "True while a cooldown a Risk rule started on this symbol is still running. It only reports: "
            "nothing stops a new entry unless a rule reads it."),
     _state("sym", "days_since_exit", "number", "sessions", "Sessions since exit",
-           "Trading sessions since the session in which a position in this symbol was last fully sold: 0 "
-           "at the first decision after that sale. It counts sessions, not calendar days. Unknown if no "
-           "position in it was closed in this run."),
+           "Trading sessions from the session in which a position in this symbol was last fully sold to the "
+           "decision's data date. Under Trade at the open it is 0 at the first decision after that sale. "
+           "Under Trade at the close, a sale at the close reads 1 at the next decision, and a sale during a "
+           "session reads 0 at that session's closing decision. It counts sessions, not calendar days. "
+           "Unknown if no position in it was closed in this run."),
     _state("sym", "exit_count", "number", "count", "Number of exits",
            "Times a position in this symbol was fully sold in this run."),
     # ADR 0091 rule 3: the symbol's last closed trade, first buy to flat, net of fees.
