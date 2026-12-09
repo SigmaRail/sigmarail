@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (2026-12-04, #325); partly deferred by 0064
 - **Date:** 2026-12-04
+- **Amended:** 2026-12-09 (#805), rule 1: the trace also records the `row` fields a rule's condition read, with their values, as it records state values. Rule 2's reader join from the capture is deferred by 0064 and the capture is kept only in the run's LEAN project, so today no reader can show why a row-based rule fired. Only the fields a condition names are copied (a handful per rule), never the whole row. In Universe, which evaluates every captured row, they are copied only for rows the record keeps (members, and rows a rule matched, as rule 2 already limits), so the blob grows with the decisions explained rather than with the universe; market, regime and parameter values stay uncopied until a reader needs them. Need: the #761 proof (runs 301614c3, 91773506), where worked examples and authors couldn't explain row-based rules. An addition to the trace (0066); accepted by the Lead 2026-12-09 (ADR 0065 rule 8)
 - **Context doc:** [system-architecture.md](../architecture/system-architecture.md) (layers and owners); [slot-authoring.md](../architecture/slot-authoring.md) §2 (pipeline line). Builds on [0014](0014-run-input-capture.md), [0015](0015-timing-price-basis-stops.md), [0025](0025-v3-only.md), [0029](0029-application-boundaries.md), [0036](0036-risk-sign-off.md), [0053](0053-bucket-aggregation.md). Issue #324.
 
 ## Context
@@ -12,7 +13,7 @@ Each Studio slot tab should show what a run did: which tickers the Universe rule
 
 1. **The blob stays the source.** `v3_sessions` remains the run's own record. The runtime adds to it:
    - per position and session: the stop in force and its source rule;
-   - per rule trace: the values of every state path its condition read, and the Risk `pass`.
+   - per rule trace: the values of every state path its condition read, the values of every `row` field it read (amended 2026-12-09), and the Risk `pass`.
 2. **Run facts are derived from the blob** into ClickHouse tables owned by SigmaRail core:
 
    | Table | Row | Holds |
