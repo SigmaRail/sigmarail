@@ -686,7 +686,7 @@
         "why",
         "order"
       ],
-      "example": "RGC: bought before its 38-for-1 split and sold in two parts (37 shares, then 76): two trades, both entered at the split-adjusted $19.69."
+      "example": "RGC: 3 shares bought before its 38-for-1 split became 113, not 114 (a rounding defect paid the last share as cash). Sold in two parts, 37 shares then 76: two trades, both entered at the split-adjusted $19.69."
     },
     {
       "id": "why",
