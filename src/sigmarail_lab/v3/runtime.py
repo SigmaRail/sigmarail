@@ -323,10 +323,14 @@ class StrategyRuntime:
                       **self._cand_ns(live.get(symbol)), **group_facts(symbol), **common}
             trace = self._run("portfolio", symbol, values)
             for e in trace.effects:
+                # The last target applied wins (#770): a weight or exit replaces an earlier
+                # share target, so the allocation and the order follow one target.
                 if isinstance(e, fx.Exit):
                     desired[symbol] = Desired(exit=True)
+                    quantity_targets.pop(symbol, None)
                 elif isinstance(e, fx.TargetWeight):
                     desired[symbol] = Desired(weight=float(e.weight))
+                    quantity_targets.pop(symbol, None)
                 elif isinstance(e, fx.TargetQuantity):
                     # Sized in shares and placed (ADR 0042 §3). Its allocation weight uses the
                     # last known close; with none in the run it takes a slot and adds no weight.
@@ -461,8 +465,10 @@ class StrategyRuntime:
                 record["execution"][-1]["quantity"] = delta
             intents.append(OrderIntent(symbol=symbol, quantity=int(delta), order_type=kind,
                                        tag=f"v3:{rule_id}",
-                                       reason={"target_weight": targets[symbol], "target_quantity": want,
-                                               "setup": setup},
+                                       # #762: an order sized in shares has no decided weight.
+                                       reason={"target_weight": None if symbol in quantity_targets
+                                               else targets[symbol],
+                                               "target_quantity": want, "setup": setup},
                                        limit=order.limit, stop=order.stop, attach_stop=order.attach_stop))
             # ADR 0044: a buy records the setup of the insight behind it, an add's included.
             buy_setup = (live[symbol].setup if symbol in live else None) if position is not None else setup
