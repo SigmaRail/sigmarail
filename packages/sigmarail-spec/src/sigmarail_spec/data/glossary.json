@@ -265,7 +265,7 @@
     },
     {
       "definition": "A value that can't be known: missing data, a stop not yet set, a division by zero. A test that reads it is neither true nor false. The rule still fires if the whole condition comes out exactly true anyway: under any, one true test is enough; under all, one false test already makes it false. To act on a missing value, test it with is_known (never unknown), or give a fallback with coalesce.",
-      "example": "Before any stop is set, pos.stop is unknown, so closeunadj below pos.stop is neither true nor false and the stop-out rule doesn't sell. is_known(pos.stop) says whether a stop exists.",
+      "example": "Before any stop is set, pos.stop is unknown, so pos.last_price below pos.stop is neither true nor false and r0 doesn't sell. is_known(pos.stop) says whether a stop exists.",
       "fields": [],
       "id": "unknown",
       "records": [
@@ -689,6 +689,7 @@
     },
     {
       "definition": "A trade walked back through the decision that bought it: the order's Execution rule and each slot's trace for that session.",
+      "example": "RBRK: a1 gave an up insight, p1 sized it at 134 shares, e1 bought them at the next open, and r0 later sold them at the next open after a close below the stop.",
       "fields": [],
       "id": "why",
       "records": [
