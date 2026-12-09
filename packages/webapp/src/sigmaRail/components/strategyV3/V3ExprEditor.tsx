@@ -310,7 +310,28 @@ export function typeFits(type: string | undefined, expect: ExprExpect): boolean 
   return expect === "any" || type === undefined || type === expect;
 }
 
-type FieldChoice = { name: string; type?: string; basis?: string; description?: string };
+type FieldChoice = { name: string; type?: string; basis?: string; description?: string; title?: string; meaning?: string };
+
+/**
+ * One line under a field picker: the field's title, e.g. "Relative strength rating (percentile 0-100)".
+ * Its meaning shows on hover and in Learn (#715 C4). Older servers send no title: then the
+ * description, after the price basis.
+ */
+function FieldCaption({ field }: { field: FieldChoice }) {
+  const basis = field.basis && field.basis !== "none" ? field.basis.replace(/_/g, "-") : null;
+  const text = field.title ?? field.description;
+  if (!text && !basis) return null;
+  return (
+    <span
+      className="block w-full truncate text-[10px] leading-tight text-ink-muted"
+      data-testid="field-description"
+      title={field.meaning ?? field.description}
+    >
+      {!field.title && basis ? <strong className="font-semibold">{basis} · </strong> : null}
+      {text}
+    </span>
+  );
+}
 
 /** The fields a reference in `ns` may name here: only those of the expected type. */
 export function fieldChoices(
@@ -332,7 +353,7 @@ export function fieldChoices(
   } else {
     choices = authoring.fields
       .filter((f) => f.ns === ns)
-      .map((f) => ({ name: f.name, type: f.type, basis: f.basis, description: f.description }));
+      .map((f) => ({ name: f.name, type: f.type, basis: f.basis, description: f.description, title: f.title, meaning: f.meaning }));
   }
   return choices.filter((c) => typeFits(c.type, expect));
 }
@@ -392,19 +413,14 @@ function RefEditor({
         <option value="">field…</option>
         {field && !selected ? <option value={field}>{field} (not offered here)</option> : null}
         {choices.map((c) => (
-          <option key={c.name} value={c.name} title={c.description}>
+          <option key={c.name} value={c.name} title={c.meaning ?? c.description}>
             {c.name}
             {c.basis && c.basis !== "none" ? ` · ${c.basis.replace(/_/g, "-")}` : ""}
           </option>
         ))}
       </select>
       </Learnable>
-      {selected && (selected.description || (selected.basis && selected.basis !== "none")) ? (
-        <span className="max-w-full text-[10px] leading-tight text-ink-muted sm:max-w-72" data-testid="field-description">
-          {selected.basis && selected.basis !== "none" ? <strong className="font-semibold">{selected.basis.replace(/_/g, "-")} · </strong> : null}
-          {selected.description}
-        </span>
-      ) : null}
+      {selected ? <FieldCaption field={selected} /> : null}
     </span>
   );
 }
