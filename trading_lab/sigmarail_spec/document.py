@@ -119,6 +119,27 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
            "decision after its fill."),
     _state("pos", "last_entry_setup", "string", "text", "Latest entry setup",
            "The setup of the latest order that bought shares into the position."),
+    # ADR 0091 rule 1: open risk to the stop, as a share of equity.
+    _state("pos", "open_risk", "number", "fraction", "Open risk",
+           "What the position would lose if it sold at its stop, as a share of equity: (average entry − "
+           "stop) × shares ÷ equity, so 0.01 is 1%. A stop at or above the average entry counts as 0, so a "
+           "stop moved to breakeven frees its risk. A gap through the stop isn't counted. Unknown with no "
+           "stop, or when equity is not above 0."),
+    # ADR 0092: the position's trims and the size of its entries. A full close clears them.
+    _state("pos", "trim_count", "number", "count", "Number of trims",
+           "Sales that made the position smaller without closing it, since it opened: a sale by any rule or "
+           "a partial fill of its attached stop. Several sales between two decisions count once, and buying "
+           "more doesn't change it. Unknown with no position."),
+    _state("pos", "first_entry_quantity", "number", "shares", "Shares in the first entry",
+           "Shares bought by the order that opened the position, all its fills. Trims don't change it. "
+           "Multiplied by the ratio on a split."),
+    _state("pos", "last_entry_quantity", "number", "shares", "Shares in the latest entry",
+           "Shares bought by the latest order that bought into the position, all its fills; the same as "
+           "the first entry's until the first add. Trims don't change it. Multiplied by the ratio on a "
+           "split."),
+    _state("pos", "peak_quantity", "number", "shares", "Most shares held",
+           "The most shares the position has held since it opened. Compared with the shares held now, it "
+           "shows how much has been sold. Multiplied by the ratio on a split."),
     _state("sym", "cooldown_active", "bool", "bool", "Cooldown running",
            "True while a cooldown a Risk rule started on this symbol is still running. It only reports: "
            "nothing stops a new entry unless a rule reads it."),
@@ -128,6 +149,12 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
            "position in it was closed in this run."),
     _state("sym", "exit_count", "number", "count", "Number of exits",
            "Times a position in this symbol was fully sold in this run."),
+    # ADR 0091 rule 3: the symbol's last closed trade, first buy to flat, net of fees.
+    _state("sym", "last_trade_return", "number", "fraction", "Last trade's return",
+           "The return of this symbol's most recent closed trade, which runs from the buy that opens a "
+           "position to the sale that leaves it flat: its sales minus its buys and every fee, divided by "
+           "its buys, so 0.05 is a 5% gain. Unlike the position's return, it is a finished result. Unknown "
+           "before the symbol's first close in the run."),
     # ADR 0042: whether the symbol has a close for the decision's data date, and sessions
     # since its last close (0 when known, unknown if it never had one in the run).
     _state("sym", "price_known", "bool", "bool", "Price known",
@@ -195,6 +222,25 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
     _state("acct", "stale_weight", "number", "fraction", "Weight without a price",
            "The holdings with no close for the data date, at their last known close, as a share of "
            "equity. Unknown when equity is not above 0."),
+    # ADR 0091: open risk across positions, the account's recent return and its losing streak.
+    _state("acct", "open_risk", "number", "fraction", "Open risk, all positions",
+           "Every open position's open risk added up: what the account would lose if every stop were hit "
+           "at its price, as a share of equity. 0 with no positions. Unknown if any open position's is "
+           "unknown, such as one with no stop, so a cap on it holds entries back rather than letting them "
+           "through."),
+    _state("acct", "last_session_return", "number", "fraction", "Return over the last session",
+           "Equity divided by the equity at the previous decision, minus 1: −0.01 is a 1% loss. It counts "
+           "open and closed gains and losses and fees. Unknown at the run's first decision."),
+    _state("acct", "week_return", "number", "fraction", "Return this week",
+           "Equity divided by the equity at the last data date before this decision session's calendar "
+           "week (Monday to Sunday), minus 1. It is 0 at a week's first decision, so a weekly loss limit "
+           "clears when a new week starts; after a holiday Monday, Tuesday's decision still reads 0. "
+           "Unknown in the run's first week."),
+    _state("acct", "loss_streak", "number", "count", "Losing trades in a row",
+           "Closed trades in a row, across all symbols and counting back from the latest, that lost money "
+           "after fees. A trade runs from the buy that opens a position to the sale that leaves it flat. "
+           "One that breaks even or gains resets it to 0. 0 before any trade closes. Not the trades "
+           "table's count, which closes a trade at every sale."),
     # The candidate's latest Alpha insight, for Portfolio rules. Not named in ADR 0012;
     # these are the Insight effect's fields (ADR 0005), with its setup (ADR 0040).
     _state("cand", "direction", "string", "text", "Insight direction",
