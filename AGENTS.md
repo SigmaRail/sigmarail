@@ -1,5 +1,7 @@
 # SigmaRail repository guidance
 
+Every role reads [`docs/architecture/team-primer.md`](docs/architecture/team-primer.md) first: what SigmaRail is for, how a strategy runs, the map of records and code, and each role's place.
+
 This repository contains the SigmaRail implementation. The canonical data and strategy contract
 is the `sigmarail-spec` Python package at `packages/sigmarail-spec/`; do not use a separate checkout
 as a second source of Spec behavior.
