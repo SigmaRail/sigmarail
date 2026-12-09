@@ -89,3 +89,42 @@ def test_a_run_shows_its_documents_schedule_and_title():
         "decide": "before_open", "minutes": 30, "title": "Trade at the open"}
     assert run_schedule({"schedule": {"decide": "later_mode"}}) == {"decide": "later_mode", "title": None}
     assert run_schedule(None) is None and run_schedule({}) is None
+
+
+def test_the_rest_run_and_job_routes_serve_the_runs_schedule(user, tenant, tenant_membership_factory):
+    """#842: Studio's run pages read REST, so the job list, a job and the run list carry the
+    schedule of the document each run used, as the GraphQL views do (ADR 0096)."""
+    from graphql_relay import to_global_id
+    from rest_framework.test import APIClient
+
+    from apps.sigmarail_bridge import backtest_runs
+
+    at_close = {"kind": "sigmarail.strategy", "version": 3, "schedule": {"decide": "at_close"}}
+    at_open = {"kind": "sigmarail.strategy", "version": 3, "schedule": {"decide": "before_open", "minutes": 30}}
+    WorkspaceBacktestReference.objects.create(
+        tenant=tenant, created_by=user, ir_id="spy-v3", job_id="job-close", run_id="job-close",
+        status="running", strategy_snapshot=at_close, configuration={},
+    )
+    WorkspaceBacktestReference.objects.create(
+        tenant=tenant, created_by=user, ir_id="spy-v3", job_id="job-open", run_id="run-open",
+        status="done", strategy_snapshot=at_open, configuration={},
+    )
+    close = {"decide": "at_close", "title": "Trade at the close"}
+    open_ = {"decide": "before_open", "minutes": 30, "title": "Trade at the open"}
+
+    tenant_membership_factory(user=user, tenant=tenant)
+    client = APIClient()
+    client.force_authenticate(user=user)
+    headers = {"HTTP_X_TENANT_ID": to_global_id("TenantType", tenant.id)}
+    listed = client.get("/api/backtests/jobs", **headers)
+    assert listed.status_code == 200, listed.content
+    assert {job["job_id"]: job["schedule"] for job in listed.json()["jobs"]} == {"job-close": close, "job-open": open_}
+    one = client.get("/api/backtests/jobs/job-close", **headers)
+    assert one.status_code == 200, one.content
+    assert one.json()["schedule"] == close
+
+    finished = {"runs": [{"run_id": "run-open", "ir_id": "spy-v3", "status": "done",
+                          "run_timestamp": "2026-12-07 21:19:00"}], "total": 1}
+    with patch.object(backtest_runs, "list_backtest_runs", return_value=finished):
+        runs = backtest_runs.list_workspace_backtest_runs(tenant, object())
+    assert {run["run_id"]: run["schedule"] for run in runs["runs"]} == {"job-close": close, "run-open": open_}

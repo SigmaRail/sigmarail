@@ -17,6 +17,7 @@ from rest_framework.exceptions import ValidationError
 from sigmarail_lab.run_failure import failure_reason
 
 from apps.multitenancy.middleware import get_current_tenant_with_membership_check
+from .backtest_runs import run_schedule
 from .core_data import _clickhouse_client, _preview_json_value
 
 logger = logging.getLogger(__name__)
@@ -29,21 +30,6 @@ RUN_EVIDENCE_NOT_RECORDED = {
     "sign_off_id": None,
     "note": "Risk sign-off (ADR 0036) is not recorded yet, so no run is admitted as evidence.",
 }
-
-
-def run_schedule(snapshot: object) -> dict | None:
-    """The schedule of the document a run used, with its title (ADR 0096: run views show it).
-
-    ``None`` when the run stored no version 3 document. The title comes from the Spec, so an
-    unknown value is shown as stored, with no title.
-    """
-    from sigmarail_spec.document import DECIDE_VALUES
-
-    schedule = snapshot.get("schedule") if isinstance(snapshot, dict) else None
-    if not isinstance(schedule, dict) or not schedule.get("decide"):
-        return None
-    decide = str(schedule["decide"])
-    return {**schedule, "title": DECIDE_VALUES.get(decide, {}).get("title")}
 
 
 def _authorize_tenant(info, tenant_id):

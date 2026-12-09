@@ -37,6 +37,21 @@ _NO_METRICS = {
 }
 
 
+def run_schedule(snapshot: object) -> dict | None:
+    """The schedule of the document a run used, with its title (ADR 0096: run views show it).
+
+    ``None`` when the run stored no version 3 document. The title comes from the Spec, so an
+    unknown value is shown as stored, with no title.
+    """
+    from sigmarail_spec.document import DECIDE_VALUES
+
+    schedule = snapshot.get("schedule") if isinstance(snapshot, dict) else None
+    if not isinstance(schedule, dict) or not schedule.get("decide"):
+        return None
+    decide = str(schedule["decide"])
+    return {**schedule, "title": DECIDE_VALUES.get(decide, {}).get("title")}
+
+
 def _job_row(reference: WorkspaceBacktestReference) -> dict[str, Any]:
     configuration = reference.configuration if isinstance(reference.configuration, dict) else {}
     progress = reference.progress if isinstance(reference.progress, dict) else {}
@@ -146,6 +161,7 @@ def list_workspace_backtest_runs(
             "spec_ir_content_hash": current,
             "revision_stale": bool(used and current and used != current),
             "is_shared": False,
+            "schedule": run_schedule(reference.strategy_snapshot if reference is not None else None),
         })
     if term:
         enriched = [run for run in enriched if _matches(run, term)]
