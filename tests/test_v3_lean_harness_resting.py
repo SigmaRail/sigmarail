@@ -557,3 +557,25 @@ def test_a_stop_whose_submission_event_came_first_is_not_its_own_pending_sale(ha
     assert algorithm.Transactions.updates == [(7, -75, 95.0)]
     algorithm.OnOrderEvent(_event(harness, 1, "Canceled"))
     assert algorithm.Transactions.updates[-1] == (7, -100, 95.0)
+
+
+def test_a_canceled_sale_whose_cancel_is_pending_is_no_longer_a_pending_sale(harness):
+    """#824 review, after #811: LEAN reports our cancel as CancelPending, which the record reads
+    as "pending" again. Only ``cancel_requested`` keeps the cancelled sale out of the stop's cap.
+    A fill limit (ADR 0046 rule 4) let a market sale of 25 sell 10; its rest expires."""
+    algorithm = _held_with_stop(harness)
+    algorithm._expression_costs = lambda: True
+    sale = OrderIntent("AAA", -25, "moo")
+    algorithm._record_intent(1, sale, date(2025, 6, 3))
+    algorithm._sync_after_placement([(sale, 1)])
+    assert algorithm.Transactions.updates == [(7, -75, 95.0)]
+    algorithm._orders[1].update(status="partially_filled", fill_quantity=-10)
+    algorithm.Portfolio["sym-AAA"].Quantity = 90
+    assert algorithm._pending_sales("AAA") == 15
+    algorithm._expire_day_orders(date(2025, 6, 4))
+    algorithm.OnOrderEvent(_event(harness, 1, "CancelPending"))
+    assert algorithm._orders[1]["status"] == "pending" and algorithm._orders[1]["cancel_requested"]
+    assert algorithm._pending_sales("AAA") == 0
+    assert _stop_offered_on_a_gap_down(harness, algorithm, -100).FillQuantity == -90
+    algorithm.OnOrderEvent(_event(harness, 1, "Canceled"))
+    assert algorithm.Transactions.updates[-1] == (7, -90, 95.0)
