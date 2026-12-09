@@ -271,7 +271,12 @@ class ExitFractionAction(Action):
         return fx.ExitFraction(symbol, numbers["fraction"])
 
     def describe(self) -> str:
-        return f"exit {self.fraction.describe()} of the position"
+        value = getattr(self.fraction, "value", None) if self.fraction.type == "lit" else None
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            if value >= 1:
+                return "sell all of the position"
+            return f"sell {round(value * 100, 4):g}% of the position"
+        return f"sell {self.fraction.describe()} of the position"
 
 
 class SetStopAction(Action):
