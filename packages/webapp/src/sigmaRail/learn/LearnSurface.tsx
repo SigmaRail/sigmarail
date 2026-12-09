@@ -1,0 +1,199 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { cn } from "../lib/utils";
+import { LearnSidecar } from "./LearnSidecar";
+import { useLearn } from "./LearnProvider";
+
+/** Hover outline (innermost target only), the tour's spotlight, and a visible focus ring. */
+const LEARN_CSS = `
+[data-learn-surface="on"] [data-learn]{cursor:help}
+[data-learn-surface="on"] [data-learn]:hover:not(:has([data-learn]:hover)){outline:2px solid rgb(47 91 211);outline-offset:2px;border-radius:4px;background-color:rgb(47 91 211 / .06)}
+[data-learn-surface="on"] [data-learn]:focus-visible{outline:2px solid rgb(47 91 211);outline-offset:2px}
+[data-learn-spot]{outline:3px solid rgb(47 91 211) !important;outline-offset:3px;border-radius:6px;box-shadow:0 0 0 6px rgb(47 91 211 / .15);transition:outline-color .2s}
+[data-learn-surface="on"] tr[data-learn]:hover:not(:has([data-learn]:hover))>td{background:rgb(47 91 211 / .08)}
+tr[data-learn-spot]{outline:none !important;box-shadow:none}
+tr[data-learn-spot]>td{background:rgb(47 91 211 / .12);box-shadow:inset 0 3px 0 rgb(47 91 211),inset 0 -3px 0 rgb(47 91 211)}
+tr[data-learn-spot]>td:first-child{box-shadow:inset 3px 3px 0 rgb(47 91 211),inset 0 -3px 0 rgb(47 91 211)}
+tr[data-learn-spot]>td:last-child{box-shadow:inset -3px 3px 0 rgb(47 91 211),inset 0 -3px 0 rgb(47 91 211)}
+`;
+
+/** Where the hover label sits: above the hovered target, or below it near the top edge. */
+type HoverLabel = { top: number; left: number; title: string };
+
+const NATIVE = new Set(["A", "BUTTON", "INPUT", "SELECT", "TEXTAREA", "SUMMARY"]);
+const SPOT_WAIT_MS = 4000;
+
+function findTarget(root: HTMLElement, target: string): HTMLElement | null {
+  const esc = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(target) : target.replace(/"/g, '\\"');
+  return (
+    root.querySelector<HTMLElement>(`[data-learn-id="${esc}"]`) ??
+    root.querySelector<HTMLElement>(`[data-learn="${esc}"]`)
+  );
+}
+
+/**
+ * The page with Learn mode around it (#684): the real UI on the left and, while Learn is on,
+ * the explanation sidecar on the right. The sidecar pushes the content aside;
+ * it never covers it. Outside Learn mode this renders the content and nothing else.
+ */
+export function LearnSurface({
+  children,
+  className,
+  mainClassName = "flex min-h-0 min-w-0 flex-1 flex-col",
+}: {
+  children: ReactNode;
+  className?: string;
+  /** Layout of the content column; by default a flex column, like the page it wraps. */
+  mainClassName?: string;
+}) {
+  const learn = useLearn();
+  const mainRef = useRef<HTMLDivElement>(null);
+  const enabled = Boolean(learn?.enabled);
+  const open = learn?.open;
+  const setValue = learn?.setValue;
+  const step = learn?.activeStep ?? null;
+  const topicOf = learn?.topic;
+  const [hover, setHover] = useState<HoverLabel | null>(null);
+
+  // In Learn mode every target says so on hover: an outline (CSS above) and a short label.
+  useEffect(() => {
+    const main = mainRef.current;
+    if (!main || !enabled) {
+      setHover(null);
+      return;
+    }
+    const onOver = (event: MouseEvent) => {
+      const el = event.target instanceof Element ? (event.target.closest("[data-learn]") as HTMLElement | null) : null;
+      if (!el || !main.contains(el)) {
+        setHover(null);
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      const title = topicOf?.(el.dataset.learn!)?.title;
+      setHover({
+        top: rect.top >= 28 ? rect.top - 26 : rect.bottom + 6,
+        left: Math.max(4, rect.left),
+        title: title ? `Click to explain: ${title}` : "Click to explain",
+      });
+    };
+    const clear = () => setHover(null);
+    main.addEventListener("mouseover", onOver);
+    main.addEventListener("mouseleave", clear);
+    window.addEventListener("scroll", clear, true);
+    return () => {
+      main.removeEventListener("mouseover", onOver);
+      main.removeEventListener("mouseleave", clear);
+      window.removeEventListener("scroll", clear, true);
+    };
+  }, [enabled, topicOf]);
+
+  useEffect(() => {
+    const main = mainRef.current;
+    if (!main || !enabled || !open) return;
+    const targetOf = (node: EventTarget | null) =>
+      node instanceof Element ? (node.closest("[data-learn]") as HTMLElement | null) : null;
+    const show = (el: HTMLElement) => open(el.dataset.learn!, el.dataset.learnValue);
+    // In Learn mode a click on a target explains it and does nothing else, so reading never
+    // edits or deletes. Navigation still works: tabs (which switch on mouse down) and controls
+    // marked `data-learn-pass`, such as Open.
+    const onClick = (event: MouseEvent) => {
+      const el = targetOf(event.target);
+      if (!el || !main.contains(el)) return;
+      show(el);
+      const node = event.target instanceof Element ? event.target : null;
+      if (node?.closest('[role="tab"], [data-learn-pass]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      const el = targetOf(event.target);
+      if (!el || !main.contains(el)) return;
+      const fromKeyboard = () => learn?.openFromKeyboard(el.dataset.learn!, el.dataset.learnValue, event.target as HTMLElement);
+      if (event.key === "F1") {
+        event.preventDefault();
+        fromKeyboard();
+      } else if ((event.key === "Enter" || event.key === " ") && event.target === el && !NATIVE.has(el.tagName)) {
+        event.preventDefault();
+        fromKeyboard();
+      }
+    };
+    // Reading never edits: typing into a field, and arrow keys on a select, do nothing.
+    const onBeforeInput = (event: Event) => event.preventDefault();
+    const onSelectKey = (event: KeyboardEvent) => {
+      const stepper = event.target instanceof HTMLSelectElement || (event.target instanceof HTMLInputElement && event.target.type === "number");
+      if (stepper && /^(Arrow|Home|End|Page)/.test(event.key)) event.preventDefault();
+    };
+    main.addEventListener("click", onClick, true);
+    main.addEventListener("keydown", onKey, true);
+    main.addEventListener("keydown", onSelectKey, true);
+    main.addEventListener("beforeinput", onBeforeInput, true);
+    return () => {
+      main.removeEventListener("click", onClick, true);
+      main.removeEventListener("keydown", onKey, true);
+      main.removeEventListener("keydown", onSelectKey, true);
+      main.removeEventListener("beforeinput", onBeforeInput, true);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, open, learn?.openFromKeyboard]);
+
+  // The tour's spotlight: outline the step's target and scroll to it, waiting for a new route
+  // to render it.
+  useEffect(() => {
+    const main = mainRef.current;
+    if (!main || !step) return;
+    let spot: HTMLElement | null = null;
+    const place = () => {
+      const el = findTarget(main, step.target);
+      if (!el) return false;
+      spot = el;
+      el.setAttribute("data-learn-spot", "");
+      el.scrollIntoView?.({ block: "center", behavior: "smooth" });
+      // The spotlighted control's value in this strategy, whichever topic the step opens.
+      setValue?.(el.dataset.learnValue);
+      return true;
+    };
+    let observer: MutationObserver | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    if (!place()) {
+      observer = new MutationObserver(() => {
+        if (place()) {
+          observer?.disconnect();
+          observer = null;
+        }
+      });
+      observer.observe(main, { childList: true, subtree: true });
+      timer = setTimeout(() => observer?.disconnect(), SPOT_WAIT_MS);
+    }
+    return () => {
+      observer?.disconnect();
+      if (timer) clearTimeout(timer);
+      (spot as HTMLElement | null)?.removeAttribute("data-learn-spot");
+    };
+  }, [step, setValue]);
+
+  // The sidecar is Learn mode: open while Learn is on, closed by its ✕.
+  const sidecarOpen = enabled;
+  return (
+    <div className={cn("flex min-h-0 w-full flex-1", className)}>
+      <style>{LEARN_CSS}</style>
+      <div
+        ref={mainRef}
+        data-learn-surface={enabled ? "on" : "off"}
+        data-testid="learn-main"
+        className={mainClassName}
+      >
+        {children}
+      </div>
+      {hover ? (
+        <div
+          aria-hidden="true"
+          data-testid="learn-hover-label"
+          className="pointer-events-none fixed z-50 max-w-xs truncate rounded px-1.5 py-0.5 text-xs font-medium text-white shadow"
+          style={{ top: hover.top, left: hover.left, background: "rgb(47 91 211)" }}
+        >
+          {hover.title}
+        </div>
+      ) : null}
+      {sidecarOpen ? <LearnSidecar /> : null}
+    </div>
+  );
+}

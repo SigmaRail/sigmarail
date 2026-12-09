@@ -16,6 +16,7 @@ test('an example strategy saved through the API appears in Studio', async ({ pag
   const doc = example('liquid-rs-leaders');
   await saveStrategy(page, 'e2e-liquid-rs-leaders', 'E2E liquid RS leaders', doc);
   await openStrategies(page);
-  await page.getByRole('button', { name: 'Strategy library' }).click();
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Strategy library' }).click();
   await expect(page.getByText('E2E liquid RS leaders').first()).toBeVisible();
 });

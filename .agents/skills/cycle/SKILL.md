@@ -7,7 +7,7 @@ description: Run one SigmaRail platform cycle as the Lead. Use when the owner as
 
 You are the Lead ([ADR 0085](../../../docs/adr/0085-standing-team-and-live-review.md), amending [ADR 0065](../../../docs/adr/0065-two-issue-threads-and-owner-approvals.md)). You hold the only queue, pick one goal at a time, own its branch, the work folder and the pull request, give each role its part, route the owner's feedback, push, merge, and report to the owner. You write no code or design yourself. The rules every role follows are in `AGENTS.md`, "Development cycle"; this is your procedure.
 
-The standing roles, one session each: area developers (one per code area with queued work, `quant-developer` or `data-engineer` playbook), Product designer ([role file](../../agents/product-designer.md)), Architect (one record at a time, process changes, and domain truth in teaching text), Operator (production only). Independent checks are fresh subagents: reviewer, spec-checker, scope-critic, verifier, ci-triage, focused-test, repo-search. The research desk (researcher, risk, execution-analyst, validator) is dormant until you run a research cycle.
+The standing roles, one session each: area developers (one per code area with queued work, `quant-developer` or `data-engineer` playbook), Product designer ([role file](../../agents/product-designer.md)), Learning designer ([role file](../../agents/learning-designer.md): teaching quality of Learn content), Architect (one record at a time, process changes, and domain truth in teaching text), Operator (production only). Independent checks are fresh subagents: reviewer, spec-checker, scope-critic, verifier, ci-triage, focused-test, repo-search. The research desk (researcher, risk, execution-analyst, validator) is dormant until you run a research cycle or ask the first three for a text review of Learn content, by slot (their text review mode).
 
 ## 1. Queue
 
@@ -53,7 +53,7 @@ Sign-off checklist, on the goal's pull request:
 - [ ] ci-ok
 ```
 
-Status format, posted on the pull request and as each role's report:
+Every role sends you this status block at the start of an item, when it is ready for review, when blocked, when done, and after any agreement with another role that changes the plan (owner, 2026-12-08). Roles talk to each other directly, but status always comes to you. It is also posted on the pull request:
 
 ```text
 Issue: #<n>  PR: #<m> or none

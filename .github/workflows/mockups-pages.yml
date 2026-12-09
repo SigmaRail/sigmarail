@@ -1,11 +1,19 @@
 name: mockups-pages
 
 # Publishes docs/mockups/ (click-through Studio mockups, example data only) to
-# GitHub Pages at https://sigmarail.github.io/sigmarail/mockups/ (#661).
+# GitHub Pages at https://sigmarail.github.io/sigmarail/mockups/ (#661), and the webapp's
+# Storybook, the real Studio components with Learn mode and the guided tour on example
+# fixtures, at https://sigmarail.github.io/sigmarail/storybook/ (#684).
 on:
   push:
     branches: [main]
-    paths: ["docs/mockups/**", ".github/workflows/mockups-pages.yml"]
+    paths:
+      - "docs/mockups/**"
+      - "packages/webapp/src/sigmaRail/**"
+      - "packages/webapp/.storybook/**"
+      - "packages/sigmarail-spec/examples/v3/**"
+      - "packages/sigmarail-spec/tests/fixtures/editing/**"
+      - ".github/workflows/mockups-pages.yml"
   workflow_dispatch:
 
 permissions:
@@ -25,12 +33,26 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Enable pnpm through corepack
+        run: corepack enable
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build Storybook
+        # A Storybook failure must not stop the mockups from publishing.
+        continue-on-error: true
+        run: pnpm --filter webapp exec storybook build -o "$GITHUB_WORKSPACE/_storybook" --quiet
       - name: Assemble the site
         run: |
           mkdir -p _site
           cp -R docs/mockups _site/mockups
           cp docs/mockups/index.html _site/index.html
           sed -i 's#href="\([a-z0-9-]*\)/"#href="mockups/\1/"#g' _site/index.html
+          if [ -d _storybook ]; then cp -R _storybook _site/storybook; fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

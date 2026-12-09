@@ -1,0 +1,366 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
+import { Learnable } from "./Learnable";
+import { LearnProvider, useLearn } from "./LearnProvider";
+import { LearnSurface } from "./LearnSurface";
+import { LearnButton } from "./LearnButton";
+import { learnContentFromSpec, mergeLearnContent, specTeachingFromAuthoring, type SpecTeaching } from "./specContent";
+import type { LearnTour } from "./types";
+import type { V3Authoring } from "../components/strategyV3/v3Document";
+
+// Test-only text in the Spec's shapes (ADR 0081–0083); not product copy.
+const SPEC: SpecTeaching = {
+  slots: [{ slot: "risk", title: "Risk", question: "Q-risk", fixed: [{ id: "f1", text: "F-risk", records: ["0081"] }] }],
+  glossary: [
+    { id: "priority", term: "Priority", definition: "D-priority", records: ["0006"], see_also: ["once"], example: "E-priority" },
+    { id: "once", term: "Once", definition: "D-once", records: ["0012"] },
+    { id: "rule", term: "Rule", definition: "D-rule", records: [] },
+  ],
+  fields: [{ ns: "pos", name: "r", title: "Return in R", unit: "ratio", meaning: "M-r", records: ["0012"] }],
+};
+const CONTENT = learnContentFromSpec(SPEC);
+
+const TOUR: LearnTour = {
+  id: "walk",
+  steps: [
+    { route: "a", target: "slot:risk", topic: "slot:risk" },
+    { route: "b", target: "rule:r0.priority", topic: "glossary:priority" },
+    { route: "b", target: "glossary:once", topic: "glossary:once" },
+  ],
+};
+
+class MemoryStore {
+  data = new Map<string, string>();
+  getItem = (k: string) => this.data.get(k) ?? null;
+  setItem = (k: string, v: string) => void this.data.set(k, v);
+  removeItem = (k: string) => void this.data.delete(k);
+}
+
+function Page({ route }: { route: string }) {
+  const [clicks, setClicks] = useState(0);
+  return route === "a" ? (
+    <Learnable topic="slot:risk" value="5 rules">
+      <button type="button" onClick={() => setClicks((n) => n + 1)}>
+        Risk tab {clicks}
+      </button>
+    </Learnable>
+  ) : (
+    <Learnable topic="glossary:rule" id="rule:r0">
+      <article aria-label="Rule r0">
+        <Learnable topic="glossary:priority" id="rule:r0.priority" value="40">
+          <label>
+            priority <input aria-label="Rule priority" defaultValue="40" />
+          </label>
+        </Learnable>
+        <Learnable topic="glossary:once" value="none">
+          <span>once</span>
+        </Learnable>
+        <Learnable topic="glossary:check" id="rule:r0.when[0]">
+          <span>unserved check</span>
+        </Learnable>
+      </article>
+    </Learnable>
+  );
+}
+
+function Harness({ store, user = "u1", initialEnabled }: { store: MemoryStore; user?: string; initialEnabled?: boolean }) {
+  const [route, setRoute] = useState("a");
+  return (
+    <LearnProvider content={CONTENT} tours={[TOUR]} userId={user} route={route} navigate={setRoute} storage={store} initialEnabled={initialEnabled}>
+      <LearnButton />
+      <LearnSurface>
+        <Page route={route} />
+      </LearnSurface>
+      <RouteProbe route={route} />
+    </LearnProvider>
+  );
+}
+
+function RouteProbe({ route }: { route: string }) {
+  const learn = useLearn();
+  return <output data-testid="probe">{`${route}|${learn?.entry?.topic ?? ""}|${learn?.entry?.value ?? ""}`}</output>;
+}
+
+const learnButton = () => screen.getByRole("button", { name: "Learn" });
+const closeLearn = () => fireEvent.click(within(sidecar()!).getByRole("button", { name: "Close Learn" }));
+/** Opens Learn and starts the tour from the intro. */
+const takeTour = () => {
+  if (learnButton().getAttribute("aria-pressed") !== "true") fireEvent.click(learnButton());
+  fireEvent.click(screen.getByRole("button", { name: "Take the tour" }));
+};
+const sidecar = () => screen.queryByTestId("learn-sidecar");
+
+describe("Spec content (ADR 0081–0083 shapes)", () => {
+  it("builds slot, glossary and field topics with records and related links", () => {
+    expect(CONTENT.topics["slot:risk"]).toMatchObject({ title: "Risk", line: "Q-risk", records: ["0081"] });
+    expect(CONTENT.topics["slot:risk"]!.fixed).toEqual([{ id: "f1", text: "F-risk", records: ["0081"] }]);
+    expect(CONTENT.topics["glossary:priority"]).toMatchObject({ definition: "D-priority", example: "E-priority", related: ["glossary:once"] });
+    expect(CONTENT.topics["field:pos.r"]).toMatchObject({ title: "Return in R", definition: "M-r", line: "Unit: ratio" });
+  });
+
+  it("reads the field and action text the authoring payload serves today, and later content wins", () => {
+    const authoring = {
+      fields: [{ ns: "pos", name: "r", type: "number", basis: "none", description: "served meaning" }],
+      actions: [{ type: "set_stop", fields: [], terminal: false, doc: "served doc" }],
+    } as unknown as V3Authoring;
+    const served = learnContentFromSpec(specTeachingFromAuthoring(authoring));
+    expect(served.topics["field:pos.r"]!.definition).toBe("served meaning");
+    expect(served.topics["action:set_stop"]!.definition).toBe("served doc");
+    expect(mergeLearnContent(served, CONTENT).topics["field:pos.r"]!.title).toBe("Return in R");
+  });
+
+  it("reads the titles, units and meanings authoring serves (ADR 0082)", () => {
+    const authoring = {
+      namespaces: [{ ns: "pos", title: "Position", meaning: "M-pos" }],
+      fields: [{ ns: "pos", name: "stop", type: "number", basis: "raw", description: "old", title: "Stop", unit: "price", meaning: "M-stop" }],
+      actions: [
+        {
+          type: "set_stop",
+          terminal: false,
+          doc: "old doc",
+          title: "Set the stop",
+          meaning: "M-set_stop",
+          fields: [{ name: "price", required: true, kind: "expr", title: "Stop price", unit: "price", meaning: "M-price" }],
+        },
+      ],
+    } as unknown as V3Authoring;
+    const { topics } = learnContentFromSpec(specTeachingFromAuthoring(authoring));
+    expect(topics["namespace:pos"]).toMatchObject({ title: "Position", definition: "M-pos" });
+    expect(topics["field:pos.stop"]).toMatchObject({ title: "Stop", line: "Unit: price", definition: "M-stop" });
+    expect(topics["action:set_stop"]).toMatchObject({ title: "Set the stop", definition: "M-set_stop" });
+    expect(topics["action:set_stop.price"]).toMatchObject({ title: "Stop price", definition: "M-price", related: ["action:set_stop"] });
+  });
+});
+
+describe("LearnProvider", () => {
+  it("starts off; the Learn button opens the sidecar, the ✕ closes it, and the setting is kept per user", () => {
+    const store = new MemoryStore();
+    const { unmount } = render(<Harness store={store} />);
+    expect(learnButton().getAttribute("aria-pressed")).toBe("false");
+    expect(sidecar()).toBeNull();
+    fireEvent.click(learnButton());
+    expect(learnButton().getAttribute("aria-pressed")).toBe("true");
+    expect(sidecar()).not.toBeNull();
+    // Pressing it again keeps Learn on; only the ✕ turns it off.
+    fireEvent.click(learnButton());
+    expect(learnButton().getAttribute("aria-pressed")).toBe("true");
+    unmount();
+
+    const again = render(<Harness store={store} />);
+    expect(learnButton().getAttribute("aria-pressed")).toBe("true");
+    expect(store.getItem("sr-learn:u1:on")).toBe("on");
+    expect(store.getItem("sr-learn:u2:on")).toBeNull();
+    closeLearn();
+    expect(sidecar()).toBeNull();
+    expect(learnButton().getAttribute("aria-pressed")).toBe("false");
+    expect(document.activeElement).toBe(learnButton());
+    expect(store.getItem("sr-learn:u1:on")).toBe("off");
+    again.unmount();
+  });
+
+  it("shows the intro the first time, and after that behind the header's ?", () => {
+    const store = new MemoryStore();
+    const { unmount } = render(<Harness store={store} />);
+    fireEvent.click(learnButton());
+    const panel = () => within(sidecar()!);
+    expect(panel().getByTestId("learn-intro").textContent).toContain("press F1");
+    expect(panel().queryByRole("button", { name: "How Learn works" })).toBeNull();
+    expect(store.getItem("sr-learn:u1:intro")).toBe("seen");
+    // A topic replaces the intro, and the ? keeps it one hover away.
+    fireEvent.click(screen.getByRole("button", { name: /Risk tab/ }));
+    expect(panel().getByRole("heading", { name: "Risk" })).toBeTruthy();
+    const help = panel().getByRole("button", { name: "How Learn works" });
+    expect(document.getElementById(help.getAttribute("aria-describedby")!)!.textContent).toContain("press F1");
+    unmount();
+    // Opened again with no topic: one line and the ?, not the intro.
+    const again = render(<Harness store={store} />);
+    expect(within(sidecar()!).queryByTestId("learn-intro")).not.toBeNull(); // only inside the ? tooltip
+    expect(within(sidecar()!).getByTestId("learn-empty")).toBeTruthy();
+    expect(within(sidecar()!).getByRole("button", { name: "How Learn works" })).toBeTruthy();
+    expect(within(sidecar()!).getAllByTestId("learn-intro")).toHaveLength(1);
+    again.unmount();
+    // No instructions anywhere on the page itself.
+    render(<Harness store={new MemoryStore()} />);
+    expect(screen.queryByText(/F1/)).toBeNull();
+  });
+
+  it("keeps Back and Forward history of opened topics", () => {
+    render(<Harness store={new MemoryStore()} initialEnabled />);
+    fireEvent.click(screen.getByRole("button", { name: /Risk tab/ }));
+    const panel = () => within(sidecar()!);
+    expect(panel().getByRole("heading", { name: "Risk" })).toBeTruthy();
+    fireEvent.click(panel().getByRole("button", { name: /Forward/ }));
+    expect(panel().getByRole("button", { name: /Back to/ })).toHaveProperty("disabled", true);
+  });
+});
+
+describe("Learnable targets", () => {
+  it("outside Learn mode, a click does what the control does and opens nothing", () => {
+    render(<Harness store={new MemoryStore()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Risk tab 0/ }));
+    expect(screen.getByRole("button", { name: /Risk tab 1/ })).toBeTruthy();
+    expect(sidecar()).toBeNull();
+    expect(screen.getByRole("button", { name: /Risk tab/ }).getAttribute("data-learn")).toBe("slot:risk");
+  });
+
+  it("in Learn mode, a click opens the topic in the sidecar and doesn't run the control", () => {
+    render(<Harness store={new MemoryStore()} initialEnabled />);
+    fireEvent.click(screen.getByRole("button", { name: /Risk tab 0/ }));
+    expect(screen.getByRole("button", { name: /Risk tab 0/ })).toBeTruthy();
+    const panel = within(sidecar()!);
+    expect(panel.getByRole("heading", { name: "Risk" })).toBeTruthy();
+    expect(panel.getByTestId("learn-line").textContent).toBe("Q-risk");
+    expect(panel.getByTestId("learn-value").textContent).toContain("5 rules");
+    expect(panel.getByText("F-risk")).toBeTruthy();
+    expect(panel.getByTestId("learn-source").textContent).toContain("ADR 0081");
+  });
+
+  it("opens the innermost target, follows related links, and closes with Escape", () => {
+    const store = new MemoryStore();
+    render(<Harness store={store} initialEnabled />);
+    takeTour();
+    fireEvent.click(within(sidecar()!).getByRole("button", { name: "Next" }));
+    fireEvent.click(within(sidecar()!).getByRole("button", { name: "Skip tour" }));
+    fireEvent.click(screen.getByRole("textbox", { name: "Rule priority" }));
+    const panel = within(sidecar()!);
+    expect(panel.getByRole("heading", { name: "Priority" })).toBeTruthy();
+    expect(panel.getByTestId("learn-value").textContent).toContain("40");
+    expect(panel.getByTestId("learn-example").textContent).toBe("E-priority");
+    fireEvent.click(panel.getByRole("button", { name: "Once" }));
+    expect(within(sidecar()!).getByRole("heading", { name: "Once" })).toBeTruthy();
+    fireEvent.click(within(sidecar()!).getByRole("button", { name: /Back to/ }));
+    expect(within(sidecar()!).getByRole("heading", { name: "Priority" })).toBeTruthy();
+    fireEvent.keyDown(within(sidecar()!).getByRole("button", { name: "Close Learn" }), { key: "Escape" });
+    expect(sidecar()).toBeNull();
+  });
+
+  it("gives a non-focusable target a tab stop in Learn mode and opens it with Enter or F1", () => {
+    render(<Harness store={new MemoryStore()} initialEnabled />);
+    takeTour();
+    fireEvent.click(within(sidecar()!).getByRole("button", { name: "Next" }));
+    fireEvent.click(within(sidecar()!).getByRole("button", { name: "Skip tour" }));
+    const article = screen.getByRole("article", { name: "Rule r0" });
+    expect(article.getAttribute("tabindex")).toBe("0");
+    fireEvent.keyDown(article, { key: "Enter" });
+    expect(screen.getByTestId("probe").textContent).toBe("b|glossary:rule|");
+    const input = screen.getByRole("textbox", { name: "Rule priority" });
+    input.focus();
+    fireEvent.keyDown(input, { key: "F1" });
+    expect(screen.getByTestId("probe").textContent).toBe("b|glossary:priority|40");
+    // Focus moves into the sidecar, and Escape gives it back to the control.
+    expect(document.activeElement).toBe(within(sidecar()!).getByRole("heading", { name: "Priority" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(sidecar()).toBeNull();
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("in Learn mode typing doesn't edit; with Learn off it does", () => {
+    const { unmount } = render(<Harness store={new MemoryStore()} initialEnabled />);
+    const typed = (el: Element) => {
+      const event = new Event("beforeinput", { bubbles: true, cancelable: true });
+      el.dispatchEvent(event);
+      return !event.defaultPrevented;
+    };
+    expect(typed(screen.getByRole("button", { name: /Risk tab/ }))).toBe(false);
+    unmount();
+    render(<Harness store={new MemoryStore()} />);
+    expect(typed(screen.getByRole("button", { name: /Risk tab/ }))).toBe(true);
+  });
+
+  it("shows the notice, not a blank panel, when a tour step's topic has no text", () => {
+    const content = learnContentFromSpec({ fields: [{ ns: "pos", name: "stop" }] });
+    const tour: LearnTour = { id: "t", steps: [{ target: "stop", topic: "field:pos.stop" }] };
+    render(
+      <LearnProvider content={content} tours={[tour]} storage={null} initialEnabled>
+        <LearnButton />
+        <LearnSurface>
+          <span data-learn-id="stop">stop</span>
+        </LearnSurface>
+      </LearnProvider>,
+    );
+    takeTour();
+    expect(screen.getByTestId("learn-missing")).toBeTruthy();
+  });
+
+  it("forgets a saved step the tour no longer has", () => {
+    const store = new MemoryStore();
+    store.setItem("sr-learn:u1:tour:walk", "18");
+    render(<Harness store={store} />);
+    fireEvent.click(learnButton());
+    expect(screen.getByRole("button", { name: "Take the tour" })).toBeTruthy();
+  });
+
+  it("makes no target for a topic with no served text, but keeps its tour anchor", () => {
+    render(<Harness store={new MemoryStore()} initialEnabled />);
+    takeTour();
+    fireEvent.click(within(sidecar()!).getByRole("button", { name: "Next" }));
+    fireEvent.click(within(sidecar()!).getByRole("button", { name: "Skip tour" }));
+    const unserved = screen.getByText("unserved check");
+    expect(unserved.hasAttribute("data-learn")).toBe(false);
+    expect(unserved.getAttribute("data-learn-id")).toBe("rule:r0.when[0]");
+    fireEvent.click(unserved);
+    // The click falls through to the rule around it, which has text.
+    expect(screen.getByTestId("probe").textContent).toBe("b|glossary:rule|");
+  });
+
+  it("says so on hover: every target shows a label in Learn mode, none with Learn off", () => {
+    render(<Harness store={new MemoryStore()} initialEnabled />);
+    fireEvent.mouseOver(screen.getByRole("button", { name: /Risk tab/ }));
+    expect(screen.getByTestId("learn-hover-label").textContent).toBe("Click to explain: Risk");
+    closeLearn();
+    expect(screen.queryByTestId("learn-hover-label")).toBeNull();
+  });
+});
+
+describe("Tours", () => {
+  it("moves the spotlight and the route with Next and Back, and fills the step's value", () => {
+    render(<Harness store={new MemoryStore()} />);
+    takeTour();
+    expect(learnButton().getAttribute("aria-pressed")).toBe("true");
+    const tour = () => within(screen.getByTestId("learn-tour"));
+    expect(tour().getByText("Tour · step 1 of 3")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Risk tab/ }).hasAttribute("data-learn-spot")).toBe(true);
+    expect(screen.getByTestId("probe").textContent).toBe("a|slot:risk|5 rules");
+
+    fireEvent.click(tour().getByRole("button", { name: "Next" }));
+    expect(tour().getByText("Tour · step 2 of 3")).toBeTruthy();
+    expect(screen.getByTestId("probe").textContent).toBe("b|glossary:priority|40");
+    const priority = screen.getByRole("textbox", { name: "Rule priority" }).closest("label")!;
+    expect(priority.hasAttribute("data-learn-spot")).toBe(true);
+
+    fireEvent.click(tour().getByRole("button", { name: "Back" }));
+    expect(screen.getByTestId("probe").textContent).toBe("a|slot:risk|5 rules");
+    expect(priority.isConnected).toBe(false);
+  });
+
+  it("can be skipped and resumed at the same step, and forgets progress once finished", () => {
+    const store = new MemoryStore();
+    const { unmount } = render(<Harness store={store} />);
+    takeTour();
+    fireEvent.click(within(screen.getByTestId("learn-tour")).getByRole("button", { name: "Next" }));
+    fireEvent.click(within(screen.getByTestId("learn-tour")).getByRole("button", { name: "Skip tour" }));
+    expect(screen.queryByTestId("learn-tour")).toBeNull();
+    unmount();
+
+    render(<Harness store={store} />);
+    fireEvent.click(learnButton());
+    fireEvent.click(screen.getByRole("button", { name: "Resume tour (step 2 of 3)" }));
+    const tour = () => within(screen.getByTestId("learn-tour"));
+    expect(tour().getByText("Tour · step 2 of 3")).toBeTruthy();
+    expect(screen.getByTestId("probe").textContent).toBe("b|glossary:priority|40");
+    fireEvent.click(tour().getByRole("button", { name: "Next" }));
+    fireEvent.click(tour().getByRole("button", { name: "Finish" }));
+    expect(screen.queryByTestId("learn-tour")).toBeNull();
+    expect(screen.getByRole("button", { name: "Take the tour" })).toBeTruthy();
+    expect(store.getItem("sr-learn:u1:tour:walk")).toBeNull();
+  });
+
+  it("closing Learn ends the tour and leaves the normal UI", () => {
+    render(<Harness store={new MemoryStore()} />);
+    takeTour();
+    closeLearn();
+    expect(sidecar()).toBeNull();
+    expect(screen.getByTestId("learn-main").getAttribute("data-learn-surface")).toBe("off");
+    expect(screen.getByRole("button", { name: /Risk tab/ }).hasAttribute("data-learn-spot")).toBe(false);
+  });
+});

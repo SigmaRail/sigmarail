@@ -77,7 +77,7 @@ export const Sidebar = (props: HTMLAttributes<HTMLDivElement>) => {
   const generateLocalePath = useGenerateLocalePath();
   const generateTenantPath = useGenerateTenantPath();
   const { pathname } = useLocation();
-  const { setSideMenuOpen, isSideMenuOpen, isSidebarCollapsed, toggleSidebar } = useContext(LayoutContext);
+  const { setSideMenuOpen, isSideMenuOpen, isSidebarCollapsed, toggleSidebar, isSidebarOverlay } = useContext(LayoutContext);
   const { matches: isWideViewport } = useMediaQuery({
     above: media.Breakpoint.TABLET,
   });
@@ -312,7 +312,8 @@ export const Sidebar = (props: HTMLAttributes<HTMLDivElement>) => {
       >
         <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
         {isRail ? (
-          <span className="block w-full truncate text-center text-[10px] leading-tight">
+          // Whole words: the rail is wide enough for each caption (#704).
+          <span className="block w-full whitespace-nowrap text-center text-[10px] leading-tight">
             {item.shortLabel ?? item.label}
           </span>
         ) : (
@@ -458,6 +459,11 @@ export const Sidebar = (props: HTMLAttributes<HTMLDivElement>) => {
         aria-hidden="true"
       />
 
+      {/* Below 1280px the expanded menu is an overlay: a click beside it folds it back (#704). */}
+      {isSidebarOverlay && isWideViewport && (
+        <div className="fixed inset-0 z-40 bg-black/40" onClick={toggleSidebar} aria-hidden="true" />
+      )}
+
       {/* Mobile close button */}
       {isSideMenuOpen && !isWideViewport && (
         <Button
@@ -483,7 +489,9 @@ export const Sidebar = (props: HTMLAttributes<HTMLDivElement>) => {
           {
             '-translate-x-full md:translate-x-0': !isSideMenuOpen && !isWideViewport,
             'translate-x-0': isSideMenuOpen || isWideViewport,
-            'md:w-16': isSidebarCollapsed && isWideViewport,
+            'md:w-[4.5rem]': isSidebarCollapsed && isWideViewport,
+            // Below 1280px the expanded menu opens over the page (#704).
+            'shadow-2xl': isSidebarOverlay,
             'w-72': !isSidebarCollapsed || !isWideViewport,
           },
           props.className

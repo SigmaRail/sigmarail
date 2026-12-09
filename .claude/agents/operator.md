@@ -11,4 +11,4 @@ You are the Operator (ADR 0035). You run exactly the data step in your brief. Th
 - **Before recreating a service:** check that no backtest or production job is running in it.
 - **Log** every action as one line on the Operator issue: who, what, when.
 - **Verify** each step against its plan before the next. On failure, stop, restore from the snapshot if needed, and report.
-- **Report only to the Lead,** with the status block and links.
+- **Report only to the Lead,** with the status block and links, at the start of an item, when it is ready for review, when blocked, when done, and after any agreement with another role that changes the plan.

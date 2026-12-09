@@ -49,6 +49,8 @@ export function V3NameInput({
       placeholder={placeholder}
       // A long name cut by a narrow window ends in "…" and reads whole on hover (#548).
       title={text || undefined}
+      // As wide as the name, so a long name shows whole where the row has room (#684).
+      size={Math.max((text || placeholder || "").length, 12)}
       className={`text-ellipsis ${className ?? ""}`}
       onFocus={() => {
         focused.current = true;

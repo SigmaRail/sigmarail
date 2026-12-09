@@ -1,5 +1,5 @@
 import { isNil } from 'ramda';
-import { ReactNode, useMemo, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { matchPath, useLocation } from 'react-router-dom';
 
 import { NO_NAVIGATION_ROUTES } from '../../../app/config/routes';
@@ -38,7 +38,27 @@ const saveSidebarPreference = (collapsed: boolean) => {
 export const Layout = ({ children }: LayoutProps) => {
   const [isSideMenuOpen, setSideMenuOpen] = useState(false);
   const [isSidebarCollapsed, setSidebarCollapsed] = useState(getInitialSidebarCollapsed);
+  // Below 1280px the menu is always the icon rail, whatever page you came from; expanding it
+  // opens over the page (#704). The remembered choice applies from 1280px up.
+  const [overlayOpen, setOverlayOpen] = useState(false);
+  const [isBelowWide, setBelowWide] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 1279px)').matches
+  );
   const { pathname } = useLocation();
+
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 1279px)');
+    const onChange = () => setBelowWide(query.matches);
+    onChange();
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
+
+  // Moving to another page closes the overlay.
+  useEffect(() => setOverlayOpen(false), [pathname, isBelowWide]);
+
+  const collapsed = isBelowWide ? !overlayOpen : isSidebarCollapsed;
+  const isSidebarOverlay = isBelowWide && overlayOpen;
 
   const rememberSidebarCollapsed = useMemo(
     () => (collapsed: boolean) => {
@@ -75,12 +95,18 @@ export const Layout = ({ children }: LayoutProps) => {
   }, [pathname]);
 
   const toggleSidebar = useMemo(
-    () => () => setSidebarCollapsed((prev) => {
-      const next = !prev;
-      saveSidebarPreference(next);
-      return next;
-    }),
-    []
+    () => () => {
+      if (isBelowWide) {
+        setOverlayOpen((open) => !open);
+        return;
+      }
+      setSidebarCollapsed((prev) => {
+        const next = !prev;
+        saveSidebarPreference(next);
+        return next;
+      });
+    },
+    [isBelowWide]
   );
 
   const value = useMemo(
@@ -88,14 +114,16 @@ export const Layout = ({ children }: LayoutProps) => {
       isSidebarAvailable: shouldDisplaySidebar,
       isSideMenuOpen,
       setSideMenuOpen,
-      isSidebarCollapsed,
+      isSidebarCollapsed: collapsed,
       setSidebarCollapsed: rememberSidebarCollapsed,
       toggleSidebar,
+      isSidebarOverlay,
     }),
-    [shouldDisplaySidebar, isSideMenuOpen, isSidebarCollapsed, toggleSidebar, rememberSidebarCollapsed]
+    [shouldDisplaySidebar, isSideMenuOpen, collapsed, toggleSidebar, rememberSidebarCollapsed, isSidebarOverlay]
   );
 
-  const sidebarWidth = isSidebarCollapsed ? 'md:pl-16' : 'md:pl-72';
+  // The overlay sits over the page, so the page keeps the rail's width.
+  const sidebarWidth = collapsed || isSidebarOverlay ? 'md:pl-[4.5rem]' : 'md:pl-72';
 
   return (
     <LayoutContext.Provider value={value}>

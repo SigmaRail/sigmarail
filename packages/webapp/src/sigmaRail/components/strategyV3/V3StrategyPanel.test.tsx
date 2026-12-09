@@ -417,7 +417,30 @@ describe("V3StrategyPanel: run from the strategy (issue #436)", () => {
     cost_assumptions: { commission_per_share: 0.005, commission_minimum: 1, slippage_bps: 5 },
     evaluation: { "initial-cash": "50000", benchmark: "SPY" },
   };
-  const header = () => screen.getByRole("button", { name: "Strategy library" }).parentElement as HTMLElement;
+  const header = () => screen.getByRole("button", { name: "More actions" }).parentElement as HTMLElement;
+  /** Opens the header's ⋯ menu and returns its items' names. */
+  const menuItems = async () => {
+    if (!screen.queryByRole("menu")) {
+      // The page is aria-hidden for a moment while a closed menu animates out.
+      const trigger = screen.getByRole("button", { name: "More actions", hidden: true });
+      fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: "mouse" });
+      if (!screen.queryByRole("menu")) fireEvent.keyDown(trigger, { key: "Enter" });
+    }
+    const menu = await screen.findByRole("menu");
+    return within(menu).getAllByRole("menuitem");
+  };
+  const closeMenu = () => fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+  const RERUN = "Re-run with last settings";
+
+  it("keeps Run backtest and Save as buttons and puts the rarely used actions behind one ⋯ menu", async () => {
+    renderPanel("strat-1");
+    await nameInput();
+    expect(within(header()).getByRole("button", { name: "Run backtest" })).toBeTruthy();
+    expect(within(header()).getByRole("button", { name: "Save" })).toBeTruthy();
+    expect(within(header()).queryByRole("button", { name: "Strategy library" })).toBeNull();
+    expect(within(header()).queryByRole("button", { name: "New strategy" })).toBeNull();
+    expect((await menuItems()).map((item) => item.textContent)).toEqual(["Strategy library", "New strategy"]);
+  });
 
   it("shows Run backtest in the header of a saved, runnable strategy", async () => {
     const user = userEvent.setup({ delay: null });
@@ -447,8 +470,13 @@ describe("V3StrategyPanel: run from the strategy (issue #436)", () => {
     const user = userEvent.setup({ delay: null });
     renderPanel("strat-1");
     await nameInput();
-    const rerun = await within(header()).findByRole("button", { name: "Re-run with last settings" });
-    await user.click(rerun);
+    await waitFor(() => expect(fetchBacktestJob).toHaveBeenCalled());
+    let rerun: HTMLElement | undefined;
+    await waitFor(async () => {
+      rerun = (await menuItems()).find((item) => item.textContent === RERUN);
+      expect(rerun).toBeTruthy();
+    });
+    await user.click(rerun!);
     await waitFor(() => expect(submitBacktest).toHaveBeenCalledTimes(1));
     expect((submitBacktest as jest.Mock).mock.calls[0]![0]).toEqual({
       ir_id: "strat-1",
@@ -468,7 +496,7 @@ describe("V3StrategyPanel: run from the strategy (issue #436)", () => {
     await nameInput();
     await waitFor(() => expect(within(header()).getByRole("button", { name: "Run backtest" })).toBeEnabled());
     await waitFor(() => expect(fetchBacktestJob).toHaveBeenCalled());
-    expect(within(header()).queryByRole("button", { name: "Re-run with last settings" })).toBeNull();
+    expect((await menuItems()).map((item) => item.textContent)).not.toContain(RERUN);
   });
 
   it("falls back to the run's dates when its job record is gone, and offers no re-run", async () => {
@@ -480,16 +508,21 @@ describe("V3StrategyPanel: run from the strategy (issue #436)", () => {
     await nameInput();
     await waitFor(() => expect(fetchBacktestJob).toHaveBeenCalled());
     await waitFor(() => expect(within(header()).getByRole("button", { name: "Run backtest" })).toBeEnabled());
-    expect(within(header()).queryByRole("button", { name: "Re-run with last settings" })).toBeNull();
+    expect((await menuItems()).map((item) => item.textContent)).not.toContain(RERUN);
   });
 
   it("offers no re-run while there are unsaved edits", async () => {
     (fetchBacktestRuns as jest.Mock).mockResolvedValue([{ run_id: "run-old", status: "done" }]);
     (fetchBacktestJob as jest.Mock).mockResolvedValue(LAST_JOB);
     renderPanel("strat-1");
-    await within(header()).findByRole("button", { name: "Re-run with last settings" });
+    await nameInput();
+    await waitFor(async () => expect((await menuItems()).map((item) => item.textContent)).toContain(RERUN));
+    closeMenu();
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     fireEvent.change(await nameInput(), { target: { value: "Edited" } });
-    expect(within(header()).queryByRole("button", { name: "Re-run with last settings" })).toBeNull();
+    expect((await menuItems()).map((item) => item.textContent)).not.toContain(RERUN);
+    closeMenu();
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     expect(within(header()).getByTestId("run-blocked-reason")).toHaveTextContent("Save your edits to run them.");
   });
 });

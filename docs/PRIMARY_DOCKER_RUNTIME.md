@@ -96,7 +96,14 @@ docker compose -f deploy/compose.primary.yml down
 
 ## Ports
 
-- Frontend: `127.0.0.1:4300` (the existing Tailscale UI route targets this).
+- Frontend (the deployed build of `main`): `127.0.0.1:4301`.
+- Studio build under test: `127.0.0.1:4300`, served on the tailnet at
+  `https://turnip.tail850cb1.ts.net:8445`. It is a branch's Vite dev server run against the
+  backend on 5001 (`pnpm exec vite --port 4300 --strictPort`, from `packages/webapp` with the
+  `VITE_*` variables set), so the owner can try a change before it merges (#690). It is
+  temporary: nothing else may use this port. When no dev server runs there, 8445 answers with a
+  connection error; the deployed build is at `127.0.0.1:4301`, and its runtime identity says
+  `"serves_this_build": false` for the tailnet address.
 - Backend: container port 80, published at `127.0.0.1:5001` for local API
   access; browser API traffic goes through frontend `/api`.
 - Postgres and Redis remain loopback-only on ports 5432 and 6379.
