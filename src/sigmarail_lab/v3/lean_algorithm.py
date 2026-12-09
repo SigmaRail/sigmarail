@@ -771,7 +771,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         row = {f: row.get(f) for f in (self._package.capture.get("cost_fields") or [])}
         try:
             fill = costs.apply(symbol=ticker, side=side, opens=side == "buy", order_type=order_type, session=session,
-                               ordered_quantity=abs(int(order.Quantity)), price=float(event.FillPrice), row=row,
+                               # The fill model's quantity: a protective stop never sells more
+                               # than is held (#763), so costs and the fill use that cap too.
+                               ordered_quantity=abs(int(event.FillQuantity)), price=float(event.FillPrice), row=row,
                                limit=_limit_of(record, order))
         except Exception as exc:  # CostEvaluationError: the run fails, naming the term and symbol
             self._cost_failure = f"{type(exc).__name__}: {exc}"
