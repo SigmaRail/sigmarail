@@ -50,7 +50,7 @@
     {
       "id": "slot",
       "term": "Slot",
-      "definition": "One of the five steps a stock passes through each time the strategy decides, once per trading day, when the strategy decides. Each slot reads what the one before it handed on and may take only its own actions. What a slot does on its own, beyond its rules, is listed with the slot.",
+      "definition": "One of the five steps a stock passes through each time the strategy decides, once per trading day. Each slot reads what the one before it handed on and may take only its own actions. What a slot does on its own, beyond its rules, is listed with the slot.",
       "records": [
         "0006",
         "0054",

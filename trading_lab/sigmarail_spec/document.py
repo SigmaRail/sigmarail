@@ -959,13 +959,20 @@ def runtime_diagnostics(doc: StrategyDocument) -> list[Diagnostic]:
         for j, action in enumerate(rule.then):
             if getattr(action, "type", None) != "order":
                 continue
-            if (action.order_type, action.session) not in placed:
-                supported = RUNTIME_ORDERS_TEXT.get(decide, "no order")
-                out.append(Diagnostic(
-                    "unsupported_order", f"execution.rules[{i}].then[{j}].session",
-                    f"rule {rule.id} places a {action.order_type} order at the {action.session}; under "
-                    f"{DECIDE_VALUES[decide]['title']} the runtime places {supported}, and this one is not built "
-                    "yet (ADR 0028 rule 4, ADR 0096 rule 2)", rule.id))
+            pair = (action.order_type, action.session)
+            if pair not in placed:
+                path = f"execution.rules[{i}].then[{j}].session"
+                other = next((v for v, pairs in RUNTIME_ORDERS.items() if v != decide and pair in pairs), None)
+                if other is not None:  # built under another mode: say which, for a person (#839)
+                    instead = "the open" if action.order_type == "market" else "another session"
+                    message = (f"A {action.order_type} order at the {action.session} needs "
+                               f"{DECIDE_VALUES[other]['title']}. Choose it in Settings, or pick {instead}.")
+                else:
+                    supported = RUNTIME_ORDERS_TEXT.get(decide, "no order")
+                    message = (f"rule {rule.id} places a {action.order_type} order at the {action.session}; under "
+                               f"{DECIDE_VALUES[decide]['title']} the runtime places {supported}, and this one is "
+                               "not built yet (ADR 0028 rule 4, ADR 0096 rule 2)")
+                out.append(Diagnostic("unsupported_order", path, message, rule.id))
     if decide == "before_open" and doc.schedule.minutes != RUNTIME_DECISION_MINUTES:
         out.append(Diagnostic(
             "unsupported_schedule", "schedule.minutes",

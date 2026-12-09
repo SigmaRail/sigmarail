@@ -380,7 +380,7 @@
           },
           {
             "id": "signal_a_day_old",
-            "title": "The signal is a day old when the order fills",
+            "title": "Under Trade at the open, the signal is a day old when the order fills",
             "summary": "Alpha reads the last close; in trade-at-the-open mode a market buy fills at the next open, gap included.",
             "text": "To enter as a stock crosses your pivot during the session, Execution can place a buy stop at a price the screen returns. A gap above it fills at the open, worse than the stop, and the order lasts one day (see Execution, \"Buy stops\").",
             "rules": [],
@@ -4031,7 +4031,49 @@
         "ge": 1,
         "le": 360
       }
-    ]
+    ],
+    "orders": {
+      "before_open": [
+        {
+          "order_type": "limit",
+          "session": "day"
+        },
+        {
+          "order_type": "market",
+          "session": "open"
+        },
+        {
+          "order_type": "stop",
+          "session": "day"
+        },
+        {
+          "order_type": "stop_limit",
+          "session": "day"
+        }
+      ],
+      "at_close": [
+        {
+          "order_type": "limit",
+          "session": "day"
+        },
+        {
+          "order_type": "market",
+          "session": "close"
+        },
+        {
+          "order_type": "market",
+          "session": "open"
+        },
+        {
+          "order_type": "stop",
+          "session": "day"
+        },
+        {
+          "order_type": "stop_limit",
+          "session": "day"
+        }
+      ]
+    }
   },
   "param": {
     "fields": [
