@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (2026-12-04, #277), by the Lead (ADR 0048)
 - **Date:** 2026-12-03
-- **Refined by:** [0096](0096-decide-and-trade-at-the-close.md) (2026-12-09, #816): rule 2's "D−1 (0015)" is the data date: under `at_close` entry values are captured on D (0096 rule 3). Rule 7's "that decision's data date is the fill session" is `before_open`'s: under `at_close` an entry filled at D's close has its entry session at D (0096 rule 3); 0096 does not say what rule 7's 0 reading and its recipe give at the next decision, D+1's.
+- **Refined by:** [0096](0096-decide-and-trade-at-the-close.md) (2026-12-09, #816): rule 2's "D−1 (0015)" is the data date: under `at_close` entry values are captured on D (0096 rule 3). Rule 7's "that decision's data date is the fill session" is `before_open`'s: under `at_close` an entry filled at D's close has its entry session at D (0096 rule 3), so `sessions_since_entry` and `days_held` read 1 at D+1's decision; an entry filled during D+1 reads 0 there. Rule 7's recipe then matches only entries filled during a session; a `market`-at-`close` entry puts the check in its entry condition (0096 amendment, rule 3).
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.5. Adds state fields, as [0012](0012-strategy-state.md) requires. Builds on [0044](0044-pyramid-fields.md) (entries), [0015](0015-timing-price-basis-stops.md), [0028](0028-resting-session-orders.md) and [0043](0043-as-raw-conversion.md). Issue #271 (MVP gaps G6 and G7 on #267).
 
 ## Decision
