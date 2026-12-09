@@ -78,6 +78,11 @@ export default defineConfig(({ mode }): UserConfig => {
       host: 'localhost',
       allowedHosts: ['zechariah-untainting-unvolubly.ngrok-free.dev', 'turnip.tail850cb1.ts.net'],
       open: true,
+      // Editing a test, story or e2e file must not reload every open page: those files aren't served,
+      // and each reload refetches every module and API call in every reviewer's tab.
+      watch: {
+        ignored: ['**/*.test.*', '**/*.spec.*', '**/*.stories.*', '**/__tests__/**', '**/e2e/**'],
+      },
       headers: {
         // Disable caching in development to prevent stale JavaScript
         'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
