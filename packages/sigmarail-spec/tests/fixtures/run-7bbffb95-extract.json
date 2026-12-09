@@ -1,0 +1,1843 @@
+{
+ "run_id": "7bbffb95-436c-586e-8def-44c3b5bc16b7",
+ "document_hash": "sha256:e44ba8b13d71cace7d92199491297a26544a6eb1ec46f1c66ecc3365c4cc9232",
+ "taken_by": "Lead",
+ "taken_at": "2026-12-09T14:35:41Z",
+ "facts": [
+  {
+   "view": "overview",
+   "session": "2025-06-02",
+   "symbol": null,
+   "skipped": "no completed 2025-05-30 bar for any symbol: data not loaded",
+   "data_through": "2025-05-30"
+  },
+  {
+   "view": "overview",
+   "session": "2025-06-03",
+   "symbol": null,
+   "counts": {
+    "universe_rows": 50,
+    "universe_members": 50,
+    "alpha_traced": 50,
+    "alpha_matched": 21,
+    "portfolio_traced": 21,
+    "allocation_decisions": 21,
+    "orders_submitted": 6
+   },
+   "allocation_limits": {
+    "cash_buffer": 0.0,
+    "max_exposure": 1.0,
+    "max_positions": 6,
+    "max_weight": 0.25,
+    "room": 1.0
+   },
+   "decision": {
+    "cash": 100000.0,
+    "equity": 100000.0
+   }
+  },
+  {
+   "view": "overview",
+   "session": "2025-06-04",
+   "symbol": null,
+   "counts": {
+    "universe_rows": 50,
+    "universe_members": 50,
+    "alpha_traced": 51,
+    "alpha_matched": 26,
+    "portfolio_traced": 31,
+    "allocation_decisions": 31
+   }
+  },
+  {
+   "view": "overview",
+   "session": "2025-06-16",
+   "symbol": null,
+   "corporate_actions": [
+    {
+     "cash_after": 37608.06938706579,
+     "quantity_after": 113,
+     "reference_price": 595.1,
+     "session": "2025-06-16",
+     "split_factor": 0.02631578947368421,
+     "symbol": "RGC",
+     "type": "split"
+    }
+   ]
+  },
+  {
+   "view": "overview",
+   "session": "2025-06-18",
+   "symbol": null,
+   "account": {
+    "equity": 112350.1687320658
+   },
+   "decision": {
+    "peak_equity": 112350.1687320658,
+    "drawdown": 0.0
+   }
+  },
+  {
+   "view": "overview",
+   "session": "2025-06-20",
+   "symbol": null,
+   "account": {
+    "equity": 109102.8887320658
+   }
+  },
+  {
+   "view": "overview",
+   "session": "2025-06-23",
+   "symbol": null,
+   "decision": {
+    "equity": 109102.8887320658,
+    "peak_equity": 112350.1687320658,
+    "drawdown": 0.02890320536806808
+   },
+   "account": {
+    "equity": 108940.6687320658
+   }
+  },
+  {
+   "view": "overview",
+   "session": "2025-06-24",
+   "symbol": null,
+   "decision": {
+    "equity": 108940.6687320658,
+    "peak_equity": 112350.1687320658,
+    "drawdown": 0.03034708392945116
+   }
+  },
+  {
+   "view": "overview",
+   "session": "run",
+   "symbol": null,
+   "result_summary": {
+    "max_drawdown": 0.03,
+    "start_equity": 100000.0,
+    "end_equity": 113585.24
+   },
+   "run_spec": {
+    "cash": 100000.0,
+    "costs": {
+     "commission_minimum": 1.0,
+     "commission_per_share": 0.005,
+     "slippage_bps": 5.0
+    }
+   },
+   "sessions_total": 20,
+   "first_session": "2025-06-02",
+   "last_session": "2025-06-30"
+  },
+  {
+   "view": "alpha",
+   "session": "2025-06-04",
+   "symbol": "AEVA",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [
+        {
+         "confidence": 0.9976578764746704,
+         "direction": "up",
+         "kind": "insight",
+         "period_days": 5.0,
+         "setup": "a1",
+         "symbol": "AEVA",
+         "weight": null
+        }
+       ],
+       "id": "a1",
+       "status": "matched"
+      }
+     ],
+     "stopped_by": "a1",
+     "symbol": "AEVA"
+    }
+   ]
+  },
+  {
+   "view": "alpha",
+   "session": "2025-06-05",
+   "symbol": "AEVA",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [
+        {
+         "confidence": 0.9980052038161318,
+         "direction": "up",
+         "kind": "insight",
+         "period_days": 5.0,
+         "setup": "a1",
+         "symbol": "AEVA",
+         "weight": null
+        }
+       ],
+       "id": "a1",
+       "status": "matched"
+      }
+     ],
+     "stopped_by": "a1",
+     "symbol": "AEVA"
+    }
+   ]
+  },
+  {
+   "view": "alpha",
+   "session": "2025-06-06",
+   "symbol": "AEVA",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [
+        {
+         "confidence": 0.9977446217904233,
+         "direction": "up",
+         "kind": "insight",
+         "period_days": 5.0,
+         "setup": "a1",
+         "symbol": "AEVA",
+         "weight": null
+        }
+       ],
+       "id": "a1",
+       "status": "matched"
+      }
+     ],
+     "stopped_by": "a1",
+     "symbol": "AEVA"
+    }
+   ]
+  },
+  {
+   "view": "alpha",
+   "session": "2025-06-09",
+   "symbol": "AEVA",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [
+        {
+         "confidence": 0.9982667475517809,
+         "direction": "up",
+         "kind": "insight",
+         "period_days": 5.0,
+         "setup": "a1",
+         "symbol": "AEVA",
+         "weight": null
+        }
+       ],
+       "id": "a1",
+       "status": "matched"
+      }
+     ],
+     "stopped_by": "a1",
+     "symbol": "AEVA"
+    }
+   ]
+  },
+  {
+   "view": "alpha",
+   "session": "2025-06-10",
+   "symbol": "AEVA",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [
+        {
+         "confidence": 0.9981805579622249,
+         "direction": "up",
+         "kind": "insight",
+         "period_days": 5.0,
+         "setup": "a1",
+         "symbol": "AEVA",
+         "weight": null
+        }
+       ],
+       "id": "a1",
+       "status": "matched"
+      }
+     ],
+     "stopped_by": "a1",
+     "symbol": "AEVA"
+    }
+   ]
+  },
+  {
+   "view": "alpha",
+   "session": "2025-06-11",
+   "symbol": "AEVA",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [
+        {
+         "confidence": 0.9981808731808732,
+         "direction": "up",
+         "kind": "insight",
+         "period_days": 5.0,
+         "setup": "a1",
+         "symbol": "AEVA",
+         "weight": null
+        }
+       ],
+       "id": "a1",
+       "status": "matched"
+      }
+     ],
+     "stopped_by": "a1",
+     "symbol": "AEVA"
+    }
+   ]
+  },
+  {
+   "view": "alpha",
+   "session": "2025-06-12",
+   "symbol": "AEVA",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [
+        {
+         "confidence": 0.9978351229650158,
+         "direction": "up",
+         "kind": "insight",
+         "period_days": 5.0,
+         "setup": "a1",
+         "symbol": "AEVA",
+         "weight": null
+        }
+       ],
+       "id": "a1",
+       "status": "matched"
+      }
+     ],
+     "stopped_by": "a1",
+     "symbol": "AEVA"
+    }
+   ]
+  },
+  {
+   "view": "alpha",
+   "session": "2025-06-04",
+   "symbol": "RGC",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [],
+       "id": "a1",
+       "status": "false"
+      }
+     ],
+     "stopped_by": null,
+     "symbol": "RGC"
+    }
+   ]
+  },
+  {
+   "view": "portfolio",
+   "session": "2025-06-03",
+   "symbol": "RBLX",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [
+        {
+         "kind": "target_quantity",
+         "quantity": 203.4115014674687,
+         "symbol": "RBLX"
+        }
+       ],
+       "id": "p1",
+       "status": "matched"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "view": "portfolio",
+   "session": "2025-06-03",
+   "symbol": "RGC",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [
+        {
+         "kind": "target_quantity",
+         "quantity": 3.554413206959606,
+         "symbol": "RGC"
+        }
+       ],
+       "id": "p1",
+       "status": "matched"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "view": "portfolio",
+   "session": "2025-06-03",
+   "symbol": "RBRK",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [
+        {
+         "kind": "target_quantity",
+         "quantity": 134.23076185545253,
+         "symbol": "RBRK"
+        }
+       ],
+       "id": "p1",
+       "status": "matched"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "view": "portfolio",
+   "session": "2025-06-03",
+   "symbol": "NAGE",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [
+        {
+         "kind": "target_quantity",
+         "quantity": 912.1709669012247,
+         "symbol": "NAGE"
+        }
+       ],
+       "id": "p1",
+       "status": "matched"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "view": "portfolio",
+   "session": "2025-06-03",
+   "symbol": "HOOD",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [
+        {
+         "kind": "target_quantity",
+         "quantity": 160.68682138512048,
+         "symbol": "HOOD"
+        }
+       ],
+       "id": "p1",
+       "status": "matched"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "view": "portfolio",
+   "session": "2025-06-03",
+   "symbol": "GRPN",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [
+        {
+         "kind": "target_quantity",
+         "quantity": 360.694594733859,
+         "symbol": "GRPN"
+        }
+       ],
+       "id": "p1",
+       "status": "matched"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "view": "portfolio",
+   "session": "2025-06-03",
+   "symbol": null,
+   "allocation": {
+    "limits": {
+     "cash_buffer": 0.0,
+     "max_exposure": 1.0,
+     "max_positions": 6,
+     "max_weight": 0.25,
+     "room": 1.0
+    },
+    "decisions": [
+     {
+      "reason": "max_positions 6 reached",
+      "status": "skipped",
+      "symbol": "JNUG",
+      "weight": 0.0
+     },
+     {
+      "reason": "max_positions 6 reached",
+      "status": "skipped",
+      "symbol": "LFMD",
+      "weight": 0.0
+     },
+     {
+      "reason": "max_positions 6 reached",
+      "status": "skipped",
+      "symbol": "CVNA",
+      "weight": 0.0
+     },
+     {
+      "reason": "max_positions 6 reached",
+      "status": "skipped",
+      "symbol": "SSRM",
+      "weight": 0.0
+     },
+     {
+      "reason": "max_positions 6 reached",
+      "status": "skipped",
+      "symbol": "PLTR",
+      "weight": 0.0
+     },
+     {
+      "reason": "max_positions 6 reached",
+      "status": "skipped",
+      "symbol": "VRNA",
+      "weight": 0.0
+     },
+     {
+      "reason": "max_positions 6 reached",
+      "status": "skipped",
+      "symbol": "ODD",
+      "weight": 0.0
+     },
+     {
+      "reason": "max_positions 6 reached",
+      "status": "skipped",
+      "symbol": "AU",
+      "weight": 0.0
+     },
+     {
+      "reason": "max_positions 6 reached",
+      "status": "skipped",
+      "symbol": "PEW",
+      "weight": 0.0
+     },
+     {
+      "reason": "max_positions 6 reached",
+      "status": "skipped",
+      "symbol": "CHWY",
+      "weight": 0.0
+     },
+     {
+      "reason": "max_positions 6 reached",
+      "status": "skipped",
+      "symbol": "PLMR",
+      "weight": 0.0
+     },
+     {
+      "reason": "max_positions 6 reached",
+      "status": "skipped",
+      "symbol": "EYE",
+      "weight": 0.0
+     },
+     {
+      "reason": "max_positions 6 reached",
+      "status": "skipped",
+      "symbol": "ATRO",
+      "weight": 0.0
+     },
+     {
+      "reason": "max_positions 6 reached",
+      "status": "skipped",
+      "symbol": "TPC",
+      "weight": 0.0
+     },
+     {
+      "reason": "max_positions 6 reached",
+      "status": "skipped",
+      "symbol": "ZS",
+      "weight": 0.0
+     },
+     {
+      "reason": "fits all limits",
+      "status": "added",
+      "symbol": "RGC",
+      "weight": 0.026586655346737157
+     },
+     {
+      "reason": "fits all limits",
+      "status": "added",
+      "symbol": "GRPN",
+      "weight": 0.11679290977482355
+     },
+     {
+      "reason": "fits all limits",
+      "status": "added",
+      "symbol": "NAGE",
+      "weight": 0.10699765441751366
+     },
+     {
+      "reason": "fits all limits",
+      "status": "added",
+      "symbol": "RBRK",
+      "weight": 0.13388176187462833
+     },
+     {
+      "reason": "fits all limits",
+      "status": "added",
+      "symbol": "HOOD",
+      "weight": 0.10923490117760491
+     },
+     {
+      "reason": "fits all limits",
+      "status": "added",
+      "symbol": "RBLX",
+      "weight": 0.18296864556998813
+     }
+    ]
+   }
+  },
+  {
+   "view": "portfolio",
+   "session": "2025-06-04",
+   "symbol": "AU",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [
+        {
+         "kind": "target_quantity",
+         "quantity": 310.7139377191359,
+         "symbol": "AU"
+        }
+       ],
+       "id": "p1",
+       "status": "matched"
+      }
+     ]
+    }
+   ],
+   "allocation_decision": {
+    "reason": "max_positions 6 reached",
+    "status": "skipped",
+    "symbol": "AU",
+    "weight": 0.0
+   }
+  },
+  {
+   "view": "portfolio",
+   "session": "2025-06-04",
+   "symbol": "JNUG",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [
+        {
+         "kind": "target_quantity",
+         "quantity": 126.27979250733861,
+         "symbol": "JNUG"
+        }
+       ],
+       "id": "p1",
+       "status": "matched"
+      }
+     ]
+    }
+   ],
+   "allocation_decision": {
+    "reason": "max_positions 6 reached",
+    "status": "skipped",
+    "symbol": "JNUG",
+    "weight": 0.0
+   }
+  },
+  {
+   "view": "portfolio",
+   "session": "2025-06-04",
+   "symbol": "PEW",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [
+        {
+         "kind": "target_quantity",
+         "quantity": 478.50885121549726,
+         "symbol": "PEW"
+        }
+       ],
+       "id": "p1",
+       "status": "matched"
+      }
+     ]
+    }
+   ],
+   "allocation_decision": {
+    "reason": "max_positions 6 reached",
+    "status": "skipped",
+    "symbol": "PEW",
+    "weight": 0.0
+   }
+  },
+  {
+   "view": "portfolio",
+   "session": "2025-06-04",
+   "symbol": "SSRM",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [
+        {
+         "kind": "target_quantity",
+         "quantity": 1165.5800149025754,
+         "symbol": "SSRM"
+        }
+       ],
+       "id": "p1",
+       "status": "matched"
+      }
+     ]
+    }
+   ],
+   "allocation_decision": {
+    "reason": "max_positions 6 reached",
+    "status": "skipped",
+    "symbol": "SSRM",
+    "weight": 0.0
+   }
+  },
+  {
+   "view": "portfolio",
+   "session": "2025-06-04",
+   "symbol": "RGC",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [],
+       "id": "p1",
+       "read": {
+        "order.is_pending": false,
+        "pos.is_open": true,
+        "sym.cooldown_active": false
+       },
+       "status": "false"
+      }
+     ]
+    }
+   ],
+   "allocation_decision": {
+    "reason": "held; no rule changed it",
+    "status": "kept",
+    "symbol": "RGC",
+    "weight": 0.018354275592700676
+   }
+  },
+  {
+   "view": "portfolio",
+   "session": "2025-06-12",
+   "symbol": "AEVA",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [
+        {
+         "kind": "target_quantity",
+         "quantity": 286.82270682940776,
+         "symbol": "AEVA"
+        }
+       ],
+       "id": "p1",
+       "read": {
+        "order.is_pending": false,
+        "pos.is_open": false,
+        "sym.cooldown_active": false
+       },
+       "status": "matched"
+      }
+     ]
+    }
+   ],
+   "allocation_decision": {
+    "reason": "fits all limits",
+    "status": "added",
+    "symbol": "AEVA",
+    "weight": 0.06555653639354787
+   }
+  },
+  {
+   "view": "portfolio",
+   "session": "2025-06-12",
+   "symbol": "RBLX",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [],
+       "id": "p1",
+       "read": {
+        "order.is_pending": false,
+        "pos.is_open": true,
+        "sym.cooldown_active": false
+       },
+       "status": "false"
+      }
+     ]
+    }
+   ],
+   "allocation_decision": {
+    "reason": "held; no rule changed it",
+    "status": "kept",
+    "symbol": "RBLX",
+    "weight": 0.1911777175198962
+   }
+  },
+  {
+   "view": "portfolio",
+   "session": "2025-06-12",
+   "symbol": "RBRK",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [],
+       "id": "p1",
+       "read": {
+        "order.is_pending": false,
+        "pos.is_open": false,
+        "sym.cooldown_active": true
+       },
+       "status": "false"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "view": "risk",
+   "session": "2025-06-04",
+   "symbol": "RBRK",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [
+        {
+         "basis": "raw",
+         "kind": "set_stop",
+         "price": 92.82001556351877,
+         "symbol": "RBRK"
+        }
+       ],
+       "id": "r1",
+       "read": {
+        "pos.stop": null
+       },
+       "status": "matched"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "view": "risk",
+   "session": "2025-06-04",
+   "symbol": "RBRK",
+   "positions": {
+    "RBRK": {
+     "average_price": 99.8499,
+     "quantity": 134
+    }
+   }
+  },
+  {
+   "view": "risk",
+   "session": "2025-06-04",
+   "symbol": "RBLX",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [
+        {
+         "basis": "raw",
+         "kind": "set_stop",
+         "price": 85.62814549146351,
+         "symbol": "RBLX"
+        }
+       ],
+       "id": "r1",
+       "read": {
+        "pos.stop": null
+       },
+       "status": "matched"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "view": "risk",
+   "session": "2025-06-04",
+   "symbol": "RBLX",
+   "positions": {
+    "RBLX": {
+     "average_price": 90.2451,
+     "quantity": 203
+    }
+   }
+  },
+  {
+   "view": "risk",
+   "session": "2025-06-04",
+   "symbol": "RGC",
+   "stops": [
+    {
+     "rule": "r1",
+     "stop": 428.36328307013844,
+     "symbol": "RGC"
+    }
+   ],
+   "positions": {
+    "RGC": {
+     "average_price": 748.36349475,
+     "quantity": 3
+    }
+   }
+  },
+  {
+   "view": "risk",
+   "session": "2025-06-10",
+   "symbol": "RBRK",
+   "positions": {
+    "RBRK": {
+     "average_price": 99.8499,
+     "close": 87.55,
+     "close_session": "2025-06-10",
+     "quantity": 134,
+     "value": 11731.7
+    }
+   },
+   "stops": [
+    {
+     "rule": "r1",
+     "stop": 92.82001556351877,
+     "symbol": "RBRK"
+    }
+   ]
+  },
+  {
+   "view": "risk",
+   "session": "2025-06-11",
+   "symbol": "RBRK",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [
+        {
+         "fraction": 1.0,
+         "kind": "exit_fraction",
+         "symbol": "RBRK"
+        },
+        {
+         "kind": "cooldown",
+         "sessions": 10.0,
+         "symbol": "RBRK"
+        }
+       ],
+       "id": "r0",
+       "pass": 1,
+       "read": {
+        "pos.last_price": 87.55,
+        "pos.stop": 92.82001556351877
+       },
+       "status": "matched"
+      }
+     ],
+     "stopped_by": "r0",
+     "symbol": "RBRK"
+    }
+   ]
+  },
+  {
+   "view": "risk",
+   "session": "2025-06-16",
+   "symbol": "RGC",
+   "positions": {
+    "RGC": {
+     "average_price": 19.69377617763158,
+     "close": 60.0,
+     "close_session": "2025-06-16",
+     "quantity": 113,
+     "value": 6780.0
+    }
+   },
+   "stops": [
+    {
+     "rule": "r1",
+     "stop": 11.27271797552996,
+     "symbol": "RGC"
+    }
+   ]
+  },
+  {
+   "view": "risk",
+   "session": "2025-06-17",
+   "symbol": "RGC",
+   "traces": [
+    {
+     "passes": 2,
+     "rules": [
+      {
+       "effects": [
+        {
+         "basis": "raw",
+         "kind": "set_stop",
+         "price": 19.693776177631577,
+         "symbol": "RGC"
+        }
+       ],
+       "id": "r2",
+       "pass": 1,
+       "read": {
+        "pos.r": 4.786360912730578
+       },
+       "status": "matched"
+      },
+      {
+       "effects": [
+        {
+         "fraction": 0.33,
+         "kind": "exit_fraction",
+         "symbol": "RGC"
+        }
+       ],
+       "id": "r3",
+       "pass": 1,
+       "read": {
+        "pos.r": 4.786360912730578
+       },
+       "status": "matched"
+      }
+     ],
+     "stopped_by": null,
+     "symbol": "RGC"
+    }
+   ],
+   "positions": {
+    "RGC": {
+     "average_price": 19.69377617763158,
+     "close": 78.0,
+     "quantity": 76
+    }
+   }
+  },
+  {
+   "view": "risk",
+   "session": "2025-06-18",
+   "symbol": "RGC",
+   "traces": [
+    {
+     "rules": [
+      {
+       "id": "r2",
+       "skipped": "once per position: already fired",
+       "status": "skipped"
+      },
+      {
+       "id": "r3",
+       "skipped": "once per position: already fired",
+       "status": "skipped"
+      }
+     ],
+     "symbol": "RGC"
+    }
+   ]
+  },
+  {
+   "view": "risk",
+   "session": "2025-06-25",
+   "symbol": "AEVA",
+   "traces": [
+    {
+     "passes": 2,
+     "rules": [
+      {
+       "effects": [
+        {
+         "basis": "raw",
+         "kind": "set_stop",
+         "price": 22.9464675,
+         "symbol": "AEVA"
+        }
+       ],
+       "id": "r2",
+       "pass": 1,
+       "read": {
+        "pos.r": 2.0349472935229485
+       },
+       "status": "matched"
+      }
+     ],
+     "symbol": "AEVA"
+    }
+   ]
+  },
+  {
+   "view": "risk",
+   "session": "2025-06-25",
+   "symbol": "RBLX",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [
+        {
+         "fraction": 0.33,
+         "kind": "exit_fraction",
+         "symbol": "RBLX"
+        }
+       ],
+       "id": "r3",
+       "pass": 1,
+       "read": {
+        "pos.r": 3.1481575079689055
+       },
+       "status": "matched"
+      }
+     ],
+     "symbol": "RBLX"
+    }
+   ],
+   "positions": {
+    "RBLX": {
+     "quantity": 137
+    }
+   }
+  },
+  {
+   "view": "risk",
+   "session": "2025-06-27",
+   "symbol": "AEVA",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [
+        {
+         "fraction": 0.33,
+         "kind": "exit_fraction",
+         "symbol": "AEVA"
+        }
+       ],
+       "id": "r3",
+       "pass": 1,
+       "read": {
+        "pos.r": 3.0750878187853283
+       },
+       "status": "matched"
+      }
+     ],
+     "symbol": "AEVA"
+    }
+   ],
+   "positions": {
+    "AEVA": {
+     "average_price": 22.9464675,
+     "close": 36.43,
+     "quantity": 192
+    }
+   }
+  },
+  {
+   "view": "risk",
+   "session": "2025-06-27",
+   "symbol": "RGC",
+   "positions": {
+    "RGC": {
+     "average_price": 19.69377617763158,
+     "close": 17.4,
+     "close_session": "2025-06-27",
+     "quantity": 76,
+     "value": 1322.4
+    }
+   },
+   "stops": [
+    {
+     "rule": "r2",
+     "stop": 19.693776177631577,
+     "symbol": "RGC"
+    }
+   ]
+  },
+  {
+   "view": "risk",
+   "session": "2025-06-30",
+   "symbol": "RGC",
+   "traces": [
+    {
+     "rules": [
+      {
+       "effects": [
+        {
+         "fraction": 1.0,
+         "kind": "exit_fraction",
+         "symbol": "RGC"
+        },
+        {
+         "kind": "cooldown",
+         "sessions": 10.0,
+         "symbol": "RGC"
+        }
+       ],
+       "id": "r0",
+       "pass": 1,
+       "read": {
+        "pos.last_price": 17.4,
+        "pos.stop": 19.693776177631577
+       },
+       "status": "matched"
+      },
+      {
+       "id": "r1",
+       "skipped": "stopped by terminal effect of rule 'r0'",
+       "status": "skipped"
+      }
+     ],
+     "stopped_by": "r0",
+     "symbol": "RGC"
+    }
+   ]
+  },
+  {
+   "view": "execution",
+   "session": "2025-06-03",
+   "symbol": "NAGE",
+   "traces": [
+    {
+     "quantity": 912,
+     "rules": [
+      {
+       "effects": [
+        {
+         "attach_stop": null,
+         "kind": "order",
+         "limit": null,
+         "order_type": "market",
+         "session": "open",
+         "stop": null,
+         "symbol": "NAGE",
+         "tif": "day"
+        }
+       ],
+       "id": "e1",
+       "status": "matched"
+      }
+     ],
+     "stopped_by": null,
+     "symbol": "NAGE"
+    }
+   ],
+   "intents": [
+    {
+     "order_type": "moo",
+     "quantity": 912,
+     "reason": {
+      "setup": "a1",
+      "target_quantity": 912,
+      "target_weight": 0.10699765441751366
+     },
+     "symbol": "NAGE",
+     "tag": "v3:e1"
+    }
+   ],
+   "orders": [
+    {
+     "fees": 4.5600000000000005,
+     "fill_price": 11.815905,
+     "fill_quantity": 912,
+     "order_id": 3,
+     "order_type": "moo",
+     "quantity": 912,
+     "status": "filled",
+     "submitted_for": "2025-06-03",
+     "symbol": "NAGE"
+    }
+   ]
+  },
+  {
+   "view": "execution",
+   "session": "2025-06-03",
+   "symbol": "RBLX",
+   "traces": [
+    {
+     "quantity": 203,
+     "rules": [
+      {
+       "effects": [
+        {
+         "attach_stop": null,
+         "kind": "order",
+         "limit": null,
+         "order_type": "market",
+         "session": "open",
+         "stop": null,
+         "symbol": "RBLX",
+         "tif": "day"
+        }
+       ],
+       "id": "e1",
+       "status": "matched"
+      }
+     ],
+     "stopped_by": null,
+     "symbol": "RBLX"
+    }
+   ],
+   "intents": [
+    {
+     "order_type": "moo",
+     "quantity": 203,
+     "reason": {
+      "setup": "a1",
+      "target_quantity": 203,
+      "target_weight": 0.18296864556998813
+     },
+     "symbol": "RBLX",
+     "tag": "v3:e1"
+    }
+   ],
+   "orders": [
+    {
+     "fees": 1.015,
+     "fill_price": 90.2451,
+     "fill_quantity": 203,
+     "order_id": 4,
+     "order_type": "moo",
+     "quantity": 203,
+     "status": "filled",
+     "submitted_for": "2025-06-03",
+     "symbol": "RBLX"
+    }
+   ]
+  },
+  {
+   "view": "execution",
+   "session": "2025-06-03",
+   "symbol": "RBRK",
+   "traces": [
+    {
+     "quantity": 134,
+     "rules": [
+      {
+       "effects": [
+        {
+         "attach_stop": null,
+         "kind": "order",
+         "limit": null,
+         "order_type": "market",
+         "session": "open",
+         "stop": null,
+         "symbol": "RBRK",
+         "tif": "day"
+        }
+       ],
+       "id": "e1",
+       "status": "matched"
+      }
+     ],
+     "stopped_by": null,
+     "symbol": "RBRK"
+    }
+   ],
+   "intents": [
+    {
+     "order_type": "moo",
+     "quantity": 134,
+     "reason": {
+      "setup": "a1",
+      "target_quantity": 134,
+      "target_weight": 0.13388176187462833
+     },
+     "symbol": "RBRK",
+     "tag": "v3:e1"
+    }
+   ],
+   "orders": [
+    {
+     "fees": 1.0,
+     "fill_price": 99.8499,
+     "fill_quantity": 134,
+     "order_id": 5,
+     "order_type": "moo",
+     "quantity": 134,
+     "status": "filled",
+     "submitted_for": "2025-06-03",
+     "symbol": "RBRK"
+    }
+   ]
+  },
+  {
+   "view": "execution",
+   "session": "2025-06-03",
+   "symbol": "RGC",
+   "traces": [
+    {
+     "quantity": 3,
+     "rules": [
+      {
+       "effects": [
+        {
+         "attach_stop": null,
+         "kind": "order",
+         "limit": null,
+         "order_type": "market",
+         "session": "open",
+         "stop": null,
+         "symbol": "RGC",
+         "tif": "day"
+        }
+       ],
+       "id": "e1",
+       "status": "matched"
+      }
+     ],
+     "stopped_by": null,
+     "symbol": "RGC"
+    }
+   ],
+   "intents": [
+    {
+     "order_type": "moo",
+     "quantity": 3,
+     "reason": {
+      "setup": "a1",
+      "target_quantity": 3,
+      "target_weight": 0.026586655346737157
+     },
+     "symbol": "RGC",
+     "tag": "v3:e1"
+    }
+   ],
+   "orders": [
+    {
+     "fees": 1.0,
+     "fill_price": 748.36349475,
+     "fill_quantity": 3,
+     "order_id": 6,
+     "order_type": "moo",
+     "quantity": 3,
+     "status": "filled",
+     "submitted_for": "2025-06-03",
+     "symbol": "RGC"
+    }
+   ]
+  },
+  {
+   "view": "execution",
+   "session": "2025-06-11",
+   "symbol": "RBRK",
+   "traces": [
+    {
+     "quantity": -134,
+     "rules": [
+      {
+       "effects": [
+        {
+         "attach_stop": null,
+         "kind": "order",
+         "limit": null,
+         "order_type": "market",
+         "session": "open",
+         "stop": null,
+         "symbol": "RBRK",
+         "tif": "day"
+        }
+       ],
+       "id": "e1",
+       "status": "matched"
+      }
+     ],
+     "stopped_by": null,
+     "symbol": "RBRK"
+    }
+   ],
+   "intents": [
+    {
+     "order_type": "moo",
+     "quantity": -134,
+     "reason": {
+      "setup": "a1",
+      "target_quantity": 0,
+      "target_weight": 0.1164968222779084
+     },
+     "symbol": "RBRK",
+     "tag": "v3:e1"
+    }
+   ],
+   "orders": [
+    {
+     "fees": 1.0,
+     "fill_price": 87.506225,
+     "fill_quantity": -134,
+     "order_id": 7,
+     "order_type": "moo",
+     "quantity": -134,
+     "status": "filled",
+     "submitted_for": "2025-06-11",
+     "symbol": "RBRK"
+    }
+   ]
+  },
+  {
+   "view": "execution",
+   "session": "2025-06-12",
+   "symbol": "AEVA",
+   "traces": [
+    {
+     "quantity": 286,
+     "rules": [
+      {
+       "effects": [
+        {
+         "attach_stop": null,
+         "kind": "order",
+         "limit": null,
+         "order_type": "market",
+         "session": "open",
+         "stop": null,
+         "symbol": "AEVA",
+         "tif": "day"
+        }
+       ],
+       "id": "e1",
+       "status": "matched"
+      }
+     ],
+     "stopped_by": null,
+     "symbol": "AEVA"
+    }
+   ],
+   "intents": [
+    {
+     "order_type": "moo",
+     "quantity": 286,
+     "reason": {
+      "setup": "a1",
+      "target_quantity": 286,
+      "target_weight": 0.06555653639354787
+     },
+     "symbol": "AEVA",
+     "tag": "v3:e1"
+    }
+   ],
+   "orders": [
+    {
+     "fees": 1.43,
+     "fill_price": 22.9464675,
+     "fill_quantity": 286,
+     "order_id": 8,
+     "order_type": "moo",
+     "quantity": 286,
+     "status": "filled",
+     "submitted_for": "2025-06-12",
+     "symbol": "AEVA"
+    }
+   ]
+  },
+  {
+   "view": "execution",
+   "session": "2025-06-17",
+   "symbol": "RGC",
+   "traces": [
+    {
+     "quantity": -37,
+     "rules": [
+      {
+       "effects": [
+        {
+         "attach_stop": null,
+         "kind": "order",
+         "limit": null,
+         "order_type": "market",
+         "session": "open",
+         "stop": null,
+         "symbol": "RGC",
+         "tif": "day"
+        }
+       ],
+       "id": "e1",
+       "status": "matched"
+      }
+     ],
+     "stopped_by": null,
+     "symbol": "RGC"
+    }
+   ],
+   "intents": [
+    {
+     "order_type": "moo",
+     "quantity": -37,
+     "reason": {
+      "setup": "a1",
+      "target_quantity": 76,
+      "target_weight": 0.06160188372524489
+     },
+     "symbol": "RGC",
+     "tag": "v3:e1"
+    }
+   ],
+   "orders": [
+    {
+     "fees": 1.0,
+     "fill_price": 74.592685,
+     "fill_quantity": -37,
+     "order_id": 9,
+     "order_type": "moo",
+     "quantity": -37,
+     "status": "filled",
+     "submitted_for": "2025-06-17",
+     "symbol": "RGC"
+    }
+   ]
+  },
+  {
+   "view": "execution",
+   "session": "2025-06-25",
+   "symbol": "RBLX",
+   "traces": [
+    {
+     "quantity": -66,
+     "rules": [
+      {
+       "effects": [
+        {
+         "attach_stop": null,
+         "kind": "order",
+         "limit": null,
+         "order_type": "market",
+         "session": "open",
+         "stop": null,
+         "symbol": "RBLX",
+         "tif": "day"
+        }
+       ],
+       "id": "e1",
+       "status": "matched"
+      }
+     ],
+     "stopped_by": null,
+     "symbol": "RBLX"
+    }
+   ],
+   "intents": [
+    {
+     "order_type": "moo",
+     "quantity": -66,
+     "reason": {
+      "setup": "a1",
+      "target_quantity": 137,
+      "target_weight": 0.1916987413071049
+     },
+     "symbol": "RBLX",
+     "tag": "v3:e1"
+    }
+   ],
+   "orders": [
+    {
+     "fees": 1.0,
+     "fill_price": 104.937505,
+     "fill_quantity": -66,
+     "order_id": 10,
+     "order_type": "moo",
+     "quantity": -66,
+     "status": "filled",
+     "submitted_for": "2025-06-25",
+     "symbol": "RBLX"
+    }
+   ]
+  },
+  {
+   "view": "execution",
+   "session": "2025-06-27",
+   "symbol": "AEVA",
+   "traces": [
+    {
+     "quantity": -94,
+     "rules": [
+      {
+       "effects": [
+        {
+         "attach_stop": null,
+         "kind": "order",
+         "limit": null,
+         "order_type": "market",
+         "session": "open",
+         "stop": null,
+         "symbol": "AEVA",
+         "tif": "day"
+        }
+       ],
+       "id": "e1",
+       "status": "matched"
+      }
+     ],
+     "stopped_by": null,
+     "symbol": "AEVA"
+    }
+   ],
+   "intents": [
+    {
+     "order_type": "moo",
+     "quantity": -94,
+     "reason": {
+      "setup": "a1",
+      "target_quantity": 192,
+      "target_weight": 0.08635778944299412
+     },
+     "symbol": "AEVA",
+     "tag": "v3:e1"
+    }
+   ],
+   "orders": [
+    {
+     "fees": 1.0,
+     "fill_price": 34.00299,
+     "fill_quantity": -94,
+     "order_id": 11,
+     "order_type": "moo",
+     "quantity": -94,
+     "status": "filled",
+     "submitted_for": "2025-06-27",
+     "symbol": "AEVA"
+    }
+   ]
+  },
+  {
+   "view": "execution",
+   "session": "2025-06-30",
+   "symbol": "RGC",
+   "traces": [
+    {
+     "quantity": -76,
+     "rules": [
+      {
+       "effects": [
+        {
+         "attach_stop": null,
+         "kind": "order",
+         "limit": null,
+         "order_type": "market",
+         "session": "open",
+         "stop": null,
+         "symbol": "RGC",
+         "tif": "day"
+        }
+       ],
+       "id": "e1",
+       "status": "matched"
+      }
+     ],
+     "stopped_by": null,
+     "symbol": "RGC"
+    }
+   ],
+   "intents": [
+    {
+     "order_type": "moo",
+     "quantity": -76,
+     "reason": {
+      "setup": "a1",
+      "target_quantity": 0,
+      "target_weight": 0.011815014069934097
+     },
+     "symbol": "RGC",
+     "tag": "v3:e1"
+    }
+   ],
+   "orders": [
+    {
+     "fees": 1.0,
+     "fill_price": 16.661665,
+     "fill_quantity": -76,
+     "order_id": 12,
+     "order_type": "moo",
+     "quantity": -76,
+     "status": "filled",
+     "submitted_for": "2025-06-30",
+     "symbol": "RGC"
+    }
+   ]
+  },
+  {
+   "view": "bars",
+   "session": "2025-06-03",
+   "symbol": "RBRK",
+   "open": 99.8,
+   "high": 99.98,
+   "low": 97.937,
+   "close": 98.07
+  },
+  {
+   "view": "bars",
+   "session": "2025-06-04",
+   "symbol": "RBRK",
+   "open": 98.0,
+   "high": 99.4,
+   "low": 97.54,
+   "close": 98.54
+  },
+  {
+   "view": "bars",
+   "session": "2025-06-05",
+   "symbol": "RBRK",
+   "open": 98.58,
+   "high": 101.8,
+   "low": 97.812,
+   "close": 98.57
+  },
+  {
+   "view": "bars",
+   "session": "2025-06-06",
+   "symbol": "RBRK",
+   "open": 102.8,
+   "high": 103.0,
+   "low": 95.0,
+   "close": 97.91
+  },
+  {
+   "view": "bars",
+   "session": "2025-06-09",
+   "symbol": "RBRK",
+   "open": 96.29,
+   "high": 97.0,
+   "low": 92.365,
+   "close": 93.15
+  }
+ ]
+}

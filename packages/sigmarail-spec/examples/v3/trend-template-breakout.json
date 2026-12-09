@@ -11,9 +11,9 @@
     },
     "stop_atr": {
       "type": "number",
-      "value": 2.0,
-      "min": 1.0,
-      "max": 4.0
+      "value": 2,
+      "min": 1,
+      "max": 4
     },
     "max_names": {
       "type": "number",
@@ -333,7 +333,7 @@
       },
       "max_exposure": {
         "type": "lit",
-        "value": 1.0
+        "value": 1
       },
       "cash_buffer": {
         "type": "lit",

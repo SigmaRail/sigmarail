@@ -27,9 +27,9 @@
       "name": "stop_atr",
       "value": {
         "type": "number",
-        "value": 2.0,
-        "min": 1.0,
-        "max": 4.0
+        "value": 2,
+        "min": 1,
+        "max": 4
       }
     },
     {
@@ -585,7 +585,7 @@
       "field": "max_exposure",
       "value": {
         "type": "lit",
-        "value": 1.0
+        "value": 1
       }
     },
     {
