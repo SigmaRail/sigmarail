@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useLearn } from "./LearnProvider";
+import { SpecText } from "./SpecText";
 import type { LearnRecord } from "./types";
 
 const RECORDS = "https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/README.md";
@@ -224,7 +225,7 @@ export function LearnSidecar() {
             {topic.line ? <p data-testid="learn-line" className="text-ink-muted">{topic.line}</p> : null}
             {topic.definition || entry.value ? (
               <section aria-label="Definition" className="space-y-1.5">
-                {topic.definition ? <p data-testid="learn-definition">{topic.definition}</p> : null}
+                {topic.definition ? <SpecText text={topic.definition} className="space-y-1.5" testId="learn-definition" /> : null}
                 {entry.value ? (
                   <p data-testid="learn-value" className="rounded bg-surface-sunk px-2 py-1.5 text-[12px]">
                     <strong className="font-semibold">In this strategy:</strong> {entry.value}
@@ -242,6 +243,11 @@ export function LearnSidecar() {
                 </ul>
               </section>
             ) : null}
+            {topic.note ? (
+              <p data-testid="learn-note" className="rounded border border-line bg-surface px-2 py-1.5 text-[12px] text-ink-muted">
+                {topic.note}
+              </p>
+            ) : null}
             {topic.example ? (
               <section aria-label="Example" className="space-y-1">
                 <h3 className="text-[12px] font-semibold text-ink-muted">Example</h3>
@@ -249,9 +255,9 @@ export function LearnSidecar() {
               </section>
             ) : null}
             {related.length ? (
-              <section aria-label="Related" className="space-y-1">
-                <h3 className="text-[12px] font-semibold text-ink-muted">Related</h3>
-                <ul className="flex flex-wrap gap-1.5">
+              <section aria-label={topic.ownTopics ? "Topics" : "Related"} className="space-y-1">
+                <h3 className="text-[12px] font-semibold text-ink-muted">{topic.ownTopics ? "Topics" : "Related"}</h3>
+                <ul className={topic.ownTopics ? "space-y-1" : "flex flex-wrap gap-1.5"}>
                   {related.map((r) => (
                     <li key={r.id}>
                       <button

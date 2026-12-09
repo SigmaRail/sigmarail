@@ -20,12 +20,17 @@ export type LearnTopic = {
   title: string;
   /** One plain line: a slot's question, a field's unit, an action's title. */
   line?: string;
-  /** The definition: a field's `meaning`, a glossary `definition`. */
+  /** The definition: a field's `meaning`, a glossary `definition`. Slot profile text may use
+   * `**bold**`, `` `code` ``, `*italic*`, blank-line paragraphs and `- ` lists. */
   definition?: string;
   /** What the runtime does on its own here (ADR 0081 `fixed`). */
   fixed?: LearnFixed[];
   /** A short worked example. */
   example?: string;
+  /** Said beside a topic whose text cites a run: what a run does and doesn't show. */
+  note?: string;
+  /** The related topics are this topic's own, in teaching order, listed as "Topics". */
+  ownTopics?: boolean;
   /** The accepted records that decide it, shown last as "Source". */
   records: LearnRecord[];
   /** Related topic ids (glossary `see_also`), shown as links. */

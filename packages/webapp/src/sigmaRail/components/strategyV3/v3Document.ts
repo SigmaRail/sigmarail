@@ -112,6 +112,30 @@ export type V3FieldMeta = {
 /** One thing the runtime does in a slot by itself; `records` are accepted record ids, e.g. `0013`. */
 export type V3FixedBehaviour = { id: string; text: string; records: string[] };
 
+/** One topic of a slot's served profile (ADR 0090, #810): capabilities and outputs. */
+export type V3SlotProfileTopic = {
+  id: string;
+  title: string;
+  summary?: string | null;
+  text: string;
+  /** Example rule ids the text names. */
+  rules?: string[];
+  records: string[];
+  /** The run whose numbers the text cites, if any. */
+  run?: string | null;
+};
+
+/** A slot's Learn profile (ADR 0090, #810): does → inputs → capabilities → outputs, and how its rules run. */
+export type V3SlotProfile = {
+  does: string;
+  inputs: { id: string; text: string; namespaces: string[] }[];
+  capabilities: V3SlotProfileTopic[];
+  outputs: V3SlotProfileTopic[];
+  rules_run: string;
+  /** Said beside every topic that cites a run. */
+  run_note?: string | null;
+};
+
 export type V3Authoring = {
   authoring_version: number;
   document: { kind: string; version: number };
@@ -125,6 +149,8 @@ export type V3Authoring = {
     question?: string;
     /** What the runtime does in the slot on its own, each with its records (ADR 0081). */
     fixed?: V3FixedBehaviour[];
+    /** The slot's Learn profile (ADR 0090, #810); absent from older servers. */
+    profile?: V3SlotProfile | null;
   }[];
   actions: {
     type: string;

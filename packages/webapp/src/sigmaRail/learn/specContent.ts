@@ -9,7 +9,7 @@
  * Topic ids: `slot:<slot>`, `field:<ns>.<name>`, `action:<type>`, `action:<type>.<field>`,
  * `namespace:<ns>`, `model:<model>.<field>` and `glossary:<id>`.
  */
-import type { V3Authoring } from "../components/strategyV3/v3Document";
+import type { V3Authoring, V3SlotProfile } from "../components/strategyV3/v3Document";
 import type { LearnContent, LearnFixed, LearnRecord, LearnTopic } from "./types";
 
 export type SpecText = { title?: string; unit?: string; meaning?: string; records?: LearnRecord[] };
@@ -34,6 +34,8 @@ export type SpecSlotText = {
   fixed: LearnFixed[];
   records?: LearnRecord[];
   see_also?: string[];
+  /** The slot's Learn profile (ADR 0090, #810): when served, it replaces the fixed list. */
+  profile?: V3SlotProfile | null;
 };
 
 export type SpecTeaching = {
@@ -74,6 +76,10 @@ export function learnContentFromSpec(spec: SpecTeaching): LearnContent {
   }
   for (const m of spec.models ?? []) put(textTopic(`model:${m.model}.${m.name}`, m.name, m, m.see_also));
   for (const s of spec.slots ?? []) {
+    if (s.profile) {
+      for (const topic of slotProfileTopics(s.slot, s.title, s.question, s.profile)) put(topic);
+      continue;
+    }
     put({
       id: `slot:${s.slot}`,
       title: s.title,
@@ -102,6 +108,53 @@ export function learnContentFromSpec(spec: SpecTeaching): LearnContent {
     }
   }
   return { topics, groupFields: spec.groupFields };
+}
+
+/** Topic titles for the parts of a slot profile the Spec serves without one (#810 topic list). */
+const PROFILE_TITLES = { inputs: "What your rules can use", rulesRun: "How rules run" };
+
+/**
+ * A slot's served profile as Learn topics (#810): `slot:<slot>` is "What <slot> does", with the
+ * question as its line and the slot's own topics as links in teaching order: what your rules
+ * can use, each capability, what it hands on, and how its rules run. The fixed list is not
+ * shown: each behaviour sits in a topic (ADR 0090 rule 2).
+ */
+function slotProfileTopics(slot: string, title: string, question: string, profile: V3SlotProfile): LearnTopic[] {
+  const home = `slot:${slot}`;
+  const inputs = `${home}.inputs`;
+  const rulesRun = `${home}.rules_run`;
+  const sub = (id: string) => `${home}.${id}`;
+  const parts = [...profile.capabilities, ...profile.outputs];
+  const back = [home];
+  const topics: LearnTopic[] = [
+    {
+      id: home,
+      title: `What ${title} does`,
+      line: question || undefined,
+      definition: profile.does,
+      records: [],
+      related: [inputs, ...parts.map((p) => sub(p.id)), rulesRun],
+      ownTopics: true,
+    },
+    {
+      id: inputs,
+      title: PROFILE_TITLES.inputs,
+      definition: profile.inputs.map((i) => `- ${i.text}`).join("\n"),
+      records: [],
+      related: back,
+    },
+    ...parts.map((p) => ({
+      id: sub(p.id),
+      title: p.title,
+      line: p.summary || undefined,
+      definition: p.text,
+      note: p.run && profile.run_note ? profile.run_note : undefined,
+      records: p.records ?? [],
+      related: back,
+    })),
+    { id: rulesRun, title: PROFILE_TITLES.rulesRun, definition: profile.rules_run, records: [], related: back },
+  ];
+  return topics;
 }
 
 /**
@@ -155,12 +208,13 @@ export function specTeachingFromAuthoring(authoring: V3Authoring): SpecTeaching 
     groupFields: served.group_fields?.suffix_text,
     models: [...modelFields, ...riskModes],
     slots: (authoring.slots ?? [])
-      .filter((s) => s.question || s.fixed?.length)
+      .filter((s) => s.question || s.fixed?.length || s.profile)
       .map((s) => ({
         slot: s.slot,
         title: SLOT_TITLES[s.slot] ?? s.slot,
         question: s.question ?? "",
         fixed: (s.fixed ?? []).map((f) => ({ id: f.id, text: f.text, records: f.records })),
+        profile: s.profile ?? null,
       })),
     namespaces: (authoring.namespaces ?? []).map((n) => ({ ns: n.ns, title: n.title, meaning: n.meaning })),
     fields: authoring.fields.map((f) => ({
