@@ -446,3 +446,178 @@ def test_version_1_slippage_never_moves_a_limit_fill_past_its_limit(harness, ord
     """ADR 0087 rules 2, 3 and 6."""
     event = _slipped_fill(harness, _algorithm(harness), order_type, quantity, slippage, bar, **prices)
     assert event.FillPrice == pytest.approx(expected)
+
+
+def test_a_full_exit_on_a_gap_down_below_the_stop_sells_once(harness):
+    """#807: an entry with attach_stop, then a Risk exit at the open decided on a gap-down
+    session that opens below the stop. The exit cancels the stop. LEAN may still offer the
+    stop to the fill model while the cancel is pending, so the model must not fill it:
+    only the exit sells."""
+    algorithm = _held_with_stop(harness, stop=95.0)
+    algorithm._orders[7].update(entry_session="2025-06-02", entry_bar_fill=None, submitted_for="2025-06-03")
+    algorithm.UtcTime = "now"
+    harness.OrderEvent = lambda order, time, fee: types.SimpleNamespace(
+        Status=None, FillQuantity=0, FillPrice=0.0, Message="")
+    harness.OrderFee = types.SimpleNamespace(Zero=0)
+    gap_down = types.SimpleNamespace(EndTime=datetime(2025, 6, 4, 16), Open=90, High=91, Low=88, Close=89)
+    slip = types.SimpleNamespace(GetSlippageApproximation=lambda asset, order: 0.0)
+    asset = types.SimpleNamespace(Symbol="sym-AAA", GetLastData=lambda: gap_down, SlippageModel=slip)
+    stop_order = lambda status: types.SimpleNamespace(Id=7, Status=status, Quantity=-100, StopPrice=95.0,
+                                                      LimitPrice=None)
+    # Left alone, the stop fills on this bar at the open.
+    assert algorithm._resting_fill(asset, stop_order(harness.OrderStatus.Submitted)).FillQuantity == -100
+
+    algorithm._sync_protective_stops([OrderIntent("AAA", -100, "moo")])
+    assert algorithm.Transactions.canceled[-1][0] == 7
+    # LEAN reports the cancel as pending, which the record reads as pending again.
+    algorithm.OnOrderEvent(types.SimpleNamespace(
+        OrderId=7, Symbol="sym-AAA", Status=harness.OrderStatus.CancelPending, FillQuantity=0, FillPrice=0.0,
+        OrderFee=types.SimpleNamespace(Value=types.SimpleNamespace(Amount=0.0)), Message=""))
+    for status in (harness.OrderStatus.CancelPending, harness.OrderStatus.Submitted):
+        assert algorithm._resting_fill(asset, stop_order(status)).FillQuantity == 0
+
+
+def _stop_offered_on_a_gap_down(harness, algorithm, lean_quantity):
+    """The fill model's event for order 7, the protective stop at 95, on a bar that opens at 90.
+    ``lean_quantity`` is the stop's quantity as LEAN offers it, which a pending update may not
+    have changed yet (#807)."""
+    algorithm._orders[7].update(entry_session="2025-06-02", entry_bar_fill=None, submitted_for="2025-06-03")
+    algorithm.UtcTime = "now"
+    harness.OrderEvent = lambda order, time, fee: types.SimpleNamespace(
+        Status=None, FillQuantity=0, FillPrice=0.0, Message="")
+    harness.OrderFee = types.SimpleNamespace(Zero=0)
+    gap_down = types.SimpleNamespace(EndTime=datetime(2025, 6, 4, 16), Open=90, High=91, Low=88, Close=89)
+    slip = types.SimpleNamespace(GetSlippageApproximation=lambda asset, order: 0.0)
+    asset = types.SimpleNamespace(Symbol="sym-AAA", GetLastData=lambda: gap_down, SlippageModel=slip)
+    order = types.SimpleNamespace(Id=7, Status=harness.OrderStatus.Submitted, Quantity=lean_quantity,
+                                  StopPrice=95.0, LimitPrice=None)
+    return algorithm._resting_fill(asset, order)
+
+
+def test_a_partial_exit_and_the_stop_never_sell_more_than_is_held(harness):
+    """#807 (XPEV): a Risk exit_fraction sells 25 of 100 at the open, and the stop, still at
+    100 as LEAN offers it, fills on the same gap-down bar. Together they sell 100."""
+    algorithm = _held_with_stop(harness)
+    algorithm._record_intent(1, OrderIntent("AAA", -25, "moo"), date(2025, 6, 4))
+    algorithm._sync_after_placement([(OrderIntent("AAA", -25, "moo"), 1)])
+    assert algorithm.Transactions.updates == [(7, -75, 95.0)]
+    # The market sale hasn't filled yet: the stop sells only what it will leave.
+    assert _stop_offered_on_a_gap_down(harness, algorithm, -100).FillQuantity == -75
+    # The market sale filled first: the stop sells what is held.
+    algorithm._orders[1].update(status="filled", fill_quantity=-25)
+    algorithm.Portfolio["sym-AAA"].Quantity = 75
+    assert _stop_offered_on_a_gap_down(harness, algorithm, -100).FillQuantity == -75
+
+
+def test_a_resting_sale_leaves_the_stop_at_what_the_market_sales_leave(harness):
+    """Rule 4 lets only one of the stop and a sell limit fill in a bar, the stop assumed first,
+    so a stop shrunk by the limit would leave the limit's shares unsold and unprotected."""
+    algorithm = _held_with_stop(harness)
+    algorithm._sync_protective_stops([OrderIntent("AAA", -40, "limit_day", limit=110.0)])
+    assert algorithm.Transactions.updates == [] and algorithm._orders[7]["quantity"] == -100
+    algorithm._record_intent(1, OrderIntent("AAA", -40, "limit_day", limit=110.0), date(2025, 6, 4))
+    assert _stop_offered_on_a_gap_down(harness, algorithm, -100).FillQuantity == -100
+
+
+@pytest.mark.parametrize("status", ["Canceled", "Invalid"])
+def test_a_market_sale_that_does_not_fill_restores_the_stop(harness, status):
+    algorithm = _held_with_stop(harness)
+    algorithm._record_intent(1, OrderIntent("AAA", -25, "moo"), date(2025, 6, 4))
+    algorithm._sync_after_placement([(OrderIntent("AAA", -25, "moo"), 1)])
+    assert algorithm.Transactions.updates == [(7, -75, 95.0)]
+    algorithm.OnOrderEvent(types.SimpleNamespace(
+        OrderId=1, Symbol="sym-AAA", Status=getattr(harness.OrderStatus, status), FillQuantity=0,
+        FillPrice=0.0, OrderFee=types.SimpleNamespace(Value=types.SimpleNamespace(Amount=0.0)), Message=""))
+    assert algorithm.Transactions.updates[-1] == (7, -100, 95.0)
+    assert algorithm._orders[7]["quantity"] == -100
+
+
+def _event(harness, order_id, status, fill_quantity=0):
+    return types.SimpleNamespace(
+        OrderId=order_id, Symbol="sym-AAA", Status=getattr(harness.OrderStatus, status), FillQuantity=fill_quantity,
+        FillPrice=0.0, OrderFee=types.SimpleNamespace(Value=types.SimpleNamespace(Amount=0.0)), Message="")
+
+
+@pytest.mark.parametrize("live", [False, True])
+def test_a_stop_whose_submission_event_came_first_is_not_its_own_pending_sale(harness, live):
+    """#824 review: LEAN reports the stop's submission while StopMarketOrder runs, so
+    OnOrderEvent records it first as an unknown sale; _protect then overwrites the record.
+    The stop must not count as a pending sale, or a sale that ends unfilled never restores it."""
+    algorithm = _held_with_stop(harness)
+    algorithm.LiveMode = live
+    del algorithm._orders[7]
+    algorithm.Transactions.GetOrderById = lambda order_id: types.SimpleNamespace(Quantity=-100, Tag="v3:attach_stop:3")
+    algorithm._ticker_of = lambda symbol: "AAA"
+    algorithm.OnOrderEvent(_event(harness, 7, "Submitted"))
+    algorithm._orders[7] = _record(7, harness.PROTECTIVE_STOP, -100, stop=95.0, entry_order_id=3)  # as _protect does
+    assert algorithm._pending_sales("AAA") == 0
+    sale = OrderIntent("AAA", -25, "moo" if not live else "limit_day", limit=None if not live else 110.0)
+    algorithm._record_intent(1, sale, date(2025, 6, 4))
+    algorithm._sync_after_placement([(sale, 1)])
+    assert algorithm.Transactions.updates == [(7, -75, 95.0)]
+    algorithm.OnOrderEvent(_event(harness, 1, "Canceled"))
+    assert algorithm.Transactions.updates[-1] == (7, -100, 95.0)
+
+
+def test_a_canceled_sale_whose_cancel_is_pending_is_no_longer_a_pending_sale(harness):
+    """#824 review, after #811: LEAN reports our cancel as CancelPending, which the record reads
+    as "pending" again. Only ``cancel_requested`` keeps the cancelled sale out of the stop's cap.
+    A fill limit (ADR 0046 rule 4) let a market sale of 25 sell 10; its rest expires."""
+    algorithm = _held_with_stop(harness)
+    algorithm._expression_costs = lambda: True
+    sale = OrderIntent("AAA", -25, "moo")
+    algorithm._record_intent(1, sale, date(2025, 6, 3))
+    algorithm._sync_after_placement([(sale, 1)])
+    assert algorithm.Transactions.updates == [(7, -75, 95.0)]
+    algorithm._orders[1].update(status="partially_filled", fill_quantity=-10)
+    algorithm.Portfolio["sym-AAA"].Quantity = 90
+    assert algorithm._pending_sales("AAA") == 15
+    algorithm._expire_day_orders(date(2025, 6, 4))
+    algorithm.OnOrderEvent(_event(harness, 1, "CancelPending"))
+    assert algorithm._orders[1]["status"] == "pending" and algorithm._orders[1]["cancel_requested"]
+    assert algorithm._pending_sales("AAA") == 0
+    assert _stop_offered_on_a_gap_down(harness, algorithm, -100).FillQuantity == -90
+    algorithm.OnOrderEvent(_event(harness, 1, "Canceled"))
+    assert algorithm.Transactions.updates[-1] == (7, -90, 95.0)
+
+
+def _earlier_processs_entry_filled(harness, bar):
+    """A fill of an entry an earlier process placed (#224): no record, so no known order type."""
+    algorithm = _restored(harness)
+    algorithm._runtime.book.orders = {"AAA": types.SimpleNamespace(attach_stop=96.0, pending_quantity=100)}
+    algorithm.Transactions.GetOrderById = lambda order_id: types.SimpleNamespace(Quantity=100, Tag="p_entry")
+    lean_bar = types.SimpleNamespace(EndTime=datetime(2025, 6, 3, 16), Open=bar.open, High=bar.high,
+                                     Low=bar.low, Close=bar.close)
+    algorithm.Securities = {"sym-AAA": types.SimpleNamespace(GetLastData=lambda: lean_bar)}
+    algorithm._ticker_of = lambda symbol: "AAA"
+    algorithm._count_record_bytes = lambda *items: None
+    algorithm.Time = datetime(2025, 6, 3, 16, 0)
+    event = _event(harness, 12, "Filled", fill_quantity=100)
+    event.FillPrice = 98.0
+    algorithm.OnOrderEvent(event)
+    return algorithm
+
+
+def test_an_order_with_no_record_has_no_assumed_type(harness):
+    """#824 review: an order this process has no record of isn't taken for a market-on-open
+    order. Its type is unknown, so its fill keeps LEAN's processing time, not the open's."""
+    algorithm = _earlier_processs_entry_filled(harness, DailyBar(99, 101, 97, 100))
+    record = algorithm._orders[12]
+    assert record["order_type"] is None
+    assert record["events"][-1]["time"] == record["events"][-1]["processed_at"] == "2025-06-03T16:00:00"
+
+
+def test_the_stop_of_an_entry_of_unknown_type_is_assumed_in_the_entry_bar(harness):
+    """The entry may not have filled at the open, so a low through the stop with a close above
+    it leaves the order unknown (rule 4): assumed, not a known fill at the open."""
+    algorithm = _earlier_processs_entry_filled(harness, DailyBar(99, 101, 95, 99))
+    stop_fill = algorithm._orders[algorithm._protective["AAA"]]["entry_bar_fill"]
+    assert (stop_fill["price"], stop_fill["assumed"]) == (96.0, True)
+
+
+def test_a_broker_order_with_no_record_has_no_assumed_type(harness):
+    earlier = types.SimpleNamespace(Id=40, Symbol=types.SimpleNamespace(Value="AAA"), Quantity=-30,
+                                    Tag="p_exit", Time=datetime(2025, 6, 3, 9, 0))
+    algorithm = _restored(harness, broker_open=[earlier])
+    (state,) = algorithm._broker_open_orders()
+    assert (state.order_id, state.quantity, state.order_type) == (40, -30, None)

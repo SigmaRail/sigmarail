@@ -300,7 +300,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         ]
 
     def _broker_open_orders(self):
-        """Open broker orders this process didn't place or record, except protective stops."""
+        """Open broker orders this process didn't place or record, except protective stops.
+        Their type is unknown: none is assumed (#824 review)."""
         known = set(getattr(self, "_orders", {}))
         out = []
         for open_order in self.Transactions.GetOpenOrders():
@@ -310,7 +311,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 continue
             out.append(OrderState(
                 order_id=order_id, symbol=self._ticker_of(open_order.Symbol),
-                quantity=int(open_order.Quantity), order_type="moo", status="pending",
+                quantity=int(open_order.Quantity), order_type=None, status="pending",
                 submitted_for=_as_date(open_order.Time)))
         return out
 
@@ -485,6 +486,14 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         else:
             self._orders[order_id] = {**record, **{k: early[k] for k in
                                                    ("status", "fill_price", "fill_quantity", "fees", "events")}}
+        self._note_sale(order_id)
+
+    def _note_sale(self, order_id):
+        """Index a sale order by symbol, so ``_pending_sales`` reads only open sales."""
+        record = self._orders[order_id]
+        if record["quantity"] < 0 and record.get("order_type") != PROTECTIVE_STOP:
+            self._open_sales = getattr(self, "_open_sales", {})
+            self._open_sales.setdefault(record["symbol"], set()).add(order_id)
 
     # -- resting orders (ADR 0028) --------------------------------------------
 
@@ -513,6 +522,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 self.Transactions.CancelOrder(
                     order_id, f"expired: day order not filled by the close of {record['submitted_for']}")
                 record["status"] = "canceled"
+                record["cancel_requested"] = True
                 record["expired"] = True
 
     def _protect(self, ticker, record):
@@ -535,6 +545,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if bar is not None and record.get("fill_price") is not None:
             # #248: the fill judgement says whether the entry filled at the open; its recorded
             # price carries slippage and costs. A market-on-open entry always fills at the open.
+            # An entry of unknown type (no record, #224) isn't known to have filled at the open.
             at_open = record.get("entry_at_open")
             if at_open is None:
                 at_open = record["order_type"] == "moo"
@@ -609,21 +620,22 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         """Keep each protective stop at the position's stop and remaining quantity after this
         decision's orders: Risk's ``set_stop`` moves it from the next session (rule 3).
 
-        The stop protects the position until it fills or the position is sold (#763). In a
-        backtest only a market sale is sure to fill, so only market sales that close the
-        position cancel it. A resting sale (a day sell limit) may not fill: the stop keeps
-        protecting what the market sales leave, the fill model lets only one of the stop and
-        the limit fill in a bar (rule 4), and a stop never sells more than is held
-        (``_resting_fill``). Live, the broker fills both, so any sale that would close the
-        position cancels the stop, as rule 6 leaves it. Either way, a position a sale didn't
-        close after all gets its stop back at the next decision."""
+        The stop protects the position until it fills or the position is sold (#763), and the
+        sales and the stop together never sell more than is held (#807). In a backtest only a
+        market sale is sure to fill: the stop rests at what the market sales leave, shrinking
+        by them and cancelled when they close the position. A resting sale (a day sell limit)
+        may not fill, so it doesn't shrink the stop: the fill model lets only one of the stop
+        and the limit fill in a bar (rule 4), and a stop never sells more than is held and the
+        pending market sales leave (``_resting_fill``). Live, the broker fills both, so every
+        sale shrinks the stop, and one that would close the position cancels it, as rule 6
+        leaves it. A market sale that doesn't fill gives the stop its shares back at once
+        (``_restore_stop``); a position a closing sale didn't close gets its stop back at the
+        next decision."""
         keep_for_resting = not getattr(self, "LiveMode", False)
-        selling, market_selling = {}, {}
+        market_selling = {}
         for intent in intents:
-            if intent.quantity < 0:
-                selling[intent.symbol] = selling.get(intent.symbol, 0) + int(intent.quantity)
-                if intent.order_type == "moo" or not keep_for_resting:
-                    market_selling[intent.symbol] = market_selling.get(intent.symbol, 0) + int(intent.quantity)
+            if intent.quantity < 0 and (intent.order_type == "moo" or not keep_for_resting):
+                market_selling[intent.symbol] = market_selling.get(intent.symbol, 0) + int(intent.quantity)
         book = getattr(getattr(self, "_runtime", None), "book", None)
         self._protective = getattr(self, "_protective", {})
         self._replace_stops_of_unclosed_positions(book, market_selling)
@@ -633,22 +645,51 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 del self._protective[ticker]
                 continue
             held = int(self.Portfolio[self._symbols[ticker]].Quantity)
-            remaining = held + selling.get(ticker, 0)
             certain = held + market_selling.get(ticker, 0)
             position = book.positions.get(ticker) if book is not None else None
             if certain <= 0 or position is None:
                 self.Transactions.CancelOrder(order_id, "the position is closing")
                 record["status"] = "canceled"
+                record["cancel_requested"] = True  # LEAN's pending-cancel event doesn't undo it (#807)
                 del self._protective[ticker]
                 if position is not None and position.stop is not None:
                     self._closed_by_sale = getattr(self, "_closed_by_sale", {})
                     self._closed_by_sale[ticker] = record
                 continue
-            if remaining <= 0:
-                remaining = certain  # a resting sale closes the rest only if it fills (#763)
             stop = position.stop if position.stop is not None else record["stop"]
-            if remaining != -record["quantity"] or stop != record["stop"]:
-                self._update_stop(order_id, -remaining, stop)
+            if certain != -record["quantity"] or stop != record["stop"]:
+                self._update_stop(order_id, -certain, stop)
+
+    def _pending_sales(self, ticker, exclude=None):
+        """Shares the symbol's open sale orders have yet to sell: market sales only in a
+        backtest, every sale live (see ``_sync_protective_stops``). Protective stops aren't sales
+        here, and an order this algorithm canceled sells nothing (#807). A stop whose submission
+        event arrived before its record was written was indexed as an unknown sale; its record
+        now says it is a stop, so it leaves the index (#824 review)."""
+        market_only = not getattr(self, "LiveMode", False)
+        open_sales = getattr(self, "_open_sales", {}).get(ticker, set())
+        pending = 0
+        for order_id in list(open_sales):
+            record = self._orders[order_id]
+            if (record.get("status") not in ("pending", "partially_filled") or record.get("cancel_requested")
+                    or record.get("order_type") == PROTECTIVE_STOP):
+                open_sales.discard(order_id)  # ended, or a stop: it sells nothing more as a sale
+                continue
+            if order_id == exclude or (market_only and record.get("order_type") != "moo"):
+                continue
+            pending += -int(record["quantity"]) + int(record.get("fill_quantity") or 0)
+        return max(pending, 0)
+
+    def _restore_stop(self, ticker, sale_id):
+        """#807: a sale that ended without filling gives the stop back the shares it was
+        shrunk by, at once rather than at the next decision."""
+        order_id = getattr(self, "_protective", {}).get(ticker)
+        record = self._orders.get(order_id) if order_id is not None else None
+        if record is None or record["status"] not in ("pending", "partially_filled"):
+            return  # none, or cancelled for a closing sale: the next decision re-places it
+        keep = int(self.Portfolio[self._symbols[ticker]].Quantity) - self._pending_sales(ticker, exclude=sale_id)
+        if keep > 0 and keep != -record["quantity"]:
+            self._update_stop(order_id, -keep, record["stop"])
 
     def _replace_stops_of_unclosed_positions(self, book, market_selling):
         """#763: re-place the protective stop a market sale canceled when the sale didn't close
@@ -698,10 +739,13 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         """The fill event of a resting order on the bar after it was placed (rule 4)."""
         # The algorithm's clock is the fill's time (asset.LocalTime is a Python datetime here).
         event = OrderEvent(order, self.UtcTime, OrderFee.Zero)
-        if order.Status == OrderStatus.Canceled:
+        record = self._orders.get(int(order.Id), {})
+        if order.Status in (OrderStatus.Canceled, OrderStatus.CancelPending) or record.get("cancel_requested"):
+            # #807: an order this algorithm canceled fills nothing, even while LEAN still has
+            # the cancel pending. A full exit's market sale and the stop it canceled then can't
+            # both sell on a gap down below the stop.
             return event
         latest = self._last_bar_of(asset)
-        record = self._orders.get(int(order.Id), {})
         if latest is None or latest[0] < record.get("submitted_for", ""):
             return event  # no bar of the order's session yet
         session, bar = latest
@@ -715,7 +759,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if record.get("order_type") == PROTECTIVE_STOP:
             # #763: a stop kept beside a resting sale never sells more than is held, even when
             # the sale filled on an earlier bar and no decision has shrunk the stop since.
-            held = int(self.Portfolio[asset.Symbol].Quantity)
+            # #807: nor more than the pending market sales leave, even when LEAN offers the stop
+            # before the decision's update to its quantity takes effect.
+            held = int(self.Portfolio[asset.Symbol].Quantity) - self._pending_sales(record.get("symbol"))
             if held <= 0:
                 return event
             quantity = -min(-quantity, held)
@@ -840,11 +886,14 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         record = self._orders.get(order_id)
         if record is None:
             order = self.Transactions.GetOrderById(order_id)
+            # An order with no record: an earlier process's, or one whose submission event
+            # arrived before its record was written (which the record then replaces). Its type
+            # is unknown, and none is assumed (#824 review).
             record = {
                 "order_id": order_id,
                 "symbol": self._ticker_of(order_event.Symbol),
                 "quantity": int(order.Quantity) if order is not None else 0,
-                "order_type": "moo",
+                "order_type": None,
                 "tag": str(order.Tag) if order is not None else "",
                 "submitted_for": _as_date(self.Time).isoformat(),
                 "status": "pending",
@@ -862,6 +911,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                     record["attach_stop"] = float(pending.attach_stop)
             self._orders[order_id] = record
             self._count_record_bytes(record)
+            self._note_sale(order_id)
         status = _status_name(order_event.Status)
         fee = float(order_event.OrderFee.Value.Amount)
         fill_quantity = int(order_event.FillQuantity)
@@ -906,6 +956,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._count_record_bytes(record["events"][-1])
         if fill_quantity > 0 and record.get("attach_stop") is not None:
             self._protect(record["symbol"], record)
+        if (status in ("canceled", "rejected") and record["quantity"] < 0
+                and record.get("order_type") != PROTECTIVE_STOP
+                and record["quantity"] < (record.get("fill_quantity") or 0)):
+            self._restore_stop(record["symbol"], order_id)  # a sale ended with shares unsold
 
     def OnData(self, data):
         self._record_corporate_actions(data)
