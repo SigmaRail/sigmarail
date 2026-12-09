@@ -64,3 +64,13 @@ export function toursWithText(tours: LearnTour[], content: LearnContent): LearnT
     .map((tour) => ({ ...tour, steps: tour.steps.filter((step) => topicHasText(findTopic(content, step.topic))) }))
     .filter((tour) => tour.steps.length > 0);
 }
+
+/**
+ * The example walk as Studio offers it (#848): built only once its text and its run lookup have
+ * settled, so it has the same steps and count on every page, and a resumed step opens the same
+ * topic everywhere. While any of them is still loading there is no tour yet, rather than a
+ * shorter one that grows as the text arrives.
+ */
+export function exampleWalkTours(routes: ExampleWalkRoutes, content: LearnContent, settled: boolean): LearnTour[] {
+  return settled ? toursWithText([exampleWalkTour(routes)], content) : [];
+}

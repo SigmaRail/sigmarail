@@ -7,7 +7,7 @@ import { LearnProvider, useLearn } from "./LearnProvider";
 import { LearnSurface } from "./LearnSurface";
 import { LearnButton } from "./LearnButton";
 import { findTopic, learnContentFromSpec, mergeLearnContent, specTeachingFromAuthoring, type SpecTeaching } from "./specContent";
-import { exampleWalkTour, toursWithText } from "./tours";
+import { exampleWalkTour, exampleWalkTours, toursWithText } from "./tours";
 import type { LearnTour } from "./types";
 import type { V3Authoring } from "../components/strategyV3/v3Document";
 
@@ -530,6 +530,19 @@ describe("Tours", () => {
     });
     expect(toursWithText([tour], content)[0]!.steps.map((s) => s.target)).toEqual(["a", "c"]);
     expect(toursWithText([tour], { topics: {} })).toEqual([]);
+  });
+
+  it("offers the walk only once its text and run lookup settle, so every page has the same steps (#848)", () => {
+    const routes = { home: "home", strategy: (tab: string) => `s/${tab}`, results: "results", trades: "trades" };
+    const glossaryOnly = learnContentFromSpec({ glossary: [{ id: "strategy", term: "Strategy", definition: "D", records: [] }] });
+    // While anything is loading there is no tour at all, never a shorter one.
+    expect(exampleWalkTours(routes, glossaryOnly, false)).toEqual([]);
+    expect(exampleWalkTours({ home: "home", strategy: routes.strategy }, glossaryOnly, false)).toEqual([]);
+    // Settled, the same inputs give the same steps wherever it is built.
+    const a = exampleWalkTours(routes, glossaryOnly, true);
+    const b = exampleWalkTours({ ...routes }, glossaryOnly, true);
+    expect(a.map((t) => t.steps)).toEqual(b.map((t) => t.steps));
+    expect(a[0]!.steps.map((step) => step.topic)).toEqual(["glossary:strategy"]);
   });
 
   it("moves the spotlight and the route with Next and Back, and fills the step's value", () => {
