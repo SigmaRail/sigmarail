@@ -3,7 +3,8 @@
 ADR 0012: live state is persisted per deployment after each decision and fill. On restart
 the broker is authoritative for positions and open orders, and the fields only the strategy
 knows are restored from the persisted state: entry prices and dates, setups, stops, highs
-and lows, ADR 0044's entries, cooldowns, exit history, the equity peak and pause, the
+and lows, ADR 0044's entries, ADR 0092's trims and entry sizes, ADR 0091's open trades,
+results, streak and anchoring equities, cooldowns, exit history, the equity peak and pause, the
 ``once`` rules that fired, live insights and the regime's confirmation counts.
 
 :func:`book_to_json` and :func:`book_from_json` round-trip a :class:`StateBook` exactly;
@@ -65,6 +66,12 @@ def book_to_json(book: StateBook) -> dict[str, Any]:
         "decision_date": _iso(book.decision_date),
         "peak_equity": book.peak_equity,
         "paused_until": _iso(book.paused_until),
+        # ADR 0091.
+        "decision_equity": book.decision_equity,
+        "prior_decision_equity": book.prior_decision_equity,
+        "week_start": _iso(book.week_start),
+        "week_anchor_equity": book.week_anchor_equity,
+        "loss_streak": book.loss_streak,
     }
 
 
@@ -87,6 +94,11 @@ def book_from_json(data: dict[str, Any]) -> StateBook:
         decision_date=_date(data.get("decision_date")),
         peak_equity=data.get("peak_equity"),
         paused_until=_date(data.get("paused_until")),
+        decision_equity=data.get("decision_equity"),
+        prior_decision_equity=data.get("prior_decision_equity"),
+        week_start=_date(data.get("week_start")),
+        week_anchor_equity=data.get("week_anchor_equity"),
+        loss_streak=None if data.get("loss_streak", 0) is None else int(data.get("loss_streak", 0)),
     )
 
 

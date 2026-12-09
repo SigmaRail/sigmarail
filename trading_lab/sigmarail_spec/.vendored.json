@@ -2,7 +2,7 @@
   "files": {
     "__init__.py": "eab0ba2f67d178ac0f85e151ec33d33a6deac60ad0e3a246621594c359b04107",
     "data/fields.json": "0788748a321579dd8d3c43f1799c684b66792d43c8f0c41251b46b65e70ca6f3",
-    "document.py": "76f0d4948c9638a92497ab0ace207b899cab5d0df513e35b2c688098be5638e5",
+    "document.py": "d0f90bb468f80a97fecfc25896b292e3fa36cbcd85cabc956d82e81ec249f42a",
     "entry_trigger_ast.py": "da882fb54acfefe3accf18f4a7b173bec8d41930dbc661d4d2006b56fbe76e6e",
     "evaluate.py": "96239f111e7d79d164f77d9f944e3be5cd66c3bd5118912bc253c2e1eb76fb7f",
     "expr.py": "2ee30682ffeb0ce1b623133bb38ff772f390aabd635d6a9625179705b0f8e896",
@@ -18,7 +18,7 @@
     "rules/actions.py": "e6c0cf61f3c2953c1cc945f02e2986eba9bc36209fdf18d43b6d7847343d947d",
     "rules/effects.py": "a81c6c7b152851bcc3c7d73b972fd3dc52014fd12d0cf39fc17e1a45e403ce72",
     "rules/rule.py": "b58e2e3fe5103e903bfad2309e0e6a298d665d1626b19420f58260a55a4655b1",
-    "rules/slots.py": "d0ed3960be3576d8ab9d2ecd9c645111602619bd4e2a41ceb9ada2141d35c610",
+    "rules/slots.py": "7ba1c5b570feb2ab3a07b727fff35af61912531b3960e0145eabfd20aeecf90c",
     "rules/validate.py": "ccdcdb870f46e0691128f62b85521505647a4f8f238176a071ca8e7b2ebd45ee",
     "run_costs.py": "cf3fe47c7a3d2c63fc721130a42532fd5c62fe54d09602166e22555183ad0bd1",
     "strategy/__init__.py": "1759f8b8496c5679e8dc9802d0087f65ea4dc16c948baa6498936e2bb5d562d9",

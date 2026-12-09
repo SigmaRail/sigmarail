@@ -61,6 +61,23 @@ class OrderState:
 
 
 @dataclass(frozen=True)
+class Fill:
+    """One fill LEAN reported since the previous decision, at its raw price, with its fee.
+
+    ADR 0091 rule 3: a closed trade's P&L is its sales minus its buys minus every fee on its
+    fills, so the runtime needs each fill, not only the net position change.
+    """
+
+    order_id: int
+    symbol: str
+    quantity: int
+    price: float
+    fee: float
+    #: The session the fill executed in.
+    session: date
+
+
+@dataclass(frozen=True)
 class DecisionContext:
     """Everything a decision may read for session ``session``.
 
@@ -82,6 +99,9 @@ class DecisionContext:
     #: Splits LEAN applied since the previous decision: new shares per old share
     #: (2.0 for a 2-for-1 split). Bars in ``bars`` are still on the pre-split basis.
     splits: Mapping[str, float] = field(default_factory=dict)
+    #: The fills since the previous decision, in the order LEAN reported them. A position
+    #: change they don't explain is booked at the reconcile's own prices, with no fee.
+    fills: tuple[Fill, ...] = ()
 
     def position(self, symbol: str) -> Position:
         return self.positions.get(symbol) or Position(symbol=symbol, quantity=0, average_price=0.0)

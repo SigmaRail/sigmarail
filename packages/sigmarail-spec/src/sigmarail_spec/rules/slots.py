@@ -234,9 +234,9 @@ NAMESPACE_TEXT: MappingProxyType[str, NamespaceText] = MappingProxyType({t.ns: t
                   "The document's own named expressions, written once and read wherever they are used."),
     NamespaceText("pos", "Position", "The strategy's open holding of this symbol."),
     NamespaceText("sym", "Symbol history",
-                  "What happened to this symbol earlier in the run: exits, cooldowns and its last close."),
+                  "What happened to this symbol earlier in the run: exits, its last trade's result, cooldowns and its last close."),
     NamespaceText("order", "Order", "The symbol's latest order and whether it is still working."),
-    NamespaceText("acct", "Account", "The whole account: equity, cash, open positions, drawdown and pauses."),
+    NamespaceText("acct", "Account", "The whole account: equity, cash, open positions and their risk, recent returns, drawdown, the losing streak and pauses."),
     NamespaceText("cand", "Candidate",
                   "The symbol's live Alpha insight, as Portfolio rules see it. For a holding whose insight has "
                   "ended, every cand field is unknown: that is how a rule can tell the setup is over."),

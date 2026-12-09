@@ -27,10 +27,16 @@ POS_FIELDS = (
     "entry_setup",
     # ADR 0044.
     "entry_count", "first_entry_price", "last_entry_price", "sessions_since_entry", "last_entry_setup",
+    # ADR 0091.
+    "open_risk",
+    # ADR 0092.
+    "trim_count", "first_entry_quantity", "last_entry_quantity", "peak_quantity",
 )
 SYM_FIELDS = ("cooldown_active", "days_since_exit", "exit_count",
               # ADR 0042.
-              "price_known", "sessions_since_price")
+              "price_known", "sessions_since_price",
+              # ADR 0091.
+              "last_trade_return")
 ORDER_FIELDS = ("is_pending", "pending_quantity", "last_status", "days_since_reject")
 ACCT_FIELDS = (
     "equity", "cash", "cash_pct", "buying_power", "invested_weight", "positions_count", "slots_free",
@@ -38,6 +44,8 @@ ACCT_FIELDS = (
     "peak_equity", "drawdown", "paused",
     # ADR 0042.
     "stale_positions", "stale_weight",
+    # ADR 0091.
+    "open_risk", "last_session_return", "week_return", "loss_streak",
 )
 
 
@@ -72,6 +80,14 @@ class Position:
     last_entry_price: float | None = None
     last_entry_session: int | None = None
     last_entry_setup: str | None = None
+    #: ADR 0092: decisions whose net change sold shares and left the position open.
+    trim_count: int = 0
+    #: ADR 0092: the shares of the first and the latest entry, all of each order's fills, and
+    #: the most shares held. ``None`` when not recorded (a position opened before these
+    #: fields or adopted from the broker): reads then fall back to ``quantity`` (rule 4).
+    first_entry_quantity: int | None = None
+    last_entry_quantity: int | None = None
+    peak_quantity: int | None = None
 
 
 @dataclass
@@ -105,6 +121,39 @@ class SymbolState:
     exit_count: int = 0
     last_exit_session: int | None = None
     cooldown_until_session: int | None = None
+    #: ADR 0091 rule 3: the open trade, flat to flat, from its fills: shares, the dollars of
+    #: its buys and sales, and its fees.
+    trade_quantity: int = 0
+    trade_buys: float = 0.0
+    trade_sales: float = 0.0
+    trade_fees: float = 0.0
+    #: Why the open trade's result can't be known: shares no reported fill explains. ``None``
+    #: while every share of the trade came from a fill (facts, not defaults: no stand-in price).
+    trade_unknown: str | None = None
+    #: The last closed trade's P&L over its buys; ``None`` before the symbol's first close,
+    #: or when that trade's fills weren't all known.
+    last_trade_return: float | None = None
+
+
+@dataclass(frozen=True)
+class ClosedTrade:
+    """ADR 0091 rule 3: a position from the fill that opens it to the fill that leaves it flat."""
+
+    session: date
+    symbol: str
+    #: Sales minus buys minus fees; ``None`` when the trade's fills weren't all known.
+    pnl: float | None
+    #: P&L over the trade's buys; ``None`` when the P&L is unknown or it recorded no buys.
+    return_: float | None
+    #: Why the result is unknown, when it is.
+    unknown: str | None = None
+
+    def to_json(self) -> dict[str, Any]:
+        out = {"symbol": self.symbol, "session": self.session.isoformat(), "pnl": self.pnl,
+               "return": self.return_}
+        if self.unknown is not None:
+            out["unknown"] = self.unknown
+        return out
 
 
 @dataclass
@@ -131,6 +180,17 @@ class StateBook:
     decision_date: date | None = None
     peak_equity: float | None = None
     paused_until: date | None = None
+    #: ADR 0091 rule 2: the equity at this decision and at the one before it, and the
+    #: week's anchor: the equity at the last data date before the calendar week (Monday to
+    #: Sunday) of ``week_start``'s decisions. ``None`` throughout the run's first week.
+    decision_equity: float | None = None
+    prior_decision_equity: float | None = None
+    week_start: date | None = None
+    week_anchor_equity: float | None = None
+    #: ADR 0091 rule 3: losses in a row among the most recent closed trades. ``None`` after a
+    #: trade with an unknown result, until a known trade that breaks even or gains resets it:
+    #: a rule on it then fails closed rather than reading a count that may be too low.
+    loss_streak: int | None = 0
 
     # ----- session and market events -------------------------------------------------
 
@@ -154,6 +214,22 @@ class StateBook:
             self.peak_equity = equity
         if self.peak_equity is None or equity > self.peak_equity:
             self.peak_equity = equity
+        # ADR 0091 rule 2.
+        self.prior_decision_equity, self.decision_equity = self.decision_equity, equity
+        monday = decision_date - timedelta(days=decision_date.weekday())
+        if self.week_start != monday:
+            if self.week_start is not None:
+                # The week's first decision. Its data date is normally the last before the
+                # week; if an earlier decision this week was skipped, the decision before
+                # this one had it.
+                before_week = self.session_date is None or self.session_date < monday
+                self.week_anchor_equity = equity if before_week else self.prior_decision_equity
+            self.week_start = monday
+
+    def _return_against(self, earlier: float | None) -> float | None:
+        if earlier is None or earlier <= 0:
+            return None
+        return self.equity() / earlier - 1.0
 
     @property
     def paused(self) -> bool:
@@ -208,6 +284,13 @@ class StateBook:
                 value = getattr(pos, name)
                 if value is not None:
                     setattr(pos, name, value / ratio)
+            for name in ("first_entry_quantity", "last_entry_quantity", "peak_quantity"):  # ADR 0092 rule 3
+                value = getattr(pos, name)
+                if value is not None:
+                    setattr(pos, name, int(round(value * ratio)))
+        sym = self.symbols.get(symbol)
+        if sym is not None and sym.trade_quantity:
+            sym.trade_quantity = int(round(sym.trade_quantity * ratio))  # the dollars are unchanged
         if symbol in self.last_prices:
             self.last_prices[symbol] /= ratio
         order = self.orders.get(symbol)
@@ -277,7 +360,7 @@ class StateBook:
             pos = self.positions[symbol] = Position(
                 quantity=quantity, entry_price=price, entry_date=self.session_date,
                 entry_session=self.session, last_price=price, highest_price=price, lowest_price=price,
-                entry_setup=order.entry_setup, entry_count=0,
+                entry_setup=order.entry_setup, entry_count=0, peak_quantity=quantity,
             )
             order.entry_number = None  # this order's fills open the position: its first entry
             self._record_entry(pos, order, quantity, price)
@@ -288,6 +371,8 @@ class StateBook:
             if quantity > 0:
                 self._record_entry(pos, order, quantity, price)
                 pos.entry_price = (pos.entry_price * pos.quantity + price * quantity) / new_qty
+            # ADR 0092 rule 4: a position with no recorded peak starts from what it held.
+            pos.peak_quantity = max(pos.quantity if pos.peak_quantity is None else pos.peak_quantity, new_qty)
             pos.quantity = new_qty
             if new_qty == 0:
                 self._close(symbol)
@@ -312,6 +397,10 @@ class StateBook:
                 # No entries were recorded: start from the defaults the reads show (rule 1).
                 pos.entry_count, pos.first_entry_price, pos.last_entry_price = 1, pos.entry_price, pos.entry_price
                 pos.last_entry_session, pos.last_entry_setup = pos.entry_session, pos.entry_setup
+            if pos.first_entry_quantity is None and pos.entry_count >= 1:
+                # ADR 0092 rule 4: an add to a position with no recorded entry sizes: the first
+                # entry takes the shares held just before it.
+                pos.first_entry_quantity = pos.last_entry_quantity = pos.quantity
             pos.entry_count += 1
             order.entry_number = pos.entry_count
             order.entry_quantity, order.entry_cost = 0, 0.0
@@ -322,8 +411,94 @@ class StateBook:
         average = order.entry_cost / order.entry_quantity
         if order.entry_number == pos.entry_count:
             pos.last_entry_price = average
+            pos.last_entry_quantity = order.entry_quantity  # ADR 0092
         if order.entry_number == 1:
             pos.first_entry_price = average
+            pos.first_entry_quantity = order.entry_quantity
+
+    def trim(self, symbol: str) -> None:
+        """ADR 0092 rule 1: the decision's net change sold shares and left the position open."""
+        self.positions[symbol].trim_count += 1
+
+    # ----- closed trades (ADR 0091 rule 3) ----------------------------------------------
+
+    def trade_sync(self, symbol: str, quantity: int) -> None:
+        """Match the open trade to the book's ``quantity`` shares. A mismatch is a position
+        whose fills weren't recorded (restored from state written before trades were, or
+        adopted from the broker): its result is unknown."""
+        sym = self.symbols.setdefault(symbol, SymbolState())
+        if sym.trade_quantity == quantity:
+            return
+        sym.trade_quantity = quantity
+        sym.trade_buys = sym.trade_sales = sym.trade_fees = 0.0
+        sym.trade_unknown = (None if quantity == 0 else
+                             "the position was open before its fills were recorded, so the trade's P&L is unknown")
+
+    def trade_fill(self, symbol: str, quantity: int, price: float, fee: float,
+                   session: date) -> ClosedTrade | None:
+        """Add one fill to the symbol's open trade; returns the trade when the fill leaves it flat."""
+        sym = self.symbols.setdefault(symbol, SymbolState())
+        if quantity > 0 and sym.trade_quantity == 0:
+            self._open_trade(sym)  # the fill opens a trade
+        if quantity > 0:
+            sym.trade_buys += quantity * price
+        elif -quantity > sym.trade_quantity:
+            # The record of the trade missed shares it sold: its result is unknown. The
+            # broker's position decides what is held (the reconcile's check).
+            sym.trade_unknown = (f"a fill sold {-quantity} shares, more than the {sym.trade_quantity} the trade's "
+                                 "fills explain, so the trade's P&L is unknown")
+            sym.trade_quantity = 0
+            return self._closed_trade(symbol, sym, session)
+        else:
+            sym.trade_sales -= quantity * price
+        sym.trade_fees += fee
+        sym.trade_quantity += quantity
+        return self._closed_trade(symbol, sym, session) if quantity < 0 else None
+
+    def trade_unexplained(self, symbol: str, quantity: int, session: date) -> ClosedTrade | None:
+        """Shares the book holds that no reported fill explains (a fill the broker didn't
+        report, or one made while a deployment was down). The trade's result is then unknown;
+        no price stands in for the missing fill."""
+        sym = self.symbols.setdefault(symbol, SymbolState())
+        if quantity > 0 and sym.trade_quantity == 0:
+            self._open_trade(sym)
+        sym.trade_quantity += quantity
+        side = "bought" if quantity > 0 else "sold"
+        sym.trade_unknown = f"{abs(quantity)} shares were {side} with no fill reported, so the trade's P&L is unknown"
+        return self._closed_trade(symbol, sym, session) if quantity < 0 else None
+
+    @staticmethod
+    def _open_trade(sym: SymbolState) -> None:
+        sym.trade_buys = sym.trade_sales = sym.trade_fees = 0.0
+        sym.trade_unknown = None
+
+    @staticmethod
+    def _closed_trade(symbol: str, sym: SymbolState, session: date) -> ClosedTrade | None:
+        if sym.trade_quantity:
+            return None
+        if sym.trade_unknown is not None:
+            closed = ClosedTrade(session, symbol, None, None, sym.trade_unknown)
+        else:
+            pnl = sym.trade_sales - sym.trade_buys - sym.trade_fees
+            closed = ClosedTrade(session, symbol, pnl, pnl / sym.trade_buys if sym.trade_buys > 0 else None)
+        StateBook._open_trade(sym)
+        return closed
+
+    def trades_closed(self, trades: list[ClosedTrade]) -> list[ClosedTrade]:
+        """Count closed trades in the order they closed, by session then by symbol; returns
+        them in that order. A trade with an unknown result makes the streak unknown; a known
+        loss can't count from an unknown, so only a known trade that breaks even or gains
+        makes it known again, at 0."""
+        ordered = sorted(trades, key=lambda t: (t.session, t.symbol))
+        for trade in ordered:
+            self.symbols.setdefault(trade.symbol, SymbolState()).last_trade_return = trade.return_
+            if trade.pnl is None:
+                self.loss_streak = None
+            elif trade.pnl >= 0:
+                self.loss_streak = 0
+            elif self.loss_streak is not None:
+                self.loss_streak += 1
+        return ordered
 
     def _close(self, symbol: str) -> None:
         del self.positions[symbol]
@@ -362,6 +537,21 @@ class StateBook:
 
     def equity(self) -> float:
         return self.cash + self.position_value()
+
+    def _open_risk(self, pos: Position, equity: float) -> float | None:
+        """ADR 0091 rule 1: the capital at risk to the stop, as a share of equity."""
+        if pos.stop is None or not equity > 0:
+            return None
+        return max(pos.entry_price - pos.stop, 0.0) * pos.quantity / equity
+
+    def _acct_open_risk(self, equity: float) -> float | None:
+        total = 0.0
+        for pos in self.positions.values():
+            risk = self._open_risk(pos, equity)
+            if risk is None:
+                return None  # fails closed
+            total += risk
+        return total
 
     def _entry_values(self, pos: Position) -> dict[tuple[str, str], Any]:
         if pos.entry_count is None:
@@ -403,6 +593,14 @@ class StateBook:
                 ("pos", "entry_setup"): pos.entry_setup,
                 # ADR 0044: a position without recorded entries reads as one entry at entry_price.
                 **self._entry_values(pos),
+                ("pos", "open_risk"): self._open_risk(pos, equity),
+                # ADR 0092 rule 4: without recorded sizes they read the shares held.
+                ("pos", "trim_count"): pos.trim_count,
+                ("pos", "first_entry_quantity"): (
+                    pos.quantity if pos.first_entry_quantity is None else pos.first_entry_quantity),
+                ("pos", "last_entry_quantity"): (
+                    pos.quantity if pos.last_entry_quantity is None else pos.last_entry_quantity),
+                ("pos", "peak_quantity"): pos.quantity if pos.peak_quantity is None else pos.peak_quantity,
             })
         sym = self.symbols.get(symbol, SymbolState())
         values[("sym", "cooldown_active")] = (
@@ -412,6 +610,7 @@ class StateBook:
             None if sym.last_exit_session is None else self.session - sym.last_exit_session
         )
         values[("sym", "exit_count")] = sym.exit_count
+        values[("sym", "last_trade_return")] = sym.last_trade_return
         last_priced = self.last_price_session.get(symbol)
         values[("sym", "price_known")] = symbol in self.priced
         values[("sym", "sessions_since_price")] = (
@@ -444,5 +643,10 @@ class StateBook:
                 sum(self.positions[s].quantity * self.positions[s].last_price for s in self.stale_holdings()) / equity
                 if equity > 0 else None
             ),
+            # ADR 0091.
+            ("acct", "open_risk"): self._acct_open_risk(equity),
+            ("acct", "last_session_return"): self._return_against(self.prior_decision_equity),
+            ("acct", "week_return"): self._return_against(self.week_anchor_equity),
+            ("acct", "loss_streak"): self.loss_streak,
         })
         return values

@@ -1014,7 +1014,7 @@
     {
       "ns": "sym",
       "title": "Symbol history",
-      "meaning": "What happened to this symbol earlier in the run: exits, cooldowns and its last close."
+      "meaning": "What happened to this symbol earlier in the run: exits, its last trade's result, cooldowns and its last close."
     },
     {
       "ns": "order",
@@ -1024,7 +1024,7 @@
     {
       "ns": "acct",
       "title": "Account",
-      "meaning": "The whole account: equity, cash, open positions, drawdown and pauses."
+      "meaning": "The whole account: equity, cash, open positions and their risk, recent returns, drawdown, the losing streak and pauses."
     },
     {
       "ns": "cand",
@@ -2439,6 +2439,56 @@
       "meaning": "The setup of the latest order that bought shares into the position."
     },
     {
+      "ns": "pos",
+      "name": "open_risk",
+      "type": "number",
+      "basis": "none",
+      "description": "What the position would lose if it sold at its stop, as a share of equity: (average entry − stop) × shares ÷ equity, so 0.01 is 1%. A stop at or above the average entry counts as 0, so a stop moved to breakeven frees its risk. A gap through the stop isn't counted. Unknown with no stop, or when equity is not above 0.",
+      "title": "Open risk",
+      "unit": "fraction",
+      "meaning": "What the position would lose if it sold at its stop, as a share of equity: (average entry − stop) × shares ÷ equity, so 0.01 is 1%. A stop at or above the average entry counts as 0, so a stop moved to breakeven frees its risk. A gap through the stop isn't counted. Unknown with no stop, or when equity is not above 0."
+    },
+    {
+      "ns": "pos",
+      "name": "trim_count",
+      "type": "number",
+      "basis": "none",
+      "description": "Sales that made the position smaller without closing it, since it opened: a sale by any rule or a partial fill of its attached stop. Several sales between two decisions count once, and buying more doesn't change it. Unknown with no position.",
+      "title": "Number of trims",
+      "unit": "count",
+      "meaning": "Sales that made the position smaller without closing it, since it opened: a sale by any rule or a partial fill of its attached stop. Several sales between two decisions count once, and buying more doesn't change it. Unknown with no position."
+    },
+    {
+      "ns": "pos",
+      "name": "first_entry_quantity",
+      "type": "number",
+      "basis": "none",
+      "description": "Shares bought by the order that opened the position, all its fills. Trims don't change it. Multiplied by the ratio on a split.",
+      "title": "Shares in the first entry",
+      "unit": "shares",
+      "meaning": "Shares bought by the order that opened the position, all its fills. Trims don't change it. Multiplied by the ratio on a split."
+    },
+    {
+      "ns": "pos",
+      "name": "last_entry_quantity",
+      "type": "number",
+      "basis": "none",
+      "description": "Shares bought by the latest order that bought into the position, all its fills; the same as the first entry's until the first add. Trims don't change it. Multiplied by the ratio on a split.",
+      "title": "Shares in the latest entry",
+      "unit": "shares",
+      "meaning": "Shares bought by the latest order that bought into the position, all its fills; the same as the first entry's until the first add. Trims don't change it. Multiplied by the ratio on a split."
+    },
+    {
+      "ns": "pos",
+      "name": "peak_quantity",
+      "type": "number",
+      "basis": "none",
+      "description": "The most shares the position has held since it opened. Compared with the shares held now, it shows how much has been sold. Multiplied by the ratio on a split.",
+      "title": "Most shares held",
+      "unit": "shares",
+      "meaning": "The most shares the position has held since it opened. Compared with the shares held now, it shows how much has been sold. Multiplied by the ratio on a split."
+    },
+    {
       "ns": "sym",
       "name": "cooldown_active",
       "type": "bool",
@@ -2467,6 +2517,16 @@
       "title": "Number of exits",
       "unit": "count",
       "meaning": "Times a position in this symbol was fully sold in this run."
+    },
+    {
+      "ns": "sym",
+      "name": "last_trade_return",
+      "type": "number",
+      "basis": "none",
+      "description": "The return of this symbol's most recent closed trade, which runs from the buy that opens a position to the sale that leaves it flat: its sales minus its buys and every fee, divided by its buys, so 0.05 is a 5% gain. Unlike the position's return, it is a finished result. Unknown before the symbol's first close in the run, and unknown when the trade's fills don't all explain it: shares bought or sold with no fill reported, a sale larger than the trade's fills, or a position open before its fills were recorded.",
+      "title": "Last trade's return",
+      "unit": "fraction",
+      "meaning": "The return of this symbol's most recent closed trade, which runs from the buy that opens a position to the sale that leaves it flat: its sales minus its buys and every fee, divided by its buys, so 0.05 is a 5% gain. Unlike the position's return, it is a finished result. Unknown before the symbol's first close in the run, and unknown when the trade's fills don't all explain it: shares bought or sold with no fill reported, a sale larger than the trade's fills, or a position open before its fills were recorded."
     },
     {
       "ns": "sym",
@@ -2657,6 +2717,46 @@
       "title": "Weight without a price",
       "unit": "fraction",
       "meaning": "The holdings with no close for the data date, at their last known close, as a share of equity. Unknown when equity is not above 0."
+    },
+    {
+      "ns": "acct",
+      "name": "open_risk",
+      "type": "number",
+      "basis": "none",
+      "description": "Every open position's open risk added up: what the account would lose if every stop were hit at its price, as a share of equity. 0 with no positions. Unknown if any open position's is unknown, such as one with no stop, so a cap on it holds entries back rather than letting them through.",
+      "title": "Open risk, all positions",
+      "unit": "fraction",
+      "meaning": "Every open position's open risk added up: what the account would lose if every stop were hit at its price, as a share of equity. 0 with no positions. Unknown if any open position's is unknown, such as one with no stop, so a cap on it holds entries back rather than letting them through."
+    },
+    {
+      "ns": "acct",
+      "name": "last_session_return",
+      "type": "number",
+      "basis": "none",
+      "description": "Equity divided by the equity at the previous decision, minus 1: −0.01 is a 1% loss. It counts open and closed gains and losses and fees. Unknown at the run's first decision.",
+      "title": "Return over the last session",
+      "unit": "fraction",
+      "meaning": "Equity divided by the equity at the previous decision, minus 1: −0.01 is a 1% loss. It counts open and closed gains and losses and fees. Unknown at the run's first decision."
+    },
+    {
+      "ns": "acct",
+      "name": "week_return",
+      "type": "number",
+      "basis": "none",
+      "description": "Equity divided by the equity at the last data date before this decision session's calendar week (Monday to Sunday), minus 1. It is 0 at a week's first decision, so a weekly loss limit clears when a new week starts; after a holiday Monday, Tuesday's decision still reads 0. Unknown in the run's first week.",
+      "title": "Return this week",
+      "unit": "fraction",
+      "meaning": "Equity divided by the equity at the last data date before this decision session's calendar week (Monday to Sunday), minus 1. It is 0 at a week's first decision, so a weekly loss limit clears when a new week starts; after a holiday Monday, Tuesday's decision still reads 0. Unknown in the run's first week."
+    },
+    {
+      "ns": "acct",
+      "name": "loss_streak",
+      "type": "number",
+      "basis": "none",
+      "description": "Closed trades in a row, across all symbols and counting back from the latest, that lost money after fees. A trade runs from the buy that opens a position to the sale that leaves it flat. One that breaks even or gains resets it to 0. After a trade whose result is unknown, because its fills don't all explain it, the streak is unknown, so a rule on it holds back, until a later trade breaks even or gains and resets it to 0; a loss in between doesn't make it known. 0 before any trade closes. Not the trades table's count, which closes a trade at every sale.",
+      "title": "Losing trades in a row",
+      "unit": "count",
+      "meaning": "Closed trades in a row, across all symbols and counting back from the latest, that lost money after fees. A trade runs from the buy that opens a position to the sale that leaves it flat. One that breaks even or gains resets it to 0. After a trade whose result is unknown, because its fills don't all explain it, the streak is unknown, so a rule on it holds back, until a later trade breaks even or gains and resets it to 0; a loss in between doesn't make it known. 0 before any trade closes. Not the trades table's count, which closes a trade at every sale."
     },
     {
       "ns": "cand",

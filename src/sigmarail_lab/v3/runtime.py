@@ -60,10 +60,10 @@ from sigmarail_spec.rules import OnceState, RuleContext, RuleSet, RuleTrace
 from sigmarail_spec.rules import effects as fx
 
 from .allocation import AllocationConfig, Desired, allocate
-from .decision import DecisionContext, OrderIntent, whole_shares
+from .decision import DecisionContext, Fill, OrderIntent, whole_shares
 from .state_store import STATE_KIND, STATE_VERSION, ReconciliationError, book_from_json, book_to_json
 from .regime import RegimeState
-from .state import StateBook
+from .state import ClosedTrade, StateBook
 
 
 class NotRunnable(RuntimeError):
@@ -153,6 +153,9 @@ class StrategyRuntime:
         self.insights: dict[str, _Insight] = {}
         self.records: list[dict[str, Any]] = []
         self._seen_orders: set[int] = set()
+        #: Fills of a skipped decision, for the next one's closed trades (ADR 0091 rule 3).
+        self._held_fills: list[Fill] = []
+        self._closed_trades: list[ClosedTrade] = []
         #: The state paths each rule's condition reads, by (slot, rule id).
         self._reads: dict[tuple[str, str], tuple[tuple[str, str], ...]] = {}
         #: What restored state must belong to: this document with these parameters (#224).
@@ -244,12 +247,17 @@ class StrategyRuntime:
             # ADR 0015: a decision uses data through the previous completed session; a second
             # decision on the same data date has nothing new to decide.
             record["skipped"] = f"no new data date: data through {context.data_through.isoformat()} was already decided"
+            self._held_fills.extend(context.fills)
             self.records.append(record)
             return []
         results = self._reconcile(context)
         if results:
             # What LEAN did with earlier orders: a broker refusal is a fact (ADR 0042 §3).
             record["order_results"] = results
+        if self._closed_trades:
+            # ADR 0091 rule 3: the trades behind acct.loss_streak and sym.last_trade_return,
+            # with why a result is unknown.
+            record["closed_trades"] = [t.to_json() for t in self._closed_trades]
         self.book.begin_decision(context.session)
         param_ns = {("param", k): v for k, v in self.params.items()}
         market = self.capture.market_row(context.data_through)
@@ -683,6 +691,17 @@ class StrategyRuntime:
         self.book.begin_session(context.data_through)
         for symbol, bar in context.bars.items():
             self.book.mark(symbol, bar.close)
+        # ADR 0091 rule 3: closed trades from the fills, before a split rescales the book
+        # (the fills since the last decision precede it).
+        fills, self._held_fills = [*self._held_fills, *context.fills], []
+        closed = []
+        for symbol in sorted(set(self.book.positions) | {f.symbol for f in fills}):
+            held = self.book.positions.get(symbol)
+            self.book.trade_sync(symbol, held.quantity if held is not None else 0)
+        for f in fills:
+            trade = self.book.trade_fill(f.symbol, int(f.quantity), float(f.price), float(f.fee), f.session)
+            if trade is not None:
+                closed.append(trade)
         # ADR 0015: a split rescales quantity, prices and stops in the book, matching
         # LEAN's quantity change, so it is not mistaken for a trade. The D-1 bar is still
         # pre-split; the rescaled last price is what sizing uses.
@@ -697,7 +716,7 @@ class StrategyRuntime:
                 self.book.order_rejected(symbol)
                 self._seen_orders.add(order.order_id)
                 results.append(_order_result(order))
-        for symbol in sorted(set(context.positions) | set(self.book.positions)):
+        for symbol in sorted(set(context.positions) | set(self.book.positions) | {f.symbol for f in fills}):
             lean_qty = context.position(symbol).quantity
             book_qty = self.book.positions[symbol].quantity if symbol in self.book.positions else 0
             delta = lean_qty - book_qty
@@ -710,9 +729,18 @@ class StrategyRuntime:
                 else:
                     price = self.book.last_prices.get(symbol, 0.0)
                 self.book.fill(symbol, delta, price)
+                if delta < 0 and lean_qty > 0:
+                    self.book.trim(symbol)  # ADR 0092 rule 1: one net sale per decision
                 if lean_qty == 0:
                     for slot in self.once:
                         self.once[slot] = self.once[slot].clear_position(symbol)
+            unexplained = lean_qty - self.book.symbols[symbol].trade_quantity if symbol in self.book.symbols else lean_qty
+            if unexplained:
+                # Shares no reported fill explains make the trade's result unknown (ADR 0091
+                # rule 3; facts, not defaults): no price stands in for the missing fill.
+                trade = self.book.trade_unexplained(symbol, unexplained, context.data_through)
+                if trade is not None:
+                    closed.append(trade)
             if symbol in self.book.positions and symbol in context.bars:
                 self.book.mark(symbol, context.bars[symbol].close / float(context.splits.get(symbol, 1.0)))
         # After the fills: a day order that expired after a partial fill keeps its fills and
@@ -737,6 +765,7 @@ class StrategyRuntime:
                 if state.pending_quantity and symbol not in open_symbols:
                     self.book.order_canceled(symbol)
         self.book.cash = float(context.cash)
+        self._closed_trades = self.book.trades_closed(closed)
         return results
 
 
