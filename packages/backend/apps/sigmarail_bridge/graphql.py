@@ -31,6 +31,21 @@ RUN_EVIDENCE_NOT_RECORDED = {
 }
 
 
+def run_schedule(snapshot: object) -> dict | None:
+    """The schedule of the document a run used, with its title (ADR 0096: run views show it).
+
+    ``None`` when the run stored no version 3 document. The title comes from the Spec, so an
+    unknown value is shown as stored, with no title.
+    """
+    from sigmarail_spec.document import DECIDE_VALUES
+
+    schedule = snapshot.get("schedule") if isinstance(snapshot, dict) else None
+    if not isinstance(schedule, dict) or not schedule.get("decide"):
+        return None
+    decide = str(schedule["decide"])
+    return {**schedule, "title": DECIDE_VALUES.get(decide, {}).get("title")}
+
+
 def _authorize_tenant(info, tenant_id):
     """Require an authenticated user with accepted membership in tenant_id."""
     user = getattr(info.context, "user", None)
@@ -322,18 +337,18 @@ class Query(graphene.ObjectType):
         limit=graphene.Int(),
         status=graphene.String(),
         tenant_id=graphene.ID(required=True),
-        description="List AppTension-owned backtest jobs for the active tenant.",
+        description="List AppTension-owned backtest jobs for the active tenant, each with its document's schedule and title.",
     )
     sigmarail_backtest_job = GenericScalar(
         job_id=graphene.String(required=True),
         tenant_id=graphene.ID(required=True),
-        description="Read one tenant-owned backtest job and its progress snapshot.",
+        description="Read one tenant-owned backtest job, its progress snapshot and its document's schedule (Trade at the open or Trade at the close).",
     )
     sigmarail_backtest_runs = GenericScalar(
         ir_id=graphene.String(),
         limit=graphene.Int(),
         tenant_id=graphene.ID(required=True),
-        description="List tenant-owned backtest runs and their stored result summaries.",
+        description="List tenant-owned backtest runs, their stored result summaries and each document's schedule.",
     )
     sigmarail_backtest_report = GenericScalar(
         run_id=graphene.String(required=True),
@@ -1183,6 +1198,7 @@ class Query(graphene.ObjectType):
                 "progress": progress,
                 "error_message": row.error_message,
                 "failure": failure_reason(row.status, row.error_message),
+                "schedule": run_schedule(row.strategy_snapshot),
                 "result_summary": row.result_summary,
             })
         return {"jobs": jobs, "count": len(jobs)}
@@ -1208,6 +1224,7 @@ class Query(graphene.ObjectType):
             "error_message": row.error_message,
             "failure": failure_reason(row.status, row.error_message),
             "strategy_content_hash": row.strategy_content_hash,
+            "schedule": run_schedule(row.strategy_snapshot),
             "result_summary": row.result_summary,
             "created_at": row.created_at.isoformat() if row.created_at else None,
             "updated_at": row.updated_at.isoformat() if row.updated_at else None,
@@ -1237,6 +1254,7 @@ class Query(graphene.ObjectType):
                 "configuration": row.configuration if isinstance(row.configuration, dict) else {},
                 "result_summary": row.result_summary,
                 "strategy_content_hash": row.strategy_content_hash,
+                "schedule": run_schedule(row.strategy_snapshot),
                 "failure": failure_reason(row.status, row.error_message),
             })
         return {"runs": runs, "count": len(runs)}
