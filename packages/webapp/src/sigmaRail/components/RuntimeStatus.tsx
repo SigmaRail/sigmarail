@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { useCommonQuery } from "@sb/webapp-api-client/providers";
 import { authenticatedFetch } from "../api/authenticatedFetch";
@@ -111,6 +112,7 @@ export function RuntimeStatus() {
   // Its Escape comes first, so an open Learn sidecar stays open.
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
@@ -121,7 +123,8 @@ export function RuntimeStatus() {
       buttonRef.current?.focus();
     };
     const onPointer = (event: PointerEvent) => {
-      if (event.target instanceof Node && !rootRef.current?.contains(event.target)) setOpen(false);
+      const target = event.target instanceof Node ? event.target : null;
+      if (target && !rootRef.current?.contains(target) && !panelRef.current?.contains(target)) setOpen(false);
     };
     window.addEventListener("keydown", onKey, true);
     document.addEventListener("pointerdown", onPointer, true);
@@ -150,8 +153,10 @@ export function RuntimeStatus() {
       >
         {differ ? "UI and API builds differ" : "Build"}
       </Button>
-      {open ? (
-        <section className="absolute right-0 top-8 z-50 w-[min(92vw,28rem)] rounded-md border border-line bg-surface p-3 text-xs shadow-xl" aria-label="Runtime identity">
+      {/* A sheet at the window's bottom right, so it never covers the page header's Save and Run
+          backtest. It's portaled: the top bar's backdrop blur would otherwise anchor "fixed" to the bar. */}
+      {open ? createPortal(
+        <section ref={panelRef} className="fixed bottom-3 right-3 z-50 max-h-[70vh] w-[min(92vw,28rem)] overflow-y-auto rounded-md border border-line bg-surface p-3 text-xs shadow-xl" aria-label="Runtime identity">
           <div className="mb-2 flex items-start gap-2">
             <h2 className="flex-1 font-semibold">Running build identity</h2>
             <button
@@ -189,7 +194,8 @@ export function RuntimeStatus() {
               <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-all">{JSON.stringify(ui.tailscale, null, 2)}</pre>
             </details>
           ) : null}
-        </section>
+        </section>,
+        document.body,
       ) : null}
     </div>
   );
