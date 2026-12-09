@@ -98,7 +98,7 @@ def book_from_json(data: dict[str, Any]) -> StateBook:
         prior_decision_equity=data.get("prior_decision_equity"),
         week_start=_date(data.get("week_start")),
         week_anchor_equity=data.get("week_anchor_equity"),
-        loss_streak=int(data.get("loss_streak", 0)),
+        loss_streak=None if data.get("loss_streak", 0) is None else int(data.get("loss_streak", 0)),
     )
 
 

@@ -178,14 +178,17 @@ def test_a_trade_the_fills_do_not_explain_has_an_unknown_result():
     run.decide(D[3], D[2], held={"SPY": (10, 100.0)}, closes={"SPY": 100.0})
     run.decide(D[4], D[3], closes={"SPY": 90.0})
     assert run.read("sym", "last_trade_return") is None
-    assert run.read("acct", "loss_streak") == 0
+    assert run.read("acct", "loss_streak") is None
     assert run.rt.records[-1]["closed_trades"] == [{
         "symbol": "SPY", "session": "2024-12-03", "pnl": None, "return": None,
         "unknown": "10 shares were sold with no fill reported, so the trade's P&L is unknown"}]
 
 
-def test_an_unknown_result_neither_adds_to_nor_resets_the_streak():
-    run = Run([D[2], D[3], D[4], D[5]], symbols=("AAA", "BBB"))
+def test_an_unknown_result_makes_the_streak_unknown_until_a_known_gain():
+    # Fails closed: after an unknown result a count of losses could be too low, and a known
+    # loss can't count from an unknown. A known trade that breaks even or gains resets it.
+    days = [D[n] for n in (2, 3, 4, 5, 6, 9, 10)]
+    run = Run(days, symbols=("AAA", "BBB"))
     run.decide(D[3], D[2], fills=[("AAA", 10, 50.0, 0.0), ("AAA", -10, 45.0, 0.0)])
     assert run.read("acct", "loss_streak") == 1
     assert run.rt.records[-1]["closed_trades"] == [
@@ -193,9 +196,14 @@ def test_an_unknown_result_neither_adds_to_nor_resets_the_streak():
     # BBB's buy filled with a fill reported, its sale without one: the trade's result is unknown.
     run.decide(D[4], D[3], held={"BBB": (10, 50.0)}, closes={"BBB": 50.0}, fills=[("BBB", 10, 50.0, 0.0)])
     run.decide(D[5], D[4], closes={"BBB": 60.0})
-    assert run.read("sym", "last_trade_return", "BBB") is None
-    assert run.read("acct", "loss_streak") == 1
+    assert run.read("acct", "loss_streak") is None
     assert run.rt.records[-1]["closed_trades"][0]["unknown"].startswith("10 shares were sold with no fill reported")
+    run.decide(D[6], D[5], fills=[("AAA", 10, 50.0, 0.0), ("AAA", -10, 40.0, 0.0)])
+    assert run.read("acct", "loss_streak") is None  # a known loss after an unknown
+    run.decide(D[9], D[6], fills=[("AAA", 10, 50.0, 0.0), ("AAA", -10, 50.0, 0.0)])
+    assert run.read("acct", "loss_streak") == 0  # broke even: known again
+    run.decide(D[10], D[9], fills=[("BBB", 10, 50.0, 0.0), ("BBB", -10, 49.0, 0.0)])
+    assert run.read("acct", "loss_streak") == 1
 
 
 def test_a_position_restored_without_recorded_fills_closes_with_an_unknown_result():
@@ -208,7 +216,55 @@ def test_a_position_restored_without_recorded_fills_closes_with_an_unknown_resul
     assert trade.unknown == "the position was open before its fills were recorded, so the trade's P&L is unknown"
     book.trades_closed([trade])
     assert book.namespaces("SPY", max_positions=None)[("sym", "last_trade_return")] is None
-    assert book.loss_streak == 0
+    assert book.namespaces("SPY", max_positions=None)[("acct", "loss_streak")] is None
+
+
+def test_a_sale_the_fills_do_not_explain_leaves_the_open_trade_unknown():
+    # The buy was reported; part of the position went with no fill (the unexplained-sale
+    # branch of the reconcile). The rest sold with fills, but the trade's result is unknown.
+    run = Run([D[2], D[3], D[4], D[5]])
+    run.decide(D[3], D[2], held={"SPY": (100, 50.0)}, closes={"SPY": 50.0}, fills=[("SPY", 100, 50.0, 0.0)])
+    run.decide(D[4], D[3], held={"SPY": (60, 50.0)}, closes={"SPY": 52.0})
+    assert "closed_trades" not in run.rt.records[-1]
+    assert run.rt.book.symbols["SPY"].trade_quantity == 60
+    run.decide(D[5], D[4], closes={"SPY": 55.0}, fills=[("SPY", -60, 55.0, 1.0)])
+    assert run.rt.records[-1]["closed_trades"] == [{
+        "symbol": "SPY", "session": "2024-12-04", "pnl": None, "return": None,
+        "unknown": "40 shares were sold with no fill reported, so the trade's P&L is unknown"}]
+    assert run.read("sym", "last_trade_return") is None
+
+
+def test_a_sell_fill_larger_than_the_trade_makes_its_result_unknown():
+    run = Run([D[2], D[3], D[4]])
+    run.decide(D[3], D[2], held={"SPY": (10, 50.0)}, closes={"SPY": 50.0}, fills=[("SPY", 10, 50.0, 0.0)])
+    run.decide(D[4], D[3], closes={"SPY": 51.0}, fills=[("SPY", -15, 51.0, 0.0)])  # no StateError
+    assert run.rt.records[-1]["closed_trades"] == [{
+        "symbol": "SPY", "session": "2024-12-03", "pnl": None, "return": None,
+        "unknown": "a fill sold 15 shares, more than the 10 the trade's fills explain, so the trade's P&L is unknown"}]
+    assert (run.read("sym", "last_trade_return"), run.read("acct", "loss_streak")) == (None, None)
+    assert run.read("pos", "is_open") is False
+
+
+def test_sym_last_trade_return_after_an_unknown_trade_is_unknown_until_a_known_one():
+    run = Run([D[2], D[3], D[4], D[5], D[6]])
+    run.decide(D[3], D[2], fills=[("SPY", 10, 50.0, 0.0), ("SPY", -10, 55.0, 0.0)])
+    assert run.read("sym", "last_trade_return") == pytest.approx(0.1)
+    run.decide(D[4], D[3], held={"SPY": (10, 50.0)}, closes={"SPY": 50.0})  # bought with no fill reported
+    run.decide(D[5], D[4], closes={"SPY": 52.0}, fills=[("SPY", -10, 52.0, 0.0)])
+    assert run.read("sym", "last_trade_return") is None  # not the earlier trade's 0.1
+    run.decide(D[6], D[5], fills=[("SPY", 10, 50.0, 0.0), ("SPY", -10, 49.0, 0.0)])
+    assert run.read("sym", "last_trade_return") == pytest.approx(-0.02)
+
+
+def test_a_buy_and_sale_between_two_decisions_is_one_closed_trade():
+    # Flat at both decisions: the book never holds it, the fills still make it a trade.
+    run = Run([D[2], D[3], D[4]])
+    run.decide(D[3], D[2])
+    run.decide(D[4], D[3], closes={"SPY": 99.0}, fills=[("SPY", 20, 100.0, 1.0), ("SPY", -20, 103.0, 1.0)])
+    assert run.rt.records[-1]["closed_trades"] == [
+        {"symbol": "SPY", "session": "2024-12-03", "pnl": 58.0, "return": 0.029}]
+    assert (run.read("pos", "is_open"), run.read("pos", "trim_count"), run.read("acct", "loss_streak")) == (
+        False, None, 0)
 
 # ----- ADR 0092: trims and the size of entries ------------------------------------------
 

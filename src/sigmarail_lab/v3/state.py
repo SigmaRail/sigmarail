@@ -187,8 +187,10 @@ class StateBook:
     prior_decision_equity: float | None = None
     week_start: date | None = None
     week_anchor_equity: float | None = None
-    #: ADR 0091 rule 3: losses in a row among the most recent closed trades.
-    loss_streak: int = 0
+    #: ADR 0091 rule 3: losses in a row among the most recent closed trades. ``None`` after a
+    #: trade with an unknown result, until a known trade that breaks even or gains resets it:
+    #: a rule on it then fails closed rather than reading a count that may be too low.
+    loss_streak: int | None = 0
 
     # ----- session and market events -------------------------------------------------
 
@@ -441,7 +443,12 @@ class StateBook:
         if quantity > 0:
             sym.trade_buys += quantity * price
         elif -quantity > sym.trade_quantity:
-            raise StateError(f"{symbol}: a fill sells {-quantity}, the trade holds {sym.trade_quantity}")
+            # The record of the trade missed shares it sold: its result is unknown. The
+            # broker's position decides what is held (the reconcile's check).
+            sym.trade_unknown = (f"a fill sold {-quantity} shares, more than the {sym.trade_quantity} the trade's "
+                                 "fills explain, so the trade's P&L is unknown")
+            sym.trade_quantity = 0
+            return self._closed_trade(symbol, sym, session)
         else:
             sym.trade_sales -= quantity * price
         sym.trade_fees += fee
@@ -479,12 +486,18 @@ class StateBook:
 
     def trades_closed(self, trades: list[ClosedTrade]) -> list[ClosedTrade]:
         """Count closed trades in the order they closed, by session then by symbol; returns
-        them in that order. A trade with an unknown result leaves the streak as it was."""
+        them in that order. A trade with an unknown result makes the streak unknown; a known
+        loss can't count from an unknown, so only a known trade that breaks even or gains
+        makes it known again, at 0."""
         ordered = sorted(trades, key=lambda t: (t.session, t.symbol))
         for trade in ordered:
             self.symbols.setdefault(trade.symbol, SymbolState()).last_trade_return = trade.return_
-            if trade.pnl is not None:
-                self.loss_streak = self.loss_streak + 1 if trade.pnl < 0 else 0
+            if trade.pnl is None:
+                self.loss_streak = None
+            elif trade.pnl >= 0:
+                self.loss_streak = 0
+            elif self.loss_streak is not None:
+                self.loss_streak += 1
         return ordered
 
     def _close(self, symbol: str) -> None:
