@@ -207,9 +207,9 @@ jobs:
       contents: read
     env:
       # Pinned by digest; the backtest worker's default in deploy/compose.primary.yml matches
-      # (tests/test_lean_image_pin.py). Rollback pin: the full image
-      # sha256:ebc5b51cf7f277cd9514be21409b38fd4766f783d153b9a32c30fe9e6bb93402.
-      LEAN_IMAGE: ghcr.io/sigmarail/lean/lean-clickhouse@sha256:b28686a3a29c7ff27bb5cd5acc7bc1408155078294d8b3b73e7dd6b523450b45
+      # (tests/test_lean_image_pin.py). SigmaRail/Lean 9b2cd26fa4ef (split rounding, #127).
+      # Rollback pin: sha256:b28686a3a29c7ff27bb5cd5acc7bc1408155078294d8b3b73e7dd6b523450b45.
+      LEAN_IMAGE: ghcr.io/sigmarail/lean/lean-clickhouse@sha256:638a213c082b515a47017e1ade80b7dd5259c3bd7a4f186c5fdf13dbc01abcf7
     steps:
       - name: Check out SigmaRail
         uses: actions/checkout@v4
@@ -347,7 +347,7 @@ jobs:
     permissions:
       contents: read
     env:
-      LEAN_IMAGE: ghcr.io/sigmarail/lean/lean-clickhouse@sha256:b28686a3a29c7ff27bb5cd5acc7bc1408155078294d8b3b73e7dd6b523450b45
+      LEAN_IMAGE: ghcr.io/sigmarail/lean/lean-clickhouse@sha256:638a213c082b515a47017e1ade80b7dd5259c3bd7a4f186c5fdf13dbc01abcf7
     steps:
       - uses: actions/checkout@v4
         with:
