@@ -187,8 +187,8 @@ def harness(monkeypatch):
     stub.SplitType = types.SimpleNamespace(SplitOccurred=1, Warning=0)
 
     class _EquityFillModel:
-        def MarketFill(self, asset, order):
-            return "lean market fill"
+        def MarketOnCloseFill(self, asset, order):
+            return "lean market on close fill"
 
     stub.EquityFillModel = _EquityFillModel
     stub.__all__ = ["QCAlgorithm", "FeeModel", "OrderStatus", "UpdateOrderFields", "SplitType", "EquityFillModel"]
@@ -329,12 +329,13 @@ def test_the_decision_at_the_close_reads_ds_bar_before_ondata(harness):
 
 
 def test_a_market_on_close_entry_fills_at_the_decision_sessions_close(harness):
-    """ADR 0096 rule 2: sent as a LEAN market order at D's close and scanned in D's step, it
-    fills at D's close with the run's slippage, executed and dated at D's close."""
+    """ADR 0096 rule 2: sent as a LEAN market-on-close order at D's close, which the SigmaRail
+    image scans in D's step, it fills at D's close with the run's slippage, executed and dated
+    at D's close."""
     algorithm = _algorithm(harness, _close(D[3]))
     _session_bar(algorithm, D[3], 99.0, 101.0, 98.0, 100.0)
     _decide_at_close(algorithm, D[3], [OrderIntent("AAA", 10, "moc", tag="v3:e1")])
-    assert algorithm.placed == [("MarketOrder", ("sym-AAA", 10, False, "v3:e1"))]
+    assert algorithm.placed == [("MarketOnCloseOrder", ("sym-AAA", 10, False, "v3:e1"))]
     record = algorithm._orders[1]
     assert (record["order_type"], record["data_through"], record["decision_close"]) == ("moc", "2024-12-03", 100.0)
     _on_data(algorithm)
@@ -353,9 +354,25 @@ def test_the_fill_model_sends_only_market_on_close_orders_to_the_close_fill(harn
     algorithm._close_fill = lambda asset, order: "close fill"
     algorithm._orders = {1: {"order_type": "moc"}, 2: {"order_type": "moo"}}
     model = harness._daily_fill_model(algorithm)
-    assert model.MarketFill(algorithm.security, _lean_order(harness, 1, 10)) == "close fill"
-    assert model.MarketFill(algorithm.security, _lean_order(harness, 2, 10)) == "lean market fill"
-    assert model.MarketFill(algorithm.security, _lean_order(harness, 3, 10)) == "lean market fill"
+    assert model.MarketOnCloseFill(algorithm.security, _lean_order(harness, 1, 10)) == "close fill"
+    assert model.MarketOnCloseFill(algorithm.security, _lean_order(harness, 3, 10)) == "lean market on close fill"
+
+
+def test_the_session_is_recorded_again_after_the_decision_and_fills_at_its_close(harness):
+    """ADR 0096 rules 1-2: OnData records D before the decision; the session's record holds the
+    orders decided at the close and the state after their fills."""
+    algorithm = _algorithm(harness, _close(D[3]))
+    algorithm._sessions = []
+    algorithm._record_session = lambda: algorithm._sessions.append(
+        {"session": algorithm.Time.date().isoformat(), "orders": len(algorithm._orders),
+         "quantity": algorithm.Portfolio["sym-AAA"].Quantity})
+    _session_bar(algorithm, D[3], 99.0, 101.0, 98.0, 100.0)
+    _decide_at_close(algorithm, D[3], [OrderIntent("AAA", 10, "moc", tag="v3:e1")])
+    assert algorithm._sessions == [{"session": "2024-12-03", "orders": 1, "quantity": 0}]
+    _on_data(algorithm)
+    algorithm.Portfolio["sym-AAA"].Quantity = 10
+    algorithm.OnOrderEvent(_fill_event(harness, 1, 10, 100.1))
+    assert algorithm._sessions == [{"session": "2024-12-03", "orders": 1, "quantity": 10}]
 
 
 def test_a_market_on_close_entrys_attached_stop_rests_from_the_next_session(harness):

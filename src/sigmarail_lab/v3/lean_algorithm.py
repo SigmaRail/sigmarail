@@ -124,12 +124,13 @@ def _daily_fill_model(algorithm, market=False):
         def StopLimitFill(self, asset, order):
             return algorithm._with_costs(asset, order, algorithm._resting_fill(asset, order))
 
-        def MarketFill(self, asset, order):
-            # ADR 0096 rule 2: market at close is sent as a LEAN market order at D's close, which
-            # LEAN scans in that same step; it fills at the decision session's stored close.
+        def MarketOnCloseFill(self, asset, order):
+            # ADR 0096 rule 2: market at close is a LEAN market-on-close order sent at D's close.
+            # The SigmaRail LEAN image takes a daily-data one sent at a close as for that close
+            # and scans it in that step; it fills at the decision session's stored close.
             if algorithm._orders.get(int(order.Id), {}).get("order_type") == "moc":
                 return algorithm._with_costs(asset, order, algorithm._close_fill(asset, order))
-            return EquityFillModel.MarketFill(self, asset, order)
+            return EquityFillModel.MarketOnCloseFill(self, asset, order)
 
         if market:
             # ADR 0046: expression costs cap and price every fill, market-on-open orders too.
@@ -465,6 +466,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._protection_restored = True
         self._sync_after_placement(placed)
         self._decisions.append(record)
+        if mode == "at_close":
+            self._rerecord_session()  # with the orders the decision placed at the close
         runtime = getattr(self, "_runtime", None)
         self._count_record_bytes(record, runtime.records[-1] if runtime is not None and runtime.records else None)
         self._check_record_size()
@@ -563,10 +566,11 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if intent.order_type == "moo":
             return self.MarketOnOpenOrder(symbol, quantity, False, tag)
         if intent.order_type == "moc":
-            # ADR 0096 rule 2: a LEAN market-on-close order sent at D's close would wait for
-            # D+1's close. A market order is scanned in D's own step, after OnData, and
-            # _close_fill fills it at D's close; an attached stop placed then rests from D+1.
-            return self.MarketOrder(symbol, quantity, False, tag)
+            # ADR 0096 rule 2: sent at D's close, for that close. The SigmaRail LEAN image fills
+            # a daily-data market-on-close order sent at a close in that step, after OnData (a
+            # market order would become a market-on-open one); an attached stop placed at its
+            # fill rests from D+1.
+            return self.MarketOnCloseOrder(symbol, quantity, False, tag)
         if intent.order_type == "limit_day":
             return self.LimitOrder(symbol, quantity, intent.limit, False, tag)
         if intent.order_type == "stop_day":
@@ -1055,6 +1059,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._count_record_bytes(record["events"][-1])
         if fill_quantity > 0 and record.get("attach_stop") is not None:
             self._protect(record["symbol"], record)
+        if fill_quantity and record["order_type"] == "moc":
+            self._rerecord_session()  # the session's state includes its close's fills
         if (status in ("canceled", "rejected") and record["quantity"] < 0
                 and record.get("order_type") != PROTECTIVE_STOP
                 and record["quantity"] < (record.get("fill_quantity") or 0)):
@@ -1183,6 +1189,14 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             }
         )
         self._count_record_bytes(self._sessions[-1])
+
+    def _rerecord_session(self):
+        """Record the session again after the decision at its close and its market-on-close
+        fills, which come after OnData's record in that step (ADR 0096 rules 1-2)."""
+        sessions = getattr(self, "_sessions", None)
+        if sessions and sessions[-1]["session"] == _as_date(self.Time).isoformat():
+            sessions.pop()
+            self._record_session()
 
     def OnEndOfAlgorithm(self):
         self._write_sessions_artifact()
