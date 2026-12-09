@@ -24,7 +24,7 @@
    - **Buy `stop`:** fills when high ≥ `stop`, at max(open, `stop`).
    - **Buy `stop_limit`:** does not fill when open > `limit`. Otherwise it fills as a `stop`.
    - **`limit` with session `day`:** a buy fills when low ≤ `limit`, at min(open, `limit`). A sell fills when high ≥ `limit`, at max(open, `limit`).
-   - **Attached stop in the entry bar:** when the entry fills at the open, or the bar closes below the stop, the stop fills. When a buy `limit` entry fills during the session, the entry came first, so the stop fills as a known fill. When a buy `stop` or `stop_limit` entry fills during the session and the bar's low reaches the stop but its close does not, the order is unknown, and the stop is assumed to fill (amended 2026-12-09).
+   - **Attached stop in the entry bar:** when the entry fills at the open, or the bar closes below the stop, the stop fills. When a buy `limit` entry fills during the session and the bar's low reaches the stop, the entry came first, so the stop fills as a known fill. When a buy `stop` or `stop_limit` entry fills during the session and the bar's low reaches the stop but its close does not, the order is unknown, and the stop is assumed to fill (amended 2026-12-09).
    - **Sell stop and sell limit in one bar:** the order is unknown, and the stop is assumed to fill first.
 
    Stated costs and slippage (0007) apply on top of these prices. The trace flags every assumed fill. The backtest report shows how many there were and the P&L they account for.
