@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (2026-12-08), by the Lead (ADR 0065 rule 8): additions only, scope-critic and spec-checker clean, reviewed by the Risk reviewer on #761.
 - **Date:** 2026-12-08
-- **Amended:** 2026-12-09 (#761), rule 2: `acct.week_return` is known from the run's first decision when that decision is its week's first decision (its data date falls before its decision week), because the anchor rule 2 names is then that decision's own equity. A run that starts mid-week still reads unknown until its next week. A clarification: the anchor is unchanged, and the old sentence contradicted it. Raised by the runtime build; proposed for the Lead's acceptance (ADR 0065 rule 8)
+- **Amended:** 2026-12-09 (#761), rule 2: `acct.week_return` is known from the run's first decision when that decision is its week's first decision (its data date falls before its decision week), because the anchor rule 2 names is then that decision's own equity. A run that starts mid-week still reads unknown until its next week. A clarification: the anchor is unchanged, and the old sentence contradicted it. Raised by the runtime build; accepted by the Lead 2026-12-09 (ADR 0065 rule 8)
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.2 (namespaces). Adds state fields, as [0012](0012-strategy-state.md) requires; `pos.stop` and `pos.entry_price` are 0012's. Builds on [0033](0033-market-regime-and-drawdown-pause.md) (`acct.drawdown`) and [0015](0015-timing-price-basis-stops.md) (timing).
 - **Need:** #33 M3, the all-slots MVP (#267), through the Risk rule design pass (#761, gap ranks 1 and 3). Five of the 22 decisions a growth trader's risk management makes can't be written today:
   - E1, cap total open risk;
