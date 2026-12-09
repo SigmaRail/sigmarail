@@ -34,6 +34,7 @@ from .lang import FieldSpec
 from .lang.nodes import NODE_TYPES, Expr, Node
 from .lang.screener import screener_catalog
 from .rules import ACTION_TYPES, NAMESPACE_TEXT, SLOT_RULES, SLOTS, Rule
+from .rules.slot_profiles import profile_json
 
 AUTHORING_VERSION = 1
 
@@ -184,6 +185,8 @@ def v3_authoring() -> dict[str, Any]:
                 "fixed": [
                     {"id": f.id, "text": f.text, "records": list(f.records)} for f in SLOT_RULES[slot].fixed
                 ],
+                # ADR 0090: what the slot does, what its rules can use and do, and what comes out.
+                "profile": profile_json(SLOT_RULES[slot].profile) if SLOT_RULES[slot].profile else None,
             }
             for slot in SLOTS
         ],

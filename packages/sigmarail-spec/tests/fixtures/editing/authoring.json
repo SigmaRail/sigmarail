@@ -44,7 +44,43 @@
             "0081"
           ]
         }
-      ]
+      ],
+      "profile": {
+        "does": "Universe builds today's watchlist. A screen picks stocks from the market data, then your rules look at each one and keep or drop it. The stocks it keeps are the only new candidates the later slots see. Stocks you already hold are looked at anyway.",
+        "inputs": [
+          {
+            "id": "row",
+            "text": "The stock's values from the screen: price, RS rating, averages and the rest, as of yesterday's close.",
+            "namespaces": [
+              "row"
+            ]
+          },
+          {
+            "id": "market",
+            "text": "The market's state: SPY's trend, breadth and volatility.",
+            "namespaces": [
+              "mkt",
+              "regime"
+            ]
+          },
+          {
+            "id": "named",
+            "text": "Numbers and formulas you named at the top of the strategy.",
+            "namespaces": [
+              "param",
+              "def"
+            ]
+          },
+          {
+            "id": "reach",
+            "text": "Anything the screen can filter on can go in the screen. Your rules, and every later slot, see only the fields the screen returns. To use another, add it under Returned fields.",
+            "namespaces": []
+          }
+        ],
+        "capabilities": [],
+        "outputs": [],
+        "rules_run": "A stock is on the watchlist if a rule keeps it and no rule drops it. Drop wins. A stock no rule keeps is left off."
+      }
     },
     {
       "slot": "alpha",
@@ -77,7 +113,50 @@
             "0040"
           ]
         }
-      ]
+      ],
+      "profile": {
+        "does": "Alpha looks at each watchlist stock, and each one you hold, and flags the ones your setup rule matches. A flag doesn't buy anything: it makes the stock a candidate for Portfolio for a few days.",
+        "inputs": [
+          {
+            "id": "row",
+            "text": "The stock's screen values (yesterday's close).",
+            "namespaces": [
+              "row"
+            ]
+          },
+          {
+            "id": "position",
+            "text": "Your position in it, if you hold it, for add-on or re-entry setups.",
+            "namespaces": [
+              "pos"
+            ]
+          },
+          {
+            "id": "market",
+            "text": "The market's state.",
+            "namespaces": [
+              "mkt",
+              "regime"
+            ]
+          },
+          {
+            "id": "named",
+            "text": "Your named numbers and formulas.",
+            "namespaces": [
+              "param",
+              "def"
+            ]
+          },
+          {
+            "id": "reach",
+            "text": "Your rules see only the stock values the Universe screen returns. To use another, add it under Returned fields.",
+            "namespaces": []
+          }
+        ],
+        "capabilities": [],
+        "outputs": [],
+        "rules_run": "The first rule that flags a stock wins; the rules below it don't run for that stock. A stock no rule flags gets no new flag today, but an earlier flag still lasts its days."
+      }
     },
     {
       "slot": "portfolio",
@@ -138,7 +217,79 @@
             "0013"
           ]
         }
-      ]
+      ],
+      "profile": {
+        "does": "Portfolio looks at each candidate and each holding, and sets how many shares or what share of the account to hold. Then the allocation fits the new buys into the room left, best candidates first.",
+        "inputs": [
+          {
+            "id": "account",
+            "text": "The account: equity, cash and drawdown. Equity, to size from risk.",
+            "namespaces": [
+              "acct"
+            ]
+          },
+          {
+            "id": "row",
+            "text": "The stock's screen values.",
+            "namespaces": [
+              "row"
+            ]
+          },
+          {
+            "id": "position",
+            "text": "Your position. Whether it's open, to buy only once.",
+            "namespaces": [
+              "pos"
+            ]
+          },
+          {
+            "id": "order",
+            "text": "Whether an order is still working.",
+            "namespaces": [
+              "order"
+            ]
+          },
+          {
+            "id": "history",
+            "text": "Whether Risk sold it recently (cooldown).",
+            "namespaces": [
+              "sym"
+            ]
+          },
+          {
+            "id": "candidate",
+            "text": "The candidate's flag: its confidence and weight.",
+            "namespaces": [
+              "cand"
+            ]
+          },
+          {
+            "id": "group",
+            "text": "The holdings in its sector, for group limits.",
+            "namespaces": [
+              "grp"
+            ]
+          },
+          {
+            "id": "market",
+            "text": "The market and your named values.",
+            "namespaces": [
+              "mkt",
+              "regime",
+              "param",
+              "def"
+            ]
+          },
+          {
+            "id": "reach",
+            "text": "Your rules see only the stock values the Universe screen returns. To use another, add it under Returned fields.",
+            "namespaces": []
+          }
+        ],
+        "capabilities": [],
+        "outputs": [],
+        "rules_run": "Every rule runs. When two set a target for the same stock, the lower-priority one wins, so write the general rule higher and the exception lower. Exit stops the rules below it. If no rule sets a target, the holding and its working orders stay as they are: only a rule sells."
+      }
     },
     {
       "slot": "risk",
@@ -173,7 +324,7 @@
         },
         {
           "id": "set_stop_reruns",
-          "text": "When set_stop changes a stop, the Risk rules not yet matched run again on it; a rule matches at most once per decision.",
+          "text": "Rules in one pass all read the stop as it stood when the pass started; when several set a stop, the last one applied wins. When set_stop changes a stop, the Risk rules not yet matched run again on it; a rule matches at most once per decision.",
           "records": [
             "0081"
           ]
@@ -192,7 +343,58 @@
             "0081"
           ]
         }
-      ]
+      ],
+      "profile": {
+        "does": "For each stock you hold, Risk can set or move its stop, sell some or all of it, keep it from being bought back for a while, and pause new buying for the whole account.",
+        "inputs": [
+          {
+            "id": "position",
+            "text": "Your position: entry, stop, R, return and days held.",
+            "namespaces": [
+              "pos"
+            ]
+          },
+          {
+            "id": "row",
+            "text": "The stock's screen values.",
+            "namespaces": [
+              "row"
+            ]
+          },
+          {
+            "id": "account",
+            "text": "The account: drawdown and equity.",
+            "namespaces": [
+              "acct"
+            ]
+          },
+          {
+            "id": "history",
+            "text": "Whether the stock was sold recently.",
+            "namespaces": [
+              "sym"
+            ]
+          },
+          {
+            "id": "market",
+            "text": "The market and your named values.",
+            "namespaces": [
+              "mkt",
+              "regime",
+              "param",
+              "def"
+            ]
+          },
+          {
+            "id": "reach",
+            "text": "Your rules see only the stock values the Universe screen returns. To use another, add it under Returned fields.",
+            "namespaces": []
+          }
+        ],
+        "capabilities": [],
+        "outputs": [],
+        "rules_run": "Rules run highest priority first, and a sale of the whole position stops the rest. Rules in one pass all read the stop as it was when the pass started, and the last stop set wins. When a rule sets a new stop, the rules that haven't matched yet run again on it. If no rule matches, nothing changes: the stop stays where it was."
+      }
     },
     {
       "slot": "execution",
@@ -254,7 +456,51 @@
             "0081"
           ]
         }
-      ]
+      ],
+      "profile": {
+        "does": "For every stock whose target differs from what you hold, Execution picks the order: at the open, a limit for the day, or a buy stop. It can also attach a protective stop to a buy.",
+        "inputs": [
+          {
+            "id": "side",
+            "text": "The order's side (buy or sell), known only here.",
+            "namespaces": [
+              "order"
+            ]
+          },
+          {
+            "id": "account",
+            "text": "The account.",
+            "namespaces": [
+              "acct"
+            ]
+          },
+          {
+            "id": "row",
+            "text": "The stock's screen values. For a stock that left the watchlist, a sell priced from them can place nothing. Use a market order to be sure it sells.",
+            "namespaces": [
+              "row"
+            ]
+          },
+          {
+            "id": "market",
+            "text": "The market and your named values.",
+            "namespaces": [
+              "mkt",
+              "regime",
+              "param",
+              "def"
+            ]
+          },
+          {
+            "id": "costs",
+            "text": "The run's costs: set when you run a backtest, not here.",
+            "namespaces": []
+          }
+        ],
+        "capabilities": [],
+        "outputs": [],
+        "rules_run": "The first rule that places an order wins. Every change must match a rule, or the run stops. Keep one rule that always matches, like the example's Market on open."
+      }
     }
   ],
   "actions": [
@@ -473,7 +719,7 @@
       ],
       "terminal": false,
       "title": "Set the stop",
-      "meaning": "Records a stop price on the position as pos.stop. It places no order: unless the entry carried an attached stop, a Risk rule must compare the price with pos.stop and exit, and that sale is ordered at this decision and fills as its Execution order does, at the next open for a market order. An attached stop moves to the new price from the next session. Risk rules not yet matched run again on the new stop.",
+      "meaning": "Records a stop price on the position as pos.stop. It places no order: unless the entry carried an attached stop, a Risk rule must compare the price with pos.stop and exit, and that sale is ordered at this decision and fills as its Execution order does, at the next open for a market order. An attached stop moves to the new price from the next session. Rules in the same pass all read the stop as it stood when the pass started; when several set a stop, the last one applied wins. Risk rules not yet matched run again on the new stop.",
       "doc": "Set the protective stop. The price is a raw traded price (ADR 0015)."
     },
     {

@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Literal
 
+from .slot_profiles import PROFILES, SlotProfile
+
 Slot = Literal["universe", "alpha", "portfolio", "risk", "execution"]
 
 SLOTS: tuple[Slot, ...] = ("universe", "alpha", "portfolio", "risk", "execution")
@@ -43,6 +45,8 @@ class SlotRules:
     no_match: str
     question: str = ""
     fixed: tuple[FixedBehaviour, ...] = ()
+    #: What the slot does, what its rules can use and do, and what comes out (ADR 0090 rule 1).
+    profile: SlotProfile | None = None
 
 
 SLOT_RULES: MappingProxyType[Slot, SlotRules] = MappingProxyType({
@@ -72,6 +76,7 @@ SLOT_RULES: MappingProxyType[Slot, SlotRules] = MappingProxyType({
                 ("0013", "0081"),
             ),
         ),
+        PROFILES["universe"],
     ),
     "alpha": SlotRules(
         "alpha", "each member and each holding",
@@ -94,6 +99,7 @@ SLOT_RULES: MappingProxyType[Slot, SlotRules] = MappingProxyType({
                 ("0040",),
             ),
         ),
+        PROFILES["alpha"],
     ),
     "portfolio": SlotRules(
         "portfolio", "each symbol with an insight or holding",
@@ -132,6 +138,7 @@ SLOT_RULES: MappingProxyType[Slot, SlotRules] = MappingProxyType({
                 ("0013",),
             ),
         ),
+        PROFILES["portfolio"],
     ),
     "risk": SlotRules(
         "risk", "each open position",
@@ -149,8 +156,9 @@ SLOT_RULES: MappingProxyType[Slot, SlotRules] = MappingProxyType({
             ),
             FixedBehaviour(
                 "set_stop_reruns",
-                "When set_stop changes a stop, the Risk rules not yet matched run again on it; a rule "
-                "matches at most once per decision.",
+                "Rules in one pass all read the stop as it stood when the pass started; when several set a "
+                "stop, the last one applied wins. When set_stop changes a stop, the Risk rules not yet "
+                "matched run again on it; a rule matches at most once per decision.",
                 ("0081",),
             ),
             FixedBehaviour(
@@ -165,6 +173,7 @@ SLOT_RULES: MappingProxyType[Slot, SlotRules] = MappingProxyType({
                 ("0081",),
             ),
         ),
+        PROFILES["risk"],
     ),
     "execution": SlotRules(
         "execution", "each target that differs from holdings",
@@ -211,6 +220,7 @@ SLOT_RULES: MappingProxyType[Slot, SlotRules] = MappingProxyType({
                 ("0081",),
             ),
         ),
+        PROFILES["execution"],
     ),
 })
 """Slot to rule contract, with its question and fixed behaviours (ADR 0081)."""

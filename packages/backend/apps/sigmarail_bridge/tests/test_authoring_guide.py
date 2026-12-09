@@ -211,3 +211,12 @@ def test_studio_and_the_mcp_get_the_same_authoring_document(user, tenant):
     info = SimpleNamespace(context=SimpleNamespace(user=user))
     with patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=tenant):
         assert Query.resolve_sigmarail_strategy_authoring(None, info, "t") == strategy_authoring()
+
+
+def test_slot_profiles_come_from_the_spec():
+    """ADR 0090: each slot's profile is the Spec's, served unchanged for Studio's sidecar and the MCP."""
+    from sigmarail_spec.rules.slot_profiles import profile_json
+
+    served = {s["slot"]: s for s in strategy_authoring()["slots"]}
+    for slot, rules in SLOT_RULES.items():
+        assert served[slot]["profile"] == profile_json(rules.profile)

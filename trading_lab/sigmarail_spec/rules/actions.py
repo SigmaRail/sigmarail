@@ -288,8 +288,9 @@ class SetStopAction(Action):
         "Records a stop price on the position as pos.stop. It places no order: unless the entry carried an "
         "attached stop, a Risk rule must compare the price with pos.stop and exit, and that sale is ordered "
         "at this decision and fills as its Execution order does, at the next open for a market order. An "
-        "attached stop moves to the new price from the next session. Risk rules not yet matched run again "
-        "on the new stop.")
+        "attached stop moves to the new price from the next session. Rules in the same pass all read the stop "
+        "as it stood when the pass started; when several set a stop, the last one applied wins. Risk rules "
+        "not yet matched run again on the new stop.")
     price: Expr = Field(**text("Stop price", "price", "The stop price, as traded (not adjusted)."))
     numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (NumericInput("price", RAW_PRICE),)
 
