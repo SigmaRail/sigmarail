@@ -45,7 +45,7 @@
     "type": "number",
     "value": 0.95,
     "min": 0.5,
-    "max": 1.0
+    "max": 1
   },
   "risk.mode": "none",
   "universe.rule.u1": {
