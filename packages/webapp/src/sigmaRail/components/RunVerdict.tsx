@@ -198,7 +198,7 @@ export function RunVerdict({ report, trades }: { report: BacktestReport; trades:
       </Learnable>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Metric topic="glossary:max_drawdown" label="Worst drawdown" value={drawdown != null ? pct(Math.abs(drawdown)) : "not recorded"} definition={metricDefinition(report, "max_drawdown")} />
-        <Metric topic="glossary:trade" label="Trades" value={trades === "loading" ? "loading…" : trades != null ? String(trades) : "not recorded"} definition="Closed trades the run recorded, each from entry to exit." />
+        <Metric topic="glossary:trade" label="Trades" value={trades === "loading" ? "loading…" : trades != null ? String(trades) : "not recorded"} definition="Closed trades as LEAN counts them: each sale that reduces a position closes one, so a position sold in two parts counts twice." />
         <Metric
           topic="glossary:win_rate"
           label="Win rate"

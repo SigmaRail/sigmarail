@@ -45,12 +45,17 @@ export function closedWinRateWords(wins: number, loaded: number, total?: number 
   return `${wins} of ${ofWhat} won (${pct}%): win rate by closed trade, before fees`;
 }
 
+/** Money with its sign written one way everywhere (#688 review): `+$1,234.50`, `−$1,654.05`. */
+export function signedMoney(value: number): string {
+  const amount = Math.abs(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `${value < 0 ? "−" : "+"}$${amount}`;
+}
+
 /** A trade row's value for Learn mode: its recorded side, size, entry, exit and result. */
 function tradeValue(t: ClosedTradeItem, closed: boolean): string {
   const entry = `${t.direction} ${Math.abs(t.quantity).toLocaleString()} ${t.symbol}, entry $${t.entry_price.toFixed(2)} on ${t.entry_time.slice(0, 10)}`;
   if (!closed || t.exit_price == null) return entry;
-  const sign = t.profit_loss >= 0 ? "+" : "-";
-  return `${entry}, exit $${t.exit_price.toFixed(2)}${t.exit_time ? ` on ${t.exit_time.slice(0, 10)}` : ""}, ${sign}$${Math.abs(t.profit_loss).toFixed(2)}`;
+  return `${entry}, exit $${t.exit_price.toFixed(2)}${t.exit_time ? ` on ${t.exit_time.slice(0, 10)}` : ""}, ${signedMoney(t.profit_loss)}`;
 }
 
 export function ClosedTradesTable({
@@ -252,7 +257,7 @@ export function ClosedTradesTable({
               <div className="rounded border border-line bg-surface px-2 py-0.5 text-[10.5px]">
                 <span className="text-ink-muted">Unrealized PnL: </span>
                 <span className={`font-mono font-bold ${totalOpenPnL >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                  {totalOpenPnL >= 0 ? "+" : ""}${totalOpenPnL.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  {signedMoney(totalOpenPnL)}
                 </span>
               </div>
               <span data-testid="open-lots-words" className="text-[10.5px] text-ink-muted">
@@ -331,7 +336,7 @@ export function ClosedTradesTable({
                 <span className="text-right tabular-nums">{trade.quantity.toLocaleString()}</span>
                 <span className="text-muted-foreground">P/L</span>
                 <span className={`text-right font-semibold tabular-nums ${isProfit ? "text-emerald-500" : "text-rose-500"}`}>
-                  {isProfit ? "+" : ""}${trade.profit_loss.toFixed(2)}
+                  {signedMoney(trade.profit_loss)}
                 </span>
                 <span className="text-muted-foreground">Return</span>
                 <span className={`text-right tabular-nums ${isProfit ? "text-emerald-500" : "text-rose-500"}`}>
@@ -340,7 +345,7 @@ export function ClosedTradesTable({
                 {activeTab === "closed" ? (
                   <>
                     <span className="text-muted-foreground">MAE / MFE</span>
-                    <span className="text-right tabular-nums">{trade.mae != null ? `-$${Math.abs(trade.mae).toFixed(1)}` : "—"} / {trade.mfe != null ? `+$${trade.mfe.toFixed(1)}` : "—"}</span>
+                    <span className="text-right tabular-nums">{trade.mae != null ? signedMoney(-Math.abs(trade.mae)) : "—"} / {trade.mfe != null ? signedMoney(trade.mfe) : "—"}</span>
                   </>
                 ) : (
                   <>
@@ -471,7 +476,7 @@ export function ClosedTradesTable({
                       isProfit ? "text-emerald-400" : "text-rose-400"
                     }`}
                   >
-                    {isProfit ? "+" : ""}${t.profit_loss.toFixed(2)}
+                    {signedMoney(t.profit_loss)}
                   </WorkspaceTableCell>
                   <WorkspaceTableCell
                     className={`px-2 py-1 font-mono font-medium tabular-nums ${
@@ -483,10 +488,10 @@ export function ClosedTradesTable({
                   {activeTab === "closed" ? (
                     <>
                       <WorkspaceTableCell className="px-2 py-1 text-right font-mono text-[10px] tabular-nums text-rose-400/80">
-                        {t.mae != null ? `-$${Math.abs(t.mae).toFixed(1)}` : "—"}
+                        {t.mae != null ? signedMoney(-Math.abs(t.mae)) : "—"}
                       </WorkspaceTableCell>
                       <WorkspaceTableCell className="px-2 py-1 text-right font-mono text-[10px] tabular-nums text-emerald-400/80">
-                        {t.mfe != null ? `+$${t.mfe.toFixed(1)}` : "—"}
+                        {t.mfe != null ? signedMoney(t.mfe) : "—"}
                       </WorkspaceTableCell>
                     </>
                   ) : null}
