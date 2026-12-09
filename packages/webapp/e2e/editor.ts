@@ -146,7 +146,8 @@ export async function buildDocument(page: Page, doc: Json): Promise<void> {
     await openTab(page, slot);
     if (slot === 'risk') {
       if (!('rules' in part)) continue;
-      await page.getByLabel('Risk rules').check();
+      // Exact: the other radio's served title, "No Risk rules", contains this one.
+      await page.getByLabel('Risk rules', { exact: true }).check();
     }
     for (const rule of (part.rules as Rule[]) ?? []) await addRule(page, slot, rule);
     if (slot === 'portfolio') {
