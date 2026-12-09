@@ -17,6 +17,13 @@ export function LearnButton({ className }: { className?: string }) {
       aria-pressed={learn.enabled}
       title="Learn: read what each part of this page means"
       onClick={() => (learn.enabled ? learn.requestFocus() : learn.setEnabled(true))}
+      // Focus stays here after opening Learn, so Escape here closes it too (#687 review).
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !learn.enabled) return;
+        event.preventDefault();
+        if (learn.activeTour) learn.skipTour();
+        learn.turnOff();
+      }}
       className={cn(
         "inline-flex h-7 items-center gap-1 rounded px-2 text-[11px] font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
         learn.enabled

@@ -45,6 +45,9 @@ export function LearnSurface({
   mainClassName?: string;
 }) {
   const learn = useLearn();
+  // The latest Learn state, for listeners that outlive a render (a tour can start after they're added).
+  const learnRef = useRef(learn);
+  learnRef.current = learn;
   const mainRef = useRef<HTMLDivElement>(null);
   const enabled = Boolean(learn?.enabled);
   const open = learn?.open;
@@ -104,6 +107,15 @@ export function LearnSurface({
       event.stopPropagation();
     };
     const onKey = (event: KeyboardEvent) => {
+      // Escape anywhere on the page closes Learn, as it does in the sidecar (#687 review). Menus
+      // and dialogs open outside the page, so their own Escape is left to them.
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        event.preventDefault();
+        const current = learnRef.current;
+        if (current?.activeTour) current.skipTour();
+        current?.turnOff();
+        return;
+      }
       const el = targetOf(event.target);
       if (!el || !main.contains(el)) return;
       const fromKeyboard = () => learn?.openFromKeyboard(el.dataset.learn!, el.dataset.learnValue, event.target as HTMLElement);

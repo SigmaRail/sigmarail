@@ -305,6 +305,34 @@ describe("Learnable targets", () => {
     expect(panel.getByTestId("learn-source").textContent).toContain("ADR 0081");
   });
 
+  it("closes with Escape while focus is still on the Learn button (#687 review)", () => {
+    render(<Harness store={new MemoryStore()} />);
+    learnButton().focus();
+    fireEvent.click(learnButton());
+    expect(sidecar()).not.toBeNull();
+    expect(document.activeElement).toBe(learnButton());
+    fireEvent.keyDown(learnButton(), { key: "Escape" });
+    expect(sidecar()).toBeNull();
+    expect(learnButton().getAttribute("aria-pressed")).toBe("false");
+    expect(document.activeElement).toBe(learnButton());
+    // With Learn off, Escape on the button does nothing.
+    fireEvent.keyDown(learnButton(), { key: "Escape" });
+    expect(sidecar()).toBeNull();
+  });
+
+  it("closes with Escape from anywhere on the page, and ends a running tour", () => {
+    render(<Harness store={new MemoryStore()} />);
+    takeTour();
+    expect(within(sidecar()!).getByText(/Tour · step 1 of/)).toBeTruthy();
+    // Whichever page the step shows, focus a control on it.
+    const control = screen.queryByRole("textbox", { name: "Rule priority" }) ?? screen.getByRole("button", { name: /Risk tab/ });
+    control.focus();
+    fireEvent.keyDown(control, { key: "Escape" });
+    expect(sidecar()).toBeNull();
+    fireEvent.click(learnButton());
+    expect(within(sidecar()!).queryByText(/Tour · step/)).toBeNull();
+  });
+
   it("opens the innermost target, follows related links, and closes with Escape", () => {
     const store = new MemoryStore();
     render(<Harness store={store} initialEnabled />);
