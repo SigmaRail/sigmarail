@@ -3,7 +3,7 @@ source: 176-schema-screener_price_tech_daily.sql
 entities:
 - id: sigmarail.mart.screener_price_tech_daily.ticker
   kind: concept
-  title: Ticker (text)
+  title: Ticker
   unit: text
   definition: "The security's ticker symbol (stocks and funds)."
   binds:
@@ -30,7 +30,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.company_name
   kind: concept
-  title: Company name (text)
+  title: Company name
   unit: text
   definition: "The company's current name (today's listing, not as of the data date)."
   binds:
@@ -39,7 +39,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.sector
   kind: concept
-  title: Sector (text)
+  title: Sector
   unit: text
   definition: "The sector from the latest classification snapshot on or before the data date; may be a later label when classification_pit is false. Empty when there is none."
   binds:
@@ -48,7 +48,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.industry
   kind: concept
-  title: Industry (text)
+  title: Industry
   unit: text
   definition: "The industry from the latest classification snapshot on or before the data date; may be a later label when classification_pit is false. Empty when there is none."
   binds:
@@ -57,7 +57,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.exchange
   kind: concept
-  title: Exchange (text)
+  title: Exchange
   unit: text
   definition: "The primary exchange, from the latest classification snapshot on or before the data date; it may be a later label when classification_pit is false. Empty when there is none."
   binds:
@@ -66,7 +66,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.currency
   kind: concept
-  title: Trading currency (text)
+  title: Trading currency
   unit: text
   definition: "The security's trading currency from today's listing."
   binds:
@@ -75,7 +75,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.category
   kind: concept
-  title: Security category (text)
+  title: Security category
   unit: text
   definition: "Sharadar's security category, from the latest classification snapshot on or before the data date; that may be a later label when classification_pit is false. Empty when there is none."
   binds:
@@ -837,7 +837,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.breakout_signal
   kind: concept
-  title: "New 90-day intraday high today (yes/no)"
+  title: "Session high at a new 90-day high (yes/no)"
   unit: bool
   definition: "True when the session's high equals the highest high of the last 90 sessions (a tie counts). It ignores the close and volume, so it is not a breakout above a base by itself. A stock listed less than 90 sessions ago compares with the sessions it has."
   binds:
@@ -900,7 +900,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.rs_rating
   kind: concept
-  title: Relative strength rating (percentile 0-100)
+  title: Relative strength rating (percentile 0–100)
   unit: percentile
   definition: "Price-momentum rank on the data date, 0 weakest to 100 strongest, against all stocks and funds (ETFs included): 80 means it ranks above 80% of them. Blends 12-month (40%), 6-, 3- and 1-month (20% each) price change without dividends; unknown only with no history. Not the same as a newspaper RS Rating: stocks and ETFs are ranked together, the 12-month return carries 40%, and the scale is 0–100, so thresholds carry over only roughly."
   binds:
@@ -909,43 +909,43 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.rs_rating_1m
   kind: concept
-  title: Relative strength rating, 1 month (percentile 0-100)
+  title: Relative strength rating, 1 month (percentile 0–100)
   unit: percentile
-  definition: "Rank 0-100 of the 21-session price change (no dividends) against all stocks and funds on the data date."
+  definition: "Rank 0–100 of the 21-session price change (no dividends) against all stocks and funds on the data date."
   binds:
     column: rs_rating_1m
     table: screener_price_tech_daily
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.rs_rating_3m
   kind: concept
-  title: Relative strength rating, 3 months (percentile 0-100)
+  title: Relative strength rating, 3 months (percentile 0–100)
   unit: percentile
-  definition: "Rank 0-100 of the 63-session price change (no dividends) against all stocks and funds on the data date."
+  definition: "Rank 0–100 of the 63-session price change (no dividends) against all stocks and funds on the data date."
   binds:
     column: rs_rating_3m
     table: screener_price_tech_daily
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.rs_rating_6m
   kind: concept
-  title: Relative strength rating, 6 months (percentile 0-100)
+  title: Relative strength rating, 6 months (percentile 0–100)
   unit: percentile
-  definition: "Rank 0-100 of the 126-session price change (no dividends) against all stocks and funds on the data date."
+  definition: "Rank 0–100 of the 126-session price change (no dividends) against all stocks and funds on the data date."
   binds:
     column: rs_rating_6m
     table: screener_price_tech_daily
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.rs_rating_12m
   kind: concept
-  title: Relative strength rating, 12 months (percentile 0-100)
+  title: Relative strength rating, 12 months (percentile 0–100)
   unit: percentile
-  definition: "Rank 0-100 of the 12-month price change (no dividends) against all stocks and funds on the data date. Unknown with less than a year of history."
+  definition: "Rank 0–100 of the 12-month price change (no dividends) against all stocks and funds on the data date. Unknown with less than a year of history."
   binds:
     column: rs_rating_12m
     table: screener_price_tech_daily
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.sma10d_rs_rating
   kind: concept
-  title: Relative strength rating, 10-day average (percentile 0-100)
+  title: Relative strength rating, 10-day average (percentile 0–100)
   unit: percentile
   definition: "Meant as the 10-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary."
   binds:
@@ -954,7 +954,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.sma21d_rs_rating
   kind: concept
-  title: Relative strength rating, 21-day average (percentile 0-100)
+  title: Relative strength rating, 21-day average (percentile 0–100)
   unit: percentile
   definition: "Meant as the 21-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary."
   binds:
@@ -963,7 +963,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.sma50d_rs_rating
   kind: concept
-  title: Relative strength rating, 50-day average (percentile 0-100)
+  title: Relative strength rating, 50-day average (percentile 0–100)
   unit: percentile
   definition: "Meant as the 50-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary."
   binds:
@@ -972,7 +972,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.sma200d_rs_rating
   kind: concept
-  title: Relative strength rating, 200-day average (percentile 0-100)
+  title: Relative strength rating, 200-day average (percentile 0–100)
   unit: percentile
   definition: "Meant as the 200-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary."
   binds:
@@ -981,7 +981,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.avg_rs_rating
   kind: concept
-  title: Industry group's average relative strength rating (0-100)
+  title: Industry group's average relative strength rating (0–100)
   unit: percentile
   definition: "The average RS rating of every security in this stock's SIC industry on the data date. Unknown when the stock has no SIC industry."
   binds:
@@ -990,7 +990,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.industry_group_rank
   kind: concept
-  title: Industry group strength rank (percentile 0-100)
+  title: Industry group strength rank (percentile 0–100)
   unit: percentile
   definition: "Percentile of this stock's SIC industry among all industries by average RS rating on the data date (0–100; higher is stronger, unlike rankings where 1 is best). Small industries count too, so a one-stock group can top the list. Unknown when the stock has no SIC industry."
   binds:
@@ -1026,7 +1026,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.minervini_tt_all_conditions_full
   kind: concept
-  title: Trend Template, all standard conditions met (yes/no)
+  title: Trend Template, all 8 conditions met (yes/no)
   unit: bool
   definition: "True when all eight trend-template conditions hold: close above the 150- and 200-day averages, 150 above 200, 200 rising over 30 sessions, 50 above 150 and 200, close above 50, close 30% over the 52-week low, within 25% of the 52-week high, RS rating 70 or more. False, never unknown, when data is missing."
   binds:
@@ -1053,7 +1053,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.famaindustry
   kind: concept
-  title: Fama-French industry (text)
+  title: Fama-French industry
   unit: text
   definition: "The Fama-French industry from the latest classification snapshot on or before the data date; may be a later label when classification_pit is false. Empty when there is none."
   binds:
@@ -1062,7 +1062,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.sicsector
   kind: concept
-  title: SIC sector (text)
+  title: SIC sector
   unit: text
   definition: "The SIC sector from the latest classification snapshot on or before the data date; may be a later label when classification_pit is false. Empty when there is none."
   binds:
@@ -1071,7 +1071,7 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.sicindustry
   kind: concept
-  title: SIC industry (text)
+  title: SIC industry
   unit: text
   definition: "The SIC industry from the latest classification snapshot on or before the data date; may be a later label when classification_pit is false. Empty when there is none. Industry group fields use it."
   binds:
