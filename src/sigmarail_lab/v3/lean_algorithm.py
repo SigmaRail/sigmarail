@@ -149,9 +149,9 @@ def _decision_time_rule(time_rules, anchor, decide, live):
             raise RuntimeError("a Trade at the close (at_close) document can't be deployed live until live trading "
                                "at the close is built (ADR 0096 rule 7, #819)")
         # ADR 0096 rule 1: at D's close, on data through that close. A daily bar arrives at the
-        # close, and LEAN fires a scheduled event only once its time is before a slice's: this
-        # event runs after D's bar, its resting-order fills and OnData. One before the close
-        # would still see D-1's bar.
+        # close; LEAN fires this event in that step's realtime.SetTime, after D's bar reaches the
+        # securities and the resting-order scan, but before OnData, so _decide_session reads D's
+        # slice itself (_ingest_slice). An event before the close would still see D-1's bar.
         return time_rules.BeforeMarketClose(anchor, 0)
     raise ValueError(f"schedule.decide {decide!r} is not run by this runtime (ADR 0096)")
 
