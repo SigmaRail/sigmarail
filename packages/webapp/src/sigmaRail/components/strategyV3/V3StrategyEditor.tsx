@@ -73,6 +73,8 @@ export function V3StrategyEditor({
   universeResults,
   runNote,
 }: V3StrategyEditorProps) {
+  const riskModeText =
+    (authoring as V3Authoring & { risk_mode_text?: Record<string, { title?: string; meaning?: string }> }).risk_mode_text ?? {};
   const countFor = (tab: string) =>
     tab === "settings"
       ? diagnostics.filter((d) => /^(name|params|defs|schedule|\$)/.test(d.path)).length
@@ -157,24 +159,29 @@ export function V3StrategyEditor({
           {runNote?.("risk")}
           <fieldset className="flex flex-wrap items-center gap-3 text-[12px]">
             <legend className="sr-only">Risk mode</legend>
-            <label className="inline-flex items-center gap-1.5">
+            {/* The served titles and meanings of the two modes; each is a Learn target. */}
+            <Learnable topic="model:risk_mode.none">
+            <label className="inline-flex items-center gap-1.5" title={riskModeText.none?.meaning}>
               <input
                 type="radio"
                 name="risk-mode"
                 checked={"mode" in doc.risk}
                 onChange={() => onChange({ ...doc, risk: { mode: "none" } })}
               />
-              No risk management
+              {riskModeText.none?.title ?? "No risk management"}
             </label>
-            <label className="inline-flex items-center gap-1.5">
+            </Learnable>
+            <Learnable topic="model:risk_mode.rules">
+            <label className="inline-flex items-center gap-1.5" title={riskModeText.rules?.meaning}>
               <input
                 type="radio"
                 name="risk-mode"
                 checked={"rules" in doc.risk}
                 onChange={() => onChange({ ...doc, risk: { rules: slotRules(doc, "risk") ?? [] } })}
               />
-              Risk rules
+              {riskModeText.rules?.title ?? "Risk rules"}
             </label>
+            </Learnable>
           </fieldset>
           {"rules" in doc.risk ? (
             <>

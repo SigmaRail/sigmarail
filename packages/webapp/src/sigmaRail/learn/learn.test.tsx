@@ -132,6 +132,21 @@ describe("Spec content (ADR 0081–0083 shapes)", () => {
     expect(topics["action:set_stop.price"]).toMatchObject({ title: "Stop price", definition: "M-price", related: ["action:set_stop"] });
   });
 
+  it("makes a topic for each served Risk mode", () => {
+    const spec = specTeachingFromAuthoring({
+      fields: [],
+      actions: [],
+      allocation: { fields: [] },
+      schedule: { fields: [] },
+      param: { fields: [] },
+      risk_modes: ["none", "rules"],
+      risk_mode_text: { none: { title: "No Risk rules", meaning: "M-none" }, rules: { title: "Risk rules", meaning: "M-rules" } },
+    } as unknown as V3Authoring);
+    const { topics } = learnContentFromSpec(spec);
+    expect(topics["model:risk_mode.none"]).toMatchObject({ title: "No Risk rules", definition: "M-none" });
+    expect(topics["model:risk_mode.rules"]).toMatchObject({ title: "Risk rules" });
+  });
+
   it("links a field or action back to each glossary entry that names it", () => {
     const { topics } = learnContentFromSpec({
       actions: [{ type: "target_quantity", title: "Target a share count", meaning: "M" }],

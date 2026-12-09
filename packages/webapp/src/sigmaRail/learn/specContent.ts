@@ -137,16 +137,23 @@ const SLOT_TITLES: Record<string, string> = {
  * `description` and the action `doc`, and a slot it serves no text for gets no topic.
  */
 export function specTeachingFromAuthoring(authoring: V3Authoring): SpecTeaching {
-  const served = authoring as V3Authoring & { group_fields?: { suffix_text?: Record<string, SpecText> } };
+  const served = authoring as V3Authoring & {
+    group_fields?: { suffix_text?: Record<string, SpecText> };
+    risk_mode_text?: Record<string, SpecText>;
+  };
   const modelFields = (["allocation", "schedule", "param", "rule"] as const).flatMap((model) =>
     (authoring[model]?.fields ?? [])
       .filter((f) => f.title || f.meaning)
       // "text" says nothing a reader needs on a setting, so it isn't shown (#688 review).
       .map((f) => ({ model, name: f.name, title: f.title, unit: f.unit === "text" ? undefined : f.unit, meaning: f.meaning })),
   );
+  // The Risk slot's two modes, "none" and "rules", are settings of the strategy too.
+  const riskModes = Object.entries(served.risk_mode_text ?? {})
+    .filter(([, t]) => t.title || t.meaning)
+    .map(([name, t]) => ({ model: "risk_mode", name, title: t.title, meaning: t.meaning }));
   return {
     groupFields: served.group_fields?.suffix_text,
-    models: modelFields,
+    models: [...modelFields, ...riskModes],
     slots: (authoring.slots ?? [])
       .filter((s) => s.question || s.fixed?.length)
       .map((s) => ({

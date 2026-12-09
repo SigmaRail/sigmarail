@@ -72,6 +72,16 @@ describe("Learn targets on the strategy editor (#684)", () => {
     expect(value).not.toContain("…");
   });
 
+  it("labels the two Risk modes with their served titles, each a Learn target", () => {
+    const { container } = renderRisk(true, WITH_GLOSSARY, "risk");
+    const text = (authoring as unknown as { risk_mode_text?: Record<string, { title?: string }> }).risk_mode_text;
+    for (const mode of ["none", "rules"]) {
+      const target = container.querySelector(`[data-learn="model:risk_mode.${mode}"]`);
+      expect(target).not.toBeNull();
+      if (text?.[mode]?.title) expect(target!.textContent).toContain(text[mode]!.title);
+    }
+  });
+
   it("gives the candidate order its value in words", () => {
     const { container } = renderRisk(true, WITH_GLOSSARY, "portfolio");
     expect(container.querySelector('[data-learn="model:allocation.order_by"]')?.getAttribute("data-learn-value")).toBe("rs_rating descending, then ticker A–Z");
