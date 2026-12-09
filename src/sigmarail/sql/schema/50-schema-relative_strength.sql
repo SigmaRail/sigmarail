@@ -80,7 +80,8 @@ updates_dates AS (
         WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
         GROUP BY date
     ) t ON s.date = t.date
-    WHERE t.target_last_updated IS NULL
+    WHERE {force_refresh:UInt8} = 1
+       OR t.target_last_updated IS NULL
        OR s.source_last_updated > t.target_last_updated
 ),
 dataset AS (
@@ -105,6 +106,36 @@ dataset AS (
     WHERE b.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
       AND b.date IN (SELECT date FROM updates_dates)
 ),
+-- The RS averages read the ticker's earlier rs_rating rows, not only the chunk (#726): the 199
+-- rows before the chunk, plus every chunk date (not only the updated ones), all from the source
+-- relative_strength_ranks. Chunking and incremental runs then give the values of a full run.
+-- LIMIT 199 BY keeps the window exact for a ticker with missing sessions.
+history AS (
+    SELECT ticker, date, rs_rating
+    FROM relative_strength_ranks FINAL
+    WHERE date < {chunk_start_date:String}
+      AND ticker IN (SELECT ticker FROM dataset)
+    ORDER BY ticker ASC, date DESC
+    LIMIT 199 BY ticker
+),
+window_rows AS (
+    SELECT ticker, date, rs_rating FROM history
+    UNION ALL
+    SELECT ticker, date, rs_rating
+    FROM relative_strength_ranks FINAL
+    WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+      AND ticker IN (SELECT ticker FROM dataset)
+),
+rs_sma AS (
+    SELECT
+        ticker,
+        date,
+        avg(rs_rating) OVER (PARTITION BY ticker ORDER BY date ROWS BETWEEN 9 PRECEDING AND CURRENT ROW) AS sma10d_rs_rating,
+        avg(rs_rating) OVER (PARTITION BY ticker ORDER BY date ROWS BETWEEN 20 PRECEDING AND CURRENT ROW) AS sma21d_rs_rating,
+        avg(rs_rating) OVER (PARTITION BY ticker ORDER BY date ROWS BETWEEN 49 PRECEDING AND CURRENT ROW) AS sma50d_rs_rating,
+        avg(rs_rating) OVER (PARTITION BY ticker ORDER BY date ROWS BETWEEN 199 PRECEDING AND CURRENT ROW) AS sma200d_rs_rating
+    FROM window_rows
+),
 scored AS (
     SELECT
         ticker,
@@ -121,32 +152,30 @@ scored AS (
         performance_1m_pct * 100 AS rs_rating_1m,
         momentum_rank,
         price_relative_ratio,
-        avg(rs_rating) OVER (PARTITION BY ticker ORDER BY date ROWS BETWEEN 9 PRECEDING AND CURRENT ROW) AS sma10d_rs_rating,
-        avg(rs_rating) OVER (PARTITION BY ticker ORDER BY date ROWS BETWEEN 20 PRECEDING AND CURRENT ROW) AS sma21d_rs_rating,
-        avg(rs_rating) OVER (PARTITION BY ticker ORDER BY date ROWS BETWEEN 49 PRECEDING AND CURRENT ROW) AS sma50d_rs_rating,
-        avg(rs_rating) OVER (PARTITION BY ticker ORDER BY date ROWS BETWEEN 199 PRECEDING AND CURRENT ROW) AS sma200d_rs_rating,
+        -- Still rebased within the chunk's rows (#738).
         price_relative_ratio / nullIf(argMin(price_relative_ratio, date) OVER (PARTITION BY ticker), 0) * 100 AS price_relative_ratio_rebased
     FROM dataset
 )
 SELECT
-    ticker,
-    date,
-    yearly_performance,
-    performance_6m,
-    performance_3m,
-    performance_1m,
-    composite_performance,
-    rs_rating,
-    rs_rating_12m,
-    rs_rating_6m,
-    rs_rating_3m,
-    rs_rating_1m,
-    sma10d_rs_rating,
-    sma21d_rs_rating,
-    sma50d_rs_rating,
-    sma200d_rs_rating,
-    momentum_rank,
-    price_relative_ratio,
-    price_relative_ratio_rebased,
+    s.ticker,
+    s.date,
+    s.yearly_performance,
+    s.performance_6m,
+    s.performance_3m,
+    s.performance_1m,
+    s.composite_performance,
+    s.rs_rating,
+    s.rs_rating_12m,
+    s.rs_rating_6m,
+    s.rs_rating_3m,
+    s.rs_rating_1m,
+    m.sma10d_rs_rating,
+    m.sma21d_rs_rating,
+    m.sma50d_rs_rating,
+    m.sma200d_rs_rating,
+    s.momentum_rank,
+    s.price_relative_ratio,
+    s.price_relative_ratio_rebased,
     now()
-FROM scored;
+FROM scored AS s
+INNER JOIN rs_sma AS m ON m.ticker = s.ticker AND m.date = s.date;
