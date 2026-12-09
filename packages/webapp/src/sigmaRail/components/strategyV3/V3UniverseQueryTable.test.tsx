@@ -1,0 +1,210 @@
+import { readFileSync } from "fs";
+import { join } from "path";
+import { useState } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fetchBacktestRuns } from "../../api/backtests";
+import { fetchAsOfRange } from "../../api/screens";
+import { fetchV3UniverseHistory, fetchV3UniverseMembers } from "../../api/strategyV3";
+import { fetchUniverseFunnel, type UniverseFunnel } from "../../api/universeFunnel";
+import { LearnProvider, useLearn } from "../../learn/LearnProvider";
+import { learnContentFromSpec, specTeachingFromAuthoring } from "../../learn/specContent";
+import { V3StrategyEditor } from "./V3StrategyEditor";
+import { V3UniverseResults } from "./V3UniverseResults";
+import { documentForEditing, type V3Authoring, type V3Document } from "./v3Document";
+
+jest.mock("../../api/screens", () => ({
+  fetchAsOfRange: jest.fn(),
+  fetchUniverseRangeSummary: jest.fn(),
+  fetchUniverseSectorRangeSummary: jest.fn(),
+  fetchStockIntrospection: jest.fn(() => new Promise(() => {})),
+}));
+jest.mock("../../api/strategyV3", () => ({ fetchV3UniverseMembers: jest.fn(), fetchV3UniverseHistory: jest.fn() }));
+jest.mock("../../api/backtests", () => ({ fetchTickerCandles: jest.fn(), fetchBacktestRuns: jest.fn() }));
+jest.mock("../../api/runFacts", () => ({ fetchRunFacts: jest.fn() }));
+jest.mock("../../api/universeFunnel", () => ({
+  fetchUniverseFunnel: jest.fn(),
+  UniverseFunnelError: class UniverseFunnelError extends Error {},
+}));
+jest.mock("../workbench/StockChartEngine", () => ({ StockChartEngine: () => null }));
+jest.mock("../workbench/StockIntrospectionPanel", () => ({ StockIntrospectionPanel: () => null }));
+
+const SPEC = join(__dirname, "../../../../../sigmarail-spec");
+const read = <T,>(path: string): T => JSON.parse(readFileSync(path, "utf-8")) as T;
+const authoring = read<V3Authoring>(join(SPEC, "tests/fixtures/editing/authoring.json"));
+const doc = documentForEditing(read<V3Document>(join(SPEC, "examples/v3/trend-template-breakout.json")));
+const exprText = read<Record<string, Record<string, string>>>(join(SPEC, "tests/fixtures/editing/describe-expressions.json"))["trend-template-breakout"]!;
+const CONTENT = learnContentFromSpec(specTeachingFromAuthoring(authoring));
+
+const FUNNEL: UniverseFunnel = {
+  as_of: "2026-11-27",
+  rows_scanned: 5210,
+  lines: [
+    { path: "universe.query.where.items[0]", text: "a", after: 980, removes_alone: 300, redundant: false, true: 980, false: 4100, unknown: 130 },
+    { path: "universe.query.where.items[1]", text: "b", after: 412, removes_alone: 0, redundant: true, true: 4900, false: 310, unknown: 0 },
+  ],
+  matched: 412,
+  limit: 50,
+  members: 50,
+};
+
+let current: V3Document = doc;
+let opened: string | null = null;
+
+function LearnProbe() {
+  opened = useLearn()?.entry?.topic ?? null;
+  return null;
+}
+
+function Harness() {
+  const [d, setD] = useState(doc);
+  current = d;
+  return (
+    <V3StrategyEditor
+      doc={d}
+      onChange={setD}
+      authoring={authoring}
+      diagnostics={[]}
+      activeTab="universe"
+      onTabChange={() => undefined}
+      expressionDescriptions={exprText}
+      universeResults={
+        <V3UniverseResults
+          doc={d}
+          authoring={authoring}
+          onFieldsChange={(fields) => setD((c) => ({ ...c, universe: { ...c.universe, query: { ...c.universe.query!, fields } } }))}
+        />
+      }
+    />
+  );
+}
+
+function renderPage() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <LearnProvider content={CONTENT} storage={null}>
+        <LearnProbe />
+        <Harness />
+      </LearnProvider>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  current = doc;
+  opened = null;
+  jest.mocked(fetchAsOfRange).mockResolvedValue(["2026-11-27", "2026-11-26"]);
+  jest.mocked(fetchBacktestRuns).mockResolvedValue([]);
+  jest.mocked(fetchV3UniverseMembers).mockResolvedValue({
+    as_of: "2026-11-27",
+    requested_as_of: "2026-11-27",
+    fields: Object.keys(doc.universe.query!.fields),
+    rows: [{ ticker: "AAA", rs_rating: 99 }],
+    count: 1,
+    sql_hash: "sha256:x",
+    sectors: null,
+  } as any);
+  jest.mocked(fetchV3UniverseHistory).mockResolvedValue({
+    start_date: "2025-11-27",
+    end_date: "2026-11-27",
+    dates: [],
+    member_counts: [],
+    sector_counts: [],
+    summary: { trading_days: 0, points: 0 },
+  } as any);
+  jest.mocked(fetchUniverseFunnel).mockReset();
+  jest.mocked(fetchUniverseFunnel).mockResolvedValue(FUNNEL);
+});
+
+const lines = () => [...document.querySelectorAll<HTMLElement>("[data-condition-path]")];
+const fieldNames = () => Object.keys(current.universe.query!.fields);
+const menu = (name: string) => document.querySelector<HTMLElement>(`[data-column-menu="${name}"]`)!;
+
+describe("funnel counts on each query condition (#833)", () => {
+  test("each condition reads on its own line with its left, alone and unknown counts", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("query-funnel-scanned")).toHaveTextContent("5,210 scanned · counts for 27 Nov 2026"));
+    expect(lines()).toHaveLength(5);
+    // Each line reads as its part of the query's sentence.
+    expect(lines()[1]).toHaveTextContent("rs_rating is at least 80");
+    await waitFor(() => expect(within(lines()[0]!).getByTestId("query-condition-counts")).toHaveTextContent("980 left · −300 alone · 130 unknown"));
+    expect(within(lines()[1]!).getByTestId("query-condition-counts")).toHaveTextContent(/^412 left · none alone$/);
+    expect(within(lines()[2]!).queryByTestId("query-condition-counts")).toBeNull();
+    expect(screen.getByTestId("query-limit-counts")).toHaveTextContent("keeps 50 of 412");
+    // The separate funnel block is gone; the table's top line stays.
+    expect(screen.queryByText("Funnel by condition")).toBeNull();
+    expect(screen.getByTestId("v3-universe-funnel-line")).toHaveTextContent("412 matched, limit keeps 50");
+  });
+
+  test("a number opens the topic that explains the counts", async () => {
+    renderPage();
+    const counts = await waitFor(() => within(lines()[0]!).getByTestId("query-condition-counts"));
+    fireEvent.click(counts);
+    expect(opened).toBe("slot:universe.funnel");
+  });
+
+  test("a failed count says so with retry and hides the numbers", async () => {
+    jest.mocked(fetchUniverseFunnel).mockRejectedValueOnce(new Error("The funnel scan ran past its 30-second limit."));
+    renderPage();
+    const retry = await screen.findByRole("button", { name: "Couldn’t count; retry" });
+    expect(screen.queryByTestId("query-condition-counts")).toBeNull();
+    fireEvent.click(retry);
+    await waitFor(() => expect(within(lines()[0]!).getByTestId("query-condition-counts")).toHaveTextContent("980 left"));
+  });
+
+  test("removing a condition edits the query's all", async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Remove condition 2" }));
+    expect((current.universe.query!.where as unknown as { items: unknown[] }).items).toHaveLength(4);
+  });
+});
+
+describe("returned fields are the table's columns (#833)", () => {
+  test("the query editor has no Return list; the columns are the query's fields, Ticker first with no menu", async () => {
+    renderPage();
+    expect(screen.queryByText("Return", { exact: true })).toBeNull();
+    const rows = await screen.findByTestId("v3-universe-rows");
+    const headers = within(rows).getAllByRole("columnheader");
+    expect(headers[0]).toHaveTextContent("ticker");
+    expect(menu("ticker")).toBeNull();
+    for (const name of fieldNames().slice(1)) expect(menu(name)).not.toBeNull();
+  });
+
+  test("+ Column adds a screener field to the query, last", async () => {
+    renderPage();
+    await screen.findByTestId("v3-universe-rows");
+    fireEvent.click(screen.getAllByTestId("add-column")[0]!);
+    fireEvent.change(screen.getByLabelText("Find a field"), { target: { value: "adv20" } });
+    fireEvent.click(within(screen.getByTestId("add-column-choices")).getByText("adv20_dollar"));
+    expect(fieldNames().at(-1)).toBe("adv20_dollar");
+    expect(current.universe.query!.fields.adv20_dollar).toEqual({ type: "ref", ns: "row", field: "adv20_dollar" });
+  });
+
+  test("removing a column a rule reads warns first, removes on Remove anyway, and can be undone", async () => {
+    renderPage();
+    await screen.findByTestId("v3-universe-rows");
+    fireEvent.click(menu("atr_14_pct"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remove column" }));
+    expect(screen.getByTestId("column-remove-warning")).toHaveTextContent(/Read by .+\. Removing it makes/);
+    expect(fieldNames()).toContain("atr_14_pct");
+    fireEvent.click(screen.getByRole("button", { name: "Remove anyway" }));
+    expect(fieldNames()).not.toContain("atr_14_pct");
+    fireEvent.click(within(screen.getByTestId("column-undo")).getByRole("button", { name: "Undo" }));
+    expect(fieldNames()).toEqual(Object.keys(doc.universe.query!.fields));
+  });
+
+  test("Rename renames the field in place, keeping its order", async () => {
+    renderPage();
+    await screen.findByTestId("v3-universe-rows");
+    fireEvent.click(menu("rs_rating"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+    const input = screen.getByLabelText("Column name");
+    fireEvent.change(input, { target: { value: "Bad Name" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.getByRole("alert")).toHaveTextContent("lowercase");
+    fireEvent.change(input, { target: { value: "rs" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(fieldNames()).toEqual(Object.keys(doc.universe.query!.fields).map((n) => (n === "rs_rating" ? "rs" : n)));
+  });
+});

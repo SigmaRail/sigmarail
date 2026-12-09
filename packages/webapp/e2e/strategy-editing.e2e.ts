@@ -143,7 +143,7 @@ test('5. a schema 2 strategy opens read-only', async ({ page }) => {
   await expect(page.getByRole('tab', { name: /^Alpha/ })).toHaveCount(0);
 });
 
-test('6. the Universe tab: the query, the rules, membership over time, the sectors for the session and the rows (#193, #506, #750)', async ({ page, browser }, testInfo) => {
+test('6. the Universe tab: the query with its counts, the rules, membership over time, the sectors and the rows, whose columns edit the query (#193, #506, #750, #833)', async ({ page, browser }, testInfo) => {
   const irId = uniqueId('e2e-universe-results');
   await saveStrategy(page, irId, 'E2E universe results', example('liquid-rs-leaders'));
 
@@ -162,16 +162,21 @@ test('6. the Universe tab: the query, the rules, membership over time, the secto
     await expect(results.getByTestId('v3-universe-session')).toContainText(/Query rows on \d{1,2} \w+ \d{4}/, { timeout: 60_000 });
     const sectors = results.getByTestId('universe-sector-mix');
     await expect(sectors).toContainText(/Share of [\d,]+ rows/);
-    // #506: the funnel line for the session, with the full funnel folded below it.
+    // #506, #833: the funnel's counts sit on each condition of the query, for the session.
+    await expect(target.getByTestId('query-funnel-scanned')).toContainText(/[\d,]+ scanned · counts for \d{1,2} \w+ \d{4}/, {
+      timeout: 60_000,
+    });
+    const conditions = target.locator('[data-condition-path]');
+    await expect(conditions).toHaveCount(2);
+    await expect(conditions.first().getByTestId('query-condition-counts')).toContainText(/[\d,]+ left · (−[\d,]+|none) alone/);
+    await expect(target.getByTestId('query-limit-counts')).toContainText(/keeps [\d,]+ of [\d,]+/);
+    await expect(results.getByText('Funnel by condition', { exact: true })).toHaveCount(0);
     await expect(results.getByTestId('v3-universe-funnel-line')).toContainText(/[\d,]+ matched/, { timeout: 60_000 });
-    await results.getByText('Funnel by condition', { exact: true }).click();
-    const funnel = results.getByTestId('v3-universe-funnel');
-    await expect(funnel).toContainText(/[\d,]+ tickers scanned/, { timeout: 60_000 });
-    await expect(funnel.getByTestId('v3-universe-funnel-matched')).toContainText(/[\d,]+ matched/);
     const rows = results.getByTestId('v3-universe-rows');
-    // The query's own fields are the columns; no run of this revision exists yet.
+    // The query's own fields are the columns, Ticker first with no menu; no run of this revision exists yet.
     await expect(rows.getByRole('columnheader').first()).toHaveText(/ticker/);
-    await expect(rows.getByRole('columnheader')).toHaveCount(3);
+    await expect(rows.locator('[data-column-menu]')).toHaveCount(2);
+    await expect(target.getByText('Return', { exact: true })).toHaveCount(0);
     // Page order: query, rules, membership chart, sectors, rows.
     const tops = await Promise.all([query, rule, membership, sectors, rows].map(async (l) => (await l.boundingBox())!.y));
     expect([...tops].sort((a, b) => a - b)).toEqual(tops);
@@ -191,6 +196,31 @@ test('6. the Universe tab: the query, the rules, membership over time, the secto
   }
 
   await expectResults(page, 'desktop');
+
+  // #833: + Column adds a returned field to the query and ⋯ › Remove column takes it out; saved,
+  // the document holds exactly what the table shows.
+  const rows = page.getByTestId('v3-universe-rows');
+  await page.locator('[data-testid="add-column"]:visible').click();
+  await page.getByLabel('Find a field').fill('adv20_dollar');
+  await page.getByTestId('add-column-choices').getByText('adv20_dollar', { exact: true }).click();
+  await expect(rows.locator('[data-column-menu="adv20_dollar"]')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expectStatus(page, 'Saved · runnable');
+  const added = await getStrategy(page, irId);
+  expect(Object.keys((added.spec.universe as { query: { fields: object } }).query.fields)).toEqual([
+    'ticker',
+    'rs_rating',
+    'price_above_sma200d',
+    'adv20_dollar',
+  ]);
+  await rows.locator('[data-column-menu="adv20_dollar"]').click();
+  await page.getByRole('menuitem', { name: 'Remove column' }).click();
+  await expect(rows.locator('[data-column-menu="adv20_dollar"]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expectStatus(page, 'Saved · runnable');
+  const removed = await getStrategy(page, irId);
+  expect(Object.keys((removed.spec.universe as { query: { fields: object } }).query.fields)).not.toContain('adv20_dollar');
+
   const phone = await browser.newPage({
     baseURL: testInfo.project.use.baseURL,
     viewport: { width: 390, height: 844 },

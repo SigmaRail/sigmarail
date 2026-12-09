@@ -1140,6 +1140,15 @@ export function V3StrategyPanel({
             universeResults={
               <V3UniverseResults
                 doc={doc}
+                authoring={authoringQuery.data}
+                // The table's columns edit the query's returned fields (#833).
+                onFieldsChange={(fields) =>
+                  setDoc((current) =>
+                    current?.universe.query
+                      ? { ...current, universe: { ...current.universe, query: { ...current.universe.query, fields } } }
+                      : current,
+                  )
+                }
                 chartOrigin={
                   // Only a saved, unedited strategy is an origin: edited results aren't any save's.
                   loaded?.ir_id && !dirty
