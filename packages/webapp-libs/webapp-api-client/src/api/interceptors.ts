@@ -17,6 +17,18 @@ function delayRequest(request?: AxiosRequestConfig) {
   });
 }
 
+/** The retried request carries the refreshed access token, not the expired one it failed with (#856). */
+function withFreshToken(headers: AxiosRequestConfig['headers']): AxiosRequestConfig['headers'] {
+  let token: string | null = null;
+  try {
+    token = localStorage.getItem('token');
+  } catch {
+    // Ignore storage errors
+  }
+  if (!token) return headers;
+  return { ...(headers ?? {}), Authorization: `Bearer ${token}` };
+}
+
 type CreateRefreshTokenInterceptorProps = { emitter?: Emitter };
 export const createRefreshTokenInterceptor = (props?: CreateRefreshTokenInterceptorProps) => ({
   onFulfilled: (response: AxiosResponse) => response,
@@ -45,7 +57,7 @@ export const createRefreshTokenInterceptor = (props?: CreateRefreshTokenIntercep
         await Promise.all(
           pendingRequests.map(async ({ request, resolve, reject }: PendingRequest) => {
             try {
-              resolve(axios.request({ ...request, baseURL: '/' }));
+              resolve(axios.request({ ...request, baseURL: '/', headers: withFreshToken(request?.headers) }));
             } catch (e) {
               reject(e);
             }
