@@ -25,10 +25,9 @@ export function V3SlotTitle({ slot, authoring }: V3SlotTitleProps) {
   const meta = authoring.slots.find((s) => s.slot === slot) as { title?: string | null } | undefined;
   const name = meta?.title || SLOT_NAMES[slot];
   const topic = `slot:${slot}`;
-  const openTopic = () => {
-    if (!learn) return;
-    if (!learn.enabled) learn.setEnabled(true);
-    learn.open(topic);
+  // Below 900px this opens the help modal and leaves Learn mode as it was (#849 item 7).
+  const openTopic = (event?: { currentTarget: EventTarget }) => {
+    learn?.explain(topic, undefined, event?.currentTarget instanceof HTMLElement ? event.currentTarget : null);
   };
 
   return (

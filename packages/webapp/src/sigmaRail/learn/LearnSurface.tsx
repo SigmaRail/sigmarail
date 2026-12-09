@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "../lib/utils";
+import { LearnBar } from "./LearnBar";
+import { LearnModal } from "./LearnModal";
 import { LearnSidecar } from "./LearnSidecar";
 import { useLearn } from "./LearnProvider";
 
@@ -8,7 +10,7 @@ const LEARN_CSS = `
 [data-learn-surface="on"] [data-learn]{cursor:help}
 [data-learn-surface="on"] [data-learn]:hover:not(:has([data-learn]:hover)){outline:2px solid rgb(47 91 211);outline-offset:2px;border-radius:4px;background-color:rgb(47 91 211 / .06)}
 [data-learn-surface="on"] [data-learn]:focus-visible{outline:2px solid rgb(47 91 211);outline-offset:2px}
-[data-learn-spot]{outline:3px solid rgb(47 91 211) !important;outline-offset:3px;border-radius:6px;box-shadow:0 0 0 6px rgb(47 91 211 / .15);transition:outline-color .2s}
+[data-learn-spot]{scroll-margin-top:3.5rem;outline:3px solid rgb(47 91 211) !important;outline-offset:3px;border-radius:6px;box-shadow:0 0 0 6px rgb(47 91 211 / .15);transition:outline-color .2s}
 [data-learn-surface="on"] tr[data-learn]:hover:not(:has([data-learn]:hover))>td{background:rgb(47 91 211 / .08)}
 tr[data-learn-spot]{outline:none !important;box-shadow:none}
 tr[data-learn-spot]>td{background:rgb(47 91 211 / .12);box-shadow:inset 0 3px 0 rgb(47 91 211),inset 0 -3px 0 rgb(47 91 211)}
@@ -52,7 +54,11 @@ export function LearnSurface({
   const learnRef = useRef(learn);
   learnRef.current = learn;
   const mainRef = useRef<HTMLDivElement>(null);
+  const narrowRef = useRef(false);
+  narrowRef.current = Boolean(learn?.narrow);
   const enabled = Boolean(learn?.enabled);
+  const narrow = Boolean(learn?.narrow);
+  const explain = learn?.explain;
   // A control Learn mode held back, so the page says why instead of silently doing nothing.
   const [held, setHeld] = useState<{ label: string; top: number; left: number } | null>(null);
   useEffect(() => {
@@ -72,7 +78,8 @@ export function LearnSurface({
   // In Learn mode every target says so on hover: an outline (CSS above) and a short label.
   useEffect(() => {
     const main = mainRef.current;
-    if (!main || !enabled) {
+    // Below 900px there is no hover label: phones have no hover (#849 item 5).
+    if (!main || !enabled || narrow) {
       setHover(null);
       return;
     }
@@ -99,14 +106,23 @@ export function LearnSurface({
       main.removeEventListener("mouseleave", clear);
       window.removeEventListener("scroll", clear, true);
     };
-  }, [enabled, topicOf]);
+  }, [enabled, narrow, topicOf]);
 
   useEffect(() => {
     const main = mainRef.current;
     if (!main || !enabled || !open) return;
     const targetOf = (node: EventTarget | null) =>
       node instanceof Element ? (node.closest("[data-learn]") as HTMLElement | null) : null;
-    const show = (el: HTMLElement) => open(el.dataset.learn!, el.dataset.learnValue);
+    // Below 900px the topic opens in the help modal; on close, focus goes back to what was
+    // tapped: the control itself, or the target when it can take focus.
+    const show = (el: HTMLElement, node?: Element | null) => {
+      if (!narrow || !explain) {
+        open(el.dataset.learn!, el.dataset.learnValue);
+        return;
+      }
+      const control = node?.closest<HTMLElement>(`${ACTS}, a[href], [tabindex]`);
+      explain(el.dataset.learn!, el.dataset.learnValue, control && el.contains(control) ? control : el);
+    };
     const hold = (control: Element | null) => {
       if (!control) return;
       const label = (control.getAttribute("aria-label") || control.textContent || "This control").trim().slice(0, 40);
@@ -120,7 +136,7 @@ export function LearnSurface({
     const onClick = (event: MouseEvent) => {
       const node = event.target instanceof Element ? event.target : null;
       const el = targetOf(event.target);
-      if (el && main.contains(el)) show(el);
+      if (el && main.contains(el)) show(el, node);
       if (passes(node)) return;
       // Any other control does nothing while Learn is on, target or not: Save, Run backtest and
       // menus included (#712), as the sidecar says.
@@ -177,6 +193,8 @@ export function LearnSurface({
     // Right after a page load nothing has focus, so a key lands on the body, outside the page.
     const onBodyKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
+      // While the help modal is open, Escape is its own: it closes the modal, not Learn (#850).
+      if (learnRef.current?.modalOpen) return;
       if (event.target !== document.body && event.target !== document.documentElement) return;
       onKey(event);
     };
@@ -197,7 +215,7 @@ export function LearnSurface({
       main.removeEventListener("beforeinput", onBeforeInput, true);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, open, learn?.openFromKeyboard]);
+  }, [enabled, narrow, open, explain, learn?.openFromKeyboard]);
 
   // The tour's spotlight: outline the step's target and scroll to it. It keeps watching for the
   // whole step, so a target that renders late (a slow report) or is rendered again still gets it.
@@ -213,7 +231,8 @@ export function LearnSurface({
       spot = el;
       el.setAttribute("data-learn-spot", "");
       if (moved) {
-        el.scrollIntoView?.({ block: "center", behavior: "smooth" });
+        // Below 900px the tour's sheet covers the lower half, so the target goes to the top.
+        el.scrollIntoView?.({ block: narrowRef.current ? "start" : "center", behavior: "smooth" });
         // The spotlighted control's value in this strategy, whichever topic the step opens.
         setValue?.(el.dataset.learnValue);
       }
@@ -236,7 +255,8 @@ export function LearnSurface({
         ref={mainRef}
         data-learn-surface={enabled ? "on" : "off"}
         data-testid="learn-main"
-        className={mainClassName}
+        // The Learn bar covers no page control: the page gets its height as bottom padding.
+        className={cn(mainClassName, narrow && enabled && "pb-[calc(4.5rem+env(safe-area-inset-bottom))]")}
       >
         {children}
       </div>
@@ -250,7 +270,7 @@ export function LearnSurface({
           {hover.title}
         </div>
       ) : null}
-      {held ? (
+      {held && !narrow ? (
         <div
           role="status"
           data-testid="learn-held"
@@ -260,7 +280,9 @@ export function LearnSurface({
           Learn is on, so “{held.label}” is paused. Close Learn (✕ or Esc) to use it.
         </div>
       ) : null}
-      {sidecarOpen ? <LearnSidecar /> : null}
+      {sidecarOpen && !narrow ? <LearnSidecar /> : null}
+      {enabled && narrow ? <LearnBar held={held?.label ?? null} /> : null}
+      {learn?.modalOpen ? <LearnModal /> : null}
     </div>
   );
 }

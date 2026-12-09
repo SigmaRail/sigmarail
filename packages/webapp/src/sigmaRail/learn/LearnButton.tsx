@@ -15,8 +15,10 @@ export function LearnButton({ className }: { className?: string }) {
       type="button"
       data-learn-button=""
       // It opens the sidecar and, once open, moves focus there; it doesn't toggle (#712).
-      aria-expanded={learn.enabled}
-      aria-controls={learn.enabled ? "learn-sidecar" : undefined}
+      // Below 900px there is no sidecar to open: it shows Learn mode as pressed (#849 item 1).
+      aria-pressed={learn.narrow ? learn.enabled : undefined}
+      aria-expanded={learn.narrow ? undefined : learn.enabled}
+      aria-controls={learn.enabled && !learn.narrow ? "learn-sidecar" : undefined}
       title="Learn: read what each part of this page means"
       onClick={() => (learn.enabled ? learn.requestFocus() : learn.setEnabled(true))}
       // Focus stays here after opening Learn, so Escape here closes it too (#687 review).
