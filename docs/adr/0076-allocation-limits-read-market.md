@@ -1,6 +1,6 @@
 # 0076. Allocation limits can read the market and the regime
 
-- **Status:** Proposed
+- **Status:** Superseded by [0095](0095-allocation-limits-read-market-and-account.md) (2026-12-09), which carries these rules and adds `acct` and `min_weight`.
 - **Date:** 2026-12-08
 - **Context doc:** [contracts.md](../architecture/contracts.md), Portfolio allocation. Refines 0013 ("all limits are expressions") and 0045 rule 1, which limit them to literals and `param`. Builds on 0033 (`mkt`, `regime`). Issue #644.
 - **Need:** #33 M3, the all-slots MVP (#267): its Risk slot has a "regime or drawdown pause (0033)", which is all or nothing. The quant review (#644) found that exposure can't follow the regime, for example lowering `max_exposure` in a correction, because limits are evaluated with `param` only (`runtime.py:345`, `:517`; `document.py:547`, `:390`).
