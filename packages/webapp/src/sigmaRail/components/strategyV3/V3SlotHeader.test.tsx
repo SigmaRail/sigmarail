@@ -1,7 +1,7 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import { render, screen, within } from "@testing-library/react";
-import { RECORDS_INDEX, V3SlotHeader } from "./V3SlotHeader";
+import { V3SlotHeader } from "./V3SlotHeader";
 import { V3StrategyEditor } from "./V3StrategyEditor";
 import type { V3Authoring, V3Document, V3SlotKey } from "./v3Document";
 
@@ -74,7 +74,7 @@ describe("V3SlotHeader (ADR 0054 rule 1, ADR 0081, #656)", () => {
     }
   });
 
-  it.each(SLOTS)("%s lists every served fixed behaviour with its records", (slot) => {
+  it.each(SLOTS)("%s lists every served fixed behaviour, without record citations", (slot) => {
     const box = within(renderHeader(slot)).getByRole("complementary", { name: "What SigmaRail does on its own" });
     const items = within(box).getAllByRole("listitem");
     const fixed = served(slot).fixed!;
@@ -82,11 +82,9 @@ describe("V3SlotHeader (ADR 0054 rule 1, ADR 0081, #656)", () => {
     expect(items).toHaveLength(fixed.length);
     items.forEach((item, i) => {
       const fact = fixed[i]!;
-      expect(item.textContent).toContain(fact.text);
+      expect(item.textContent).toBe(fact.text);
       expect(fact.records.length).toBeGreaterThan(0);
-      for (const record of fact.records) {
-        expect(within(item).getByRole("link", { name: `ADR ${record}` }).getAttribute("href")).toBe(RECORDS_INDEX);
-      }
+      expect(within(item).queryByRole("link")).toBeNull();
     });
   });
 
@@ -99,7 +97,7 @@ describe("V3SlotHeader (ADR 0054 rule 1, ADR 0081, #656)", () => {
     };
     const header = renderHeader("risk", { authoring: changed });
     expect(within(header).getByText("Served question?")).toBeTruthy();
-    expect(within(header).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Served fixed. (ADR 0081)"]);
+    expect(within(header).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Served fixed."]);
   });
 
   it("leaves out the question and fixed box when an older server sends neither", () => {

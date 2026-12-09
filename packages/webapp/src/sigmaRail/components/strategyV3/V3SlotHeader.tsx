@@ -2,9 +2,6 @@ import { cn } from "../../lib/utils";
 import { Learnable } from "../../learn/Learnable";
 import type { V3Authoring, V3Document, V3SlotKey } from "./v3Document";
 
-/** The design record index; a record id links here, as the Learn sidecar's do. */
-export const RECORDS_INDEX = "https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/README.md";
-
 /** Returned field names shown before "and N more". */
 const FIELDS_SHOWN = 8;
 
@@ -103,19 +100,7 @@ export function V3SlotHeader({ slot, authoring, doc }: V3SlotHeaderProps) {
           <ul className="list-disc space-y-1 pl-4">
             {fixed.map((item) => (
               <li key={item.id} data-fixed={item.id}>
-                {item.text}{" "}
-                <span className="whitespace-nowrap">
-                  (
-                  {item.records.map((record, i) => (
-                    <span key={record}>
-                      {i ? ", " : null}
-                      <a href={RECORDS_INDEX} target="_blank" rel="noreferrer" className="text-accent hover:underline">
-                        ADR {record}
-                      </a>
-                    </span>
-                  ))}
-                  )
-                </span>
+                {item.text}
               </li>
             ))}
           </ul>
