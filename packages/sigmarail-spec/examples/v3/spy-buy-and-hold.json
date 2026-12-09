@@ -12,8 +12,7 @@
   },
   "defs": {},
   "schedule": {
-    "decide": "before_open",
-    "minutes": 30
+    "decide": "at_close"
   },
   "universe": {
     "query": {

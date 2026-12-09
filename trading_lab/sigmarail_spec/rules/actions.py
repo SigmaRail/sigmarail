@@ -383,10 +383,12 @@ class OrderAction(Action):
         "only buy: Check requires order.side = \"buy\" in the rule's condition."))
     session: fx.OrderSession = Field(**text(
         "When it works", "text",
-        "open: a market order fills at the session's open. day: a limit, stop or stop_limit order works the "
-        "whole session and is judged on that session's daily bar (open, high, low, close). The schema also "
-        "accepts market at the close and limit at the open or close, but Check refuses them: the runtime "
-        "doesn't place them yet."))
+        "open: a market order fills at the next open: the same session's under Trade at the open, the next "
+        "session's under Trade at the close. close: a market order fills at the decision session's close, "
+        "only under Trade at the close. day: a limit, stop or stop_limit order works one whole session, the "
+        "next one under Trade at the close, and is judged on that session's daily bar (open, high, low, "
+        "close). The schema also accepts limit at the open or close, and market at the close under Trade at "
+        "the open, but Check refuses them: the runtime doesn't place them yet."))
     limit: Expr | None = Field(default=None, **text(
         "Limit price", "price",
         "The worst price the order should get, as traded. A buy limit fills if the day's low reaches it, at "
@@ -408,7 +410,9 @@ class OrderAction(Action):
         "the position is sold, or a Risk set_stop moves it from the next session. It sells when the day's "
         "low reaches it, at the stop, or at the open if the open is already below it; the run's slippage is "
         "added on top. It can fill in the entry's own session: when the daily bar can't tell which came "
-        "first, it is assumed to fill and the report marks it. Use it only on buys."))
+        "first, it is assumed to fill and the report marks it. Under Trade at the close, an entry filled at "
+        "the close starts its stop on the next session, so it can't fill in the entry's own session. Use it "
+        "only on buys."))
     numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (
         NumericInput("limit", RAW_PRICE), NumericInput("stop", RAW_PRICE), NumericInput("attach_stop", RAW_PRICE),
     )

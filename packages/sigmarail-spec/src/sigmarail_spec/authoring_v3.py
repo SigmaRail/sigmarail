@@ -121,6 +121,8 @@ def _add_text(out: dict[str, Any], info: Any) -> None:
         out["unit"] = extra["unit"]
     if info.description:
         out["meaning"] = info.description
+    if extra.get("values"):
+        out["value_text"] = [{"value": v, **t} for v, t in extra["values"].items()]  # ADR 0096
 
 
 def _add_bounds(out: dict[str, Any], info: Any) -> None:
