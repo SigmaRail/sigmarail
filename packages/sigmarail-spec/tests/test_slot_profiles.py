@@ -15,7 +15,7 @@ import pytest
 
 from sigmarail_spec.authoring_v3 import v3_authoring
 from sigmarail_spec.rules import SLOT_RULES, SLOTS
-from sigmarail_spec.rules.slot_profiles import profile_json
+from sigmarail_spec.rules.slot_profiles import RULES_RUN, profile_json
 
 ROOT = Path(__file__).resolve().parents[1]
 ADR_DIR = ROOT.parents[1] / "docs" / "adr"
@@ -26,6 +26,7 @@ _NOT_FOR_A_PERSON = re.compile(r"#\d+|\bADR\b|\b0\d{3}\b")
 
 def _texts(slot):
     p = SLOT_RULES[slot].profile
+    yield RULES_RUN
     yield p.does
     yield p.rules_run
     for i in p.inputs:
