@@ -386,7 +386,8 @@ ALLOWED: dict[tuple[str, str], dict[str, str]] = {
     ("execution", "limit_for_the_day"): {"99": "the what-if's chosen limit", "21": "a recipe's average"},
     # A dated illustration from the live funnel, not the run: the counts move every session, so
     # the text names the session they are true for (DATED below) and each number is listed here.
-    ("universe", "funnel"): {"200": "an example field's window", "4": "the illustration's date",
+    ("universe", "funnel"): {"200": "an example field's window", "20": "the condition field's window",
+                             "4": "the illustration's date",
                              "2026": "the illustration's date", "442": "the dated session's matched count",
                              "50": "the worked example's Keep the top limit",
                              "10,000,000": "the condition's threshold, as written",
