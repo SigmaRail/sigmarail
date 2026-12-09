@@ -361,6 +361,14 @@ def test_an_entry_during_the_session_still_assumes_its_stop(harness):
     assert (stop_fill["price"], stop_fill["assumed"]) == (96.0, True)
 
 
+def test_a_limit_entry_during_the_session_records_its_stop_as_a_known_fill(harness):
+    """ADR 0028 rule 4 (amended, #818): the protection reads the entry's order type."""
+    algorithm = _algorithm(harness)
+    event, stop_fill = _filled_entry(harness, algorithm, "limit_day", 0.0, DailyBar(98, 102, 95, 97), limit=97.0)
+    assert event.FillPrice == 97.0
+    assert (stop_fill["price"], stop_fill["assumed"]) == (96.0, False)
+
+
 # --- after a live restart (#224 review, round 2) -----------------------------------------------
 
 

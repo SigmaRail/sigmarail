@@ -549,7 +549,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             at_open = record.get("entry_at_open")
             if at_open is None:
                 at_open = record["order_type"] == "moo"
-            entry_fill = daily_fills.attached_stop_in_entry_bar(stop, bool(at_open), bar[1])
+            entry_fill = daily_fills.attached_stop_in_entry_bar(stop, bool(at_open), bar[1], record["order_type"])
         ticket = self.StopMarketOrder(symbol, -held, stop, False, f"v3:attach_stop:{record['order_id']}")
         order_id = int(ticket.OrderId)
         if order_id <= 0:
