@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (2026-11-30, #90)
 - **Date:** 2026-11-30
+- **Amended:** 2026-12-09 (#807, #781), rule 6, live: a sale that would close the position is sent only after the broker confirms the attached stop's cancel. If the broker reports that the stop filled instead, the sale isn't sent and the trace records `stop_filled_first`. This closes the live double sale of #807, where a market exit and a stop whose cancel was still pending both filled at the open. It doesn't close #781's gap (no stop while a full sell limit rests); a one-cancels-other pair for that, and an attached take-profit (#767), are LATER until the live brokerage's OCO support is confirmed. A clarification of how rule 6 cancels; accepted by the Lead 2026-12-09 (ADR 0065 rule 8)
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.6 (Execution). Extends 0015; keeps 0011's daily decisions.
 
 ## Decision
