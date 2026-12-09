@@ -14,7 +14,7 @@
 
    - The schedule is in the document and its hash, so a run's timing is always known from its document (principle 6). Runs made before this record are `before_open`.
    - `minutes` stays required for `before_open` (minutes before the open, 30 only, per 0080 rule 2). It is not given under `at_close`: backtests decide on the stored close, and live's decision time is the platform's (#819). Check refuses `minutes` under `at_close` (amending 0080 rule 2). Making it optional is a widening; existing documents are unchanged.
-   - `at_close` is a daily decision at a new time, not the intraday decision that [0056](0056-intraday-evaluation.md) reserves, and [0011](0011-v1-scope.md)'s daily cadence holds.
+   - `at_close` is a daily decision at a new time, not the intraday decision that [0056](0056-v1-scope-intraday-timing-and-snaptrade.md) reserves, and [0011](0011-version-1-scope.md)'s daily cadence holds.
 2. **Orders under `at_close`.** An order's session is read from the decision:
    - `market` at `close` is a market-on-close order at D's close. Check's runtime refusal list (`RUNTIME_ORDERS`, 0080 rule 1) allows it under `at_close` only; the order table already accepts it. It fills at D's stored close, with the run's costs and slippage on top (0007). Market fills aren't capped (0087 rule 1).
    - `market` at `open` is the next session's open, D+1.
