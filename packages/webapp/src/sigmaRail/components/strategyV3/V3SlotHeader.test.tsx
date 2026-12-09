@@ -1,6 +1,8 @@
 import { readFileSync } from "fs";
 import { join } from "path";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { LearnProvider, useLearn } from "../../learn/LearnProvider";
+import { learnContentFromSpec, specTeachingFromAuthoring } from "../../learn/specContent";
 import { V3SlotHeader } from "./V3SlotHeader";
 import { V3StrategyEditor } from "./V3StrategyEditor";
 import type { V3Authoring, V3Document, V3SlotKey } from "./v3Document";
@@ -76,6 +78,11 @@ describe("V3SlotHeader (ADR 0054 rule 1, ADR 0081, #656)", () => {
 
   it.each(SLOTS)("%s lists every served fixed behaviour, without record citations", (slot) => {
     const box = within(renderHeader(slot)).getByRole("complementary", { name: "What SigmaRail does on its own" });
+    // One line, with the count; without Learn it opens the list in place (#715 C7).
+    const line = within(box).getByTestId("fixed-line");
+    expect(line.textContent).toContain(`What SigmaRail does on its own (${served(slot).fixed!.length})`);
+    expect(within(box).queryAllByRole("listitem")).toHaveLength(0);
+    fireEvent.click(line);
     const items = within(box).getAllByRole("listitem");
     const fixed = served(slot).fixed!;
     expect(fixed.length).toBeGreaterThan(0);
@@ -97,7 +104,32 @@ describe("V3SlotHeader (ADR 0054 rule 1, ADR 0081, #656)", () => {
     };
     const header = renderHeader("risk", { authoring: changed });
     expect(within(header).getByText("Served question?")).toBeTruthy();
+    fireEvent.click(within(header).getByTestId("fixed-line"));
     expect(within(header).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Served fixed."]);
+  });
+
+  it("with Learn, the one line turns Learn on and opens the slot's topic instead (#715 C7)", () => {
+    const content = learnContentFromSpec(specTeachingFromAuthoring(authoring));
+    let opened: string | undefined;
+    let on = false;
+    function Probe() {
+      const learn = useLearn();
+      opened = learn?.entry?.topic;
+      on = Boolean(learn?.enabled);
+      return null;
+    }
+    render(
+      <LearnProvider content={content} storage={null} initialEnabled={false}>
+        <V3SlotHeader slot="risk" authoring={authoring} doc={example} />
+        <Probe />
+      </LearnProvider>,
+    );
+    const line = screen.getByTestId("fixed-line");
+    expect(line.textContent).toMatch(/›$/);
+    fireEvent.click(line);
+    expect(on).toBe(true);
+    expect(opened).toBe("slot:risk");
+    expect(screen.queryAllByRole("listitem")).toHaveLength(0);
   });
 
   it("leaves out the question and fixed box when an older server sends neither", () => {

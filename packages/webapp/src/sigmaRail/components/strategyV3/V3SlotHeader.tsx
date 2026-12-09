@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { cn } from "../../lib/utils";
 import { Learnable } from "../../learn/Learnable";
+import { useLearn } from "../../learn/LearnProvider";
 import type { V3Authoring, V3Document, V3SlotKey } from "./v3Document";
 
 /** Returned field names shown before "and N more". */
@@ -90,23 +92,49 @@ export function V3SlotHeader({ slot, authoring, doc }: V3SlotHeaderProps) {
         </Learnable>
       </section>
 
-      {fixed.length ? (
-        <Learnable topic={`slot:${slot}`} id={`fixed:${slot}`}>
-        <aside
-          aria-label="What SigmaRail does on its own"
-          className="space-y-1 rounded-md bg-surface-sunk p-2.5 text-[11px] text-ink-muted"
-        >
-          <h4 className="font-semibold text-ink">What SigmaRail does on its own</h4>
-          <ul className="list-disc space-y-1 pl-4">
-            {fixed.map((item) => (
-              <li key={item.id} data-fixed={item.id}>
-                {item.text}
-              </li>
-            ))}
-          </ul>
-        </aside>
-        </Learnable>
-      ) : null}
+      {fixed.length ? <FixedLine slot={slot} fixed={fixed} /> : null}
     </header>
+  );
+}
+
+/**
+ * What SigmaRail does on its own, as one line that opens the slot's Learn topic, which lists each
+ * behaviour with its records (#715 C7): the rules come first on the page. Without Learn, or
+ * with no served topic for the slot, the line opens the list in place.
+ */
+function FixedLine({ slot, fixed }: { slot: V3SlotKey; fixed: { id: string; text: string }[] }) {
+  const learn = useLearn();
+  const [open, setOpen] = useState(false);
+  const inLearn = Boolean(learn?.topic(`slot:${slot}`)?.fixed?.length);
+  return (
+    <Learnable topic={`slot:${slot}`} id={`fixed:${slot}`}>
+    <aside aria-label="What SigmaRail does on its own" className="text-[11px] text-ink-muted">
+      <button
+        type="button"
+        data-testid="fixed-line"
+        aria-expanded={inLearn ? undefined : open}
+        className="rounded font-semibold text-ink-muted hover:text-ink focus:outline-none focus:ring-1 focus:ring-accent"
+        onClick={() => {
+          if (inLearn && learn) {
+            learn.setEnabled(true);
+            learn.open(`slot:${slot}`);
+          } else {
+            setOpen((v) => !v);
+          }
+        }}
+      >
+        What SigmaRail does on its own ({fixed.length}) {inLearn ? "›" : open ? "▾" : "▸"}
+      </button>
+      {!inLearn && open ? (
+        <ul className="mt-1 list-disc space-y-1 rounded-md bg-surface-sunk p-2.5 pl-6">
+          {fixed.map((item) => (
+            <li key={item.id} data-fixed={item.id}>
+              {item.text}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </aside>
+    </Learnable>
   );
 }
