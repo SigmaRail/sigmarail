@@ -3,6 +3,8 @@ import { authenticatedFetch } from "../api/authenticatedFetch";
 import { RuntimeStatus } from "./RuntimeStatus";
 
 jest.mock("../api/authenticatedFetch", () => ({ authenticatedFetch: jest.fn() }));
+let mockCurrentUser: { id: string } | null = { id: "u1" };
+jest.mock("@sb/webapp-api-client/providers", () => ({ useCommonQuery: () => ({ data: { currentUser: mockCurrentUser } }) }));
 
 const build = { revision: "abc123", branch: "feat/x", source_tree: "/repo" };
 const api = { ...build, container: "api", image: "img", ports: { container: "5000", published: "5001" }, tailscale: { host: "h", port: "1", target: "t" } };
@@ -17,7 +19,22 @@ function serve(apiIdentity: object, uiIdentity: object) {
 }
 
 describe("RuntimeStatus (#715 C9)", () => {
-  afterEach(() => (authenticatedFetch as jest.Mock).mockReset());
+  afterEach(() => {
+    (authenticatedFetch as jest.Mock).mockReset();
+    mockCurrentUser = { id: "u1" };
+  });
+
+  it("waits for the signed-in user before reading, so it never races the user query's token refresh", async () => {
+    serve(api, ui);
+    mockCurrentUser = null;
+    const { rerender } = render(<RuntimeStatus />);
+    expect(authenticatedFetch).not.toHaveBeenCalled();
+    mockCurrentUser = { id: "u1" };
+    rerender(<RuntimeStatus />);
+    await waitFor(() => expect(authenticatedFetch).toHaveBeenCalledTimes(2));
+    rerender(<RuntimeStatus />);
+    expect(authenticatedFetch).toHaveBeenCalledTimes(2);
+  });
 
   it("reads the identity once on load and shows a quiet Build while UI and API match", async () => {
     serve(api, ui);

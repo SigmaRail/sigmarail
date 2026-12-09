@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
+import { useCommonQuery } from "@sb/webapp-api-client/providers";
 import { authenticatedFetch } from "../api/authenticatedFetch";
 
 type BuildIdentity = { revision: string; branch: string; source_tree: string };
@@ -45,7 +46,15 @@ export function RuntimeStatus() {
   const [ui, setUi] = useState<UiRuntimeIdentity | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // Read only once the signed-in user is known. On load the user query may be refreshing an
+  // expired access token; a second request refreshing at the same moment reuses the refresh token
+  // that the first just rotated out, fails, and signs the user out.
+  const { data: common } = useCommonQuery();
+  const signedIn = Boolean((common?.currentUser as { id?: string } | null | undefined)?.id);
+  const asked = useRef(false);
   useEffect(() => {
+    if (!signedIn || asked.current) return;
+    asked.current = true;
     let current = true;
     const fetchIdentity = async <T,>(url: string) => {
       const response = await authenticatedFetch(url, { headers: { Accept: "application/json" } });
@@ -61,7 +70,7 @@ export function RuntimeStatus() {
       })
       .catch((reason: unknown) => { if (current) setError(reason instanceof Error ? reason.message : "Runtime identity unavailable"); });
     return () => { current = false; };
-  }, []);
+  }, [signedIn]);
 
   const identityKnown = Boolean(api?.branch && ui?.branch && api.branch !== "unknown" && ui.branch !== "unknown");
   const differ = identityKnown && api!.branch !== ui!.branch;

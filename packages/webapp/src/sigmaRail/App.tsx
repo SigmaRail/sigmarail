@@ -199,7 +199,8 @@ function LearnHost({ children }: { children: ReactNode }) {
   const exampleRunQuery = useQuery({
     queryKey: ["learn-example-run", EXAMPLE_WALK_STRATEGY],
     queryFn: () => exampleRunThatLoads(EXAMPLE_WALK_STRATEGY),
-    enabled: learnOn,
+    // Only once the user is known, so it can't race the user query's token refresh on load.
+    enabled: learnOn && Boolean(userId),
     staleTime: 5 * 60_000,
   });
   const content = useMemo(
