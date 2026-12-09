@@ -444,7 +444,7 @@ class Allocation(_Model):
         "its planned size: candidates are bought in order, and the first that doesn't fit is skipped with every "
         "candidate after it. scale buys them all, each shrunk by the same factor, so each risks less than "
         "planned. Holdings are never scaled. With 30% room and new targets of 20%, 15% and 5%, scale buys 15%, "
-        "11.25% and 3.75%; skip buys the 20% and skips the other two."))
+        "11.25% and 3.75%; skip buys the 20%, then skips the 15% and the 5%, though the 5% would fit."))
     groups: list[GroupLimit] | None = Field(default=None, min_length=1, **_text(
         "Group limits", "text",
         "Optional limits per group of stocks, such as at most 2 positions or 30% of equity in one sector. "
