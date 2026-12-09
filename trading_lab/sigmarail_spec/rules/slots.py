@@ -65,6 +65,12 @@ SLOT_RULES: MappingProxyType[Slot, SlotRules] = MappingProxyType({
                 "slots can still read it.",
                 ("0013",),
             ),
+            FixedBehaviour(
+                "leaving_sells_nothing",
+                "A stock leaving the universe sells nothing: a holding stays until a Portfolio or Risk rule "
+                "sells it.",
+                ("0013", "0081"),
+            ),
         ),
     ),
     "alpha": SlotRules(
@@ -77,8 +83,9 @@ SLOT_RULES: MappingProxyType[Slot, SlotRules] = MappingProxyType({
             FixedBehaviour(
                 "insight_lifetime",
                 "An insight lives period_days decisions, rounded half to even (2.5 gives 2), at least one, "
-                "counting the one that made it; it carries over until then. When it ends, or the symbol "
-                "leaves the universe, nothing is sold.",
+                "counting the one that made it; it carries over until then, even if the symbol leaves the "
+                "universe, and when it ends nothing is sold. While it lives, the stock stays a Portfolio "
+                "candidate even on sessions the setup no longer holds.",
                 ("0081",),
             ),
             FixedBehaviour(
@@ -98,7 +105,8 @@ SLOT_RULES: MappingProxyType[Slot, SlotRules] = MappingProxyType({
             FixedBehaviour(
                 "allocation_order",
                 "Allocation keeps holdings first, then adds new candidates in Candidate order. Ties go to "
-                "the ticker that comes first A–Z.",
+                "the ticker that comes first A–Z. Limits only restrain new buying: allocation never sells a "
+                "holding down to a limit.",
                 ("0013",),
             ),
             FixedBehaviour(
@@ -163,11 +171,14 @@ SLOT_RULES: MappingProxyType[Slot, SlotRules] = MappingProxyType({
         frozenset({"order", "row", "acct"}) | COMMON_NAMESPACES,
         frozenset({"order"}),
         "not runnable: every target must match a rule",
-        "Which order carries out each change to a position?",
+        "How does each change reach the market: which order, when, and at what price?",
         (
             FixedBehaviour(
                 "whole_shares",
-                "A weight target becomes whole shares, rounded down: weight × equity ÷ the data date's close.",
+                "A weight target becomes whole shares, rounded down: weight × equity ÷ the data date's close. "
+                "The order fills at a later price, so a gap at the open changes its cost. Buying power is "
+                "checked only at submission, at that close, so a gap-up buy still fills in full and cash can "
+                "dip below zero.",
                 ("0081",),
             ),
             FixedBehaviour(
@@ -194,7 +205,9 @@ SLOT_RULES: MappingProxyType[Slot, SlotRules] = MappingProxyType({
             ),
             FixedBehaviour(
                 "pending_order_skipped",
-                "A symbol with a pending order gets no new order.",
+                "A symbol with an order still open at the broker gets no new order. In a backtest every "
+                "order ends before the next decision, so this happens only live; an attached stop doesn't "
+                "count.",
                 ("0081",),
             ),
         ),

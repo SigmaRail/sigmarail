@@ -35,6 +35,14 @@
           "records": [
             "0013"
           ]
+        },
+        {
+          "id": "leaving_sells_nothing",
+          "text": "A stock leaving the universe sells nothing: a holding stays until a Portfolio or Risk rule sells it.",
+          "records": [
+            "0013",
+            "0081"
+          ]
         }
       ]
     },
@@ -57,7 +65,7 @@
       "fixed": [
         {
           "id": "insight_lifetime",
-          "text": "An insight lives period_days decisions, rounded half to even (2.5 gives 2), at least one, counting the one that made it; it carries over until then. When it ends, or the symbol leaves the universe, nothing is sold.",
+          "text": "An insight lives period_days decisions, rounded half to even (2.5 gives 2), at least one, counting the one that made it; it carries over until then, even if the symbol leaves the universe, and when it ends nothing is sold. While it lives, the stock stays a Portfolio candidate even on sessions the setup no longer holds.",
           "records": [
             "0081"
           ]
@@ -97,7 +105,7 @@
       "fixed": [
         {
           "id": "allocation_order",
-          "text": "Allocation keeps holdings first, then adds new candidates in Candidate order. Ties go to the ticker that comes first A–Z.",
+          "text": "Allocation keeps holdings first, then adds new candidates in Candidate order. Ties go to the ticker that comes first A–Z. Limits only restrain new buying: allocation never sells a holding down to a limit.",
           "records": [
             "0013"
           ]
@@ -202,11 +210,11 @@
         "order"
       ],
       "no_match": "not runnable: every target must match a rule",
-      "question": "Which order carries out each change to a position?",
+      "question": "How does each change reach the market: which order, when, and at what price?",
       "fixed": [
         {
           "id": "whole_shares",
-          "text": "A weight target becomes whole shares, rounded down: weight × equity ÷ the data date's close.",
+          "text": "A weight target becomes whole shares, rounded down: weight × equity ÷ the data date's close. The order fills at a later price, so a gap at the open changes its cost. Buying power is checked only at submission, at that close, so a gap-up buy still fills in full and cash can dip below zero.",
           "records": [
             "0081"
           ]
@@ -241,7 +249,7 @@
         },
         {
           "id": "pending_order_skipped",
-          "text": "A symbol with a pending order gets no new order.",
+          "text": "A symbol with an order still open at the broker gets no new order. In a backtest every order ends before the next decision, so this happens only live; an attached stop doesn't count.",
           "records": [
             "0081"
           ]
