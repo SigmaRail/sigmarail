@@ -179,7 +179,7 @@ export function V3StrategyEditor({
           {"rules" in doc.risk ? (
             <>
               <p className="text-[11px] text-ink-muted">
-                Stops are raw traded prices. Execution enforces them only through a rule you write.
+                Stops are raw traded prices. A stop sells nothing on its own: a Risk rule must compare the price with it, unless the entry carried an attached stop.
               </p>
               {rulesEditor("risk")}
             </>
