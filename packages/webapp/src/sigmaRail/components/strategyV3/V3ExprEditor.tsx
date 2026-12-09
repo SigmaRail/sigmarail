@@ -220,7 +220,13 @@ function ExprForm({ value, onChange, expect, namespaces, authoring, doc, label, 
         if (field.kind === "expr") {
           return (
             <span key={field.name} className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1">
-              {meta.fields.length > 1 ? <span className="text-[10px] text-ink-muted">{field.name}</span> : null}
+              {/* An operand's name ("left", "right") is styled apart from a field's caption, and stacked
+                  below 1280 px it gets its own line with room above, so the caption before it doesn't run on (#688 review). */}
+              {meta.fields.length > 1 ? (
+                <span className="text-[9px] font-semibold uppercase tracking-wide text-ink-faint max-xl:basis-full max-xl:pt-2" data-testid="operand-label">
+                  {field.name}
+                </span>
+              ) : null}
               <V3ExprEditor {...childProps} path={childPath} label={field.name} value={current as V3Expr | null} onChange={update} />
             </span>
           );
