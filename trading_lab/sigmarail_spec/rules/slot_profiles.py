@@ -2,8 +2,8 @@
 
 Studio's Learn sidecar and the MCP read these, and neither writes slot text of its own
 (principle 8). The text is the learning designer's final text for the slot pages, checked for
-runtime truth; it says what the code does (ADR 0082 rule 5). Text is plain Markdown: bold,
-inline code and bullet lists.
+runtime truth; it says what the code does (ADR 0082 rule 5). Text is a small Markdown subset that
+Studio renders: paragraphs, "- " lists, **bold**, *italic* and `code`; nothing else.
 
 - ``does``: the slot's first topic, under its question (ADR 0054 rule 1).
 - ``inputs``: what the slot's rules can use, in plain words, each with the namespaces it means.
@@ -221,7 +221,11 @@ PROFILES: dict[str, SlotProfile] = {
 }
 
 
-def profile_json(profile: SlotProfile) -> dict:
+#: The headings of the parts every slot shares; ``{slot}`` is the slot's name (ADR 0090 rule 7).
+TITLES = {"does": "What {slot} does", "inputs": "What your rules can use", "rules_run": "How rules run"}
+
+
+def profile_json(profile: SlotProfile, slot: str) -> dict:
     """A profile as served: ``v3_authoring().slots[].profile`` (ADR 0090 rule 1)."""
 
     def item(i: ProfileItem) -> dict:
@@ -229,6 +233,7 @@ def profile_json(profile: SlotProfile) -> dict:
                 "rules": list(i.rules), "records": list(i.records), "run": i.run or None}
 
     return {
+        "titles": {part: title.format(slot=slot.capitalize()) for part, title in TITLES.items()},
         "does": profile.does,
         "inputs": [{"id": i.id, "text": i.text, "namespaces": list(i.namespaces)} for i in profile.inputs],
         "capabilities": [item(i) for i in profile.capabilities],
@@ -239,4 +244,4 @@ def profile_json(profile: SlotProfile) -> dict:
     }
 
 
-__all__ = ["PROFILES", "RULES_RUN", "RUN_NOTE", "ProfileInput", "ProfileItem", "SlotProfile", "profile_json"]
+__all__ = ["PROFILES", "RULES_RUN", "RUN_NOTE", "TITLES", "ProfileInput", "ProfileItem", "SlotProfile", "profile_json"]

@@ -186,7 +186,7 @@ def v3_authoring() -> dict[str, Any]:
                     {"id": f.id, "text": f.text, "records": list(f.records)} for f in SLOT_RULES[slot].fixed
                 ],
                 # ADR 0090: what the slot does, what its rules can use and do, and what comes out.
-                "profile": profile_json(SLOT_RULES[slot].profile) if SLOT_RULES[slot].profile else None,
+                "profile": profile_json(SLOT_RULES[slot].profile, slot) if SLOT_RULES[slot].profile else None,
             }
             for slot in SLOTS
         ],

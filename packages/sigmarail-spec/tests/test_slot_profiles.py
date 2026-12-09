@@ -99,4 +99,20 @@ def test_every_profile_record_is_accepted():
 def test_authoring_serves_the_profile():
     served = {s["slot"]: s for s in v3_authoring()["slots"]}
     for slot in SLOTS:
-        assert served[slot]["profile"] == profile_json(SLOT_RULES[slot].profile)
+        assert served[slot]["profile"] == profile_json(SLOT_RULES[slot].profile, slot)
+
+
+# What Studio's sidecar renders: paragraphs, "- " lists, **bold**, *italic* and `code`.
+_NOT_RENDERED = re.compile(r"^[ \t]*(#|>|\d+[.)] |\* |\+ )|^[ \t]+- |\]\(|\||<[a-z/]|^```", re.M)
+
+
+@pytest.mark.parametrize("slot", SLOTS)
+def test_text_keeps_to_what_studio_renders(slot):
+    for text in _texts(slot):
+        assert not _NOT_RENDERED.search(text or ""), f"{slot}: {text!r}"
+
+
+def test_shared_headings_are_served():
+    served = {s["slot"]: s for s in v3_authoring()["slots"]}
+    assert served["risk"]["profile"]["titles"] == {
+        "does": "What Risk does", "inputs": "What your rules can use", "rules_run": "How rules run"}

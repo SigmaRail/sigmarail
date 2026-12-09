@@ -46,6 +46,11 @@
         }
       ],
       "profile": {
+        "titles": {
+          "does": "What Universe does",
+          "inputs": "What your rules can use",
+          "rules_run": "How rules run"
+        },
         "does": "Universe builds today's watchlist. A screen picks stocks from the market data, then your rules look at each one and keep or drop it. The stocks it keeps are the only new candidates the later slots see. Stocks you already hold are looked at anyway.",
         "inputs": [
           {
@@ -250,6 +255,11 @@
         }
       ],
       "profile": {
+        "titles": {
+          "does": "What Alpha does",
+          "inputs": "What your rules can use",
+          "rules_run": "How rules run"
+        },
         "does": "Alpha looks at each watchlist stock, and each one you hold, and flags the ones your setup rule matches. A flag doesn't buy anything: it makes the stock a candidate for Portfolio for a few days.",
         "inputs": [
           {
@@ -488,6 +498,11 @@
         }
       ],
       "profile": {
+        "titles": {
+          "does": "What Portfolio does",
+          "inputs": "What your rules can use",
+          "rules_run": "How rules run"
+        },
         "does": "Portfolio looks at each candidate and each holding, and sets how many shares or what share of the account to hold. Then the allocation fits the new buys into the room left, best candidates first.",
         "inputs": [
           {
@@ -794,6 +809,11 @@
         }
       ],
       "profile": {
+        "titles": {
+          "does": "What Risk does",
+          "inputs": "What your rules can use",
+          "rules_run": "How rules run"
+        },
         "does": "For each stock you hold, Risk can set or move its stop, sell some or all of it, keep it from being bought back for a while, and pause new buying for the whole account. Risk runs after Portfolio, only on stocks you already hold, and it changes what you hold; Execution then turns each change into an order.",
         "inputs": [
           {
@@ -1098,6 +1118,11 @@
         }
       ],
       "profile": {
+        "titles": {
+          "does": "What Execution does",
+          "inputs": "What your rules can use",
+          "rules_run": "How rules run"
+        },
         "does": "For every stock whose target differs from what you hold, Execution picks the order: at the open, a limit for the day, or a buy stop. It can also attach a protective stop to a buy.\n\n**Every change needs a rule, or the run stops.** Keep one rule that always matches, like the example's \"Market on open\".",
         "inputs": [
           {

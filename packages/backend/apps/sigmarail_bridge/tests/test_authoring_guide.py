@@ -219,4 +219,4 @@ def test_slot_profiles_come_from_the_spec():
 
     served = {s["slot"]: s for s in strategy_authoring()["slots"]}
     for slot, rules in SLOT_RULES.items():
-        assert served[slot]["profile"] == profile_json(rules.profile)
+        assert served[slot]["profile"] == profile_json(rules.profile, slot)
