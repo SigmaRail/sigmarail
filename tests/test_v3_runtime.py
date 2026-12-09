@@ -294,6 +294,8 @@ def test_exit_fraction_on_a_stale_holding_after_a_new_target_weight_is_placed_in
     rt, intents = _held_then_stale(doc)
 
     assert [(i.symbol, i.quantity) for i in intents] == [("SPY", -95)]
+    # #762: sized in shares from the position, so the intent records no weight.
+    assert (intents[0].reason["target_weight"], intents[0].reason["target_quantity"]) == (None, 95)
     assert rt.records[-1]["unsized"] == [{
         "symbol": "SPY", "target_weight": 0.5,
         "reason": "no price for the data date to convert a weight to shares; exit_fraction sized from the position instead"}]
@@ -343,6 +345,16 @@ def test_a_later_exit_replaces_an_earlier_share_target():
     assert rt.records[-1]["allocation"]["targets"] == {"SPY": 0.0}
     assert [(i.symbol, i.quantity, i.reason["target_quantity"]) for i in intents] == [("SPY", -190, 0)]
 
+
+def test_a_later_share_target_replaces_an_earlier_target_weight():
+    # The other order: the share target applies last, so the order follows the 10 shares.
+    doc = _retarget_held({"type": "target_weight", "weight": {"type": "lit", "value": 0.5}})
+    doc["portfolio"]["rules"].append({"id": "p3", "label": "Later share target",
+                                      "when": {"type": "ref", "ns": "pos", "field": "is_open"}, "then": [SHARE_TARGET]})
+    _, _, intents = _buy_then_decide(doc)
+    assert [(i.symbol, i.quantity) for i in intents] == [("SPY", -180)]
+    assert intents[0].reason["target_weight"] is None
+    assert intents[0].reason["target_quantity"] == 10
 
 def test_a_risk_exit_sized_in_shares_records_no_target_weight():
     # #762: no slot decided a weight; the intent names the share target only.
