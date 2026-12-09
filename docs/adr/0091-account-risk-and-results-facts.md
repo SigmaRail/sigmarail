@@ -1,6 +1,6 @@
 # 0091. Rules read open risk, the account's recent return and the losing streak
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-08), by the Lead (ADR 0065 rule 8): additions only, scope-critic and spec-checker clean, reviewed by the Risk reviewer on #761.
 - **Date:** 2026-12-08
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.2 (namespaces). Adds state fields, as [0012](0012-strategy-state.md) requires; `pos.stop` and `pos.entry_price` are 0012's. Builds on [0033](0033-market-regime-and-drawdown-pause.md) (`acct.drawdown`) and [0015](0015-timing-price-basis-stops.md) (timing).
 - **Need:** #33 M3, the all-slots MVP (#267), through the Risk rule design pass (#761, gap ranks 1 and 3). Five of the 22 decisions a growth trader's risk management makes can't be written today:
@@ -52,5 +52,5 @@ Rejected alternatives:
 
 - **Spec:** six fields in the field catalogs: `pos.open_risk`, `acct.open_risk`, `acct.last_session_return`, `acct.week_return`, `acct.loss_streak` and `sym.last_trade_return`. Each has a title, a unit (`fraction` or `count`) and a meaning (0082). Generated schemas and the LEAN subset are regenerated.
 - **Runtime:** the state book computes them at each decision as defined. Each field gets one focused test on a synthetic run. The week anchor is tested across a week boundary and a holiday Monday.
-- **Teaching:** the Risk profile (0090) adds open risk and the account results to Inputs. Limit #758 closes when this is built. Portfolio's write-up (#748) shows the E1 and E2 gates as recipes, for example `acct.open_risk + param.risk_pct <= param.max_heat` on an entry.
+- **Teaching:** the Risk profile (0090) adds open risk and the account results to Inputs. Limit #758 closes when this is built. Portfolio's write-up (#748) shows the E1 and E2 gates as recipes, for example `acct.open_risk + param.risk_pct <= param.max_heat` on an entry. A stop set exactly at the entry closes as a small loss after fees and adds to `acct.loss_streak`; teaching shows a cost buffer above the entry (`pos.entry_price × (1 + buffer)`), and no scratch band is added.
 - **Unchanged:** `acct.drawdown`, `pause_entries`, `cooldown`, the report's metrics (0089).
