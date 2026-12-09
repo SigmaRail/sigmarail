@@ -29,6 +29,11 @@ export function SpecText({ text, className, testId }: { text: string; className?
   );
 }
 
+/** One line of served text with its inline marks (bold, italic, code), e.g. a topic's summary. */
+export function SpecInline({ text }: { text: string }) {
+  return <>{inline(text)}</>;
+}
+
 const TOKEN = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*)/g;
 
 function inline(text: string): ReactNode[] {

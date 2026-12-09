@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useLearn } from "./LearnProvider";
-import { SpecText } from "./SpecText";
+import { SpecInline, SpecText } from "./SpecText";
 import type { LearnRecord } from "./types";
 
 const RECORDS = "https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/README.md";
@@ -222,7 +222,11 @@ export function LearnSidecar() {
           </p>
         ) : (
           <>
-            {topic.line ? <p data-testid="learn-line" className="text-ink-muted">{topic.line}</p> : null}
+            {topic.line ? (
+              <p data-testid="learn-line" className="text-ink-muted">
+                <SpecInline text={topic.line} />
+              </p>
+            ) : null}
             {topic.definition || entry.value ? (
               <section aria-label="Definition" className="space-y-1.5">
                 {topic.definition ? <SpecText text={topic.definition} className="space-y-1.5" testId="learn-definition" /> : null}

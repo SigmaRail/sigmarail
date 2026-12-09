@@ -66,6 +66,11 @@ describe("slot profiles as Learn topics (#810)", () => {
     expect(first.textContent).toBe("What your rules can use");
     fireEvent.click(within(topics).getByRole("button", { name: "Sort and keep the top" }));
     expect(screen.getByTestId("learn-note")).toHaveTextContent("behaved as written");
+    // A summary's code marks render as code, not as backquotes (#810 learning designer).
+    act(() => api!.open("slot:alpha.flag_life"));
+    const line = screen.getByTestId("learn-line");
+    expect(line.textContent).not.toContain("`");
+    expect(line.querySelector("code")!.textContent).toBe("period_days");
   });
 });
 

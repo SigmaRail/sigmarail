@@ -6,6 +6,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@sb/webapp-core/compon
 import { cn } from "../../lib/utils";
 import { Learnable } from "../../learn/Learnable";
 import { useLearn } from "../../learn/LearnProvider";
+import { SpecInline } from "../../learn/SpecText";
 import { exprValue } from "./v3LearnValues";
 import { V3DiagnosticList } from "./V3DiagnosticList";
 import { V3ExprEditor } from "./V3ExprEditor";
@@ -454,7 +455,11 @@ function BeforeRulesNote({ authoring }: { authoring: V3Authoring }) {
     ?.profile?.capabilities.find((c) => c.id === "sort_keep_top");
   if (!topic?.summary) return null;
   const id = `slot:universe.${topic.id}`;
-  const text = <span>{topic.summary}</span>;
+  const text = (
+    <span>
+      <SpecInline text={topic.summary} />
+    </span>
+  );
   return (
     <p data-testid="query-limit-note" className="pl-[5.5rem] text-[11px] text-ink-muted max-sm:pl-0">
       {learn ? (
