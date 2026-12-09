@@ -253,11 +253,11 @@ function ExprForm({ value, onChange, expect, namespaces, authoring, doc, label, 
                   ) : null}
                 </span>
                 );
-                // Each check of a rule's top-level all/any is a part of the rule (#684).
+                // Each test of a rule's top-level all/any is a part of the rule (#684).
                 return depth === 0 && CONNECTIVES.has(value.type) && item ? (
                   <Learnable
                     key={i}
-                    topic="glossary:check"
+                    topic="glossary:test"
                     id={itemPath}
                     value={(itemPath && view?.descriptions[itemPath]) || partText || fallbackDescription(item)}
                   >

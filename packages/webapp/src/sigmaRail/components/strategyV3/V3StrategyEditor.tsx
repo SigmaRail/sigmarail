@@ -335,6 +335,7 @@ function UniverseQueryEditor({
 
   return (
     <section aria-label="Universe query" className="space-y-3">
+      <Learnable topic="namespace:row" id="query" value={`from ${query.from}`}>
       <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">
         <button
           type="button"
@@ -348,6 +349,7 @@ function UniverseQueryEditor({
         </button>{" "}
         <span className="font-normal normal-case">from {query.from}</span>
       </h3>
+      </Learnable>
       {hidden ? (
         <p className="text-[12px] leading-snug text-ink [overflow-wrap:anywhere]" data-testid="query-summary">
           {querySummary(query, view?.descriptions ?? {})}

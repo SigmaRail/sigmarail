@@ -6,6 +6,7 @@ import { V3StrategyEditor } from "../components/strategyV3/V3StrategyEditor";
 import { documentForEditing, type V3Authoring, type V3Document } from "../components/strategyV3/v3Document";
 import { LearnProvider } from "./LearnProvider";
 import { learnContentFromSpec, specTeachingFromAuthoring } from "./specContent";
+import { exampleWalkTour } from "./tours";
 
 const SPEC = join(__dirname, "../../../../sigmarail-spec");
 const read = <T,>(path: string): T => JSON.parse(readFileSync(path, "utf-8")) as T;
@@ -16,13 +17,15 @@ const exprText = read<Record<string, Record<string, string>>>(join(SPEC, "tests/
 // What the running Studio serves: authoring's slot, field, action and namespace text.
 const SERVED = learnContentFromSpec(specTeachingFromAuthoring(authoring));
 // Test-only glossary text (ADR 0083's shape), standing in for #682.
-const GLOSSARY = ["slot", "rule", "condition", "action", "priority", "once", "check"].map((id) => ({ id, term: id, definition: `D-${id}`, records: [] }));
+const GLOSSARY = ["slot", "rule", "condition", "action", "priority", "once", "test"].map((id) => ({ id, term: id, definition: `D-${id}`, records: [] }));
 const WITH_GLOSSARY = learnContentFromSpec({ ...specTeachingFromAuthoring(authoring), glossary: GLOSSARY });
 
-function renderRisk(enabled: boolean, content = WITH_GLOSSARY) {
+type Tab = "universe" | "alpha" | "portfolio" | "risk" | "execution" | "settings";
+
+function renderRisk(enabled: boolean, content = WITH_GLOSSARY, tab: Tab = "risk") {
   return render(
     <LearnProvider content={content} storage={null} initialEnabled={enabled}>
-      <V3StrategyEditor doc={doc} onChange={() => undefined} authoring={authoring} diagnostics={[]} activeTab="risk" onTabChange={() => undefined} expressionDescriptions={exprText} />
+      <V3StrategyEditor doc={doc} onChange={() => undefined} authoring={authoring} diagnostics={[]} activeTab={tab} onTabChange={() => undefined} expressionDescriptions={exprText} />
     </LearnProvider>,
   );
 }
@@ -39,12 +42,12 @@ describe("Learn targets on the strategy editor (#684)", () => {
     expect(container.querySelector('[data-learn-id="rule:r0.priority"]')!.getAttribute("data-learn-value")).toBe("r0 has priority 40");
   });
 
-  it("with Learn off, shows a condition as its sentence; with Learn on, each check is a target", () => {
+  it("with Learn off, shows a condition as its sentence; with Learn on, each test is a target", () => {
     const off = renderRisk(false);
-    expect(off.container.querySelector('[data-learn="glossary:check"]')).toBeNull();
+    expect(off.container.querySelector('[data-learn="glossary:test"]')).toBeNull();
     off.unmount();
     const on = renderRisk(true);
-    const checks = [...on.container.querySelectorAll('[data-learn="glossary:check"]')]
+    const checks = [...on.container.querySelectorAll('[data-learn="glossary:test"]')]
       .filter((e) => e.getAttribute("data-learn-id")!.startsWith("risk.rules[id=r0]"))
       .map((e) => e.getAttribute("data-learn-value"));
     expect(checks).toEqual(["position stop is known", "position last_price is below position stop"]);
@@ -60,6 +63,32 @@ describe("Learn targets on the strategy editor (#684)", () => {
     for (const topic of ["field:pos.stop", "action:set_stop", "namespace:pos"]) expect(SERVED.topics[topic]!.definition).toBeTruthy();
     // No glossary is served yet (#682), so those parts make no target.
     expect(container.querySelector('[data-learn^="glossary:"]')).toBeNull();
+  });
+
+  it("has a target for every step of the example walk that is on the strategy editor (#715 C2)", () => {
+    const tour = exampleWalkTour({ home: "home", strategy: (tab) => `strategy/${tab}` });
+    const glossary = [...new Set(tour.steps.map((step) => step.topic).filter((t) => t.startsWith("glossary:")))].map((t) => {
+      const id = t.slice("glossary:".length);
+      return { id, term: id, definition: `D-${id}`, records: [] };
+    });
+    // Model text isn't served yet; give it here so every step's topic has text.
+    const models = tour.steps
+      .map((step) => step.topic)
+      .filter((t) => t.startsWith("model:"))
+      .map((t) => {
+        const [model, name] = t.slice("model:".length).split(".");
+        return { model: model!, name: name!, meaning: `M-${t}` };
+      });
+    const content = learnContentFromSpec({ ...specTeachingFromAuthoring(authoring), glossary, models });
+    const missing: string[] = [];
+    for (const step of tour.steps.filter((s) => s.route?.startsWith("strategy/"))) {
+      const tab = step.route!.slice("strategy/".length) as Tab;
+      const { container, unmount } = renderRisk(true, content, tab);
+      const esc = CSS.escape(step.target);
+      if (!container.querySelector(`[data-learn-id="${esc}"], [data-learn="${esc}"]`)) missing.push(`${tab}: ${step.target}`);
+      unmount();
+    }
+    expect(missing).toEqual([]);
   });
 
   it("splits a sentence into checks only when the parts match", () => {

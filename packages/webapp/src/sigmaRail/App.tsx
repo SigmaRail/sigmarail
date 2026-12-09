@@ -25,11 +25,14 @@ import { NameDialog } from "./components/NameDialog";
 import { HistoryNavigation } from "./components/HistoryNavigation";
 import { FieldPickerProvider } from "./components/workbench/FieldPickerProvider";
 import { fetchV3Authoring } from "./api/strategyV3";
+import { fetchGlossary } from "./api/glossary";
+import { fetchBacktestRuns } from "./api/backtests";
 import { LearnProvider } from "./learn/LearnProvider";
 import { LearnSurface } from "./learn/LearnSurface";
 import { learnContentFromSpec, specTeachingFromAuthoring } from "./learn/specContent";
+import { EXAMPLE_WALK_STRATEGY, exampleWalkTour, toursWithText } from "./learn/tours";
 import { useCommonQuery } from "@sb/webapp-api-client/providers";
-import { chartSearch, stockChartPath, stockFromPath, type ChartOrigin, stockPath, strategyIrIdFromPath, strategyPath, tabForPath, TAB_PATHS } from "./routes";
+import { backtestRunPath, chartSearch, stockChartPath, stockFromPath, type ChartOrigin, stockPath, strategyIrIdFromPath, strategyPath, tabForPath, TAB_PATHS } from "./routes";
 import { buildScreenerSearch, readScreenerState } from "./lib/screenerUrl";
 import { arrivalSelection, selectionAddress } from "./lib/screenerSelection";
 import { asOfDefaultNote, defaultAsOfDate } from "./lib/asOfDefault";
@@ -175,8 +178,10 @@ function TenantBoundSigmaRailApp() {
 
 /**
  * Learn mode for the whole Studio (#684), remembered per user. Its topics are the Spec text the
- * server serves on the authoring payload: slot questions and fixed behaviours, and field,
- * action and namespace text (ADR 0081, 0082). Studio adds none.
+ * server serves: slot questions and fixed behaviours, and field, action and namespace text on
+ * the authoring payload (ADR 0081, 0082), and the glossary (ADR 0083). Studio adds none.
+ * The example walk tour (#715 C2) keeps only the steps whose topic has served text, and ends at
+ * Execution when the example strategy has no run to show.
  */
 function LearnHost({ children }: { children: ReactNode }) {
   const { data: common } = useCommonQuery();
@@ -184,14 +189,36 @@ function LearnHost({ children }: { children: ReactNode }) {
   const userId = (common?.currentUser as { id?: string } | null | undefined)?.id ?? null;
   const location = useLocation();
   const navigate = useNavigate();
+  const generateLocalePath = useGenerateLocalePath();
   const authoringQuery = useQuery({ queryKey: ["strategy-v3-authoring"], queryFn: fetchV3Authoring, staleTime: Infinity });
+  const glossaryQuery = useQuery({ queryKey: ["sigmarail-glossary"], queryFn: fetchGlossary, staleTime: Infinity });
+  const exampleRunQuery = useQuery({
+    queryKey: ["learn-example-run", EXAMPLE_WALK_STRATEGY],
+    queryFn: async () => (await fetchBacktestRuns({ irId: EXAMPLE_WALK_STRATEGY, status: "done", limit: 1 }))[0]?.run_id ?? null,
+    staleTime: 5 * 60_000,
+  });
   const content = useMemo(
     () =>
-      learnContentFromSpec(authoringQuery.data ? specTeachingFromAuthoring(authoringQuery.data) : {}),
-    [authoringQuery.data],
+      learnContentFromSpec({
+        ...(authoringQuery.data ? specTeachingFromAuthoring(authoringQuery.data) : {}),
+        glossary: glossaryQuery.data,
+      }),
+    [authoringQuery.data, glossaryQuery.data],
   );
+  const tours = useMemo(() => {
+    const at = (path: string) => withLocalePath(generateLocalePath, path);
+    const strategy = strategyPath(EXAMPLE_WALK_STRATEGY);
+    const runId = exampleRunQuery.data;
+    const tour = exampleWalkTour({
+      home: at(`${strategy}?slot=universe`),
+      strategy: (tab) => at(`${strategy}?slot=${tab}`),
+      results: runId ? at(backtestRunPath(runId, "overview")) : undefined,
+      trades: runId ? at(backtestRunPath(runId, "trades")) : undefined,
+    });
+    return toursWithText([tour], content);
+  }, [content, exampleRunQuery.data, generateLocalePath]);
   return (
-    <LearnProvider content={content} userId={userId} route={location.pathname} navigate={navigate}>
+    <LearnProvider content={content} tours={tours} userId={userId} route={`${location.pathname}${location.search}`} navigate={navigate}>
       {children}
     </LearnProvider>
   );

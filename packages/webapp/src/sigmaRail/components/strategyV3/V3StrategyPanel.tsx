@@ -33,6 +33,7 @@ import { SpecLibraryModal } from "../workbench/SpecLibraryModal";
 import { StoredStrategyReadOnly } from "../workbench/StoredStrategyReadOnly";
 import { BacktestRunSetupDialog } from "../BacktestRunSetupDialog";
 import { V3ConflictPanel } from "./V3ConflictPanel";
+import { Learnable } from "../../learn/Learnable";
 import { V3NameInput } from "./V3NameInput";
 import { V3RunAfterBacktest } from "./V3RunAfterBacktest";
 import { V3UniverseResults } from "./V3UniverseResults";
@@ -793,14 +794,16 @@ export function V3StrategyPanel({
         <Card className="flex flex-col gap-1.5 px-3 py-2 shadow-none" data-testid="strategy-header">
           <div className="flex flex-wrap items-center gap-2">
             {doc && editable ? (
-              <V3NameInput
-                aria-label="Name of this strategy"
-                data-testid="strategy-name"
-                value={doc.name}
-                placeholder="Name this strategy"
-                onCommit={commitName}
-                className="min-w-[10rem] max-w-full flex-none rounded border border-transparent bg-transparent px-1.5 py-0.5 text-[15px] font-semibold text-ink [field-sizing:content] hover:border-line focus:border-accent focus:outline-none"
-              />
+              <Learnable topic="glossary:strategy" id={loaded?.ir_id ? `strategy:${loaded.ir_id}` : undefined} value={doc.name || undefined}>
+                <V3NameInput
+                  aria-label="Name of this strategy"
+                  data-testid="strategy-name"
+                  value={doc.name}
+                  placeholder="Name this strategy"
+                  onCommit={commitName}
+                  className="min-w-[10rem] max-w-full flex-none rounded border border-transparent bg-transparent px-1.5 py-0.5 text-[15px] font-semibold text-ink [field-sizing:content] hover:border-line focus:border-accent focus:outline-none"
+                />
+              </Learnable>
             ) : isLegacy && showBody && loaded ? (
               <h2 data-testid="strategy-name" className="min-w-0 truncate px-1.5 text-[15px] font-semibold text-ink">
                 {loaded.title || loaded.ir_id}

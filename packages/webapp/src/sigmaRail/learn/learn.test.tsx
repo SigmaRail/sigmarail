@@ -5,6 +5,7 @@ import { LearnProvider, useLearn } from "./LearnProvider";
 import { LearnSurface } from "./LearnSurface";
 import { LearnButton } from "./LearnButton";
 import { learnContentFromSpec, mergeLearnContent, specTeachingFromAuthoring, type SpecTeaching } from "./specContent";
+import { exampleWalkTour, toursWithText } from "./tours";
 import type { LearnTour } from "./types";
 import type { V3Authoring } from "../components/strategyV3/v3Document";
 
@@ -55,7 +56,7 @@ function Page({ route }: { route: string }) {
         <Learnable topic="glossary:once" value="none">
           <span>once</span>
         </Learnable>
-        <Learnable topic="glossary:check" id="rule:r0.when[0]">
+        <Learnable topic="glossary:test" id="rule:r0.when[0]">
           <span>unserved check</span>
         </Learnable>
       </article>
@@ -332,6 +333,35 @@ describe("Learnable targets", () => {
 });
 
 describe("Tours", () => {
+  it("walks the example in 26 steps with a run, and ends at Execution without one (#715 C2)", () => {
+    const strategy = (tab: string) => `s/${tab}`;
+    const full = exampleWalkTour({ home: "home", strategy, results: "results", trades: "trades" });
+    expect(full.steps).toHaveLength(26);
+    expect(full.steps.map((s) => s.topic).slice(13, 19)).toEqual(["glossary:stop", "glossary:unknown", "action:set_stop", "glossary:priority", "glossary:r", "glossary:once"]);
+    const noRun = exampleWalkTour({ home: "home", strategy });
+    expect(noRun.steps).toHaveLength(21);
+    expect(noRun.steps.at(-1)!.topic).toBe("glossary:decision");
+  });
+
+  it("skips a step whose topic has no served text, keeping the rest in order", () => {
+    const tour: LearnTour = {
+      id: "t",
+      steps: [
+        { target: "a", topic: "glossary:has" },
+        { target: "b", topic: "glossary:missing" },
+        { target: "c", topic: "glossary:also" },
+      ],
+    };
+    const content = learnContentFromSpec({
+      glossary: [
+        { id: "has", term: "Has", definition: "D", records: [] },
+        { id: "also", term: "Also", definition: "D", records: [] },
+      ],
+    });
+    expect(toursWithText([tour], content)[0]!.steps.map((s) => s.target)).toEqual(["a", "c"]);
+    expect(toursWithText([tour], { topics: {} })).toEqual([]);
+  });
+
   it("moves the spotlight and the route with Next and Back, and fills the step's value", () => {
     render(<Harness store={new MemoryStore()} />);
     takeTour();

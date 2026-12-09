@@ -17,6 +17,7 @@ export function V3NameInput({
   placeholder,
   "aria-label": ariaLabel,
   "data-testid": testId,
+  ...learnProps
 }: {
   value: string;
   onCommit: (name: string) => void;
@@ -24,6 +25,8 @@ export function V3NameInput({
   placeholder?: string;
   "aria-label": string;
   "data-testid"?: string;
+  /** Learn's target attributes (`data-learn`, `data-learn-id`, `data-learn-value`). */
+  [learnAttr: `data-learn${string}`]: string | undefined;
 }) {
   const [text, setText] = useState(value);
   const focused = useRef(false);
@@ -42,6 +45,7 @@ export function V3NameInput({
 
   return (
     <input
+      {...learnProps}
       type="text"
       aria-label={ariaLabel}
       data-testid={testId}
