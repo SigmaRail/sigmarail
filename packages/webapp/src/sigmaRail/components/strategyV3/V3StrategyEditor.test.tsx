@@ -145,17 +145,19 @@ describe("collapsed expressions (issue #152)", () => {
       activeTab: "universe",
       expressionDescriptions: exprDescriptions[name],
     });
-    const where = at(container, "universe.query.where:open") as HTMLButtonElement;
-    expect(where.textContent).toBe('security_type equals "etf" and adv20_dollar is at least 50,000,000');
+    // A top-level `all` reads one condition per line, each its part of the sentence (#833).
+    const where = at(container, "universe.query.where.items[0]:open") as HTMLButtonElement;
+    expect(where.textContent).toBe('security_type equals "etf"');
+    expect(at(container, "universe.query.where.items[1]:open")?.textContent).toBe("adv20_dollar is at least 50,000,000");
     expect(where.getAttribute("aria-expanded")).toBe("false");
     // Collapsed: none of the form controls are rendered.
-    expect(at(container, "universe.query.where")).toBeNull();
+    expect(at(container, "universe.query.where.items[0]")).toBeNull();
     expect(at(container, "universe.query.limit:open")?.textContent).toBe("20");
 
     fireEvent.click(where);
-    expect((at(container, "universe.query.where") as HTMLSelectElement).value).toBe("all");
-    fireEvent.click(at(container, "universe.query.where:close") as HTMLButtonElement);
-    expect(at(container, "universe.query.where")).toBeNull();
+    expect(at(container, "universe.query.where.items[0]")).not.toBeNull();
+    fireEvent.click(at(container, "universe.query.where.items[0]:close") as HTMLButtonElement);
+    expect(at(container, "universe.query.where.items[0]")).toBeNull();
   });
 
   it("shows a stand-in until the description arrives", () => {
@@ -168,13 +170,13 @@ describe("collapsed expressions (issue #152)", () => {
     const doc = example("spy-buy-and-hold");
     const blank = { ...doc, universe: { ...doc.universe, query: { ...doc.universe.query!, where: null } } };
     const { container, onChange, rerender } = renderEditor(blank, { activeTab: "universe" });
-    fireEvent.change(at(container, "universe.query.where") as HTMLSelectElement, { target: { value: "all" } });
+    fireEvent.change(at(container, "universe.query.where") as HTMLSelectElement, { target: { value: "eq" } });
     const edited = lastChange(onChange);
     rerender(
       <V3StrategyEditor doc={edited} onChange={onChange} authoring={authoring} diagnostics={[]}
         activeTab="universe" onTabChange={() => undefined} />,
     );
-    expect((at(container, "universe.query.where") as HTMLSelectElement).value).toBe("all");
+    expect((at(container, "universe.query.where") as HTMLSelectElement).value).toBe("eq");
   });
 
   it("remembers what is open across tabs", () => {

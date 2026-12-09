@@ -89,6 +89,18 @@
             "run": null
           },
           {
+            "id": "funnel",
+            "title": "What the counts mean",
+            "summary": "Beside each condition: how many stocks are left, how many only it removes, and how many it can't judge.",
+            "text": "Next to each condition in Screen for, the page counts the stocks on the session you chose. The counts come from the screen alone, before any rule runs.\n\n- **left:** the stocks still standing after this condition and every one above it. Read down the list and the numbers only fall. The last condition's *left* is the number the screen matches.\n- **removes alone:** the stocks that pass every *other* condition and either fail this one or can't be judged on it. Only this condition keeps them out, so it is what you would get back by deleting it. \"none alone\" means deleting it changes nothing today: the others already remove everything it does.\n- **unknown (no data):** the stocks this condition can't judge, because a value it needs is missing for them (a young stock with no 200-day average, say). An unknown stock does not pass, so it is out of *left*, and it counts in *removes alone* when every other condition passes it. It is shown only when it isn't zero.\n\nAlone counts can change when another condition changes. A stock that two conditions both stop (fail or can't be judged) is removed by neither alone. Drop or loosen one of them and the other starts to remove it alone, so its count rises. A condition that looks like it does nothing may just be covered by a neighbour.\n\nThe counts are for one session, the one you picked, so they change when you pick another. They are facts about that day's data: they say what the screen does there, not whether the screen is a good one.\n\nExample: on 4 December 2026 the worked example's screen matched 442 stocks, and its \"Keep the top\" kept 50 of them. The last condition, `adv20_dollar` at least 10,000,000, reads **442 left**, and **removes 144 alone**: 144 more stocks would be in the 442 if that condition were dropped, because they pass every other condition and fail this one: each has a 20-day average of less than $10 million traded a day. This condition had no unknowns that day.",
+            "rules": [],
+            "records": [
+              "0054",
+              "0064"
+            ],
+            "run": null
+          },
+          {
             "id": "sort_keep_top",
             "title": "Sort and keep the top",
             "summary": "The limit comes first: it is applied before your rules.",

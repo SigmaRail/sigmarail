@@ -384,6 +384,14 @@ ALLOWED: dict[tuple[str, str], dict[str, str]] = {
     ("risk", "sell_part"): {"1.5": "a proof case's add, not this run", "20": "a recipe's threshold", "1": "the formula"},
     ("risk", "two_drawdowns"): {"0.1": "how to read the value", "10": "how to read the value"},
     ("execution", "limit_for_the_day"): {"99": "the what-if's chosen limit", "21": "a recipe's average"},
+    # A dated illustration from the live funnel, not the run: the counts move every session, so
+    # the text names the session they are true for (DATED below) and each number is listed here.
+    ("universe", "funnel"): {"200": "an example field's window", "20": "the condition field's window",
+                             "4": "the illustration's date",
+                             "2026": "the illustration's date", "442": "the dated session's matched count",
+                             "50": "the worked example's Keep the top limit",
+                             "10,000,000": "the condition's threshold, as written",
+                             "144": "the dated session's removes-alone count", "10": "the threshold in words"},
     ("execution", "buy_stops"): {"1.03": "a recipe's cap", "102": "the what-if's chosen stop and limit",
                                  "101": "the what-if's chosen stop"},
 }
@@ -398,6 +406,18 @@ def _run_citing_topics():
             if item.run:
                 yield slot, item.id
     yield "risk", "rules_run"  # its example names a run session
+    yield from DATED  # live, dated illustrations: every number is allowed with a reason
+
+
+# Topics whose example quotes live counts for one session, and the date the text must name.
+DATED: dict[tuple[str, str], str] = {("universe", "funnel"): "on 4 December 2026"}
+
+
+def test_a_live_illustration_names_its_session():
+    for (slot, topic), date in DATED.items():
+        assert date in _topic_text(slot, topic), f"{slot}.{topic}: live counts must say they are for {date}"
+        assert not next(i for i in SLOT_RULES[slot].profile.capabilities if i.id == topic).run, (
+            f"{slot}.{topic}: live counts are not run citations")
 
 
 def _sessions() -> set[str]:

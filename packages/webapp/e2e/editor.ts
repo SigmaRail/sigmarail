@@ -130,11 +130,19 @@ export async function buildDocument(page: Page, doc: Json): Promise<void> {
 
   const universe = doc.universe as { query: Json; rules: Rule[] };
   await openTab(page, 'universe');
+  // The returned fields are the result table's columns (#833): + Column adds each.
   for (const [name, expr] of Object.entries(universe.query.fields as Record<string, Expr>)) {
     if (name === 'ticker') continue;
-    await addName(page, 'new field name', name);
-    if (!(expr.type === 'ref' && expr.ns === 'row' && expr.field === name)) {
-      await fillExpr(page, `universe.query.fields.${name}`, expr);
+    await page.locator('[data-testid="add-column"]:visible').click();
+    if (expr.type === 'ref' && expr.ns === 'row' && expr.field === name) {
+      await page.getByLabel('Find a field').fill(name);
+      await page.getByTestId('add-column-choices').getByText(name, { exact: true }).click();
+    } else {
+      await page.getByRole('button', { name: 'Expression…' }).click();
+      const panel = page.getByTestId('column-panel');
+      await panel.getByLabel('Column name').fill(name);
+      await fillExpr(page, 'universe.query.fields:new', expr);
+      await panel.getByRole('button', { name: 'Save', exact: true }).click();
     }
   }
   if (isExpr(universe.query.where)) await fillExpr(page, 'universe.query.where', universe.query.where);

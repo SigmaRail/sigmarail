@@ -79,6 +79,9 @@ export function MembershipAsOfTable({
   density = "compact",
   scrollMode = "contained",
   tickerLink,
+  headerMenu,
+  headerEnd,
+  columnTitles,
 }: {
   columns: string[];
   rows: MembershipRow[];
@@ -99,6 +102,12 @@ export function MembershipAsOfTable({
   scrollMode?: "contained" | "page";
   /** The date and origin a ticker's chart link carries (issue #473). */
   tickerLink?: { asOf?: string | null; from?: ChartOrigin | null };
+  /** A control beside a column's label, e.g. the Universe table's ⋯ menu (#833). */
+  headerMenu?: (col: string) => ReactNode;
+  /** A last header cell after the columns, e.g. + Column (#833). */
+  headerEnd?: ReactNode;
+  /** A column's hover text, e.g. its raw name and expression. */
+  columnTitles?: Readonly<Record<string, string>>;
 }) {
   const readable = density === "comfortable";
   const canSort = (col: string) =>
@@ -108,8 +117,11 @@ export function MembershipAsOfTable({
     return typeof value === "number" ||
       (typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value)));
   };
-  const columnLabel = (col: string) =>
+  const plainLabel = (col: string) =>
     columnLabels?.[col] ?? (readable ? col.replaceAll("_", " ") : col);
+  // Editable headers carry long served titles; they wrap rather than widen the table (#833).
+  const columnLabel = (col: string) =>
+    headerMenu ? <span className="inline-block max-w-[9rem] whitespace-normal text-left leading-tight">{plainLabel(col)}</span> : plainLabel(col);
 
   return (
     <div className="space-y-1">
@@ -133,7 +145,10 @@ export function MembershipAsOfTable({
                       key={col}
                       className={cn("sticky top-0 bg-surface px-1 py-0.5 font-normal text-ink-faint", col === "ticker" && "left-0 z-[2]", readable && "whitespace-nowrap px-2 py-1.5 font-medium", readable && isNumericColumn(col) && "text-right")}
                     >
-                      {columnLabel(col)}
+                      <span className="group/col inline-flex items-center gap-0.5" title={columnTitles?.[col]}>
+                        {columnLabel(col)}
+                        {headerMenu?.(col)}
+                      </span>
                     </WorkspaceTableHead>
                   );
                 }
@@ -142,6 +157,7 @@ export function MembershipAsOfTable({
                     key={col}
                     className={cn("sticky top-0 bg-surface px-1 py-0.5 font-normal", col === "ticker" && "left-0 z-[2]", readable && "whitespace-nowrap px-2 py-1.5 font-medium", readable && isNumericColumn(col) && "text-right")}
                   >
+                    <span className="group/col inline-flex items-center gap-0.5">
                     <Button
                       type="button"
                       onClick={() => onSort(col)}
@@ -152,16 +168,23 @@ export function MembershipAsOfTable({
                         readable && "text-xs",
                         active ? "text-ink font-semibold" : "text-ink-faint",
                       )}
-                      title={`Sort by ${col}`}
+                      title={columnTitles?.[col] ?? `Sort by ${col}`}
                     >
                       {columnLabel(col)}
                       {active ? (
                         <span aria-hidden>{sortDir === "desc" ? "▼" : "▲"}</span>
                       ) : null}
                     </Button>
+                    {headerMenu?.(col)}
+                    </span>
                   </WorkspaceTableHead>
                 );
               })}
+              {headerEnd ? (
+                <WorkspaceTableHead className={cn("sticky top-0 bg-surface px-1 py-0.5 font-normal", readable && "px-2 py-1.5")}>
+                  {headerEnd}
+                </WorkspaceTableHead>
+              ) : null}
             </WorkspaceTableRow>
           </WorkspaceTableHeader>
           <WorkspaceTableBody>
@@ -208,13 +231,14 @@ export function MembershipAsOfTable({
                       </WorkspaceTableCell>
                     ),
                   )}
+                  {headerEnd ? <WorkspaceTableCell aria-hidden="true" /> : null}
                 </WorkspaceTableRow>
               );
             })}
             {!loading && !rows.length && (
               <WorkspaceTableRow>
                 <WorkspaceTableCell
-                  colSpan={Math.max(columns.length, 1)}
+                  colSpan={Math.max(columns.length + (headerEnd ? 1 : 0), 1)}
                   className="px-1 py-2 text-ink-faint"
                 >
                   {emptyLabel}

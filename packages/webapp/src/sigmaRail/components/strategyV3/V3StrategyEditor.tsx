@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Input } from "@sb/webapp-core/components/ui/input";
@@ -9,7 +9,8 @@ import { useLearn } from "../../learn/LearnProvider";
 import { SpecInline } from "../../learn/SpecText";
 import { exprValue } from "./v3LearnValues";
 import { V3DiagnosticList } from "./V3DiagnosticList";
-import { V3ExprEditor } from "./V3ExprEditor";
+import { checkParts, V3ExprEditor } from "./V3ExprEditor";
+import { ConditionCounts, FunnelScannedLine, LimitCounts, MatchedCounts, UniverseFunnelProvider } from "./V3UniverseFunnel";
 import { useExprView, V3ExprViewProvider, type V3ExprDescriptions } from "./V3ExprView";
 import { V3RuleListEditor } from "./V3RuleListEditor";
 import { V3SlotTitle } from "./V3SlotTitle";
@@ -93,11 +94,17 @@ export function V3StrategyEditor({
     />
   );
 
+  // Screen for shows each condition of a top-level `all` on its own line (#833), each read as its
+  // part of the query's sentence.
+  const where = doc.universe.query?.where;
+  const descriptions = useMemo(() => withConditionParts(expressionDescriptions, where), [expressionDescriptions, where]);
+
   // One title row per slot page; the teaching lives in the Learn sidecar (#810).
   const header = (slot: V3SlotKey) => <V3SlotTitle slot={slot} authoring={authoring} />;
 
   return (
-    <V3ExprViewProvider descriptions={expressionDescriptions}>
+    <UniverseFunnelProvider doc={doc}>
+    <V3ExprViewProvider descriptions={descriptions}>
     <Tabs value={activeTab} onValueChange={onTabChange} className="space-y-3">
       {/* Six tabs in a row, or rows of three when the editor is narrow (the Learn sidecar takes
           part of a tablet's width): at least 84px each, so 1024px wide fits six and 768px three. */}
@@ -203,6 +210,7 @@ export function V3StrategyEditor({
       </TabsContent>
     </Tabs>
     </V3ExprViewProvider>
+    </UniverseFunnelProvider>
   );
 }
 
@@ -328,7 +336,6 @@ function UniverseQueryEditor({
   const setQuery = (next: Partial<NonNullable<typeof query>>) =>
     onChange({ ...doc, universe: { ...doc.universe, query: { ...query, ...next } } });
   const namespaces = ["row", "param", "def"];
-  const extraFields = Object.entries(query.fields).filter(([name]) => name !== "ticker");
   const queryDiagnostics = diagnosticsUnder(diagnostics, "universe.query");
   // The whole query folds away so the rules below it show (issue #152); it starts open, and
   // its expressions are already one line each.
@@ -360,57 +367,13 @@ function UniverseQueryEditor({
         </p>
       ) : (
       <>
-      <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
-        <span className="mt-1.5 w-20 shrink-0 text-[11px] font-semibold text-ink-muted" title="where">Screen for</span>
-        <V3ExprEditor
-          label="Query filter"
-          path="universe.query.where"
-          value={query.where ?? null}
-          onChange={(where) => setQuery({ where })}
-          expect="bool"
-          namespaces={namespaces}
-          authoring={authoring}
-          doc={doc}
-        />
-      </div>
-      <div className="space-y-1">
-        <span className="text-[11px] font-semibold text-ink-muted" title="fields">Return</span>
-        <p className="font-mono text-[11px] text-ink-muted">ticker (always returned)</p>
-        {extraFields.map(([name, expr]) => (
-          <div key={name} className="flex flex-wrap items-center gap-1.5">
-            <Learnable topic={`field:row.${name}`} value={`row.${name}`}>
-              <span className="font-mono text-[11px] [overflow-wrap:anywhere]">{name}</span>
-            </Learnable>
-            <V3ExprEditor
-              label={`Field ${name}`}
-              path={`universe.query.fields.${name}`}
-              value={expr}
-              onChange={(next) => setQuery({ fields: { ...query.fields, [name]: next as V3Expr } })}
-              expect="any"
-              namespaces={namespaces}
-              authoring={authoring}
-              doc={doc}
-            />
-            <button
-              type="button"
-              aria-label={`Remove field ${name}`}
-              className="px-1 text-[11px] text-ink-muted hover:text-danger"
-              onClick={() => {
-                const fields = { ...query.fields };
-                delete fields[name];
-                setQuery({ fields });
-              }}
-            >
-              ×
-            </button>
-          </div>
-        ))}
-        <NewNameInput
-          placeholder="new field name"
-          existing={Object.keys(query.fields)}
-          onAdd={(name) => setQuery({ fields: { ...query.fields, [name]: { type: "ref", ns: "row", field: name } } })}
-        />
-      </div>
+      <ScreenForEditor
+        where={query.where ?? null}
+        onChange={(where) => setQuery({ where })}
+        namespaces={namespaces}
+        authoring={authoring}
+        doc={doc}
+      />
       <OrderKeysEditor
         label="Sort by"
         rawName="order_by"
@@ -434,6 +397,7 @@ function UniverseQueryEditor({
             authoring={authoring}
             doc={doc}
           />
+          <LimitCounts />
         </div>
         <BeforeRulesNote authoring={authoring} />
       </div>
@@ -442,6 +406,199 @@ function UniverseQueryEditor({
       )}
     </section>
   );
+}
+
+/** `universe.query.where.items[2]` */
+const conditionPath = (i: number) => `universe.query.where.items[${i}]`;
+
+/**
+ * Screen for (#833): a top-level `all` reads one condition per line, each with its funnel counts
+ * for the results' session beside it; any other query reads as one line with its total.
+ */
+function ScreenForEditor({
+  where,
+  onChange,
+  namespaces,
+  authoring,
+  doc,
+}: {
+  where: V3Expr | null;
+  onChange: (where: V3Expr | null) => void;
+  namespaces: string[];
+  authoring: V3Authoring;
+  doc: V3Document;
+}) {
+  const [adding, setAdding] = useState(false);
+  // A removed condition can be put back for about 8 seconds (#833 review).
+  // It is disarmed by any other edit of the filter, so it never reverts one (#834 review).
+  const [undo, setUndo] = useState<{ before: V3Expr; after: V3Expr | null; n: number } | null>(null);
+  useEffect(() => {
+    if (!undo) return;
+    const timer = window.setTimeout(() => setUndo(null), 8000);
+    return () => window.clearTimeout(timer);
+  }, [undo]);
+  useEffect(() => {
+    if (undo && where !== undo.after) setUndo(null);
+  }, [where, undo]);
+  const items = where?.type === "all" && Array.isArray(where.items) ? (where.items as V3Expr[]) : null;
+  const setItems = (next: V3Expr[]) => onChange({ ...where!, items: next });
+  const removeItem = (i: number) => {
+    const rest = items!.filter((_, j) => j !== i);
+    // An `all` needs at least one condition: removing the last clears the filter (#834 review).
+    const next = rest.length ? { ...where!, items: rest } : null;
+    setUndo({ before: where!, after: next, n: i + 1 });
+    onChange(next);
+  };
+  return (
+    <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
+      <span className="mt-1.5 w-20 shrink-0 text-[11px] font-semibold text-ink-muted" title="where">Screen for</span>
+      <div className="min-w-0 flex-1 space-y-1">
+        <FunnelScannedLine />
+        <CombineControl where={where} onChange={onChange} />
+        {items ? (
+          <>
+            <ol data-testid="query-conditions" className="space-y-1">
+              {items.map((item, i) => (
+                <li
+                  key={i}
+                  data-condition-path={conditionPath(i)}
+                  className="flex min-w-0 items-start gap-1"
+                >
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-end sm:gap-3">
+                    <V3ExprEditor
+                      label={`Condition ${i + 1}`}
+                      path={conditionPath(i)}
+                      value={item}
+                      onChange={(next) =>
+                        next ? setItems(items.map((it, j) => (j === i ? next : it))) : removeItem(i)
+                      }
+                      expect="bool"
+                      namespaces={namespaces}
+                      authoring={authoring}
+                      doc={doc}
+                    />
+                    <span className="pl-1.5 sm:pb-1 sm:pl-0 sm:text-right">
+                      <ConditionCounts path={conditionPath(i)} />
+                    </span>
+                  </span>
+                  {/* The ×s line up in their own column at the line's end (#833 review). */}
+                  <button
+                    type="button"
+                    aria-label={`Remove condition ${i + 1}`}
+                    className="mt-1 w-5 shrink-0 text-center text-[11px] text-ink-muted hover:text-danger"
+                    onClick={() => removeItem(i)}
+                  >
+                    ×
+                  </button>
+                </li>
+              ))}
+            </ol>
+            {undo ? (
+              <p role="status" data-testid="condition-undo" className="text-[11px] text-ink-muted">
+                Removed condition {undo.n}.{" "}
+                <button
+                  type="button"
+                  className="text-accent hover:underline"
+                  onClick={() => {
+                    onChange(undo.before);
+                    setUndo(null);
+                  }}
+                >
+                  Undo
+                </button>
+              </p>
+            ) : null}
+            {adding ? (
+              <V3ExprEditor
+                label="New condition"
+                // The path the condition takes once added, so its editor stays open there.
+                path={conditionPath(items.length)}
+                value={null}
+                onChange={(next) => {
+                  if (next) setItems([...items, next]);
+                  setAdding(false);
+                }}
+                expect="bool"
+                namespaces={namespaces}
+                authoring={authoring}
+                doc={doc}
+              />
+            ) : (
+              <button
+                type="button"
+                data-path="universe.query.where.items:add"
+                className="text-[11px] text-accent hover:underline"
+                onClick={() => setAdding(true)}
+              >
+                + Condition
+              </button>
+            )}
+          </>
+        ) : (
+          <div className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-end sm:gap-3">
+            <V3ExprEditor
+              label="Query filter"
+              path="universe.query.where"
+              value={where}
+              onChange={onChange}
+              expect="bool"
+              namespaces={namespaces}
+              authoring={authoring}
+              doc={doc}
+            />
+            <span className="pl-1.5 sm:pb-1 sm:pl-0 sm:text-right">
+              <MatchedCounts />
+            </span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * How the top-level conditions combine (#834 review): all or any, keeping the conditions, or
+ * wrapped in `not`; a wrapped filter can be unwrapped. Nothing for any other filter, whose own
+ * editor changes it.
+ */
+function CombineControl({ where, onChange }: { where: V3Expr | null; onChange: (where: V3Expr | null) => void }) {
+  const select = "rounded border border-line bg-background px-1 py-0.5 text-[11px]";
+  if (where?.type === "all" || where?.type === "any") {
+    return (
+      <label className="flex items-center gap-1.5 text-[11px] text-ink-muted">
+        <span>Match</span>
+        <select
+          aria-label="How the conditions combine"
+          data-path="universe.query.where:combine"
+          className={select}
+          value={where.type}
+          onChange={(e) => {
+            const next = e.target.value;
+            if (next === "not") onChange({ type: "not", item: where });
+            else onChange({ ...where, type: next });
+          }}
+        >
+          <option value="all">all of these</option>
+          <option value="any">any of these</option>
+          <option value="not">{where.type === "all" ? "not all of these" : "none of these"} (wrap in not)</option>
+        </select>
+      </label>
+    );
+  }
+  const inner = where?.type === "not" ? (where.item as V3Expr | null | undefined) : null;
+  if (inner && (inner.type === "all" || inner.type === "any")) {
+    return (
+      <button
+        type="button"
+        data-path="universe.query.where:unwrap"
+        className="text-[11px] text-accent hover:underline"
+        onClick={() => onChange(inner)}
+      >
+        Unwrap not
+      </button>
+    );
+  }
+  return null;
 }
 
 /**
@@ -766,4 +923,16 @@ function NewNameInput({
       </Button>
     </form>
   );
+}
+
+/** Adds each condition's part of the `all` query sentence, keyed by its path, when the parts match. */
+function withConditionParts(descriptions: V3ExprDescriptions, where: V3Expr | null | undefined): V3ExprDescriptions {
+  if (where?.type !== "all" || !Array.isArray(where.items)) return descriptions;
+  const parts = checkParts(descriptions["universe.query.where"], "all", where.items.length);
+  if (!parts) return descriptions;
+  const next = { ...descriptions };
+  parts.forEach((part, i) => {
+    next[conditionPath(i)] ??= part;
+  });
+  return next;
 }

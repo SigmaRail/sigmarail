@@ -27,8 +27,10 @@ import {
 import { errorText as plainErrorText } from "../RequestState";
 import { formatValue } from "./v3Format";
 import { V3TickerQuickLook } from "./V3TickerQuickLook";
-import { V3UniverseFunnel, V3UniverseFunnelLine } from "./V3UniverseFunnel";
-import type { V3Document } from "./v3Document";
+import { SESSION_PICKER_ID, usePublishFunnelTarget, V3UniverseFunnelLine } from "./V3UniverseFunnel";
+import type { V3Authoring, V3Document } from "./v3Document";
+import { fallbackDescription, useExprView } from "./V3ExprView";
+import { useQueryColumns, type QueryFields } from "./V3QueryColumns";
 import { useMatchingRun, useRunMemberCounts, useRunUniverseSession, type SavedRevision } from "./v3UniverseRun";
 
 const PAGE = 25;
@@ -84,8 +86,14 @@ export function V3UniverseResults({
   doc,
   chartOrigin = null,
   savedRevision = null,
+  authoring = null,
+  onFieldsChange = null,
 }: {
   doc: V3Document;
+  /** The editor's authoring data; with `onFieldsChange`, the table's columns edit the query (#833). */
+  authoring?: V3Authoring | null;
+  /** Sets the query's returned fields (`universe.query.fields`). */
+  onFieldsChange?: ((fields: QueryFields) => void) | null;
   /** The saved strategy each ticker's chart link names as its origin (issue #473). */
   chartOrigin?: ChartOrigin | null;
   /** The saved revision shown, with no unsaved edits; its latest run shows members after the rules (#750). */
@@ -96,6 +104,14 @@ export function V3UniverseResults({
   // The document as of the debounced key, so a request always matches its key.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const requestDoc = useMemo(() => doc, [queryKey]);
+  // The funnel counts the filter and the limit only: a column edit doesn't rerun its scan (#834 review).
+  const query = doc.universe.query;
+  const funnelKey = useDebouncedValue(
+    JSON.stringify({ from: query?.from, where: query?.where, limit: query?.limit, params: doc.params, defs: doc.defs }),
+    500,
+  );
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const funnelDoc = useMemo(() => doc, [funnelKey]);
   const hasQuery = Boolean(doc.universe.query);
 
   const datesQuery = useQuery({
@@ -133,6 +149,8 @@ export function V3UniverseResults({
   if (funnelDate) lastFunnelDate.current = funnelDate;
   const shownFunnelDate = funnelDate ?? lastFunnelDate.current;
   const noSession = Boolean(membersForDate && !membersForDate.as_of);
+  // The query editor shows each condition's counts for this session (#833).
+  usePublishFunnelTarget(funnelDoc, funnelKey, shownFunnelDate && !noSession ? shownFunnelDate : null);
 
   const rows = useMemo(() => {
     const all = members?.rows ?? [];
@@ -167,11 +185,28 @@ export function V3UniverseResults({
     };
   }, [matchingRun, runCounts]);
   const decidingRules = Boolean(verdicts && [...verdicts.values()].some((v) => v.rule));
+  // The columns are the query's returned fields, edited in the header (#833).
+  const editColumns = useQueryColumns({ doc, authoring, onFields: onFieldsChange });
   const tableColumns = useMemo(() => {
-    const fields = members?.fields ?? [];
+    const fields = editColumns?.columns ?? members?.fields ?? [];
     if (!verdicts) return fields;
     return [...fields, INCLUDED, ...(decidingRules ? [DECIDING_RULE] : [])];
-  }, [members, verdicts, decidingRules]);
+  }, [editColumns?.columns, members, verdicts, decidingRules]);
+  // A sort on a column that was removed or renamed falls back to the query's order (#834 review).
+  useEffect(() => {
+    if (sortField && !tableColumns.includes(sortField)) setSortField("");
+  }, [sortField, tableColumns]);
+  const view = useExprView();
+  const { columnLabels, columnTitles } = useMemo(() => {
+    const labels: Record<string, string> = {};
+    const titles: Record<string, string> = {};
+    for (const [name, expr] of Object.entries(doc.universe.query?.fields ?? {})) {
+      const plain = expr.type === "ref" && expr.ns === "row" ? authoring?.fields.find((f) => f.ns === "row" && f.name === expr.field) : undefined;
+      if (plain?.title && name !== "ticker") labels[name] = plain.title;
+      titles[name] = `${name} = ${view?.descriptions[`universe.query.fields.${name}`] ?? fallbackDescription(expr)}`;
+    }
+    return { columnLabels: labels, columnTitles: titles };
+  }, [doc.universe.query?.fields, authoring, view?.descriptions]);
   const verdictOf = (row: Record<string, unknown>) => verdicts?.get(String(row.ticker ?? "").trim().toUpperCase());
   const runMembers = verdicts ? [...verdicts.values()].filter((v) => v.included).length : null;
 
@@ -230,7 +265,7 @@ export function V3UniverseResults({
         )}
       </section>
 
-      <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+      <div id={SESSION_PICKER_ID} className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
         <h3 data-testid="v3-universe-session" className="mr-auto text-xs font-semibold text-ink">
           {shownSession ? `Query rows on ${longDate(shownSession)}` : "Query rows"}
           {pinnedDate ? <span className="font-normal text-ink-muted"> (picked)</span> : null}
@@ -294,7 +329,7 @@ export function V3UniverseResults({
           <span>
             {shownFunnelDate && !noSession ? (
               <>
-                <V3UniverseFunnelLine doc={requestDoc} docKey={queryKey} asOf={shownFunnelDate} />
+                <V3UniverseFunnelLine target={{ doc: funnelDoc, docKey: funnelKey, asOf: shownFunnelDate }} />
                 {runMembers != null ? (
                   <span data-testid="v3-universe-run-members" className="font-semibold text-ink">
                     {` · ${runMembers.toLocaleString()} members`}
@@ -309,20 +344,14 @@ export function V3UniverseResults({
             {sector ? ` · showing ${sectorRows.length.toLocaleString()} in ${sector}` : ""}
             {membersQuery.isFetching && !membersQuery.isLoading ? " · updating…" : ""}
           </span>
+          {editColumns?.phoneAdd}
           {sector ? (
             <Button type="button" variant="link" size="sm" className="h-auto p-0 text-[11px]" onClick={() => setSector(null)}>
               Every sector
             </Button>
           ) : null}
         </div>
-        {shownFunnelDate && !noSession ? (
-          <details className="text-[11px]">
-            <summary className="cursor-pointer text-ink-muted hover:text-ink">Funnel by condition</summary>
-            <div className="pt-2">
-              <V3UniverseFunnel doc={requestDoc} docKey={queryKey} asOf={shownFunnelDate} />
-            </div>
-          </details>
-        ) : null}
+        {editColumns?.panel}
         <div data-testid="v3-universe-rows" className="min-w-0">
           <MembershipAsOfTable
             columns={tableColumns}
@@ -348,6 +377,10 @@ export function V3UniverseResults({
               column === INCLUDED ? (value === true ? "Included" : value === false ? "Excluded" : "—") : formatValue(value)
             }
             loading={membersQuery.isLoading}
+            headerMenu={editColumns?.headerMenu}
+            headerEnd={editColumns?.headerEnd}
+            columnLabels={editColumns ? columnLabels : undefined}
+            columnTitles={editColumns ? columnTitles : undefined}
             density="compact"
             scrollMode="page"
             hint="Select a ticker for a quick look. Rows are in the query's order until you sort."

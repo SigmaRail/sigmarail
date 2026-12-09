@@ -152,7 +152,7 @@ test("membership chart, then the sector table for the session, then the rows wit
   expect(fetchV3UniverseMembers).toHaveBeenCalledWith(doc, "2026-11-27");
   const rows = screen.getByTestId("v3-universe-rows");
   expect(within(rows).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["ticker", "rs_rating", "close"]);
-  expect(await screen.findByTestId("v3-universe-funnel-line")).toHaveTextContent(/^412 matched, limit keeps 50$/);
+  await waitFor(() => expect(screen.getByTestId("v3-universe-funnel-line")).toHaveTextContent(/^412 matched, limit keeps 50$/));
   // No membership claimed from the query alone (#750 data amendment).
   expect(screen.getByRole("region", { name: "Result table" })).not.toHaveTextContent("members");
 
@@ -253,31 +253,11 @@ test("the pinned ticker cell shades with its row when selected and on hover (#82
   expect(link.closest("tr")!.className).toContain("bg-accent/10");
 });
 
-describe("the Universe funnel (issue #506)", () => {
-  test("shows tickers scanned, each condition with what remains and what it alone removes, and the limit", async () => {
-    renderResults();
-    const funnel = await screen.findByTestId("v3-universe-funnel");
-    await within(funnel).findByText(/tickers scanned/);
-    expect(fetchUniverseFunnel).toHaveBeenCalledWith(doc, "2026-11-27", expect.anything());
-    expect(funnel).toHaveTextContent("Funnel on 2026-11-27");
-    expect(funnel).toHaveTextContent("5,210 tickers scanned");
-    const first = funnel.querySelector('[data-funnel-line="universe.query.where.items[0]"]')!;
-    expect(first).toHaveTextContent("rs_rating >= 80");
-    expect(first).toHaveTextContent("980 remain");
-    expect(first).toHaveTextContent("removes 300 alone");
-    expect(first).toHaveTextContent("130 unknown (no data)");
-    const second = funnel.querySelector('[data-funnel-line="universe.query.where.items[1]"]')!;
-    expect(second).toHaveTextContent("removes no tickers");
-    expect(second).not.toHaveTextContent("unknown");
-    expect(within(funnel).getByTestId("v3-universe-funnel-matched")).toHaveTextContent("412 matched, limit keeps 50");
-    // Why "removes alone" can move when another condition removes nothing (#536).
-    expect(within(funnel).getByTestId("v3-universe-funnel-note")).toHaveTextContent(/only this condition rules out/);
-  });
-
+describe("the Universe funnel line (issue #506, #833)", () => {
   test("says only how many matched when the limit cuts nothing", async () => {
     jest.mocked(fetchUniverseFunnel).mockResolvedValue({ ...FUNNEL, limit: null, members: 412 });
     renderResults();
-    expect(await screen.findByTestId("v3-universe-funnel-matched")).toHaveTextContent(/^412 matched$/);
+    await waitFor(() => expect(screen.getByTestId("v3-universe-funnel-line")).toHaveTextContent(/^412 matched$/));
   });
 
   test("a date picked for the results counts the funnel and the rows for that date", async () => {
@@ -285,7 +265,7 @@ describe("the Universe funnel (issue #506)", () => {
       .mocked(fetchV3UniverseMembers)
       .mockImplementation(async (_doc, asOf) => ({ ...MEMBERS, as_of: asOf, requested_as_of: asOf }));
     renderResults();
-    await screen.findByTestId("v3-universe-funnel-matched");
+    await waitFor(() => expect(screen.getByTestId("v3-universe-funnel-line")).toHaveTextContent("matched"));
     fireEvent.change(screen.getByLabelText("Results date"), { target: { value: "2026-11-26" } });
     await waitFor(() => expect(fetchV3UniverseMembers).toHaveBeenLastCalledWith(doc, "2026-11-26"));
     await waitFor(() => expect(fetchUniverseFunnel).toHaveBeenLastCalledWith(doc, "2026-11-26", expect.anything()));
@@ -296,7 +276,7 @@ describe("the Universe funnel (issue #506)", () => {
       .mocked(fetchV3UniverseMembers)
       .mockImplementation(async (_doc, asOf) => ({ ...MEMBERS, as_of: "2026-11-27", requested_as_of: asOf }));
     renderResults();
-    await screen.findByTestId("v3-universe-funnel-matched");
+    await waitFor(() => expect(screen.getByTestId("v3-universe-funnel-line")).toHaveTextContent("matched"));
     fireEvent.change(screen.getByLabelText("Results date"), { target: { value: "2026-11-29" } });
     await waitFor(() => expect(fetchV3UniverseMembers).toHaveBeenLastCalledWith(doc, "2026-11-29"));
     await screen.findByText("No session on 2026-11-29; showing 2026-11-27.");
@@ -306,11 +286,11 @@ describe("the Universe funnel (issue #506)", () => {
   test("keeps the last funnel shown while the rows for a new date load", async () => {
     let release: (value: V3UniverseMembers) => void = () => {};
     renderResults();
-    await screen.findByTestId("v3-universe-funnel-matched");
+    await waitFor(() => expect(screen.getByTestId("v3-universe-funnel-line")).toHaveTextContent("matched"));
     jest.mocked(fetchV3UniverseMembers).mockReturnValue(new Promise((resolve) => (release = resolve)));
     fireEvent.change(screen.getByLabelText("Results date"), { target: { value: "2026-11-26" } });
     await waitFor(() => expect(fetchV3UniverseMembers).toHaveBeenLastCalledWith(doc, "2026-11-26"));
-    expect(screen.getByTestId("v3-universe-funnel-matched")).toHaveTextContent("412 matched");
+    expect(screen.getByTestId("v3-universe-funnel-line")).toHaveTextContent("412 matched");
     expect(screen.queryByTestId("v3-universe-funnel-pending")).toBeNull();
     release({ ...MEMBERS, as_of: "2026-11-26", requested_as_of: "2026-11-26" });
     await waitFor(() => expect(fetchUniverseFunnel).toHaveBeenLastCalledWith(doc, "2026-11-26", expect.anything()));
@@ -323,12 +303,12 @@ describe("the Universe funnel (issue #506)", () => {
         asOf === "1990-01-02" ? { ...MEMBERS, as_of: null, requested_as_of: asOf, rows: [], count: 0, sectors: null } : MEMBERS,
       );
     renderResults();
-    await screen.findByTestId("v3-universe-funnel-matched");
+    await waitFor(() => expect(screen.getByTestId("v3-universe-funnel-line")).toHaveTextContent("matched"));
     fireEvent.change(screen.getByLabelText("Results date"), { target: { value: "1990-01-02" } });
     expect(await screen.findByTestId("v3-universe-funnel-no-session")).toHaveTextContent(
       "No screener session on or before 1990-01-02",
     );
-    expect(screen.queryByTestId("v3-universe-funnel")).toBeNull();
+    expect(screen.queryByTestId("v3-universe-funnel-line")).toBeNull();
   });
 
   test("counts the picked date when the rows fail", async () => {
@@ -339,7 +319,7 @@ describe("the Universe funnel (issue #506)", () => {
 
   test("editing a definition the query uses recounts the funnel", async () => {
     const { rerenderDoc } = renderResults();
-    await screen.findByTestId("v3-universe-funnel-matched");
+    await waitFor(() => expect(screen.getByTestId("v3-universe-funnel-line")).toHaveTextContent("matched"));
     const before = jest.mocked(fetchUniverseFunnel).mock.calls.length;
     rerenderDoc({ ...doc, defs: { ...doc.defs, added_def: { lit: 1 } } } as unknown as V3Document);
     await waitFor(() => expect(jest.mocked(fetchUniverseFunnel).mock.calls.length).toBeGreaterThan(before), { timeout: 2_000 });
@@ -347,22 +327,12 @@ describe("the Universe funnel (issue #506)", () => {
 
   test("editing the query recounts the funnel, without a backtest", async () => {
     const { rerenderDoc } = renderResults();
-    await screen.findByTestId("v3-universe-funnel-matched");
+    await waitFor(() => expect(screen.getByTestId("v3-universe-funnel-line")).toHaveTextContent("matched"));
     const before = jest.mocked(fetchUniverseFunnel).mock.calls.length;
     const edited = { ...doc, params: { ...doc.params, edited_param: { type: "number", value: 1 } } } as V3Document;
     rerenderDoc(edited);
     await waitFor(() => expect(jest.mocked(fetchUniverseFunnel).mock.calls.length).toBeGreaterThan(before), { timeout: 2_000 });
     expect(jest.mocked(fetchUniverseFunnel).mock.calls.at(-1)![0]).toEqual(edited);
-  });
-
-  test("a failed count says so, with Retry", async () => {
-    jest.mocked(fetchUniverseFunnel).mockRejectedValueOnce(new Error("The funnel scan ran past its 30-second limit and was stopped."));
-    renderResults();
-    const error = await screen.findByTestId("v3-universe-funnel-error");
-    expect(error).toHaveTextContent("Could not count the funnel");
-    expect(error).toHaveTextContent("30-second limit");
-    fireEvent.click(within(error).getByRole("button", { name: /Retry/ }));
-    expect(await screen.findByTestId("v3-universe-funnel-matched")).toHaveTextContent("412 matched");
   });
 });
 
