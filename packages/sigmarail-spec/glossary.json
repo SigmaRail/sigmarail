@@ -4,17 +4,19 @@
     {
       "id": "strategy",
       "term": "Strategy",
-      "definition": "A version 3 strategy document: parameters, definitions, a schedule and five fixed slots, each a list of rules. Every decision runs the slots in one order: Universe, Alpha, Portfolio, Risk, Execution. There are no other slots and no hidden settings.",
+      "definition": "A trading plan written as rules. Every strategy has the same five steps, called slots, always in this order: Universe (which stocks to consider), Alpha (which of them show your setup today), Portfolio (how much to hold), Risk (what to cut or protect) and Execution (how orders reach the market). Strategies hold long positions and cash only; they never sell short.",
       "records": [
         "0009",
-        "0025"
+        "0025",
+        "0011"
       ],
       "fields": [],
       "see_also": [
         "slot",
         "rule",
         "document"
-      ]
+      ],
+      "example": "Trend template breakout with a risk ladder: 9 rules across the five slots."
     },
     {
       "id": "document",
@@ -35,7 +37,7 @@
     {
       "id": "revision",
       "term": "Revision",
-      "definition": "One saved state of a strategy document, identified by the hash of its content. An edit is made against a revision and is refused if the document changed in between, and each run records the revision it ran.",
+      "definition": "One saved state of a strategy document, identified by the hash of its content; any edit makes a new one, and an edit made against an older revision is refused. Each run records the revision it ran. To see what an edit did, compare two revisions over the same period, costs and starting equity.",
       "records": [
         "0026",
         "0014"
@@ -48,7 +50,7 @@
     {
       "id": "slot",
       "term": "Slot",
-      "definition": "One of the five fixed steps of every decision. Each slot answers one question, allows only its own actions, and has a fixed meaning when no rule matches. What a slot does on its own, beyond its rules, is listed with the slot.",
+      "definition": "One of the five steps a stock passes through each time the strategy decides, once per trading day before the open. Each slot reads what the one before it handed on and may take only its own actions. What a slot does on its own, beyond its rules, is listed with the slot.",
       "records": [
         "0006",
         "0054",
@@ -59,7 +61,8 @@
         "rule",
         "action",
         "no_match"
-      ]
+      ],
+      "example": "Universe and Alpha decide which new stocks reach Portfolio; a stock you already hold goes through Alpha, Portfolio and Risk every session, even after it leaves the universe."
     },
     {
       "id": "rule",
@@ -76,7 +79,8 @@
         "priority",
         "once",
         "terminal"
-      ]
+      ],
+      "example": "r0, Stopped out: when the position has a stop and yesterday's close is below it, sell all the shares and start a 10-session cooldown."
     },
     {
       "id": "condition",
@@ -89,29 +93,29 @@
       ],
       "fields": [],
       "see_also": [
+        "test",
         "unknown",
         "rule"
       ]
     },
     {
-      "id": "check",
-      "term": "Check",
-      "definition": "The validation every document goes through before it can run. It refuses unknown fields, actions a slot doesn't allow, comparisons across price bases and anything the runtime can't run, and names the rule. Saving still accepts a document that fails it.",
+      "id": "test",
+      "term": "Test",
+      "definition": "One true-or-false test inside a condition, such as rs_rating is at least 80. Tests are grouped: under all, every one must be true; under any, one true test is enough; not turns one around.",
       "records": [
-        "0027",
-        "0038",
-        "0080"
+        "0003",
+        "0005"
       ],
       "fields": [],
       "see_also": [
-        "document",
-        "action"
+        "condition",
+        "unknown"
       ]
     },
     {
       "id": "action",
       "term": "Action",
-      "definition": "What a rule does when its condition is true, such as insight, target_weight, exit_fraction or order. An action returns an effect that its slot applies; it never changes state itself. Each slot allows only its own actions.",
+      "definition": "What a rule does when its condition is true, such as insight, target_weight, exit_fraction or order. An action returns an effect that its slot applies; it never changes state itself. Each slot allows only its own actions: Check refuses a strategy that puts one slot's action in another.",
       "records": [
         "0005",
         "0006"
@@ -126,7 +130,7 @@
     {
       "id": "terminal",
       "term": "Terminal action",
-      "definition": "An action that ends the slot's rules for that stock at that decision: later rules are skipped. insight, exit and exit_fraction 1 are terminal; set_stop, cooldown, target_weight and a partial exit_fraction are not.",
+      "definition": "An action that ends the slot for that stock at this decision: rules below it are skipped. Terminal: insight (Alpha), exit (Portfolio), selling a fraction of 1 (Risk). Not terminal: target_weight, target_quantity, set_stop, cooldown, pause_entries, selling less than all, and Execution's order, where the first matching rule's order wins.",
       "records": [
         "0040",
         "0005"
@@ -145,7 +149,7 @@
     {
       "id": "priority",
       "term": "Priority",
-      "definition": "A rule's number for the order its slot tries it: highest first, then document order. It matters when a terminal action stops later rules, and when several rules set the same thing.",
+      "definition": "A number on each rule. Within a slot, rules run from the highest number down (40 before 30); rules with equal priority run in the order they are written. A terminal action stops the rules below it for that stock at this decision.",
       "records": [
         "0040"
       ],
@@ -160,7 +164,7 @@
     {
       "id": "once",
       "term": "Once",
-      "definition": "How often a rule may act: once per symbol, once per position or once per strategy, or, left out, whenever it matches. A rule that has acted is skipped later in its scope; a full close clears the once-per-position marks.",
+      "definition": "How often a rule may fire, where firing means it matched and produced an effect. Once per position: at most once while a position is open; a partial sale doesn't reset it, and a new position can fire it again. Once per symbol: at most once for that stock in the whole run. Once per strategy: at most once in the run, for any stock. Left out: every time it matches.",
       "records": [
         "0012"
       ],
@@ -174,7 +178,7 @@
     {
       "id": "no_match",
       "term": "When no rule matches",
-      "definition": "What a slot does for a stock no rule matched: Universe leaves it out, Alpha gives no new insight, Portfolio and Risk change nothing. Execution is the exception: every target must match an order rule, or the run stops.",
+      "definition": "What a slot does for a stock no rule matched: Universe leaves it out, Alpha gives no new insight, Portfolio and Risk change nothing. Execution is the exception: every target must match an order rule, or the run stops, so most strategies keep one rule that always matches, such as the example's e1: when true, market order at the open.",
       "records": [
         "0006",
         "0072"
@@ -188,7 +192,7 @@
     {
       "id": "param",
       "term": "Parameter",
-      "definition": "A named value declared once in the document and read by rules as param.name. Changing it changes every rule that reads it, and an optimization may vary it within its range.",
+      "definition": "A named value, a number, true/false or text, set once for the strategy, such as max_names = 6, that any rule reads as param.max_names. A number may have a min and max an optimization can try. It is never unknown.",
       "records": [
         "0009"
       ],
@@ -201,7 +205,7 @@
     {
       "id": "def",
       "term": "Definition",
-      "definition": "A named expression written once in the document and read as def.name wherever it is used, so every rule means the same thing by it.",
+      "definition": "A named expression written once and used by any rule as def.name, such as def.liquid = average dollar volume is at least $20M. Every use is replaced by its expression when the strategy is read, before Check and before a run, so each rule reads the same formula on its own stock.",
       "records": [
         "0009"
       ],
@@ -214,24 +218,41 @@
     {
       "id": "field",
       "term": "Field",
-      "definition": "A value a rule reads, written namespace.name, such as row.close or pos.r. Each field has a title, a unit and a meaning, and fields from the data keep their source's name.",
+      "definition": "A value a rule reads, written namespace.name, such as row.rs_rating or pos.stop. The namespace says where the value comes from: row for the stock's screener data, pos for the open position, acct for the account, mkt for the market. Each field has a title, a unit and a meaning, fields from the data keep their source's name, and each slot lists the namespaces its rules can read.",
       "records": [
         "0021",
         "0082"
       ],
       "fields": [
-        "row.close",
-        "pos.r"
+        "row.rs_rating",
+        "pos.stop"
       ],
       "see_also": [
         "namespace",
-        "unknown"
+        "unknown",
+        "percent_fraction"
+      ]
+    },
+    {
+      "id": "percent_fraction",
+      "term": "Percent or fraction",
+      "definition": "Numbers come on two scales. A fraction: 0.05 is 5% (perf_*, total_return_*, *_trend and every weight). A percent: 5 is 5%, and in price_vs_* 100 means at the level (price_vs_sma50 = 105 is 5% above). The unit of each field says which.",
+      "records": [
+        "0082"
+      ],
+      "fields": [
+        "row.perf_1m",
+        "row.price_vs_sma50",
+        "pos.weight"
+      ],
+      "see_also": [
+        "field"
       ]
     },
     {
       "id": "namespace",
       "term": "Namespace",
-      "definition": "The prefix that says where a field comes from: row for the stock's data, pos for the open position, sym for its history, order, acct for the account, cand for its insight, mkt for the market, regime, param and def. Each slot lists the namespaces its rules may read.",
+      "definition": "The group a field comes from, written before the dot: in row.rs_rating, row is the namespace. row is the stock's data, pos the open position, sym its history, order its latest order, acct the account, cand its insight, grp its group, mkt the market, regime the declared regime, param and def the strategy's own values. Each slot's header lists the namespaces its rules can read.",
       "records": [
         "0012",
         "0033",
@@ -246,15 +267,16 @@
     {
       "id": "unknown",
       "term": "Unknown",
-      "definition": "A value that can't be computed yet, such as a 200-day average for a stock with 100 days of history. A comparison that reads it is neither true nor false, so the rule doesn't act; is_known and coalesce say what to do instead.",
+      "definition": "A value that can't be known: missing data, a stop not yet set, a division by zero. A test that reads it is neither true nor false. The rule still fires if the whole condition comes out exactly true anyway: under any, one true test is enough; under all, one false test already makes it false. To act on a missing value, test it with is_known (never unknown), or give a fallback with coalesce.",
       "records": [
         "0003"
       ],
       "fields": [],
       "see_also": [
-        "condition"
+        "condition",
+        "test"
       ],
-      "example": "A stock listed 120 sessions ago has no 200-day average, so row.close > row.sma200d is unknown and the rule doesn't act. is_known(row.sma200d) lets a rule say what to do instead."
+      "example": "Before any stop is set, pos.stop is unknown, so closeunadj below pos.stop is neither true nor false and the stop-out rule doesn't sell. is_known(pos.stop) says whether a stop exists."
     },
     {
       "id": "universe_member",
@@ -278,7 +300,7 @@
     {
       "id": "insight",
       "term": "Insight",
-      "definition": "Alpha's statement that a stock shows a setup today: a direction, how many decisions it lives (period_days), an optional confidence and weight, and its setup name. It buys nothing; Portfolio rules decide what to hold. When it expires, or the stock leaves the universe, nothing is sold.",
+      "definition": "Alpha's note that a stock shows the setup you trade: a direction, how many sessions it lives (period_days), an optional confidence and weight, and its setup name. Only up is accepted, since strategies are long only. It buys nothing: Portfolio rules read it and decide what to hold. When it expires nothing is sold, and it stays live even if the stock leaves the universe.",
       "records": [
         "0040",
         "0081"
@@ -348,9 +370,29 @@
       ]
     },
     {
+      "id": "position_sizing",
+      "term": "Position sizing",
+      "definition": "Choosing how many shares to buy so that a loss at your stop costs about a set share of the account (a gap past the stop costs more): shares = (equity × risk per trade) ÷ (distance to the stop in dollars). A target_quantity rule does this; a target_weight fixes the dollars instead, not the loss.",
+      "records": [
+        "0012",
+        "0013"
+      ],
+      "fields": [
+        "target_quantity",
+        "acct.equity",
+        "row.atr_14_pct"
+      ],
+      "see_also": [
+        "r",
+        "stop",
+        "target"
+      ],
+      "example": "Equity $100,000 and risk_pct 0.01 risk $1,000 a trade. A $50 stock with ATR 4% and stop_atr 2 has its stop 2 × 4% × $50 = $4 away, so p1 buys 1,000 ÷ 4 = 250 shares, $12,500, or 12.5% of equity."
+    },
+    {
       "id": "allocation",
       "term": "Allocation",
-      "definition": "The Portfolio step after its rules that turns wanted targets into final ones. It keeps holdings first, then adds raises and new candidates in order while max_positions, max_weight, max_exposure and the cash buffer allow; every limit is written in the document.",
+      "definition": "The Portfolio step after its rules that turns wanted targets into final ones. It keeps holdings first, then adds raises and new candidates in order while max_positions, max_weight, max_exposure and the cash buffer allow; every limit is written in the document. Limits only restrain new buying; nothing sells a holding back down to a limit.",
       "records": [
         "0013",
         "0044",
@@ -366,7 +408,7 @@
     {
       "id": "stop",
       "term": "Stop",
-      "definition": "A sell price stored on a position, pos.stop, in raw prices. An entry's attach_stop sets the first one (pos.initial_stop) and rests a sell stop order at it once the entry fills; Risk rules set or move it with set_stop. A stop that isn't resting as an order sells only through a rule, at the next session, often below the stop.",
+      "definition": "A price stored on a position, below which you mean to sell, in raw prices. Without an attached stop it is a note, not a broker order: a Risk rule compares the previous close with it, and the sale fills at the next open, often below the stop. If the entry carried an attached stop (Execution), a sell stop rests at the broker, can fill during the day, and moves to each later stop from the next session.",
       "records": [
         "0015",
         "0028"
@@ -379,7 +421,8 @@
       "see_also": [
         "r",
         "entry_stop",
-        "raw_price"
+        "raw_price",
+        "daily_bar_fill"
       ],
       "example": "A position bought at $50 gets set_stop 46. If it closes at $45.60, a Risk rule that reads pos.stop sells it at the next open, which may be lower still."
     },
@@ -402,7 +445,7 @@
     {
       "id": "r",
       "term": "R (R-multiple)",
-      "definition": "A position's gain in units of its first risk: (last price − entry price) ÷ (entry price − initial stop). It is unknown when the position has no initial stop.",
+      "definition": "An open position's gain at the last close, in units of its first risk: (last close − average entry price) ÷ (average entry price − first stop). Unknown when the position has no first stop below its entry price.",
       "records": [
         "0012"
       ],
@@ -411,14 +454,15 @@
         "pos.initial_stop"
       ],
       "see_also": [
-        "stop"
+        "stop",
+        "position_sizing"
       ],
-      "example": "Bought at $100 with a first stop at $92: the risk is $8 a share. At a close of $116, pos.r is 2."
+      "example": "Bought at $100 with a first stop at $92: the risk is $8 a share, so 1R = $8. At a close of $116 the gain is $16, so pos.r is 2."
     },
     {
       "id": "cooldown",
       "term": "Cooldown",
-      "definition": "A count of sessions stored for a stock after a Risk rule sets it. It blocks nothing by itself; only rules that read sym.cooldown_active behave differently.",
+      "definition": "A waiting period, in sessions, that a Risk rule starts on a stock, usually when it sells. It blocks nothing by itself: it sets sym.cooldown_active, and only rules that read it change what happens. Portfolio has already run at the decision where Risk starts it, so Portfolio rules see it on the next sessions − 1 decisions.",
       "records": [
         "0012"
       ],
@@ -429,7 +473,7 @@
       "see_also": [
         "stop"
       ],
-      "example": "A Risk rule exits and sets cooldown 10. Entry rules that require not sym.cooldown_active skip the stock for 10 sessions; rules that don't read it can buy it back the next day."
+      "example": "r0 sells and starts a 10-session cooldown; p1, a Portfolio rule, won't buy a stock still cooling down."
     },
     {
       "id": "pause",
@@ -467,7 +511,7 @@
     {
       "id": "regime",
       "term": "Market regime",
-      "definition": "An optional on-or-off state of the market that the document declares from mkt fields, with weights, a threshold and confirmation days. It only computes regime.on and regime.score; what they change is written as ordinary rules.",
+      "definition": "An optional on-or-off state of the market that the document declares from mkt fields, with weights, a threshold and confirmation counts. It starts off, and turns on or off only after the set number of decisions in a row above or below the threshold. With missing: block, a day without market data reads off. It only computes regime.on and regime.score; what they change is written as ordinary rules.",
       "records": [
         "0033"
       ],
@@ -483,7 +527,7 @@
     {
       "id": "order",
       "term": "Order",
-      "definition": "What an Execution rule places for a target: its type (market, limit, stop or stop limit), session and prices. Orders last one session; a symbol with an order still pending gets no new one.",
+      "definition": "What an Execution rule places for a target: its type (market, limit, stop or stop limit), session and prices. An attached stop keeps working across sessions; every other order ends with its session.",
       "records": [
         "0028",
         "0072",
@@ -496,13 +540,32 @@
       "see_also": [
         "side",
         "target",
-        "entry_stop"
+        "entry_stop",
+        "daily_bar_fill"
       ]
+    },
+    {
+      "id": "daily_bar_fill",
+      "term": "How a daily bar fills an order",
+      "definition": "A backtest fills orders against each session's open, high, low and close. A market order fills at the open. A buy limit fills when the low reaches the limit; a buy stop fills when the high reaches the stop, or at the open if the stock gaps past it, which is worse. A sell stop the stock gaps below fills at the open. Slippage then moves each fill against you.",
+      "records": [
+        "0028",
+        "0046"
+      ],
+      "fields": [
+        "order"
+      ],
+      "see_also": [
+        "order",
+        "stop",
+        "entry_stop"
+      ],
+      "example": "An attached stop at $92; the stock opens at $90: it sells at about $89.96 ($90 less 5 bp)."
     },
     {
       "id": "side",
       "term": "Order side",
-      "definition": "Buy or sell, from the target compared with what is held: up is a buy, down or to zero is a sell. Execution rules read it as order.side, and validation requires a rule for each side.",
+      "definition": "Buy or sell, from the target compared with what is held: up is a buy, down or to zero is a sell. Execution rules read it as order.side, and every target must match an order rule, or the run stops.",
       "records": [
         "0050",
         "0072"
@@ -518,7 +581,7 @@
     {
       "id": "decision",
       "term": "Decision",
-      "definition": "One run of the five slots, made before a session opens on data through the previous session's close. Orders it places fill at that session's open or close, and each data date gets at most one decision.",
+      "definition": "One run of the five slots. SigmaRail decides 30 minutes before each session's open, on data through the previous close. A market order fills at that open; a limit or stop order works through the session and expires unfilled at its close. Each data date gets at most one decision.",
       "records": [
         "0015",
         "0042"
@@ -547,7 +610,7 @@
     {
       "id": "decision_session",
       "term": "Decision session",
-      "definition": "The session a decision is for, whose open or close its orders fill at. A run's records show it beside the data date, so an order chosen on Monday's close and filled Tuesday shows both.",
+      "definition": "The session a decision is for: a market order fills at its open, and a limit or stop order works through it and expires at its close. A run's records show it beside the data date, so an order chosen on Monday's close and filled Tuesday shows both.",
       "records": [
         "0015",
         "0084"
@@ -576,6 +639,26 @@
       ]
     },
     {
+      "id": "price_basis",
+      "term": "Price basis",
+      "definition": "Prices come in three bases. Raw (as traded): the price on the tape that day; orders and stops use it. Split-adjusted: earlier prices divided by later splits, up to the data date the decision reads, so a chart has no split cliffs; averages and highs use it. Total-return: also adjusted for dividends; use it to measure returns. Check refuses a comparison across bases.",
+      "records": [
+        "0015",
+        "0043"
+      ],
+      "fields": [
+        "row.closeunadj",
+        "row.close",
+        "row.closeadj"
+      ],
+      "see_also": [
+        "raw_price",
+        "adjusted_price",
+        "stop"
+      ],
+      "example": "Before a 2-for-1 split, a $200 stock's raw close is $200 and its split-adjusted close is $100."
+    },
+    {
       "id": "adjusted_price",
       "term": "Adjusted price",
       "definition": "A price restated for later splits (split_adjusted, such as close) or for splits and dividends (total_return, such as closeadj), used for indicators and returns. Comparing prices from different bases is refused; as_raw converts an adjusted price to the data date's raw price.",
@@ -594,22 +677,22 @@
     {
       "id": "trade",
       "term": "Trade",
-      "definition": "A position from the order that opened it to the order that closed it. The report names the rules behind both, how it ended (risk_exit, portfolio_exit or protective_stop), and the decision and fill sessions of each.",
+      "definition": "A trade runs from the first buy until the position is flat again; buying more joins it, and a partial sale leaves it open. A trade's profit is before commission (slippage is already in its prices); the run's commission total is shown separately.",
       "records": [
-        "0084"
+        "0089"
       ],
       "fields": [],
       "see_also": [
         "why",
         "order"
-      ]
+      ],
+      "example": "RGC: one buy of 113 shares, closed by two sales: one trade."
     },
     {
       "id": "why",
       "term": "Why a trade happened",
-      "definition": "The rules behind a trade, as the run recorded them: the Alpha rule and session of the insight, the Portfolio rule that set the target, the Risk rules that changed it and the Execution rule that placed each order.",
+      "definition": "A trade walked back through the decision that bought it: the order's Execution rule and each slot's trace for that session.",
       "records": [
-        "0084",
         "0061"
       ],
       "fields": [],
@@ -617,6 +700,46 @@
         "trade",
         "insight",
         "target"
+      ]
+    },
+    {
+      "id": "total_return",
+      "term": "Total return",
+      "definition": "The run's return after commissions, fees and slippage: ending equity ÷ starting cash − 1, as a fraction (0.12 = +12%). Cash dividends are included.",
+      "records": [
+        "0089"
+      ],
+      "fields": [],
+      "see_also": [
+        "max_drawdown",
+        "win_rate"
+      ]
+    },
+    {
+      "id": "max_drawdown",
+      "term": "Max drawdown",
+      "definition": "The largest fall of the account's daily equity from a previous high over the whole run, as a share of that high. Stored as a positive fraction (0.083 = an 8.3% fall) and never reset. Not acct.drawdown, which rules read only at decisions and which restarts after an entry pause.",
+      "records": [
+        "0089"
+      ],
+      "fields": [],
+      "see_also": [
+        "drawdown",
+        "total_return"
+      ],
+      "example": "From $120,000 down to $108,000 is a drawdown of 0.10."
+    },
+    {
+      "id": "win_rate",
+      "term": "Win rate",
+      "definition": "The share of closing fills that made money after fees, as LEAN counts them: each sale that reduces a position is one record, with its profit less twice that sale's fee; $0 counts as a loss. A position sold in three parts counts three times, and open positions don't count. Not the share of winning trades.",
+      "records": [
+        "0089"
+      ],
+      "fields": [],
+      "see_also": [
+        "trade",
+        "total_return"
       ]
     },
     {
@@ -761,7 +884,6 @@
       "records": [
         "0013",
         "0044",
-        "0073",
         "0061"
       ],
       "fields": [],
@@ -785,7 +907,7 @@
     {
       "id": "allocation_skipped",
       "term": "Allocation: Skipped",
-      "definition": "A candidate not added: max_positions reached, a group full, or no room under overflow skip. It is one of the statuses allocation records for each symbol at each decision.",
+      "definition": "A candidate not added: max_positions reached, a group full, or an earlier candidate overflowed under overflow skip. It is one of the statuses allocation records for each symbol at each decision.",
       "records": [
         "0013",
         "0045",
