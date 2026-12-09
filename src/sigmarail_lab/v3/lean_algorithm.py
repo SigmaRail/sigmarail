@@ -25,6 +25,7 @@ from pathlib import Path
 from sigmarail_lab.v3.decision import (
     Bar,
     DecisionContext,
+    Fill,
     OrderState,
     Position,
 )
@@ -255,6 +256,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         # so its total return is computed from the run's own evidence.
         self._benchmark = {"symbol": spec.benchmark, "price_basis": "raw", "closes": [], "corporate_actions": []}
         self._pending_splits = {}
+        self._fills_since_decision = []
         self.Schedule.On(
             self.DateRules.EveryDay(anchor),
             self.TimeRules.BeforeMarketOpen(anchor, DECISION_MINUTES_BEFORE_OPEN),
@@ -367,8 +369,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             open_orders=tuple(o for o in orders if o.is_pending) + tuple(broker_open),
             last_orders=last_orders,
             splits=dict(self._pending_splits),
+            fills=tuple(getattr(self, "_fills_since_decision", ())),
         )
         self._pending_splits = {}
+        self._fills_since_decision = []
         intents = list(self._decide(context))
         if getattr(self, "_state_key", None) is not None:
             # The orders this decision records as pending are in the state: after a restart,
@@ -889,6 +893,13 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if fill_quantity and term_costs is not None:
             # ADR 0046: each term's dollars for this fill, for the report's totals.
             record["events"][-1]["costs"] = dict(term_costs)
+        if fill_quantity:
+            # ADR 0091 rule 3: the next decision counts closed trades from each fill and its fee.
+            if not hasattr(self, "_fills_since_decision"):
+                self._fills_since_decision = []
+            self._fills_since_decision.append(Fill(
+                order_id=order_id, symbol=record["symbol"], quantity=fill_quantity,
+                price=float(order_event.FillPrice), fee=fee, session=executed_at.date()))
         if fill_quantity and message.startswith(ASSUMED_FILL):
             # ADR 0028 rule 4: the bar couldn't say whether this fill happened.
             record["assumed_fill"] = True
