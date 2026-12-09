@@ -54,6 +54,15 @@ export function readersOf(doc: V3Document, name: string): string[] {
   return readers;
 }
 
+/** "that rule", "those settings", "those rules and settings": rule ids are one word, settings two. */
+function readersNoun(readers: string[]): string {
+  const settings = readers.filter((r) => r.includes(" ")).length;
+  const rules = readers.length - settings;
+  if (rules && settings) return "those rules and settings";
+  if (rules) return rules === 1 ? "that rule" : "those rules";
+  return settings === 1 ? "that setting" : "those settings";
+}
+
 function renamed(fields: QueryFields, from: string, to: string): QueryFields {
   return Object.fromEntries(Object.entries(fields).map(([name, expr]) => [name === from ? to : name, expr]));
 }
@@ -171,7 +180,7 @@ function ColumnMenu({
           {confirm ? (
             <div className="space-y-2 p-1" data-testid="column-remove-warning">
               <p>
-                Read by {readers.join(", ")}. Removing it makes {readers.length === 1 ? "that rule" : "those rules"} fail Check.
+                Read by {readers.join(", ")}. Removing it makes {readersNoun(readers)} fail Check.
               </p>
               <div className="flex gap-2">
                 <Button type="button" size="sm" variant="destructive" className="h-7 px-2 text-[11px]" onClick={act(onRemove)}>

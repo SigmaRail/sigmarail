@@ -462,9 +462,9 @@ function ScreenForEditor({
                 <li
                   key={i}
                   data-condition-path={conditionPath(i)}
-                  className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-end sm:gap-3"
+                  className="flex min-w-0 items-start gap-1"
                 >
-                  <span className="flex min-w-0 flex-1 items-start gap-1">
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-end sm:gap-3">
                     <V3ExprEditor
                       label={`Condition ${i + 1}`}
                       path={conditionPath(i)}
@@ -477,18 +477,19 @@ function ScreenForEditor({
                       authoring={authoring}
                       doc={doc}
                     />
-                    <button
-                      type="button"
-                      aria-label={`Remove condition ${i + 1}`}
-                      className="mt-1 px-1 text-[11px] text-ink-muted hover:text-danger"
-                      onClick={() => removeItem(i)}
-                    >
-                      ×
-                    </button>
+                    <span className="pl-1.5 sm:pb-1 sm:pl-0 sm:text-right">
+                      <ConditionCounts path={conditionPath(i)} />
+                    </span>
                   </span>
-                  <span className="pl-1.5 sm:pb-1 sm:pl-0 sm:text-right">
-                    <ConditionCounts path={conditionPath(i)} />
-                  </span>
+                  {/* The ×s line up in their own column at the line's end (#833 review). */}
+                  <button
+                    type="button"
+                    aria-label={`Remove condition ${i + 1}`}
+                    className="mt-1 w-5 shrink-0 text-center text-[11px] text-ink-muted hover:text-danger"
+                    onClick={() => removeItem(i)}
+                  >
+                    ×
+                  </button>
                 </li>
               ))}
             </ol>

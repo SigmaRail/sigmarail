@@ -231,6 +231,8 @@ describe("returned fields are the table's columns (#833)", () => {
     fireEvent.click(menu("atr_14_pct"));
     fireEvent.click(screen.getByRole("menuitem", { name: "Remove column" }));
     expect(screen.getByTestId("column-remove-warning")).toHaveTextContent(/Read by .+\. Removing it makes/);
+    // The sizing rule reads it: a rule, not a setting (#833 review wording).
+    expect(screen.getByTestId("column-remove-warning")).toHaveTextContent(/makes (that rule|those rules) fail Check/);
     expect(fieldNames()).toContain("atr_14_pct");
     fireEvent.click(screen.getByRole("button", { name: "Remove anyway" }));
     expect(fieldNames()).not.toContain("atr_14_pct");
