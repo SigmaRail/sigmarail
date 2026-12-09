@@ -770,7 +770,7 @@ function SettingsEditor({
         <legend className="sr-only">{decideField?.title ?? "decide"}</legend>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {/* On a phone the label has its own line and the modes line up under it (#816 review). */}
-          <span className="w-28 font-semibold text-ink-muted max-sm:w-full" title="schedule.decide">
+          <span className="shrink-0 font-semibold text-ink-muted max-sm:w-full sm:w-40" title="schedule.decide">
             {decideField?.title ?? "decide"}
           </span>
           {/* The served values with their served titles and meanings (ADR 0096); each is a Learn target. */}
@@ -806,8 +806,9 @@ function SettingsEditor({
         {doc.schedule.decide === "before_open" ? (
           <Learnable topic="model:schedule.minutes" value={`${doc.schedule.minutes ?? ""}`}>
             <label className="flex items-center gap-2">
-              {/* The served title is longer than the label column: it stays on one line (#816 review). */}
-              <span className="min-w-28 whitespace-nowrap font-semibold text-ink-muted" title="schedule.minutes">
+              {/* One label column for both schedule rows, wide enough for the served minutes title on one
+                  line, so the radios and the input start at the same x (#816 review). */}
+              <span className="shrink-0 whitespace-nowrap font-semibold text-ink-muted sm:w-40" title="schedule.minutes">
                 {minutes?.title ?? "minutes"}
               </span>
               <Input
