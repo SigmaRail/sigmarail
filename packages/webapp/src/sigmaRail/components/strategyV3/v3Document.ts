@@ -137,7 +137,7 @@ export type V3SlotProfile = {
   /** The shared "How rules run" body, shown after this slot's own line. */
   rules_run_shared?: string | null;
   /** The headings of the profile's own topics, served so Studio writes none (principle 8). */
-  titles?: { does?: string; inputs?: string; rules_run?: string } | null;
+  titles: { does: string; inputs: string; rules_run: string };
 };
 
 export type V3Authoring = {

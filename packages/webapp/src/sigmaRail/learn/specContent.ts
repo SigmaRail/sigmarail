@@ -77,7 +77,7 @@ export function learnContentFromSpec(spec: SpecTeaching): LearnContent {
   for (const m of spec.models ?? []) put(textTopic(`model:${m.model}.${m.name}`, m.name, m, m.see_also));
   for (const s of spec.slots ?? []) {
     if (s.profile) {
-      for (const topic of slotProfileTopics(s.slot, s.title, s.question, s.profile)) put(topic);
+      for (const topic of slotProfileTopics(s.slot, s.question, s.profile)) put(topic);
       continue;
     }
     put({
@@ -110,11 +110,6 @@ export function learnContentFromSpec(spec: SpecTeaching): LearnContent {
   return { topics, groupFields: spec.groupFields };
 }
 
-/**
- * Headings for a server older than the served `profile.titles` (0c8860cf), which carry the same
- * #810 topic names. Remove once every backend serves them.
- */
-const OLDER_SERVER_TITLES = { inputs: "What your rules can use", rulesRun: "How rules run" };
 
 /**
  * A slot's served profile as Learn topics (#810): `slot:<slot>` is "What <slot> does", with the
@@ -122,18 +117,19 @@ const OLDER_SERVER_TITLES = { inputs: "What your rules can use", rulesRun: "How 
  * can use, each capability, what it hands on, and how its rules run. The fixed list is not
  * shown: each behaviour sits in a topic (ADR 0090 rule 2).
  */
-function slotProfileTopics(slot: string, title: string, question: string, profile: V3SlotProfile): LearnTopic[] {
+function slotProfileTopics(slot: string, question: string, profile: V3SlotProfile): LearnTopic[] {
   const home = `slot:${slot}`;
   const inputs = `${home}.inputs`;
   const rulesRun = `${home}.rules_run`;
   const sub = (id: string) => `${home}.${id}`;
   const parts = [...profile.capabilities, ...profile.outputs];
   const back = [home];
-  const titles = profile.titles ?? {};
+  // Every heading is served (principle 8); Studio writes none of its own.
+  const titles = profile.titles;
   const topics: LearnTopic[] = [
     {
       id: home,
-      title: titles.does || `What ${title} does`,
+      title: titles.does,
       line: question || undefined,
       definition: profile.does,
       records: [],
@@ -142,7 +138,7 @@ function slotProfileTopics(slot: string, title: string, question: string, profil
     },
     {
       id: inputs,
-      title: titles.inputs || OLDER_SERVER_TITLES.inputs,
+      title: titles.inputs,
       definition: profile.inputs.map((i) => `- ${i.text}`).join("\n"),
       records: [],
       related: back,
@@ -158,7 +154,7 @@ function slotProfileTopics(slot: string, title: string, question: string, profil
     })),
     {
       id: rulesRun,
-      title: titles.rules_run || OLDER_SERVER_TITLES.rulesRun,
+      title: titles.rules_run,
       // This slot's line first, then the shared body every slot has.
       definition: [profile.rules_run, profile.rules_run_shared].filter(Boolean).join("\n\n"),
       records: [],
