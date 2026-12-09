@@ -34,6 +34,11 @@ function formatUiProcess(process?: UiRuntimeIdentity["process"]): string {
   return "—";
 }
 
+/**
+ * The running build's identity, for operators (#715 C9). It is read once on load: while the UI
+ * and API builds match, or before that is known, the top bar shows a quiet "Build"; only when
+ * they differ does it say so. The panel lists both identities.
+ */
 export function RuntimeStatus() {
   const [open, setOpen] = useState(false);
   const [api, setApi] = useState<ApiIdentity | null>(null);
@@ -41,7 +46,6 @@ export function RuntimeStatus() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
     let current = true;
     const fetchIdentity = async <T,>(url: string) => {
       const response = await authenticatedFetch(url, { headers: { Accept: "application/json" } });
@@ -57,7 +61,7 @@ export function RuntimeStatus() {
       })
       .catch((reason: unknown) => { if (current) setError(reason instanceof Error ? reason.message : "Runtime identity unavailable"); });
     return () => { current = false; };
-  }, [open]);
+  }, []);
 
   const identityKnown = Boolean(
     api && ui && api.revision !== "unknown" && ui.revision !== "unknown"
@@ -68,10 +72,20 @@ export function RuntimeStatus() {
     identityKnown && api && ui && api.revision === ui.revision
       && api.branch === ui.branch && api.source_tree === ui.source_tree,
   );
+  const differ = identityKnown && !aligned;
   return (
     <div className="relative ml-auto">
-      <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-[11px]" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
-        Runtime: {api && ui ? (aligned ? "aligned" : "mismatch") : "check"}
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        data-testid="runtime-status"
+        className={differ ? "h-7 px-2 text-[11px] font-semibold text-danger" : "h-7 px-2 text-[11px] text-ink-faint"}
+        aria-label={differ ? "UI and API builds differ: show both" : "Build identity"}
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+      >
+        {differ ? "UI and API builds differ" : "Build"}
       </Button>
       {open ? (
         <section className="absolute right-0 top-8 z-50 w-[min(92vw,28rem)] rounded-md border border-line bg-surface p-3 text-xs shadow-xl" aria-label="Runtime identity">
