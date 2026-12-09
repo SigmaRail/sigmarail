@@ -2,6 +2,11 @@
 
 - **Status:** Accepted (2026-12-09), by the Lead (ADR 0065 rule 8). It adds a schedule beside the existing one and removes nothing, so ADR 0066 needs no owner yes. The spec-checker re-run's fixes are folded in.
 - **Date:** 2026-12-09
+- **Amended:** 2026-12-09 (#816), rule 6 and the three clauses below, on the owner's answer on #816: "there are two modes, trade at the open and trade at the close: the only two a daily bar ... can backtest accurately. Keep both, so authors can choose ... Focus now: trading at the close. Later, with intraday data, more modes come: a set time of day, intraday highs or lows, or reaching a set stop or entry level ... the architecture should leave room to add them."
+  - **Titles name when the trade happens.** In Spec text (0082), Studio and MCP, `before_open` is titled "Trade at the open" (decide before the open on the prior close; market orders fill at the open) and `at_close` is titled "Trade at the close" (decide on the day's close; market orders fill at that close). The stored values don't change.
+  - **Both modes stay** (rule 6): `before_open` isn't removed and no saved document is migrated. New work and the served examples use "Trade at the close".
+  - **`schedule.decide` is the extension point for intraday modes:** a set time of day, an intraday high or low, or reaching a set stop or entry level. Each would be a new value with its own record and data. Nothing built now may treat the schedule as two-valued: code branches on each known value, and Check refuses any value the runtime doesn't run (0080), never mapping it to one of the two. No build for this point.
+  - Accepted by the Lead 2026-12-09 (ADR 0065 rule 8)
 - **Context doc:** [0015](0015-timing-price-basis-stops.md) (timing); [0080](0080-validate-refuses-what-the-runtime-cannot-run.md) rules 1–2 (what Check refuses); the document's `schedule` (`document.py`); `lean_algorithm.py` (the schedule and data date), `runtime.py` (orders, `_rescaled`); [0028](0028-resting-session-orders.md) (order sessions and fills). Issue #816.
 - **Need:** the owner's direction on #816, 2026-12-09: "decisions shouldn't run 30 minutes before the open with orders at the open. Trades should happen at a set time in the day, normally the close: the market is already open, backtests can use the stored closes, and intraday data can approximate the close live. A different time needs intraday analysis to support it." It is on the M3 path, because it sets when paper trading decides and trades, and it comes before M2's rule builds that read the fill model.
 - **Cost:** none stored. One schedule value with its Check and text, the backtest's close schedule and `market`-at-`close` fills, the session mapping for orders, focused tests, and the examples moved to the new schedule. Live trading at the close is a separate issue (rule 7).
@@ -33,7 +38,7 @@
    - 0087: next-bar fills of resting orders are judged on D+1's bar (rule 2).
 4. **Corporate actions.** A split effective at D+1's open is applied as today: LEAN adjusts the position, and the runtime rescales book and resting-order prices (`_rescaled`, 0043). It reaches the decision at D+1's close. Nothing is skipped.
 5. **Stops in the decision window.** In a backtest, an attached or resting stop is judged on D's bar before the decision at D's close. A stop that D's low reached has filled, and the decision sees the position as sold. An attached stop for an entry filled at D's close starts resting at D+1, so it can't fill in the entry's own session. The `attach_stop` field text (0082) says so under `at_close`.
-6. **Pre-open isn't removed here.** The owner's direction makes `at_close` the schedule for new work: the served examples and Studio's new-strategy template move to it. Removing `before_open` and migrating saved documents would redefine an existing part and needs the owner's explicit yes (0066). It is filed as its own question, not decided here.
+6. **Both modes stay** (amended 2026-12-09). The owner answered on #816: `before_open` ("Trade at the open") and `at_close` ("Trade at the close") both stay, and no saved document is migrated. New work focuses on the close: the served examples and Studio's new-strategy template move to `at_close`.
 7. **Live at the close is a separate issue.** Live decides shortly before the market-on-close cutoff, on an intraday stand-in for D's close: the row, the market row and the regime row. That needs:
    - the late-session measurement (#816 item 1), which sets the decision time T;
    - stand-in data, which is data-area work;
@@ -65,5 +70,6 @@ Rejected:
   - a split between D and D+1 with a resting order;
   - `week_return` under `at_close`.
 - **Backend and MCP:** run views show the document's schedule.
-- **Live:** the issue in rule 7, plus the owner's question on removing `before_open`, filed under #816.
+- **Live:** the issue in rule 7 (#819).
+- **Mode titles (amendment):** `Schedule.decide`'s Spec text lists each value with its title and meaning, so 0082's completeness test covers it and `v3_authoring()` serves the titles to Studio and MCP. The surfaces that show the schedule today change with it: the `Schedule` text (`document.py`), `authoring_guide.py` (its example and literal), Studio's `v3Document.ts` type and new-strategy template, and the Learn fixtures' "Decision time" term and `schedule.minutes` text (`walk.fixtures.ts`).
 - **Records refined:** 0015, 0022, 0028, 0033, 0042, 0043, 0050, 0058, 0060, 0061, 0075, 0078, 0080 (rules 1 and 2), 0084, 0087, 0091 and 0093, each by a refined-by line. 0011 and 0056 need no change.
