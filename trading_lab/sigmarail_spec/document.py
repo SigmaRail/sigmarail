@@ -248,7 +248,7 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
     # The candidate's latest Alpha insight, for Portfolio rules. Not named in ADR 0012;
     # these are the Insight effect's fields (ADR 0005), with its setup (ADR 0040).
     _state("cand", "direction", "string", "text", "Insight direction",
-           "up, from the symbol's live Alpha insight: version 3 is long only, and Check refuses any other "
+           "up, from the symbol's live Alpha insight: SigmaRail is long only, and Check refuses any other "
            "direction. It is only an input: it buys or sells nothing unless a Portfolio rule reads it. "
            "Unknown when the symbol has no live insight."),
     _state("cand", "period_days", "number", "sessions", "Insight life",

@@ -32,13 +32,13 @@ def _texts(slot):
         yield i.text
     for i in (*p.capabilities, *p.outputs):
         yield i.title
+        yield i.summary
         yield i.text
-        yield i.example
 
 
-def _example_rule_ids(slot):
+def _example_rule_ids():
     doc = json.loads(EXAMPLE.read_text())
-    return {r["id"] for r in doc[slot].get("rules", [])}
+    return {r["id"] for slot in SLOTS for r in doc[slot].get("rules", [])}
 
 
 @pytest.mark.parametrize("slot", SLOTS)
@@ -69,8 +69,8 @@ def test_every_capability_and_output_has_a_record_and_text(slot):
 
 @pytest.mark.parametrize("slot", SLOTS)
 def test_examples_name_rules_of_the_example(slot):
-    known = _example_rule_ids(slot)
-    for item in SLOT_RULES[slot].profile.capabilities:
+    known = _example_rule_ids()
+    for item in (*SLOT_RULES[slot].profile.capabilities, *SLOT_RULES[slot].profile.outputs):
         assert set(item.rules) <= known, f"{slot}.{item.id}: {set(item.rules) - known} not in the example"
 
 

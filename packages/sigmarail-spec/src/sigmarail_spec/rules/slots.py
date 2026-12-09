@@ -83,7 +83,7 @@ SLOT_RULES: MappingProxyType[Slot, SlotRules] = MappingProxyType({
         frozenset({"row", "pos"}) | COMMON_NAMESPACES,
         frozenset({"insight"}),
         "no new insight",
-        "Which eligible stocks and holdings show a setup today, and which setup?",
+        "Which stocks show a setup today?",
         (
             FixedBehaviour(
                 "insight_lifetime",
@@ -106,7 +106,7 @@ SLOT_RULES: MappingProxyType[Slot, SlotRules] = MappingProxyType({
         frozenset({"cand", "pos", "sym", "acct", "order", "row", "grp"}) | COMMON_NAMESPACES,
         frozenset({"target_weight", "target_quantity", "exit"}),
         "no change to the position or working orders",
-        "How much of each stock should the strategy hold?",
+        "How much of each stock should you hold?",
         (
             FixedBehaviour(
                 "allocation_order",
@@ -145,7 +145,7 @@ SLOT_RULES: MappingProxyType[Slot, SlotRules] = MappingProxyType({
         frozenset({"pos", "sym", "acct", "order", "row", "grp"}) | COMMON_NAMESPACES,
         frozenset({"exit_fraction", "set_stop", "cooldown", "pause_entries"}),
         "no change",
-        "Which open positions should be cut or protected, and should new entries pause?",
+        "Which positions should you cut or protect, and should new buying pause?",
         (
             FixedBehaviour(
                 "exit_fraction_scales",
@@ -180,7 +180,7 @@ SLOT_RULES: MappingProxyType[Slot, SlotRules] = MappingProxyType({
         frozenset({"order", "row", "acct"}) | COMMON_NAMESPACES,
         frozenset({"order"}),
         "not runnable: every target must match a rule",
-        "How does each change reach the market: which order, when, and at what price?",
+        "How does each change reach the market?",
         (
             FixedBehaviour(
                 "whole_shares",

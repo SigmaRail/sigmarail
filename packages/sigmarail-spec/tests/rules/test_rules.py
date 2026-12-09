@@ -380,7 +380,7 @@ def test_short_and_flat_insights_are_rejected_at_the_rule(direction):
     found = validate_rules([parse_rule(r) for r in rules], "alpha", CATALOG)
     assert [(d.code, d.path, d.message, d.rule_id) for d in found] == [(
         "unsupported_direction", "rules[1].then[0].direction",
-        "Short and flat insights are not supported in version 1 (ADR 0011)", "a2",
+        "SigmaRail is long only: an insight's direction must be up.", "a2",
     )]
 
 

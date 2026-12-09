@@ -145,7 +145,7 @@ class InsightAction(Action):
         "By itself an insight buys and sells nothing. It stays live for its whole life even if the symbol "
         "leaves the universe, and when it ends nothing is sold.")
     direction: fx.Direction = Field(**text(
-        "Direction", "text", "Only up is accepted: version 3 is long only, and Check refuses down or flat."))
+        "Direction", "text", "Only up is accepted: SigmaRail is long only, and Check refuses down or flat."))
     period_days: Expr = Field(**text(
         "Life in sessions", "sessions",
         "How many decisions the insight lives, counting the one that made it; rounded half to even (2.5 "
