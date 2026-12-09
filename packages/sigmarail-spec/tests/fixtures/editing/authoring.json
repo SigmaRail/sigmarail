@@ -490,7 +490,7 @@
       ],
       "terminal": false,
       "title": "Target a share count",
-      "meaning": "Sets how many whole shares of the symbol to hold; a fraction is cut (270.27 holds 270). The allocation counts it against its limits and may leave the symbol out, but doesn't yet resize it (#722). Like target_weight, it applies again at every decision the rule matches, so a partial sale is bought back unless the rule's condition has not pos.is_open.",
+      "meaning": "Sets how many whole shares of the symbol to hold; a fraction is cut (270.27 holds 270). The allocation counts it against its limits and may leave the symbol out, but doesn't yet resize it. Like target_weight, it applies again at every decision the rule matches, so a partial sale is bought back unless the rule's condition has not pos.is_open.",
       "doc": null
     },
     {
@@ -1846,7 +1846,7 @@
       "description": "From relative_strength",
       "title": "Relative strength rating, 10-day average (percentile 0-100)",
       "unit": "percentile",
-      "meaning": "Meant as the 10-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary (#726)."
+      "meaning": "Meant as the 10-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary."
     },
     {
       "ns": "row",
@@ -1936,7 +1936,7 @@
       "description": "From relative_strength",
       "title": "Relative strength rating, 200-day average (percentile 0-100)",
       "unit": "percentile",
-      "meaning": "Meant as the 200-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary (#726)."
+      "meaning": "Meant as the 200-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary."
     },
     {
       "ns": "row",
@@ -1996,7 +1996,7 @@
       "description": "From relative_strength",
       "title": "Relative strength rating, 21-day average (percentile 0-100)",
       "unit": "percentile",
-      "meaning": "Meant as the 21-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary (#726)."
+      "meaning": "Meant as the 21-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary."
     },
     {
       "ns": "row",
@@ -2036,7 +2036,7 @@
       "description": "From relative_strength",
       "title": "Relative strength rating, 50-day average (percentile 0-100)",
       "unit": "percentile",
-      "meaning": "Meant as the 50-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary (#726)."
+      "meaning": "Meant as the 50-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary."
     },
     {
       "ns": "row",
@@ -2872,7 +2872,7 @@
         "required": true,
         "title": "Largest position",
         "unit": "fraction",
-        "meaning": "The largest share of equity a new target or an add may take: 0.25 is 25%. A bigger target_weight is cut to it; a share target isn't resized yet (#722). It limits buying only: a holding that grows past it isn't sold down.",
+        "meaning": "The largest share of equity a new target or an add may take: 0.25 is 25%. A bigger target_weight is cut to it; a share target isn't resized yet. It limits buying only: a holding that grows past it isn't sold down.",
         "kind": "expr"
       },
       {

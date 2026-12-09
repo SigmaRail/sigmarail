@@ -218,8 +218,8 @@ class TargetQuantityAction(Action):
     title: ClassVar[str] = "Target a share count"
     meaning: ClassVar[str] = (
         "Sets how many whole shares of the symbol to hold; a fraction is cut (270.27 holds 270). The "
-        "allocation counts it against its limits and may leave the symbol out, but doesn't yet resize it "
-        "(#722). Like target_weight, it applies again at every decision the rule matches, so a partial sale "
+        "allocation counts it against its limits and may leave the symbol out, but doesn't yet resize it."
+        " Like target_weight, it applies again at every decision the rule matches, so a partial sale "
         "is bought back unless the rule's condition has not pos.is_open.")
     quantity: Expr = Field(**text(
         "Shares", "shares", "Number of shares to hold; a fraction is cut to a whole number (12.9 holds 12)."))

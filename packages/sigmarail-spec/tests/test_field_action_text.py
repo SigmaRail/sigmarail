@@ -165,3 +165,13 @@ def test_every_model_field_and_risk_mode_has_text():
     assert not missing, missing
     assert set(served["risk_mode_text"]) == set(served["risk_modes"])
     assert all(t["title"] and t["meaning"] for t in served["risk_mode_text"].values())
+
+
+def test_served_text_names_no_issue_numbers():
+    """Served copy is for a person: it never cites a tracker issue such as #722."""
+    import json
+
+    from sigmarail_spec.glossary import entries
+
+    served = json.dumps(v3_authoring()) + json.dumps(entries())
+    assert not re.findall(r"#\d+", served)

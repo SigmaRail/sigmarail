@@ -427,7 +427,7 @@ class Allocation(_Model):
     max_weight: Any = Field(**_text(
         "Largest position", "fraction",
         "The largest share of equity a new target or an add may take: 0.25 is 25%. A bigger target_weight is "
-        "cut to it; a share target isn't resized yet (#722). It limits buying only: a holding that grows past "
+        "cut to it; a share target isn't resized yet. It limits buying only: a holding that grows past "
         "it isn't sold down."))
     max_exposure: Any = Field(**_text(
         "Most invested", "fraction",

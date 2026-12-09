@@ -1866,7 +1866,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Meant as the 10-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary (#726).",
+        "definition": "Meant as the 10-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary.",
         "id": "sigmarail.mart.screener_price_tech_daily.sma10d_rs_rating",
         "kind": "concept",
         "title": "Relative strength rating, 10-day average (percentile 0-100)",
@@ -2073,7 +2073,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Meant as the 200-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary (#726).",
+        "definition": "Meant as the 200-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary.",
         "id": "sigmarail.mart.screener_price_tech_daily.sma200d_rs_rating",
         "kind": "concept",
         "title": "Relative strength rating, 200-day average (percentile 0-100)",
@@ -2211,7 +2211,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Meant as the 21-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary (#726).",
+        "definition": "Meant as the 21-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary.",
         "id": "sigmarail.mart.screener_price_tech_daily.sma21d_rs_rating",
         "kind": "concept",
         "title": "Relative strength rating, 21-day average (percentile 0-100)",
@@ -2303,7 +2303,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Meant as the 50-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary (#726).",
+        "definition": "Meant as the 50-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary.",
         "id": "sigmarail.mart.screener_price_tech_daily.sma50d_rs_rating",
         "kind": "concept",
         "title": "Relative strength rating, 50-day average (percentile 0-100)",
