@@ -53,6 +53,16 @@ export function LearnSurface({
   learnRef.current = learn;
   const mainRef = useRef<HTMLDivElement>(null);
   const enabled = Boolean(learn?.enabled);
+  // A control Learn mode held back, so the page says why instead of silently doing nothing.
+  const [held, setHeld] = useState<{ label: string; top: number; left: number } | null>(null);
+  useEffect(() => {
+    if (!held) return;
+    const timer = window.setTimeout(() => setHeld(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [held]);
+  useEffect(() => {
+    if (!enabled) setHeld(null);
+  }, [enabled]);
   const open = learn?.open;
   const setValue = learn?.setValue;
   const step = learn?.activeStep ?? null;
@@ -97,6 +107,12 @@ export function LearnSurface({
     const targetOf = (node: EventTarget | null) =>
       node instanceof Element ? (node.closest("[data-learn]") as HTMLElement | null) : null;
     const show = (el: HTMLElement) => open(el.dataset.learn!, el.dataset.learnValue);
+    const hold = (control: Element | null) => {
+      if (!control) return;
+      const label = (control.getAttribute("aria-label") || control.textContent || "This control").trim().slice(0, 40);
+      const rect = control.getBoundingClientRect();
+      setHeld({ label, top: rect.bottom + 6, left: Math.max(8, Math.min(rect.left, window.innerWidth - 320)) });
+    };
     // In Learn mode a click on a target explains it and does nothing else, so reading never
     // edits or deletes. Navigation still works: tabs (which switch on mouse down) and controls
     // marked `data-learn-pass`, such as Open.
@@ -111,6 +127,8 @@ export function LearnSurface({
       if (el || node?.closest(ACTS)) {
         event.preventDefault();
         event.stopPropagation();
+        // A target explains itself in the sidecar; any other control says why it did nothing.
+        if (!el) hold(node!.closest(ACTS));
       }
     };
     // Menus open on pointer down or a key, before any click (#712).
@@ -119,6 +137,7 @@ export function LearnSurface({
       if (node?.closest("[aria-haspopup]") && !passes(node)) {
         event.preventDefault();
         event.stopPropagation();
+        if (!targetOf(node)) hold(node.closest("[aria-haspopup]"));
       }
     };
     const onMenuKey = (event: KeyboardEvent) => {
@@ -221,6 +240,16 @@ export function LearnSurface({
           style={{ top: hover.top, left: hover.left, background: "rgb(47 91 211)" }}
         >
           {hover.title}
+        </div>
+      ) : null}
+      {held ? (
+        <div
+          role="status"
+          data-testid="learn-held"
+          className="fixed z-50 max-w-xs rounded border border-line bg-surface-raised px-2 py-1 text-[12px] text-ink shadow-lg"
+          style={{ top: held.top, left: held.left }}
+        >
+          Learn is on, so “{held.label}” only reads here. Close Learn (✕ or Escape) to use it.
         </div>
       ) : null}
       {sidecarOpen ? <LearnSidecar /> : null}
