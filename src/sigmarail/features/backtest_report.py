@@ -981,9 +981,10 @@ def _warning_details(items: list[tuple[str, str]]) -> list[dict[str, Any]]:
 RATE_DEFINITIONS: dict[str, str] = {
     # #577: plain words with units, no field names; the keys stay as they are.
     "metrics.win_rate": (
-        "Win rate by closing fill, after fees, as LEAN counts it: the percentage of closing fills "
-        "whose profit in dollars, less twice that fill's fee, is above $0. A position sold in "
-        "several fills counts once per fill. Recorded to the nearest whole percent."),
+        "Win rate by closing fill, after fees, as LEAN counts it: the share of closing fills whose "
+        "profit in dollars, less twice that fill's fee, is above $0, as a fraction (0.45 = 45%). A "
+        "position sold in several fills counts once per fill. Recorded to the nearest whole percent "
+        "(ADR 0089)."),
     "metrics.closed_record_win_rate": (
         "Win rate by closed trade, before fees: the percentage of LEAN's closed trades whose "
         "profit in dollars, before fees, is above $0. LEAN closes a trade each time a fill "
@@ -999,10 +1000,13 @@ RATE_DEFINITIONS: dict[str, str] = {
     "trades_by_setup.by_entry_setup[].win_rate": (
         "As the win rate by setup, grouped by the setup that opened the trade."),
     "metrics.total_return": (
-        "The portfolio's return over the run, after fees, in percent: ending equity in dollars "
-        "over starting equity, minus 1."),
-    "metrics.annual_return": "The total return compounded to a yearly rate, in percent, as LEAN computes it.",
-    "metrics.max_drawdown": "The largest fall in equity from a previous high, as a percentage of that high.",
+        "The portfolio's return over the run, after fees, as a fraction (0.12 = 12%): ending equity "
+        "in dollars over starting equity, minus 1 (ADR 0089)."),
+    "metrics.annual_return": (
+        "The total return compounded to a yearly rate, as a fraction (0.12 = 12%), as LEAN computes it."),
+    "metrics.max_drawdown": (
+        "The largest fall in equity from a previous high, as a share of that high, stored positive "
+        "(0.083 = an 8.3% fall), over the whole run; it never resets (ADR 0089)."),
     "metrics.benchmark_return": (
         "The benchmark's total return over the run's sessions, in percent, with dividends reinvested."),
     "metrics.relative_return": (
