@@ -34,16 +34,29 @@ function useFunnelQuery(target: FunnelTarget) {
   });
 }
 
-type FunnelContext = { target: FunnelTarget | null; setTarget: (target: FunnelTarget | null) => void };
+/** What the counts depend on in the query: its filter, and its limit for "keeps N of M". */
+type CountedQuery = { where: string; limit: string };
+const counted = (doc: Pick<V3Document, "universe"> | null | undefined): CountedQuery => ({
+  where: JSON.stringify(doc?.universe.query?.where ?? null),
+  limit: JSON.stringify(doc?.universe.query?.limit ?? null),
+});
+
+type FunnelContext = {
+  target: FunnelTarget | null;
+  setTarget: (target: FunnelTarget | null) => void;
+  /** The query as the person is editing it, so counts of an older version never pass as current. */
+  live: CountedQuery;
+};
 const Context = createContext<FunnelContext | null>(null);
 
 /**
  * Shares the Universe funnel between the results, which pick the session, and the query editor,
  * which shows each condition's counts beside it (#833). One request serves both.
  */
-export function UniverseFunnelProvider({ children }: { children: ReactNode }) {
+export function UniverseFunnelProvider({ doc, children }: { doc: V3Document; children: ReactNode }) {
   const [target, setTarget] = useState<FunnelTarget | null>(null);
-  const value = useMemo(() => ({ target, setTarget }), [target]);
+  const { where, limit } = counted(doc);
+  const value = useMemo(() => ({ target, setTarget, live: { where, limit } }), [target, where, limit]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 
@@ -58,21 +71,37 @@ export function usePublishFunnelTarget(doc: V3Document, docKey: string, asOf: st
   useEffect(() => () => setTarget?.(null), [setTarget]);
 }
 
-type Funnel = { target: FunnelTarget; query: ReturnType<typeof useFunnelQuery>; funnel: UniverseFunnel | null };
+type Funnel = {
+  target: FunnelTarget;
+  query: ReturnType<typeof useFunnelQuery>;
+  funnel: UniverseFunnel | null;
+  /** The counted filter differs from the one on screen (an edit not yet counted, #834 review). */
+  whereChanged: boolean;
+  limitChanged: boolean;
+};
 
 /**
  * Renders `children` with the funnel the results asked for; nothing outside a provider or before
  * the results know their session, so the editor alone makes no request (#833).
  */
 function WithFunnel({ children }: { children: (funnel: Funnel) => ReactNode }) {
-  const target = useContext(Context)?.target ?? null;
-  return target ? <FunnelFor target={target}>{children}</FunnelFor> : null;
+  const context = useContext(Context);
+  return context?.target ? <FunnelFor target={context.target} live={context.live}>{children}</FunnelFor> : null;
 }
 
-function FunnelFor({ target, children }: { target: FunnelTarget; children: (funnel: Funnel) => ReactNode }) {
+function FunnelFor({ target, live, children }: { target: FunnelTarget; live: CountedQuery; children: (funnel: Funnel) => ReactNode }) {
   const query = useFunnelQuery(target);
-  return <>{children({ target, query, funnel: query.data ?? null })}</>;
+  const shown = useMemo(() => counted(target.doc), [target.doc]);
+  const whereChanged = shown.where !== live.where;
+  const limitChanged = whereChanged || shown.limit !== live.limit;
+  return <>{children({ target, query, funnel: query.data ?? null, whereChanged, limitChanged })}</>;
 }
+
+const counting = (testId: string) => (
+  <span data-testid={testId} className="text-[11px] text-ink-faint">
+    counting…
+  </span>
+);
 
 /**
  * The funnel's one line at the top of the result table (#750): "412 matched, limit keeps 50".
@@ -150,7 +179,7 @@ export function FunnelScannedLine() {
   return <WithFunnel>{(f) => <ScannedLine {...f} />}</WithFunnel>;
 }
 
-function ScannedLine({ target, query, funnel }: Funnel) {
+function ScannedLine({ target, query, funnel, whereChanged }: Funnel) {
   if (query.isError) {
     return (
       <p data-testid="query-funnel-scanned" className="text-[11px] text-warn">
@@ -163,7 +192,7 @@ function ScannedLine({ target, query, funnel }: Funnel) {
   return (
     <p data-testid="query-funnel-scanned" className="text-[11px] text-ink-muted">
       {funnel ? (
-        <CountsButton className={cn(query.isFetching && "opacity-50")}>{count(funnel.rows_scanned)} scanned</CountsButton>
+        <CountsButton className={cn((query.isFetching || whereChanged) && "opacity-50")}>{count(funnel.rows_scanned)} scanned</CountsButton>
       ) : null}
       {funnel ? " · " : null}
       <button
@@ -174,7 +203,7 @@ function ScannedLine({ target, query, funnel }: Funnel) {
       >
         counts for {longDay(target.asOf)}
       </button>
-      {query.isFetching ? <span className="text-ink-faint"> · counting…</span> : null}
+      {query.isFetching || whereChanged ? <span className="text-ink-faint"> · counting…</span> : null}
     </p>
   );
 }
@@ -190,22 +219,17 @@ function lineText(line: UniverseFunnelLine) {
 }
 
 /** One condition's counts (#833): "645 left · −13 alone · 111 unknown"; muted when it removes none. */
-export function ConditionCounts({ path, conditions }: { path: string; conditions: number }) {
-  return <WithFunnel>{(f) => <ConditionCountsOf path={path} conditions={conditions} {...f} />}</WithFunnel>;
+export function ConditionCounts({ path }: { path: string }) {
+  return <WithFunnel>{(f) => <ConditionCountsOf path={path} {...f} />}</WithFunnel>;
 }
 
-function ConditionCountsOf({ path, conditions, query, funnel }: Funnel & { path: string; conditions: number }) {
+function ConditionCountsOf({ path, query, funnel, whereChanged }: Funnel & { path: string }) {
   if (query.isError) return null;
+  // After an edit, counts matched by path may belong to another condition: none show until the
+  // edited filter is counted (#834 review).
+  if (whereChanged) return counting("query-condition-counting");
   const line = funnel?.lines.find((l) => l.path === path);
-  if (!line) {
-    // A condition just added (or a list just changed) is counted next (#833 review).
-    const stale = query.isFetching || (funnel != null && funnel.lines.length !== conditions);
-    return stale ? (
-      <span data-testid="query-condition-counting" className="text-[11px] text-ink-faint">
-        counting…
-      </span>
-    ) : null;
-  }
+  if (!line) return query.isFetching ? counting("query-condition-counting") : null;
   const quiet = line.redundant || line.removes_alone === 0;
   return (
     <CountsButton
@@ -222,7 +246,8 @@ export function MatchedCounts() {
   return <WithFunnel>{(f) => <MatchedCountsOf {...f} />}</WithFunnel>;
 }
 
-function MatchedCountsOf({ query, funnel }: Funnel) {
+function MatchedCountsOf({ query, funnel, whereChanged }: Funnel) {
+  if (whereChanged && !query.isError) return counting("query-condition-counting");
   if (!funnel || query.isError) return null;
   return (
     <CountsButton testId="query-condition-counts" className={cn("shrink-0 text-[11px] text-ink-muted", query.isFetching && "opacity-50")}>
@@ -236,7 +261,8 @@ export function LimitCounts() {
   return <WithFunnel>{(f) => <LimitCountsOf {...f} />}</WithFunnel>;
 }
 
-function LimitCountsOf({ query, funnel }: Funnel) {
+function LimitCountsOf({ query, funnel, limitChanged }: Funnel) {
+  if (limitChanged && !query.isError) return counting("query-limit-counting");
   if (!funnel || query.isError) return null;
   const kept = funnel.limit != null ? Math.min(funnel.limit, funnel.matched) : funnel.matched;
   return (

@@ -104,6 +104,14 @@ export function V3UniverseResults({
   // The document as of the debounced key, so a request always matches its key.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const requestDoc = useMemo(() => doc, [queryKey]);
+  // The funnel counts the filter and the limit only: a column edit doesn't rerun its scan (#834 review).
+  const query = doc.universe.query;
+  const funnelKey = useDebouncedValue(
+    JSON.stringify({ from: query?.from, where: query?.where, limit: query?.limit, params: doc.params, defs: doc.defs }),
+    500,
+  );
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const funnelDoc = useMemo(() => doc, [funnelKey]);
   const hasQuery = Boolean(doc.universe.query);
 
   const datesQuery = useQuery({
@@ -142,7 +150,7 @@ export function V3UniverseResults({
   const shownFunnelDate = funnelDate ?? lastFunnelDate.current;
   const noSession = Boolean(membersForDate && !membersForDate.as_of);
   // The query editor shows each condition's counts for this session (#833).
-  usePublishFunnelTarget(requestDoc, queryKey, shownFunnelDate && !noSession ? shownFunnelDate : null);
+  usePublishFunnelTarget(funnelDoc, funnelKey, shownFunnelDate && !noSession ? shownFunnelDate : null);
 
   const rows = useMemo(() => {
     const all = members?.rows ?? [];
@@ -184,6 +192,10 @@ export function V3UniverseResults({
     if (!verdicts) return fields;
     return [...fields, INCLUDED, ...(decidingRules ? [DECIDING_RULE] : [])];
   }, [editColumns?.columns, members, verdicts, decidingRules]);
+  // A sort on a column that was removed or renamed falls back to the query's order (#834 review).
+  useEffect(() => {
+    if (sortField && !tableColumns.includes(sortField)) setSortField("");
+  }, [sortField, tableColumns]);
   const view = useExprView();
   const { columnLabels, columnTitles } = useMemo(() => {
     const labels: Record<string, string> = {};
@@ -317,7 +329,7 @@ export function V3UniverseResults({
           <span>
             {shownFunnelDate && !noSession ? (
               <>
-                <V3UniverseFunnelLine target={{ doc: requestDoc, docKey: queryKey, asOf: shownFunnelDate }} />
+                <V3UniverseFunnelLine target={{ doc: funnelDoc, docKey: funnelKey, asOf: shownFunnelDate }} />
                 {runMembers != null ? (
                   <span data-testid="v3-universe-run-members" className="font-semibold text-ink">
                     {` · ${runMembers.toLocaleString()} members`}

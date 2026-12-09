@@ -16,6 +16,8 @@ export type QueryFields = Record<string, V3Expr>;
 
 const NAME = /^[a-z_][a-z0-9_]*$/;
 const NAMESPACES = ["row", "param", "def"];
+/** The `data-path` of a new computed column's expression, before it has a name. */
+export const NEW_COLUMN_PATH = "universe.query.fields:new";
 const SLOTS = ["universe", "alpha", "portfolio", "risk", "execution"] as const;
 
 /** The table's columns: Ticker first, then the query's other fields in their order. */
@@ -372,7 +374,16 @@ function ColumnPanel({
         </label>
       ) : null}
       {editing.kind === "new" ? (
-        <V3ExprEditor label="Column expression" value={expr} onChange={setExpr} expect="any" namespaces={NAMESPACES} authoring={authoring} doc={doc} />
+        <V3ExprEditor
+          label="Column expression"
+          path={NEW_COLUMN_PATH}
+          value={expr}
+          onChange={setExpr}
+          expect="any"
+          namespaces={NAMESPACES}
+          authoring={authoring}
+          doc={doc}
+        />
       ) : null}
       {editing.kind === "expression" ? (
         <V3ExprEditor
@@ -428,20 +439,30 @@ export function useQueryColumns({
   const view = useExprView();
   const fields = doc.universe.query?.fields ?? null;
   const [editing, setEditing] = useState<Editing | null>(null);
-  const [undo, setUndo] = useState<{ name: string; fields: QueryFields } | null>(null);
+  // Undo puts back only the removed column, where it was; any other edit of the columns disarms
+  // it, so it never reverts that edit (#834 review).
+  const [undo, setUndo] = useState<{ name: string; expr: V3Expr; index: number; after: QueryFields } | null>(null);
   useEffect(() => {
     if (!undo) return;
     const timer = window.setTimeout(() => setUndo(null), 8000);
     return () => window.clearTimeout(timer);
   }, [undo]);
+  useEffect(() => {
+    if (undo && fields !== undo.after) setUndo(null);
+  }, [fields, undo]);
 
   if (!fields || !authoring || !onFields) return null;
 
   const remove = (name: string) => {
     const next = { ...fields };
     delete next[name];
-    setUndo({ name, fields });
+    setUndo({ name, expr: fields[name]!, index: Object.keys(fields).indexOf(name), after: next });
     onFields(next);
+  };
+  const restore = (removed: NonNullable<typeof undo>) => {
+    const entries = Object.entries(fields);
+    entries.splice(removed.index, 0, [removed.name, removed.expr]);
+    onFields(Object.fromEntries(entries));
   };
   const add = (name: string) => onFields({ ...fields, [name]: { type: "ref", ns: "row", field: name } });
 
@@ -488,7 +509,7 @@ export function useQueryColumns({
               type="button"
               className="text-accent hover:underline"
               onClick={() => {
-                onFields(undo.fields);
+                restore(undo);
                 setUndo(null);
               }}
             >

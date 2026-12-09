@@ -114,6 +114,7 @@ beforeEach(() => {
     summary: { trading_days: 0, points: 0 },
   } as any);
   jest.mocked(fetchUniverseFunnel).mockReset();
+  jest.mocked(fetchV3UniverseMembers).mockClear();
   jest.mocked(fetchUniverseFunnel).mockResolvedValue(FUNNEL);
 });
 
@@ -162,12 +163,44 @@ describe("funnel counts on each query condition (#833)", () => {
     expect(current.universe.query!.where).toEqual(doc.universe.query!.where);
   });
 
-  test("a condition just added says counting… until its numbers arrive (#833 review)", async () => {
+  test("after an edit, no line shows counts of the old filter until it is counted (#834 review)", async () => {
     renderPage();
     await waitFor(() => expect(within(lines()[0]!).getByTestId("query-condition-counts")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Remove condition 1" }));
+    // The old line 2's counts would now sit on line 1: every line says counting… instead.
+    expect(within(lines()[0]!).queryByTestId("query-condition-counts")).toBeNull();
+    expect(within(lines()[0]!).getByTestId("query-condition-counting")).toHaveTextContent("counting…");
+    expect(screen.getByTestId("query-funnel-scanned")).toHaveTextContent("counting…");
+    // Once the edited filter is counted, the numbers come back.
+    await waitFor(() => expect(within(lines()[0]!).getByTestId("query-condition-counts")).toBeTruthy(), { timeout: 3_000 });
+  });
+
+  test("removing the last condition clears the filter rather than leaving an empty all (#834 review)", async () => {
+    renderPage();
+    for (let n = 5; n >= 1; n--) fireEvent.click(screen.getByRole("button", { name: `Remove condition ${n}` }));
+    expect(current.universe.query!.where).toBeNull();
+  });
+
+  test("the conditions combine as all or any, and can be wrapped in not and unwrapped (#834 review)", async () => {
+    renderPage();
+    const items = (current.universe.query!.where as unknown as { items: unknown[] }).items;
+    fireEvent.change(screen.getByLabelText("How the conditions combine"), { target: { value: "any" } });
+    expect(current.universe.query!.where).toMatchObject({ type: "any", items });
+    fireEvent.change(screen.getByLabelText("How the conditions combine"), { target: { value: "not" } });
+    expect(current.universe.query!.where).toMatchObject({ type: "not", item: { type: "any", items } });
+    fireEvent.click(screen.getByRole("button", { name: "Unwrap not" }));
+    fireEvent.change(screen.getByLabelText("How the conditions combine"), { target: { value: "all" } });
+    expect(current.universe.query!.where).toEqual(doc.universe.query!.where);
+  });
+
+  test("another edit disarms a condition's undo (#834 review)", async () => {
+    renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Remove condition 5" }));
-    // The funnel still has two lines for five conditions; the list changed, so lines without numbers count.
-    expect(within(lines()[2]!).getByTestId("query-condition-counting")).toHaveTextContent("counting…");
+    expect(screen.getByTestId("condition-undo")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Remove condition 4" }));
+    // The newest removal is the one undo offers; undoing it keeps the earlier one.
+    fireEvent.click(within(screen.getByTestId("condition-undo")).getByRole("button", { name: "Undo" }));
+    expect((current.universe.query!.where as unknown as { items: unknown[] }).items).toHaveLength(4);
   });
 });
 
@@ -203,6 +236,38 @@ describe("returned fields are the table's columns (#833)", () => {
     expect(fieldNames()).not.toContain("atr_14_pct");
     fireEvent.click(within(screen.getByTestId("column-undo")).getByRole("button", { name: "Undo" }));
     expect(fieldNames()).toEqual(Object.keys(doc.universe.query!.fields));
+  });
+
+  test("a column's undo puts back only that column, and another column edit disarms it (#834 review)", async () => {
+    renderPage();
+    await screen.findByTestId("v3-universe-rows");
+    fireEvent.click(menu("rs_rating"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remove column" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove anyway" }));
+    fireEvent.click(within(screen.getByTestId("column-undo")).getByRole("button", { name: "Undo" }));
+    expect(fieldNames()).toEqual(Object.keys(doc.universe.query!.fields));
+    // A removal followed by another column edit: the undo goes away rather than revert that edit.
+    fireEvent.click(menu("rs_rating"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remove column" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove anyway" }));
+    fireEvent.click(screen.getAllByTestId("add-column")[0]!);
+    fireEvent.change(screen.getByLabelText("Find a field"), { target: { value: "adv20" } });
+    fireEvent.click(within(screen.getByTestId("add-column-choices")).getByText("adv20_dollar"));
+    expect(screen.queryByTestId("column-undo")).toBeNull();
+    expect(fieldNames()).toContain("adv20_dollar");
+  });
+
+  test("a column edit doesn't rerun the funnel scan (#834 review)", async () => {
+    renderPage();
+    await waitFor(() => expect(within(lines()[0]!).getByTestId("query-condition-counts")).toBeTruthy());
+    const before = jest.mocked(fetchUniverseFunnel).mock.calls.length;
+    const rowsBefore = jest.mocked(fetchV3UniverseMembers).mock.calls.length;
+    fireEvent.click(screen.getAllByTestId("add-column")[0]!);
+    fireEvent.change(screen.getByLabelText("Find a field"), { target: { value: "adv20" } });
+    fireEvent.click(within(screen.getByTestId("add-column-choices")).getByText("adv20_dollar"));
+    // The rows refetch with the new column; the funnel does not.
+    await waitFor(() => expect(jest.mocked(fetchV3UniverseMembers).mock.calls.length).toBeGreaterThan(rowsBefore), { timeout: 3_000 });
+    expect(jest.mocked(fetchUniverseFunnel).mock.calls.length).toBe(before);
   });
 
   test("Rename renames the field in place, keeping its order", async () => {

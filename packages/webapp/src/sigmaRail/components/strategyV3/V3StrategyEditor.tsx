@@ -103,7 +103,7 @@ export function V3StrategyEditor({
   const header = (slot: V3SlotKey) => <V3SlotTitle slot={slot} authoring={authoring} />;
 
   return (
-    <UniverseFunnelProvider>
+    <UniverseFunnelProvider doc={doc}>
     <V3ExprViewProvider descriptions={descriptions}>
     <Tabs value={activeTab} onValueChange={onTabChange} className="space-y-3">
       {/* Six tabs in a row, or rows of three when the editor is narrow (the Learn sidecar takes
@@ -430,23 +430,31 @@ function ScreenForEditor({
 }) {
   const [adding, setAdding] = useState(false);
   // A removed condition can be put back for about 8 seconds (#833 review).
-  const [undo, setUndo] = useState<{ where: V3Expr; n: number } | null>(null);
+  // It is disarmed by any other edit of the filter, so it never reverts one (#834 review).
+  const [undo, setUndo] = useState<{ before: V3Expr; after: V3Expr | null; n: number } | null>(null);
   useEffect(() => {
     if (!undo) return;
     const timer = window.setTimeout(() => setUndo(null), 8000);
     return () => window.clearTimeout(timer);
   }, [undo]);
+  useEffect(() => {
+    if (undo && where !== undo.after) setUndo(null);
+  }, [where, undo]);
   const items = where?.type === "all" && Array.isArray(where.items) ? (where.items as V3Expr[]) : null;
   const setItems = (next: V3Expr[]) => onChange({ ...where!, items: next });
   const removeItem = (i: number) => {
-    setUndo({ where: where!, n: i + 1 });
-    setItems(items!.filter((_, j) => j !== i));
+    const rest = items!.filter((_, j) => j !== i);
+    // An `all` needs at least one condition: removing the last clears the filter (#834 review).
+    const next = rest.length ? { ...where!, items: rest } : null;
+    setUndo({ before: where!, after: next, n: i + 1 });
+    onChange(next);
   };
   return (
     <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
       <span className="mt-1.5 w-20 shrink-0 text-[11px] font-semibold text-ink-muted" title="where">Screen for</span>
       <div className="min-w-0 flex-1 space-y-1">
         <FunnelScannedLine />
+        <CombineControl where={where} onChange={onChange} />
         {items ? (
           <>
             <ol data-testid="query-conditions" className="space-y-1">
@@ -479,7 +487,7 @@ function ScreenForEditor({
                     </button>
                   </span>
                   <span className="pl-1.5 sm:pb-1 sm:pl-0 sm:text-right">
-                    <ConditionCounts path={conditionPath(i)} conditions={items.length} />
+                    <ConditionCounts path={conditionPath(i)} />
                   </span>
                 </li>
               ))}
@@ -491,7 +499,7 @@ function ScreenForEditor({
                   type="button"
                   className="text-accent hover:underline"
                   onClick={() => {
-                    onChange(undo.where);
+                    onChange(undo.before);
                     setUndo(null);
                   }}
                 >
@@ -502,6 +510,8 @@ function ScreenForEditor({
             {adding ? (
               <V3ExprEditor
                 label="New condition"
+                // The path the condition takes once added, so its editor stays open there.
+                path={conditionPath(items.length)}
                 value={null}
                 onChange={(next) => {
                   if (next) setItems([...items, next]);
@@ -513,7 +523,12 @@ function ScreenForEditor({
                 doc={doc}
               />
             ) : (
-              <button type="button" className="text-[11px] text-accent hover:underline" onClick={() => setAdding(true)}>
+              <button
+                type="button"
+                data-path="universe.query.where.items:add"
+                className="text-[11px] text-accent hover:underline"
+                onClick={() => setAdding(true)}
+              >
                 + Condition
               </button>
             )}
@@ -538,6 +553,51 @@ function ScreenForEditor({
       </div>
     </div>
   );
+}
+
+/**
+ * How the top-level conditions combine (#834 review): all or any, keeping the conditions, or
+ * wrapped in `not`; a wrapped filter can be unwrapped. Nothing for any other filter, whose own
+ * editor changes it.
+ */
+function CombineControl({ where, onChange }: { where: V3Expr | null; onChange: (where: V3Expr | null) => void }) {
+  const select = "rounded border border-line bg-background px-1 py-0.5 text-[11px]";
+  if (where?.type === "all" || where?.type === "any") {
+    return (
+      <label className="flex items-center gap-1.5 text-[11px] text-ink-muted">
+        <span>Match</span>
+        <select
+          aria-label="How the conditions combine"
+          data-path="universe.query.where:combine"
+          className={select}
+          value={where.type}
+          onChange={(e) => {
+            const next = e.target.value;
+            if (next === "not") onChange({ type: "not", item: where });
+            else onChange({ ...where, type: next });
+          }}
+        >
+          <option value="all">all of these</option>
+          <option value="any">any of these</option>
+          <option value="not">{where.type === "all" ? "not all of these" : "none of these"} (wrap in not)</option>
+        </select>
+      </label>
+    );
+  }
+  const inner = where?.type === "not" ? (where.item as V3Expr | null | undefined) : null;
+  if (inner && (inner.type === "all" || inner.type === "any")) {
+    return (
+      <button
+        type="button"
+        data-path="universe.query.where:unwrap"
+        className="text-[11px] text-accent hover:underline"
+        onClick={() => onChange(inner)}
+      >
+        Unwrap not
+      </button>
+    );
+  }
+  return null;
 }
 
 /**
