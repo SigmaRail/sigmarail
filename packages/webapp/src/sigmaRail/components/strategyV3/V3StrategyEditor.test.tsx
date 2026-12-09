@@ -4,7 +4,7 @@ import { join } from "path";
 import { V3ConflictPanel } from "./V3ConflictPanel";
 import { fieldChoices, V3ExprEditor } from "./V3ExprEditor";
 import { V3StrategyEditor } from "./V3StrategyEditor";
-import { documentForEditing, documentForSave, type V3Authoring, type V3Document } from "./v3Document";
+import { blankV3Document, documentForEditing, documentForSave, type V3Authoring, type V3Document } from "./v3Document";
 
 const SPEC = join(__dirname, "../../../../../sigmarail-spec");
 const EXAMPLES = join(SPEC, "examples/v3");
@@ -286,5 +286,35 @@ describe("V3ConflictPanel (design section 6.3)", () => {
     expect(onResolve).toHaveBeenCalledWith(conflict, "mine");
     fireEvent.click(screen.getByRole("button", { name: "Take theirs" }));
     expect(onResolve).toHaveBeenLastCalledWith(conflict, "theirs");
+  });
+});
+
+describe("when it trades (ADR 0096, #816)", () => {
+  const decide = authoring.schedule.fields.find((f) => f.name === "decide")!;
+  const titleOf = (value: string) => decide.value_text!.find((t) => t.value === value)!.title!;
+
+  it("a new strategy trades at the close, with no minutes", () => {
+    expect(blankV3Document("x").schedule).toEqual({ decide: "at_close" });
+  });
+
+  it("shows each served mode by its served title; minutes only at the open", () => {
+    const doc = example("liquid-rs-leaders");
+    expect(doc.schedule.decide).toBe("at_close");
+    const { onChange } = renderEditor(doc, { activeTab: "settings" });
+    const close = screen.getByRole("radio", { name: titleOf("at_close") });
+    const open = screen.getByRole("radio", { name: titleOf("before_open") });
+    expect(close).toBeChecked();
+    expect(screen.queryByLabelText("Minutes before the open")).toBeNull();
+    fireEvent.click(open);
+    expect(lastChange(onChange).schedule).toEqual({ decide: "before_open", minutes: 30 });
+  });
+
+  it("switching to the close drops the minutes, which Check refuses there", () => {
+    const doc = example("trend-template-breakout");
+    expect(doc.schedule).toMatchObject({ decide: "before_open", minutes: 30 });
+    const { onChange } = renderEditor(doc, { activeTab: "settings" });
+    expect(screen.getByLabelText("Minutes before the open")).toHaveValue(30);
+    fireEvent.click(screen.getByRole("radio", { name: titleOf("at_close") }));
+    expect(lastChange(onChange).schedule).toEqual({ decide: "at_close" });
   });
 });

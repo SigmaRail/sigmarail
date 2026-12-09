@@ -66,7 +66,8 @@ export type V3Document = {
   name: string;
   params: Record<string, V3Param>;
   defs: Record<string, V3Expr>;
-  schedule: { decide: "before_open"; minutes: number };
+  /** When the strategy trades (ADR 0096): `minutes` only, and always, under before_open. */
+  schedule: { decide: V3Decide; minutes?: number };
   /** ADR 0033: optional; absent means the document declares no regime. */
   regime?: V3Regime;
   /** `null` until set: a blank document from SigmaRail MCP saves without a query (ADR 0027). */
@@ -93,11 +94,18 @@ export type V3FieldKind =
   | "number"
   | "literal";
 
+/** Trade at the open, or at the close (ADR 0096). */
+export type V3Decide = "before_open" | "at_close";
+
+/** A served enum value's own title and meaning (ADR 0096: the decide values). */
+export type V3ValueText = { value: string; title?: string; meaning?: string };
+
 export type V3FieldMeta = {
   name: string;
   required: boolean;
   kind: V3FieldKind;
   values?: (string | number | boolean)[];
+  value_text?: V3ValueText[];
   default?: unknown;
   min_items?: number;
   item_fields?: V3FieldMeta[];
@@ -201,7 +209,8 @@ export function blankV3Document(name: string): V3Document {
     name,
     params: {},
     defs: {},
-    schedule: { decide: "before_open", minutes: 30 },
+    // A new strategy trades at the close (ADR 0096), as the Spec's blank document does.
+    schedule: { decide: "at_close" },
     universe: {
       query: {
         type: "query",

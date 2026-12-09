@@ -207,13 +207,17 @@ export function specTeachingFromAuthoring(authoring: V3Authoring): SpecTeaching 
       // "text" says nothing a reader needs on a setting, so it isn't shown (#688 review).
       .map((f) => ({ model, name: f.name, title: f.title, unit: f.unit === "text" ? undefined : f.unit, meaning: f.meaning })),
   );
+  // Each value of schedule.decide is a mode of its own (ADR 0096): Trade at the open, at the close.
+  const decideModes = (authoring.schedule?.fields.find((f) => f.name === "decide")?.value_text ?? [])
+    .filter((t) => t.title || t.meaning)
+    .map((t) => ({ model: "schedule_decide", name: t.value, title: t.title, meaning: t.meaning }));
   // The Risk slot's two modes, "none" and "rules", are settings of the strategy too.
   const riskModes = Object.entries(served.risk_mode_text ?? {})
     .filter(([, t]) => t.title || t.meaning)
     .map(([name, t]) => ({ model: "risk_mode", name, title: t.title, meaning: t.meaning }));
   return {
     groupFields: served.group_fields?.suffix_text,
-    models: [...modelFields, ...riskModes],
+    models: [...modelFields, ...decideModes, ...riskModes],
     slots: (authoring.slots ?? [])
       .filter((s) => s.question || s.fixed?.length || s.profile)
       .map((s) => ({
