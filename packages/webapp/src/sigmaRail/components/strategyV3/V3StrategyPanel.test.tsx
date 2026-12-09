@@ -873,3 +873,46 @@ describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
     expect(body.spec.universe.query.limit).toEqual({ type: "lit", value: 50 });
   });
 });
+
+describe("V3StrategyPanel: Revert and the check (#852)", () => {
+  const PROBLEMS = [
+    { path: "name", code: "x", message: "first problem" },
+    { path: "name", code: "y", message: "second problem" },
+  ];
+
+  it("shows the saved document's own check at once after Revert, never the edit's problems", async () => {
+    validate.mockImplementation(async (doc: V3Document) =>
+      doc.name === "Broken" ? { valid: false, diagnostics: PROBLEMS } : { valid: true, diagnostics: [] },
+    );
+    renderPanel("strat-1");
+    const status = () => screen.getByTestId("strategy-status").textContent;
+    await waitFor(() => expect(status()).toBe("Saved · runnable"));
+    fireEvent.change(await nameInput(), { target: { value: "Broken" } });
+    await waitFor(() => expect(status()).toBe("Not runnable: 2 problems"));
+    const calls = validate.mock.calls.length;
+
+    fireEvent.click(screen.getByRole("button", { name: "Revert" }));
+    // At once, in the same render: the remembered check of the saved document, not the edit's.
+    expect(status()).toBe("Saved · runnable");
+    expect(screen.queryByText("first problem")).toBeNull();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    });
+    expect(status()).toBe("Saved · runnable");
+    expect(validate.mock.calls.length).toBe(calls);
+  });
+
+  it("with no check of the saved document yet, Revert says Checking…, not the edit's problems", async () => {
+    // The saved document's check never answers, so nothing is remembered for it.
+    validate.mockImplementation((doc: V3Document) =>
+      doc.name === "Broken" ? Promise.resolve({ valid: false, diagnostics: PROBLEMS }) : new Promise(() => undefined),
+    );
+    renderPanel("strat-1");
+    const status = () => screen.getByTestId("strategy-status").textContent;
+    fireEvent.change(await nameInput(), { target: { value: "Broken" } });
+    await waitFor(() => expect(status()).toBe("Not runnable: 2 problems"));
+    fireEvent.click(screen.getByRole("button", { name: "Revert" }));
+    expect(status()).toMatch(/^Checking…/);
+    expect(screen.getByRole("button", { name: "Run backtest" })).toBeDisabled();
+  });
+});
