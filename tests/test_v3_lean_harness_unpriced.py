@@ -135,3 +135,23 @@ def test_an_order_lean_refuses_at_submission_is_recorded_with_its_reason(harness
     states = {s.symbol: s for s in algorithm._order_states()}
     assert (states["SATS"].order_id, states["SATS"].status) == (-2, "rejected")
     assert states["SATS"].message.startswith("SecurityPriceZero")
+
+
+def test_a_full_sale_refused_at_submission_leaves_the_attached_stop(harness):
+    """#763 review: the decision syncs protective stops with the orders it placed; a sale LEAN
+    refused sells nothing, so the held position keeps its stop."""
+    bars = {"AAA": Bar(PREVIOUS, 50.0, 51.0, 49.0, 50.0, 1e5)}
+    algorithm = _algorithm(harness, bars, decide=lambda context: [OrderIntent("AAA", -10, "moo", "v3:exit")],
+                           tickets=[_refused_ticket()])
+    algorithm._orders[7] = {"order_id": 7, "symbol": "AAA", "quantity": -10, "order_type": harness.PROTECTIVE_STOP,
+                            "status": "pending", "stop": 45.0, "events": []}
+    algorithm._protective = {"AAA": 7}
+    algorithm._runtime = types.SimpleNamespace(
+        book=types.SimpleNamespace(positions={"AAA": types.SimpleNamespace(stop=45.0)}), records=[])
+    canceled = []
+    algorithm.Transactions = types.SimpleNamespace(CancelOrder=lambda order_id, tag: canceled.append(order_id))
+
+    algorithm._decide_session()
+
+    assert algorithm._orders[-1]["status"] == "rejected"
+    assert canceled == [] and algorithm._protective == {"AAA": 7}

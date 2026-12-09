@@ -133,6 +133,19 @@ def test_expression_slippage_never_moves_a_limit_fill_past_its_limit(harness, qu
     assert costs["slippage"] == pytest.approx(abs(expected - fill_model_price) * abs(quantity))
 
 
+def test_a_stop_capped_at_the_held_shares_is_charged_for_those_shares_only(harness):
+    """#763 review: the fill model caps a protective stop at the 60 shares still held after a
+    limit sold 40; expression costs size the fill from that cap, not the stop's 100."""
+    algorithm = _algorithm(harness, {**V2, "max_fill_quantity": lit(1_000_000)})
+    algorithm._orders = {5: {"order_type": harness.PROTECTIVE_STOP}}
+    event = types.SimpleNamespace(FillQuantity=-60, FillPrice=95.0, Status=4)
+    order = types.SimpleNamespace(Id=5, Quantity=-100, LimitPrice=None)
+    filled = algorithm._with_costs(types.SimpleNamespace(Symbol="sym-AAA"), order, event)
+    assert (filled.FillQuantity, filled.Status) == (-60, 4)
+    assert filled.FillPrice == pytest.approx(95.0 * (1 - 10 / 10_000))
+    assert algorithm._fee_for(5) == pytest.approx(1.0 + 0.0000278 * 60 * 95.0)  # notional of 60, not 100
+
+
 def test_a_failing_cost_stops_the_run_with_a_partial_artifact_naming_term_and_symbol(harness, monkeypatch):
     algorithm = _algorithm(harness, {**V2, "fees": lit(-1)})
     written = []
