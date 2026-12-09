@@ -238,6 +238,54 @@ def test_detail_and_head_report_the_last_save(user, tenant, tenant_membership_fa
         assert body["last_saved"]["content_hash"] == saved["ir_content_hash"]
 
 
+def _key_orders(value, path=""):
+    """Every object's keys in order, by path, so a reordered object anywhere is caught."""
+    if isinstance(value, dict):
+        yield path, list(value)
+        for key, item in value.items():
+            yield from _key_orders(item, f"{path}/{key}")
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _key_orders(item, f"{path}/{index}")
+
+
+def test_a_saved_document_reads_back_in_its_authored_order(user, tenant, tenant_membership_factory):
+    """#837: the universe's fields are its result columns, in the author's order. jsonb reorders
+    object keys (shortest first), so the document is stored as json."""
+    client = _client(user, tenant, tenant_membership_factory)
+    document = example(LEADERS)
+    fields = document["universe"]["query"]["fields"]
+    document["universe"]["query"]["fields"] = {key: fields[key] for key in reversed(list(fields))}
+    assert list(document["universe"]["query"]["fields"])[0] == "price_above_sma200d"  # longest key first
+    saved = _save(client, tenant, document)
+    assert saved.status_code == 201, saved.json()
+
+    reference = WorkspaceStrategyReference.objects.get(ir_id="leaders")
+    revision = StrategyRevision.objects.get(strategy=reference)
+    detail = client.get("/api/backtests/specs/leaders", **_headers(tenant)).json()
+    for stored in (reference.spec, revision.document, detail["spec"]):
+        assert json.dumps(stored) == json.dumps(document)
+        assert list(_key_orders(stored)) == list(_key_orders(document))
+
+
+def test_a_whole_float_saves_as_an_int_and_hashes_like_it(user, tenant, tenant_membership_factory):
+    """#828: JSON clients send 4 for 4.0, so a save stores one form and the hash doesn't depend on
+    which client saved it."""
+    client = _client(user, tenant, tenant_membership_factory)
+    as_ints = example(LEADERS)
+    as_floats = copy.deepcopy(as_ints)
+    as_floats["params"]["max_names"]["value"] = 10.0
+    as_floats["params"]["max_names"]["max"] = 20.0
+
+    saved = _save(client, tenant, as_floats)
+    assert saved.status_code == 201, saved.json()
+    assert saved.json()["ir_content_hash"] == strategy_store.content_hash(as_ints)
+    reference = WorkspaceStrategyReference.objects.get(ir_id="leaders")
+    assert json.dumps(reference.spec) == json.dumps(as_ints)
+    assert isinstance(reference.spec["params"]["max_names"]["value"], int)
+    assert strategy_store.whole_numbers({"a": [1.0, 0.5, True, {"b": -3.0}]}) == {"a": [1, 0.5, True, {"b": -3}]}
+
+
 # --- editing ----------------------------------------------------------------------------------
 
 def test_an_edit_applies_operations_and_records_them(user, tenant, tenant_membership_factory):
