@@ -147,8 +147,9 @@ describe("collapsed expressions (issue #152)", () => {
     });
     // A top-level `all` reads one condition per line, each its part of the sentence (#833).
     const where = at(container, "universe.query.where.items[0]:open") as HTMLButtonElement;
-    expect(where.textContent).toBe('security_type equals "etf"');
-    expect(at(container, "universe.query.where.items[1]:open")?.textContent).toBe("adv20_dollar is at least 50,000,000");
+    // Row fields read by their served plain names (#831).
+    expect(where.textContent).toBe('Security type (category) equals "etf"');
+    expect(at(container, "universe.query.where.items[1]:open")?.textContent).toBe("Average daily dollar volume, 20 sessions (USD) is at least 50,000,000");
     expect(where.getAttribute("aria-expanded")).toBe("false");
     // Collapsed: none of the form controls are rendered.
     expect(at(container, "universe.query.where.items[0]")).toBeNull();
@@ -206,7 +207,8 @@ describe("collapsed expressions (issue #152)", () => {
     fireEvent.click(toggle);
     expect(at(container, "universe.query.where:open")).toBeNull();
     expect(screen.getByTestId("query-summary").textContent).toBe(
-      "where liquid and rs_rating is at least parameter min_rs; order by rs_rating desc, ticker asc; limit 100",
+      "where liquid and Relative strength rating (percentile 0-100) is at least parameter min_rs; " +
+        "order by Relative strength rating (percentile 0-100) desc, Ticker (text) asc; limit 100",
     );
     // The Universe rules below the query stay on screen.
     expect(screen.getByRole("article", { name: "Rule u1" })).toBeTruthy();

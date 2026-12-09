@@ -10,6 +10,7 @@ import { SpecInline } from "../../learn/SpecText";
 import { exprValue } from "./v3LearnValues";
 import { V3DiagnosticList } from "./V3DiagnosticList";
 import { checkParts, V3ExprEditor } from "./V3ExprEditor";
+import { rowFieldsIn, rowFieldTitles, withPlainFieldNames } from "./plainFieldNames";
 import { ConditionCounts, FunnelScannedLine, LimitCounts, MatchedCounts, UniverseFunnelProvider } from "./V3UniverseFunnel";
 import { useExprView, V3ExprViewProvider, type V3ExprDescriptions } from "./V3ExprView";
 import { V3RuleListEditor } from "./V3RuleListEditor";
@@ -98,7 +99,11 @@ export function V3StrategyEditor({
   // Screen for shows each condition of a top-level `all` on its own line (#833), each read as its
   // part of the query's sentence.
   const where = doc.universe.query?.where;
-  const descriptions = useMemo(() => withConditionParts(expressionDescriptions, where), [expressionDescriptions, where]);
+  const query = doc.universe.query;
+  const descriptions = useMemo(
+    () => withPlainQueryNames(withConditionParts(expressionDescriptions, where), query, authoring),
+    [expressionDescriptions, where, query, authoring],
+  );
 
   // One title row per slot page; the teaching lives in the Learn sidecar (#810).
   const header = (slot: V3SlotKey) => <V3SlotTitle slot={slot} authoring={authoring} />;
@@ -987,6 +992,27 @@ function NewNameInput({
 }
 
 /** Adds each condition's part of the `all` query sentence, keyed by its path, when the parts match. */
+/**
+ * The Universe query's sentences read row fields by their plain names (#831). Applied after the
+ * sentence is split into its conditions, so a title holding "and" never changes the split.
+ */
+function withPlainQueryNames(
+  descriptions: V3ExprDescriptions,
+  query: V3Document["universe"]["query"],
+  authoring: V3Authoring,
+): V3ExprDescriptions {
+  const fields = rowFieldsIn(query);
+  if (!fields.size) return descriptions;
+  const titles = rowFieldTitles(authoring);
+  const next: V3ExprDescriptions = { ...descriptions };
+  for (const [path, text] of Object.entries(descriptions)) {
+    if (path.startsWith("universe.query.") && typeof text === "string") {
+      next[path] = withPlainFieldNames(text, fields, titles);
+    }
+  }
+  return next;
+}
+
 function withConditionParts(descriptions: V3ExprDescriptions, where: V3Expr | null | undefined): V3ExprDescriptions {
   if (where?.type !== "all" || !Array.isArray(where.items)) return descriptions;
   const parts = checkParts(descriptions["universe.query.where"], "all", where.items.length);

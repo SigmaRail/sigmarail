@@ -127,8 +127,10 @@ describe("funnel counts on each query condition (#833)", () => {
     renderPage();
     await waitFor(() => expect(screen.getByTestId("query-funnel-scanned")).toHaveTextContent("5,210 scanned · counts for 27 Nov 2026"));
     expect(lines()).toHaveLength(5);
-    // Each line reads as its part of the query's sentence.
-    expect(lines()[1]).toHaveTextContent("rs_rating is at least 80");
+    // Each line reads as its part of the query's sentence, its row fields by their plain names (#831).
+    expect(lines()[1]).toHaveTextContent("Relative strength rating (percentile 0-100) is at least 80");
+    expect(lines()[0]).toHaveTextContent("Trend Template, all 8 conditions met (yes/no)");
+    for (const line of lines()) expect(line.textContent).not.toMatch(/minervini_tt_all_conditions_full|rs_rating|adv20_dollar/);
     await waitFor(() => expect(within(lines()[0]!).getByTestId("query-condition-counts")).toHaveTextContent("980 left · −300 alone · 130 unknown"));
     expect(within(lines()[1]!).getByTestId("query-condition-counts")).toHaveTextContent(/^412 left · none alone$/);
     expect(within(lines()[2]!).queryByTestId("query-condition-counts")).toBeNull();
