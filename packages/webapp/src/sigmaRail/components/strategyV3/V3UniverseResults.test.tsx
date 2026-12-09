@@ -2,7 +2,8 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { fetchTickerCandles } from "../../api/backtests";
+import { fetchBacktestRuns, fetchTickerCandles } from "../../api/backtests";
+import { fetchRunFacts } from "../../api/runFacts";
 import { fetchAsOfRange } from "../../api/screens";
 import { fetchV3UniverseHistory, fetchV3UniverseMembers, type V3UniverseMembers } from "../../api/strategyV3";
 import { ApiError } from "../../api/httpErrors";
@@ -21,7 +22,8 @@ jest.mock("../../api/strategyV3", () => ({
   fetchV3UniverseMembers: jest.fn(),
   fetchV3UniverseHistory: jest.fn(),
 }));
-jest.mock("../../api/backtests", () => ({ fetchTickerCandles: jest.fn() }));
+jest.mock("../../api/backtests", () => ({ fetchTickerCandles: jest.fn(), fetchBacktestRuns: jest.fn() }));
+jest.mock("../../api/runFacts", () => ({ fetchRunFacts: jest.fn() }));
 jest.mock("../../api/universeFunnel", () => ({
   fetchUniverseFunnel: jest.fn(),
   UniverseFunnelError: class UniverseFunnelError extends Error {},
@@ -81,11 +83,15 @@ const FUNNEL: UniverseFunnel = {
   members: 50,
 };
 
-function renderResults(chartOrigin: ChartOrigin | null = null, document: V3Document = doc) {
+function renderResults(
+  chartOrigin: ChartOrigin | null = null,
+  document: V3Document = doc,
+  savedRevision: { irId: string; hash: string } | null = null,
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const tree = (d: V3Document) => (
     <QueryClientProvider client={client}>
-      <V3UniverseResults doc={d} chartOrigin={chartOrigin} />
+      <V3UniverseResults doc={d} chartOrigin={chartOrigin} savedRevision={savedRevision} />
     </QueryClientProvider>
   );
   const result = render(tree(document));
@@ -342,5 +348,81 @@ describe("the Universe funnel (issue #506)", () => {
     expect(error).toHaveTextContent("30-second limit");
     fireEvent.click(within(error).getByRole("button", { name: /Retry/ }));
     expect(await screen.findByTestId("v3-universe-funnel-matched")).toHaveTextContent("412 matched");
+  });
+});
+
+describe("members after the rules, from a run of this revision (#750 data amendment)", () => {
+  const REV = { irId: "rs-leaders", hash: "sha256:rev1" };
+  const trace = (symbol: string, included: boolean, rule: string, kind: "include" | "exclude") => ({
+    symbol,
+    included,
+    rules: [{ id: rule, status: "matched", effects: [{ kind }] }],
+  });
+
+  beforeEach(() => {
+    jest.mocked(fetchBacktestRuns).mockClear();
+    jest.mocked(fetchRunFacts).mockClear();
+    jest.mocked(fetchBacktestRuns).mockResolvedValue([
+      { run_id: "7bbffb95abcdef", ir_content_hash: "sha256:rev1", status: "done", period_start: "2026-11-27", period_end: "2026-11-30" },
+    ] as any);
+    jest.mocked(fetchRunFacts).mockImplementation(async (req: any) => {
+      if (req.view === "overview") {
+        return {
+          next_cursor: null,
+          rows: [
+            // Decision sessions read the session before (trade at the open): keyed by data date.
+            { session: "2026-11-27", data_through: "2026-11-26", skipped: null, counts: { universe_members: 1 } },
+            { session: "2026-11-30", data_through: "2026-11-27", skipped: null, counts: { universe_members: 2 } },
+          ],
+        } as any;
+      }
+      expect(req).toMatchObject({ view: "universe", from: "2026-11-30", to: "2026-11-30" });
+      return {
+        next_cursor: null,
+        rows: [
+          {
+            session: "2026-11-30",
+            skipped: null,
+            traces: [trace("AAA", true, "u1", "include"), trace("BBB", true, "u1", "include"), trace("CCC", false, "u2", "exclude")],
+          },
+        ],
+      } as any;
+    });
+  });
+
+  test("draws the run's line, names the run, and adds Included and Deciding rule for the session", async () => {
+    renderResults(null, doc, REV);
+    expect(await screen.findByTestId("sector-chart-after-rules-legend")).toHaveTextContent(
+      "Members after rules (from run 7bbffb95, 27 Nov – 30 Nov)",
+    );
+    expect(fetchBacktestRuns).toHaveBeenCalledWith(expect.objectContaining({ irId: "rs-leaders", irContentHash: "sha256:rev1" }));
+    expect(screen.queryByTestId("v3-universe-after-rules-note")).toBeNull();
+    const rows = screen.getByTestId("v3-universe-rows");
+    await waitFor(() =>
+      expect(within(rows).getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
+        "ticker", "rs_rating", "close", "Included", "Deciding rule",
+      ]),
+    );
+    const ccc = within(rows).getByText("CCC").closest("tr")!;
+    expect(ccc).toHaveTextContent("Excluded");
+    expect(ccc).toHaveTextContent("u2");
+    expect(await screen.findByTestId("v3-universe-run-members")).toHaveTextContent("· 2 members");
+  });
+
+  test("a run of another revision claims nothing", async () => {
+    jest.mocked(fetchBacktestRuns).mockResolvedValue([{ run_id: "old", ir_content_hash: "sha256:old", status: "done" }] as any);
+    renderResults(null, doc, REV);
+    await waitFor(() => expect(fetchBacktestRuns).toHaveBeenCalled());
+    expect(await screen.findByTestId("v3-universe-after-rules-note")).toBeTruthy();
+    expect(fetchRunFacts).not.toHaveBeenCalled();
+    const rows = screen.getByTestId("v3-universe-rows");
+    await within(rows).findByText("AAA");
+    expect(within(rows).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["ticker", "rs_rating", "close"]);
+  });
+
+  test("unsaved edits (no saved revision) look for no run", async () => {
+    renderResults();
+    await screen.findByTestId("v3-universe-rows");
+    expect(fetchBacktestRuns).not.toHaveBeenCalled();
   });
 });

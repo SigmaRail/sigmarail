@@ -1146,6 +1146,8 @@ export function V3StrategyPanel({
                     ? { kind: "strategy", id: loaded.ir_id, revision: strategyRevision(base?.hash) }
                     : null
                 }
+                // Members after the rules come from a run of exactly this saved revision (#750).
+                savedRevision={loaded?.ir_id && base?.hash && !dirty ? { irId: loaded.ir_id, hash: base.hash } : null}
               />
             }
           />

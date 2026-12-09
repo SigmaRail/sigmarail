@@ -12,6 +12,8 @@ type Props = {
   markDate?: string | null;
   /** The member line's legend name, e.g. "Query rows" on the Universe page (#750). */
   memberLabel?: string;
+  /** A second member line from another source (#750: members after the rules, from a run), by date. */
+  afterRules?: { counts: ReadonlyMap<string, number>; label: string } | null;
 };
 
 const VIEW_WIDTH = 1000;
@@ -31,6 +33,7 @@ export function SectorMembershipAreaChart({
   onClickDate,
   markDate = null,
   memberLabel = "Members",
+  afterRules = null,
 }: Props) {
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const data = useMemo(() => {
@@ -65,8 +68,15 @@ export function SectorMembershipAreaChart({
 
   const plotWidth = VIEW_WIDTH - PLOT.left - PLOT.right;
   const plotHeight = VIEW_HEIGHT - PLOT.top - PLOT.bottom;
-  const minMembers = Math.min(...data.totals);
-  const maxMembers = Math.max(...data.totals);
+  const afterPoints = afterRules
+    ? dates.flatMap((date, index) => {
+        const count = afterRules.counts.get(date);
+        return count == null ? [] : [{ index, count }];
+      })
+    : [];
+  const scaleValues = [...data.totals, ...afterPoints.map((p) => p.count)];
+  const minMembers = Math.min(...scaleValues);
+  const maxMembers = Math.max(...scaleValues);
   const xAt = (index: number) => PLOT.left + (index / (dates.length - 1)) * plotWidth;
   const yAt = (percent: number) => PLOT.top + ((100 - percent) / 100) * plotHeight;
   const yMembersAt = (count: number) => {
@@ -103,6 +113,7 @@ export function SectorMembershipAreaChart({
       }
     }
   }
+  const afterLine = afterPoints.map((p) => `${xAt(p.index)},${yMembersAt(p.count)}`).join(" ");
   const memberLine = data.totals.map((count, index) => `${xAt(index)},${yMembersAt(count)}`).join(" ");
 
   return (
@@ -145,6 +156,18 @@ export function SectorMembershipAreaChart({
             );
           })}
           <polyline points={memberLine} fill="none" stroke="#e2e8f0" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+          {afterPoints.length ? (
+            <polyline
+              data-testid="sector-chart-after-rules"
+              points={afterLine}
+              fill="none"
+              stroke="#38bdf8"
+              strokeWidth="2"
+              strokeDasharray="5 3"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+            />
+          ) : null}
           <text x={VIEW_WIDTH - 4} y={PLOT.top + 3} textAnchor="end" fill="#e2e8f0" fontSize="9">{maxMembers.toLocaleString()}</text>
           <text x={VIEW_WIDTH - 4} y={VIEW_HEIGHT - PLOT.bottom + 3} textAnchor="end" fill="#e2e8f0" fontSize="9">{minMembers.toLocaleString()}</text>
           {markIndex != null ? (
@@ -175,6 +198,12 @@ export function SectorMembershipAreaChart({
           <span className="h-0.5 w-3 bg-slate-200" />
           {memberLabel}
         </span>
+        {afterPoints.length ? (
+          <span className="inline-flex items-center gap-1" data-testid="sector-chart-after-rules-legend">
+            <span className="h-0.5 w-3 border-t-2 border-dashed border-sky-400" />
+            {afterRules!.label}
+          </span>
+        ) : null}
         {data.sectors.map((sector) => (
           <span key={sector} className="inline-flex items-center gap-1">
             <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: sectorColor(sector).hex }} />

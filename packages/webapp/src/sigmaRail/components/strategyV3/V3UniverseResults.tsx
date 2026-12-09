@@ -29,12 +29,32 @@ import { formatValue } from "./v3Format";
 import { V3TickerQuickLook } from "./V3TickerQuickLook";
 import { V3UniverseFunnel, V3UniverseFunnelLine } from "./V3UniverseFunnel";
 import type { V3Document } from "./v3Document";
+import { useMatchingRun, useRunMemberCounts, useRunUniverseSession, type SavedRevision } from "./v3UniverseRun";
 
 const PAGE = 25;
 
 /** Plain error text; a 400's message is the server's `detail`, naming the document's first problem. */
 function errorText(error: unknown): string {
   return plainErrorText(error, "The preview failed.");
+}
+
+/** Run-only columns of the result table (#750); spaced names no query field can have. */
+const INCLUDED = "Included";
+const DECIDING_RULE = "Deciding rule";
+
+function withVerdict(row: Record<string, unknown>, verdict: { included: boolean; rule: string | null } | undefined) {
+  return { ...row, [INCLUDED]: verdict ? verdict.included : null, [DECIDING_RULE]: verdict?.rule ?? null };
+}
+
+/** "3 Jun" for an ISO date. */
+function shortDay(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  if (!m) return iso;
+  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
 }
 
 /** "3 June 2026" for an ISO date; the date itself when it isn't one. */
@@ -56,10 +76,13 @@ function compareValues(left: unknown, right: unknown): number {
 export function V3UniverseResults({
   doc,
   chartOrigin = null,
+  savedRevision = null,
 }: {
   doc: V3Document;
   /** The saved strategy each ticker's chart link names as its origin (issue #473). */
   chartOrigin?: ChartOrigin | null;
+  /** The saved revision shown, with no unsaved edits; its latest run shows members after the rules (#750). */
+  savedRevision?: SavedRevision | null;
 }) {
   // Only the query and the parameters change the results; edits elsewhere don't refetch.
   const queryKey = useDebouncedValue(JSON.stringify({ query: doc.universe.query, params: doc.params, defs: doc.defs }), 500);
@@ -115,6 +138,35 @@ export function V3UniverseResults({
     [members],
   );
 
+  // Members after the rules come only from a finished run of exactly this revision (#750).
+  const matchingRun = useMatchingRun(savedRevision).data ?? null;
+  const runId = matchingRun?.runId ?? null;
+  const runCounts = useRunMemberCounts(runId).data ?? null;
+  const session = members?.as_of || null;
+  // The run's decision that read this session's rows (its data date), if the run covers it.
+  const runSession = session ? (runCounts?.sessionOf.get(session) ?? null) : null;
+  const verdicts = useRunUniverseSession(runId, runSession).data ?? null;
+  const afterRules = useMemo(
+    () =>
+      matchingRun && runCounts?.counts.size
+        ? {
+            counts: runCounts.counts,
+            label: `Members after rules (from run ${matchingRun.runId.slice(0, 8)}${
+              matchingRun.start && matchingRun.end ? `, ${shortDay(matchingRun.start)} – ${shortDay(matchingRun.end)}` : ""
+            })`,
+          }
+        : null,
+    [matchingRun, runCounts],
+  );
+  const decidingRules = Boolean(verdicts && [...verdicts.values()].some((v) => v.rule));
+  const tableColumns = useMemo(() => {
+    const fields = members?.fields ?? [];
+    if (!verdicts) return fields;
+    return [...fields, INCLUDED, ...(decidingRules ? [DECIDING_RULE] : [])];
+  }, [members, verdicts, decidingRules]);
+  const verdictOf = (row: Record<string, unknown>) => verdicts?.get(String(row.ticker ?? "").trim().toUpperCase());
+  const runMembers = verdicts ? [...verdicts.values()].filter((v) => v.included).length : null;
+
   const [sector, setSector] = useState<string | null>(null);
   useEffect(() => setSector(null), [asOf, queryKey]);
   const sectorRows = useMemo(
@@ -140,7 +192,7 @@ export function V3UniverseResults({
 
   const rsMedian = members?.sectors?.universe.rs_rating?.median;
   const shown = sectorRows.slice(0, visible);
-  const session = members?.as_of || (noSession ? null : asOf);
+  const shownSession = session || (noSession ? null : asOf);
 
   return (
     <section aria-label="Universe results" className="min-w-0 space-y-4" data-testid="v3-universe-results">
@@ -156,20 +208,23 @@ export function V3UniverseResults({
             onPickDate={(date) => setPinnedDate(date)}
             markDate={members?.as_of ?? null}
             memberLabel="Query rows"
+            afterRules={afterRules}
           />
         ) : (
           <p className="font-mono text-[10px] text-ink-faint">
             {datesQuery.isError ? "Could not load market dates." : "Loading market dates…"}
           </p>
         )}
-        <p data-testid="v3-universe-after-rules-note" className="text-[11px] text-ink-muted">
-          Run a backtest to see members after the rules.
-        </p>
+        {afterRules ? null : (
+          <p data-testid="v3-universe-after-rules-note" className="text-[11px] text-ink-muted">
+            Run a backtest to see members after the rules.
+          </p>
+        )}
       </section>
 
       <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
         <h3 data-testid="v3-universe-session" className="mr-auto text-xs font-semibold text-ink">
-          {session ? `Query rows on ${longDate(session)}` : "Query rows"}
+          {shownSession ? `Query rows on ${longDate(shownSession)}` : "Query rows"}
           {pinnedDate ? <span className="font-normal text-ink-muted"> (picked)</span> : null}
         </h3>
         <label className="inline-flex items-center gap-1.5">
@@ -230,7 +285,14 @@ export function V3UniverseResults({
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 text-[11px] text-muted-foreground">
           <span>
             {shownFunnelDate && !noSession ? (
-              <V3UniverseFunnelLine doc={requestDoc} docKey={queryKey} asOf={shownFunnelDate} />
+              <>
+                <V3UniverseFunnelLine doc={requestDoc} docKey={queryKey} asOf={shownFunnelDate} />
+                {runMembers != null ? (
+                  <span data-testid="v3-universe-run-members" className="font-semibold text-ink">
+                    {` · ${runMembers.toLocaleString()} members`}
+                  </span>
+                ) : null}
+              </>
             ) : membersQuery.isLoading ? (
               "Loading…"
             ) : (
@@ -255,8 +317,8 @@ export function V3UniverseResults({
         ) : null}
         <div data-testid="v3-universe-rows" className="min-w-0">
           <MembershipAsOfTable
-            columns={members?.fields ?? []}
-            rows={shown}
+            columns={tableColumns}
+            rows={verdicts ? shown.map((row) => withVerdict(row, verdictOf(row))) : shown}
             sortField={sortField}
             sortDir={sortDir}
             sortableCols={new Set(members?.fields ?? [])}
@@ -274,7 +336,9 @@ export function V3UniverseResults({
                 setSortDir(column === "ticker" ? "asc" : "desc");
               }
             }}
-            formatCell={(_, value) => formatValue(value)}
+            formatCell={(column, value) =>
+              column === INCLUDED ? (value === true ? "Included" : value === false ? "Excluded" : "—") : formatValue(value)
+            }
             loading={membersQuery.isLoading}
             density="compact"
             scrollMode="page"
