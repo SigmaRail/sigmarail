@@ -315,8 +315,14 @@ function ColumnPanel({
   const [name, setName] = useState(editing.kind === "new" ? "" : editing.name);
   const [expr, setExpr] = useState<V3Expr | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  // Edit expression applies live; Cancel and Esc put the column back as it was (#833 review).
+  const [original] = useState(fields);
   const title =
-    editing.kind === "new" ? "New column" : editing.kind === "rename" ? `Rename ${editing.name}` : `Expression of ${editing.name}`;
+    editing.kind === "new" ? "New column" : editing.kind === "rename" ? `Rename column ${editing.name}` : `Expression of column ${editing.name}`;
+  const cancel = () => {
+    if (editing.kind === "expression") onFields(original);
+    onClose();
+  };
 
   const commitName = () => {
     if (editing.kind !== "rename") return;
@@ -335,7 +341,17 @@ function ColumnPanel({
   };
 
   return (
-    <section aria-label={title} data-testid="column-panel" className="space-y-1.5 rounded border border-line bg-surface-raised/40 p-2 text-[11px]">
+    <section
+      aria-label={title}
+      data-testid="column-panel"
+      className="space-y-1.5 rounded border border-line bg-surface-raised/40 p-2 text-[11px]"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          cancel();
+        }
+      }}
+    >
       <p className="font-semibold text-ink">{title}</p>
       {editing.kind !== "expression" ? (
         <label className="flex flex-wrap items-center gap-1.5">
@@ -351,7 +367,6 @@ function ColumnPanel({
             }}
             onKeyDown={(e) => {
               if (e.key === "Enter") (editing.kind === "rename" ? commitName : commitNew)();
-              if (e.key === "Escape") onClose();
             }}
           />
         </label>
@@ -380,20 +395,17 @@ function ColumnPanel({
         </p>
       ) : null}
       <div className="flex gap-2">
-        {editing.kind === "expression" ? (
-          <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={onClose}>
-            Done
-          </Button>
-        ) : (
-          <>
-            <Button type="button" size="sm" className="h-7 px-2 text-[11px]" onClick={editing.kind === "rename" ? commitName : commitNew}>
-              {editing.kind === "rename" ? "Rename" : "Add column"}
-            </Button>
-            <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={onClose}>
-              Cancel
-            </Button>
-          </>
-        )}
+        <Button
+          type="button"
+          size="sm"
+          className="h-7 px-2 text-[11px]"
+          onClick={editing.kind === "rename" ? commitName : editing.kind === "new" ? commitNew : onClose}
+        >
+          Save
+        </Button>
+        <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={cancel}>
+          Cancel
+        </Button>
       </div>
     </section>
   );

@@ -190,13 +190,22 @@ function lineText(line: UniverseFunnelLine) {
 }
 
 /** One condition's counts (#833): "645 left · −13 alone · 111 unknown"; muted when it removes none. */
-export function ConditionCounts({ path }: { path: string }) {
-  return <WithFunnel>{(f) => <ConditionCountsOf path={path} {...f} />}</WithFunnel>;
+export function ConditionCounts({ path, conditions }: { path: string; conditions: number }) {
+  return <WithFunnel>{(f) => <ConditionCountsOf path={path} conditions={conditions} {...f} />}</WithFunnel>;
 }
 
-function ConditionCountsOf({ path, query, funnel }: Funnel & { path: string }) {
+function ConditionCountsOf({ path, conditions, query, funnel }: Funnel & { path: string; conditions: number }) {
+  if (query.isError) return null;
   const line = funnel?.lines.find((l) => l.path === path);
-  if (!line || query.isError) return null;
+  if (!line) {
+    // A condition just added (or a list just changed) is counted next (#833 review).
+    const stale = query.isFetching || (funnel != null && funnel.lines.length !== conditions);
+    return stale ? (
+      <span data-testid="query-condition-counting" className="text-[11px] text-ink-faint">
+        counting…
+      </span>
+    ) : null;
+  }
   const quiet = line.redundant || line.removes_alone === 0;
   return (
     <CountsButton

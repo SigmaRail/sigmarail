@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Input } from "@sb/webapp-core/components/ui/input";
@@ -429,8 +429,19 @@ function ScreenForEditor({
   doc: V3Document;
 }) {
   const [adding, setAdding] = useState(false);
+  // A removed condition can be put back for about 8 seconds (#833 review).
+  const [undo, setUndo] = useState<{ where: V3Expr; n: number } | null>(null);
+  useEffect(() => {
+    if (!undo) return;
+    const timer = window.setTimeout(() => setUndo(null), 8000);
+    return () => window.clearTimeout(timer);
+  }, [undo]);
   const items = where?.type === "all" && Array.isArray(where.items) ? (where.items as V3Expr[]) : null;
   const setItems = (next: V3Expr[]) => onChange({ ...where!, items: next });
+  const removeItem = (i: number) => {
+    setUndo({ where: where!, n: i + 1 });
+    setItems(items!.filter((_, j) => j !== i));
+  };
   return (
     <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
       <span className="mt-1.5 w-20 shrink-0 text-[11px] font-semibold text-ink-muted" title="where">Screen for</span>
@@ -451,7 +462,7 @@ function ScreenForEditor({
                       path={conditionPath(i)}
                       value={item}
                       onChange={(next) =>
-                        setItems(next ? items.map((it, j) => (j === i ? next : it)) : items.filter((_, j) => j !== i))
+                        next ? setItems(items.map((it, j) => (j === i ? next : it))) : removeItem(i)
                       }
                       expect="bool"
                       namespaces={namespaces}
@@ -462,17 +473,32 @@ function ScreenForEditor({
                       type="button"
                       aria-label={`Remove condition ${i + 1}`}
                       className="mt-1 px-1 text-[11px] text-ink-muted hover:text-danger"
-                      onClick={() => setItems(items.filter((_, j) => j !== i))}
+                      onClick={() => removeItem(i)}
                     >
                       ×
                     </button>
                   </span>
                   <span className="pl-1.5 sm:pb-1 sm:pl-0 sm:text-right">
-                    <ConditionCounts path={conditionPath(i)} />
+                    <ConditionCounts path={conditionPath(i)} conditions={items.length} />
                   </span>
                 </li>
               ))}
             </ol>
+            {undo ? (
+              <p role="status" data-testid="condition-undo" className="text-[11px] text-ink-muted">
+                Removed condition {undo.n}.{" "}
+                <button
+                  type="button"
+                  className="text-accent hover:underline"
+                  onClick={() => {
+                    onChange(undo.where);
+                    setUndo(null);
+                  }}
+                >
+                  Undo
+                </button>
+              </p>
+            ) : null}
             {adding ? (
               <V3ExprEditor
                 label="New condition"

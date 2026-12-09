@@ -157,6 +157,17 @@ describe("funnel counts on each query condition (#833)", () => {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Remove condition 2" }));
     expect((current.universe.query!.where as unknown as { items: unknown[] }).items).toHaveLength(4);
+    // The removal can be undone (#833 review).
+    fireEvent.click(within(screen.getByTestId("condition-undo")).getByRole("button", { name: "Undo" }));
+    expect(current.universe.query!.where).toEqual(doc.universe.query!.where);
+  });
+
+  test("a condition just added says counting… until its numbers arrive (#833 review)", async () => {
+    renderPage();
+    await waitFor(() => expect(within(lines()[0]!).getByTestId("query-condition-counts")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Remove condition 5" }));
+    // The funnel still has two lines for five conditions; the list changed, so lines without numbers count.
+    expect(within(lines()[2]!).getByTestId("query-condition-counting")).toHaveTextContent("counting…");
   });
 });
 
@@ -206,5 +217,18 @@ describe("returned fields are the table's columns (#833)", () => {
     fireEvent.change(input, { target: { value: "rs" } });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(fieldNames()).toEqual(Object.keys(doc.universe.query!.fields).map((n) => (n === "rs_rating" ? "rs" : n)));
+  });
+
+  test("the panel names its column; Cancel and Esc put an edited expression back (#833 review)", async () => {
+    renderPage();
+    await screen.findByTestId("v3-universe-rows");
+    fireEvent.click(menu("rs_rating"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit expression" }));
+    const panel = screen.getByRole("region", { name: "Expression of column rs_rating" });
+    fireEvent.change(within(panel).getByLabelText("Field rs_rating"), { target: { value: "lit" } });
+    expect(current.universe.query!.fields.rs_rating!.type).toBe("lit");
+    fireEvent.keyDown(panel, { key: "Escape" });
+    expect(current.universe.query!.fields.rs_rating).toEqual(doc.universe.query!.fields.rs_rating);
+    expect(screen.queryByTestId("column-panel")).toBeNull();
   });
 });
