@@ -747,7 +747,8 @@
       "term": "Max drawdown"
     },
     {
-      "definition": "The share of closing sales that made money after fees, as LEAN counts them: each sale that reduces a position is one record, with its profit less twice that sale's fee; $0 counts as a loss. A position sold in three parts counts three times, and open positions don't count. A sale that sells from several purchases is one record here but several trades in the trades table.",
+      "definition": "The share of closing sales that made money after fees, as LEAN counts them: each sale that reduces a position is one record, with its profit less twice that sale's fee (LEAN's stand-in for a fee to buy and a fee to sell); $0 counts as a loss. A position sold in three parts counts three times, and open positions don't count. A sale that sells from several purchases is one record here but several trades in the trades table.",
+      "example": "In the example's run, 3 of 5 closing sales made money after fees (RGC's first sale, RBLX and AEVA): a win rate of 60%.",
       "fields": [],
       "id": "win_rate",
       "records": [
@@ -755,6 +756,7 @@
       ],
       "see_also": [
         "trade",
+        "setup_trade",
         "total_return"
       ],
       "term": "Win rate"
