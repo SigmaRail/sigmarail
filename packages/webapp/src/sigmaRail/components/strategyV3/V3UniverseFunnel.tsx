@@ -33,6 +33,39 @@ function FunnelLine({ line }: { line: UniverseFunnelLine }) {
   );
 }
 
+function useFunnelQuery(doc: V3Document, docKey: string, asOf: string) {
+  return useQuery({
+    queryKey: ["v3-universe-funnel", docKey, asOf],
+    // A newer date or edit cancels the scan for the old one.
+    queryFn: ({ signal }) => fetchUniverseFunnel(doc, asOf, signal),
+    enabled: Boolean(doc.universe.query && asOf),
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+}
+
+/**
+ * The funnel's one line at the top of the result table (#750): "412 matched, limit keeps 50".
+ * It counts the query only; membership after the rules is not claimed here.
+ */
+export function V3UniverseFunnelLine({ doc, docKey, asOf }: { doc: V3Document; docKey: string; asOf: string }) {
+  const funnelQuery = useFunnelQuery(doc, docKey, asOf);
+  const funnel = funnelQuery.data;
+  if (!funnel) {
+    return (
+      <span data-testid="v3-universe-funnel-line" className="text-ink-muted">
+        {funnelQuery.isError ? "Could not count the funnel" : "Counting…"}
+      </span>
+    );
+  }
+  return (
+    <span data-testid="v3-universe-funnel-line" className="font-semibold text-ink">
+      {describeMatched(funnel)}
+    </span>
+  );
+}
+
 /**
  * The Universe funnel on one date (#506): tickers scanned, then each condition of the query's
  * top-level `all` with how many remain after it, how many it alone removes and how many had no
@@ -50,15 +83,7 @@ export function V3UniverseFunnel({
   docKey: string;
   asOf: string;
 }) {
-  const funnelQuery = useQuery({
-    queryKey: ["v3-universe-funnel", docKey, asOf],
-    // A newer date or edit cancels the scan for the old one.
-    queryFn: ({ signal }) => fetchUniverseFunnel(doc, asOf, signal),
-    enabled: Boolean(doc.universe.query && asOf),
-    staleTime: 60_000,
-    placeholderData: keepPreviousData,
-    retry: false,
-  });
+  const funnelQuery = useFunnelQuery(doc, docKey, asOf);
   const funnel = funnelQuery.data;
 
   return (

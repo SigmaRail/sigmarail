@@ -145,7 +145,7 @@ class InsightAction(Action):
         "By itself an insight buys and sells nothing. It stays live for its whole life even if the symbol "
         "leaves the universe, and when it ends nothing is sold.")
     direction: fx.Direction = Field(**text(
-        "Direction", "text", "Only up is accepted: version 3 is long only, and Check refuses down or flat."))
+        "Direction", "text", "Only up is accepted: SigmaRail is long only, and Check refuses down or flat."))
     period_days: Expr = Field(**text(
         "Life in sessions", "sessions",
         "How many decisions the insight lives, counting the one that made it; rounded half to even (2.5 "
@@ -288,8 +288,9 @@ class SetStopAction(Action):
         "Records a stop price on the position as pos.stop. It places no order: unless the entry carried an "
         "attached stop, a Risk rule must compare the price with pos.stop and exit, and that sale is ordered "
         "at this decision and fills as its Execution order does, at the next open for a market order. An "
-        "attached stop moves to the new price from the next session. Risk rules not yet matched run again "
-        "on the new stop.")
+        "attached stop moves to the new price from the next session. Rules in the same pass all read the stop "
+        "as it stood when the pass started; when several set a stop, the last one applied wins. Risk rules "
+        "not yet matched run again on the new stop.")
     price: Expr = Field(**text("Stop price", "price", "The stop price, as traded (not adjusted)."))
     numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (NumericInput("price", RAW_PRICE),)
 

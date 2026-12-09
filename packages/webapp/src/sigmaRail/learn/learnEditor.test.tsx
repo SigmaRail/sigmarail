@@ -1,10 +1,13 @@
-import { render } from "@testing-library/react";
+import { fireEvent, render } from "@testing-library/react";
+import { useEffect } from "react";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { checkParts } from "../components/strategyV3/V3ExprEditor";
 import { V3StrategyEditor } from "../components/strategyV3/V3StrategyEditor";
 import { documentForEditing, type V3Authoring, type V3Document } from "../components/strategyV3/v3Document";
-import { LearnProvider } from "./LearnProvider";
+import { LearnProvider, useLearn } from "./LearnProvider";
+import { LearnSurface } from "./LearnSurface";
+import type { LearnTour } from "./types";
 import { learnContentFromSpec, specTeachingFromAuthoring } from "./specContent";
 import { exampleWalkTour } from "./tours";
 
@@ -22,13 +25,29 @@ const WITH_GLOSSARY = learnContentFromSpec({ ...specTeachingFromAuthoring(author
 
 type Tab = "universe" | "alpha" | "portfolio" | "risk" | "execution" | "settings";
 
-function renderRisk(enabled: boolean, content = WITH_GLOSSARY, tab: Tab = "risk") {
+function StartTour({ id, step }: { id: string; step: number }) {
+  const learn = useLearn();
+  const start = learn?.startTour;
+  useEffect(() => start?.(id, step), [start, id, step]);
+  return null;
+}
+
+function renderRisk(enabled: boolean, content = WITH_GLOSSARY, tab: Tab = "risk", tour?: { tour: LearnTour; step: number }) {
   return render(
-    <LearnProvider content={content} storage={null} initialEnabled={enabled}>
-      <V3StrategyEditor doc={doc} onChange={() => undefined} authoring={authoring} diagnostics={[]} activeTab={tab} onTabChange={() => undefined} expressionDescriptions={exprText} />
+    <LearnProvider content={content} tours={tour ? [tour.tour] : undefined} storage={null} initialEnabled={enabled}>
+      {tour ? <StartTour id={tour.tour.id} step={tour.step} /> : null}
+      <LearnSurface>
+        <V3StrategyEditor doc={doc} onChange={() => undefined} authoring={authoring} diagnostics={[]} activeTab={tab} onTabChange={() => undefined} expressionDescriptions={exprText} />
+      </LearnSurface>
     </LearnProvider>,
   );
 }
+
+const openButtons = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[data-path$=":open"]')];
+/** Opens every collapsed expression, as a person clicking each one would. */
+const openAll = (root: HTMLElement) => {
+  for (let buttons = openButtons(root); buttons.length; buttons = openButtons(root)) fireEvent.click(buttons[0]!);
+};
 
 const learnIds = (root: HTMLElement) => [...root.querySelectorAll("[data-learn-id]")].map((e) => e.getAttribute("data-learn-id"));
 
@@ -42,11 +61,15 @@ describe("Learn targets on the strategy editor (#684)", () => {
     expect(container.querySelector('[data-learn-id="rule:r0.priority"]')!.getAttribute("data-learn-value")).toBe("r0 has priority 40");
   });
 
-  it("with Learn off, shows a condition as its sentence; with Learn on, each test is a target", () => {
+  it("shows a condition as its sentence with Learn on or off; clicking it in Learn mode opens it, and each test is a target (#810 review)", () => {
     const off = renderRisk(false);
     expect(off.container.querySelector('[data-learn="glossary:test"]')).toBeNull();
+    const collapsed = openButtons(off.container).map((b) => b.getAttribute("data-path"));
     off.unmount();
     const on = renderRisk(true);
+    expect(openButtons(on.container).map((b) => b.getAttribute("data-path"))).toEqual(collapsed);
+    expect(on.container.querySelector('[data-learn="glossary:test"]')).toBeNull();
+    fireEvent.click(on.container.querySelector('[data-path="risk.rules[id=r0].when:open"]')!);
     const checks = [...on.container.querySelectorAll('[data-learn="glossary:test"]')]
       .filter((e) => e.getAttribute("data-learn-id")!.startsWith("risk.rules[id=r0]"))
       .map((e) => e.getAttribute("data-learn-value"));
@@ -55,7 +78,8 @@ describe("Learn targets on the strategy editor (#684)", () => {
 
   it("on a saved strategy, with only what the Studio serves, slot tabs, fields and actions are targets with text", () => {
     const { container } = renderRisk(true, SERVED);
-    expect(SERVED.topics["slot:risk"]!.line).toBe("Which open positions should be cut or protected, and should new entries pause?");
+    openAll(container);
+    expect(SERVED.topics["slot:risk"]!.line).toBe(authoring.slots.find((s) => s.slot === "risk")!.question);
     expect(container.querySelector('[data-learn="slot:risk"]')).not.toBeNull();
     expect(container.querySelector('[data-learn="field:pos.stop"]')).not.toBeNull();
     expect(container.querySelector('[data-learn="action:set_stop"]')).not.toBeNull();
@@ -103,9 +127,11 @@ describe("Learn targets on the strategy editor (#684)", () => {
       });
     const content = learnContentFromSpec({ ...specTeachingFromAuthoring(authoring), glossary, models });
     const missing: string[] = [];
-    for (const step of tour.steps.filter((s) => s.route?.startsWith("strategy/"))) {
-      const tab = step.route!.slice("strategy/".length) as Tab;
-      const { container, unmount } = renderRisk(true, content, tab);
+    for (const [index, step] of tour.steps.entries()) {
+      if (!step.route?.startsWith("strategy/")) continue;
+      const tab = step.route.slice("strategy/".length) as Tab;
+      // The running step opens the condition it points inside; nothing else does.
+      const { container, unmount } = renderRisk(true, content, tab, { tour, step: index });
       const esc = CSS.escape(step.target);
       if (!container.querySelector(`[data-learn-id="${esc}"], [data-learn="${esc}"]`)) missing.push(`${tab}: ${step.target}`);
       unmount();

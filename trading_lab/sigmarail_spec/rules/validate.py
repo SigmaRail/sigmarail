@@ -11,7 +11,7 @@ from .rule import Rule
 from .slots import SLOT_RULES, Slot
 
 #: ADR 0011: version 1 is long only, so an insight's direction must be ``up``.
-SHORT_INSIGHT_MESSAGE = "Short and flat insights are not supported in version 1 (ADR 0011)"
+SHORT_INSIGHT_MESSAGE = "SigmaRail is long only: an insight's direction must be up."
 
 
 def _rebase(diagnostics: Iterable[Diagnostic], prefix: str) -> list[Diagnostic]:

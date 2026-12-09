@@ -4,7 +4,7 @@
  * version 3 Universe tab (issue #193).
  */
 
-import { useMemo, useState, type ReactNode } from "react";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import type { UniverseSectorMetricSummary } from "../../types";
 import { sectorColor } from "./sectorColors";
@@ -62,6 +62,12 @@ const SECTOR_METRIC_COLUMNS: { key: MetricKey; label: string; align: "left" | "r
   { key: "scoreQ3", label: "Score P75", align: "right", score: true },
   { key: "atrMedian", label: "ATR P50", align: "right" },
 ];
+
+/** Whole class names, so Tailwind sees each one (#810 review): compact tables keep no min width on a phone. */
+const TABLE_MIN_WIDTH = {
+  full: { score: "min-w-[1050px]", plain: "min-w-[720px]" },
+  compact: { score: "sm:min-w-[1050px]", plain: "sm:min-w-[720px]" },
+} as const;
 
 function sectorSortValue(row: SectorSummary, key: MetricKey): string | number | null {
   switch (key) {
@@ -169,13 +175,28 @@ export function UniverseSectorSummaryTable({
   sectors,
   caption,
   rankLabel = "Rank order",
+  title = "Sector summary",
+  selectedSector = null,
+  onSelectSector,
+  membersOf,
+  compactOnPhone = false,
 }: {
   sectors: SectorSummary[];
   /** Shown beside the title: date, member total, medians. */
   caption?: ReactNode;
   /** Name of the callers' own order, shown while no column sort is active. */
   rankLabel?: string;
+  title?: string;
+  /** The sector the caller filters by (#750): its row shows pressed. */
+  selectedSector?: string | null;
+  /** Makes each sector name a button that picks it, or clears it when picked again (#750). */
+  onSelectSector?: (sector: string | null) => void;
+  /** A sector's member tickers, shown when its row is expanded inline (#750). */
+  membersOf?: (sector: string) => string[];
+  /** On a phone, only sector, members and share (#750); the rest from the `sm` width up. */
+  compactOnPhone?: boolean;
 }) {
+  const [expanded, setExpanded] = useState<string | null>(null);
   const [sectorFilter, setSectorFilter] = useState("");
   const [sectorSort, setSectorSort] = useState<{ key: SectorSortKey; direction: "asc" | "desc" }>({
     key: "alpha",
@@ -184,6 +205,8 @@ export function UniverseSectorSummaryTable({
   // A source without a score (the version 3 screener) shows no score columns.
   const hasScore = sectors.some((row) => row.score != null);
   const columns = SECTOR_METRIC_COLUMNS.filter((column) => hasScore || !column.score);
+  const metric = compactOnPhone ? "hidden sm:table-cell " : "";
+  const isMetric = (key: MetricKey) => key !== "sector" && key !== "count" && key !== "share";
 
   const visibleSectors = useMemo(() => {
     const query = sectorFilter.trim().toLocaleLowerCase();
@@ -222,7 +245,7 @@ export function UniverseSectorSummaryTable({
     >
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <h3 id="universe-sector-mix-title" className="text-xs font-semibold">
-          Sector summary
+          {title}
         </h3>
         <p className="font-mono text-[10px] text-muted-foreground">
           {caption}
@@ -252,7 +275,9 @@ export function UniverseSectorSummaryTable({
         ) : null}
       </div>
       <div className="overflow-x-auto rounded border border-line">
-        <table className={`w-full border-collapse text-left text-[11px] ${hasScore ? "min-w-[1050px]" : "min-w-[720px]"}`}>
+        <table
+          className={`w-full border-collapse text-left text-[11px] ${TABLE_MIN_WIDTH[compactOnPhone ? "compact" : "full"][hasScore ? "score" : "plain"]}`}
+        >
           <thead className="bg-surface-sunk text-ink-muted">
             <tr>
               {columns.map(({ key, label, align }) => (
@@ -262,7 +287,7 @@ export function UniverseSectorSummaryTable({
                   aria-sort={sectorSort.key === key
                     ? sectorSort.direction === "asc" ? "ascending" : "descending"
                     : "none"}
-                  className={`whitespace-nowrap border-b border-line px-2.5 py-2 font-semibold ${align === "right" ? "text-right" : "text-left"}`}
+                  className={`${isMetric(key) ? metric : ""}whitespace-nowrap border-b border-line px-2.5 py-2 font-semibold ${align === "right" ? "text-right" : "text-left"}`}
                 >
                   <button
                     type="button"
@@ -276,14 +301,49 @@ export function UniverseSectorSummaryTable({
             </tr>
           </thead>
           <tbody>
-            {visibleSectors.map(({ sector, count, share, rs, score, atr }) => (
-              <tr key={sector} className="border-b border-line/70 last:border-0 hover:bg-surface-sunk/40">
-                <th scope="row" className="whitespace-nowrap px-2.5 py-2 font-medium text-ink">{sector}</th>
+            {visibleSectors.map(({ sector, count, share, rs, score, atr }) => {
+              const picked = selectedSector === sector;
+              const open = expanded === sector;
+              const members = open && membersOf ? membersOf(sector) : [];
+              return (
+              <Fragment key={sector}>
+              <tr
+                data-sector={sector}
+                className={`border-b border-line/70 last:border-0 hover:bg-surface-sunk/40 ${picked ? "bg-accent-soft" : ""}`}
+              >
+                <th scope="row" className="whitespace-nowrap px-2.5 py-2 font-medium text-ink">
+                  <span className="inline-flex items-center gap-1">
+                    {membersOf ? (
+                      <button
+                        type="button"
+                        aria-expanded={open}
+                        aria-label={`${open ? "Hide" : "Show"} ${sector} members`}
+                        className="w-4 text-ink-muted hover:text-ink"
+                        onClick={() => setExpanded(open ? null : sector)}
+                      >
+                        {open ? "▾" : "▸"}
+                      </button>
+                    ) : null}
+                    {onSelectSector ? (
+                      <button
+                        type="button"
+                        aria-pressed={picked}
+                        title={picked ? "Show every sector below" : `Show only ${sector} below`}
+                        className="rounded text-left hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                        onClick={() => onSelectSector(picked ? null : sector)}
+                      >
+                        {sector}
+                      </button>
+                    ) : (
+                      sector
+                    )}
+                  </span>
+                </th>
                 <td className="px-2.5 py-2 text-right font-mono tabular-nums">{count.toLocaleString()}</td>
-                <td className="min-w-28 px-2.5 py-2 text-right font-mono tabular-nums">
+                <td className="px-2.5 py-2 text-right font-mono tabular-nums sm:min-w-28">
                   <div className="flex items-center justify-end gap-2">
                     <span>{share.toFixed(1)}%</span>
-                    <span className="h-1.5 w-14 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                    <span className="hidden h-1.5 w-14 overflow-hidden rounded-full bg-muted sm:block" aria-hidden="true">
                       <span
                         className={`block h-full rounded-full ${sectorColor(sector).className}`}
                         style={{ width: `${share}%` }}
@@ -291,20 +351,29 @@ export function UniverseSectorSummaryTable({
                     </span>
                   </div>
                 </td>
-                <td className="px-2.5 py-2 text-right font-mono tabular-nums">{rs ? rs.mean.toFixed(1) : "—"}</td>
-                <td className="px-2.5 py-2 text-right font-mono tabular-nums">{rs ? formatRating(rs.q1) : "—"}</td>
-                <td className="px-2.5 py-2 text-right font-mono tabular-nums">{rs ? formatRating(rs.median) : "—"}</td>
-                <td className="px-2.5 py-2 text-right font-mono tabular-nums">{rs ? formatRating(rs.q3) : "—"}</td>
+                <td className={`${metric}px-2.5 py-2 text-right font-mono tabular-nums`}>{rs ? rs.mean.toFixed(1) : "—"}</td>
+                <td className={`${metric}px-2.5 py-2 text-right font-mono tabular-nums`}>{rs ? formatRating(rs.q1) : "—"}</td>
+                <td className={`${metric}px-2.5 py-2 text-right font-mono tabular-nums`}>{rs ? formatRating(rs.median) : "—"}</td>
+                <td className={`${metric}px-2.5 py-2 text-right font-mono tabular-nums`}>{rs ? formatRating(rs.q3) : "—"}</td>
                 {hasScore ? (
                   <>
-                    <td className="px-2.5 py-2 text-right font-mono tabular-nums">{score ? score.q1.toFixed(1) : "—"}</td>
-                    <td className="px-2.5 py-2 text-right font-mono tabular-nums">{score ? score.median.toFixed(1) : "—"}</td>
-                    <td className="px-2.5 py-2 text-right font-mono tabular-nums">{score ? score.q3.toFixed(1) : "—"}</td>
+                    <td className={`${metric}px-2.5 py-2 text-right font-mono tabular-nums`}>{score ? score.q1.toFixed(1) : "—"}</td>
+                    <td className={`${metric}px-2.5 py-2 text-right font-mono tabular-nums`}>{score ? score.median.toFixed(1) : "—"}</td>
+                    <td className={`${metric}px-2.5 py-2 text-right font-mono tabular-nums`}>{score ? score.q3.toFixed(1) : "—"}</td>
                   </>
                 ) : null}
-                <td className="px-2.5 py-2 text-right font-mono tabular-nums">{atr ? `${atr.median.toFixed(1)}%` : "—"}</td>
+                <td className={`${metric}px-2.5 py-2 text-right font-mono tabular-nums`}>{atr ? `${atr.median.toFixed(1)}%` : "—"}</td>
               </tr>
-            ))}
+              {open ? (
+                <tr data-sector-members={sector} className="border-b border-line/70">
+                  <td colSpan={columns.length} className="px-2.5 py-2 font-mono text-[11px] text-ink-muted [overflow-wrap:anywhere]">
+                    {members.length ? members.join(", ") : "No members loaded for this sector."}
+                  </td>
+                </tr>
+              ) : null}
+              </Fragment>
+              );
+            })}
             {!visibleSectors.length ? (
               <tr>
                 <td colSpan={columns.length} className="px-3 py-5 text-center text-muted-foreground">

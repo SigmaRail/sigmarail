@@ -143,42 +143,47 @@ test('5. a schema 2 strategy opens read-only', async ({ page }) => {
   await expect(page.getByRole('tab', { name: /^Alpha/ })).toHaveCount(0);
 });
 
-test('6. the Universe tab shows what the query returns: price with members over time, sectors and rows (#193, #240)', async ({ page, browser }, testInfo) => {
+test('6. the Universe tab: the query, the rules, membership over time, the sectors for the session and the rows (#193, #506, #750)', async ({ page, browser }, testInfo) => {
   const irId = uniqueId('e2e-universe-results');
   await saveStrategy(page, irId, 'E2E universe results', example('liquid-rs-leaders'));
 
   async function expectResults(target: Page, name: string): Promise<void> {
     await openStrategy(target, irId, 'universe');
     const results = target.getByTestId('v3-universe-results');
-    // #240: one chart, the selected ticker's price with membership and sector-mix panes below.
-    const chart = results.getByTestId('membership-price-chart');
-    await expect(chart.locator('canvas').first()).toBeVisible({ timeout: 60_000 });
-    await expect(results.getByTestId('universe-sector-mix')).toContainText(/Share of \d+ members/);
-    // #506: the funnel for the shown date, counted by PreviewSigmaRailScreen's live reader.
+    // #750: the query and the rules come first, then membership metrics only (no price chart).
+    const query = target.getByText('Screen for', { exact: true });
+    const rule = target.getByRole('article', { name: 'Rule u1' });
+    await expect(query).toBeVisible();
+    await expect(rule).toBeVisible();
+    const membership = results.getByTestId('v3-universe-membership');
+    await expect(membership.getByRole('img', { name: /sector membership over time/ })).toBeVisible({ timeout: 60_000 });
+    await expect(results.getByTestId('membership-price-chart')).toHaveCount(0);
+    // The sectors for the session the heading names.
+    await expect(results.getByTestId('v3-universe-session')).toContainText(/Query rows on \d{1,2} \w+ \d{4}/, { timeout: 60_000 });
+    const sectors = results.getByTestId('universe-sector-mix');
+    await expect(sectors).toContainText(/Share of [\d,]+ rows/);
+    // #506: the funnel line for the session, with the full funnel folded below it.
+    await expect(results.getByTestId('v3-universe-funnel-line')).toContainText(/[\d,]+ matched/, { timeout: 60_000 });
+    await results.getByText('Funnel by condition', { exact: true }).click();
     const funnel = results.getByTestId('v3-universe-funnel');
     await expect(funnel).toContainText(/[\d,]+ tickers scanned/, { timeout: 60_000 });
     await expect(funnel.getByTestId('v3-universe-funnel-matched')).toContainText(/[\d,]+ matched/);
     const rows = results.getByTestId('v3-universe-rows');
-    // The query's own fields are the columns.
+    // The query's own fields are the columns; no run of this revision exists yet.
     await expect(rows.getByRole('columnheader').first()).toHaveText(/ticker/);
     await expect(rows.getByRole('columnheader')).toHaveCount(3);
-    await expect(results.getByText(/[1-9][\d,]* matches/)).toBeVisible();
-    // The first row is charted; selecting another row charts that ticker.
-    // Tickers are links to their chart page (#473); a plain click selects the row.
+    // Page order: query, rules, membership chart, sectors, rows.
+    const tops = await Promise.all([query, rule, membership, sectors, rows].map(async (l) => (await l.boundingBox())!.y));
+    expect([...tops].sort((a, b) => a - b)).toEqual(tops);
+    // Tickers are links to their chart page (#473); a plain click opens the quick look (#474).
     const tickers = rows.locator('tbody a');
+    await expect(tickers.first()).toBeVisible({ timeout: 60_000 });
     const first = (await tickers.first().innerText()).trim();
-    await expect(chart.getByTestId('chart-ticker')).toHaveText(first, { timeout: 60_000 });
-    if ((await tickers.count()) > 1) {
-      const second = (await tickers.nth(1).innerText()).trim();
-      await tickers.nth(1).click();
-      // #474: the click also opens the ticker's summary over the builder; Esc closes it.
-      const quickLook = target.getByTestId('v3-quick-look');
-      await expect(quickLook).toHaveAttribute('aria-label', `${second} quick look`);
-      await target.keyboard.press('Escape');
-      await expect(quickLook).toHaveCount(0);
-      await expect(chart.getByTestId('chart-ticker')).toHaveText(second, { timeout: 60_000 });
-      await expect(chart.locator('canvas').first()).toBeVisible({ timeout: 60_000 });
-    }
+    await tickers.first().click();
+    const quickLook = target.getByTestId('v3-quick-look');
+    await expect(quickLook).toHaveAttribute('aria-label', `${first} quick look`);
+    await target.keyboard.press('Escape');
+    await expect(quickLook).toHaveCount(0);
     // Studio scrolls inside its own pane: a tall viewport keeps the whole section in view.
     const width = target.viewportSize()?.width ?? 1280;
     await target.setViewportSize({ width, height: 3000 });

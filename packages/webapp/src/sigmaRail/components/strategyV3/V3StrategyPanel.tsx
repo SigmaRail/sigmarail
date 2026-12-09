@@ -36,7 +36,6 @@ import { BacktestRunSetupDialog } from "../BacktestRunSetupDialog";
 import { V3ConflictPanel } from "./V3ConflictPanel";
 import { Learnable } from "../../learn/Learnable";
 import { V3NameInput } from "./V3NameInput";
-import { V3RunAfterBacktest } from "./V3RunAfterBacktest";
 import { V3UniverseResults } from "./V3UniverseResults";
 import { V3StrategyEditor } from "./V3StrategyEditor";
 import {
@@ -1138,14 +1137,6 @@ export function V3StrategyPanel({
             ruleDescriptions={shownRuleDescriptions}
             expressionDescriptions={shownExpressionDescriptions}
             highlighted={changed}
-            runNote={(slot) => (
-              <V3RunAfterBacktest
-                slot={slot}
-                canRun={canRun}
-                reason={runBlockedReason}
-                onRun={() => setRunOpen(true)}
-              />
-            )}
             universeResults={
               <V3UniverseResults
                 doc={doc}
@@ -1155,6 +1146,8 @@ export function V3StrategyPanel({
                     ? { kind: "strategy", id: loaded.ir_id, revision: strategyRevision(base?.hash) }
                     : null
                 }
+                // Members after the rules come from a run of exactly this saved revision (#750).
+                savedRevision={loaded?.ir_id && base?.hash && !dirty ? { irId: loaded.ir_id, hash: base.hash } : null}
               />
             }
           />

@@ -8,7 +8,38 @@ type Props = {
   height?: number;
   onHoverDate?: (date: string | null) => void;
   onClickDate?: (date: string) => void;
+  /** The picked session, marked on the chart (#750): the last charted date on or before it. */
+  markDate?: string | null;
+  /** The member line's legend name, e.g. "Query rows" on the Universe page (#750). */
+  memberLabel?: string;
+  /**
+   * A second member line from another source (#750: members after the rules, from a run), by date.
+   * Its dates need not be charted dates: each is placed on the chart's time scale. Its legend shows
+   * whenever it is set: `label` when some of it falls in the window, else `outsideLabel` (#810 review).
+   */
+  afterRules?: { counts: ReadonlyMap<string, number>; label: string; outsideLabel: string } | null;
 };
+
+const dayOf = (date: string) => Date.parse(`${date.slice(0, 10)}T00:00:00Z`);
+
+/**
+ * Where a date falls on the charted dates, as a fractional index, or null outside them. The
+ * charted dates may be a sample of the sessions, so a date between two of them is placed by time.
+ */
+export function positionOf(dates: readonly string[], date: string): number | null {
+  const last = dates.length - 1;
+  if (last < 0 || date < dates[0]! || date > dates[last]!) return null;
+  for (let i = 0; i < last; i++) {
+    const from = dates[i]!;
+    const to = dates[i + 1]!;
+    if (date === from) return i;
+    if (date < to) {
+      const span = dayOf(to) - dayOf(from);
+      return span > 0 ? i + (dayOf(date) - dayOf(from)) / span : i;
+    }
+  }
+  return last;
+}
 
 const VIEW_WIDTH = 1000;
 const VIEW_HEIGHT = 176;
@@ -25,6 +56,9 @@ export function SectorMembershipAreaChart({
   height = 148,
   onHoverDate,
   onClickDate,
+  markDate = null,
+  memberLabel = "Members",
+  afterRules = null,
 }: Props) {
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const data = useMemo(() => {
@@ -59,8 +93,17 @@ export function SectorMembershipAreaChart({
 
   const plotWidth = VIEW_WIDTH - PLOT.left - PLOT.right;
   const plotHeight = VIEW_HEIGHT - PLOT.top - PLOT.bottom;
-  const minMembers = Math.min(...data.totals);
-  const maxMembers = Math.max(...data.totals);
+  const afterPoints = afterRules
+    ? [...afterRules.counts.entries()]
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .flatMap(([date, count]) => {
+          const index = positionOf(dates, date);
+          return index == null ? [] : [{ index, count }];
+        })
+    : [];
+  const scaleValues = [...data.totals, ...afterPoints.map((p) => p.count)];
+  const minMembers = Math.min(...scaleValues);
+  const maxMembers = Math.max(...scaleValues);
   const xAt = (index: number) => PLOT.left + (index / (dates.length - 1)) * plotWidth;
   const yAt = (percent: number) => PLOT.top + ((100 - percent) / 100) * plotHeight;
   const yMembersAt = (count: number) => {
@@ -88,6 +131,16 @@ export function SectorMembershipAreaChart({
     const normalized = Math.min(1, Math.max(0, (viewX - PLOT.left) / plotWidth));
     return Math.round(normalized * (dates.length - 1));
   };
+  let markIndex: number | null = null;
+  if (markDate) {
+    for (let i = dates.length - 1; i >= 0; i--) {
+      if (dates[i]! <= markDate) {
+        markIndex = i;
+        break;
+      }
+    }
+  }
+  const afterLine = afterPoints.map((p) => `${xAt(p.index)},${yMembersAt(p.count)}`).join(" ");
   const memberLine = data.totals.map((count, index) => `${xAt(index)},${yMembersAt(count)}`).join(" ");
 
   return (
@@ -130,8 +183,33 @@ export function SectorMembershipAreaChart({
             );
           })}
           <polyline points={memberLine} fill="none" stroke="#e2e8f0" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+          {afterPoints.length ? (
+            <polyline
+              data-testid="sector-chart-after-rules"
+              points={afterLine}
+              fill="none"
+              stroke="#38bdf8"
+              strokeWidth="2"
+              strokeDasharray="5 3"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+            />
+          ) : null}
           <text x={VIEW_WIDTH - 4} y={PLOT.top + 3} textAnchor="end" fill="#e2e8f0" fontSize="9">{maxMembers.toLocaleString()}</text>
           <text x={VIEW_WIDTH - 4} y={VIEW_HEIGHT - PLOT.bottom + 3} textAnchor="end" fill="#e2e8f0" fontSize="9">{minMembers.toLocaleString()}</text>
+          {markIndex != null ? (
+            <line
+              data-testid="sector-chart-mark"
+              data-date={dates[markIndex]}
+              x1={xAt(markIndex)}
+              x2={xAt(markIndex)}
+              y1={PLOT.top}
+              y2={VIEW_HEIGHT - PLOT.bottom}
+              stroke="#f59e0b"
+              strokeWidth="2"
+              vectorEffect="non-scaling-stroke"
+            />
+          ) : null}
           {hoverIndex != null ? (
             <line x1={xAt(hoverIndex)} x2={xAt(hoverIndex)} y1={PLOT.top} y2={VIEW_HEIGHT - PLOT.bottom} stroke="rgba(226,232,240,0.72)" strokeDasharray="3 3" />
           ) : null}
@@ -145,8 +223,14 @@ export function SectorMembershipAreaChart({
       <div className="flex flex-wrap gap-x-3 gap-y-1 text-[9px] text-ink-muted">
         <span className="inline-flex items-center gap-1">
           <span className="h-0.5 w-3 bg-slate-200" />
-          Members
+          {memberLabel}
         </span>
+        {afterRules ? (
+          <span className="inline-flex items-center gap-1" data-testid="sector-chart-after-rules-legend">
+            <span className="h-0.5 w-3 border-t-2 border-dashed border-sky-400" />
+            {afterPoints.length ? afterRules.label : afterRules.outsideLabel}
+          </span>
+        ) : null}
         {data.sectors.map((sector) => (
           <span key={sector} className="inline-flex items-center gap-1">
             <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: sectorColor(sector).hex }} />

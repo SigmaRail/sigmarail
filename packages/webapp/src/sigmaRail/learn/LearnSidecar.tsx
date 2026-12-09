@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useLearn } from "./LearnProvider";
+import { SpecInline, SpecText } from "./SpecText";
 import type { LearnRecord } from "./types";
 
 const RECORDS = "https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/README.md";
@@ -117,7 +118,7 @@ export function LearnSidecar() {
       onKeyDown={onKeyDown}
       // Beside the page from 900px up; below that a sheet over the page from the right, so the
       // page keeps its width.
-      className="flex w-[22rem] max-w-[40vw] shrink-0 flex-col border-l border-line bg-surface-raised text-[13px] leading-snug text-ink max-[899px]:fixed max-[899px]:inset-y-0 max-[899px]:right-0 max-[899px]:z-40 max-[899px]:max-w-[85vw] max-[899px]:shadow-2xl"
+      className="flex w-[22rem] max-w-[40vw] shrink-0 flex-col border-l border-line bg-surface-raised text-[13px] leading-snug text-ink max-[899px]:fixed max-[899px]:inset-y-0 max-[899px]:right-0 max-[899px]:z-40 max-[899px]:max-w-[85vw] max-[899px]:shadow-2xl max-[639px]:inset-x-0 max-[639px]:w-full max-[639px]:max-w-none"
     >
       <div className="flex items-center gap-1.5 border-b border-line px-3 py-2">
         {/* During a tour its own Back and Next move between explanations. */}
@@ -221,10 +222,14 @@ export function LearnSidecar() {
           </p>
         ) : (
           <>
-            {topic.line ? <p data-testid="learn-line" className="text-ink-muted">{topic.line}</p> : null}
+            {topic.line ? (
+              <p data-testid="learn-line" className="text-ink-muted">
+                <SpecInline text={topic.line} />
+              </p>
+            ) : null}
             {topic.definition || entry.value ? (
               <section aria-label="Definition" className="space-y-1.5">
-                {topic.definition ? <p data-testid="learn-definition">{topic.definition}</p> : null}
+                {topic.definition ? <SpecText text={topic.definition} className="space-y-1.5" testId="learn-definition" /> : null}
                 {entry.value ? (
                   <p data-testid="learn-value" className="rounded bg-surface-sunk px-2 py-1.5 text-[12px]">
                     <strong className="font-semibold">In this strategy:</strong> {entry.value}
@@ -242,6 +247,11 @@ export function LearnSidecar() {
                 </ul>
               </section>
             ) : null}
+            {topic.note ? (
+              <p data-testid="learn-note" className="rounded border border-line bg-surface px-2 py-1.5 text-[12px] text-ink-muted">
+                {topic.note}
+              </p>
+            ) : null}
             {topic.example ? (
               <section aria-label="Example" className="space-y-1">
                 <h3 className="text-[12px] font-semibold text-ink-muted">Example</h3>
@@ -249,9 +259,9 @@ export function LearnSidecar() {
               </section>
             ) : null}
             {related.length ? (
-              <section aria-label="Related" className="space-y-1">
-                <h3 className="text-[12px] font-semibold text-ink-muted">Related</h3>
-                <ul className="flex flex-wrap gap-1.5">
+              <section aria-label={topic.ownTopics ? "Topics" : "Related"} className="space-y-1">
+                <h3 className="text-[12px] font-semibold text-ink-muted">{topic.ownTopics ? "Topics" : "Related"}</h3>
+                <ul className={topic.ownTopics ? "space-y-1" : "flex flex-wrap gap-1.5"}>
                   {related.map((r) => (
                     <li key={r.id}>
                       <button

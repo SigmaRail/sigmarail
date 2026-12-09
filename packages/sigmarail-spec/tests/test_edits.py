@@ -203,7 +203,7 @@ def test_short_and_flat_insights_get_a_diagnostic_at_the_rule(direction):
     found = diagnose(doc)
     assert [(d.code, d.path, d.message, d.rule_id) for d in found] == [(
         "unsupported_direction", "alpha.rules[id=a1].then[0].direction",
-        "Short and flat insights are not supported in version 1 (ADR 0011)", "a1",
+        "SigmaRail is long only: an insight's direction must be up.", "a1",
     )]
 
 
