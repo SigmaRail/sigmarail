@@ -52,7 +52,7 @@ Do it with Learn on and with it off. File each break as an issue (see Spec mode,
 
 ## Check mode (before merge, and after the staging rebuild)
 
-Every pull request that changes Studio gets a check **before it merges**, on the build under test. That build is served at `http://localhost:4300`, and on the tailnet at `https://turnip.tail850cb1.ts.net:8445`: the work folder's dev server, on the goal branch, against the staging backend (ADR 0085). The Lead asks for a check again after the staging rebuild.
+Every pull request that changes Studio gets a check **before it merges**, on the primary Studio build. That build is served at `http://localhost:4300`, and on the tailnet at `https://turnip.tail850cb1.ts.net:8445`: the work folder's dev server, on the goal branch, against the staging backend (ADR 0085). The Lead asks for a check again after the staging rebuild.
 
 1. Read the issue's "Done when" list and the head commit. The verifier confirms the revision; you judge the experience.
 2. Do the layout check above on every screen the change touches. Then click through each item, and try the obvious neighbours: a slow or failed request, a reload, a long name, an empty state.
