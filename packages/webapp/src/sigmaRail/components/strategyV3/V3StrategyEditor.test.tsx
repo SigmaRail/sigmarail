@@ -367,3 +367,25 @@ describe("an execution order offers only the pairs its schedule places (#839)", 
     expect(screen.getAllByText(message)).toHaveLength(1);
   });
 });
+
+describe("Check messages read as plain text (#845)", () => {
+  it("shows the served message alone, with the document path as its hover text", () => {
+    const doc = example("trend-template-breakout");
+    const path = "execution.rules[id=e1].then[0]";
+    const message = "a limit order needs a limit price";
+    renderEditor(doc, { activeTab: "execution", diagnostics: [{ path, code: "order_limit", message }] });
+    const item = screen.getByText(message);
+    expect(item.textContent).toBe(message);
+    expect(item).toHaveAttribute("title", path);
+    expect(screen.queryByText(path, { exact: false })).toBeNull();
+  });
+
+  it("a field's own message carries its path on hover too", () => {
+    const doc = example("trend-template-breakout");
+    doc.execution.rules[0]!.then[0]!.session = "close";
+    const path = "execution.rules[id=e1].then[0].session";
+    const message = "A market order at the close needs Trade at the close. Choose it in Settings, or pick the open.";
+    renderEditor(doc, { activeTab: "execution", diagnostics: [{ path, code: "runtime_order", message }] });
+    expect(screen.getByText(message)).toHaveAttribute("title", path);
+  });
+});
