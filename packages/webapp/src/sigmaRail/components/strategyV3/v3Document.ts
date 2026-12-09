@@ -97,6 +97,9 @@ export type V3FieldKind =
 /** When it trades (ADR 0096): the served values, today before_open and at_close; not a fixed pair. */
 export type V3Decide = "before_open" | "at_close" | (string & {});
 
+/** One order the runtime places: a type in a session (ADR 0028, ADR 0096 rule 2). */
+export type V3OrderPair = { order_type: string; session: string };
+
 /** A served enum value's own title and meaning (ADR 0096: the decide values). */
 export type V3ValueText = { value: string; title?: string; meaning?: string };
 
@@ -188,7 +191,8 @@ export type V3Authoring = {
   /** ADR 0082 namespace text; absent from older servers. */
   namespaces?: { ns: string; title?: string; meaning?: string }[];
   allocation: { fields: V3FieldMeta[] };
-  schedule: { fields: V3FieldMeta[] };
+  /** `orders`: the (order_type, session) pairs the runtime places under each decide value (#839). */
+  schedule: { fields: V3FieldMeta[]; orders?: Record<string, V3OrderPair[]> };
   param: { fields: V3FieldMeta[] };
   /** Rule options such as `priority` and `once`; absent from older servers. */
   rule?: { fields: V3FieldMeta[] };

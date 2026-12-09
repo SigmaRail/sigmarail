@@ -327,3 +327,43 @@ describe("a decide value the server doesn't list (ADR 0096)", () => {
     expect(screen.getAllByRole("radio", { checked: true })).toHaveLength(1);
   });
 });
+
+describe("an execution order offers only the pairs its schedule places (#839)", () => {
+  const orders = authoring.schedule.orders!;
+  const optionsOf = (label: string) =>
+    Array.from((screen.getByLabelText(label) as HTMLSelectElement).options).map((o) => o.value);
+  const sessionsFor = (decide: string, type: string) =>
+    orders[decide]!.filter((p) => p.order_type === type).map((p) => p.session).sort();
+
+  it("under Trade at the open, a market order isn't offered the close", () => {
+    renderEditor(example("trend-template-breakout"), { activeTab: "execution" });
+    expect(optionsOf("session").sort()).toEqual(sessionsFor("before_open", "market"));
+    expect(optionsOf("session")).not.toContain("close");
+  });
+
+  it("under Trade at the close, the same order is offered the close", () => {
+    renderEditor(example("liquid-rs-leaders"), { activeTab: "execution" });
+    expect(optionsOf("session").sort()).toEqual(sessionsFor("at_close", "market"));
+    expect(optionsOf("session")).toContain("close");
+  });
+
+  it("a new type takes a session the runtime places for it", () => {
+    const { onChange } = renderEditor(example("liquid-rs-leaders"), { activeTab: "execution" });
+    fireEvent.change(screen.getByLabelText("order_type"), { target: { value: "limit" } });
+    const order = lastChange(onChange).execution.rules[0]!.then[0]!;
+    expect(order).toMatchObject({ order_type: "limit", session: sessionsFor("at_close", "limit")[0] });
+  });
+
+  it("a stored close under the open shows as stored, with the served message beside it and no path", () => {
+    const doc = example("trend-template-breakout");
+    doc.execution.rules[0]!.then[0]!.session = "close";
+    const path = "execution.rules[id=e1].then[0].session";
+    const message = "A market order at the close needs Trade at the close. Choose it in Settings, or pick the open.";
+    renderEditor(doc, { activeTab: "execution", diagnostics: [{ path, code: "runtime_order", message }] });
+    expect(screen.getByLabelText("session")).toHaveValue("close");
+    const alert = screen.getByText(message);
+    expect(alert.textContent).toBe(message);
+    expect(screen.queryByText(path)).toBeNull();
+    expect(screen.getAllByText(message)).toHaveLength(1);
+  });
+});
