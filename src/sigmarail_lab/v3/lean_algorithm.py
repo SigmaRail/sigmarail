@@ -453,7 +453,14 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         placed = []
         for intent in intents:
             symbol = self._symbols[intent.symbol]
-            ticket = self._place(symbol, intent)
+            # LEAN scans its orders while it processes the submission, so an order can fill
+            # inside this call, a market at close one at once (ADR 0096 rule 2): its record
+            # must exist, from the intent, before its first event (OnOrderEvent reads this).
+            self._placing = (intent, session)
+            try:
+                ticket = self._place(symbol, intent)
+            finally:
+                self._placing = None
             order_id = int(ticket.OrderId)
             if order_id <= 0:
                 # LEAN refused the order before giving it an id (its pre-order checks, for
@@ -551,8 +558,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
     def _record_intent(self, order_id, intent, session):
         """Record a placed order. LEAN reports the submission while the order call runs, so
         OnOrderEvent may have recorded it first, without the intent: keep its events, add the intent."""
-        record = self._new_order_record(order_id, intent, session)
         early = self._orders.get(order_id)
+        if early is not None and early.get("order_type") == intent.order_type and early.get("tag") == intent.tag:
+            return  # OnOrderEvent built it from this intent (``_placing``); it may hold a fill
+        record = self._new_order_record(order_id, intent, session)
         if early is None:
             self._orders[order_id] = record
             self._count_record_bytes(record)
@@ -992,6 +1001,16 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         record = self._orders.get(order_id)
         if record is None:
             order = self.Transactions.GetOrderById(order_id)
+        placing = getattr(self, "_placing", None)
+        if record is None and placing is not None and order is not None \
+                and str(order.Tag) == placing[0].tag and self._ticker_of(order_event.Symbol) == placing[0].symbol:
+            # The order the decision is placing: its record is the intent's, so a fill in the
+            # submission itself is priced, costed and dated as that order (_record_intent keeps it).
+            record = self._new_order_record(order_id, *placing)
+            self._orders[order_id] = record
+            self._count_record_bytes(record)
+            self._note_sale(order_id)
+        elif record is None:
             # An order with no record: an earlier process's, or one whose submission event
             # arrived before its record was written (which the record then replaces). Its type
             # is unknown, and none is assumed (#824 review).

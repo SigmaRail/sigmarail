@@ -360,6 +360,55 @@ def test_the_fill_model_sends_only_market_on_close_orders_to_the_close_fill(harn
     assert model.MarketOnCloseFill(algorithm.security, _lean_order(harness, 3, 10)) == "lean market on close fill"
 
 
+def test_a_market_on_close_order_filled_inside_its_own_submission_takes_the_runs_slippage(harness):
+    """LEAN scans its orders while it processes a submission, and the SigmaRail image fills a
+    market-on-close order sent at the close in that scan: the Submitted event and the fill both
+    arrive inside the order call, before ``_record_intent``. The fill is still the decision's:
+    D's close plus the run's expression slippage (5 bps), with the SigmaRail message and costs."""
+    from sigmarail_spec.run_costs import parse_run_costs
+
+    class _CashAmount:
+        def __init__(self, amount, currency):
+            self.Amount = amount
+
+    harness.CashAmount = _CashAmount
+    harness.OrderFee = type("OrderFee", (), {"Zero": 0, "__init__": lambda self, cash: setattr(self, "Value", cash)})
+    algorithm = _algorithm(harness, _close(D[3]))
+    algorithm._ticker_of = lambda symbol: "AAA"
+    costs = parse_run_costs({"schema_version": 2, "commission": {"type": "lit", "value": 0},
+                             "fees": {"type": "lit", "value": 0}, "slippage_bps": {"type": "lit", "value": 5},
+                             "max_fill_quantity": {"type": "lit", "value": 1_000_000}})
+    algorithm._package = types.SimpleNamespace(strategy={}, params={}, capture={},
+                                               run_spec=types.SimpleNamespace(costs=costs))
+    model = harness._daily_fill_model(algorithm, market=True)
+    lean_order = _lean_order(harness, 1, 10)
+    algorithm.Transactions.GetOrderById = lambda order_id: types.SimpleNamespace(Quantity=10, Tag="v3:e1")
+
+    def market_on_close_order(symbol, quantity, asynchronous, tag):
+        # LEAN: PlaceOrder reports the submission, then the request's scan fills the order.
+        algorithm.OnOrderEvent(types.SimpleNamespace(
+            OrderId=1, Symbol=symbol, Status=harness.OrderStatus.Submitted, FillQuantity=0, FillPrice=0.0,
+            OrderFee=types.SimpleNamespace(Value=types.SimpleNamespace(Amount=0.0)), Message=""))
+        fill = model.MarketOnCloseFill(algorithm.security, lean_order)
+        fill.OrderId, fill.Symbol = 1, symbol
+        algorithm.OnOrderEvent(fill)
+        return types.SimpleNamespace(OrderId=1, Status=harness.OrderStatus.Filled)
+
+    algorithm.MarketOnCloseOrder = market_on_close_order
+    _session_bar(algorithm, D[3], 99.0, 101.0, 98.0, 100.0)
+    _decide_at_close(algorithm, D[3], [OrderIntent("AAA", 10, "moc", tag="v3:e1")])
+
+    record = algorithm._orders[1]
+    assert (record["order_type"], record["decision_close"], record["status"]) == ("moc", 100.0, "filled")
+    assert record["fill_price"] == pytest.approx(100.05)  # D's close plus 5 bps
+    filled = record["events"][-1]
+    assert filled["message"].startswith("SigmaRail fill: market on close")
+    assert filled["costs"]["slippage_bps"] == 5 and filled["costs"]["slippage"] == pytest.approx(0.5)
+    assert (filled["time"], filled["processed_at"]) == ("2024-12-03T16:00:00", "2024-12-03T16:00:00")
+    assert algorithm._fills_since_decision[-1].session == D[3]
+    assert algorithm._placing is None
+
+
 def test_the_session_is_recorded_again_after_the_decision_and_fills_at_its_close(harness):
     """ADR 0096 rules 1-2: OnData records D before the decision; the session's record holds the
     orders decided at the close and the state after their fills."""
