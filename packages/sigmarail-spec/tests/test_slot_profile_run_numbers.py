@@ -72,7 +72,7 @@ class Cite:
     places: int | None = 2
 
     def number(self) -> float:
-        m = re.search(r"\d[\d,]*(?:\.\d+)?", self.shown)
+        m = re.search(r"\d(?:[\d,]*\d)?(?:\.\d+)?", self.shown)
         assert m, self.shown
         return float(m.group(0).replace(",", ""))
 
@@ -96,6 +96,16 @@ def _target(symbol):
 def _bar(session, field, symbol="RBRK"):
     """A daily bar the text cites as a "what if"; the run record doesn't hold it."""
     return lambda: F("bars", session, symbol, field)
+
+
+def _doc(*path):
+    """A value of the example document itself, such as a parameter or a rule's priority."""
+    def get():
+        value: Any = json.loads(EXAMPLE.read_text())
+        for part in path:
+            value = next(r for r in value if r["id"] == part) if isinstance(value, list) else value[part]
+        return value
+    return get
 
 
 def _count(session, name):
@@ -122,6 +132,12 @@ CITATIONS: tuple[Cite, ...] = (
          lambda: F("alpha", "2025-06-04", "AEVA", "traces.0.rules.0.effects.0.period_days"), 0),
     Cite("alpha", "still_a_candidate", "looked at 31 stocks", _count("2025-06-04", "portfolio_traced"), 0),
     Cite("alpha", "still_a_candidate", "26 newly flagged", _count("2025-06-04", "alpha_matched"), 0),
+    Cite("alpha", "still_a_candidate", "4 flagged on 3 June", lambda: sum(
+        F("portfolio", "2025-06-04", s, "allocation_decision.status") == "skipped"
+        and any(d["symbol"] == s for d in F("portfolio", "2025-06-03", None, "allocation.decisions"))
+        for s in ("AU", "JNUG", "PEW", "SSRM")), 0),
+    Cite("alpha", "still_a_candidate", "1 holding", lambda: int(
+        F("portfolio", "2025-06-04", "RGC", "allocation_decision.status") == "kept"), 0),
     Cite("alpha", "holdings_through_alpha", "looked at 51 stocks", _count("2025-06-04", "alpha_traced"), 0),
     Cite("alpha", "holdings_through_alpha", "the 50 on the watchlist", _count("2025-06-04", "universe_members"), 0),
     Cite("alpha", "confidence_and_weight", "0.998 on 4 June",
@@ -236,6 +252,7 @@ CITATIONS: tuple[Cite, ...] = (
          lambda: F("overview", "run", None, "run_spec.costs.commission_per_share"), 3),
     Cite("execution", "costs_from_the_run", "5 basis points",
          lambda: F("overview", "run", None, "run_spec.costs.slippage_bps"), 0),
+    Cite("execution", "costs_from_the_run", "(0.05%)", lambda: F("overview", "run", None, "run_spec.costs.slippage_bps") / 100, 2),
     Cite("execution", "costs_from_the_run", "134-share sale", _qty("2025-06-11", "RBRK"), 0),
     Cite("execution", "costs_from_the_run", "$1 minimum", lambda: F("execution", "2025-06-11", "RBRK", "orders.0.fees"), 0),
     Cite("execution", "costs_from_the_run", "912-share", _qty("2025-06-03", "NAGE"), 0),
@@ -263,6 +280,23 @@ CITATIONS: tuple[Cite, ...] = (
     Cite("execution", "attached_stop", "about $706",
          lambda: (RBRK_STOP() * (1 - SLIP) - _fill("2025-06-11", "RBRK")()) * _qty("2025-06-11", "RBRK")(), None),
     Cite("execution", "attached_stop", "134 shares", _qty("2025-06-11", "RBRK"), 0),
+    # Values of the example document the text names beside the run's numbers
+    Cite("portfolio", "size_from_risk", "1% of", lambda: 100 * _doc("params", "risk_pct", "value")(), 0),
+    Cite("portfolio", "size_from_risk", "2 ÷ 100: for", _doc("params", "stop_atr", "value"), 0),
+    Cite("portfolio", "size_from_risk", "hold 3.", _qty("2025-06-03", "RGC"), 0),
+    Cite("portfolio", "allocation_order", "6 × 1%",
+         lambda: F("portfolio", "2025-06-03", None, "allocation.limits.max_positions"), 0),
+    Cite("portfolio", "allocation_order", "1% = 6%", lambda: 100 * _doc("params", "risk_pct", "value")(), 0),
+    Cite("portfolio", "allocation_order", "6%.", lambda: F("portfolio", "2025-06-03", None, "allocation.limits.max_positions")
+         * 100 * _doc("params", "risk_pct", "value")(), 0),
+    Cite("risk", "two_rules_one_decision", "priority 20", _doc("risk", "rules", "r2", "priority"), 0),
+    Cite("risk", "two_rules_one_decision", "priority 10", _doc("risk", "rules", "r3", "priority"), 0),
+    Cite("risk", "rules_run", "priority 40", _doc("risk", "rules", "r0", "priority"), 0),
+    Cite("risk", "sell_part", "0.33)", _risk("2025-06-17", "RGC", "traces.0.rules.1.effects.0.fraction"), 2),
+    Cite("risk", "two_rules_one_decision", "0.33)", _risk("2025-06-27", "AEVA", "traces.0.rules.0.effects.0.fraction"), 2),
+    Cite("execution", "limit_for_the_day", "$99.00", lambda: min(_bar("2025-06-03", "open")(), 99.0)
+         if _bar("2025-06-03", "low")() <= 99.0 else float("nan"), 2),
+    Cite("execution", "attached_stop", "5 bps =", lambda: F("overview", "run", None, "run_spec.costs.slippage_bps"), 0),
 )
 
 
@@ -326,3 +360,79 @@ def test_aeva_matched_at_seven_decisions_in_a_row():
     assert sessions == ["2025-06-04", "2025-06-05", "2025-06-06", "2025-06-09", "2025-06-10", "2025-06-11",
                         "2025-06-12"]
     assert "AEVA" not in {d["symbol"] for d in F("portfolio", "2025-06-03", None, "allocation.decisions")}
+
+
+# --- Every number in a run-citing topic is accounted for ---------------------------------------
+
+#: Numbers in run-citing topics that aren't the run's: values the author chose for an
+#: illustration or a recipe, and arithmetic shown in words. Each says why it isn't checked.
+ALLOWED: dict[tuple[str, str], dict[str, str]] = {
+    ("alpha", "setup_is_the_rule"): {"90": "the screen field's window, a definition"},
+    ("alpha", "flag_life"): {"2.5": "rounding rule, illustrated", "2": "rounding rule, illustrated",
+                             "1": "the minimum and an illustrated choice", "3": "an illustrated choice",
+                             "90": "the screen field's window"},
+    ("alpha", "still_a_candidate"): {"50": "a field's window"},
+    ("alpha", "holdings_through_alpha"): {"90": "the screen field's window"},
+    ("alpha", "confidence_and_weight"): {"100": "the rule's formula"},
+    ("portfolio", "size_from_risk"): {"100": "the rule's formula", "1.0": "a recipe's grade", "95": "a recipe's threshold",
+                                      "90": "a recipe's threshold", "0.5": "a recipe's grade",
+                                      "0.03": "a recipe's floor", "4.2": "arithmetic of the recipe, not the run"},
+    ("portfolio", "buy_once"): {"2.5": "a recipe's range", "5": "a recipe's range"},
+    ("portfolio", "allocation_order"): {"0.25": "arithmetic of a half-size pilot", "4": "the methods' range"},
+    ("portfolio", "allocation_room"): {"1": "the formula"},
+    ("risk", "set_stop"): {"100": "the rule's formula"},
+    ("risk", "sell_part"): {"1.5": "a proof case's add, not this run", "20": "a recipe's threshold", "1": "the formula"},
+    ("risk", "two_drawdowns"): {"0.1": "how to read the value", "10": "how to read the value"},
+    ("execution", "limit_for_the_day"): {"99": "the what-if's chosen limit", "21": "a recipe's average"},
+    ("execution", "buy_stops"): {"1.03": "a recipe's cap", "102": "the what-if's chosen stop and limit",
+                                 "101": "the what-if's chosen stop"},
+}
+
+_NUMBER = re.compile(r"(?<![\w.])\d(?:[\d,]*\d)?(?:\.\d+)?(?!\w)")
+_DATE = re.compile(r"(?<![\w.])(\d{1,2})(?= June| to \d{1,2} June)")
+
+
+def _run_citing_topics():
+    for slot, rules in SLOT_RULES.items():
+        for item in (*rules.profile.capabilities, *rules.profile.outputs):
+            if item.run:
+                yield slot, item.id
+    yield "risk", "rules_run"  # its example names a run session
+
+
+def _sessions() -> set[str]:
+    return {f["session"] for f in _extract()["facts"]}
+
+
+@pytest.mark.parametrize(("slot", "topic"), list(_run_citing_topics()), ids=lambda v: v)
+def test_every_number_in_a_run_citing_topic_is_checked(slot, topic):
+    """A number is inside a cited phrase, repeats a cited number, is a run session's date, or is allowed."""
+    text = _topic_text(slot, topic)
+    cites = [c for c in CITATIONS if (c.slot, c.topic) == (slot, topic)]
+    covered = [False] * len(text)
+    cited_numbers = set()
+    for c in cites:
+        for m in re.finditer(re.escape(c.shown), text):
+            covered[m.start():m.end()] = [True] * (m.end() - m.start())
+        if (n := _NUMBER.search(c.shown)) is not None:
+            cited_numbers.add(n.group(0))
+    dates = {m.start() for m in _DATE.finditer(text)}
+    code = re.sub(r"`[^`]*`", lambda m: " " * len(m.group(0)), text)  # names in code aren't numbers
+    allowed = ALLOWED.get((slot, topic), {})
+    unchecked = []
+    for m in _NUMBER.finditer(code):
+        token = m.group(0)
+        if all(covered[m.start():m.end()]) or token in cited_numbers or token in allowed:
+            continue
+        if m.start() in dates:
+            assert f"2025-06-{int(token):02d}" in _sessions(), f"{slot}.{topic}: {token} June isn't a run session"
+            continue
+        unchecked.append(text[max(0, m.start() - 20):m.end() + 10])
+    assert not unchecked, f"{slot}.{topic}: numbers not checked against the run: {unchecked}"
+
+
+def test_allowed_numbers_are_still_in_the_text():
+    for (slot, topic), tokens in ALLOWED.items():
+        text = _topic_text(slot, topic)
+        for token in tokens:
+            assert re.search(rf"(?<![\w.]){re.escape(token)}(?!\w)", text), f"{slot}.{topic}: {token} is gone"

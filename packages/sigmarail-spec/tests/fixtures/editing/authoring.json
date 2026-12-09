@@ -865,7 +865,7 @@
             "id": "once_per_position",
             "title": "Once per position",
             "summary": "`once: position` lets a rule fire at most once while the position is open.",
-            "text": "Example: from 18 June on, RGC's trace shows both rules as \"once per position: already fired\", even though R stayed above 3. A rule that must fire again needs a different condition, not a different priority.",
+            "text": "Example: on 18 June, RGC's trace shows both rules as \"once per position: already fired\": they are not checked again, whatever R does. A rule that must fire again needs a different condition, not a different priority.",
             "rules": [
               "r2",
               "r3"
@@ -944,7 +944,7 @@
             "run": null
           }
         ],
-        "rules_run": "Rules run highest priority first, and a sale of the whole position stops the rest. Other effects don't stop anything: a stop move, a part sale, a cooldown and a pause all take effect, and both can fire at one decision. Rules in one pass all read the stop as it was when the pass started, and the last stop set wins; when a rule sets a new stop, the rules that haven't matched yet run again on it. If no rule matches, nothing changes: the stop stays where it was.\n\nExample: on 30 June the stop-out rule (priority 40) sold RGC, and the trace lists the rules below it as \"stopped by terminal effect of rule r0\".",
+        "rules_run": "Rules run highest priority first, and a sale of the whole position stops the rest. Other effects don't stop anything: a stop move, a part sale, a cooldown and a pause all take effect, and several can fire at one decision. Rules in one pass all read the stop as it was when the pass started, and the last stop set wins; when a rule sets a new stop, the rules that haven't matched yet run again on it. If no rule matches, nothing changes: the stop stays where it was.\n\nExample: on 30 June the stop-out rule (priority 40) sold RGC, and the trace lists the rules below it as \"stopped by terminal effect of rule r0\".",
         "rules_run_shared": "Every slot runs its rules for each stock, highest priority first; equal priorities run in the order written. A rule has a condition and actions. A test that reads an unknown value is neither true nor false, so that rule doesn't match, and an action whose own inputs are unknown does nothing and doesn't stop the rules below it. What a matching rule does to the rules below it depends on the slot: in Alpha and Execution the first rule that gives a result wins; in Universe every rule runs and drop wins over keep; in Risk a sale of the whole position stops the rest, and other actions all take effect; in Portfolio see its line. A rule marked once fires at most once per position, per stock or per run, as it says.",
         "run_note": "The run shows each rule behaved as written; it does not show the strategy is profitable."
       }
