@@ -249,7 +249,7 @@ export function LearnSurface({
           className="fixed z-50 max-w-xs rounded border border-line bg-surface-raised px-2 py-1 text-[12px] text-ink shadow-lg"
           style={{ top: held.top, left: held.left }}
         >
-          Learn is on, so “{held.label}” only reads here. Close Learn (✕ or Escape) to use it.
+          Learn is on, so “{held.label}” is paused. Close Learn (✕ or Esc) to use it.
         </div>
       ) : null}
       {sidecarOpen ? <LearnSidecar /> : null}

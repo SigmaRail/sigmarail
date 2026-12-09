@@ -331,7 +331,7 @@ describe("Learnable targets", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(save).not.toHaveBeenCalled();
     // It says why, rather than silently doing nothing.
-    expect(screen.getByRole("status").textContent).toBe("Learn is on, so “Save” only reads here. Close Learn (✕ or Escape) to use it.");
+    expect(screen.getByRole("status").textContent).toBe("Learn is on, so “Save” is paused. Close Learn (✕ or Esc) to use it.");
     const more = screen.getByRole("button", { name: "More actions" });
     fireEvent.pointerDown(more);
     fireEvent.keyDown(more, { key: "Enter" });
