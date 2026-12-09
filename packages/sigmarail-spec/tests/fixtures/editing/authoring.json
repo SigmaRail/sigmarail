@@ -1174,7 +1174,7 @@
       "type": "bool",
       "basis": "none",
       "description": "From daily_metrics_derived",
-      "title": "High is a new 90-day high (yes/no)",
+      "title": "New 90-day intraday high today (yes/no)",
       "unit": "bool",
       "meaning": "From daily_metrics_derived"
     },
@@ -1524,7 +1524,7 @@
       "type": "number",
       "basis": "none",
       "description": "From minervini_trend_template.tt_score_light",
-      "title": "Trend Template conditions met, light (count)",
+      "title": "Trend Template conditions met, light (count of 7)",
       "unit": "count",
       "meaning": "From minervini_trend_template.tt_score_light"
     },
@@ -1974,7 +1974,7 @@
       "type": "bool",
       "basis": "none",
       "description": "From daily_metrics_derived",
-      "title": "Close crossed above the 20-day moving average today (yes/no)",
+      "title": "Close crossed above the 20-day average on the data date",
       "unit": "bool",
       "meaning": "From daily_metrics_derived"
     },
@@ -2084,7 +2084,7 @@
       "type": "number",
       "basis": "none",
       "description": "Legacy 150-day spine slope diagnostic from daily_metrics_derived.stage_slope30_atr.",
-      "title": "150-day moving average 30-session slope in ATR units (ratio)",
+      "title": "150-day average 30-session change, scaled by ATR (ratio)",
       "unit": "ratio",
       "meaning": "Legacy 150-day spine slope diagnostic from daily_metrics_derived.stage_slope30_atr."
     },
