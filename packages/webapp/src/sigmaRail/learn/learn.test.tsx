@@ -86,7 +86,7 @@ const learnButton = () => screen.getByRole("button", { name: "Learn" });
 const closeLearn = () => fireEvent.click(within(sidecar()!).getByRole("button", { name: "Close Learn" }));
 /** Opens Learn and starts the tour from the intro. */
 const takeTour = () => {
-  if (learnButton().getAttribute("aria-pressed") !== "true") fireEvent.click(learnButton());
+  if (learnButton().getAttribute("aria-expanded") !== "true") fireEvent.click(learnButton());
   fireEvent.click(screen.getByRole("button", { name: "Take the tour" }));
 };
 const sidecar = () => screen.queryByTestId("learn-sidecar");
@@ -226,23 +226,23 @@ describe("LearnProvider", () => {
   it("starts off; the Learn button opens the sidecar, the ✕ closes it, and the setting is kept per user", () => {
     const store = new MemoryStore();
     const { unmount } = render(<Harness store={store} />);
-    expect(learnButton().getAttribute("aria-pressed")).toBe("false");
+    expect(learnButton().getAttribute("aria-expanded")).toBe("false");
     expect(sidecar()).toBeNull();
     fireEvent.click(learnButton());
-    expect(learnButton().getAttribute("aria-pressed")).toBe("true");
+    expect(learnButton().getAttribute("aria-expanded")).toBe("true");
     expect(sidecar()).not.toBeNull();
     // Pressing it again keeps Learn on; only the ✕ turns it off.
     fireEvent.click(learnButton());
-    expect(learnButton().getAttribute("aria-pressed")).toBe("true");
+    expect(learnButton().getAttribute("aria-expanded")).toBe("true");
     unmount();
 
     const again = render(<Harness store={store} />);
-    expect(learnButton().getAttribute("aria-pressed")).toBe("true");
+    expect(learnButton().getAttribute("aria-expanded")).toBe("true");
     expect(store.getItem("sr-learn:u1:on")).toBe("on");
     expect(store.getItem("sr-learn:u2:on")).toBeNull();
     closeLearn();
     expect(sidecar()).toBeNull();
-    expect(learnButton().getAttribute("aria-pressed")).toBe("false");
+    expect(learnButton().getAttribute("aria-expanded")).toBe("false");
     expect(document.activeElement).toBe(learnButton());
     expect(store.getItem("sr-learn:u1:on")).toBe("off");
     again.unmount();
@@ -305,6 +305,55 @@ describe("Learnable targets", () => {
     expect(panel.getByTestId("learn-source").textContent).toContain("ADR 0081");
   });
 
+  it("in Learn mode, page controls only read, menus don't open, and navigation still works (#712)", () => {
+    const save = jest.fn();
+    const menu = jest.fn();
+    const nav = jest.fn();
+    render(
+      <LearnProvider content={CONTENT} storage={new MemoryStore()} initialEnabled>
+        <LearnSurface>
+          <header data-learn-pass="">
+            <LearnButton />
+            <button type="button" onClick={nav}>
+              Go back
+            </button>
+          </header>
+          <button type="button" onClick={save}>
+            Save
+          </button>
+          <button type="button" aria-haspopup="menu" onPointerDown={menu} onKeyDown={(e) => e.key === "Enter" && menu()}>
+            More actions
+          </button>
+          <input type="checkbox" aria-label="Only runs with orders" />
+        </LearnSurface>
+      </LearnProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(save).not.toHaveBeenCalled();
+    const more = screen.getByRole("button", { name: "More actions" });
+    fireEvent.pointerDown(more);
+    fireEvent.keyDown(more, { key: "Enter" });
+    expect(menu).not.toHaveBeenCalled();
+    const box = screen.getByRole("checkbox", { name: "Only runs with orders" }) as HTMLInputElement;
+    fireEvent.click(box);
+    expect(box.checked).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+    expect(nav).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the intro only once a visit, and the sidecar always has its heading (#712)", () => {
+    render(<Harness store={new MemoryStore()} />);
+    fireEvent.click(learnButton());
+    expect(within(sidecar()!).getByRole("region", { name: "How Learn works" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Take the tour" }));
+    const heading = () => document.getElementById(sidecar()!.getAttribute("aria-labelledby")!);
+    expect(heading()).not.toBeNull();
+    fireEvent.click(within(sidecar()!).getByRole("button", { name: "Skip tour" }));
+    // With the tour ended, the intro doesn't come back in this visit.
+    expect(within(sidecar()!).queryByRole("region", { name: "How Learn works" })).toBeNull();
+    expect(heading()).not.toBeNull();
+  });
+
   it("closes with Escape while focus is still on the Learn button (#687 review)", () => {
     render(<Harness store={new MemoryStore()} />);
     learnButton().focus();
@@ -313,7 +362,7 @@ describe("Learnable targets", () => {
     expect(document.activeElement).toBe(learnButton());
     fireEvent.keyDown(learnButton(), { key: "Escape" });
     expect(sidecar()).toBeNull();
-    expect(learnButton().getAttribute("aria-pressed")).toBe("false");
+    expect(learnButton().getAttribute("aria-expanded")).toBe("false");
     expect(document.activeElement).toBe(learnButton());
     // With Learn off, Escape on the button does nothing.
     fireEvent.keyDown(learnButton(), { key: "Escape" });
@@ -463,7 +512,7 @@ describe("Tours", () => {
   it("moves the spotlight and the route with Next and Back, and fills the step's value", () => {
     render(<Harness store={new MemoryStore()} />);
     takeTour();
-    expect(learnButton().getAttribute("aria-pressed")).toBe("true");
+    expect(learnButton().getAttribute("aria-expanded")).toBe("true");
     const tour = () => within(screen.getByTestId("learn-tour"));
     expect(tour().getByText("Tour · step 1 of 3")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Risk tab/ }).hasAttribute("data-learn-spot")).toBe(true);

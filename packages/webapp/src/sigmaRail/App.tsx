@@ -185,6 +185,8 @@ function TenantBoundSigmaRailApp() {
  */
 function LearnHost({ children }: { children: ReactNode }) {
   const { data: common } = useCommonQuery();
+  // Until the common query answers, whose Learn setting this is isn't known (#712).
+  const userPending = common === undefined;
   // The fragment-masked user still carries its id (commonQueryCurrentUserFragment).
   const userId = (common?.currentUser as { id?: string } | null | undefined)?.id ?? null;
   const location = useLocation();
@@ -221,7 +223,7 @@ function LearnHost({ children }: { children: ReactNode }) {
     return toursWithText([tour], content);
   }, [content, exampleRunQuery.data, generateLocalePath]);
   return (
-    <LearnProvider content={content} tours={tours} userId={userId} route={`${location.pathname}${location.search}`} navigate={navigate}>
+    <LearnProvider content={content} tours={tours} userId={userId} userPending={userPending} route={`${location.pathname}${location.search}`} navigate={navigate}>
       <LearnOnReporter onChange={setLearnOn} />
       {children}
     </LearnProvider>

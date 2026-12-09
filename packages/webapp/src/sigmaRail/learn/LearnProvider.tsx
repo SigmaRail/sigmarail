@@ -52,6 +52,8 @@ export type LearnProviderProps = {
   tours?: LearnTour[];
   /** Whose setting this is: Learn mode and tour progress are remembered per user. */
   userId?: string | null;
+  /** The signed-in user isn't known yet: nothing is read or written until it is. */
+  userPending?: boolean;
   /** The current route, so a tour step navigates only when its route differs. */
   route?: string;
   navigate?: (route: string) => void;
@@ -92,14 +94,17 @@ export function LearnProvider({
   content,
   tours = NO_TOURS,
   userId,
+  userPending = false,
   route,
   navigate,
   storage,
   initialEnabled,
   children,
 }: LearnProviderProps) {
-  const store = storage === undefined ? browserStorage() : storage;
-  const prefix = `sr-learn:${userId ?? "anonymous"}`;
+  // Until the signed-in user is known, Learn reads and writes no one's setting, so the anonymous
+  // one can't turn Learn on, flash its intro or be marked seen for the wrong user (#712).
+  const store = userPending ? null : storage === undefined ? browserStorage() : storage;
+  const prefix = `sr-learn:${userPending ? "pending" : (userId ?? "anonymous")}`;
   const [enabled, setEnabledState] = useState<boolean>(
     () => initialEnabled ?? read(store, `${prefix}:on`) === "on",
   );

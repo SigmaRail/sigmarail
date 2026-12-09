@@ -29,6 +29,9 @@ function findTarget(root: HTMLElement, target: string): HTMLElement | null {
   );
 }
 
+/** Controls that act when clicked; in Learn mode they only read. */
+const ACTS = 'button, input, select, textarea, [role="button"], [role="menuitem"], [role="checkbox"], [role="radio"], [role="switch"]';
+
 /**
  * The page with Learn mode around it (#684): the real UI on the left and, while Learn is on,
  * the explanation sidecar on the right. The sidecar pushes the content aside;
@@ -97,14 +100,33 @@ export function LearnSurface({
     // In Learn mode a click on a target explains it and does nothing else, so reading never
     // edits or deletes. Navigation still works: tabs (which switch on mouse down) and controls
     // marked `data-learn-pass`, such as Open.
+    const passes = (node: Element | null) => Boolean(node?.closest('[role="tab"], [data-learn-pass], a[href]'));
     const onClick = (event: MouseEvent) => {
-      const el = targetOf(event.target);
-      if (!el || !main.contains(el)) return;
-      show(el);
       const node = event.target instanceof Element ? event.target : null;
-      if (node?.closest('[role="tab"], [data-learn-pass]')) return;
-      event.preventDefault();
-      event.stopPropagation();
+      const el = targetOf(event.target);
+      if (el && main.contains(el)) show(el);
+      if (passes(node)) return;
+      // Any other control does nothing while Learn is on, target or not: Save, Run backtest and
+      // menus included (#712), as the sidecar says.
+      if (el || node?.closest(ACTS)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    // Menus open on pointer down or a key, before any click (#712).
+    const onPointerDown = (event: PointerEvent) => {
+      const node = event.target instanceof Element ? event.target : null;
+      if (node?.closest("[aria-haspopup]") && !passes(node)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    const onMenuKey = (event: KeyboardEvent) => {
+      const node = event.target instanceof Element ? event.target : null;
+      if (/^(Enter| |ArrowDown|ArrowUp)$/.test(event.key) && node?.closest("[aria-haspopup]") && !passes(node)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
     };
     const onKey = (event: KeyboardEvent) => {
       // Escape anywhere on the page closes Learn, as it does in the sidecar (#687 review). Menus
@@ -134,11 +156,15 @@ export function LearnSurface({
       if (stepper && /^(Arrow|Home|End|Page)/.test(event.key)) event.preventDefault();
     };
     main.addEventListener("click", onClick, true);
+    main.addEventListener("pointerdown", onPointerDown, true);
+    main.addEventListener("keydown", onMenuKey, true);
     main.addEventListener("keydown", onKey, true);
     main.addEventListener("keydown", onSelectKey, true);
     main.addEventListener("beforeinput", onBeforeInput, true);
     return () => {
       main.removeEventListener("click", onClick, true);
+      main.removeEventListener("pointerdown", onPointerDown, true);
+      main.removeEventListener("keydown", onMenuKey, true);
       main.removeEventListener("keydown", onKey, true);
       main.removeEventListener("keydown", onSelectKey, true);
       main.removeEventListener("beforeinput", onBeforeInput, true);

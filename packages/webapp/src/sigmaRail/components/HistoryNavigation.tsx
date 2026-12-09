@@ -35,7 +35,9 @@ export function HistoryNavigation() {
   const canGoForward = position < furthestPosition.current;
 
   return (
-    <header className="sticky top-0 z-30 flex h-9 shrink-0 items-center gap-1 border-b border-line bg-surface/95 px-2 backdrop-blur-sm" aria-label="Page history">
+    <header
+      // The page's own navigation, the build identity and the Learn button keep working in Learn mode.
+      data-learn-pass="" className="sticky top-0 z-30 flex h-9 shrink-0 items-center gap-1 border-b border-line bg-surface/95 px-2 backdrop-blur-sm" aria-label="Page history">
       <Button
         type="button"
         variant="ghost"

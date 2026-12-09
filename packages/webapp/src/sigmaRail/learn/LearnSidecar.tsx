@@ -85,9 +85,14 @@ export function LearnSidecar() {
   const { entry, activeTour } = learn ?? { entry: null, activeTour: null };
   // The first time Learn opens, the intro fills the body. After that, with no topic open, the
   // body has one line and the intro waits behind the header's "?".
-  const [firstOpen] = useState(() => !learn?.introSeen);
+  const [firstOpen, setFirstOpen] = useState(() => !learn?.introSeen);
   const noTopic = !entry && !activeTour;
   const showIntro = noTopic && firstOpen;
+  // Once a topic or tour opens, the intro is done for this visit: closing the topic shows the
+  // short empty state, not the intro again (#712).
+  useEffect(() => {
+    if (!noTopic) setFirstOpen(false);
+  }, [noTopic]);
   const markIntroSeen = learn?.markIntroSeen;
   useEffect(() => {
     if (showIntro) markIntroSeen?.();
@@ -106,6 +111,7 @@ export function LearnSidecar() {
 
   return (
     <aside
+      id="learn-sidecar"
       aria-labelledby={headingId}
       data-testid="learn-sidecar"
       onKeyDown={onKeyDown}
@@ -181,11 +187,9 @@ export function LearnSidecar() {
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
         {showIntro ? (
           <section aria-label="How Learn works" className="space-y-2 rounded border border-line bg-surface p-2.5">
-            {entry ? null : (
-              <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold focus:outline-none">
-                Learn
-              </h2>
-            )}
+            <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold focus:outline-none">
+              Learn
+            </h2>
             <LearnIntro />
             {activeTour ? null : <TourStart />}
           </section>
@@ -200,6 +204,11 @@ export function LearnSidecar() {
             </p>
             <TourStart />
           </section>
+        ) : null}
+        {activeTour && !entry ? (
+          <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold focus:outline-none">
+            Tour
+          </h2>
         ) : null}
         {entry ? (
           <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold focus:outline-none" aria-live="polite">
