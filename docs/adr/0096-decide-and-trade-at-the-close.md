@@ -1,50 +1,64 @@
-# 0096. Decisions run at the close and trade at the close
+# 0096. A strategy can decide and trade at the close
 
-- **Status:** Proposed. It waits on the late-session price measurement (#816 item 1), which sets the live decision time in rule 3.
+- **Status:** Proposed. It was rewritten after its checks: it now adds a schedule beside the existing one and removes nothing, so it needs no owner yes under ADR 0066. Waiting on the Lead's acceptance.
 - **Date:** 2026-12-09
-- **Context doc:** [0015](0015-timing-price-basis-stops.md) (timing), [0028](0028-resting-session-orders.md) (order sessions and fills), [0078](0078-entry-stop-lifetime-and-price.md) (entry stop lifetime); `src/sigmarail_lab/v3` (the decision schedule, order kinds, the daily fill model). Redefines 0015's timing paragraph, with the owner's direction quoted below as the ADR 0066 approval. Issue #816.
-- **Need:** the owner's direction on #816, 2026-12-09: "decisions shouldn't run 30 minutes before the open with orders at the open. Trades should happen at a set time in the day, normally the close: the market is already open, backtests can use the stored closes, and intraday data can approximate the close live. A different time needs intraday analysis to support it." This is on the M3 path, paper trading from the same document, because it sets when live decides and trades.
-- **Cost:** none stored in the warehouse. Spec timing text and order kinds, the Python runtime's decision schedule and fill model, the run record's timing field, the backend and MCP run tools, and one data-area dependency for live (rule 3). No SigmaRail/Lean change and no image bump (owner scope on #816).
+- **Context doc:** [0015](0015-timing-price-basis-stops.md) (timing); [0080](0080-validate-refuses-what-the-runtime-cannot-run.md) rules 1–2 (what Check refuses); the document's `schedule` (`document.py`); `lean_algorithm.py` (the schedule and data date), `runtime.py` (orders, `_rescaled`); [0028](0028-resting-session-orders.md) (order sessions and fills). Issue #816.
+- **Need:** the owner's direction on #816, 2026-12-09: "decisions shouldn't run 30 minutes before the open with orders at the open. Trades should happen at a set time in the day, normally the close: the market is already open, backtests can use the stored closes, and intraday data can approximate the close live. A different time needs intraday analysis to support it." It is on the M3 path, because it sets when paper trading decides and trades, and it comes before M2's rule builds that read the fill model.
+- **Cost:** none stored. One schedule value with its Check and text, the backtest's close schedule and `market`-at-`close` fills, the session mapping for orders, focused tests, and the examples moved to the new schedule. Live trading at the close is a separate issue (rule 7).
 
 ## Decision
 
-1. **One decision per session, at its close.** The decision for session D reads data through D's close; the data date is D. It replaces 0015's pre-open decision on D−1 data, which is removed.
-   - The time is the platform's, not an author's choice. Stored history holds only daily closes, so any other time can't be backtested. The owner left a different time to intraday analysis, which would be its own record.
-   - Entries and exits share the one time.
-2. **Backtests decide on D's stored close and fill market orders at that close.** A market order is market-on-close at D (`moc`). Stated costs and slippage (0007) apply on top. The stored close stands in for the price live decides on. The gap between the two is reported, not hidden: the run report states the measured late-session gap (rule 3) as the expected difference between backtest and live.
-3. **Live decides shortly before the close-order cutoff on an intraday stand-in for D's close.**
-   - The decision time is T, before the exchanges' market-on-close cutoff. T is set by the measurement on #816: the latest of 15:45, 15:50 and 15:55 ET whose price is close enough to the close and whose orders still meet the cutoff.
-   - Row fields are computed with the last trade at T in place of D's close. This is a data-area dependency, filed with the build.
-   - If the stand-in fields aren't ready by T, the session's decisions are skipped and an alert is raised, as 0015 does for stale data today.
-4. **Resting orders rest through the next session.** A `limit`, `stop` or `stop_limit` order decided at D's close is good for session D+1. It fills on D+1's bar under 0028 rule 4's fill rules, and expires at D+1's close.
-   - This keeps 0028's one-session lifetime (rule 1, and 0078 rule 1), moved one session later. A buy stop at a pivot still rests through a full session.
-   - `moo` is removed. Market orders trade at the close, and a resting order covers the next session.
-5. **Corporate actions.** A split or dividend effective at D+1's open reaches the next decision, at D+1's close, as today's actions reach the pre-open decision.
-   - A resting order placed at D for a symbol with a split effective at D+1 isn't placed. The trace records `split_next_session`, because its raw price would be wrong for the whole session it rests.
-   - Market-on-close orders at D are unaffected.
-6. **Stops in the decision window.**
-   - In a backtest, the attached stop is judged on D's bar before the decision. A stop that D's low reached has filled, and the decision sees the position as sold.
-   - Live, a sale that closes the position goes out only after the stop's cancel is confirmed (0028 rule 6, #814). The position has no stop from the confirmed cancel to the close, which is minutes; this is stated. If the stop fills first, the sale is dropped.
-7. **Runs name their timing.** The run record carries `timing`: `pre_open` for runs before this record and `close` after it.
-   - Old runs stay as recorded and are labelled.
-   - Run comparison flags runs of different timing.
-   - Re-running a document under `close` gives a new run, and its document hash is unchanged.
+1. **`schedule.decide` gains `at_close`.** A document says when it decides:
+   - `before_open` (today, 0015) decides before D's open, on data through D−1.
+   - `at_close` decides at D's close, on data through D's close, so the data date is D itself.
+
+   The schedule is in the document and its hash, so a run's timing is always known from its document (principle 6). Runs made before this record are `before_open`.
+2. **Orders under `at_close`.** An order's session is read from the decision:
+   - `market` at `close` is a market-on-close order at D's close. Check allows it under `at_close` (amending 0080 rule 1). It fills at D's stored close, with the run's costs and slippage on top (0007). Market fills aren't capped (0087 rule 1).
+   - `market` at `open` is the next session's open, D+1.
+   - `limit`, `stop` and `stop_limit` with session `day` rest through the next full session, D+1. They are judged on D+1's bar under 0028 rule 4 and expire at D+1's close. This keeps 0028's one-session lifetime and 0078 rule 1's, one session later.
+   - `limit` at `open` or `close` stays refused (#765).
+3. **Data dates.** Records written with "the data date" keep their wording, and under `at_close` the data date is the decision session. Several records name D−1 or a pre-open sequence. Under `at_close` they read as follows, and each gets a refined-by line:
+   - 0042: a price is known on D, and there is one decision per data date.
+   - 0050: the order reads D's close.
+   - 0033: `mkt` and the regime are as of D.
+   - 0058 rule 2: entry values are captured on D.
+   - 0061 and 0084: the data date and the decision session are equal.
+   - 0091: `week_return` includes the decision session's own return, so it reads 0 at a week-opening decision only under `before_open`.
+   - Sessions (`cooldown`, insight life, `set_mark`, `days_held`, `sessions_since_entry`) count the same, one per decision. An entry filled at D's close has its entry session at D.
+4. **Corporate actions.** A split effective at D+1's open is applied as today: LEAN adjusts the position, and the runtime rescales book and resting-order prices (`_rescaled`, 0043). It reaches the decision at D+1's close. Nothing is skipped.
+5. **Stops in the decision window.** In a backtest, an attached or resting stop is judged on D's bar before the decision at D's close. A stop that D's low reached has filled, and the decision sees the position as sold. An attached stop for an entry filled at D's close starts resting at D+1.
+6. **Pre-open isn't removed here.** The owner's direction makes `at_close` the schedule for new work: the served examples and Studio's new-strategy template move to it. Removing `before_open` and migrating saved documents would redefine an existing part and needs the owner's explicit yes (0066). It is filed as its own question, not decided here.
+7. **Live at the close is a separate issue.** Live decides shortly before the market-on-close cutoff, on an intraday stand-in for D's close: the row, the market row and the regime row. That needs:
+   - the late-session measurement (#816 item 1), which sets the decision time T;
+   - stand-in data, which is data-area work;
+   - rules for early-close days, for a cancel still unconfirmed at the cutoff (0028 rule 6 holds: the sale isn't sent), and for the minutes with no stop between the confirmed cancel and the close.
+
+   Until that issue is decided and built, a live deployment of an `at_close` document is refused, with the reason. Backtests and paper review in backtest run now.
 
 ## Why
 
-The owner directed the change, and these rules make it explicit where it could otherwise hide look-ahead.
-- Deciding on D's close in a backtest is exact for the backtest but sees a price live can't. Measuring the late-session gap, and reporting it on every run, keeps that honest.
-- One platform time follows from the data: daily closes are what the history holds.
-- Moving resting orders to the next session keeps their full-session lifetime, rather than leaving them the minutes before the close.
+The owner chose the close. A schedule value beside the existing one delivers it without migrating saved documents or redefining what they mean, and it keeps timing in the document, where a run can always tell which rule applied. Mapping each order's session from the decision keeps every order kind and fill rule, shifted to the sessions that follow a close decision. The live part needs a measurement and data work that the backtest doesn't, so it gets its own issue rather than holding the backtest.
 
 Rejected:
-- **Deciding at the close on D−1 data and filling at D's close:** no look-ahead and no intraday fields, but it decides on a day-old price while trading at today's close. That is the opposite of what the owner asked.
-- **An author-set decision time:** no stored data backs any time but the close.
+- **Changing the platform's one schedule to the close for every document:** it redefines every saved document and every past run without a migration.
+- **Skipping resting orders before a split:** the split isn't known at D in a backtest, and the existing rescale already handles it.
+- **A run-record `timing` field:** the document's schedule already carries it.
 
 ## Consequences
 
-- **Spec:** 0015's timing text is replaced. The order kinds lose `moo`, and market means market-on-close. Order lifetimes run through the next session. Generated documents and the LEAN subset are regenerated.
-- **Runtime** (`src/sigmarail_lab/v3`): the decision schedule, `moc` fills at D's close, resting orders judged on D+1's bar, the `split_next_session` skip, and the run record's `timing`.
-- **Live:** the decision at T, the stand-in row fields (data area), and the skip and alert when they're late.
-- **Backend and MCP:** run tools show `timing` and flag mixed-timing comparisons.
-- **Records this touches:** 0015 (superseded in its timing part), 0028 rules 1, 4 and 6 (sessions moved one later), 0078 rule 1 (an entry stop rests through D+1), and 0091 (`week_return`'s anchor reads D's week, unchanged in form). Each gets a refined-by line.
+- **Spec:**
+  - `Schedule.decide` takes `at_close`, with text (0082);
+  - Check allows `market` at `close` under `at_close`;
+  - the order and schedule text states the session mapping;
+  - examples move to `at_close`;
+  - generated documents and the LEAN subset are regenerated.
+- **Runtime** (`src/sigmarail_lab/v3`): the close schedule with data date D, `market`-at-`close` fills at D's close, resting orders on D+1's bar, and stops judged on D's bar before the decision. Focused tests:
+  - a market-on-close entry;
+  - a buy stop resting through D+1;
+  - an exit after a stop hit on D;
+  - a split between D and D+1 with a resting order;
+  - `week_return` under `at_close`.
+- **Backend and MCP:** run views show the document's schedule.
+- **Live:** the issue in rule 7, plus the owner's question on removing `before_open`, filed under #816.
+- **Records refined:** 0015, 0028, 0033, 0042, 0050, 0058, 0061, 0078, 0080, 0084 and 0091, each by a refined-by line.
