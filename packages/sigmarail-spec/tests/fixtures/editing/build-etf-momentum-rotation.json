@@ -239,7 +239,7 @@
       "slot": "execution",
       "rule": {
         "id": "e1",
-        "label": "Market on open",
+        "label": "Market on close",
         "when": {
           "type": "lit",
           "value": true
@@ -248,7 +248,7 @@
           {
             "type": "order",
             "order_type": "market",
-            "session": "open"
+            "session": "close"
           }
         ]
       },

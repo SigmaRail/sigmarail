@@ -615,6 +615,11 @@ def _spy(schedule=None):
     doc = json.loads((Path(__file__).parents[2] / "examples/v3/spy-buy-and-hold.json").read_text())
     if schedule is not None:
         doc["schedule"] = dict(schedule)
+        if schedule["decide"] == "before_open":  # the example trades at the close; at the open it buys at the open
+            for rule in doc["execution"]["rules"]:
+                for action in rule["then"]:
+                    if action.get("session") == "close":
+                        action["session"] = "open"
     return doc
 
 

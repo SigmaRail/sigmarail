@@ -86,8 +86,8 @@ MINIMAL_DOCUMENT: dict[str, Any] = {
     },
     "risk": {"mode": "none"},
     "execution": {
-        "rules": [{"id": "e1", "label": "Market order at the open", "when": {"type": "lit", "value": True},
-                   "then": [{"type": "order", "order_type": "market", "session": "open"}]}],
+        "rules": [{"id": "e1", "label": "Market order at the close", "when": {"type": "lit", "value": True},
+                   "then": [{"type": "order", "order_type": "market", "session": "close"}]}],
     },
 }
 
