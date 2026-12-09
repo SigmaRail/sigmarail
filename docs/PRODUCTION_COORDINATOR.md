@@ -37,7 +37,8 @@ effect on the next run; a change to the plist takes effect after
      claimed runs. It recreates the worker only when none is claimed.
    - `data-updater`: deferred while it runs anything besides its scheduler (a load, populate
      or refresh), and from 19:45 to 20:15 America/New_York on weekdays, when the nightly
-     starts. It is redeployed through `scripts/data-updater.sh up`, which builds the image first
+     starts. It is redeployed through `scripts/data-updater.sh up`, which builds the image from a clean
+     export of `origin/main` (never the work folder, #708) first
      and checks again just before it recreates the container, so a job that started during the
      build is not killed.
    - A production job of several steps (a backfill in windows, a load then a populate) holds
