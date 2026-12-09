@@ -63,6 +63,12 @@ const SECTOR_METRIC_COLUMNS: { key: MetricKey; label: string; align: "left" | "r
   { key: "atrMedian", label: "ATR P50", align: "right" },
 ];
 
+/** Whole class names, so Tailwind sees each one (#810 review): compact tables keep no min width on a phone. */
+const TABLE_MIN_WIDTH = {
+  full: { score: "min-w-[1050px]", plain: "min-w-[720px]" },
+  compact: { score: "sm:min-w-[1050px]", plain: "sm:min-w-[720px]" },
+} as const;
+
 function sectorSortValue(row: SectorSummary, key: MetricKey): string | number | null {
   switch (key) {
     case "sector": return row.sector;
@@ -270,7 +276,7 @@ export function UniverseSectorSummaryTable({
       </div>
       <div className="overflow-x-auto rounded border border-line">
         <table
-          className={`w-full border-collapse text-left text-[11px] ${compactOnPhone ? "sm:" : ""}${hasScore ? "min-w-[1050px]" : "min-w-[720px]"}`}
+          className={`w-full border-collapse text-left text-[11px] ${TABLE_MIN_WIDTH[compactOnPhone ? "compact" : "full"][hasScore ? "score" : "plain"]}`}
         >
           <thead className="bg-surface-sunk text-ink-muted">
             <tr>

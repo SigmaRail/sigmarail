@@ -69,4 +69,24 @@ describe("V3SlotTitle: one title row per slot page (#810)", () => {
     expect(container.textContent).not.toContain("When no rule matches");
     expect(container.textContent).not.toContain("Rules can read");
   });
+
+  it("Universe's query reads Screen for, Return, Sort by, Keep the top, with the raw names on hover (#810 review)", () => {
+    render(
+      <V3StrategyEditor doc={example} onChange={() => {}} authoring={authoring} diagnostics={[]} activeTab="universe" onTabChange={() => {}} />,
+    );
+    for (const [label, raw] of [["Screen for", "where"], ["Return", "fields"], ["Sort by", "order_by"], ["Keep the top", "limit"]]) {
+      expect(screen.getByText(label, { selector: "span" }).getAttribute("title")).toBe(raw);
+    }
+  });
+
+  it("the note under Keep the top is the served summary and opens its topic", () => {
+    const summary = authoring.slots.find((s) => s.slot === "universe")!.profile!.capabilities.find((c) => c.id === "sort_keep_top")!.summary!;
+    const seen = withLearn(
+      <V3StrategyEditor doc={example} onChange={() => {}} authoring={authoring} diagnostics={[]} activeTab="universe" onTabChange={() => {}} />,
+    );
+    const note = screen.getByTestId("query-limit-note");
+    expect(note.textContent).toBe(summary);
+    fireEvent.click(note.querySelector("button")!);
+    expect(seen.topic).toBe("slot:universe.sort_keep_top");
+  });
 });

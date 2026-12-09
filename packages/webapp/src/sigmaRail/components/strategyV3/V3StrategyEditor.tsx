@@ -5,6 +5,7 @@ import { Input } from "@sb/webapp-core/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@sb/webapp-core/components/ui/tabs";
 import { cn } from "../../lib/utils";
 import { Learnable } from "../../learn/Learnable";
+import { useLearn } from "../../learn/LearnProvider";
 import { exprValue } from "./v3LearnValues";
 import { V3DiagnosticList } from "./V3DiagnosticList";
 import { V3ExprEditor } from "./V3ExprEditor";
@@ -231,6 +232,7 @@ function OrderKeysEditor({
   authoring,
   doc,
   label,
+  rawName,
   path,
 }: {
   keys: V3OrderKey[];
@@ -239,12 +241,14 @@ function OrderKeysEditor({
   authoring: V3Authoring;
   doc: V3Document;
   label: string;
+  /** The document's own name for the list, shown on hover (#810 review). */
+  rawName?: string;
   /** Document path of the key list, e.g. `universe.query.order_by`. */
   path: string;
 }) {
   return (
     <div className="space-y-1">
-      <span className="text-[11px] font-semibold text-ink-muted">{label}</span>
+      <span className="text-[11px] font-semibold text-ink-muted" title={rawName}>{label}</span>
       {keys.map((key, i) => (
         <div key={i} className="flex flex-wrap items-center gap-1.5">
           <V3ExprEditor
@@ -356,7 +360,7 @@ function UniverseQueryEditor({
       ) : (
       <>
       <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
-        <span className="mt-1.5 w-14 shrink-0 text-[11px] font-semibold text-ink-muted">where</span>
+        <span className="mt-1.5 w-20 shrink-0 text-[11px] font-semibold text-ink-muted" title="where">Screen for</span>
         <V3ExprEditor
           label="Query filter"
           path="universe.query.where"
@@ -369,7 +373,7 @@ function UniverseQueryEditor({
         />
       </div>
       <div className="space-y-1">
-        <span className="text-[11px] font-semibold text-ink-muted">Returned fields</span>
+        <span className="text-[11px] font-semibold text-ink-muted" title="fields">Return</span>
         <p className="font-mono text-[11px] text-ink-muted">ticker (always returned)</p>
         {extraFields.map(([name, expr]) => (
           <div key={name} className="flex flex-wrap items-center gap-1.5">
@@ -407,7 +411,8 @@ function UniverseQueryEditor({
         />
       </div>
       <OrderKeysEditor
-        label="Order by"
+        label="Sort by"
+        rawName="order_by"
         path="universe.query.order_by"
         keys={query.order_by}
         onChange={(order_by) => setQuery({ order_by })}
@@ -415,23 +420,59 @@ function UniverseQueryEditor({
         authoring={authoring}
         doc={doc}
       />
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="w-14 shrink-0 text-[11px] font-semibold text-ink-muted">limit</span>
-        <V3ExprEditor
-          label="Query limit"
-          path="universe.query.limit"
-          value={query.limit}
-          onChange={(limit) => setQuery({ limit })}
-          expect="number"
-          namespaces={["param"]}
-          authoring={authoring}
-          doc={doc}
-        />
+      <div className="space-y-0.5">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="w-20 shrink-0 text-[11px] font-semibold text-ink-muted" title="limit">Keep the top</span>
+          <V3ExprEditor
+            label="Query limit"
+            path="universe.query.limit"
+            value={query.limit}
+            onChange={(limit) => setQuery({ limit })}
+            expect="number"
+            namespaces={["param"]}
+            authoring={authoring}
+            doc={doc}
+          />
+        </div>
+        <BeforeRulesNote authoring={authoring} />
       </div>
       <V3DiagnosticList diagnostics={queryDiagnostics} />
       </>
       )}
     </section>
+  );
+}
+
+/**
+ * The quiet note under Keep the top (#750, #810 review): the served summary of Universe's
+ * "Sort and keep the top" topic, which opens that topic in the sidecar. Nothing without one.
+ */
+function BeforeRulesNote({ authoring }: { authoring: V3Authoring }) {
+  const learn = useLearn();
+  const topic = authoring.slots
+    .find((s) => s.slot === "universe")
+    ?.profile?.capabilities.find((c) => c.id === "sort_keep_top");
+  if (!topic?.summary) return null;
+  const id = `slot:universe.${topic.id}`;
+  const text = <span>{topic.summary}</span>;
+  return (
+    <p data-testid="query-limit-note" className="pl-[5.5rem] text-[11px] text-ink-muted max-sm:pl-0">
+      {learn ? (
+        <button
+          type="button"
+          data-learn-pass=""
+          className="text-left hover:text-ink hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+          onClick={() => {
+            if (!learn.enabled) learn.setEnabled(true);
+            learn.open(id);
+          }}
+        >
+          {text}
+        </button>
+      ) : (
+        text
+      )}
+    </p>
   );
 }
 
