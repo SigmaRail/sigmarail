@@ -58,6 +58,10 @@ The root `spec/` contains SigmaRail implementation manifests. The package's
 - Preserve existing changes and inspect status before editing or committing.
 - Follow the nearest component guidance and existing focused validation commands. Tests use
   synthetic data and never touch production ClickHouse. No live broker actions.
+- **Studio test account** (owner, 2026-12-09): to sign in to the local staging Studio for a live
+  review or test, read the email and password from `~/FinanceProjects/.netid` (mode 600, outside the
+  repository). The owner approves every role using it, on `localhost:4300` or `localhost:3000` only.
+  Never use it on another host, and never copy its values into the repository, GitHub or messages.
 - **No full test suites on the workstation; GitHub CI runs the full suite** (owner, 2026-12-08).
   Locally, run only the tests for the files you changed, on one worker (jest `--maxWorkers=1`,
   pytest without `-n`). No local e2e, Playwright, lean-smoke or full `--sigmarail-clickhouse`
