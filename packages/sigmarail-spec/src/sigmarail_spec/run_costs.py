@@ -203,9 +203,15 @@ class ExpressionCosts:
         return sorted(found)
 
     def apply(self, *, symbol: str, side: str, opens: bool, order_type: str, session: str,
-              ordered_quantity: int, price: float, row: dict[str, Any]) -> FillCosts:
+              ordered_quantity: int, price: float, row: dict[str, Any],
+              limit: float | None = None) -> FillCosts:
         """Evaluate the terms for one fill of ``ordered_quantity`` shares (absolute) at the fill
-        model's raw ``price``. Raises CostEvaluationError naming the term and the symbol."""
+        model's raw ``price``. Raises CostEvaluationError naming the term and the symbol.
+
+        ``limit`` is a limit or stop-limit order's limit price (ADR 0087): slippage never moves the
+        fill past it, so a buy pays at most the limit and a sale gets at least it. The cap comes
+        before commission and fees, which read the capped ``fill.fill_price``; ``slippage_bps`` is
+        still the evaluated value, and ``fill.price`` the fill model's price."""
         from .lang import evaluate, is_unknown
 
         nodes = self._nodes()
@@ -228,6 +234,8 @@ class ExpressionCosts:
                        ("fill", "notional"): quantity * float(price)})
         bps = term("slippage_bps")
         fill_price = float(price) * (1 + bps / 10_000.0) if side == "buy" else float(price) * (1 - bps / 10_000.0)
+        if limit is not None:
+            fill_price = min(fill_price, float(limit)) if side == "buy" else max(fill_price, float(limit))
         values[("fill", "fill_price")] = fill_price
         return FillCosts(quantity, fill_price, bps, term("commission"), term("fees"))
 
