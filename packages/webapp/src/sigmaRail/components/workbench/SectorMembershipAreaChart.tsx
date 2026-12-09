@@ -12,9 +12,34 @@ type Props = {
   markDate?: string | null;
   /** The member line's legend name, e.g. "Query rows" on the Universe page (#750). */
   memberLabel?: string;
-  /** A second member line from another source (#750: members after the rules, from a run), by date. */
-  afterRules?: { counts: ReadonlyMap<string, number>; label: string } | null;
+  /**
+   * A second member line from another source (#750: members after the rules, from a run), by date.
+   * Its dates need not be charted dates: each is placed on the chart's time scale. Its legend shows
+   * whenever it is set: `label` when some of it falls in the window, else `outsideLabel` (#810 review).
+   */
+  afterRules?: { counts: ReadonlyMap<string, number>; label: string; outsideLabel: string } | null;
 };
+
+const dayOf = (date: string) => Date.parse(`${date.slice(0, 10)}T00:00:00Z`);
+
+/**
+ * Where a date falls on the charted dates, as a fractional index, or null outside them. The
+ * charted dates may be a sample of the sessions, so a date between two of them is placed by time.
+ */
+export function positionOf(dates: readonly string[], date: string): number | null {
+  const last = dates.length - 1;
+  if (last < 0 || date < dates[0]! || date > dates[last]!) return null;
+  for (let i = 0; i < last; i++) {
+    const from = dates[i]!;
+    const to = dates[i + 1]!;
+    if (date === from) return i;
+    if (date < to) {
+      const span = dayOf(to) - dayOf(from);
+      return span > 0 ? i + (dayOf(date) - dayOf(from)) / span : i;
+    }
+  }
+  return last;
+}
 
 const VIEW_WIDTH = 1000;
 const VIEW_HEIGHT = 176;
@@ -69,10 +94,12 @@ export function SectorMembershipAreaChart({
   const plotWidth = VIEW_WIDTH - PLOT.left - PLOT.right;
   const plotHeight = VIEW_HEIGHT - PLOT.top - PLOT.bottom;
   const afterPoints = afterRules
-    ? dates.flatMap((date, index) => {
-        const count = afterRules.counts.get(date);
-        return count == null ? [] : [{ index, count }];
-      })
+    ? [...afterRules.counts.entries()]
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .flatMap(([date, count]) => {
+          const index = positionOf(dates, date);
+          return index == null ? [] : [{ index, count }];
+        })
     : [];
   const scaleValues = [...data.totals, ...afterPoints.map((p) => p.count)];
   const minMembers = Math.min(...scaleValues);
@@ -198,10 +225,10 @@ export function SectorMembershipAreaChart({
           <span className="h-0.5 w-3 bg-slate-200" />
           {memberLabel}
         </span>
-        {afterPoints.length ? (
+        {afterRules ? (
           <span className="inline-flex items-center gap-1" data-testid="sector-chart-after-rules-legend">
             <span className="h-0.5 w-3 border-t-2 border-dashed border-sky-400" />
-            {afterRules!.label}
+            {afterPoints.length ? afterRules.label : afterRules.outsideLabel}
           </span>
         ) : null}
         {data.sectors.map((sector) => (

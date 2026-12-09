@@ -86,13 +86,15 @@ export function V3ExprEditor(props: V3ExprEditorProps) {
   const learn = useLearn();
   if (!view || depth !== 0 || !path) return <ExprForm {...props} />;
   const name = label ?? "expression";
-  // In Learn mode an expression shows its source, so each check, namespace and field in it can be
-  // clicked; the collapsed sentence has none of them (#684).
-  const showParts = Boolean(learn?.enabled && value);
-  if (value && !view.isOpen(path) && !showParts) {
+  // Learn mode never changes how an expression renders (#810 review): it opens only when the
+  // person clicks it, which Learn lets through, or when the running tour points inside it.
+  const target = learn?.enabled ? learn.activeStep?.target : undefined;
+  const toured = Boolean(value && target && (target === path || target.startsWith(`${path}.`)));
+  if (value && !view.isOpen(path) && !toured) {
     return (
       <button
         type="button"
+        data-learn-pass
         data-path={`${path}:open`}
         aria-expanded={false}
         aria-label={`Edit ${name}: ${view.descriptions[path] ?? fallbackDescription(value)}`}
@@ -114,9 +116,10 @@ export function V3ExprEditor(props: V3ExprEditorProps) {
           onChange(next);
         }}
       />
-      {value && !showParts ? (
+      {value && !toured ? (
         <button
           type="button"
+          data-learn-pass
           data-path={`${path}:close`}
           aria-label={`Done editing ${name}`}
           className="text-[10px] text-accent hover:underline"

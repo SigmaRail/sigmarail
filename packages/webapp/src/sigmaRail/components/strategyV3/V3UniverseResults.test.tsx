@@ -139,6 +139,8 @@ test("membership chart, then the sector table for the session, then the rows wit
   await waitFor(() => expect(chart.querySelector('[data-testid="sector-chart-mark"]')?.getAttribute("data-date")).toBe("2026-11-27"));
   // No run line yet: a quiet note says how to see members after the rules.
   expect(screen.getByTestId("v3-universe-after-rules-note")).toHaveTextContent("Run a backtest to see members after the rules.");
+  // The chart's stats line names its line as the legend does, in plain words (#810 review).
+  expect(screen.getByTestId("v3-universe-membership")).toHaveTextContent("Average 2.5 query rows · 2 of 251 sessions shown");
 
   // The session named above the sector table.
   expect(await screen.findByTestId("v3-universe-session")).toHaveTextContent("Query rows on 27 November 2026");
@@ -431,6 +433,43 @@ describe("members after the rules, from a run of this revision (#750 data amendm
     const rows = screen.getByTestId("v3-universe-rows");
     await within(rows).findByText("AAA");
     expect(within(rows).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["ticker", "rs_rating", "close"]);
+  });
+
+  test("plots the run's counts at their own dates, between the chart's sampled dates (#810 review)", async () => {
+    jest.mocked(fetchV3UniverseHistory).mockResolvedValueOnce({
+      start_date: "2025-11-27",
+      end_date: "2026-11-30",
+      dates: ["2026-11-20", "2026-11-30"],
+      member_counts: [2, 3],
+      sector_counts: [
+        { date: "2026-11-20", sector: "Technology", count: 2 },
+        { date: "2026-11-30", sector: "Technology", count: 3 },
+      ],
+      summary: { trading_days: 251, points: 2, sampled: true, avg_members_per_day: 2.5 },
+    } as any);
+    renderResults(null, doc, REV);
+    const line = await screen.findByTestId("sector-chart-after-rules");
+    expect(line.getAttribute("points")!.split(" ")).toHaveLength(2);
+    expect(screen.getByTestId("sector-chart-after-rules-legend")).toHaveTextContent("Members after rules (from run 7bbffb95");
+  });
+
+  test("a run outside the window keeps its legend, saying to widen the window (#810 review)", async () => {
+    jest.mocked(fetchV3UniverseHistory).mockResolvedValueOnce({
+      start_date: "2025-01-01",
+      end_date: "2025-06-30",
+      dates: ["2025-06-27", "2025-06-30"],
+      member_counts: [2, 3],
+      sector_counts: [
+        { date: "2025-06-27", sector: "Technology", count: 2 },
+        { date: "2025-06-30", sector: "Technology", count: 3 },
+      ],
+      summary: { trading_days: 120, points: 2, sampled: true, avg_members_per_day: 2.5 },
+    } as any);
+    renderResults(null, doc, REV);
+    expect(await screen.findByTestId("sector-chart-after-rules-legend")).toHaveTextContent(
+      "Members after rules: run 7bbffb95 covers 27 Nov – 30 Nov; widen the window",
+    );
+    expect(screen.queryByTestId("sector-chart-after-rules")).toBeNull();
   });
 
   test("unsaved edits (no saved revision) look for no run", async () => {

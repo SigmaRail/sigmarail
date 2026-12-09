@@ -146,18 +146,19 @@ export function V3UniverseResults({
   // The run's decision that read this session's rows (its data date), if the run covers it.
   const runSession = session ? (runCounts?.sessionOf.get(session) ?? null) : null;
   const verdicts = useRunUniverseSession(runId, runSession).data ?? null;
-  const afterRules = useMemo(
-    () =>
-      matchingRun && runCounts?.counts.size
-        ? {
-            counts: runCounts.counts,
-            label: `Members after rules (from run ${matchingRun.runId.slice(0, 8)}${
-              matchingRun.start && matchingRun.end ? `, ${shortDay(matchingRun.start)} – ${shortDay(matchingRun.end)}` : ""
-            })`,
-          }
-        : null,
-    [matchingRun, runCounts],
-  );
+  const afterRules = useMemo(() => {
+    if (!matchingRun || !runCounts?.counts.size) return null;
+    const run = matchingRun.runId.slice(0, 8);
+    const days = [...runCounts.counts.keys()].sort();
+    const first = matchingRun.start || days[0]!;
+    const last = matchingRun.end || days[days.length - 1]!;
+    const covers = `${shortDay(first)} – ${shortDay(last)}`;
+    return {
+      counts: runCounts.counts,
+      label: `Members after rules (from run ${run}, ${covers})`,
+      outsideLabel: `Members after rules: run ${run} covers ${covers}; widen the window`,
+    };
+  }, [matchingRun, runCounts]);
   const decidingRules = Boolean(verdicts && [...verdicts.values()].some((v) => v.rule));
   const tableColumns = useMemo(() => {
     const fields = members?.fields ?? [];

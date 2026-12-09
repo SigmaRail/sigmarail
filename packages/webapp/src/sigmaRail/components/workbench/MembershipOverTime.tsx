@@ -10,7 +10,7 @@
  */
 
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ComponentProps } from "react";
 import { fetchUniverseRangeSummary, fetchUniverseSectorRangeSummary } from "../../api/screens";
 import { AS_OF_RANGE_QUERY } from "../../lib/asOfRangeQuery";
 import { ownChartHeight } from "../../lib/chartHeight";
@@ -53,7 +53,7 @@ interface MembershipOverTimeProps {
   /** The member line's legend name on the sector chart. */
   memberLabel?: string;
   /** A second member line on the sector chart, by date (#750: members after the rules). */
-  afterRules?: { counts: ReadonlyMap<string, number>; label: string } | null;
+  afterRules?: ComponentProps<typeof SectorMembershipAreaChart>["afterRules"];
 }
 
 export function MembershipOverTime({
@@ -183,9 +183,10 @@ export function MembershipOverTime({
       {rangeQuery.data && (
         <>
           <p className="font-mono text-[10px] text-ink-muted">
-            points={String(rangeQuery.data.summary?.points ?? rangeQuery.data.summary?.trading_days ?? dates.length)}
-            {rangeQuery.data.summary?.sampled ? ` of ${rangeQuery.data.summary.trading_days} sessions` : ""} · avg members=
-            {String(rangeQuery.data.summary?.avg_members_per_day ?? "—")} ·{" "}
+            {/* Plain words, naming the line as its legend does (#810 review). */}
+            Average {String(rangeQuery.data.summary?.avg_members_per_day ?? "—")} {(memberLabel ?? "Members").toLowerCase()} ·{" "}
+            {String(rangeQuery.data.summary?.points ?? rangeQuery.data.summary?.trading_days ?? dates.length)}
+            {rangeQuery.data.summary?.sampled ? ` of ${rangeQuery.data.summary.trading_days}` : ""} sessions shown ·{" "}
             {rangeFrom} → {rangeTo}
           </p>
           {priceTicker ? (
