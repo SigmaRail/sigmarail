@@ -20,7 +20,6 @@ tr[data-learn-spot]>td:last-child{box-shadow:inset -3px 3px 0 rgb(47 91 211),ins
 type HoverLabel = { top: number; left: number; title: string };
 
 const NATIVE = new Set(["A", "BUTTON", "INPUT", "SELECT", "TEXTAREA", "SUMMARY"]);
-const SPOT_WAIT_MS = 4000;
 
 function findTarget(root: HTMLElement, target: string): HTMLElement | null {
   const esc = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(target) : target.replace(/"/g, '\\"');
@@ -135,37 +134,30 @@ export function LearnSurface({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, open, learn?.openFromKeyboard]);
 
-  // The tour's spotlight: outline the step's target and scroll to it, waiting for a new route
-  // to render it.
+  // The tour's spotlight: outline the step's target and scroll to it. It keeps watching for the
+  // whole step, so a target that renders late (a slow report) or is rendered again still gets it.
   useEffect(() => {
     const main = mainRef.current;
     if (!main || !step) return;
     let spot: HTMLElement | null = null;
     const place = () => {
+      if (spot?.isConnected && spot.hasAttribute("data-learn-spot")) return;
       const el = findTarget(main, step.target);
-      if (!el) return false;
+      if (!el) return;
+      const moved = el !== spot;
       spot = el;
       el.setAttribute("data-learn-spot", "");
-      el.scrollIntoView?.({ block: "center", behavior: "smooth" });
-      // The spotlighted control's value in this strategy, whichever topic the step opens.
-      setValue?.(el.dataset.learnValue);
-      return true;
+      if (moved) {
+        el.scrollIntoView?.({ block: "center", behavior: "smooth" });
+        // The spotlighted control's value in this strategy, whichever topic the step opens.
+        setValue?.(el.dataset.learnValue);
+      }
     };
-    let observer: MutationObserver | null = null;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    if (!place()) {
-      observer = new MutationObserver(() => {
-        if (place()) {
-          observer?.disconnect();
-          observer = null;
-        }
-      });
-      observer.observe(main, { childList: true, subtree: true });
-      timer = setTimeout(() => observer?.disconnect(), SPOT_WAIT_MS);
-    }
+    place();
+    const observer = new MutationObserver(place);
+    observer.observe(main, { childList: true, subtree: true });
     return () => {
-      observer?.disconnect();
-      if (timer) clearTimeout(timer);
+      observer.disconnect();
       (spot as HTMLElement | null)?.removeAttribute("data-learn-spot");
     };
   }, [step, setValue]);

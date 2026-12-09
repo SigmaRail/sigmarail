@@ -34,7 +34,8 @@ export function StrategiesLanding({ onOpen, onStartFromExample, onNewBlank }: St
           <div className="space-y-1">
             <h2 className="text-[15px] font-semibold text-ink">No strategy open</h2>
             <p className="text-[13px] text-ink-muted">
-              Start from the worked example to see a complete, runnable strategy, or start from a blank one.
+              The worked example buys stocks that pass the trend template and break out, sizes each from account
+              risk, and protects it with a five-rule risk ladder. Start from it and take the tour, or start blank.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">

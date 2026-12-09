@@ -93,7 +93,7 @@ describe("V3StrategyPanel: opening Strategies (#715 C1)", () => {
 
   it("starts an unsaved draft from the worked example, leaving the example unchanged", async () => {
     renderPanel(null, "trend-template-breakout");
-    expect((await nameInput()).value).toBe(example.name);
+    expect((await nameInput()).value).toBe(`Copy of ${example.name}`);
     expect(detail).toHaveBeenCalledWith("trend-template-breakout");
     expect(screen.getByText("Draft")).toBeTruthy();
     expect(save).not.toHaveBeenCalled();

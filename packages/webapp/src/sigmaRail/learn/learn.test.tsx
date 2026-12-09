@@ -132,6 +132,16 @@ describe("Spec content (ADR 0081–0083 shapes)", () => {
     expect(topics["action:set_stop.price"]).toMatchObject({ title: "Stop price", definition: "M-price", related: ["action:set_stop"] });
   });
 
+  it("links a field or action back to each glossary entry that names it", () => {
+    const { topics } = learnContentFromSpec({
+      actions: [{ type: "target_quantity", title: "Target a share count", meaning: "M" }],
+      fields: [{ ns: "acct", name: "equity", meaning: "E" }],
+      glossary: [{ id: "position_sizing", term: "Position sizing", definition: "D", records: [], fields: ["target_quantity", "acct.equity", "row.missing"] }],
+    });
+    expect(topics["action:target_quantity"]!.related).toEqual(["glossary:position_sizing"]);
+    expect(topics["field:acct.equity"]!.related).toEqual(["glossary:position_sizing"]);
+  });
+
   it("makes a group field's topic from its suffix's text, reading {by} as the group field (P-2)", () => {
     const authoring = {
       fields: [],

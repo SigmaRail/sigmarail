@@ -26,8 +26,8 @@ import { HistoryNavigation } from "./components/HistoryNavigation";
 import { FieldPickerProvider } from "./components/workbench/FieldPickerProvider";
 import { fetchV3Authoring } from "./api/strategyV3";
 import { fetchGlossary } from "./api/glossary";
-import { fetchBacktestRuns } from "./api/backtests";
-import { LearnProvider } from "./learn/LearnProvider";
+import { exampleRunThatLoads } from "./learn/exampleRun";
+import { LearnProvider, useLearn } from "./learn/LearnProvider";
 import { LearnSurface } from "./learn/LearnSurface";
 import { learnContentFromSpec, specTeachingFromAuthoring } from "./learn/specContent";
 import { EXAMPLE_WALK_STRATEGY, exampleWalkTour, toursWithText } from "./learn/tours";
@@ -192,9 +192,12 @@ function LearnHost({ children }: { children: ReactNode }) {
   const generateLocalePath = useGenerateLocalePath();
   const authoringQuery = useQuery({ queryKey: ["strategy-v3-authoring"], queryFn: fetchV3Authoring, staleTime: Infinity });
   const glossaryQuery = useQuery({ queryKey: ["sigmarail-glossary"], queryFn: fetchGlossary, staleTime: Infinity });
+  // Looked up only while Learn is on: it reads a run's report.
+  const [learnOn, setLearnOn] = useState(false);
   const exampleRunQuery = useQuery({
     queryKey: ["learn-example-run", EXAMPLE_WALK_STRATEGY],
-    queryFn: async () => (await fetchBacktestRuns({ irId: EXAMPLE_WALK_STRATEGY, status: "done", limit: 1 }))[0]?.run_id ?? null,
+    queryFn: () => exampleRunThatLoads(EXAMPLE_WALK_STRATEGY),
+    enabled: learnOn,
     staleTime: 5 * 60_000,
   });
   const content = useMemo(
@@ -219,9 +222,17 @@ function LearnHost({ children }: { children: ReactNode }) {
   }, [content, exampleRunQuery.data, generateLocalePath]);
   return (
     <LearnProvider content={content} tours={tours} userId={userId} route={`${location.pathname}${location.search}`} navigate={navigate}>
+      <LearnOnReporter onChange={setLearnOn} />
       {children}
     </LearnProvider>
   );
+}
+
+/** Tells LearnHost whether Learn is on. */
+function LearnOnReporter({ onChange }: { onChange: (on: boolean) => void }) {
+  const enabled = Boolean(useLearn()?.enabled);
+  useEffect(() => onChange(enabled), [enabled, onChange]);
+  return null;
 }
 
 function SigmaRailAppContent() {

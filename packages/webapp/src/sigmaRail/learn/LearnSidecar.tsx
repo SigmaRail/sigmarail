@@ -59,6 +59,7 @@ function TourStart() {
           Take the tour
         </button>
       )}
+      <p className="w-full text-[11px] text-ink-muted">The tour opens the saved worked example, not a copy of it.</p>
     </div>
   );
 }
@@ -163,7 +164,9 @@ export function LearnSidecar() {
             </button>
             <button
               type="button"
-              className="inline-flex h-8 items-center rounded border border-accent bg-accent px-3 text-[12px] font-semibold text-white hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1"
+              // The spotlight's blue, set here: the theme's accent is near white in some themes (#688 review).
+              className="inline-flex h-8 items-center rounded border px-3 text-[12px] font-semibold text-white hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
+              style={{ background: "rgb(47 91 211)", borderColor: "rgb(47 91 211)" }}
               onClick={learn.nextStep}
             >
               {activeTour.step + 1 < activeTour.tour.steps.length ? "Next" : "Finish"}

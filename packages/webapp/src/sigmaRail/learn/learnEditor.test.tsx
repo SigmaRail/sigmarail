@@ -65,6 +65,13 @@ describe("Learn targets on the strategy editor (#684)", () => {
     expect(container.querySelector('[data-learn^="glossary:"]')).toBeNull();
   });
 
+  it("shows a formula's value as its description, not as … (#688 review)", () => {
+    const { container } = renderRisk(true, WITH_GLOSSARY, "portfolio");
+    const value = container.querySelector('[data-learn-id="rule:p1.then[0]"]')!.getAttribute("data-learn-value")!;
+    expect(value).toContain(exprText["portfolio.rules[id=p1].then[0].quantity"]!);
+    expect(value).not.toContain("…");
+  });
+
   it("has a target for every step of the example walk that is on the strategy editor (#715 C2)", () => {
     const tour = exampleWalkTour({ home: "home", strategy: (tab) => `strategy/${tab}` });
     const glossary = [...new Set(tour.steps.map((step) => step.topic).filter((t) => t.startsWith("glossary:")))].map((t) => {

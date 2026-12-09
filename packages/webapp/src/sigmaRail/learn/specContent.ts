@@ -93,6 +93,14 @@ export function learnContentFromSpec(spec: SpecTeaching): LearnContent {
       related: [...(g.see_also ?? []).map((id) => `glossary:${id}`), ...(g.fields ?? []).map((f) => (f.includes(".") ? `field:${f}` : `action:${f}`))],
     });
   }
+  // A field or action a glossary entry names links back to that entry, e.g. target_quantity → Position sizing.
+  for (const g of spec.glossary ?? []) {
+    for (const f of g.fields ?? []) {
+      const topic = topics[f.includes(".") ? `field:${f}` : `action:${f}`];
+      const link = `glossary:${g.id}`;
+      if (topic && !topic.related.includes(link)) topic.related = [...topic.related, link];
+    }
+  }
   return { topics, groupFields: spec.groupFields };
 }
 

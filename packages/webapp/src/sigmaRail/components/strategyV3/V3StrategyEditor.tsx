@@ -465,6 +465,7 @@ function AllocationEditor({
   doc: V3Document;
   diagnostics: V3Diagnostic[];
 }) {
+  const view = useExprView();
   return (
     <section aria-label="Allocation" className="space-y-2 border-t border-line pt-3">
       <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">Allocation</h3>
@@ -488,7 +489,7 @@ function AllocationEditor({
       {authoring.allocation.fields
         .filter((f) => f.kind === "expr")
         .map((field) => (
-          <Learnable key={field.name} topic={`model:allocation.${field.name}`} value={exprValue(allocation[field.name as keyof V3Allocation], doc)}>
+          <Learnable key={field.name} topic={`model:allocation.${field.name}`} value={exprValue(allocation[field.name as keyof V3Allocation], doc, view?.descriptions[`portfolio.allocation.${field.name}`])}>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="w-28 shrink-0 text-[11px] font-semibold text-ink-muted">{field.name}</span>
             <V3ExprEditor

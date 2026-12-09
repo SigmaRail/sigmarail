@@ -259,8 +259,10 @@ function ActionCard({
   onChange: (next: V3Action) => void;
   onRemove: () => void;
 }) {
+  const descriptions = useExprView()?.descriptions ?? {};
+  const describe = (field: string) => descriptions[`${path}.${field}`];
   return (
-    <Learnable topic={`action:${action.type}`} id={learnId} value={actionValue(action, doc)}>
+    <Learnable topic={`action:${action.type}`} id={learnId} value={actionValue(action, doc, describe)}>
     <div className="flex flex-wrap items-center gap-2 rounded border border-line/70 bg-surface-raised/40 px-2 py-1.5">
       <span className="font-mono text-[11px] font-semibold text-ink">{action.type}</span>
       {!meta ? <span className="text-[11px] text-danger">not allowed in this slot</span> : null}
@@ -316,7 +318,7 @@ function ActionCard({
         if (field.kind === "expr") {
           const present = field.required || current != null;
           return (
-            <Learnable key={field.name} topic={`action:${action.type}.${field.name}`} value={exprValue(current, doc)}>
+            <Learnable key={field.name} topic={`action:${action.type}.${field.name}`} value={exprValue(current, doc, describe(field.name))}>
             <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1 text-[10px] text-ink-muted">
               {field.name}
               {present ? (

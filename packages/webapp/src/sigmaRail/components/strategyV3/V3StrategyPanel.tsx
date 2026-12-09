@@ -247,7 +247,8 @@ export function V3StrategyPanel({
           const spec = (detail as unknown as Detail).spec;
           if (!isV3Document(spec)) throw new Error("The worked example isn't a version 3 strategy");
           // Unsaved until Save, which gives it its own id; the example itself is never changed.
-          setDoc(documentForEditing(spec));
+          // "Copy of …" so it can't be taken for the saved example the tour walks (#688 review).
+          setDoc(documentForEditing({ ...spec, name: `Copy of ${spec.name}` }));
           setDraftOffer(null);
         })
         .catch((err: unknown) => {
