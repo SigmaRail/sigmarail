@@ -1,6 +1,6 @@
 # 0092. Positions record their trims and the size of their entries
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-08), by the Lead (ADR 0065 rule 8): additions only, scope-critic and spec-checker clean, reviewed by the Risk reviewer on #761.
 - **Date:** 2026-12-08
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.2 (namespaces). Adds state fields, as [0012](0012-strategy-state.md) requires. Extends [0044](0044-pyramid-fields.md), which records entries the same way, to sales and to quantities.
 - **Need:** #33 M3, the all-slots MVP (#267), through the rule design passes for Risk (#761, step 2) and Portfolio (#773, step 2, gap rank 4). Five decisions can't be written today:
@@ -33,7 +33,7 @@
    - A full close clears all four (0012 resets).
 3. **Splits** multiply the three quantities by the split ratio, as they do `pos.quantity`.
 4. **Positions without recorded history** are those opened before this record is built, or adopted from the broker (0044 rule 1). They read as 0044's entry fields do, live and without a latch:
-   - While no entry is recorded, `first_entry_quantity` and `last_entry_quantity` read the current `pos.quantity`. When an add is recorded, the first entry takes the quantity held just before it, as 0044 rule 1 starts its entry count.
+   - While no entry is recorded, `first_entry_quantity` and `last_entry_quantity` read the current `pos.quantity`. When an add is recorded, the first entry takes the quantity held just before it, as 0044 rule 1 starts its entry count. That is the original lot only if nothing was sold before the add.
    - `peak_quantity` is the largest quantity seen since the build, so it reads low for a position trimmed before then.
    - `trim_count` counts from the build.
 5. **Live** (0012). The fields are persisted after each decision and restored on restart. The broker can't supply them.
@@ -46,7 +46,7 @@ Recipes these make exact:
 - **Breakeven after the first trim:** `pos.trim_count >= 1` → `set_stop pos.entry_price × (1 + buffer)`. A partial fill of the attached stop also counts as a trim, so the rule fires on it too; teaching says so.
 - **A third of the original:** `exit_fraction` = `min(1, pos.peak_quantity ÷ 3 ÷ pos.quantity)`, with `once: position` per level. The cap matters once other sales have shrunk the position.
   - Risk's actions remain fractions of what is held (#759).
-  - A fraction applies to the position's shares only when Portfolio sets no new target for the stock at that decision (0081). With a Portfolio weight or share target, it scales that target instead. So Portfolio's entry and add rules need their guards (`not pos.is_open`, or the add's own condition).
+  - A fraction applies to the position's shares only when Portfolio sets no new target for the stock at that decision (0081). With a Portfolio weight target it scales the weight. With a share target it sells floor(shares × fraction) of that target. So Portfolio's entry and add rules need their guards (`not pos.is_open`, or the add's own condition).
 - **Each add smaller:** a Portfolio `target_quantity` of `pos.quantity + 0.66 × pos.last_entry_quantity` on the add rule's condition.
 - **The first lot's risk:** `pos.first_entry_quantity × (pos.first_entry_price − pos.initial_stop)`, compared with the position's capital at risk (`pos.open_risk × acct.equity`, ADR 0091).
 
