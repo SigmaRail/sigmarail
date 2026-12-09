@@ -677,16 +677,33 @@
     {
       "id": "trade",
       "term": "Trade",
-      "definition": "A closed trade, as the trades table and the Trades count show it, is LEAN's: each sale that reduces a position closes one trade for each purchase it sells from, oldest purchase first. A partial sale closes a trade, and the shares left stay open. A trade's profit is before commission (slippage is already in its prices); the run's commission total is shown separately. The by-setup win rates count SigmaRail's own trades instead, which run from the first buy until the position is flat, so there a partial sale doesn't close one.",
+      "definition": "A closed trade, as the trades table and the Trades count show it, is LEAN's: each sale that reduces a position closes one trade for each purchase it sells from, oldest purchase first. A partial sale closes a trade, and the shares left stay open. A trade's profit is before commission (slippage is already in its prices); the run's commission total is shown separately. The by-setup win rates count setup trades instead.",
       "records": [
         "0089"
       ],
       "fields": [],
       "see_also": [
+        "setup_trade",
+        "win_rate",
         "why",
         "order"
       ],
-      "example": "RGC: 3 shares bought before its 38-for-1 split became 113, not 114 (a rounding defect paid the last share as cash). Sold in two parts, 37 shares then 76: two trades, both entered at the split-adjusted $19.69."
+      "example": "RGC: one buy, made before a 38-for-1 split, sold in two parts, 37 shares then 76: two trades, both entered at the split-adjusted $19.69."
+    },
+    {
+      "id": "setup_trade",
+      "term": "Setup trade",
+      "definition": "SigmaRail's own trade, which the by-setup win rates count: it runs from the first buy until the position is flat, at average cost, so a partial sale doesn't close one. A run can have fewer setup trades than closed trades.",
+      "records": [
+        "0089"
+      ],
+      "fields": [],
+      "see_also": [
+        "trade",
+        "setup",
+        "win_rate"
+      ],
+      "example": "RGC, bought once and sold in two parts, is two trades but one setup trade."
     },
     {
       "id": "why",
@@ -733,7 +750,7 @@
     {
       "id": "win_rate",
       "term": "Win rate",
-      "definition": "The share of closing fills that made money after fees, as LEAN counts them: each sale that reduces a position is one record, with its profit less twice that sale's fee; $0 counts as a loss. A position sold in three parts counts three times, and open positions don't count. Not the share of winning trades.",
+      "definition": "The share of closing sales that made money after fees, as LEAN counts them: each sale that reduces a position is one record, with its profit less twice that sale's fee; $0 counts as a loss. A position sold in three parts counts three times, and open positions don't count. A sale that sells from several purchases is one record here but several trades in the trades table.",
       "records": [
         "0089"
       ],
