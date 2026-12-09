@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from sigmarail_lab.v3.decision import Bar, DecisionContext, Fill, OrderIntent, Position as BrokerPosition
+from sigmarail_lab.v3.decision import Bar, DecisionContext, Fill, OrderIntent, OrderState, Position as BrokerPosition
 from sigmarail_lab.v3.runtime import Capture, NotRunnable, StrategyRuntime
 from sigmarail_lab.v3.fills import DailyBar
 
@@ -46,7 +46,7 @@ def _runtime(doc, days):
     return StrategyRuntime(doc, {}, capture, initial_cash=100_000.0)
 
 
-def _decide(rt, session, through, *, cash=100_000.0, held=None, closes=None, fills=(), splits=None):
+def _decide(rt, session, through, *, cash=100_000.0, held=None, closes=None, fills=(), splits=None, orders=()):
     """One decision; ``fills`` are ``(quantity, price, session)`` of SPY."""
     held, closes = held or {}, closes or {}
     return rt.decide(DecisionContext(
@@ -54,7 +54,7 @@ def _decide(rt, session, through, *, cash=100_000.0, held=None, closes=None, fil
         cash=cash, equity=cash + sum(q * closes.get(s, a) for s, (q, a) in held.items()),
         bars={s: Bar(through, c, c, c, c, 1e6) for s, c in closes.items()},
         positions={s: BrokerPosition(s, q, a) for s, (q, a) in held.items()},
-        open_orders=(), last_orders={}, splits=splits or {},
+        open_orders=(), last_orders={o.symbol: o for o in orders}, splits=splits or {},
         fills=tuple(Fill(order_id=i + 1, symbol="SPY", quantity=q, price=p, fee=0.0, session=s)
                     for i, (q, p, s) in enumerate(fills))))
 
@@ -150,6 +150,19 @@ def test_an_exit_and_an_add_at_the_close_read_one_session_at_the_next_decision()
             fills=[(50, 101.0, D[3])])
     assert (_read(adds, "pos", "sessions_since_entry"), _read(adds, "pos", "days_held"),
             _read(adds, "pos", "entry_date")) == (1, 2, "2024-12-02")
+
+
+def test_a_rejection_is_dated_by_the_session_it_happened_in():
+    """ADR 0096 rule 3 amendment: an order rejected at submission at D's close reads
+    days_since_reject 1 at D+1's decision; one rejected during D+1 reads 0 there."""
+    def rejected(on):
+        return OrderState(1, "SPY", 950, "moc", "rejected", D[2], "no buying power", rejected_on=on)
+
+    for on, reads in ((D[2], 1), (D[3], 0), (None, 0)):
+        rt = _runtime(_quiet(SPY_DOC), [D[2], D[3]])
+        _decide(rt, D[2], D[2])
+        _decide(rt, D[3], D[3], orders=[rejected(on)])
+        assert _read(rt, "order", "days_since_reject") == reads, on
 
 
 # ----- the LEAN harness -------------------------------------------------------------------
@@ -427,6 +440,14 @@ def test_a_split_between_d_and_d1_leaves_the_resting_order_to_leans_adjusted_pri
     context = _decide_at_close(algorithm, D[4])
     assert context.splits == {"AAA": 2.0} and context.data_through == D[4]
     assert context.bars["AAA"].close == 50.0
+
+
+def test_an_order_rejected_at_the_close_carries_its_rejection_session(harness):
+    record = {"status": "rejected", "submitted_for": "2024-12-03", "events": []}
+    assert harness._rejected_on(record) == D[3]  # refused at submission, no event
+    record["events"] = [{"time": "2024-12-03T16:00:00"}, {"time": "2024-12-04T16:00:00"}]
+    assert harness._rejected_on(record) == D[4]
+    assert harness._rejected_on({**record, "status": "canceled"}) is None
 
 
 def test_the_decision_time_follows_the_schedule_and_live_at_close_is_refused(harness):

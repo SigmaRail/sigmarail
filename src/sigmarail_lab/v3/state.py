@@ -324,11 +324,12 @@ class StateBook:
         order.attach_stop_rule = attach_stop_rule if attach_stop is not None else None
         order.filled = 0
 
-    def order_rejected(self, symbol: str) -> None:
+    def order_rejected(self, symbol: str, *, sessions_ago: int = 0) -> None:
         order = self._order(symbol)
         order.pending_quantity = 0
         order.last_status = "rejected"
-        order.last_reject_session = self.session
+        # ADR 0096 rule 3 amendment: dated by the session it was rejected in.
+        order.last_reject_session = self.session - max(sessions_ago, 0)
         order.end_entry()
 
     def order_canceled(self, symbol: str) -> None:

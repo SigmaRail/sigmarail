@@ -139,6 +139,15 @@ def _daily_fill_model(algorithm, market=False):
     return SigmaRailDailyFillModel()
 
 
+def _rejected_on(record):
+    """The session a rejected order was rejected in: its last event's, or, refused at
+    submission with no event, the session it was decided for (ADR 0096 rule 3 amendment)."""
+    if record["status"] != "rejected":
+        return None
+    times = [e["time"] for e in record["events"] if e.get("time")]
+    return date.fromisoformat(times[-1][:10]) if times else date.fromisoformat(record["submitted_for"])
+
+
 def _decision_time_rule(time_rules, anchor, decide, live):
     """When the decision runs, by ``schedule.decide`` (ADR 0015, 0096). Each known value has its
     own branch; any other value is refused, never mapped to one of these (ADR 0096)."""
@@ -321,6 +330,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 status=r["status"],
                 submitted_for=date.fromisoformat(r["submitted_for"]),
                 message=next((e["message"] for e in reversed(r["events"]) if e["message"]), ""),
+                rejected_on=_rejected_on(r),
             )
             # Submission order: an order LEAN refused at submission has a negative id. A
             # protective stop is position state, not the target's order (ADR 0028 rule 3).

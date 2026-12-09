@@ -750,7 +750,8 @@ class StrategyRuntime:
             self._verify_after_restore = False
         for symbol, order in context.last_orders.items():
             if order.order_id not in self._seen_orders and order.status == "rejected":
-                self.book.order_rejected(symbol)
+                rejected_on = min(order.rejected_on or context.data_through, context.data_through)
+                self.book.order_rejected(symbol, sessions_ago=self._sessions_between(rejected_on, context.data_through))
                 self._seen_orders.add(order.order_id)
                 results.append(_order_result(order))
         for symbol in sorted(set(context.positions) | set(self.book.positions) | {f.symbol for f in fills}):
