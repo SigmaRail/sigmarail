@@ -752,7 +752,9 @@ function SettingsEditor({
 }) {
   const minutes = authoring.schedule.fields.find((f) => f.name === "minutes");
   const decideField = authoring.schedule.fields.find((f) => f.name === "decide");
-  const decideValues = (decideField?.values ?? [doc.schedule.decide]).map(String) as V3Decide[];
+  // The served values; a stored value the server doesn't list shows as stored, mapped to no mode.
+  const served = (decideField?.values ?? []).map(String) as V3Decide[];
+  const decideValues = served.includes(doc.schedule.decide) ? served : [...served, doc.schedule.decide];
   // Minutes come back as they were when the author returns to trading at the open; the Spec
   // accepts only 30 today, which a new choice starts from.
   const lastMinutes = useRef(doc.schedule.minutes ?? 30);

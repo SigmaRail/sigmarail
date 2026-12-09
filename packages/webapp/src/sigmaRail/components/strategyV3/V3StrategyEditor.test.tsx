@@ -318,3 +318,12 @@ describe("when it trades (ADR 0096, #816)", () => {
     expect(lastChange(onChange).schedule).toEqual({ decide: "at_close" });
   });
 });
+
+describe("a decide value the server doesn't list (ADR 0096)", () => {
+  it("shows as stored, mapped to neither mode", () => {
+    const doc = { ...example("liquid-rs-leaders"), schedule: { decide: "at_noon" } } as V3Document;
+    renderEditor(doc, { activeTab: "settings" });
+    expect(screen.getByRole("radio", { name: "at_noon" })).toBeChecked();
+    expect(screen.getAllByRole("radio", { checked: true })).toHaveLength(1);
+  });
+});

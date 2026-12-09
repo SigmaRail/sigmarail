@@ -94,8 +94,8 @@ export type V3FieldKind =
   | "number"
   | "literal";
 
-/** Trade at the open, or at the close (ADR 0096). */
-export type V3Decide = "before_open" | "at_close";
+/** When it trades (ADR 0096): the served values, today before_open and at_close; not a fixed pair. */
+export type V3Decide = "before_open" | "at_close" | (string & {});
 
 /** A served enum value's own title and meaning (ADR 0096: the decide values). */
 export type V3ValueText = { value: string; title?: string; meaning?: string };
