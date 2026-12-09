@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { Badge } from "@sb/webapp-core/components/ui/badge";
@@ -25,7 +25,7 @@ import {
 } from "../../api/backtests";
 import { firstProblemTab, lastRunSettings, type LastRunSettings } from "../../lib/strategyRun";
 import { readLastStrategy, writeLastStrategy } from "../../lib/lastStrategy";
-import { fetchV3Authoring, validateV3Document } from "../../api/strategyV3";
+import { fetchV3Authoring, validateV3Document, type V3ValidationResult } from "../../api/strategyV3";
 import { screenToV3Query } from "../../lib/screenToV3Query";
 import type { BacktestSpecSummary, ScreenHandoff, StrategyLastSaved } from "../../types";
 import { CopyIdBadge } from "../CopyIdBadge";
@@ -322,7 +322,27 @@ export function V3StrategyPanel({
 
   // Validate as the author edits; diagnostics carry rule-id paths, plus rule descriptions.
   const validateSeq = useRef(0);
-  useEffect(() => {
+  // Recent check results by document, so returning to a checked document (Revert above all)
+  // shows its own problems at once instead of the last edit's until the next check (#852).
+  const checked = useRef(new Map<string, V3ValidationResult>());
+  // A retry asks the server again rather than reusing a remembered result.
+  const checkedAttempt = useRef(0);
+  // The saved document's check is kept apart, so many edits can't push it out before a Revert
+  // (#852 designer review).
+  const savedKey = base ? canonical(base.doc) : null;
+  const savedKeyRef = useRef(savedKey);
+  savedKeyRef.current = savedKey;
+  const savedCheck = useRef<{ key: string; result: V3ValidationResult } | null>(null);
+  const applyCheck = useCallback((checkedDoc: V3Document, result: V3ValidationResult) => {
+    setValidateError(null);
+    setDiagnostics(result.diagnostics);
+    setRuleDescriptions(result.rules ?? {});
+    setExpressionDescriptions(result.expressions ?? {});
+    setDescribedDoc(checkedDoc);
+  }, []);
+  // A layout effect, so a remembered check is applied before the browser paints: otherwise one
+  // frame of "Checking…" shows between Revert and the saved document's own result (#852 review).
+  useLayoutEffect(() => {
     if (!savedDoc) {
       setDiagnostics(null);
       setRuleDescriptions({});
@@ -332,16 +352,25 @@ export function V3StrategyPanel({
       return;
     }
     const seq = ++validateSeq.current;
+    const key = canonical(savedDoc);
+    const known = savedCheck.current?.key === key ? savedCheck.current.result : checked.current.get(key);
+    if (known && validateAttempt === checkedAttempt.current) {
+      applyCheck(savedDoc, known);
+      setValidating(false);
+      return;
+    }
+    checkedAttempt.current = validateAttempt;
     setValidating(true);
     const timer = window.setTimeout(() => {
       void validateV3Document(savedDoc)
         .then((result) => {
+          checked.current.delete(key);
+          checked.current.set(key, result);
+          if (key === savedKeyRef.current) savedCheck.current = { key, result };
+          // A few recent documents are enough: the saved one and the last edits.
+          if (checked.current.size > 8) checked.current.delete(checked.current.keys().next().value!);
           if (seq !== validateSeq.current) return;
-          setValidateError(null);
-          setDiagnostics(result.diagnostics);
-          setRuleDescriptions(result.rules ?? {});
-          setExpressionDescriptions(result.expressions ?? {});
-          setDescribedDoc(savedDoc);
+          applyCheck(savedDoc, result);
         })
         .catch((err: unknown) => {
           if (seq === validateSeq.current) setValidateError(err ?? new Error("Check failed"));
@@ -351,7 +380,7 @@ export function V3StrategyPanel({
         });
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [savedDoc, validateAttempt]);
+  }, [savedDoc, validateAttempt, applyCheck]);
 
   /** Fetch the stored document and merge it into the local edits (design section 6.3). */
   const pulling = useRef(false);
@@ -745,8 +774,10 @@ export function V3StrategyPanel({
     applyDetail(null);
   };
 
+  // Whether the problems shown were found in the document now open (#852).
+  const checkedIsCurrent = Boolean(savedDoc && describedDoc && canonical(describedDoc) === canonical(savedDoc));
   const problems = diagnostics?.length ?? 0;
-  const canRun = Boolean(loaded?.ir_id && !dirty && diagnostics && !validating && !validateError && problems === 0);
+  const canRun = Boolean(loaded?.ir_id && !dirty && diagnostics && checkedIsCurrent && !validating && !validateError && problems === 0);
   const runBlockedReason = !loaded?.ir_id
     ? "Save the strategy to run it."
     : dirty
@@ -814,7 +845,7 @@ export function V3StrategyPanel({
   if (doc) {
     const count = `${problems} problem${problems === 1 ? "" : "s"}`;
     if (validateError) status = "Check failed";
-    else if (diagnostics == null) status = slowCheck ? "Checking… waiting for the server" : "Checking…";
+    else if (diagnostics == null || (!dirty && !checkedIsCurrent)) status = slowCheck ? "Checking… waiting for the server" : "Checking…";
     // Unsaved, it can't run yet even with no problems (#688 review).
     else if (isNew || dirty) status = problems ? `Not runnable: ${count}` : "Runnable once saved";
     else status = problems ? `Saved · not runnable: ${count}` : "Saved · runnable";
