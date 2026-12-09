@@ -1018,7 +1018,7 @@
         "definition": "True when all eight trend-template conditions hold, with the 200-day average required to be higher than 150 sessions ago. False, never unknown, when any input is missing.",
         "id": "sigmarail.mart.screener_price_tech_daily.minervini_tt_all_conditions_enhanced",
         "kind": "concept",
-        "title": "Trend Template, all enhanced conditions met (yes/no)",
+        "title": "Trend Template, all 8 conditions, 200-day up over 150 sessions (yes/no)",
         "unit": "bool"
       },
       "name": "minervini_tt_all_conditions_enhanced",
