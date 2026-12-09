@@ -421,14 +421,14 @@ function withOrderType(action: V3Action, orderType: string, authoring: V3Authori
   return next;
 }
 
-/** One field's Check messages, shown under it; the document path is the hover text (#845). */
+/** One field's Check messages, shown under it; the document path is kept as data-path (#845, #851). */
 function FieldDiagnostics({ diagnostics }: { diagnostics: V3Diagnostic[] }) {
   if (diagnostics.length === 0) return null;
   return (
     <ul role="alert" className="basis-full space-y-0.5 rounded border border-warn/30 bg-warn-soft px-2 py-1 text-[11px] text-warn">
       {diagnostics.map((d, i) => (
         <li key={`${d.code}-${i}`} data-path={d.path}>
-          <span title={d.path}>{d.message}</span>
+          {d.message}
         </li>
       ))}
     </ul>
