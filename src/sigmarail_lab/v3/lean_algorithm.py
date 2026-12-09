@@ -150,11 +150,10 @@ def _rejected_on(record):
 
 
 def _enable_close_fills(decide):
-    """ADR 0096 rule 2: under at_close, turn on the SigmaRail LEAN image's opt-in: a daily-data
-    market-on-close order sent at a session's close (with DailyPreciseEndTime) fills at that
-    close in that step. before_open leaves LEAN's behaviour alone."""
-    if decide == "at_close":
-        MarketOnCloseOrder.FillDailyDataAtSubmissionClose = True
+    """ADR 0096 rule 2: the SigmaRail LEAN image's opt-in, on under at_close and off otherwise:
+    a daily-data market-on-close order sent at a session's close (with DailyPreciseEndTime)
+    fills at that close in that step. Set either way, since the setting is process-wide."""
+    MarketOnCloseOrder.FillDailyDataAtSubmissionClose = decide == "at_close"
 
 
 def _decision_time_rule(time_rules, anchor, decide, live):
@@ -585,9 +584,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             return self.MarketOnOpenOrder(symbol, quantity, False, tag)
         if intent.order_type == "moc":
             # ADR 0096 rule 2: sent at D's close, for that close. The SigmaRail LEAN image fills
-            # a daily-data market-on-close order sent at a close in that step, after OnData (a
-            # market order would become a market-on-open one); an attached stop placed at its
-            # fill rests from D+1.
+            # a daily-data market-on-close order sent at a close in that step: in the scan LEAN
+            # runs as it processes this submission, before OnData (a market order would become
+            # a market-on-open one). An attached stop placed at its fill rests from D+1.
             return self.MarketOnCloseOrder(symbol, quantity, False, tag)
         if intent.order_type == "limit_day":
             return self.LimitOrder(symbol, quantity, intent.limit, False, tag)
@@ -1147,6 +1146,18 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._benchmark["closes"].append({"session": _as_date(bar.Time).isoformat(), "close": float(bar.Close)})
             self._count_record_bytes(self._benchmark["closes"][-1])
 
+    def _rescale_open_orders(self, ticker, factor):
+        """LEAN adjusts an open order at a split: its prices times ``factor`` (old/new shares) and
+        its unfilled quantity divided by it. The records' copies, which the fill model and the
+        protective-stop sync read, follow (ADR 0096 Consequences: a split between D and D+1)."""
+        for record in self._orders.values():
+            if record.get("symbol") != ticker or record.get("status") not in ("pending", "partially_filled"):
+                continue
+            for name in ("limit", "stop", "attach_stop"):
+                if record.get(name) is not None:
+                    record[name] = float(record[name]) * factor
+            record["quantity"] = int(round(record["quantity"] / factor))
+
     def _record_corporate_actions(self, data):
         """Record splits and dividends LEAN applied before this slice reached OnData."""
         for ticker, symbol in self._symbols.items():
@@ -1157,6 +1168,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                     # LEAN's SplitFactor is old/new (0.5 for 2-for-1); the runtime wants new/old.
                     ratio = 1.0 / float(split.SplitFactor)
                     self._pending_splits[ticker] = self._pending_splits.get(ticker, 1.0) * ratio
+                    self._rescale_open_orders(ticker, float(split.SplitFactor))
                     self._corporate_actions.append(
                         {
                             "session": _as_date(self.Time).isoformat(),
@@ -1220,7 +1232,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
     def _rerecord_session(self):
         """Record the session again after the decision at its close and its market-on-close
-        fills, which come after OnData's record in that step (ADR 0096 rules 1-2)."""
+        fills. The decision recorded D's session as it took D's slice, before OnData, and its
+        orders and fills come after that record in the same step (ADR 0096 rules 1-2)."""
         sessions = getattr(self, "_sessions", None)
         if sessions and sessions[-1]["session"] == _as_date(self.Time).isoformat():
             sessions.pop()

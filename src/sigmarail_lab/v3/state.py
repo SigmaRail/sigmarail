@@ -194,10 +194,13 @@ class StateBook:
 
     # ----- session and market events -------------------------------------------------
 
-    def begin_session(self, session_date: date) -> None:
+    def begin_session(self, session_date: date, *, sessions: int = 1) -> None:
+        """Advance to ``session_date``, ``sessions`` sessions after the last one begun: the
+        run's data dates in between, so a decision skipped there still counts its session and
+        every stored session number shares one base with the fills' (ADR 0096 rule 3)."""
         if self.session_date is not None and session_date <= self.session_date:
             raise StateError(f"session {session_date} is not after {self.session_date}")
-        self.session += 1
+        self.session += max(int(sessions), 1)
         self.session_date = session_date
         self.priced = set()
 

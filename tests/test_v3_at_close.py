@@ -129,6 +129,37 @@ def test_sessions_count_from_the_fill_session_not_the_decision_that_sees_it():
     assert _read(skipped, "sym", "days_since_exit") == 0
 
 
+def test_a_skipped_decision_keeps_one_session_base_for_entries_exits_and_rejects():
+    """ADR 0096 rule 3 amendment: the book's session advances by the data dates since the last
+    decision, so a session whose decision was skipped still counts for what was stored before
+    it: an entry, an exit and a rejection all read their full count after the skip."""
+    days = [D[2], D[3], D[4], D[5], D[6]]
+    entry = _runtime(_quiet(SPY_DOC), days)
+    _decide(entry, D[2], D[2])
+    _decide(entry, D[3], D[3], cash=5_000.0, held={"SPY": (950, 100.0)}, closes={"SPY": 101.0},
+            fills=[(950, 100.0, D[2])])
+    # D[4]'s decision was skipped
+    _decide(entry, D[5], D[5], cash=5_000.0, held={"SPY": (950, 100.0)}, closes={"SPY": 102.0})
+    assert (_read(entry, "pos", "days_held"), _read(entry, "pos", "sessions_since_entry")) == (3, 3)
+
+    exit_ = _runtime(_quiet(SPY_DOC), days)
+    _decide(exit_, D[2], D[2])
+    _decide(exit_, D[3], D[3], cash=5_000.0, held={"SPY": (950, 100.0)}, closes={"SPY": 101.0},
+            fills=[(950, 100.0, D[2])])
+    _decide(exit_, D[4], D[4], cash=100_900.0, closes={"SPY": 101.0}, fills=[(-950, 101.0, D[3])])
+    # D[5]'s decision was skipped
+    _decide(exit_, D[6], D[6], cash=100_900.0, closes={"SPY": 101.0})
+    assert _read(exit_, "sym", "days_since_exit") == 3
+
+    reject = _runtime(_quiet(SPY_DOC), days)
+    _decide(reject, D[2], D[2])
+    _decide(reject, D[3], D[3], orders=[OrderState(1, "SPY", 950, "moc", "rejected", D[2], "no buying power",
+                                                    rejected_on=D[2])])
+    # D[4]'s decision was skipped
+    _decide(reject, D[5], D[5])
+    assert _read(reject, "order", "days_since_reject") == 3
+
+
 def test_an_exit_and_an_add_at_the_close_read_one_session_at_the_next_decision():
     """ADR 0096 rule 3 amendment: a market-on-close exit at D reads days_since_exit 1 at D+1.
     A D entry reads sessions_since_entry 1 at D+1, so 0044's add recipe can add at D+1's close;
@@ -444,6 +475,31 @@ def test_a_market_on_close_entrys_attached_stop_rests_from_the_next_session(harn
     assert (event.FillQuantity, event.FillPrice) == (-10, 95.0)
 
 
+def test_a_split_between_d_and_d1_rescales_the_resting_stops_record_with_leans_order(harness):
+    """ADR 0096 Consequences: an entry filled at D's close leaves its protective stop resting
+    into a 2-for-1 split at D+1's open. LEAN halves the stop and doubles its quantity; the
+    record's copy follows, so D+1's post-split bar is judged at the new stop, not at a gap."""
+    algorithm = _algorithm(harness, _close(D[3]))
+    _session_bar(algorithm, D[3], 99.0, 101.0, 98.0, 100.0)
+    _decide_at_close(algorithm, D[3], [OrderIntent("AAA", 10, "moc", tag="v3:e1", attach_stop=95.0)])
+    _on_data(algorithm)
+    algorithm.Portfolio["sym-AAA"].Quantity = 10
+    algorithm.OnOrderEvent(_fill_event(harness, 1, 10, 100.1))
+    stop_id = algorithm._protective["AAA"]
+    stop = algorithm._orders[stop_id]
+
+    split = types.SimpleNamespace(Type=harness.SplitType.SplitOccurred, SplitFactor=0.5, ReferencePrice=100.0)
+    algorithm.Time = datetime.combine(D[4], time(0, 0))
+    algorithm.Portfolio["sym-AAA"].Quantity = 20
+    algorithm.OnData(_slice(algorithm.Time, splits={"sym-AAA": split}))
+    assert (stop["stop"], stop["quantity"]) == (47.5, -20)
+    assert algorithm._orders[1]["attach_stop"] == 95.0  # the filled entry is history, as it was
+
+    _session_bar(algorithm, D[4], 49.5, 50.0, 47.0, 48.0)  # post-split: the low reaches 47.5
+    event = algorithm._resting_fill(algorithm.security, _lean_order(harness, stop_id, -20, stop=47.5))
+    assert (event.FillQuantity, event.FillPrice) == (-20, 47.5)  # not a gap fill at the 49.5 open
+
+
 def test_a_buy_stop_decided_at_the_close_rests_through_the_next_session(harness):
     """ADR 0096 rule 2: judged on D+1's bar under 0028 rule 4, and canceled at D+1's close."""
     algorithm = _algorithm(harness, _close(D[3]))
@@ -524,6 +580,9 @@ def test_only_at_close_turns_on_the_images_close_fill(harness):
     assert harness.MarketOnCloseOrder.FillDailyDataAtSubmissionClose is False
     harness._enable_close_fills("at_close")
     assert harness.MarketOnCloseOrder.FillDailyDataAtSubmissionClose is True
+    # The setting is process-wide: a before_open run turns it off again, not only leaves it.
+    harness._enable_close_fills("before_open")
+    assert harness.MarketOnCloseOrder.FillDailyDataAtSubmissionClose is False
 
 
 def test_the_decision_time_follows_the_schedule_and_live_at_close_is_refused(harness):

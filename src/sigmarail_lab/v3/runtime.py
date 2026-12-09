@@ -722,7 +722,9 @@ class StrategyRuntime:
         Returns the orders LEAN resolved since the last decision: filled, rejected or canceled.
         """
         results: list[dict[str, Any]] = []
-        self.book.begin_session(context.data_through)
+        previous = self.book.session_date
+        self.book.begin_session(context.data_through, sessions=1 if previous is None
+                                else self._sessions_between(previous, context.data_through))
         for symbol, bar in context.bars.items():
             self.book.mark(symbol, bar.close)
         # ADR 0091 rule 3: closed trades from the fills, before a split rescales the book
