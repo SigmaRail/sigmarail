@@ -172,7 +172,7 @@ export function MembershipAsOfTable({
                 <WorkspaceTableRow
                   key={`${ticker}-${i}`}
                   className={cn(
-                    "border-t border-line/60",
+                    "group border-t border-line/60",
                     selected && "bg-accent/10",
                   )}
                 >
@@ -181,15 +181,22 @@ export function MembershipAsOfTable({
                       <WorkspaceTableCell
                         key={col}
                         // The ticker stays in view while the other columns scroll sideways (#750, phone).
-                        className={cn("sticky left-0 z-[1] bg-surface px-1 py-0.5", selected && "bg-accent-soft", readable && "whitespace-nowrap px-2 py-1.5")}
+                        className={cn("sticky left-0 z-[1] bg-surface px-1 py-0.5", readable && "whitespace-nowrap px-2 py-1.5")}
                       >
+                        {/* The cell must be opaque to cover what scrolls under it, so this layer
+                            repeats the row's own selected and hover colours on top (#827 review). */}
+                        <span
+                          aria-hidden="true"
+                          data-ticker-shade=""
+                          className={cn("pointer-events-none absolute inset-0 group-hover:bg-muted/50", selected && "bg-accent/10")}
+                        />
                         <TickerLink
                           ticker={ticker}
                           asOf={tickerLink?.asOf}
                           from={tickerLink?.from}
                           onOpen={onSelectTicker}
                           className={cn(
-                            "text-[10px] font-semibold underline-offset-2",
+                            "relative text-[10px] font-semibold underline-offset-2",
                             selected ? "text-accent" : "text-ink",
                           )}
                           title={`Chart ${ticker}`}

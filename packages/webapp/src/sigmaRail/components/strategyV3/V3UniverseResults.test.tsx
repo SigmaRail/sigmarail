@@ -238,6 +238,19 @@ test("a ticker click opens the quick look over the results; Down steps, Esc clos
   expect(screen.getByTestId("v3-universe-rows")).toBeTruthy();
 });
 
+test("the pinned ticker cell shades with its row when selected and on hover (#827 review)", async () => {
+  renderResults();
+  const rows = await screen.findByTestId("v3-universe-rows");
+  const link = await within(rows).findByRole("link", { name: "BBB" });
+  const shade = () => within(rows).getByRole("link", { name: "BBB" }).closest("td")!.querySelector("[data-ticker-shade]")!;
+  expect(link.closest("tr")!.className).toContain("group");
+  expect(shade().getAttribute("class")).toContain("group-hover:bg-muted/50");
+  expect(shade().getAttribute("class")).not.toContain("bg-accent/10");
+  fireEvent.click(link);
+  await waitFor(() => expect(shade().getAttribute("class")).toContain("bg-accent/10"));
+  expect(link.closest("tr")!.className).toContain("bg-accent/10");
+});
+
 describe("the Universe funnel (issue #506)", () => {
   test("shows tickers scanned, each condition with what remains and what it alone removes, and the limit", async () => {
     renderResults();

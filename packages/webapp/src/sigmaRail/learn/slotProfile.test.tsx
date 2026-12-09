@@ -66,6 +66,14 @@ describe("slot profiles as Learn topics (#810)", () => {
     expect(first.textContent).toBe("What your rules can use");
     fireEvent.click(within(topics).getByRole("button", { name: "Sort and keep the top" }));
     expect(screen.getByTestId("learn-note")).toHaveTextContent("behaved as written");
+    // How rules run: the slot's own line, then the shared body, both as served (#827 review 2).
+    act(() => api!.open("slot:risk.rules_run"));
+    const risk = profile("risk");
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(risk.titles!.rules_run);
+    const body = screen.getByTestId("learn-definition").textContent!;
+    const plain = (md: string) => md.replace(/\*\*|`|\*/g, "").replace(/\n+(- )?/g, "");
+    expect(body.replace(/\s+/g, "")).toContain(plain(risk.rules_run).replace(/\s+/g, ""));
+    expect(body.replace(/\s+/g, "").indexOf(plain(risk.rules_run_shared!).replace(/\s+/g, "").slice(0, 40))).toBeGreaterThan(0);
     // A summary's code marks render as code, not as backquotes (#810 learning designer).
     act(() => api!.open("slot:alpha.flag_life"));
     const line = screen.getByTestId("learn-line");
