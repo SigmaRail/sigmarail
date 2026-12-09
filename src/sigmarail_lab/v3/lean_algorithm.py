@@ -298,7 +298,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         ]
 
     def _broker_open_orders(self):
-        """Open broker orders this process didn't place or record, except protective stops."""
+        """Open broker orders this process didn't place or record, except protective stops.
+        Their type is unknown: none is assumed (#824 review)."""
         known = set(getattr(self, "_orders", {}))
         out = []
         for open_order in self.Transactions.GetOpenOrders():
@@ -308,7 +309,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 continue
             out.append(OrderState(
                 order_id=order_id, symbol=self._ticker_of(open_order.Symbol),
-                quantity=int(open_order.Quantity), order_type="moo", status="pending",
+                quantity=int(open_order.Quantity), order_type=None, status="pending",
                 submitted_for=_as_date(open_order.Time)))
         return out
 
@@ -540,6 +541,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if bar is not None and record.get("fill_price") is not None:
             # #248: the fill judgement says whether the entry filled at the open; its recorded
             # price carries slippage and costs. A market-on-open entry always fills at the open.
+            # An entry of unknown type (no record, #224) isn't known to have filled at the open.
             at_open = record.get("entry_at_open")
             if at_open is None:
                 at_open = record["order_type"] == "moo"
@@ -880,11 +882,14 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         record = self._orders.get(order_id)
         if record is None:
             order = self.Transactions.GetOrderById(order_id)
+            # An order with no record: an earlier process's, or one whose submission event
+            # arrived before its record was written (which the record then replaces). Its type
+            # is unknown, and none is assumed (#824 review).
             record = {
                 "order_id": order_id,
                 "symbol": self._ticker_of(order_event.Symbol),
                 "quantity": int(order.Quantity) if order is not None else 0,
-                "order_type": "moo",
+                "order_type": None,
                 "tag": str(order.Tag) if order is not None else "",
                 "submitted_for": _as_date(self.Time).isoformat(),
                 "status": "pending",

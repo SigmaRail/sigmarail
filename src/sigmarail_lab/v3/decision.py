@@ -49,7 +49,8 @@ class OrderState:
     order_id: int
     symbol: str
     quantity: int
-    order_type: str
+    #: None for an order this process has no record of: its type is unknown (#824 review).
+    order_type: str | None
     status: OrderStatus
     submitted_for: date
     #: LEAN's message for a rejection or cancellation, when it gave one.

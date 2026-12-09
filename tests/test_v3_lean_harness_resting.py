@@ -579,3 +579,45 @@ def test_a_canceled_sale_whose_cancel_is_pending_is_no_longer_a_pending_sale(har
     assert _stop_offered_on_a_gap_down(harness, algorithm, -100).FillQuantity == -90
     algorithm.OnOrderEvent(_event(harness, 1, "Canceled"))
     assert algorithm.Transactions.updates[-1] == (7, -90, 95.0)
+
+
+def _earlier_processs_entry_filled(harness, bar):
+    """A fill of an entry an earlier process placed (#224): no record, so no known order type."""
+    algorithm = _restored(harness)
+    algorithm._runtime.book.orders = {"AAA": types.SimpleNamespace(attach_stop=96.0, pending_quantity=100)}
+    algorithm.Transactions.GetOrderById = lambda order_id: types.SimpleNamespace(Quantity=100, Tag="p_entry")
+    lean_bar = types.SimpleNamespace(EndTime=datetime(2025, 6, 3, 16), Open=bar.open, High=bar.high,
+                                     Low=bar.low, Close=bar.close)
+    algorithm.Securities = {"sym-AAA": types.SimpleNamespace(GetLastData=lambda: lean_bar)}
+    algorithm._ticker_of = lambda symbol: "AAA"
+    algorithm._count_record_bytes = lambda *items: None
+    algorithm.Time = datetime(2025, 6, 3, 16, 0)
+    event = _event(harness, 12, "Filled", fill_quantity=100)
+    event.FillPrice = 98.0
+    algorithm.OnOrderEvent(event)
+    return algorithm
+
+
+def test_an_order_with_no_record_has_no_assumed_type(harness):
+    """#824 review: an order this process has no record of isn't taken for a market-on-open
+    order. Its type is unknown, so its fill keeps LEAN's processing time, not the open's."""
+    algorithm = _earlier_processs_entry_filled(harness, DailyBar(99, 101, 97, 100))
+    record = algorithm._orders[12]
+    assert record["order_type"] is None
+    assert record["events"][-1]["time"] == record["events"][-1]["processed_at"] == "2025-06-03T16:00:00"
+
+
+def test_the_stop_of_an_entry_of_unknown_type_is_assumed_in_the_entry_bar(harness):
+    """The entry may not have filled at the open, so a low through the stop with a close above
+    it leaves the order unknown (rule 4): assumed, not a known fill at the open."""
+    algorithm = _earlier_processs_entry_filled(harness, DailyBar(99, 101, 95, 99))
+    stop_fill = algorithm._orders[algorithm._protective["AAA"]]["entry_bar_fill"]
+    assert (stop_fill["price"], stop_fill["assumed"]) == (96.0, True)
+
+
+def test_a_broker_order_with_no_record_has_no_assumed_type(harness):
+    earlier = types.SimpleNamespace(Id=40, Symbol=types.SimpleNamespace(Value="AAA"), Quantity=-30,
+                                    Tag="p_exit", Time=datetime(2025, 6, 3, 9, 0))
+    algorithm = _restored(harness, broker_open=[earlier])
+    (state,) = algorithm._broker_open_orders()
+    assert (state.order_id, state.quantity, state.order_type) == (40, -30, None)
