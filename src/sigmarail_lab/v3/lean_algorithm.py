@@ -509,6 +509,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 self.Transactions.CancelOrder(
                     order_id, f"expired: day order not filled by the close of {record['submitted_for']}")
                 record["status"] = "canceled"
+                record["cancel_requested"] = True
                 record["expired"] = True
 
     def _protect(self, ticker, record):
@@ -635,6 +636,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             if certain <= 0 or position is None:
                 self.Transactions.CancelOrder(order_id, "the position is closing")
                 record["status"] = "canceled"
+                record["cancel_requested"] = True  # LEAN's pending-cancel event doesn't undo it (#807)
                 del self._protective[ticker]
                 if position is not None and position.stop is not None:
                     self._closed_by_sale = getattr(self, "_closed_by_sale", {})
@@ -694,10 +696,13 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         """The fill event of a resting order on the bar after it was placed (rule 4)."""
         # The algorithm's clock is the fill's time (asset.LocalTime is a Python datetime here).
         event = OrderEvent(order, self.UtcTime, OrderFee.Zero)
-        if order.Status == OrderStatus.Canceled:
+        record = self._orders.get(int(order.Id), {})
+        if order.Status in (OrderStatus.Canceled, OrderStatus.CancelPending) or record.get("cancel_requested"):
+            # #807: an order this algorithm canceled fills nothing, even while LEAN still has
+            # the cancel pending. A full exit's market sale and the stop it canceled then can't
+            # both sell on a gap down below the stop.
             return event
         latest = self._last_bar_of(asset)
-        record = self._orders.get(int(order.Id), {})
         if latest is None or latest[0] < record.get("submitted_for", ""):
             return event  # no bar of the order's session yet
         session, bar = latest
