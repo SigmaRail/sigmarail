@@ -36,7 +36,6 @@ import { BacktestRunSetupDialog } from "../BacktestRunSetupDialog";
 import { V3ConflictPanel } from "./V3ConflictPanel";
 import { Learnable } from "../../learn/Learnable";
 import { V3NameInput } from "./V3NameInput";
-import { V3RunAfterBacktest } from "./V3RunAfterBacktest";
 import { V3UniverseResults } from "./V3UniverseResults";
 import { V3StrategyEditor } from "./V3StrategyEditor";
 import {
@@ -1138,14 +1137,6 @@ export function V3StrategyPanel({
             ruleDescriptions={shownRuleDescriptions}
             expressionDescriptions={shownExpressionDescriptions}
             highlighted={changed}
-            runNote={(slot) => (
-              <V3RunAfterBacktest
-                slot={slot}
-                canRun={canRun}
-                reason={runBlockedReason}
-                onRun={() => setRunOpen(true)}
-              />
-            )}
             universeResults={
               <V3UniverseResults
                 doc={doc}

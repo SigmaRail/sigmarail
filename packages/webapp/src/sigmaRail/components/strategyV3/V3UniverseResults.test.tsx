@@ -119,34 +119,78 @@ beforeEach(() => {
   });
 });
 
-test("shows members over time, the sector summary and the query's rows", async () => {
-  renderResults();
+test("membership chart, then the sector table for the session, then the rows with the funnel line (#750)", async () => {
+  const { container } = renderResults();
 
-  // Members over time: the v3 history of the document's query, with the sector mix.
+  // Membership over time: the v3 history of the document's query, as query rows with the sector
+  // mix; no price chart, no benchmark (#750).
   await waitFor(() => expect(fetchV3UniverseHistory).toHaveBeenCalled());
   expect(jest.mocked(fetchV3UniverseHistory).mock.calls[0]![0]).toEqual(doc);
-  // #240: one chart: the first row's price, with members and sector mix in panes below.
-  const engine = await screen.findByTestId("price-engine");
-  expect(engine).toHaveTextContent("AAA · 2 candles · panes members,sector-mix");
-  // #255: one readout line for the latest date, and the sector colours folded away.
-  expect(screen.getByTestId("membership-readout")).toHaveTextContent(
-    "2026-11-27 · members 3 · Technology 67% · Energy 33%");
-  expect(screen.getByRole("button", { name: "Show sector colours (2)" })).toBeTruthy();
-  expect(screen.queryByLabelText("Sector colours")).toBeNull();
-  expect(screen.getByRole("link", { name: "Charts by TradingView" })).toBeTruthy();
-  expect(screen.getByText(/points=2 of 251 sessions/)).toBeTruthy();
+  const chart = await screen.findByRole("img", { name: /stacked sector membership/ });
+  expect(screen.queryByTestId("price-engine")).toBeNull();
+  expect(screen.getByTestId("v3-universe-membership")).toHaveTextContent("Query rows");
+  // The selected session is marked on the chart; the latest by default.
+  await waitFor(() => expect(chart.querySelector('[data-testid="sector-chart-mark"]')?.getAttribute("data-date")).toBe("2026-11-27"));
+  // No run line yet: a quiet note says how to see members after the rules.
+  expect(screen.getByTestId("v3-universe-after-rules-note")).toHaveTextContent("Run a backtest to see members after the rules.");
 
-  // Sector summary over all members; no score columns for the v3 screener.
+  // The session named above the sector table.
+  expect(await screen.findByTestId("v3-universe-session")).toHaveTextContent("Query rows on 27 November 2026");
   const sectorTable = await screen.findByTestId("universe-sector-mix");
-  expect(within(sectorTable).getByText("Technology")).toBeTruthy();
-  expect(within(sectorTable).getByText(/Share of 3 members/)).toBeTruthy();
+  expect(within(sectorTable).getByText(/Share of 3 rows/)).toBeTruthy();
   expect(within(sectorTable).queryByText("Score median")).toBeNull();
 
-  // The rows on the latest session, with exactly the query's fields, in query order.
+  // The rows on the latest session, with exactly the query's fields, the funnel line on top.
   expect(fetchV3UniverseMembers).toHaveBeenCalledWith(doc, "2026-11-27");
   const rows = screen.getByTestId("v3-universe-rows");
   expect(within(rows).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["ticker", "rs_rating", "close"]);
-  expect(screen.getByText(/3 matches · 2026-11-27/)).toBeTruthy();
+  expect(await screen.findByTestId("v3-universe-funnel-line")).toHaveTextContent(/^412 matched, limit keeps 50$/);
+  // No membership claimed from the query alone (#750 data amendment).
+  expect(screen.getByRole("region", { name: "Result table" })).not.toHaveTextContent("members");
+
+  // In page order: chart, sectors, rows.
+  const order = [screen.getByTestId("v3-universe-membership"), sectorTable, rows];
+  for (let i = 1; i < order.length; i++) {
+    expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }
+  expect(container.textContent).not.toContain("Membership history");
+});
+
+test("a sector filters the rows; its members expand inline (#750)", async () => {
+  jest.mocked(fetchV3UniverseMembers).mockResolvedValue({
+    ...MEMBERS,
+    fields: ["ticker", "sector", "rs_rating"],
+    rows: [
+      { ticker: "AAA", sector: "Technology", rs_rating: 99 },
+      { ticker: "BBB", sector: "Technology", rs_rating: 97 },
+      { ticker: "CCC", sector: "Energy", rs_rating: 95 },
+    ],
+  });
+  renderResults();
+  const rows = await screen.findByTestId("v3-universe-rows");
+  await within(rows).findByText("CCC");
+  const sectorTable = screen.getByTestId("universe-sector-mix");
+  fireEvent.click(within(sectorTable).getByRole("button", { name: "Energy" }));
+  await waitFor(() => expect(within(rows).queryByText("AAA")).toBeNull());
+  expect(within(rows).getByText("CCC")).toBeTruthy();
+  expect(within(sectorTable).getByRole("button", { name: "Energy" }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Every sector" }));
+  await within(rows).findByText("AAA");
+
+  fireEvent.click(within(sectorTable).getByRole("button", { name: "Show Technology members" }));
+  expect(sectorTable.querySelector('[data-sector-members="Technology"]')).toHaveTextContent("AAA, BBB");
+});
+
+test("a click on the chart picks the session for the sectors and rows", async () => {
+  jest
+    .mocked(fetchV3UniverseMembers)
+    .mockImplementation(async (_doc, asOf) => ({ ...MEMBERS, as_of: asOf, requested_as_of: asOf }));
+  renderResults();
+  const chart = await screen.findByRole("img", { name: /stacked sector membership/ });
+  chart.getBoundingClientRect = () => ({ left: 0, width: 1000, top: 0, height: 100, right: 1000, bottom: 100, x: 0, y: 0, toJSON: () => ({}) });
+  fireEvent.click(chart, { clientX: 0 });
+  await waitFor(() => expect(fetchV3UniverseMembers).toHaveBeenLastCalledWith(doc, "2026-11-26"));
+  expect(await screen.findByTestId("v3-universe-session")).toHaveTextContent("Query rows on 26 November 2026 (picked)");
 });
 
 test("sorting by a field reorders the rows", async () => {
@@ -166,45 +210,6 @@ test("an invalid document shows the server's message", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("where: not true/false");
 });
 
-
-test("selecting a row charts that ticker; the range controls drive the visible dates", async () => {
-  renderResults();
-  const rows = await screen.findByTestId("v3-universe-rows");
-  expect(await screen.findByTestId("price-engine")).toHaveTextContent(/^AAA/);
-
-  fireEvent.click(within(rows).getByRole("link", { name: "BBB" }));
-  await waitFor(() => expect(screen.getByTestId("price-engine")).toHaveTextContent(/^BBB/));
-  expect(fetchTickerCandles).toHaveBeenLastCalledWith("BBB", expect.any(String), expect.any(String));
-  const last = engineProps[engineProps.length - 1]!;
-  expect(last.visibleRange.to).toBe("2026-11-27");
-
-  // The 3M preset moves the visible dates without leaving the selected ticker.
-  fireEvent.click(screen.getByRole("button", { name: "3M" }));
-  await waitFor(() => expect(engineProps[engineProps.length - 1]!.visibleRange.from).toBe("2026-08-27"));
-  expect(screen.getByTestId("price-engine")).toHaveTextContent(/^BBB/);
-
-  // The stock review opens from the chart, as the summary panel for the charted ticker.
-  fireEvent.click(screen.getByRole("button", { name: "Stock review" }));
-  expect((await screen.findByTestId("v3-quick-look")).getAttribute("aria-label")).toBe("BBB quick look");
-});
-
-
-test("switching ticker keeps the chart mounted while the new prices load (#240 review)", async () => {
-  let resolve: (value: unknown) => void = () => {};
-  renderResults();
-  const rows = await screen.findByTestId("v3-universe-rows");
-  expect(await screen.findByTestId("price-engine")).toHaveTextContent(/^AAA/);
-  jest.mocked(fetchTickerCandles).mockImplementationOnce(() => new Promise((r) => { resolve = r; }) as any);
-
-  fireEvent.click(within(rows).getByRole("link", { name: "BBB" }));
-  // Still the same chart (AAA's prices) while BBB loads: no "Loading" placeholder in its place.
-  expect(await screen.findByText(/loading BBB/)).toBeTruthy();
-  expect(screen.getByTestId("price-engine")).toHaveTextContent(/^AAA/);
-  expect(screen.queryByText(/Loading BBB prices/)).toBeNull();
-
-  resolve({ ticker: "BBB", candles: [{ date: "2026-11-27", open: 1, high: 2, low: 1, close: 2, volume: 10 }] });
-  await waitFor(() => expect(screen.getByTestId("price-engine")).toHaveTextContent(/^BBB · 1 candles/));
-});
 
 test("each ticker links to its chart on the shown date, naming the saved strategy (issue #473)", async () => {
   renderResults({ kind: "strategy", id: "rs-leaders", revision: "3f2a91c0b7aa" });

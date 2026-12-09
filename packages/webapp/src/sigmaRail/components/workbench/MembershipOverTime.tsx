@@ -50,6 +50,8 @@ interface MembershipOverTimeProps {
   onOpenTicker?: (ticker: string) => void;
   /** The date the results below are for, marked on the price chart (#255). */
   markDate?: string | null;
+  /** The member line's legend name on the sector chart. */
+  memberLabel?: string;
 }
 
 export function MembershipOverTime({
@@ -65,6 +67,7 @@ export function MembershipOverTime({
   priceTicker,
   onOpenTicker,
   markDate,
+  memberLabel,
 }: MembershipOverTimeProps) {
   // A caller may not have a strategy's evaluation start; default to the last year so the window
   // is always valid (and cheap — the full history is one click away via `Max`).
@@ -199,6 +202,8 @@ export function MembershipOverTime({
               height={height}
               onHoverDate={onHoverDate}
               onClickDate={(d) => onPickDate?.(d)}
+              markDate={markDate}
+              memberLabel={memberLabel}
             />
           ) : (
             <ProbeRangeChart

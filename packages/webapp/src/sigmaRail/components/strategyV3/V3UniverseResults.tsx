@@ -1,10 +1,11 @@
 /**
- * What the version 3 Universe query returns (issue #193): members over time with the sector
- * mix, the sector summary of one session, and that session's rows with the query's fields.
+ * What the version 3 Universe query returns, under the rules on the Universe page (#193, #810,
+ * #750): the membership chart over time (query rows, with the sector mix; a click picks the
+ * session), the sector table for that session (a sector filters the rows), then the result
+ * table with the funnel line on top.
  *
  * The backend runs the query through the statement a run's capture executes, so these are the
- * rows a run would capture, before the Universe rules. The workbench's membership chart, sector
- * table and ticker table are reused unchanged.
+ * rows a run would capture, before the Universe rules: nothing here claims membership after them.
  */
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -17,16 +18,16 @@ import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import type { OrderDirection } from "../../types";
 import { MembershipAsOfTable } from "../MembershipWorkbench";
 import { MembershipOverTime } from "../workbench/MembershipOverTime";
-import { ScreenerMembershipHistory } from "../workbench/ScreenerMembershipHistory";
 import {
   UniverseSectorSummaryTable,
   formatRating,
+  rowSector,
   sectorSummariesFromServer,
 } from "../workbench/UniverseSectorSummaryTable";
 import { errorText as plainErrorText } from "../RequestState";
 import { formatValue } from "./v3Format";
 import { V3TickerQuickLook } from "./V3TickerQuickLook";
-import { V3UniverseFunnel } from "./V3UniverseFunnel";
+import { V3UniverseFunnel, V3UniverseFunnelLine } from "./V3UniverseFunnel";
 import type { V3Document } from "./v3Document";
 
 const PAGE = 25;
@@ -34,6 +35,14 @@ const PAGE = 25;
 /** Plain error text; a 400's message is the server's `detail`, naming the document's first problem. */
 function errorText(error: unknown): string {
   return plainErrorText(error, "The preview failed.");
+}
+
+/** "3 June 2026" for an ISO date; the date itself when it isn't one. */
+export function longDate(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m) return iso;
+  const date = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 }
 
 function compareValues(left: unknown, right: unknown): number {
@@ -68,7 +77,6 @@ export function V3UniverseResults({
   const [sortField, setSortField] = useState("");
   const [sortDir, setSortDir] = useState<OrderDirection>("desc");
   const [visible, setVisible] = useState(PAGE);
-  // #240: the row selected below is charted above; the first row until one is picked.
   const [selectedTicker, setSelectedTicker] = useState<string | null>(null);
   const [reviewTicker, setReviewTicker] = useState<string | null>(null);
   const asOf = pinnedDate ?? latest;
@@ -107,66 +115,95 @@ export function V3UniverseResults({
     [members],
   );
 
-  const resultTickers = useMemo(
-    () => rows.map((r) => String(r.ticker ?? "").trim().toUpperCase()).filter(Boolean),
-    [rows],
+  const [sector, setSector] = useState<string | null>(null);
+  useEffect(() => setSector(null), [asOf, queryKey]);
+  const sectorRows = useMemo(
+    () => (sector ? rows.filter((r) => rowSector(r) === sector) : rows),
+    [rows, sector],
   );
-  const firstTicker = rows.length ? String(rows[0]!.ticker ?? "").trim().toUpperCase() || null : null;
-  const chartTicker = selectedTicker ?? firstTicker;
+  const membersOf = useMemo(() => {
+    const by = new Map<string, string[]>();
+    for (const r of rows) {
+      const key = rowSector(r);
+      const ticker = String(r.ticker ?? "").trim().toUpperCase();
+      if (ticker) by.set(key, [...(by.get(key) ?? []), ticker]);
+    }
+    return (name: string) => by.get(name) ?? [];
+  }, [rows]);
+
+  const resultTickers = useMemo(
+    () => sectorRows.map((r) => String(r.ticker ?? "").trim().toUpperCase()).filter(Boolean),
+    [sectorRows],
+  );
 
   if (!hasQuery) return null;
 
   const rsMedian = members?.sectors?.universe.rs_rating?.median;
-  const shown = rows.slice(0, visible);
+  const shown = sectorRows.slice(0, visible);
+  const session = members?.as_of || (noSession ? null : asOf);
 
   return (
-    <section aria-label="Universe results" className="min-w-0 space-y-3" data-testid="v3-universe-results">
-      <div className="space-y-0.5">
-        <h3 className="text-xs font-semibold">Query results</h3>
-        <p className="text-[11px] text-muted-foreground">
-          The rows this query returns, as a run captures them, before the Universe rules.
-        </p>
-      </div>
-
-      <ScreenerMembershipHistory>
+    <section aria-label="Universe results" className="min-w-0 space-y-4" data-testid="v3-universe-results">
+      <section aria-label="Membership over time" data-testid="v3-universe-membership" className="min-w-0 space-y-1.5">
+        <h3 className="text-xs font-semibold">Membership over time</h3>
         {latest ? (
           <MembershipOverTime
             asOf={latest}
             fetchRange={(window) => fetchV3UniverseHistory(requestDoc, window)}
             rangeKey={queryKey}
-            height={120}
+            height={160}
             showSectorComposition
             onPickDate={(date) => setPinnedDate(date)}
-            priceTicker={chartTicker}
-            onOpenTicker={(picked) => setReviewTicker(picked.trim().toUpperCase())}
             markDate={members?.as_of ?? null}
+            memberLabel="Query rows"
           />
         ) : (
           <p className="font-mono text-[10px] text-ink-faint">
             {datesQuery.isError ? "Could not load market dates." : "Loading market dates…"}
           </p>
         )}
-      </ScreenerMembershipHistory>
+        <p data-testid="v3-universe-after-rules-note" className="text-[11px] text-ink-muted">
+          Run a backtest to see members after the rules.
+        </p>
+      </section>
 
-      <label className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-        Date
-        <input
-          type="date"
-          aria-label="Results date"
-          className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground"
-          value={asOf}
-          max={latest || undefined}
-          onChange={(event) => setPinnedDate(event.target.value || null)}
-        />
-        <span>Funnel and results are for this date; pick one here or on the chart.</span>
-      </label>
-
+      <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+        <h3 data-testid="v3-universe-session" className="mr-auto text-xs font-semibold text-ink">
+          {session ? `Query rows on ${longDate(session)}` : "Query rows"}
+          {pinnedDate ? <span className="font-normal text-ink-muted"> (picked)</span> : null}
+        </h3>
+        <label className="inline-flex items-center gap-1.5">
+          <span className="sr-only sm:not-sr-only">Session</span>
+          <input
+            type="date"
+            aria-label="Results date"
+            className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground"
+            value={asOf}
+            max={latest || undefined}
+            onChange={(event) => setPinnedDate(event.target.value || null)}
+          />
+        </label>
+        {pinnedDate ? (
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            className="h-auto p-0 text-[11px]"
+            onClick={() => setPinnedDate(null)}
+          >
+            Back to latest
+          </Button>
+        ) : null}
+      </div>
       {noSession ? (
         <p data-testid="v3-universe-funnel-no-session" className="text-[11px] text-muted-foreground">
-          No screener session on or before {asOf}, so there is no funnel to count.
+          No screener session on or before {asOf}.
         </p>
-      ) : shownFunnelDate ? (
-        <V3UniverseFunnel doc={requestDoc} docKey={queryKey} asOf={shownFunnelDate} />
+      ) : null}
+      {members && members.requested_as_of !== members.as_of && members.as_of ? (
+        <p className="font-mono text-[10px] text-muted-foreground">
+          No session on {members.requested_as_of}; showing {members.as_of}.
+        </p>
       ) : null}
 
       {membersQuery.error ? (
@@ -177,42 +214,44 @@ export function V3UniverseResults({
 
       {sectors.length > 0 && members?.sectors ? (
         <UniverseSectorSummaryTable
+          title="Sectors"
           sectors={sectors}
           rankLabel="Largest first"
-          caption={`As of ${members.sectors.as_of}${
-            members.requested_as_of !== members.sectors.as_of
-              ? ` (the latest screener session on or before ${members.requested_as_of})` : ""
-          } · Share of ${members.sectors.count.toLocaleString()} members${
+          selectedSector={sector}
+          onSelectSector={setSector}
+          membersOf={membersOf}
+          compactOnPhone
+          caption={`Share of ${members.sectors.count.toLocaleString()} rows${
             rsMedian != null ? ` · RS median ${formatRating(rsMedian)}` : ""}`}
         />
       ) : null}
 
-      <div className="min-w-0 space-y-2">
+      <section aria-label="Result table" className="min-w-0 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 text-[11px] text-muted-foreground">
           <span>
-            {membersQuery.isLoading
-              ? "Loading…"
-              : `${(members?.count ?? 0).toLocaleString()} matches`}
-            {members?.as_of ? ` · ${members.as_of}` : ""}
-            {pinnedDate ? " (picked)" : ""}
+            {shownFunnelDate && !noSession ? (
+              <V3UniverseFunnelLine doc={requestDoc} docKey={queryKey} asOf={shownFunnelDate} />
+            ) : membersQuery.isLoading ? (
+              "Loading…"
+            ) : (
+              `${(members?.count ?? 0).toLocaleString()} matches`
+            )}
+            {sector ? ` · showing ${sectorRows.length.toLocaleString()} in ${sector}` : ""}
             {membersQuery.isFetching && !membersQuery.isLoading ? " · updating…" : ""}
           </span>
-          {pinnedDate ? (
-            <Button
-              type="button"
-              variant="link"
-              size="sm"
-              className="h-auto p-0 text-[11px]"
-              onClick={() => setPinnedDate(null)}
-            >
-              Back to latest
+          {sector ? (
+            <Button type="button" variant="link" size="sm" className="h-auto p-0 text-[11px]" onClick={() => setSector(null)}>
+              Every sector
             </Button>
           ) : null}
         </div>
-        {members && members.requested_as_of !== members.as_of && members.as_of ? (
-          <p className="font-mono text-[10px] text-muted-foreground">
-            No session on {members.requested_as_of}; showing {members.as_of}.
-          </p>
+        {shownFunnelDate && !noSession ? (
+          <details className="text-[11px]">
+            <summary className="cursor-pointer text-ink-muted hover:text-ink">Funnel by condition</summary>
+            <div className="pt-2">
+              <V3UniverseFunnel doc={requestDoc} docKey={queryKey} asOf={shownFunnelDate} />
+            </div>
+          </details>
         ) : null}
         <div data-testid="v3-universe-rows" className="min-w-0">
           <MembershipAsOfTable
@@ -221,9 +260,9 @@ export function V3UniverseResults({
             sortField={sortField}
             sortDir={sortDir}
             sortableCols={new Set(members?.fields ?? [])}
-            selectedTicker={chartTicker}
+            selectedTicker={selectedTicker}
             onSelectTicker={(picked) => {
-              // A click charts the ticker above and opens the quick look over the builder (#474).
+              // A click opens the quick look over the builder (#474).
               const ticker = picked.trim().toUpperCase();
               setSelectedTicker(ticker);
               setReviewTicker(ticker);
@@ -239,11 +278,11 @@ export function V3UniverseResults({
             loading={membersQuery.isLoading}
             density="compact"
             scrollMode="page"
-            hint="Select a ticker to chart it above. Rows are in the query's order until you sort."
+            hint="Select a ticker for a quick look. Rows are in the query's order until you sort."
             tickerLink={{ asOf: members?.as_of ?? asOf, from: chartOrigin }}
           />
         </div>
-        {visible < rows.length ? (
+        {visible < sectorRows.length ? (
           <Button
             type="button"
             variant="outline"
@@ -251,17 +290,17 @@ export function V3UniverseResults({
             className="h-8 w-full"
             onClick={() => setVisible((n) => n + PAGE)}
           >
-            Show more · {rows.length - shown.length} remaining
+            Show more · {sectorRows.length - shown.length} remaining
           </Button>
         ) : null}
-      </div>
+      </section>
 
       {reviewTicker ? (
         <V3TickerQuickLook
           ticker={reviewTicker}
           asOf={members?.as_of ?? asOf}
           tickers={resultTickers}
-          row={rows.find((r) => String(r.ticker ?? "").trim().toUpperCase() === reviewTicker) ?? null}
+          row={sectorRows.find((r) => String(r.ticker ?? "").trim().toUpperCase() === reviewTicker) ?? null}
           fields={members?.fields ?? []}
           chartOrigin={chartOrigin}
           onStep={(next) => {

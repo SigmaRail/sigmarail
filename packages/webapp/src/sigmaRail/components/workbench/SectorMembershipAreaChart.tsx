@@ -8,6 +8,10 @@ type Props = {
   height?: number;
   onHoverDate?: (date: string | null) => void;
   onClickDate?: (date: string) => void;
+  /** The picked session, marked on the chart (#750): the last charted date on or before it. */
+  markDate?: string | null;
+  /** The member line's legend name, e.g. "Query rows" on the Universe page (#750). */
+  memberLabel?: string;
 };
 
 const VIEW_WIDTH = 1000;
@@ -25,6 +29,8 @@ export function SectorMembershipAreaChart({
   height = 148,
   onHoverDate,
   onClickDate,
+  markDate = null,
+  memberLabel = "Members",
 }: Props) {
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const data = useMemo(() => {
@@ -88,6 +94,15 @@ export function SectorMembershipAreaChart({
     const normalized = Math.min(1, Math.max(0, (viewX - PLOT.left) / plotWidth));
     return Math.round(normalized * (dates.length - 1));
   };
+  let markIndex: number | null = null;
+  if (markDate) {
+    for (let i = dates.length - 1; i >= 0; i--) {
+      if (dates[i]! <= markDate) {
+        markIndex = i;
+        break;
+      }
+    }
+  }
   const memberLine = data.totals.map((count, index) => `${xAt(index)},${yMembersAt(count)}`).join(" ");
 
   return (
@@ -132,6 +147,19 @@ export function SectorMembershipAreaChart({
           <polyline points={memberLine} fill="none" stroke="#e2e8f0" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
           <text x={VIEW_WIDTH - 4} y={PLOT.top + 3} textAnchor="end" fill="#e2e8f0" fontSize="9">{maxMembers.toLocaleString()}</text>
           <text x={VIEW_WIDTH - 4} y={VIEW_HEIGHT - PLOT.bottom + 3} textAnchor="end" fill="#e2e8f0" fontSize="9">{minMembers.toLocaleString()}</text>
+          {markIndex != null ? (
+            <line
+              data-testid="sector-chart-mark"
+              data-date={dates[markIndex]}
+              x1={xAt(markIndex)}
+              x2={xAt(markIndex)}
+              y1={PLOT.top}
+              y2={VIEW_HEIGHT - PLOT.bottom}
+              stroke="#f59e0b"
+              strokeWidth="2"
+              vectorEffect="non-scaling-stroke"
+            />
+          ) : null}
           {hoverIndex != null ? (
             <line x1={xAt(hoverIndex)} x2={xAt(hoverIndex)} y1={PLOT.top} y2={VIEW_HEIGHT - PLOT.bottom} stroke="rgba(226,232,240,0.72)" strokeDasharray="3 3" />
           ) : null}
@@ -145,7 +173,7 @@ export function SectorMembershipAreaChart({
       <div className="flex flex-wrap gap-x-3 gap-y-1 text-[9px] text-ink-muted">
         <span className="inline-flex items-center gap-1">
           <span className="h-0.5 w-3 bg-slate-200" />
-          Members
+          {memberLabel}
         </span>
         {data.sectors.map((sector) => (
           <span key={sector} className="inline-flex items-center gap-1">

@@ -55,7 +55,7 @@ describe("Learn targets on the strategy editor (#684)", () => {
 
   it("on a saved strategy, with only what the Studio serves, slot tabs, fields and actions are targets with text", () => {
     const { container } = renderRisk(true, SERVED);
-    expect(SERVED.topics["slot:risk"]!.line).toBe("Which open positions should be cut or protected, and should new entries pause?");
+    expect(SERVED.topics["slot:risk"]!.line).toBe(authoring.slots.find((s) => s.slot === "risk")!.question);
     expect(container.querySelector('[data-learn="slot:risk"]')).not.toBeNull();
     expect(container.querySelector('[data-learn="field:pos.stop"]')).not.toBeNull();
     expect(container.querySelector('[data-learn="action:set_stop"]')).not.toBeNull();
