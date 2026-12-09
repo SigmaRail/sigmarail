@@ -1104,7 +1104,7 @@
       "type": "number",
       "basis": "none",
       "description": "From industry_group_strength",
-      "title": "Industry group's average relative strength rating (0–100)",
+      "title": "Industry group's average relative strength rating (0-100)",
       "unit": "percentile",
       "meaning": "The average RS rating of every security in this stock's SIC industry on the data date. Unknown when the stock has no SIC industry."
     },
@@ -1184,7 +1184,7 @@
       "type": "string",
       "basis": "none",
       "description": "Security category (Sharadar tickers.category) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
-      "title": "Security category",
+      "title": "Security category (text)",
       "unit": "text",
       "meaning": "Sharadar's security category, from the latest classification snapshot on or before the data date; that may be a later label when classification_pit is false. Empty when there is none."
     },
@@ -1234,7 +1234,7 @@
       "type": "string",
       "basis": "none",
       "description": "Company name (from tickers)",
-      "title": "Company name",
+      "title": "Company name (text)",
       "unit": "text",
       "meaning": "The company's current name (today's listing, not as of the data date)."
     },
@@ -1244,7 +1244,7 @@
       "type": "string",
       "basis": "none",
       "description": "Trading currency (from tickers)",
-      "title": "Trading currency",
+      "title": "Trading currency (text)",
       "unit": "text",
       "meaning": "The security's trading currency from today's listing."
     },
@@ -1304,7 +1304,7 @@
       "type": "string",
       "basis": "none",
       "description": "Primary exchange (Sharadar tickers.exchange) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
-      "title": "Exchange",
+      "title": "Exchange (text)",
       "unit": "text",
       "meaning": "The primary exchange, from the latest classification snapshot on or before the data date; it may be a later label when classification_pit is false. Empty when there is none."
     },
@@ -1314,7 +1314,7 @@
       "type": "string",
       "basis": "none",
       "description": "Fama-French industry (Sharadar tickers.famaindustry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
-      "title": "Fama-French industry",
+      "title": "Fama-French industry (text)",
       "unit": "text",
       "meaning": "The Fama-French industry from the latest classification snapshot on or before the data date; may be a later label when classification_pit is false. Empty when there is none."
     },
@@ -1384,7 +1384,7 @@
       "type": "string",
       "basis": "none",
       "description": "Industry (Sharadar tickers.industry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
-      "title": "Industry",
+      "title": "Industry (text)",
       "unit": "text",
       "meaning": "The industry from the latest classification snapshot on or before the data date; may be a later label when classification_pit is false. Empty when there is none."
     },
@@ -1394,7 +1394,7 @@
       "type": "number",
       "basis": "none",
       "description": "From industry_group_strength",
-      "title": "Industry group strength rank (percentile 0–100)",
+      "title": "Industry group strength rank (percentile 0-100)",
       "unit": "percentile",
       "meaning": "Percentile of this stock's SIC industry among all industries by average RS rating on the data date (0–100; higher is stronger, unlike rankings where 1 is best). Small industries count too, so a one-stock group can top the list. Unknown when the stock has no SIC industry."
     },
@@ -1744,7 +1744,7 @@
       "type": "number",
       "basis": "none",
       "description": "From relative_strength.rs_rating",
-      "title": "Relative strength rating (percentile 0–100)",
+      "title": "Relative strength rating (percentile 0-100)",
       "unit": "percentile",
       "meaning": "Price-momentum rank on the data date, 0 weakest to 100 strongest, against all stocks and funds (ETFs included): 80 means it ranks above 80% of them. Blends 12-month (40%), 6-, 3- and 1-month (20% each) price change without dividends; unknown only with no history. Not the same as a newspaper RS Rating: stocks and ETFs are ranked together, the 12-month return carries 40%, and the scale is 0–100, so thresholds carry over only roughly."
     },
@@ -1754,7 +1754,7 @@
       "type": "number",
       "basis": "none",
       "description": "From relative_strength.rs_rating_12m (12-month horizon RS rating, shared universe)",
-      "title": "Relative strength rating, 12 months (percentile 0–100)",
+      "title": "Relative strength rating, 12 months (percentile 0-100)",
       "unit": "percentile",
       "meaning": "Rank 0–100 of the 12-month price change (no dividends) against all stocks and funds on the data date. Unknown with less than a year of history."
     },
@@ -1764,7 +1764,7 @@
       "type": "number",
       "basis": "none",
       "description": "From relative_strength.rs_rating_1m (1-month horizon RS rating, shared universe)",
-      "title": "Relative strength rating, 1 month (percentile 0–100)",
+      "title": "Relative strength rating, 1 month (percentile 0-100)",
       "unit": "percentile",
       "meaning": "Rank 0–100 of the 21-session price change (no dividends) against all stocks and funds on the data date."
     },
@@ -1774,7 +1774,7 @@
       "type": "number",
       "basis": "none",
       "description": "From relative_strength.rs_rating_3m (3-month horizon RS rating, shared universe)",
-      "title": "Relative strength rating, 3 months (percentile 0–100)",
+      "title": "Relative strength rating, 3 months (percentile 0-100)",
       "unit": "percentile",
       "meaning": "Rank 0–100 of the 63-session price change (no dividends) against all stocks and funds on the data date."
     },
@@ -1784,7 +1784,7 @@
       "type": "number",
       "basis": "none",
       "description": "From relative_strength.rs_rating_6m (6-month horizon RS rating, shared universe)",
-      "title": "Relative strength rating, 6 months (percentile 0–100)",
+      "title": "Relative strength rating, 6 months (percentile 0-100)",
       "unit": "percentile",
       "meaning": "Rank 0–100 of the 126-session price change (no dividends) against all stocks and funds on the data date."
     },
@@ -1794,7 +1794,7 @@
       "type": "string",
       "basis": "none",
       "description": "Sector (Sharadar tickers.sector) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
-      "title": "Sector",
+      "title": "Sector (text)",
       "unit": "text",
       "meaning": "The sector from the latest classification snapshot on or before the data date; may be a later label when classification_pit is false. Empty when there is none."
     },
@@ -1814,7 +1814,7 @@
       "type": "string",
       "basis": "none",
       "description": "SIC industry (Sharadar tickers.sicindustry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none; the key joining industry_group_strength",
-      "title": "SIC industry",
+      "title": "SIC industry (text)",
       "unit": "text",
       "meaning": "The SIC industry from the latest classification snapshot on or before the data date; may be a later label when classification_pit is false. Empty when there is none. Industry group fields use it."
     },
@@ -1824,7 +1824,7 @@
       "type": "string",
       "basis": "none",
       "description": "SIC sector (Sharadar tickers.sicsector) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
-      "title": "SIC sector",
+      "title": "SIC sector (text)",
       "unit": "text",
       "meaning": "The SIC sector from the latest classification snapshot on or before the data date; may be a later label when classification_pit is false. Empty when there is none."
     },
@@ -1844,7 +1844,7 @@
       "type": "number",
       "basis": "none",
       "description": "From relative_strength",
-      "title": "Relative strength rating, 10-day average (percentile 0–100)",
+      "title": "Relative strength rating, 10-day average (percentile 0-100)",
       "unit": "percentile",
       "meaning": "Meant as the 10-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary."
     },
@@ -1934,7 +1934,7 @@
       "type": "number",
       "basis": "none",
       "description": "From relative_strength",
-      "title": "Relative strength rating, 200-day average (percentile 0–100)",
+      "title": "Relative strength rating, 200-day average (percentile 0-100)",
       "unit": "percentile",
       "meaning": "Meant as the 200-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary."
     },
@@ -1974,7 +1974,7 @@
       "type": "bool",
       "basis": "none",
       "description": "From daily_metrics_derived",
-      "title": "Close crossed above the 20-day average on the data date",
+      "title": "Close crossed above the 20-day average on the data date (yes/no)",
       "unit": "bool",
       "meaning": "True when the close is above its 20-session average and the previous close was at or below the previous average. A stock without enough history reads 0 (or false), not unknown."
     },
@@ -1994,7 +1994,7 @@
       "type": "number",
       "basis": "none",
       "description": "From relative_strength",
-      "title": "Relative strength rating, 21-day average (percentile 0–100)",
+      "title": "Relative strength rating, 21-day average (percentile 0-100)",
       "unit": "percentile",
       "meaning": "Meant as the 21-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary."
     },
@@ -2034,7 +2034,7 @@
       "type": "number",
       "basis": "none",
       "description": "From relative_strength",
-      "title": "Relative strength rating, 50-day average (percentile 0–100)",
+      "title": "Relative strength rating, 50-day average (percentile 0-100)",
       "unit": "percentile",
       "meaning": "Meant as the 50-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary."
     },
@@ -2094,7 +2094,7 @@
       "type": "string",
       "basis": "none",
       "description": "Stock ticker symbol",
-      "title": "Ticker",
+      "title": "Ticker (text)",
       "unit": "text",
       "meaning": "The security's ticker symbol (stocks and funds)."
     },
