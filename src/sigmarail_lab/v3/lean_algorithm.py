@@ -124,9 +124,12 @@ def _daily_fill_model(algorithm, market=False):
         def StopLimitFill(self, asset, order):
             return algorithm._with_costs(asset, order, algorithm._resting_fill(asset, order))
 
-        def MarketOnCloseFill(self, asset, order):
-            # ADR 0096 rule 2: market at close fills at the decision session's stored close.
-            return algorithm._with_costs(asset, order, algorithm._close_fill(asset, order))
+        def MarketFill(self, asset, order):
+            # ADR 0096 rule 2: market at close is sent as a LEAN market order at D's close, which
+            # LEAN scans in that same step; it fills at the decision session's stored close.
+            if algorithm._orders.get(int(order.Id), {}).get("order_type") == "moc":
+                return algorithm._with_costs(asset, order, algorithm._close_fill(asset, order))
+            return EquityFillModel.MarketFill(self, asset, order)
 
         if market:
             # ADR 0046: expression costs cap and price every fill, market-on-open orders too.
@@ -355,7 +358,11 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             previous = _as_date(self.Securities[anchor].Exchange.Hours.GetPreviousTradingDay(self.Time))
         elif mode == "at_close":
             # ADR 0096 rule 1: at D's close, on data through that close; the data date is D.
+            # LEAN fires the event after D's bar reaches the securities but before OnData, so
+            # the decision takes D's slice itself.
             previous = session
+            if getattr(self, "CurrentSlice", None) is not None:
+                self._ingest_slice(self.CurrentSlice)
         else:
             raise ValueError(f"schedule.decide {mode!r} is not run by this runtime (ADR 0096)")
         record = {"session": session.isoformat(), "data_through": previous.isoformat()}
@@ -546,9 +553,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if intent.order_type == "moo":
             return self.MarketOnOpenOrder(symbol, quantity, False, tag)
         if intent.order_type == "moc":
-            # Placed at the close: LEAN takes it for the next close, so _close_fill fills it at
-            # the decision session's close (ADR 0096 rule 2).
-            return self.MarketOnCloseOrder(symbol, quantity, False, tag)
+            # ADR 0096 rule 2: a LEAN market-on-close order sent at D's close would wait for
+            # D+1's close. A market order is scanned in D's own step, after OnData, and
+            # _close_fill fills it at D's close; an attached stop placed then rests from D+1.
+            return self.MarketOrder(symbol, quantity, False, tag)
         if intent.order_type == "limit_day":
             return self.LimitOrder(symbol, quantity, intent.limit, False, tag)
         if intent.order_type == "stop_day":
@@ -617,6 +625,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             "entry_bar_fill": None if entry_fill is None else {
                 "price": entry_fill.price, "assumed": entry_fill.assumed, "reason": entry_fill.reason},
         }
+        if record.get("data_through") is not None:
+            # It works only in sessions after its entry's data date, as the entry did (ADR 0096).
+            self._orders[order_id]["data_through"] = record["data_through"]
         if early is not None:
             self._orders[order_id].update({k: early[k] for k in ("status", "fill_price", "fill_quantity", "fees", "events")})
         self._protective[ticker] = order_id
@@ -1000,8 +1011,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             hours = self.Securities[order_event.Symbol].Exchange.Hours
             executed_at = _as_datetime(hours.GetNextMarketOpen(_as_datetime(_as_date(self.Time)), False))
         elif fill_quantity and record["order_type"] == "moc":
-            # ADR 0096 rule 2: LEAN processes it at the next slice; it executed at the close of
-            # the session it was decided in.
+            # ADR 0096 rule 2: it executed at the close of the session it was decided in, an
+            # early close included (rule 3 dates the fill there).
             hours = self.Securities[order_event.Symbol].Exchange.Hours
             decided = _as_datetime(date.fromisoformat(record["submitted_for"]))
             executed_at = _as_datetime(hours.GetNextMarketClose(decided, False))
@@ -1040,6 +1051,14 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._restore_stop(record["symbol"], order_id)  # a sale ended with shares unsold
 
     def OnData(self, data):
+        self._ingest_slice(data)
+
+    def _ingest_slice(self, data):
+        """Record a slice's corporate actions, benchmark close and bars, once per slice: a
+        decision at the close takes its slice before OnData does (ADR 0096 rule 1)."""
+        if getattr(self, "_ingested_slice_time", None) == data.Time:
+            return
+        self._ingested_slice_time = data.Time
         self._record_corporate_actions(data)
         self._record_benchmark(data)
         has_bars = False

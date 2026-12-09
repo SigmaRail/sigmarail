@@ -1,10 +1,10 @@
 """Trade at the close (ADR 0096) in backtests: the decision at D's close on data through D.
 
 The runtime is driven with hand-built decision contexts, and the LEAN harness with
-``AlgorithmImports`` stubbed and LEAN's calls made by hand in the order LEAN makes them: D's
-bar and its resting-order scan, then the decision at D's close (a scheduled event runs only
-once its time is before a slice's), then the next slice's scan with D+1's bar. Lean-smoke runs
-the LEAN side.
+``AlgorithmImports`` stubbed and LEAN's calls made by hand in the order LEAN's backtest loop
+makes them in D's 16:00 step: the slice set and D's bar in the security cache, the
+resting-order scan, the scheduled decision (``realtime.SetTime``, before OnData), OnData, then
+the scan that fills market orders placed in the step. Lean-smoke runs the LEAN side.
 """
 
 from __future__ import annotations
@@ -124,9 +124,32 @@ def test_sessions_count_from_the_fill_session_not_the_decision_that_sees_it():
             fills=[(950, 100.0, D[2])])
     assert _read(skipped, "pos", "days_held") == 2
 
-    # A stop that sold during D[4] reads 0 at D[4]'s closing decision, 1 at the next.
+    # A stop that sold during D[5] reads 0 at D[5]'s closing decision.
     _decide(skipped, D[5], D[5], cash=100_000.0, closes={"SPY": 95.0}, fills=[(-950, 95.0, D[5])])
     assert _read(skipped, "sym", "days_since_exit") == 0
+
+
+def test_an_exit_and_an_add_at_the_close_read_one_session_at_the_next_decision():
+    """ADR 0096 rule 3 amendment: a market-on-close exit at D reads days_since_exit 1 at D+1.
+    A D entry reads sessions_since_entry 1 at D+1, so 0044's add recipe can add at D+1's close;
+    that add reads 1 at D+2 while days_held counts from the first entry."""
+    days = [D[2], D[3], D[4], D[5]]
+    exits = _runtime(_quiet(SPY_DOC), days)
+    _decide(exits, D[2], D[2])
+    _decide(exits, D[3], D[3], cash=5_000.0, held={"SPY": (950, 100.0)}, closes={"SPY": 101.0},
+            fills=[(950, 100.0, D[2])])
+    _decide(exits, D[4], D[4], cash=100_900.0, closes={"SPY": 101.0}, fills=[(-950, 101.0, D[3])])
+    assert _read(exits, "sym", "days_since_exit") == 1
+
+    adds = _runtime(_quiet(SPY_DOC), days)
+    _decide(adds, D[2], D[2])
+    _decide(adds, D[3], D[3], cash=5_000.0, held={"SPY": (950, 100.0)}, closes={"SPY": 101.0},
+            fills=[(950, 100.0, D[2])])
+    assert _read(adds, "pos", "sessions_since_entry") == 1  # >= 1: the add recipe passes at D+1
+    _decide(adds, D[4], D[4], cash=0.0, held={"SPY": (1000, 100.05)}, closes={"SPY": 102.0},
+            fills=[(50, 101.0, D[3])])
+    assert (_read(adds, "pos", "sessions_since_entry"), _read(adds, "pos", "days_held"),
+            _read(adds, "pos", "entry_date")) == (1, 2, "2024-12-02")
 
 
 # ----- the LEAN harness -------------------------------------------------------------------
@@ -149,7 +172,13 @@ def harness(monkeypatch):
     stub.OrderStatus = types.SimpleNamespace(New=0, Submitted=1, UpdateSubmitted=2, CancelPending=3,
                                              PartiallyFilled=4, Filled=5, Canceled=6, Invalid=7)
     stub.SplitType = types.SimpleNamespace(SplitOccurred=1, Warning=0)
-    stub.__all__ = ["QCAlgorithm", "FeeModel", "OrderStatus", "UpdateOrderFields", "SplitType"]
+
+    class _EquityFillModel:
+        def MarketFill(self, asset, order):
+            return "lean market fill"
+
+    stub.EquityFillModel = _EquityFillModel
+    stub.__all__ = ["QCAlgorithm", "FeeModel", "OrderStatus", "UpdateOrderFields", "SplitType", "EquityFillModel"]
     monkeypatch.setitem(sys.modules, "AlgorithmImports", stub)
     monkeypatch.delitem(sys.modules, "sigmarail_lab.v3.lean_algorithm", raising=False)
     module = importlib.import_module("sigmarail_lab.v3.lean_algorithm")
@@ -209,11 +238,14 @@ def _algorithm(harness, now):
     algorithm.Transactions = _Transactions()
     algorithm._package = types.SimpleNamespace(strategy={}, params={}, run_spec=types.SimpleNamespace(
         costs=types.SimpleNamespace(slippage_fraction=0.001, commission=lambda quantity: 1.0)))
-    algorithm._benchmark = {"symbol": "AAA", "closes": []}
+    algorithm._benchmark = {"symbol": "AAA", "closes": [], "corporate_actions": []}
     algorithm._orders, algorithm._protective, algorithm._invalid_orders = {}, {}, 0
     algorithm._decisions, algorithm._decided_sessions, algorithm._pending_splits = [], set(), {}
     algorithm._fills_since_decision, algorithm._corporate_actions = [], []
     algorithm._last_bars = {}
+    algorithm.CurrentSlice = None
+    algorithm.recorded = []  # the sessions OnData recorded state for
+    algorithm._record_session = lambda: algorithm.recorded.append(algorithm.Time.date())
     algorithm.Debug = algorithm.Log = lambda message: None
     algorithm._count_record_bytes = lambda *items: None
     algorithm._check_record_size = lambda: None
@@ -225,21 +257,35 @@ def _algorithm(harness, now):
             return types.SimpleNamespace(OrderId=len(algorithm.placed), Status=harness.OrderStatus.Submitted)
         return place
 
-    for name in ("MarketOnOpenOrder", "MarketOnCloseOrder", "LimitOrder", "StopMarketOrder", "StopLimitOrder"):
+    for name in ("MarketOrder", "MarketOnOpenOrder", "MarketOnCloseOrder", "LimitOrder", "StopMarketOrder",
+                 "StopLimitOrder"):
         setattr(algorithm, name, order(name))
     algorithm.contexts, algorithm.intents = [], []
     algorithm._decide = lambda context: algorithm.contexts.append(context) or list(algorithm.intents)
     return algorithm
 
 
+def _slice(at, bars=None, splits=None):
+    return types.SimpleNamespace(Time=at, Bars=_Keyed(bars or {}), Splits=_Keyed(splits or {}), Dividends=_Keyed())
+
+
 def _session_bar(algorithm, session, o, h, l, c):
-    """LEAN's slice for ``session``'s daily bar: the cache, then OnData's record of it."""
+    """LEAN's step at ``session``'s close: the slice is set and the bar is in the security's
+    cache, before the scan, the decision and OnData."""
+    algorithm.Time = _close(session)
     algorithm.bar = types.SimpleNamespace(EndTime=_close(session), Open=o, High=h, Low=l, Close=c)
-    algorithm._last_bars["AAA"] = Bar(session, o, h, l, c, 1e6)
+    lean_bar = types.SimpleNamespace(Time=datetime.combine(session, time(9, 30)), Open=o, High=h, Low=l, Close=c,
+                                     Volume=1e6)
+    algorithm.CurrentSlice = _slice(_close(session), {"sym-AAA": lean_bar})
+
+
+def _on_data(algorithm):
+    algorithm.OnData(algorithm.CurrentSlice)
 
 
 def _decide_at_close(algorithm, session, intents=()):
-    algorithm.Time = _close(session)
+    """The scheduled decision at the close: in the step, before OnData."""
+    assert algorithm.Time == _close(session)
     algorithm.intents = list(intents)
     algorithm._decide_session()
     return algorithm.contexts[-1]
@@ -256,43 +302,62 @@ def _fill_event(harness, order_id, quantity, price):
         FillPrice=price, OrderFee=types.SimpleNamespace(Value=types.SimpleNamespace(Amount=1.0)), Message="")
 
 
-def test_a_market_on_close_entry_fills_at_the_decision_sessions_close(harness):
-    """ADR 0096 rules 1-2: decided at D's close on D's bar; LEAN offers the order at the next
-    slice with D+1's bar, and it fills at D's stored close with the run's slippage."""
+def test_the_decision_at_the_close_reads_ds_bar_before_ondata(harness):
+    """ADR 0096 rule 1: LEAN fires the event before OnData; the decision takes D's slice, and
+    OnData doesn't record it twice."""
     algorithm = _algorithm(harness, _close(D[3]))
     _session_bar(algorithm, D[3], 99.0, 101.0, 98.0, 100.0)
-    context = _decide_at_close(algorithm, D[3], [OrderIntent("AAA", 10, "moc", tag="v3:e1")])
-    assert (context.session, context.data_through, context.bars["AAA"].close) == (D[3], D[3], 100.0)
-    assert algorithm.placed == [("MarketOnCloseOrder", ("sym-AAA", 10, False, "v3:e1"))]
-    record = algorithm._orders[1]
-    assert (record["data_through"], record["decision_close"]) == ("2024-12-03", 100.0)
+    context = _decide_at_close(algorithm, D[3])
+    assert algorithm._decisions == [] or not algorithm._decisions[-1]["skipped"]
+    assert context.data_through == D[3] and context.bars["AAA"] == Bar(D[3], 99.0, 101.0, 98.0, 100.0, 1e6)
+    assert algorithm._benchmark["closes"] == [{"session": "2024-12-03", "close": 100.0}]
+    _on_data(algorithm)
+    assert algorithm.recorded == [D[3]] and len(algorithm._benchmark["closes"]) == 1
 
-    _session_bar(algorithm, D[4], 104.0, 106.0, 103.0, 105.0)  # the next slice's bar
-    algorithm.Time = _close(D[4])
-    event = algorithm._close_fill(algorithm.security, _lean_order(harness, 1, 10))
+
+def test_a_market_on_close_entry_fills_at_the_decision_sessions_close(harness):
+    """ADR 0096 rule 2: sent as a LEAN market order at D's close and scanned in D's step, it
+    fills at D's close with the run's slippage, executed and dated at D's close."""
+    algorithm = _algorithm(harness, _close(D[3]))
+    _session_bar(algorithm, D[3], 99.0, 101.0, 98.0, 100.0)
+    _decide_at_close(algorithm, D[3], [OrderIntent("AAA", 10, "moc", tag="v3:e1")])
+    assert algorithm.placed == [("MarketOrder", ("sym-AAA", 10, False, "v3:e1"))]
+    record = algorithm._orders[1]
+    assert (record["order_type"], record["data_through"], record["decision_close"]) == ("moc", "2024-12-03", 100.0)
+    _on_data(algorithm)
+
+    event = algorithm._close_fill(algorithm.security, _lean_order(harness, 1, 10))  # the step's second scan
     assert (event.Status, event.FillQuantity, event.FillPrice) == (harness.OrderStatus.Filled, 10, pytest.approx(100.1))
     algorithm.OnOrderEvent(_fill_event(harness, 1, 10, event.FillPrice))
-    assert record["events"][-1]["time"] == "2024-12-03T16:00:00"  # executed at D's close
+    assert record["events"][-1]["time"] == "2024-12-03T16:00:00"
     assert algorithm._fills_since_decision[-1].session == D[3]
-    # LEAN offers it again before the next decision: no second fill.
-    assert algorithm._close_fill(algorithm.security, _lean_order(harness, 1, 10)).FillQuantity == 0
+    assert algorithm._close_fill(algorithm.security, _lean_order(harness, 1, 10)).FillQuantity == 0  # once
+
+
+def test_the_fill_model_sends_only_market_on_close_orders_to_the_close_fill(harness):
+    algorithm = _algorithm(harness, _close(D[3]))
+    algorithm._with_costs = lambda asset, order, fill: fill
+    algorithm._close_fill = lambda asset, order: "close fill"
+    algorithm._orders = {1: {"order_type": "moc"}, 2: {"order_type": "moo"}}
+    model = harness._daily_fill_model(algorithm)
+    assert model.MarketFill(algorithm.security, _lean_order(harness, 1, 10)) == "close fill"
+    assert model.MarketFill(algorithm.security, _lean_order(harness, 2, 10)) == "lean market fill"
+    assert model.MarketFill(algorithm.security, _lean_order(harness, 3, 10)) == "lean market fill"
 
 
 def test_a_market_on_close_entrys_attached_stop_rests_from_the_next_session(harness):
-    """ADR 0096 rule 5: the stop can't fill in the entry's own session."""
+    """ADR 0096 rule 5: the stop is placed when the entry fills in D's step and can't fill on
+    D's bar, even when D's low is under it."""
     algorithm = _algorithm(harness, _close(D[3]))
-    _session_bar(algorithm, D[3], 99.0, 101.0, 90.0, 100.0)  # D's low is below the stop
+    _session_bar(algorithm, D[3], 99.0, 101.0, 90.0, 100.0)
     _decide_at_close(algorithm, D[3], [OrderIntent("AAA", 10, "moc", tag="v3:e1", attach_stop=95.0)])
-    _session_bar(algorithm, D[4], 99.0, 100.0, 94.0, 96.0)
+    _on_data(algorithm)
     algorithm.Portfolio["sym-AAA"].Quantity = 10
     algorithm.OnOrderEvent(_fill_event(harness, 1, 10, 100.1))
     stop_id = algorithm._protective["AAA"]
     stop = algorithm._orders[stop_id]
-    assert (stop["entry_session"], stop["entry_bar_fill"]) == ("2024-12-03", None)
-    # Offered with D's bar (a slice before D+1's): the entry's own session, no fill.
-    algorithm.bar = types.SimpleNamespace(EndTime=_close(D[3]), Open=99.0, High=101.0, Low=90.0, Close=100.0)
+    assert (stop["entry_session"], stop["entry_bar_fill"], stop["data_through"]) == ("2024-12-03", None, "2024-12-03")
     assert algorithm._resting_fill(algorithm.security, _lean_order(harness, stop_id, -10, stop=95.0)).FillQuantity == 0
-    # D+1's bar reaches it: a plain sell stop, at the stop.
     _session_bar(algorithm, D[4], 99.0, 100.0, 94.0, 96.0)
     event = algorithm._resting_fill(algorithm.security, _lean_order(harness, stop_id, -10, stop=95.0))
     assert (event.FillQuantity, event.FillPrice) == (-10, 95.0)
@@ -306,6 +371,7 @@ def test_a_buy_stop_decided_at_the_close_rests_through_the_next_session(harness)
     assert algorithm.placed == [("StopMarketOrder", ("sym-AAA", 10, 102.0, False, "v3:e1"))]
     buy_stop = _lean_order(harness, 1, 10, stop=102.0)
     assert algorithm._resting_fill(algorithm.security, buy_stop).FillQuantity == 0  # not D's bar
+    _on_data(algorithm)
     _session_bar(algorithm, D[4], 101.0, 104.0, 100.0, 103.0)
     event = algorithm._resting_fill(algorithm.security, buy_stop)
     assert (event.FillQuantity, event.FillPrice) == (10, 102.0)
@@ -314,6 +380,7 @@ def test_a_buy_stop_decided_at_the_close_rests_through_the_next_session(harness)
     unfilled = _algorithm(harness, _close(D[3]))
     _session_bar(unfilled, D[3], 99.0, 101.0, 98.0, 100.0)
     _decide_at_close(unfilled, D[3], [OrderIntent("AAA", 10, "stop_day", tag="v3:e1", stop=102.0)])
+    _on_data(unfilled)
     _session_bar(unfilled, D[4], 100.0, 101.0, 99.0, 100.5)
     assert unfilled._resting_fill(unfilled.security, _lean_order(harness, 1, 10, stop=102.0)).FillQuantity == 0
     _decide_at_close(unfilled, D[4])
@@ -322,15 +389,15 @@ def test_a_buy_stop_decided_at_the_close_rests_through_the_next_session(harness)
 
 
 def test_an_exit_decided_at_the_close_sees_the_stop_that_sold_on_d(harness):
-    """ADR 0096 rule 5: the stop is judged on D's bar before the decision at D's close, which
-    sees the position sold and the stop's fill dated D."""
+    """ADR 0096 rule 5: the stop is judged on D's bar in the scan before the decision at D's
+    close, which sees the position sold and the stop's fill dated D."""
     algorithm = _algorithm(harness, _close(D[3]))
     algorithm.Portfolio["sym-AAA"].Quantity = 100
     algorithm._orders[7] = {
         "order_id": 7, "symbol": "AAA", "quantity": -100, "order_type": harness.PROTECTIVE_STOP, "tag": "",
-        "setup": None, "submitted_for": "2024-12-02", "status": "pending", "fill_price": None,
-        "fill_quantity": 0, "fees": 0.0, "events": [], "stop": 95.0, "entry_session": "2024-12-01",
-        "entry_bar_fill": None}
+        "setup": None, "submitted_for": "2024-12-02", "data_through": "2024-12-02", "status": "pending",
+        "fill_price": None, "fill_quantity": 0, "fees": 0.0, "events": [], "stop": 95.0,
+        "entry_session": "2024-12-01", "entry_bar_fill": None}
     algorithm._protective = {"AAA": 7}
     _session_bar(algorithm, D[3], 99.0, 100.0, 94.0, 97.0)  # D's low reaches the 95 stop
     event = algorithm._resting_fill(algorithm.security, _lean_order(harness, 7, -100, stop=95.0))
@@ -349,15 +416,17 @@ def test_a_split_between_d_and_d1_leaves_the_resting_order_to_leans_adjusted_pri
     algorithm = _algorithm(harness, _close(D[3]))
     _session_bar(algorithm, D[3], 101.0, 102.0, 99.0, 100.0)
     _decide_at_close(algorithm, D[3], [OrderIntent("AAA", 10, "limit_day", tag="v3:e1", limit=98.0)])
-    # LEAN's slice for the split at D+1's open: it doubles the shares and halves the order's price.
+    _on_data(algorithm)
+    # LEAN's split slice before D+1's bar: it doubles the shares and halves the order's price.
     split = types.SimpleNamespace(Type=harness.SplitType.SplitOccurred, SplitFactor=0.5, ReferencePrice=100.0)
-    algorithm.Portfolio["sym-AAA"].Quantity = 0
-    algorithm._record_corporate_actions(types.SimpleNamespace(Splits=_Keyed({"sym-AAA": split}), Dividends=_Keyed()))
+    algorithm.Time = datetime.combine(D[4], time(0, 0))
+    algorithm.OnData(_slice(algorithm.Time, splits={"sym-AAA": split}))
     _session_bar(algorithm, D[4], 50.5, 51.0, 48.5, 50.0)  # post-split
     event = algorithm._resting_fill(algorithm.security, _lean_order(harness, 1, 20, limit=49.0))
     assert (event.FillQuantity, event.FillPrice) == (20, 49.0)
     context = _decide_at_close(algorithm, D[4])
     assert context.splits == {"AAA": 2.0} and context.data_through == D[4]
+    assert context.bars["AAA"].close == 50.0
 
 
 def test_the_decision_time_follows_the_schedule_and_live_at_close_is_refused(harness):

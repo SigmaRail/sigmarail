@@ -681,11 +681,14 @@ class StrategyRuntime:
 
     @staticmethod
     def _fill_session(symbol: str, delta: int, fills: list[Fill], data_through: date) -> date:
-        """The session of the latest fill on the side of the net change (ADR 0096 rule 3
-        amendment): a market-on-close fill at D's close is in D, an order filled during D+1 in
-        D+1. A change no fill reports is dated at the data date."""
+        """The fill session of a net change (ADR 0096 rule 3 amendment): an entry or add is
+        dated by its first buy fill, an exit by the sell fill that ended it. A market-on-close
+        fill at D's close is in D, an order filled during D+1 in D+1. A change no fill reports
+        is dated at the data date."""
         sessions = [f.session for f in fills if f.symbol == symbol and (f.quantity > 0) == (delta > 0)]
-        return min(max(sessions), data_through) if sessions else data_through
+        if not sessions:
+            return data_through
+        return min(min(sessions) if delta > 0 else max(sessions), data_through)
 
     def _sessions_between(self, earlier: date, data_through: date) -> int:
         """Trading sessions from ``earlier`` to the data date, counted on the run's data dates,
