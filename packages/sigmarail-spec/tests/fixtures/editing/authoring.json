@@ -2523,10 +2523,10 @@
       "name": "last_trade_return",
       "type": "number",
       "basis": "none",
-      "description": "The return of this symbol's most recent closed trade, which runs from the buy that opens a position to the sale that leaves it flat: its sales minus its buys and every fee, divided by its buys, so 0.05 is a 5% gain. Unlike the position's return, it is a finished result. Unknown before the symbol's first close in the run.",
+      "description": "The return of this symbol's most recent closed trade, which runs from the buy that opens a position to the sale that leaves it flat: its sales minus its buys and every fee, divided by its buys, so 0.05 is a 5% gain. Unlike the position's return, it is a finished result. Unknown before the symbol's first close in the run, and unknown when the trade's fills aren't all known: shares bought or sold with no fill reported, or a position open before its fills were recorded.",
       "title": "Last trade's return",
       "unit": "fraction",
-      "meaning": "The return of this symbol's most recent closed trade, which runs from the buy that opens a position to the sale that leaves it flat: its sales minus its buys and every fee, divided by its buys, so 0.05 is a 5% gain. Unlike the position's return, it is a finished result. Unknown before the symbol's first close in the run."
+      "meaning": "The return of this symbol's most recent closed trade, which runs from the buy that opens a position to the sale that leaves it flat: its sales minus its buys and every fee, divided by its buys, so 0.05 is a 5% gain. Unlike the position's return, it is a finished result. Unknown before the symbol's first close in the run, and unknown when the trade's fills aren't all known: shares bought or sold with no fill reported, or a position open before its fills were recorded."
     },
     {
       "ns": "sym",
@@ -2753,10 +2753,10 @@
       "name": "loss_streak",
       "type": "number",
       "basis": "none",
-      "description": "Closed trades in a row, across all symbols and counting back from the latest, that lost money after fees. A trade runs from the buy that opens a position to the sale that leaves it flat. One that breaks even or gains resets it to 0. 0 before any trade closes. Not the trades table's count, which closes a trade at every sale.",
+      "description": "Closed trades in a row, across all symbols and counting back from the latest, that lost money after fees. A trade runs from the buy that opens a position to the sale that leaves it flat. One that breaks even or gains resets it to 0, and one whose result is unknown, because its fills aren't all known, leaves it as it was. 0 before any trade closes. Not the trades table's count, which closes a trade at every sale.",
       "title": "Losing trades in a row",
       "unit": "count",
-      "meaning": "Closed trades in a row, across all symbols and counting back from the latest, that lost money after fees. A trade runs from the buy that opens a position to the sale that leaves it flat. One that breaks even or gains resets it to 0. 0 before any trade closes. Not the trades table's count, which closes a trade at every sale."
+      "meaning": "Closed trades in a row, across all symbols and counting back from the latest, that lost money after fees. A trade runs from the buy that opens a position to the sale that leaves it flat. One that breaks even or gains resets it to 0, and one whose result is unknown, because its fills aren't all known, leaves it as it was. 0 before any trade closes. Not the trades table's count, which closes a trade at every sale."
     },
     {
       "ns": "cand",
