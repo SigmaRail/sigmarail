@@ -288,3 +288,38 @@ def test_a_fill_of_an_earlier_processs_entry_still_places_its_attached_stop(harn
     algorithm._ticker_of = lambda symbol: "AAA"
     algorithm.OnOrderEvent(event)
     assert protected == [("AAA", 95.0)]
+
+
+def _slipped_fill(harness, algorithm, order_type, quantity, slippage, bar, **prices):
+    """The fill event the fill model gives a resting order on ``bar``, with version 1 slippage."""
+    algorithm._orders = {1: _record(1, order_type, quantity, **prices)}
+    algorithm.UtcTime = "now"
+    harness.OrderEvent = lambda order, time, fee: types.SimpleNamespace(
+        Status=None, FillQuantity=0, FillPrice=0.0, Message="")
+    harness.OrderFee = types.SimpleNamespace(Zero=0)
+    order = types.SimpleNamespace(Id=1, Status=1, Quantity=quantity, StopPrice=prices.get("stop"),
+                                  LimitPrice=prices.get("limit"))
+    lean_bar = types.SimpleNamespace(EndTime=datetime(2025, 6, 3, 16), Open=bar.open, High=bar.high,
+                                     Low=bar.low, Close=bar.close)
+    slip = types.SimpleNamespace(GetSlippageApproximation=lambda asset, order: slippage)
+    asset = types.SimpleNamespace(GetLastData=lambda: lean_bar, SlippageModel=slip)
+    return algorithm._resting_fill(asset, order)
+
+
+@pytest.mark.parametrize(("order_type", "quantity", "bar", "prices", "slippage", "expected"), [
+    # A limit buy that opens 0.50 under its 100 limit slips 1.00, but only as far as the limit.
+    ("limit_day", 100, DailyBar(99.5, 101, 98, 100), {"limit": 100.0}, 1.0, 100.0),
+    # Slippage that stays inside the limit is kept.
+    ("limit_day", 100, DailyBar(99.0, 101, 98, 100), {"limit": 100.0}, 0.25, 99.25),
+    # A limit sell that opens above its limit gets at least the limit.
+    ("limit_day", -100, DailyBar(100.5, 102, 99, 101), {"limit": 100.0}, 1.0, 100.0),
+    # A stop-limit filled at a 100.80 open, inside its 101 limit, slips only to the limit.
+    ("stop_limit_day", 100, DailyBar(100.8, 102, 99, 101), {"stop": 100.0, "limit": 101.0}, 0.5, 101.0),
+    # Stop fills stay uncapped.
+    ("stop_day", 100, DailyBar(100.8, 102, 99, 101), {"stop": 100.0}, 0.5, 101.3),
+])
+def test_version_1_slippage_never_moves_a_limit_fill_past_its_limit(harness, order_type, quantity, bar, prices,
+                                                                     slippage, expected):
+    """ADR 0087 rules 2, 3 and 6."""
+    event = _slipped_fill(harness, _algorithm(harness), order_type, quantity, slippage, bar, **prices)
+    assert event.FillPrice == pytest.approx(expected)

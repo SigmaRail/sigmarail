@@ -114,6 +114,25 @@ def test_a_fill_is_capped_slipped_and_charged_as_the_expressions_say(harness):
     assert algorithm._fee_for(5) == pytest.approx(1.0 + 0.0000278 * 200 * 100)
 
 
+@pytest.mark.parametrize(("quantity", "limit", "fill_model_price", "expected"), [
+    (100, 100.0, 99.95, 100.0),    # 10 bps on a 99.95 buy would be 100.05; the limit caps it
+    (100, 100.0, 99.0, 99.099),    # inside the limit, slippage stays
+    (-100, 100.0, 100.05, 100.0),  # a sell gets at least its limit
+])
+def test_expression_slippage_never_moves_a_limit_fill_past_its_limit(harness, quantity, limit, fill_model_price,
+                                                                      expected):
+    """ADR 0087 rules 2 and 4: the cap comes before commission and fees, which read fill_price."""
+    algorithm = _algorithm(harness, {**V2, "max_fill_quantity": lit(1_000_000)})
+    algorithm._orders = {5: {"order_type": "limit_day"}}
+    event = types.SimpleNamespace(FillQuantity=quantity, FillPrice=fill_model_price, Status=5)
+    order = types.SimpleNamespace(Id=5, Quantity=quantity, LimitPrice=limit)
+    filled = algorithm._with_costs(types.SimpleNamespace(Symbol="sym-AAA"), order, event)
+    assert filled.FillPrice == pytest.approx(expected)
+    costs = algorithm._fill_costs[5]
+    assert costs["slippage_bps"] == 10
+    assert costs["slippage"] == pytest.approx(abs(expected - fill_model_price) * abs(quantity))
+
+
 def test_a_failing_cost_stops_the_run_with_a_partial_artifact_naming_term_and_symbol(harness, monkeypatch):
     algorithm = _algorithm(harness, {**V2, "fees": lit(-1)})
     written = []
