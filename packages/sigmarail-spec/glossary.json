@@ -50,11 +50,12 @@
     {
       "id": "slot",
       "term": "Slot",
-      "definition": "One of the five steps a stock passes through each time the strategy decides, once per trading day before the open. Each slot reads what the one before it handed on and may take only its own actions. What a slot does on its own, beyond its rules, is listed with the slot.",
+      "definition": "One of the five steps a stock passes through each time the strategy decides, once per trading day, when the strategy decides. Each slot reads what the one before it handed on and may take only its own actions. What a slot does on its own, beyond its rules, is listed with the slot.",
       "records": [
         "0006",
         "0054",
-        "0081"
+        "0081",
+        "0096"
       ],
       "fields": [],
       "see_also": [
@@ -408,10 +409,11 @@
     {
       "id": "stop",
       "term": "Stop",
-      "definition": "A price stored on a position, below which you mean to sell, in raw prices. Without an attached stop it is a note, not a broker order: a Risk rule compares the previous close with it, and the sale fills at the next open, often below the stop. If the entry carried an attached stop (Execution), a sell stop rests at the broker, can fill during the day, and moves to each later stop from the next session.",
+      "definition": "A price stored on a position, below which you mean to sell, in raw prices. Without an attached stop it is a note, not a broker order: a Risk rule compares the latest close with it and sells. Under Trade at the open the sale fills at the next open, often below the stop; under Trade at the close a market order at the close sells at that close. If the entry carried an attached stop (Execution), a sell stop rests at the broker, can fill during the day, and moves to each later stop from the next session.",
       "records": [
         "0015",
-        "0028"
+        "0028",
+        "0096"
       ],
       "fields": [
         "pos.stop",
@@ -424,7 +426,7 @@
         "raw_price",
         "daily_bar_fill"
       ],
-      "example": "RBRK's stop was $92.82. It closed at $87.55, below the stop, so r0 sold it at the next open, at $87.51."
+      "example": "Under Trade at the open: RBRK's stop was $92.82. It closed at $87.55, below the stop, so r0 sold it at the next open, at $87.51."
     },
     {
       "id": "entry_stop",
@@ -547,10 +549,11 @@
     {
       "id": "daily_bar_fill",
       "term": "How a daily bar fills an order",
-      "definition": "A backtest fills orders against each session's open, high, low and close. A market order fills at the open. A buy limit fills when the low reaches the limit; a buy stop fills when the high reaches the stop, or at the open if the stock gaps past it, which is worse. A sell stop the stock gaps below fills at the open. Slippage then moves each fill against you.",
+      "definition": "A backtest fills orders against each session's open, high, low and close. A market order fills at the open or, under Trade at the close, at the close. A buy limit fills when the low reaches the limit; a buy stop fills when the high reaches the stop, or at the open if the stock gaps past it, which is worse. A sell stop the stock gaps below fills at the open. Slippage then moves each fill against you.",
       "records": [
         "0028",
-        "0046"
+        "0046",
+        "0096"
       ],
       "fields": [
         "order"
@@ -581,10 +584,11 @@
     {
       "id": "decision",
       "term": "Decision",
-      "definition": "One run of the five slots. SigmaRail decides 30 minutes before each session's open, on data through the previous close. A market order fills at that open; a limit or stop order works through the session and expires unfilled at its close. Each data date gets at most one decision.",
+      "definition": "One run of the five slots. When it happens is the strategy's schedule. Under Trade at the open it decides 30 minutes before the session's open, on data through the previous close; a market order fills at that open, and a limit or stop order works through that session and expires unfilled at its close. Under Trade at the close it decides at the session's close, on data through that close; a market order at the close fills at that close, and a limit or stop order works through the next session. Each data date gets at most one decision.",
       "records": [
         "0015",
-        "0042"
+        "0042",
+        "0096"
       ],
       "fields": [],
       "see_also": [
