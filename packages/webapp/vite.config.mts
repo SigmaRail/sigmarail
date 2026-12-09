@@ -1,5 +1,5 @@
 import dns from 'dns';
-import { execFileSync } from 'child_process';
+import { execFile, execFileSync } from 'child_process';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
@@ -31,33 +31,51 @@ export default defineConfig(({ mode }): UserConfig => {
     branch: env.SIGMARAIL_BUILD_BRANCH || git(['branch', '--show-current']),
     source_tree: env.SIGMARAIL_BUILD_TREE || git(['rev-parse', '--show-toplevel']),
   };
+  // The running build's identity, at /runtime/identity on the dev server and on preview (#734):
+  // Studio's top bar reads it on every page load, so it never blocks the server (no execFileSync).
+  const runIdentityCommand = (command: string, args: string[], timeout?: number) =>
+    new Promise<string>((resolve, reject) => {
+      execFile(command, args, { cwd: __dirname, encoding: 'utf8', timeout }, (error, stdout) =>
+        error ? reject(error) : resolve(String(stdout).trim()),
+      );
+    });
+  const runtimeIdentityHandler = (server: any) => async (_request: any, response: any) => {
+    const address = server.httpServer?.address();
+    let tailscale: unknown = { status: 'unavailable' };
+    try {
+      tailscale = JSON.parse(await runIdentityCommand('tailscale', ['serve', 'status', '--json'], 1500));
+    } catch (error) {
+      tailscale = { status: 'unavailable', detail: error instanceof Error ? error.message : 'command failed' };
+    }
+    // The dev server serves the files as they are now, so its revision is read now, not at start.
+    const live = { ...buildIdentity };
+    if (!env.SIGMARAIL_BUILD_REVISION) live.revision = await runIdentityCommand('git', ['rev-parse', 'HEAD'], 5000).catch(() => live.revision);
+    if (!env.SIGMARAIL_BUILD_BRANCH) live.branch = await runIdentityCommand('git', ['branch', '--show-current'], 5000).catch(() => live.branch);
+    let dirty: boolean | undefined;
+    try {
+      dirty = Boolean(await runIdentityCommand('git', ['status', '--porcelain', '--untracked-files=no'], 5000));
+    } catch {
+      dirty = undefined;
+    }
+    response.statusCode = 200;
+    response.setHeader('Content-Type', 'application/json');
+    response.setHeader('Cache-Control', 'no-store');
+    response.end(JSON.stringify({
+      service: 'sigmarail-ui',
+      ...live,
+      dirty,
+      process: { pid: process.pid, cwd: process.cwd(), port: typeof address === 'object' && address ? address.port : null },
+      browser_origin: env.SIGMARAIL_RUNTIME_BROWSER_ORIGIN || null,
+      tailscale,
+    }));
+  };
   const runtimeIdentityPlugin = {
     name: 'sigmarail-runtime-identity',
+    configureServer(server: any) {
+      server.middlewares.use('/runtime/identity', runtimeIdentityHandler(server));
+    },
     configurePreviewServer(server: any) {
-      server.middlewares.use('/runtime/identity', (_request: any, response: any) => {
-        const address = server.httpServer.address();
-        let tailscale: unknown = { status: 'unavailable' };
-        try {
-          tailscale = JSON.parse(execFileSync('tailscale', ['serve', 'status', '--json'], {
-            cwd: __dirname,
-            encoding: 'utf8',
-            timeout: 1500,
-          }));
-        } catch (error) {
-          tailscale = { status: 'unavailable', detail: error instanceof Error ? error.message : 'command failed' };
-        }
-        response.statusCode = 200;
-        response.setHeader('Content-Type', 'application/json');
-        response.setHeader('Cache-Control', 'no-store');
-        response.end(JSON.stringify({
-          service: 'sigmarail-ui',
-          ...buildIdentity,
-          dirty: Boolean(git(['status', '--porcelain', '--untracked-files=no'])),
-          process: { pid: process.pid, cwd: process.cwd(), port: typeof address === 'object' && address ? address.port : null },
-          browser_origin: env.SIGMARAIL_RUNTIME_BROWSER_ORIGIN || null,
-          tailscale,
-        }));
-      });
+      server.middlewares.use('/runtime/identity', runtimeIdentityHandler(server));
     },
   };
 
