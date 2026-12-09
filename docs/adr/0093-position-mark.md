@@ -20,7 +20,7 @@
 
 The 8-week rule is the clearest case of a decision that depends on what happened earlier in the trade, not on today's facts. "Up 20% within 15 sessions" stops being true after session 15, but the hold it triggers lasts 40. With the mark it is two rules:
 - `pos.days_held <= 15 and pos.return >= 0.20` → `set_mark` with `sessions: 40 − pos.days_held`, `once: position`. `pos.days_held` counts sessions from the first entry, so an add doesn't restart it, as it would `pos.sessions_since_entry`.
-- The profit-taking rule adds `pos.mark_sessions_left = 0 and pos.days_held > 15` to its condition. The second term covers the decision the mark is set on, when the mark isn't yet readable to rules in the same pass; it is also the method's own boundary (a 20% gain after session 15 is ordinary profit-taking). The stop and protective-exit rules don't read the mark, so they still apply.
+- The profit-taking rule adds `pos.mark_sessions_left = 0 and not (pos.days_held <= 15 and pos.return >= 0.20)` to its condition, repeating the mark's trigger. The second term covers the decision the mark is set on, when the mark isn't yet readable to rules in the same pass. It is exact at any profit level, so an earlier profit-take (+15%, or 2R) still runs within the first 15 sessions. When profit-taking starts at +20% or more, it reduces to `pos.days_held > 15`. The stop and protective-exit rules don't read the mark, so they still apply.
 
 Rejected alternatives:
 - **A fact such as "the highest return within the first 15 sessions":** the Risk reviewer found that it needs a parameterised operator or a method-specific field (#761 step 3). The mark is general: "remember that X happened, for N sessions".
@@ -36,5 +36,5 @@ Rejected alternatives:
   - a mark set in one pass, unseen by that pass, seen by a later pass and by the next decision;
   - a mark not extended while in force;
   - a mark cleared on close.
-- **Teaching:** the Risk profile (0090) adds the mark as a capability, with the 8-week rule and its `pos.days_held > 15` guard on the profit-taking rule as its example. The mark gates only the rules that read it; stops and protective exits still run.
+- **Teaching:** the Risk profile (0090) adds the mark as a capability, with the 8-week rule as its example, including the profit-taking rule's guard that repeats the mark's trigger. The mark gates only the rules that read it; stops and protective exits still run.
 - **Unchanged:** `cooldown`, `pause_entries`, and `once`.
