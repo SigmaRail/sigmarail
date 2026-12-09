@@ -292,6 +292,12 @@ describe("Learn below 900px (#849)", () => {
     expect(screen.getByRole("dialog", { name: "Once" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Back to the previous explanation" }));
     expect(screen.getByRole("dialog", { name: "Priority" })).toBeInTheDocument();
+    // 44px touch targets: one height class each, so none competes (#849 review).
+    for (const name of ["Back to the previous explanation", "Forward to the next explanation", "Close"]) {
+      const classes = screen.getByRole("button", { name }).className.split(/\s+/);
+      expect(classes.filter((c) => /^h-\d/.test(c))).toEqual(["h-11"]);
+      expect(classes).toContain("w-11");
+    }
   });
 });
 

@@ -71,6 +71,10 @@ function lockScroll(): () => void {
   };
 }
 
+/** The modal's ←/→: 44×44 touch targets like × (#849 review); its own class, so no height competes. */
+const arrowButton =
+  "inline-flex h-11 w-11 items-center justify-center rounded border border-line bg-surface text-[12px] text-ink hover:bg-surface-sunk disabled:cursor-not-allowed disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent";
+
 const FOCUSABLE = 'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
 /** The element itself when it can take focus, else a control inside it (#850 review item 6). */
@@ -172,10 +176,10 @@ export function LearnModal() {
             </p>
           ) : (
             <>
-              <button type="button" className={cn(navButton, "h-11 w-11 justify-center px-0")} onClick={learn.back} disabled={!learn.canBack} aria-label="Back to the previous explanation">
+              <button type="button" className={arrowButton} onClick={learn.back} disabled={!learn.canBack} aria-label="Back to the previous explanation">
                 ←
               </button>
-              <button type="button" className={cn(navButton, "h-11 w-11 justify-center px-0")} onClick={learn.forward} disabled={!learn.canForward} aria-label="Forward to the next explanation">
+              <button type="button" className={arrowButton} onClick={learn.forward} disabled={!learn.canForward} aria-label="Forward to the next explanation">
                 →
               </button>
             </>
