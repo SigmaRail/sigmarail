@@ -92,7 +92,8 @@ def sell_stop(stop: float, bar: DailyBar) -> Fill | None:
 ENTRY_ORDER_TYPES = ("moo", "limit_day", "stop_day", "stop_limit_day")
 
 
-def attached_stop_in_entry_bar(stop: float, entry_at_open: bool, bar: DailyBar, entry_order_type: str) -> Fill | None:
+def attached_stop_in_entry_bar(stop: float, entry_at_open: bool, bar: DailyBar,
+                               entry_order_type: str | None) -> Fill | None:
     """The protective stop attached to an entry, judged on the bar the entry filled in.
 
     ``entry_at_open`` comes from the entry's fill judgement (``Fill.at_open``, or a market-on-open
@@ -102,8 +103,10 @@ def attached_stop_in_entry_bar(stop: float, entry_at_open: bool, bar: DailyBar, 
     reached the limit on its way down; an attached stop at or above the limit is marketable
     once the entry fills. So only a ``stop`` or ``stop_limit`` entry leaves the order unknown
     (ADR 0028 rule 4, amended #818). The price is the same either way; only ``assumed`` differs.
+    ``None`` is an entry of unknown type (an order with no record, #224): like a ``stop``
+    entry, it leaves the order unknown.
     """
-    if entry_order_type not in ENTRY_ORDER_TYPES:
+    if entry_order_type is not None and entry_order_type not in ENTRY_ORDER_TYPES:
         raise ValueError(f"unknown entry order type {entry_order_type!r}; expected one of {ENTRY_ORDER_TYPES}")
     if bar.low > stop:
         return None

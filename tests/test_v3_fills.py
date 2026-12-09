@@ -177,3 +177,8 @@ def test_the_open_or_a_single_trigger_decides_without_assuming(b, expected):
 
 def test_neither_reached_keeps_the_position():
     assert sell_stop_and_limit(90.0, 110.0, bar(100, 105, 95, 101)) is None
+
+
+def test_an_entry_of_unknown_type_during_the_session_is_assumed_to_stop_out():
+    fill = attached_stop_in_entry_bar(96.0, entry_at_open=False, bar=bar(98, 101, 95, 99), entry_order_type=None)
+    assert (fill.price, fill.assumed) == (96.0, True)
