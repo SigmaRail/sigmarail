@@ -21,30 +21,6 @@
       ],
       "no_match": "not included",
       "question": "Which stocks are eligible today?",
-      "fixed": [
-        {
-          "id": "exclude_wins",
-          "text": "A row any matching rule excludes is left out, even if another includes it. A query row left out reads row.in_universe false in later slots.",
-          "records": [
-            "0081"
-          ]
-        },
-        {
-          "id": "holding_keeps_row",
-          "text": "A holding the query no longer returns keeps its row, with row.in_universe false, so later slots can still read it.",
-          "records": [
-            "0013"
-          ]
-        },
-        {
-          "id": "leaving_sells_nothing",
-          "text": "A stock leaving the universe sells nothing: a holding stays until a Portfolio or Risk rule sells it, or its attached stop fills.",
-          "records": [
-            "0013",
-            "0081"
-          ]
-        }
-      ],
       "profile": {
         "titles": {
           "does": "What Universe does",
@@ -238,22 +214,6 @@
       ],
       "no_match": "no new insight",
       "question": "Which stocks show a setup today?",
-      "fixed": [
-        {
-          "id": "insight_lifetime",
-          "text": "An insight lives period_days decisions, rounded half to even (2.5 gives 2), at least one, counting the one that made it; it carries over until then, even if the symbol leaves the universe, and when it ends nothing is sold. While it lives, the stock stays a Portfolio candidate even on sessions the setup no longer holds.",
-          "records": [
-            "0081"
-          ]
-        },
-        {
-          "id": "insight_replaced",
-          "text": "A new insight for the same symbol replaces the live one.",
-          "records": [
-            "0040"
-          ]
-        }
-      ],
       "profile": {
         "titles": {
           "does": "What Alpha does",
@@ -460,43 +420,6 @@
       ],
       "no_match": "no change to the position or working orders",
       "question": "How much of each stock should you hold?",
-      "fixed": [
-        {
-          "id": "allocation_order",
-          "text": "Allocation keeps holdings first, then adds new candidates in Candidate order. Ties go to the ticker that comes first A–Z. Limits only restrain new buying: allocation never sells a holding down to a limit.",
-          "records": [
-            "0013"
-          ]
-        },
-        {
-          "id": "raise_order",
-          "text": "A raise to a holding comes after the other holdings and before new candidates. It doesn't count against max_positions.",
-          "records": [
-            "0044"
-          ]
-        },
-        {
-          "id": "unknown_sort_last",
-          "text": "A candidate whose sort value is unknown goes after every known one.",
-          "records": [
-            "0081"
-          ]
-        },
-        {
-          "id": "max_weight_clip",
-          "text": "A target above max_weight is cut to max_weight (clip), not skipped.",
-          "records": [
-            "0073"
-          ]
-        },
-        {
-          "id": "overflow_skip_rest",
-          "text": "With overflow skip, the first new candidate that doesn't fit the room left is skipped, and so is every candidate after it, even smaller ones.",
-          "records": [
-            "0013"
-          ]
-        }
-      ],
       "profile": {
         "titles": {
           "does": "What Portfolio does",
@@ -778,36 +701,6 @@
       ],
       "no_match": "no change",
       "question": "Which positions should you cut or protect, and should new buying pause?",
-      "fixed": [
-        {
-          "id": "exit_fraction_scales",
-          "text": "exit_fraction f multiplies the Portfolio's new target weight by 1 − f. With no new weight, with a share target or without a price, it sells floor(shares × f) of the share target or the position. A full Portfolio exit stays full. Several fractions apply in rule order.",
-          "records": [
-            "0081"
-          ]
-        },
-        {
-          "id": "set_stop_reruns",
-          "text": "Rules in one pass all read the stop as it stood when the pass started; when several set a stop, the last one applied wins. When set_stop changes a stop, the Risk rules not yet matched run again on it; a rule matches at most once per decision.",
-          "records": [
-            "0081"
-          ]
-        },
-        {
-          "id": "paused_entries_dropped",
-          "text": "While entries are paused, targets that open a position are dropped. Exits still run.",
-          "records": [
-            "0033"
-          ]
-        },
-        {
-          "id": "pause_from_setting_decision",
-          "text": "A pause applies from the decision that sets it: new entries are dropped and a raise is held at the current weight.",
-          "records": [
-            "0081"
-          ]
-        }
-      ],
       "profile": {
         "titles": {
           "does": "What Risk does",
@@ -1073,50 +966,6 @@
       ],
       "no_match": "not runnable: every target must match a rule",
       "question": "How does each change reach the market?",
-      "fixed": [
-        {
-          "id": "whole_shares",
-          "text": "A weight target becomes whole shares, rounded down: weight × equity ÷ the data date's close. The order fills at a later price, so a gap at the open changes its cost. Buying power is checked only at submission, at that close, so a gap-up buy still fills in full and cash can dip below zero.",
-          "records": [
-            "0081"
-          ]
-        },
-        {
-          "id": "resting_order_sizing",
-          "text": "A weight target placed as a stop or limit order is sized at its stop or limit price instead.",
-          "records": [
-            "0028"
-          ]
-        },
-        {
-          "id": "side_changed",
-          "text": "If that sizing gives zero shares or the other side, no order is placed; the decision record marks it side_changed.",
-          "records": [
-            "0050"
-          ]
-        },
-        {
-          "id": "unsized",
-          "text": "A weight target other than 0 for a symbol with no close for the data date isn't placed; the decision record marks it unsized. Exits and share targets are placed without a price.",
-          "records": [
-            "0042"
-          ]
-        },
-        {
-          "id": "first_order_wins",
-          "text": "When several rules match a target, only the first order, in priority order, is placed.",
-          "records": [
-            "0072"
-          ]
-        },
-        {
-          "id": "pending_order_skipped",
-          "text": "A symbol with an order still open at the broker gets no new order. In a backtest every order ends before the next decision, so this happens only live; an attached stop doesn't count.",
-          "records": [
-            "0081"
-          ]
-        }
-      ],
       "profile": {
         "titles": {
           "does": "What Execution does",

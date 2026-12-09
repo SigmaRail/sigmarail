@@ -180,11 +180,8 @@ def v3_authoring() -> dict[str, Any]:
                 "namespaces": sorted(SLOT_RULES[slot].namespaces),
                 "actions": sorted(SLOT_RULES[slot].actions),
                 "no_match": SLOT_RULES[slot].no_match,
-                # ADR 0054 rule 1 and ADR 0081: the slot's question and what runs in it on its own.
+                # ADR 0054 rule 1: the slot's question.
                 "question": SLOT_RULES[slot].question,
-                "fixed": [
-                    {"id": f.id, "text": f.text, "records": list(f.records)} for f in SLOT_RULES[slot].fixed
-                ],
                 # ADR 0090: what the slot does, what its rules can use and do, and what comes out.
                 "profile": profile_json(SLOT_RULES[slot].profile, slot) if SLOT_RULES[slot].profile else None,
             }

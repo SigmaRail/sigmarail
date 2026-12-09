@@ -1,6 +1,6 @@
 # Start here to write a version 3 strategy (kind sigmarail.strategy, version 3). Returns everything a document can
 # contain: the five slots and the actions each allows, expression nodes, and fields with their types and descriptions.
-# Each slot also gives the question it answers and what SigmaRail does in it on its own (fixed), each with its records.
+# Each slot also gives the question it answers and its profile: what it does, what its rules can use, its capabilities and outputs with their records, and how its rules run.
 # Read guide first: a minimal runnable document, an outline of every position (literal or expression, and the
 # namespaces an expression there may read), what each namespace holds, and the irId rules for Save.
 # The version 3 tools, in order: GetSigmaRailStrategyAuthoring -> ValidateSigmaRailStrategy -> SaveSigmaRailStrategy

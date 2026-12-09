@@ -96,14 +96,11 @@ def test_field_and_namespace_text_comes_from_the_spec():
     assert {t["ns"] for t in served["namespaces"]} >= {ns for slot in served["slots"] for ns in slot["namespaces"]}
 
 
-def test_slot_question_and_fixed_behaviours_come_from_the_spec():
-    """ADR 0081: each slot's question and fixed behaviours are the Spec's, with their records."""
+def test_slot_question_comes_from_the_spec():
+    """ADR 0054 rule 1: each slot's question is the Spec's."""
     served = {s["slot"]: s for s in strategy_authoring()["slots"]}
     for slot, rules in SLOT_RULES.items():
         assert served[slot]["question"] == rules.question
-        assert [(f["id"], f["text"], f["records"]) for f in served[slot]["fixed"]] == [
-            (f.id, f.text, list(f.records)) for f in rules.fixed
-        ]
 
 
 @pytest.mark.parametrize(("position", "place"), [
