@@ -37,6 +37,8 @@ export type SpecSlotText = {
 };
 
 export type SpecTeaching = {
+  /** Group field text by suffix; `{by}` in it names the group field (ADR 0082 `group_fields.suffix_text`). */
+  groupFields?: Record<string, SpecText>;
   fields?: SpecFieldText[];
   actions?: SpecActionText[];
   namespaces?: SpecNamespaceText[];
@@ -91,7 +93,24 @@ export function learnContentFromSpec(spec: SpecTeaching): LearnContent {
       related: [...(g.see_also ?? []).map((id) => `glossary:${id}`), ...(g.fields ?? []).map((f) => (f.includes(".") ? `field:${f}` : `action:${f}`))],
     });
   }
-  return { topics };
+  return { topics, groupFields: spec.groupFields };
+}
+
+/**
+ * A topic by id. A group field `field:grp.<by>_<suffix>` is made from its suffix's text, with
+ * `{by}` read as the field the strategy groups by, such as `sector`.
+ */
+export function findTopic(content: LearnContent, id: string): LearnTopic | undefined {
+  const known = content.topics[id];
+  if (known || !content.groupFields || !id.startsWith("field:grp.")) return known;
+  const name = id.slice("field:grp.".length);
+  for (const [suffix, text] of Object.entries(content.groupFields)) {
+    if (!name.endsWith(`_${suffix}`) || name.length <= suffix.length + 1) continue;
+    const by = name.slice(0, -(suffix.length + 1));
+    const fill = (value?: string) => value?.split("{by}").join(by);
+    return textTopic(id, `grp.${name}`, { title: fill(text.title), unit: text.unit, meaning: fill(text.meaning) });
+  }
+  return undefined;
 }
 
 /** Plain slot names, kept here until the Spec serves a slot title. */
@@ -110,7 +129,15 @@ const SLOT_TITLES: Record<string, string> = {
  * `description` and the action `doc`, and a slot it serves no text for gets no topic.
  */
 export function specTeachingFromAuthoring(authoring: V3Authoring): SpecTeaching {
+  const served = authoring as V3Authoring & { group_fields?: { suffix_text?: Record<string, SpecText> } };
+  const modelFields = (["allocation", "schedule", "param", "rule"] as const).flatMap((model) =>
+    (authoring[model]?.fields ?? [])
+      .filter((f) => f.title || f.meaning)
+      .map((f) => ({ model, name: f.name, title: f.title, unit: f.unit, meaning: f.meaning })),
+  );
   return {
+    groupFields: served.group_fields?.suffix_text,
+    models: modelFields,
     slots: (authoring.slots ?? [])
       .filter((s) => s.question || s.fixed?.length)
       .map((s) => ({
@@ -138,5 +165,8 @@ export function specTeachingFromAuthoring(authoring: V3Authoring): SpecTeaching 
 
 /** Merges content; later content wins for the same topic id. */
 export function mergeLearnContent(...contents: (LearnContent | null | undefined)[]): LearnContent {
-  return { topics: Object.assign({}, ...contents.map((c) => c?.topics ?? {})) };
+  return {
+    topics: Object.assign({}, ...contents.map((c) => c?.topics ?? {})),
+    groupFields: Object.assign({}, ...contents.map((c) => c?.groupFields ?? {})),
+  };
 }

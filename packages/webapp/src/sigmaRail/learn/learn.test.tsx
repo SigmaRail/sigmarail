@@ -4,7 +4,7 @@ import { Learnable } from "./Learnable";
 import { LearnProvider, useLearn } from "./LearnProvider";
 import { LearnSurface } from "./LearnSurface";
 import { LearnButton } from "./LearnButton";
-import { learnContentFromSpec, mergeLearnContent, specTeachingFromAuthoring, type SpecTeaching } from "./specContent";
+import { findTopic, learnContentFromSpec, mergeLearnContent, specTeachingFromAuthoring, type SpecTeaching } from "./specContent";
 import { exampleWalkTour, toursWithText } from "./tours";
 import type { LearnTour } from "./types";
 import type { V3Authoring } from "../components/strategyV3/v3Document";
@@ -130,6 +130,44 @@ describe("Spec content (ADR 0081–0083 shapes)", () => {
     expect(topics["field:pos.stop"]).toMatchObject({ title: "Stop", line: "Unit: price", definition: "M-stop" });
     expect(topics["action:set_stop"]).toMatchObject({ title: "Set the stop", definition: "M-set_stop" });
     expect(topics["action:set_stop.price"]).toMatchObject({ title: "Stop price", definition: "M-price", related: ["action:set_stop"] });
+  });
+
+  it("makes a group field's topic from its suffix's text, reading {by} as the group field (P-2)", () => {
+    const authoring = {
+      fields: [],
+      actions: [],
+      group_fields: {
+        ns: "grp",
+        suffixes: ["positions", "weight"],
+        suffix_text: {
+          positions: { title: "Holdings in the group ({by})", unit: "count", meaning: "How many in this symbol's {by} group." },
+          weight: { title: "Group weight ({by})", unit: "fraction", meaning: "W-{by}" },
+        },
+      },
+    } as unknown as V3Authoring;
+    const content = learnContentFromSpec(specTeachingFromAuthoring(authoring));
+    expect(findTopic(content, "field:grp.sector_positions")).toMatchObject({
+      title: "Holdings in the group (sector)",
+      line: "Unit: count",
+      definition: "How many in this symbol's sector group.",
+    });
+    expect(findTopic(content, "field:grp.industry_group_weight")).toMatchObject({ title: "Group weight (industry_group)", definition: "W-industry_group" });
+    expect(findTopic(content, "field:grp.positions")).toBeUndefined();
+    expect(findTopic(content, "field:pos.weight")).toBeUndefined();
+  });
+
+  it("reads the served model field text: allocation, schedule, param and rule", () => {
+    const authoring = {
+      fields: [],
+      actions: [],
+      allocation: { fields: [{ name: "max_positions", required: true, kind: "expr", title: "Most positions", unit: "count", meaning: "M-max" }, { name: "bare", required: false, kind: "expr" }] },
+      schedule: { fields: [{ name: "minutes", required: true, kind: "expr", title: "Minutes", meaning: "M-min" }] },
+      param: { fields: [] },
+    } as unknown as V3Authoring;
+    const { topics } = learnContentFromSpec(specTeachingFromAuthoring(authoring));
+    expect(topics["model:allocation.max_positions"]).toMatchObject({ title: "Most positions", line: "Unit: count", definition: "M-max" });
+    expect(topics["model:schedule.minutes"]).toMatchObject({ title: "Minutes", definition: "M-min" });
+    expect(topics["model:allocation.bare"]).toBeUndefined();
   });
 
   it("reads each slot's question and fixed behaviours from authoring, and makes no topic for a slot it serves none for (ADR 0081)", () => {

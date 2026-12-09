@@ -1,4 +1,5 @@
 import { topicHasText } from "./Learnable";
+import { findTopic } from "./specContent";
 import type { LearnContent, LearnTour } from "./types";
 
 /** Where each screen of the example walk lives; the app and Storybook each map these. */
@@ -60,6 +61,6 @@ export function exampleWalkTour(routes: ExampleWalkRoutes): LearnTour {
 /** A tour keeps only the steps whose topic has served text: a step with nothing to read is skipped. */
 export function toursWithText(tours: LearnTour[], content: LearnContent): LearnTour[] {
   return tours
-    .map((tour) => ({ ...tour, steps: tour.steps.filter((step) => topicHasText(content.topics[step.topic])) }))
+    .map((tour) => ({ ...tour, steps: tour.steps.filter((step) => topicHasText(findTopic(content, step.topic))) }))
     .filter((tour) => tour.steps.length > 0);
 }

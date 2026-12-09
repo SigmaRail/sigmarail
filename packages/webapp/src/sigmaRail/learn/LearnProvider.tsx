@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { LearnContent, LearnEntry, LearnTopic, LearnTour, LearnTourStep } from "./types";
+import { findTopic } from "./specContent";
 
 type KeyValueStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -259,7 +260,7 @@ export function LearnProvider({
       introSeen,
       markIntroSeen,
       requestFocus,
-      topic: (id) => content.topics[id],
+      topic: (id) => findTopic(content, id),
       entry: history.entries[history.index] ?? null,
       open,
       setValue,
