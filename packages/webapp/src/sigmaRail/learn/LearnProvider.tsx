@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { LearnContent, LearnEntry, LearnTopic, LearnTour, LearnTourStep } from "./types";
 import { findTopic } from "./specContent";
+import { useNarrow } from "./narrow";
 
 type KeyValueStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -41,9 +42,25 @@ export type LearnApi = {
   focusRequest: number;
   /** Opens a topic from the keyboard: the sidecar takes focus, and gives it back to `origin` on close. */
   openFromKeyboard: (topic: string, value: string | undefined, origin: HTMLElement) => void;
+  /** Below 900px, where Learn is a bar and a help modal instead of the sidecar (#849). */
+  narrow: boolean;
+  /**
+   * Explains one topic. From 900px up it opens the sidecar, which is Learn on; below, it opens
+   * the help modal and leaves Learn mode as it was. Focus goes back to `origin` on close.
+   */
+  explain: (topic: string, value?: string, origin?: HTMLElement | null) => void;
+  /** The help modal is showing: below 900px, with a topic open or a tour running. */
+  modalOpen: boolean;
+  /** Closes the help modal: a running tour pauses, and Learn mode stays as it was. */
+  closeModal: () => void;
 };
 
 const NO_TOURS: LearnTour[] = [];
+
+/** A tour step's identity across pages that offer more or fewer steps. */
+function stepKey(step: LearnTourStep): string {
+  return `${step.target}|${step.topic}`;
+}
 
 const LearnContext = createContext<LearnApi | null>(null);
 
@@ -114,6 +131,9 @@ export function LearnProvider({
   const [focusRequest, setFocusRequest] = useState(0);
   const [introSeen, setIntroSeen] = useState<boolean>(() => read(store, `${prefix}:intro`) === "seen");
   const origin = useRef<HTMLElement | null>(null);
+  const narrow = useNarrow();
+  // The help modal was opened (narrow only); it shows while a topic is open.
+  const [modal, setModal] = useState(false);
 
   // A different user (or store) reads its own setting.
   const firstPrefix = useRef(prefix);
@@ -132,6 +152,7 @@ export function LearnProvider({
       setEnabledState(on);
       write(store, `${prefix}:on`, on ? "on" : "off");
       if (!on) {
+        setModal(false);
         setHistory({ entries: [], index: -1 });
         // The tour's step is already stored, so it resumes where it was left.
         setActive(null);
@@ -179,13 +200,32 @@ export function LearnProvider({
     if (back?.isConnected) back.focus();
   }, []);
 
+  const explain = useCallback(
+    (topic: string, value?: string, from?: HTMLElement | null) => {
+      if (from) origin.current = from;
+      open(topic, value);
+      if (narrow) {
+        setModal(true);
+        setFocusRequest((n) => n + 1);
+      } else if (!enabled) {
+        setEnabledState(true);
+        write(store, `${prefix}:on`, "on");
+      }
+    },
+    [open, narrow, enabled, store, prefix],
+  );
+
   const openFromKeyboard = useCallback(
     (topic: string, value: string | undefined, from: HTMLElement) => {
+      if (narrow) {
+        explain(topic, value, from);
+        return;
+      }
       origin.current = from;
       open(topic, value);
       setFocusRequest((n) => n + 1);
     },
-    [open],
+    [open, narrow, explain],
   );
   const back = useCallback(() => setHistory((h) => (h.index > 0 ? { ...h, index: h.index - 1 } : h)), []);
   const forward = useCallback(
@@ -202,6 +242,9 @@ export function LearnProvider({
       if (!tour || !target) return;
       setActive({ id, step });
       write(store, `${prefix}:tour:${id}`, String(step));
+      // The step's target too, so Resume reopens the same step when the page offers more or fewer
+      // steps than when it was left (#849 item 16).
+      write(store, `${prefix}:tour:${id}:at`, stepKey(target));
       setSavedTick((n) => n + 1);
       open(target.topic);
       if (target.route && target.route !== route) navigate?.(target.route);
@@ -222,9 +265,14 @@ export function LearnProvider({
     (id: string) => {
       const raw = read(store, `${prefix}:tour:${id}`);
       const n = raw === null ? NaN : Number(raw);
-      const steps = tourById(id)?.steps.length ?? 0;
+      const steps = tourById(id)?.steps ?? [];
+      const at = read(store, `${prefix}:tour:${id}:at`);
+      if (raw !== null && at !== null) {
+        const same = steps.findIndex((step) => stepKey(step) === at);
+        if (same >= 0) return same;
+      }
       // A step the tour no longer has is forgotten rather than offered.
-      return Number.isInteger(n) && n >= 0 && n < steps ? n : null;
+      return Number.isInteger(n) && n >= 0 && n < steps.length ? n : null;
     },
     [store, prefix, tourById],
   );
@@ -237,8 +285,10 @@ export function LearnProvider({
     else {
       // Finished: nothing left to resume, and the sidecar goes back to its intro.
       write(store, `${prefix}:tour:${active.id}`, null);
+      write(store, `${prefix}:tour:${active.id}:at`, null);
       setSavedTick((n) => n + 1);
       setActive(null);
+      setModal(false);
       setHistory({ entries: [], index: -1 });
     }
   }, [active, tourById, goTo, store, prefix]);
@@ -251,6 +301,39 @@ export function LearnProvider({
     setActive(null);
     setSavedTick((n) => n + 1);
   }, []);
+
+  const closeModal = useCallback(() => {
+    // × or Back during a tour pauses it: its step is stored, and the bar offers Resume.
+    setActive(null);
+    setSavedTick((n) => n + 1);
+    setModal(false);
+    setHistory({ entries: [], index: -1 });
+    const back = origin.current;
+    origin.current = null;
+    // After the modal has gone: until then the page is inert and can't take focus.
+    window.setTimeout(() => {
+      if (back?.isConnected) back.focus({ preventScroll: true });
+    }, 0);
+  }, []);
+
+  const entry = history.entries[history.index] ?? null;
+
+  // Crossing 900px keeps the topic, its history and the tour step; the surface that now shows
+  // them takes focus (#849 item 17).
+  const wasNarrow = useRef(narrow);
+  useEffect(() => {
+    if (wasNarrow.current === narrow) return;
+    wasNarrow.current = narrow;
+    if (!narrow && modal) {
+      // The open modal becomes the sidecar, which is Learn on.
+      setModal(false);
+      if (!enabled) {
+        setEnabledState(true);
+        write(store, `${prefix}:on`, "on");
+      }
+    } else if (narrow && enabled && entry) setModal(true);
+    setFocusRequest((n) => n + 1);
+  }, [narrow, modal, enabled, entry, store, prefix]);
 
   const activeTour = useMemo(() => {
     const tour = active ? tourById(active.id) : undefined;
@@ -266,7 +349,7 @@ export function LearnProvider({
       markIntroSeen,
       requestFocus,
       topic: (id) => findTopic(content, id),
-      entry: history.entries[history.index] ?? null,
+      entry,
       open,
       setValue,
       close,
@@ -284,8 +367,12 @@ export function LearnProvider({
       skipTour,
       focusRequest,
       openFromKeyboard,
+      narrow,
+      explain,
+      modalOpen: narrow && (activeTour != null || (modal && entry != null)),
+      closeModal,
     }),
-    [focusRequest, openFromKeyboard, enabled, setEnabled, turnOff, introSeen, markIntroSeen, requestFocus, content, history, open, setValue, close, back, forward, tours, activeTour, startTour, savedStep, nextStep, prevStep, skipTour],
+    [narrow, explain, modal, entry, closeModal, focusRequest, openFromKeyboard, enabled, setEnabled, turnOff, introSeen, markIntroSeen, requestFocus, content, history, open, setValue, close, back, forward, tours, activeTour, startTour, savedStep, nextStep, prevStep, skipTour],
   );
 
   return <LearnContext.Provider value={api}>{children}</LearnContext.Provider>;

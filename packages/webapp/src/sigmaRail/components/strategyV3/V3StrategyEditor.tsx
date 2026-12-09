@@ -625,10 +625,7 @@ function BeforeRulesNote({ authoring }: { authoring: V3Authoring }) {
           type="button"
           data-learn-pass=""
           className="text-left hover:text-ink hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-accent"
-          onClick={() => {
-            if (!learn.enabled) learn.setEnabled(true);
-            learn.open(id);
-          }}
+          onClick={(event) => learn.explain(id, undefined, event.currentTarget)}
         >
           {text}
         </button>

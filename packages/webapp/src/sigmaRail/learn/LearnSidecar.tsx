@@ -1,8 +1,7 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useLearn } from "./LearnProvider";
 import { SpecInline, SpecText } from "./SpecText";
-import type { LearnRecord } from "./types";
+import type { LearnEntry, LearnRecord } from "./types";
 
 const RECORDS = "https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/README.md";
 
@@ -18,7 +17,7 @@ function RecordLink({ record }: { record: LearnRecord }) {
 }
 
 /** A readable name for a topic the Spec doesn't serve yet: its id without the kind, e.g. `insight.setup`. */
-function topicName(id: string): string {
+export function topicName(id: string): string {
   return id.slice(id.indexOf(":") + 1).replace(/_/g, " ");
 }
 
@@ -38,7 +37,7 @@ function LearnIntro({ id }: { id?: string }) {
 }
 
 /** The tour's start or resume buttons, shown with the intro. */
-function TourStart() {
+export function TourStart() {
   const learn = useLearn();
   const tour = learn?.tours[0];
   if (!learn || !tour) return null;
@@ -66,7 +65,96 @@ function TourStart() {
   );
 }
 
-const navButton =
+/**
+ * One topic's served text, in order: a plain line, the definition with its value in this
+ * strategy, what the runtime does on its own, a worked example, related topics and the records
+ * as Source, last. The sidecar and the phone's help modal both show it (#849).
+ */
+export function TopicBody({ entry }: { entry: LearnEntry }) {
+  const learn = useLearn();
+  if (!learn) return null;
+  const topic = learn.topic(entry.topic);
+  const related = (topic?.related ?? []).map((id) => ({ id, topic: learn.topic(id) })).filter((r) => r.topic);
+  return (
+    <>
+  {!topic || !(topic.line || topic.definition || topic.fixed?.length || topic.example) ? (
+    <p className="text-[12px] text-ink-muted" data-testid="learn-missing">
+      No explanation is served for this yet.
+    </p>
+  ) : (
+    <>
+      {topic.line ? (
+        <p data-testid="learn-line" className="text-ink-muted">
+          <SpecInline text={topic.line} />
+        </p>
+      ) : null}
+      {topic.definition || entry.value ? (
+        <section aria-label="Definition" className="space-y-1.5">
+          {topic.definition ? <SpecText text={topic.definition} className="space-y-1.5" testId="learn-definition" /> : null}
+          {entry.value ? (
+            <p data-testid="learn-value" className="rounded bg-surface-sunk px-2 py-1.5 text-[12px]">
+              <strong className="font-semibold">In this strategy:</strong> {entry.value}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+      {topic.fixed?.length ? (
+        <section aria-label="What SigmaRail does on its own" className="space-y-1">
+          <h3 className="text-[12px] font-semibold text-ink-muted">What SigmaRail does on its own</h3>
+          <ul className="list-disc space-y-1 pl-4 text-[12px]">
+            {topic.fixed.map((item) => (
+              <li key={item.id}>{item.text}</li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {topic.note ? (
+        <p data-testid="learn-note" className="rounded border border-line bg-surface px-2 py-1.5 text-[12px] text-ink-muted">
+          {topic.note}
+        </p>
+      ) : null}
+      {topic.example ? (
+        <section aria-label="Example" className="space-y-1">
+          <h3 className="text-[12px] font-semibold text-ink-muted">Example</h3>
+          <p data-testid="learn-example" className="text-[12px]">{topic.example}</p>
+        </section>
+      ) : null}
+      {related.length ? (
+        <section aria-label={topic.ownTopics ? "Topics" : "Related"} className="space-y-1">
+          <h3 className="text-[12px] font-semibold text-ink-muted">{topic.ownTopics ? "Topics" : "Related"}</h3>
+          <ul className={topic.ownTopics ? "space-y-1" : "flex flex-wrap gap-1.5"}>
+            {related.map((r) => (
+              <li key={r.id}>
+                <button
+                  type="button"
+                  className="rounded border border-line px-2 py-0.5 text-[12px] text-accent hover:bg-surface-sunk focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  onClick={() => learn.open(r.id)}
+                >
+                  {r.topic!.title}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {topic.records.length ? (
+        <p data-testid="learn-source" className="border-t border-line pt-2 text-[11px] text-ink-muted">
+          Source:{" "}
+          {topic.records.map((record, i) => (
+            <span key={record}>
+              {i ? ", " : null}
+              <RecordLink record={record} />
+            </span>
+          ))}
+        </p>
+      ) : null}
+    </>
+  )}
+    </>
+  );
+}
+
+export const navButton =
   "inline-flex h-8 items-center rounded border border-line bg-surface px-2.5 text-[12px] text-ink hover:bg-surface-sunk disabled:cursor-not-allowed disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
 /**
@@ -75,22 +163,8 @@ const navButton =
  * example, related topics, and the records as Source, last. Every word of a topic comes from
  * the Spec (principle 8); this component only lays it out.
  */
-/** Below 900px the sidecar is a sheet over the page rather than a column beside it. */
-const SHEET_QUERY = "(max-width: 899px)";
-
-function subscribeSheet(onChange: () => void) {
-  const query = window.matchMedia?.(SHEET_QUERY);
-  query?.addEventListener?.("change", onChange);
-  return () => query?.removeEventListener?.("change", onChange);
-}
-
-function useSheet(): boolean {
-  return useSyncExternalStore(subscribeSheet, () => window.matchMedia?.(SHEET_QUERY).matches ?? false, () => false);
-}
-
 export function LearnSidecar() {
   const learn = useLearn();
-  const sheet = useSheet();
   const headingId = useId();
   const helpId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -115,7 +189,6 @@ export function LearnSidecar() {
   }, [showIntro, markIntroSeen]);
   if (!learn) return null;
   const topic = entry ? learn.topic(entry.topic) : undefined;
-  const related = (topic?.related ?? []).map((id) => ({ id, topic: learn.topic(id) })).filter((r) => r.topic);
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Escape") {
@@ -125,15 +198,14 @@ export function LearnSidecar() {
     }
   };
 
-  const sidecar = (
+  return (
     <aside
       id="learn-sidecar"
       aria-labelledby={headingId}
       data-testid="learn-sidecar"
       onKeyDown={onKeyDown}
-      // Beside the page from 900px up; below that a sheet over the page from the right, so the
-      // page keeps its width. The sheet sits above the app's sticky header (z-40).
-      className="flex w-[22rem] max-w-[40vw] shrink-0 flex-col border-l border-line bg-surface-raised text-[13px] leading-snug text-ink max-[899px]:fixed max-[899px]:inset-y-0 max-[899px]:right-0 max-[899px]:z-50 max-[899px]:max-w-[85vw] max-[899px]:shadow-2xl max-[639px]:inset-x-0 max-[639px]:w-full max-[639px]:max-w-none"
+      // The column beside the page, from 900px up; below that Learn is the bar and help modal (#849).
+      className="flex w-[22rem] max-w-[40vw] shrink-0 flex-col border-l border-line bg-surface-raised text-[13px] leading-snug text-ink"
     >
       <div className="flex items-center gap-1.5 border-b border-line px-3 py-2">
         {/* During a tour its own Back and Next move between explanations. */}
@@ -231,84 +303,8 @@ export function LearnSidecar() {
             {topic?.title ?? topicName(entry.topic)}
           </h2>
         ) : null}
-        {!entry ? null : !topic || !(topic.line || topic.definition || topic.fixed?.length || topic.example) ? (
-          <p className="text-[12px] text-ink-muted" data-testid="learn-missing">
-            No explanation is served for this yet.
-          </p>
-        ) : (
-          <>
-            {topic.line ? (
-              <p data-testid="learn-line" className="text-ink-muted">
-                <SpecInline text={topic.line} />
-              </p>
-            ) : null}
-            {topic.definition || entry.value ? (
-              <section aria-label="Definition" className="space-y-1.5">
-                {topic.definition ? <SpecText text={topic.definition} className="space-y-1.5" testId="learn-definition" /> : null}
-                {entry.value ? (
-                  <p data-testid="learn-value" className="rounded bg-surface-sunk px-2 py-1.5 text-[12px]">
-                    <strong className="font-semibold">In this strategy:</strong> {entry.value}
-                  </p>
-                ) : null}
-              </section>
-            ) : null}
-            {topic.fixed?.length ? (
-              <section aria-label="What SigmaRail does on its own" className="space-y-1">
-                <h3 className="text-[12px] font-semibold text-ink-muted">What SigmaRail does on its own</h3>
-                <ul className="list-disc space-y-1 pl-4 text-[12px]">
-                  {topic.fixed.map((item) => (
-                    <li key={item.id}>{item.text}</li>
-                  ))}
-                </ul>
-              </section>
-            ) : null}
-            {topic.note ? (
-              <p data-testid="learn-note" className="rounded border border-line bg-surface px-2 py-1.5 text-[12px] text-ink-muted">
-                {topic.note}
-              </p>
-            ) : null}
-            {topic.example ? (
-              <section aria-label="Example" className="space-y-1">
-                <h3 className="text-[12px] font-semibold text-ink-muted">Example</h3>
-                <p data-testid="learn-example" className="text-[12px]">{topic.example}</p>
-              </section>
-            ) : null}
-            {related.length ? (
-              <section aria-label={topic.ownTopics ? "Topics" : "Related"} className="space-y-1">
-                <h3 className="text-[12px] font-semibold text-ink-muted">{topic.ownTopics ? "Topics" : "Related"}</h3>
-                <ul className={topic.ownTopics ? "space-y-1" : "flex flex-wrap gap-1.5"}>
-                  {related.map((r) => (
-                    <li key={r.id}>
-                      <button
-                        type="button"
-                        className="rounded border border-line px-2 py-0.5 text-[12px] text-accent hover:bg-surface-sunk focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                        onClick={() => learn.open(r.id)}
-                      >
-                        {r.topic!.title}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ) : null}
-            {topic.records.length ? (
-              <p data-testid="learn-source" className="border-t border-line pt-2 text-[11px] text-ink-muted">
-                Source:{" "}
-                {topic.records.map((record, i) => (
-                  <span key={record}>
-                    {i ? ", " : null}
-                    <RecordLink record={record} />
-                  </span>
-                ))}
-              </p>
-            ) : null}
-          </>
-        )}
+        {entry ? <TopicBody entry={entry} /> : null}
       </div>
     </aside>
   );
-  // The sheet renders on the body, outside the page's scroll container. On the iPhone (#846) the
-  // in-page sheet painted under the app's sticky header, whose transparent bar took the taps on
-  // ✕ and showed the menu icon over the back arrow.
-  return sheet ? createPortal(sidecar, document.body) : sidecar;
 }

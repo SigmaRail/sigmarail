@@ -147,10 +147,7 @@ function CountsButton({ children, className, testId, label }: { children: ReactN
       aria-label={label}
       title="What these counts mean"
       className={cn(classes, "rounded text-left hover:text-ink hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-accent")}
-      onClick={() => {
-        if (!learn.enabled) learn.setEnabled(true);
-        learn.open(COUNTS_TOPIC);
-      }}
+      onClick={(event) => learn.explain(COUNTS_TOPIC, undefined, event.currentTarget)}
     >
       {children}
     </button>
