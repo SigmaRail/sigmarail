@@ -367,3 +367,31 @@ describe("an execution order offers only the pairs its schedule places (#839)", 
     expect(screen.getAllByText(message)).toHaveLength(1);
   });
 });
+
+describe("Check messages read as plain text (#845)", () => {
+  it("shows the served message alone, with the document path only as data-diagnostic-path", () => {
+    const doc = example("trend-template-breakout");
+    const path = "execution.rules[id=e1].then[0]";
+    const message = "a limit order needs a limit price";
+    renderEditor(doc, { activeTab: "execution", diagnostics: [{ path, code: "order_limit", message }] });
+    const item = screen.getByText(message);
+    expect(item.textContent).toBe(message);
+    expect(item).toHaveAttribute("data-diagnostic-path", path);
+    expect(screen.queryByText(path, { exact: false })).toBeNull();
+    // A screen reader reads the message, not the path: no title anywhere (#851 review).
+    expect(item.querySelector("[title]")).toBeNull();
+    expect(item).not.toHaveAttribute("title");
+  });
+
+  it("a field's own message keeps its path as data-diagnostic-path too", () => {
+    const doc = example("trend-template-breakout");
+    doc.execution.rules[0]!.then[0]!.session = "close";
+    const path = "execution.rules[id=e1].then[0].session";
+    const message = "A market order at the close needs Trade at the close. Choose it in Settings, or pick the open.";
+    renderEditor(doc, { activeTab: "execution", diagnostics: [{ path, code: "runtime_order", message }] });
+    expect(screen.getByText(message)).toHaveAttribute("data-diagnostic-path", path);
+    expect(screen.getByText(message)).not.toHaveAttribute("title");
+    // data-path stays unique to the field, which the editor driver locates by it (#851 e2e).
+    expect(document.querySelectorAll(`[data-path="${path}"]`)).toHaveLength(1);
+  });
+});

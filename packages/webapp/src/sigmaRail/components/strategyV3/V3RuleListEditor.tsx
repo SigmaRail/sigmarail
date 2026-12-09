@@ -421,13 +421,15 @@ function withOrderType(action: V3Action, orderType: string, authoring: V3Authori
   return next;
 }
 
-/** One field's Check messages, shown under it without the document path. */
+/** One field's Check messages, shown under it; the document path is kept as data-diagnostic-path (#845, #851). */
 function FieldDiagnostics({ diagnostics }: { diagnostics: V3Diagnostic[] }) {
   if (diagnostics.length === 0) return null;
   return (
     <ul role="alert" className="basis-full space-y-0.5 rounded border border-warn/30 bg-warn-soft px-2 py-1 text-[11px] text-warn">
       {diagnostics.map((d, i) => (
-        <li key={`${d.code}-${i}`}>{d.message}</li>
+        <li key={`${d.code}-${i}`} data-diagnostic-path={d.path}>
+          {d.message}
+        </li>
       ))}
     </ul>
   );
