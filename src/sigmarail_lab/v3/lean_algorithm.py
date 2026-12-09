@@ -385,6 +385,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 "order_ids": [],
             }
         )
+        placed = []
         for intent in intents:
             symbol = self._symbols[intent.symbol]
             ticket = self._place(symbol, intent)
@@ -403,10 +404,13 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 if _status_name(ticket.Status) == "rejected":
                     self._orders[order_id]["status"] = "rejected"
             record["order_ids"].append(order_id)
+            placed.append((intent, order_id))
         if getattr(self, "LiveMode", False) and not getattr(self, "_protection_restored", False):
             self._restore_protection(intents)
             self._protection_restored = True
-        self._sync_protective_stops(intents)
+        # #763: an order refused at submission sells nothing, so it doesn't close a position.
+        self._sync_protective_stops([intent for intent, order_id in placed
+                                     if self._orders[order_id]["status"] != "rejected"])
         self._decisions.append(record)
         runtime = getattr(self, "_runtime", None)
         self._count_record_bytes(record, runtime.records[-1] if runtime is not None and runtime.records else None)
@@ -595,28 +599,74 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
     def _sync_protective_stops(self, intents):
         """Keep each protective stop at the position's stop and remaining quantity after this
-        decision's orders: Risk's ``set_stop`` moves it from the next session (rule 3)."""
-        selling = {}
+        decision's orders: Risk's ``set_stop`` moves it from the next session (rule 3).
+
+        The stop protects the position until it fills or the position is sold (#763). Only a
+        market sale is sure to fill, so only market sales that close the position cancel it.
+        A resting sale (a day sell limit) may not fill: the stop keeps protecting what the market
+        sales leave, and the fill model lets only one of the stop and the limit fill in a bar
+        (rule 4). A position a market sale didn't close after all gets its stop back at the
+        next decision."""
+        selling, market_selling = {}, {}
         for intent in intents:
             if intent.quantity < 0:
                 selling[intent.symbol] = selling.get(intent.symbol, 0) + int(intent.quantity)
+                if intent.order_type == "moo":
+                    market_selling[intent.symbol] = market_selling.get(intent.symbol, 0) + int(intent.quantity)
         book = getattr(getattr(self, "_runtime", None), "book", None)
         self._protective = getattr(self, "_protective", {})
+        self._replace_stops_of_unclosed_positions(book, market_selling)
         for ticker, order_id in list(self._protective.items()):
             record = self._orders[order_id]
             if record["status"] not in ("pending", "partially_filled"):
                 del self._protective[ticker]
                 continue
-            remaining = int(self.Portfolio[self._symbols[ticker]].Quantity) + selling.get(ticker, 0)
+            held = int(self.Portfolio[self._symbols[ticker]].Quantity)
+            remaining = held + selling.get(ticker, 0)
+            certain = held + market_selling.get(ticker, 0)
             position = book.positions.get(ticker) if book is not None else None
-            if remaining <= 0 or position is None:
+            if certain <= 0 or position is None:
                 self.Transactions.CancelOrder(order_id, "the position is closing")
                 record["status"] = "canceled"
                 del self._protective[ticker]
+                if position is not None and position.stop is not None:
+                    self._closed_by_sale = getattr(self, "_closed_by_sale", {})
+                    self._closed_by_sale[ticker] = record
                 continue
+            if remaining <= 0:
+                remaining = certain  # a resting sale closes the rest only if it fills (#763)
             stop = position.stop if position.stop is not None else record["stop"]
             if remaining != -record["quantity"] or stop != record["stop"]:
                 self._update_stop(order_id, -remaining, stop)
+
+    def _replace_stops_of_unclosed_positions(self, book, market_selling):
+        """#763: re-place the protective stop a market sale canceled when the sale didn't close
+        the position (rejected or unfilled), at the position's stop and held quantity."""
+        closed = getattr(self, "_closed_by_sale", {})
+        for ticker, canceled in list(closed.items()):
+            symbol = self._symbols.get(ticker)
+            held = int(self.Portfolio[symbol].Quantity) if symbol is not None else 0
+            position = book.positions.get(ticker) if book is not None else None
+            if held <= 0 or position is None or position.stop is None:
+                del closed[ticker]  # sold, or no stop to keep
+                continue
+            if held + market_selling.get(ticker, 0) <= 0 or ticker in self._protective:
+                continue  # this decision sells it at the open again; judge it at the next one
+            del closed[ticker]
+            tag = f"v3:attach_stop:replaced-{ticker}"
+            ticket = self.StopMarketOrder(symbol, -held, float(position.stop), False, tag)
+            order_id = int(ticket.OrderId)
+            if order_id <= 0:
+                continue
+            self._orders[order_id] = {
+                "order_id": order_id, "symbol": ticker, "quantity": -held, "order_type": PROTECTIVE_STOP,
+                "tag": tag, "setup": canceled.get("setup"), "submitted_for": _as_date(self.Time).isoformat(),
+                "status": "pending", "fill_price": None, "fill_quantity": 0, "fees": 0.0, "events": [],
+                "stop": float(position.stop), "entry_order_id": canceled.get("entry_order_id"),
+                "entry_session": None, "entry_bar_fill": None, "restored": "replaced",
+            }
+            self._protective[ticker] = order_id
+            self._count_record_bytes(self._orders[order_id])
 
     def _update_stop(self, order_id, quantity, stop):
         fields = UpdateOrderFields()  # noqa: F405 (LEAN)
