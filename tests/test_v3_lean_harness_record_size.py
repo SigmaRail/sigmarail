@@ -56,6 +56,7 @@ def _algorithm(harness, tmp_path, monkeypatch):
     monkeypatch.setattr(harness, "_PROJECT_ROOT", tmp_path)
     monkeypatch.setattr(harness, "Path", lambda p: tmp_path / "absent" if p == "/Results" else harness.Path(p))
     algorithm = harness.SigmaRailV3Algorithm()
+    algorithm._decide_mode = "before_open"  # Initialize sets it from the document's schedule
     algorithm.Time = datetime(2025, 6, 4, 9, 0)
     hours = types.SimpleNamespace(GetPreviousTradingDay=lambda t: datetime(2025, 6, 3, 0, 0),
                                   GetNextMarketOpen=lambda t, extended: datetime(2025, 6, 3, 9, 30))
