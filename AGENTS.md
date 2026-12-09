@@ -103,8 +103,7 @@ and one goal. Every role follows these rules:
   context.
 - **Review live on port 4300, the primary Studio build.** It always serves the work folder's
   Vite dev server, on the current goal's branch, against the staging backend, at turnip:8445 on
-  the tailnet (#690), so the owner and every role see one build. The 4301 container is optional
-  and unused on staging.
+  the tailnet (#690), so the owner and every role see one build. There is no Studio container.
   When a change has something to see, message the reviewers: the Product designer always, the
   Architect for Spec or record text, the Lead in one line. Reviewers reply to the developer within
   the hour; fix live and ping again. The pull request's sign-off checklist: the designer's usable,

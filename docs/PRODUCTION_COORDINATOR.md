@@ -46,7 +46,7 @@ effect on the next run; a change to the plist takes effect after
      `scripts/data-updater.sh release` after the last. While held, the coordinator defers the
      updater, and `up`, `stop` and `run` refuse.
 5. Verifies each recreated service: running, no restarts, the new revision, and an HTTP answer
-   where it publishes a port (backend 5001, frontend 4301, MCP gateway 8003). A service that
+   where it publishes a port (backend 5001, MCP gateway 8003). A service that
    fails is rolled back to its previous image and verified again.
 6. Posts one line on #121 for each deploy, failure or rollback. A deferral is printed to the
    log once, when it starts, not on every run.
@@ -81,7 +81,7 @@ service failed, 2 a usage or checkout problem, 3 something was deferred.
 
 ```bash
 scripts/deploy-on-merge.sh --dry-run            # what it would do now, changing nothing
-scripts/deploy-on-merge.sh backend frontend     # check only these services
+scripts/deploy-on-merge.sh backend mcp-server   # check only these services
 scripts/deploy-on-merge.sh --force backend      # redeploy even if unchanged (busy checks still apply)
 scripts/install-operator-agent.sh status        # is the agent loaded, and its last exit code
 tail -f ~/Library/Logs/sigmarail-operator.log

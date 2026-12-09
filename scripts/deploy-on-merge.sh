@@ -41,7 +41,7 @@ GH_REPO="${SIGMARAIL_GH_REPO:-SigmaRail/sigmarail}"
 # /tmp, not $TMPDIR: launchd and a login shell must see the same lock.
 LOCK_DIR="/tmp/sigmarail-deploy.lock"
 SLOT="$REPO/scripts/docker-slot.sh"
-ALL_SERVICES="backend backtest-worker frontend mcp-server mcp-gateway data-updater"
+ALL_SERVICES="backend backtest-worker mcp-server mcp-gateway data-updater"
 
 DRY_RUN=0
 VERBOSE=0
@@ -71,7 +71,6 @@ service_paths() {
   case "$1" in
     backend) echo "packages/backend packages/sigmarail-spec src/sigmarail src/sigmarail_lab studio/api studio/screens studio/sigmarail_studio_mcp packages/webapp-libs packages/webapp/package.json packages/workers/package.json packages/contentful/package.json packages/infra packages/internal patches pnpm-lock.yaml pnpm-workspace.yaml package.json nx.json tsconfig.base.json" ;;
     backtest-worker) echo "packages/backtest-worker packages/backend packages/sigmarail-spec src/sigmarail src/sigmarail_lab studio/api studio/screens studio/sigmarail_studio_mcp trading_lab deploy/lean" ;;
-    frontend) echo "packages/webapp packages/webapp-libs packages/infra packages/internal/core packages/internal/tools patches pnpm-lock.yaml pnpm-workspace.yaml package.json nx.json tsconfig.base.json jest.config.ts jest.preset.js tailwind.workspace-preset.ts" ;;
     mcp-server) echo "packages/mcp-server packages/webapp-libs/webapp-api-client/graphql/schema" ;;
     mcp-gateway) echo "packages/mcp-gateway" ;;
     data-updater) echo "deploy/data-updater.Dockerfile packages/sigmarail-spec src pyproject.toml README.md scripts/daily-update.sh" ;;
@@ -150,7 +149,6 @@ verify() {
     if [ "$state" = running ] && [ "$restarts" = 0 ] && [ "$label" = "$rev" ]; then
       case "$svc" in
         backend) http_ok http://127.0.0.1:5001/ && return 0 ;;
-        frontend) http_ok http://127.0.0.1:4301/ && return 0 ;;
         mcp-gateway) http_ok http://127.0.0.1:8003/health && return 0 ;;
         *) return 0 ;;
       esac

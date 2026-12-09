@@ -1,9 +1,9 @@
 # Primary Docker runtime
 
 `deploy/compose.primary.yml` is the laptop runtime definition for the primary
-SigmaRail checkout on `main`. It keeps the UI, Django API, Apollo MCP, Postgres,
-and Redis as separate containers. The frontend is built from this checkout and
-uses a same-origin `/api` proxy to the API container. ClickHouse remains native
+SigmaRail checkout on `main`. It keeps the Django API, Apollo MCP, Postgres and
+Redis as separate containers. Studio isn't a container: port 4300 serves it from the
+work folder's Vite dev server (see Ports below). ClickHouse remains native
 on macOS and is reached from Docker through `host.docker.internal`.
 
 This is the current development-machine setup, not a portable public installer.
@@ -41,14 +41,14 @@ building the backend identity into the image:
 
 ```sh
 SIGMARAIL_BUILD_REVISION="$(git rev-parse HEAD)" \
-  docker compose -f deploy/compose.primary.yml build backend backtest-worker frontend mcp-server mcp-gateway
+  docker compose -f deploy/compose.primary.yml build backend backtest-worker mcp-server mcp-gateway
 ```
 
 Then update only the app services:
 
 ```sh
 SIGMARAIL_BUILD_REVISION="$(git rev-parse HEAD)" \
-  docker compose -f deploy/compose.primary.yml up -d backend backtest-worker frontend mcp-server mcp-gateway
+  docker compose -f deploy/compose.primary.yml up -d backend backtest-worker mcp-server mcp-gateway
 ```
 
 The Compose project is named `sigmarail`. Its Postgres and Redis services mount
@@ -66,7 +66,7 @@ without them. Start the primary services normally for image-based mode:
 
 ```sh
 SIGMARAIL_BUILD_REVISION="$(git rev-parse HEAD)" \
-  docker compose -f deploy/compose.primary.yml up -d backend backtest-worker frontend mcp-server mcp-gateway
+  docker compose -f deploy/compose.primary.yml up -d backend backtest-worker mcp-server mcp-gateway
 ```
 
 To enable development mode for the running primary stack, start Compose Watch
@@ -104,10 +104,8 @@ docker compose -f deploy/compose.primary.yml down
   owner and every role review there, on any device, regardless of branch. Nothing else may use
   this port. If 8445 answers with a connection error, the dev server is down; restart it from the
   work folder.
-- Frontend container (a build of `main`): `127.0.0.1:4301`. Optional and unused on staging; its
-  runtime identity says `"serves_this_build": false` for the tailnet address.
 - Backend: container port 80, published at `127.0.0.1:5001` for local API
-  access; browser API traffic goes through frontend `/api`.
+  access; Studio's API calls go through the Vite dev server's `/api` proxy.
 - Postgres and Redis remain loopback-only on ports 5432 and 6379.
 - Apollo MCP listens on container port 4000 and is reachable only inside the
   Compose network. The Tailscale gateway targets the authenticated backend MCP
