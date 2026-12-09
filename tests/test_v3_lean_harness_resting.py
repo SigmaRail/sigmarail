@@ -217,6 +217,67 @@ def test_a_position_a_market_sale_closed_gets_no_stop_back(harness):
     assert algorithm.placed == [] and algorithm._closed_by_sale == {}
 
 
+def test_live_a_full_exit_by_a_day_sell_limit_cancels_the_stop_and_gets_it_back_if_unfilled(harness):
+    """#763 review: the broker would fill both the stop and the limit, so live keeps rule 6's
+    cancel and re-places the stop at the next decision when the position is still held."""
+    algorithm = _held_with_stop(harness)
+    algorithm.LiveMode = True
+    algorithm._sync_protective_stops([OrderIntent("AAA", -100, "limit_day", limit=110.0)])
+    assert algorithm.Transactions.canceled[-1][0] == 7 and "AAA" not in algorithm._protective
+    algorithm._sync_protective_stops([])
+    assert algorithm.placed == [("StopMarketOrder", ("sym-AAA", -100, 95.0, False, "v3:attach_stop:replaced-AAA"))]
+
+
+def test_a_limit_that_filled_leaves_no_stop_to_sell_the_next_bar(harness):
+    """#763 review: no double sale across bars. The limit sells 100 on D; the next decision
+    cancels the stop before D+1, and a stop judged with nothing held fills nothing."""
+    algorithm = _held_with_stop(harness)
+    algorithm._sync_protective_stops([OrderIntent("AAA", -100, "limit_day", limit=110.0)])
+    algorithm.Portfolio["sym-AAA"].Quantity = 0  # the limit filled on D
+    held_stop = _resting_stop(harness, algorithm)
+    assert (held_stop.Status, held_stop.FillQuantity) == (None, 0)  # nothing held: no fill
+    algorithm._runtime.book.positions.clear()
+    algorithm._sync_protective_stops([])
+    assert algorithm.Transactions.canceled[-1][0] == 7 and "AAA" not in algorithm._protective
+    assert algorithm.placed == []
+
+
+def test_a_stop_never_sells_more_than_is_held(harness):
+    algorithm = _held_with_stop(harness)
+    algorithm.Portfolio["sym-AAA"].Quantity = 60  # the limit sold 40 of 100 on an earlier bar
+    event = _resting_stop(harness, algorithm)
+    assert (event.Status, event.FillQuantity, event.FillPrice) == (4, -60, 95.0)  # partially filled
+
+
+def test_a_partly_filled_limit_shrinks_the_stop_at_the_next_decision(harness):
+    algorithm = _held_with_stop(harness)
+    algorithm._sync_protective_stops([OrderIntent("AAA", -100, "limit_day", limit=110.0)])
+    algorithm.Portfolio["sym-AAA"].Quantity = 60  # 40 of the 100 filled; the rest expired
+    algorithm._sync_protective_stops([])
+    assert algorithm.Transactions.updates == [(7, -60, 95.0)] and algorithm._protective == {"AAA": 7}
+
+
+def test_a_full_market_sale_refused_at_submission_leaves_the_stop(harness):
+    algorithm = _held_with_stop(harness)
+    algorithm._orders[-1] = _record(-1, "moo", -100, status="rejected")
+    algorithm._sync_after_placement([(OrderIntent("AAA", -100, "moo"), -1)])
+    assert algorithm.Transactions.canceled == [] and algorithm._protective == {"AAA": 7}
+
+
+def _resting_stop(harness, algorithm):
+    """The fill model's event for order 7, the protective stop at 95, on a bar that reaches it."""
+    algorithm.UtcTime = "now"
+    harness.OrderEvent = lambda order, time, fee: types.SimpleNamespace(
+        Status=None, FillQuantity=0, FillPrice=0.0, Message="")
+    harness.OrderFee = types.SimpleNamespace(Zero=0)
+    algorithm._orders[7].update(entry_session="2025-06-02", entry_bar_fill=None, submitted_for="2025-06-03")
+    order = types.SimpleNamespace(Id=7, Status=1, Quantity=-100, StopPrice=95.0, LimitPrice=None)
+    lean_bar = types.SimpleNamespace(EndTime=datetime(2025, 6, 5, 16), Open=100, High=101, Low=94, Close=96)
+    slip = types.SimpleNamespace(GetSlippageApproximation=lambda asset, order: 0.0)
+    asset = types.SimpleNamespace(Symbol="sym-AAA", GetLastData=lambda: lean_bar, SlippageModel=slip)
+    return algorithm._resting_fill(asset, order)
+
+
 def test_an_order_lean_reported_before_the_decision_recorded_it_keeps_the_intent(harness):
     """LEAN sends the submission event while the order call runs (#235's first LEAN run)."""
     algorithm = _algorithm(harness)

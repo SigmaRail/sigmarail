@@ -408,9 +408,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if getattr(self, "LiveMode", False) and not getattr(self, "_protection_restored", False):
             self._restore_protection(intents)
             self._protection_restored = True
-        # #763: an order refused at submission sells nothing, so it doesn't close a position.
-        self._sync_protective_stops([intent for intent, order_id in placed
-                                     if self._orders[order_id]["status"] != "rejected"])
+        self._sync_after_placement(placed)
         self._decisions.append(record)
         runtime = getattr(self, "_runtime", None)
         self._count_record_bytes(record, runtime.records[-1] if runtime is not None and runtime.records else None)
@@ -597,21 +595,30 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._protective[ticker] = order_id
             self._count_record_bytes(self._orders[order_id])
 
+    def _sync_after_placement(self, placed):
+        """#763: sync the protective stops with this decision's ``(intent, order_id)`` pairs; an
+        order refused at submission sells nothing, so it doesn't close a position."""
+        self._sync_protective_stops([intent for intent, order_id in placed
+                                     if self._orders[order_id]["status"] != "rejected"])
+
     def _sync_protective_stops(self, intents):
         """Keep each protective stop at the position's stop and remaining quantity after this
         decision's orders: Risk's ``set_stop`` moves it from the next session (rule 3).
 
-        The stop protects the position until it fills or the position is sold (#763). Only a
-        market sale is sure to fill, so only market sales that close the position cancel it.
-        A resting sale (a day sell limit) may not fill: the stop keeps protecting what the market
-        sales leave, and the fill model lets only one of the stop and the limit fill in a bar
-        (rule 4). A position a market sale didn't close after all gets its stop back at the
-        next decision."""
+        The stop protects the position until it fills or the position is sold (#763). In a
+        backtest only a market sale is sure to fill, so only market sales that close the
+        position cancel it. A resting sale (a day sell limit) may not fill: the stop keeps
+        protecting what the market sales leave, the fill model lets only one of the stop and
+        the limit fill in a bar (rule 4), and a stop never sells more than is held
+        (``_resting_fill``). Live, the broker fills both, so any sale that would close the
+        position cancels the stop, as rule 6 leaves it. Either way, a position a sale didn't
+        close after all gets its stop back at the next decision."""
+        keep_for_resting = not getattr(self, "LiveMode", False)
         selling, market_selling = {}, {}
         for intent in intents:
             if intent.quantity < 0:
                 selling[intent.symbol] = selling.get(intent.symbol, 0) + int(intent.quantity)
-                if intent.order_type == "moo":
+                if intent.order_type == "moo" or not keep_for_resting:
                     market_selling[intent.symbol] = market_selling.get(intent.symbol, 0) + int(intent.quantity)
         book = getattr(getattr(self, "_runtime", None), "book", None)
         self._protective = getattr(self, "_protective", {})
@@ -700,9 +707,17 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if record.get("attach_stop") is not None:
             # Rule 4: the attached stop's entry-bar judgement needs this, not the slipped price (#248).
             record["entry_at_open"] = fill.at_open
+        quantity = int(order.Quantity)
+        if record.get("order_type") == PROTECTIVE_STOP:
+            # #763: a stop kept beside a resting sale never sells more than is held, even when
+            # the sale filled on an earlier bar and no decision has shrunk the stop since.
+            held = int(self.Portfolio[asset.Symbol].Quantity)
+            if held <= 0:
+                return event
+            quantity = -min(-quantity, held)
         slip = float(asset.SlippageModel.GetSlippageApproximation(asset, order))
-        event.Status = OrderStatus.Filled
-        event.FillQuantity = order.Quantity
+        event.Status = OrderStatus.Filled if quantity == int(order.Quantity) else OrderStatus.PartiallyFilled
+        event.FillQuantity = quantity
         event.FillPrice = _capped_at_limit(record, order, fill.price + slip if order.Quantity > 0 else fill.price - slip)
         event.Message = (ASSUMED_FILL if fill.assumed else "SigmaRail fill: ") + fill.reason
         return event
