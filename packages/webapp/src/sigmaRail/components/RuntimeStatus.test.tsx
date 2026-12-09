@@ -28,13 +28,23 @@ describe("RuntimeStatus (#715 C9)", () => {
     expect(button.textContent).not.toMatch(/check/i);
   });
 
-  it("says the builds differ when they do, and the panel shows both", async () => {
-    serve(api, { ...ui, revision: "def456" });
+  it("warns only when the branches differ, and the panel shows both", async () => {
+    serve(api, { ...ui, branch: "feat/y" });
     render(<RuntimeStatus />);
     await waitFor(() => expect(screen.getByTestId("runtime-status").textContent).toBe("UI and API builds differ"));
     fireEvent.click(screen.getByTestId("runtime-status"));
-    expect(screen.getByText("UI and API build identities differ")).toBeTruthy();
+    expect(screen.getByText("UI and API run different branches")).toBeTruthy();
     expect(authenticatedFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("stays a quiet Build when the UI is ahead of the API on the same branch, from another folder", async () => {
+    serve(api, { ...ui, revision: "def456", source_tree: "/elsewhere" });
+    render(<RuntimeStatus />);
+    await waitFor(() => expect(authenticatedFetch).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByTestId("runtime-status"));
+    expect(await screen.findByText(/Same branch; the UI is at a different revision/)).toBeTruthy();
+    expect(screen.getByTestId("runtime-status").textContent).toBe("Build");
+    expect(screen.getByText("def456")).toBeTruthy();
   });
 
   it("stays a quiet Build when the identity can't be read", async () => {

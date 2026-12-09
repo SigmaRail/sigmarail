@@ -35,9 +35,9 @@ function formatUiProcess(process?: UiRuntimeIdentity["process"]): string {
 }
 
 /**
- * The running build's identity, for operators (#715 C9). It is read once on load: while the UI
- * and API builds match, or before that is known, the top bar shows a quiet "Build"; only when
- * they differ does it say so. The panel lists both identities.
+ * The running build's identity, for operators (#715 C9). It is read once on load. Only the branch
+ * decides the warning: on 4300 the UI runs ahead of the API's last rebuild on the same branch,
+ * which is normal and reads as a quiet "Build". The panel lists both revisions and sources.
  */
 export function RuntimeStatus() {
   const [open, setOpen] = useState(false);
@@ -63,16 +63,9 @@ export function RuntimeStatus() {
     return () => { current = false; };
   }, []);
 
-  const identityKnown = Boolean(
-    api && ui && api.revision !== "unknown" && ui.revision !== "unknown"
-      && api.branch !== "unknown" && ui.branch !== "unknown"
-      && api.source_tree !== "unknown" && ui.source_tree !== "unknown",
-  );
-  const aligned = Boolean(
-    identityKnown && api && ui && api.revision === ui.revision
-      && api.branch === ui.branch && api.source_tree === ui.source_tree,
-  );
-  const differ = identityKnown && !aligned;
+  const identityKnown = Boolean(api?.branch && ui?.branch && api.branch !== "unknown" && ui.branch !== "unknown");
+  const differ = identityKnown && api!.branch !== ui!.branch;
+  const sameRevision = Boolean(api && ui && api.revision === ui.revision);
   return (
     <div className="relative ml-auto">
       <Button
@@ -115,9 +108,11 @@ export function RuntimeStatus() {
                   ? "Checking runtime identities"
                   : !identityKnown
                     ? "Build identity metadata is incomplete"
-                    : aligned
-                      ? "UI and API build identities match"
-                      : "UI and API build identities differ"}
+                    : differ
+                      ? "UI and API run different branches"
+                      : sameRevision
+                        ? "UI and API run the same build"
+                        : "Same branch; the UI is at a different revision than the API's last rebuild"}
             </dd>
           </dl>
         </section>
