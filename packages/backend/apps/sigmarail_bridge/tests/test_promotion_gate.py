@@ -24,7 +24,7 @@ from apps.sigmarail_bridge.models import (
     WorkspaceStrategyReference,
 )
 
-from .v3_examples import example
+from .v3_examples import at_the_open, example
 
 pytestmark = pytest.mark.django_db
 
@@ -77,7 +77,7 @@ def client(user, tenant, tenant_membership_factory):
 @pytest.fixture
 def saved(client):
     """A saved version 3 strategy and a finished approval run on its first revision."""
-    document = {**example(LEADERS), "schedule": {"decide": "before_open", "minutes": 30}}  # live runs the open only
+    document = at_the_open(example(LEADERS))  # live runs Trade at the open only (ADR 0096 rule 7)
     created = client.post("/api/backtests/specs", {"ir_id": "leaders", "title": "Leaders", "spec": document},
                           format="json")
     assert created.status_code == 201, created.json()

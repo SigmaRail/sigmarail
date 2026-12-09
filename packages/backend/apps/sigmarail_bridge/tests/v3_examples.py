@@ -29,3 +29,16 @@ def examples_dir() -> Path:
 
 def example(name: str) -> dict:
     return json.loads((examples_dir() / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def at_the_open(document: dict) -> dict:
+    """A copy of an example that trades at the open (ADR 0096): live paper trading runs only that
+    mode (rule 7), so a deployment test needs it. Market orders at the close become market orders
+    at the open, which is what before_open places."""
+    out = json.loads(json.dumps(document))
+    out["schedule"] = {"decide": "before_open", "minutes": 30}
+    for rule in out.get("execution", {}).get("rules", []):
+        for action in rule.get("then", []):
+            if action.get("type") == "order" and action.get("session") == "close":
+                action["session"] = "open"
+    return out
