@@ -448,6 +448,8 @@ class OrderAction(Action):
             text += f" limited to {self.limit.describe()}"
         if self.attach_stop is not None:
             text += f", with a protective stop at {self.attach_stop.describe()} once filled"
+        if (self.order_type, self.session) == ("market", "close"):
+            return text  # it fills at the close, so a time in force adds nothing (#839)
         return text + f", good for the {self.tif}"
 
 

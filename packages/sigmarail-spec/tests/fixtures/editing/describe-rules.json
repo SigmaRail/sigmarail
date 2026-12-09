@@ -4,14 +4,14 @@
     "alpha.rule.a1": "when true: emit an up insight for 21 sessions and weight perf_3m",
     "portfolio.rule.p1": "when position is_open and not (in_universe): exit the whole position",
     "portfolio.rule.p2": "when (not (position is_open) and not (order is_pending)) and in_universe: target a weight of 0.95 / parameter top_n",
-    "execution.rule.e1": "when true: place a market order at the close, good for the day"
+    "execution.rule.e1": "when true: place a market order at the close"
   },
   "liquid-rs-leaders": {
     "universe.rule.u1": "when true: include the symbol",
     "alpha.rule.a1": "when price_above_sma200d: emit an up insight for 1 sessions",
     "portfolio.rule.p1": "when position is_open and (not (in_universe) or rs_rating is below parameter exit_rs): exit the whole position",
     "portfolio.rule.p2": "when not (position is_open) and not (order is_pending): target a weight of 0.95 / parameter max_names",
-    "execution.rule.e1": "when true: place a market order at the close, good for the day"
+    "execution.rule.e1": "when true: place a market order at the close"
   },
   "pullback-in-uptrend": {
     "universe.rule.u1": "when true: include the symbol",
@@ -19,13 +19,13 @@
     "portfolio.rule.p1": "when position is_open and (position days_held is at least parameter hold_days or price_vs_sma20 is at least 100): exit the whole position",
     "portfolio.rule.p2": "when (not (position is_open) and not (order is_pending)) and price_vs_sma20 is below 100 and symbol days_since_exit, or else 1,000 is at least parameter hold_days: target a weight of if atr_14_pct is above 4 then 0.06 otherwise 0.12",
     "risk.rule.r1": "when position return is at most -0.08: sell all of the position",
-    "execution.rule.e1": "when true: place a market order at the close, good for the day"
+    "execution.rule.e1": "when true: place a market order at the close"
   },
   "spy-buy-and-hold": {
     "universe.rule.u1": "when true: include the symbol",
     "alpha.rule.a1": "when true: emit an up insight for 1 sessions",
     "portfolio.rule.p1": "when not (position is_open) and not (order is_pending): target a weight of parameter target",
-    "execution.rule.e1": "when true: place a market order at the close, good for the day"
+    "execution.rule.e1": "when true: place a market order at the close"
   },
   "trend-template-breakout": {
     "universe.rule.u1": "when true: include the symbol",
