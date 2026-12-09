@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { createPortal } from "react-dom";
 import { useLearn } from "./LearnProvider";
 import { SpecInline, SpecText } from "./SpecText";
 import type { LearnRecord } from "./types";
@@ -74,8 +75,22 @@ const navButton =
  * example, related topics, and the records as Source, last. Every word of a topic comes from
  * the Spec (principle 8); this component only lays it out.
  */
+/** Below 900px the sidecar is a sheet over the page rather than a column beside it. */
+const SHEET_QUERY = "(max-width: 899px)";
+
+function subscribeSheet(onChange: () => void) {
+  const query = window.matchMedia?.(SHEET_QUERY);
+  query?.addEventListener?.("change", onChange);
+  return () => query?.removeEventListener?.("change", onChange);
+}
+
+function useSheet(): boolean {
+  return useSyncExternalStore(subscribeSheet, () => window.matchMedia?.(SHEET_QUERY).matches ?? false, () => false);
+}
+
 export function LearnSidecar() {
   const learn = useLearn();
+  const sheet = useSheet();
   const headingId = useId();
   const helpId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -110,15 +125,15 @@ export function LearnSidecar() {
     }
   };
 
-  return (
+  const sidecar = (
     <aside
       id="learn-sidecar"
       aria-labelledby={headingId}
       data-testid="learn-sidecar"
       onKeyDown={onKeyDown}
       // Beside the page from 900px up; below that a sheet over the page from the right, so the
-      // page keeps its width.
-      className="flex w-[22rem] max-w-[40vw] shrink-0 flex-col border-l border-line bg-surface-raised text-[13px] leading-snug text-ink max-[899px]:fixed max-[899px]:inset-y-0 max-[899px]:right-0 max-[899px]:z-40 max-[899px]:max-w-[85vw] max-[899px]:shadow-2xl max-[639px]:inset-x-0 max-[639px]:w-full max-[639px]:max-w-none"
+      // page keeps its width. The sheet sits above the app's sticky header (z-40).
+      className="flex w-[22rem] max-w-[40vw] shrink-0 flex-col border-l border-line bg-surface-raised text-[13px] leading-snug text-ink max-[899px]:fixed max-[899px]:inset-y-0 max-[899px]:right-0 max-[899px]:z-50 max-[899px]:max-w-[85vw] max-[899px]:shadow-2xl max-[639px]:inset-x-0 max-[639px]:w-full max-[639px]:max-w-none"
     >
       <div className="flex items-center gap-1.5 border-b border-line px-3 py-2">
         {/* During a tour its own Back and Next move between explanations. */}
@@ -292,4 +307,8 @@ export function LearnSidecar() {
       </div>
     </aside>
   );
+  // The sheet renders on the body, outside the page's scroll container. On the iPhone (#846) the
+  // in-page sheet painted under the app's sticky header, whose transparent bar took the taps on
+  // ✕ and showed the menu icon over the back arrow.
+  return sheet ? createPortal(sidecar, document.body) : sidecar;
 }
