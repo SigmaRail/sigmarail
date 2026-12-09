@@ -72,7 +72,7 @@ amending [ADR 0065](docs/adr/0065-two-issue-threads-and-owner-approvals.md)):
 - **Lead:** holds the only queue, runs the `cycle` and `research-cycle` skills, gives each role its
   next item, owns the goal's branch, the work folder and the pull request, pushes, merges and rebuilds
   staging. Never builds.
-- **Area developers:** one per code area, never two in one area: UI (`packages/webapp/`); Spec and backend (`packages/sigmarail-spec/`, `packages/backend/apps/sigmarail_bridge/`); MCP (`packages/mcp-server/`); data (`src/sigmarail/`); LEAN runtime (`src/sigmarail_lab/`, `trading_lab/`, the Lean fork). The paths in `SOURCES` (`packages/sigmarail-spec/tools/build.py`) count as one area. The Lead starts
+- **Area developers:** one per code area, never two in one area: UI (`packages/webapp/`); Spec and backend (`packages/sigmarail-spec/`, `packages/backend/apps/sigmarail_bridge/`); MCP (`packages/mcp-server/`); data (`src/sigmarail/`); Python runtime (`src/sigmarail_lab/`, `trading_lab/` apart from its generated `sigmarail_spec/` subset); LEAN fork and image (the `SigmaRail/Lean` repository: its C# and ClickHouse support, and the container image it publishes, with this repository's image pin). A path listed in `SOURCES` (`packages/sigmarail-spec/tools/build.py`) stays with the area that holds it; a change to one also refreshes the Spec lock (`build.py --write-lock`) and the generated documents in the same commit. The Lead starts
   one when that area has queued work, paced to the Mac's load. Each follows the `quant-developer`
   or `data-engineer` playbook.
 - **Product designer:** UI quality; reviews on 4300.

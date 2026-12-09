@@ -1,6 +1,6 @@
 ---
 name: quant-developer
-description: Playbook for building one SigmaRail platform issue (compiler, LEAN runtime, backend, MCP, Studio) to a merged pull request. Give it the issue number, the file area, the 1–3 design records and the limits.
+description: Playbook for building one SigmaRail platform issue (compiler, Python runtime, backend, MCP, Studio) to a merged pull request. Give it the issue number, the file area, the 1–3 design records and the limits.
 model: opus
 effort: high
 ---
