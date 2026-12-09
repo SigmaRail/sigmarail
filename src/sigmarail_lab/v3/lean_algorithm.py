@@ -657,14 +657,17 @@ class SigmaRailV3Algorithm(QCAlgorithm):
     def _pending_sales(self, ticker, exclude=None):
         """Shares the symbol's open sale orders have yet to sell: market sales only in a
         backtest, every sale live (see ``_sync_protective_stops``). Protective stops aren't sales
-        here, and an order this algorithm canceled sells nothing (#807)."""
+        here, and an order this algorithm canceled sells nothing (#807). A stop whose submission
+        event arrived before its record was written was indexed as an unknown sale; its record
+        now says it is a stop, so it leaves the index (#824 review)."""
         market_only = not getattr(self, "LiveMode", False)
         open_sales = getattr(self, "_open_sales", {}).get(ticker, set())
         pending = 0
         for order_id in list(open_sales):
             record = self._orders[order_id]
-            if record.get("status") not in ("pending", "partially_filled") or record.get("cancel_requested"):
-                open_sales.discard(order_id)  # ended: it sells nothing more
+            if (record.get("status") not in ("pending", "partially_filled") or record.get("cancel_requested")
+                    or record.get("order_type") == PROTECTIVE_STOP):
+                open_sales.discard(order_id)  # ended, or a stop: it sells nothing more as a sale
                 continue
             if order_id == exclude or (market_only and record.get("order_type") != "moo"):
                 continue

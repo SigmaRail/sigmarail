@@ -530,3 +530,30 @@ def test_a_market_sale_that_does_not_fill_restores_the_stop(harness, status):
         FillPrice=0.0, OrderFee=types.SimpleNamespace(Value=types.SimpleNamespace(Amount=0.0)), Message=""))
     assert algorithm.Transactions.updates[-1] == (7, -100, 95.0)
     assert algorithm._orders[7]["quantity"] == -100
+
+
+def _event(harness, order_id, status, fill_quantity=0):
+    return types.SimpleNamespace(
+        OrderId=order_id, Symbol="sym-AAA", Status=getattr(harness.OrderStatus, status), FillQuantity=fill_quantity,
+        FillPrice=0.0, OrderFee=types.SimpleNamespace(Value=types.SimpleNamespace(Amount=0.0)), Message="")
+
+
+@pytest.mark.parametrize("live", [False, True])
+def test_a_stop_whose_submission_event_came_first_is_not_its_own_pending_sale(harness, live):
+    """#824 review: LEAN reports the stop's submission while StopMarketOrder runs, so
+    OnOrderEvent records it first as an unknown sale; _protect then overwrites the record.
+    The stop must not count as a pending sale, or a sale that ends unfilled never restores it."""
+    algorithm = _held_with_stop(harness)
+    algorithm.LiveMode = live
+    del algorithm._orders[7]
+    algorithm.Transactions.GetOrderById = lambda order_id: types.SimpleNamespace(Quantity=-100, Tag="v3:attach_stop:3")
+    algorithm._ticker_of = lambda symbol: "AAA"
+    algorithm.OnOrderEvent(_event(harness, 7, "Submitted"))
+    algorithm._orders[7] = _record(7, harness.PROTECTIVE_STOP, -100, stop=95.0, entry_order_id=3)  # as _protect does
+    assert algorithm._pending_sales("AAA") == 0
+    sale = OrderIntent("AAA", -25, "moo" if not live else "limit_day", limit=None if not live else 110.0)
+    algorithm._record_intent(1, sale, date(2025, 6, 4))
+    algorithm._sync_after_placement([(sale, 1)])
+    assert algorithm.Transactions.updates == [(7, -75, 95.0)]
+    algorithm.OnOrderEvent(_event(harness, 1, "Canceled"))
+    assert algorithm.Transactions.updates[-1] == (7, -100, 95.0)
