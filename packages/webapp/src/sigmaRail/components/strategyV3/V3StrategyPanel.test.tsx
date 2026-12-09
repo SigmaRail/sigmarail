@@ -887,6 +887,12 @@ describe("V3StrategyPanel: Revert and the check (#852)", () => {
     renderPanel("strat-1");
     const status = () => screen.getByTestId("strategy-status").textContent;
     await waitFor(() => expect(status()).toBe("Saved · runnable"));
+    // More edits than the remembered results hold, each checked, before the one with problems.
+    for (let n = 0; n < 9; n++) {
+      fireEvent.change(await nameInput(), { target: { value: `Edit ${n}` } });
+      await waitFor(() => expect(validate.mock.calls.some(([d]) => (d as V3Document).name === `Edit ${n}`)).toBe(true));
+      await waitFor(() => expect(status()).toBe("Runnable once saved"));
+    }
     fireEvent.change(await nameInput(), { target: { value: "Broken" } });
     await waitFor(() => expect(status()).toBe("Not runnable: 2 problems"));
     const calls = validate.mock.calls.length;
@@ -900,7 +906,7 @@ describe("V3StrategyPanel: Revert and the check (#852)", () => {
     });
     expect(status()).toBe("Saved · runnable");
     expect(validate.mock.calls.length).toBe(calls);
-  });
+  }, 20_000);
 
   it("with no check of the saved document yet, Revert says Checking…, not the edit's problems", async () => {
     // The saved document's check never answers, so nothing is remembered for it.

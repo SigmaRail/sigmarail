@@ -327,6 +327,12 @@ export function V3StrategyPanel({
   const checked = useRef(new Map<string, V3ValidationResult>());
   // A retry asks the server again rather than reusing a remembered result.
   const checkedAttempt = useRef(0);
+  // The saved document's check is kept apart, so many edits can't push it out before a Revert
+  // (#852 designer review).
+  const savedKey = base ? canonical(base.doc) : null;
+  const savedKeyRef = useRef(savedKey);
+  savedKeyRef.current = savedKey;
+  const savedCheck = useRef<{ key: string; result: V3ValidationResult } | null>(null);
   const applyCheck = useCallback((checkedDoc: V3Document, result: V3ValidationResult) => {
     setValidateError(null);
     setDiagnostics(result.diagnostics);
@@ -345,7 +351,7 @@ export function V3StrategyPanel({
     }
     const seq = ++validateSeq.current;
     const key = canonical(savedDoc);
-    const known = checked.current.get(key);
+    const known = savedCheck.current?.key === key ? savedCheck.current.result : checked.current.get(key);
     if (known && validateAttempt === checkedAttempt.current) {
       applyCheck(savedDoc, known);
       setValidating(false);
@@ -358,6 +364,7 @@ export function V3StrategyPanel({
         .then((result) => {
           checked.current.delete(key);
           checked.current.set(key, result);
+          if (key === savedKeyRef.current) savedCheck.current = { key, result };
           // A few recent documents are enough: the saved one and the last edits.
           if (checked.current.size > 8) checked.current.delete(checked.current.keys().next().value!);
           if (seq !== validateSeq.current) return;
