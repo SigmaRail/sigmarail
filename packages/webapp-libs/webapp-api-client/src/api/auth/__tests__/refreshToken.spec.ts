@@ -1,5 +1,6 @@
 import { client } from '../../client';
-import { refreshToken } from '../auth.requests';
+import { withFreshToken } from '../../interceptors';
+import { REFRESH_TIMEOUT_MS, refreshToken } from '../auth.requests';
 
 // The test setup has already loaded the client, so it is spied on rather than module-mocked.
 const post = jest.spyOn(client, 'post') as unknown as jest.Mock;
@@ -37,7 +38,10 @@ describe('refreshToken (#856)', () => {
     const queue: Array<() => Promise<unknown>> = [];
     Object.defineProperty(navigator, 'locks', {
       configurable: true,
-      value: { request: (_name: string, run: () => Promise<unknown>) => new Promise((resolve) => queue.push(() => run().then(resolve))) },
+      value: {
+        request: (_name: string, _options: unknown, run: () => Promise<unknown>) =>
+          new Promise((resolve) => queue.push(() => run().then(resolve))),
+      },
     });
     try {
       const waiting = refreshToken();
@@ -50,5 +54,75 @@ describe('refreshToken (#856)', () => {
     } finally {
       delete (navigator as { locks?: unknown }).locks;
     }
+  });
+
+  it('a refused refresh rejects every waiter, and a later call tries again', async () => {
+    let refuse: (reason: unknown) => void = () => undefined;
+    post.mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)));
+    const first = refreshToken();
+    const second = refreshToken();
+    const refused = new Error('401');
+    refuse(refused);
+    await expect(first).rejects.toBe(refused);
+    await expect(second).rejects.toBe(refused);
+    expect(post).toHaveBeenCalledTimes(1);
+    post.mockResolvedValueOnce({ data: { access: 'a2', refresh: 'r2' } });
+    await refreshToken();
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives the refresh request a timeout, so one that never answers fails', async () => {
+    post.mockResolvedValueOnce({ data: { access: 'a2', refresh: 'r2' } });
+    await refreshToken();
+    expect(post.mock.calls[0][2]).toEqual({ timeout: REFRESH_TIMEOUT_MS });
+  });
+
+  it('stops waiting for a lock another tab never releases, and fails like a refused refresh', async () => {
+    const given: Array<AbortSignal | undefined> = [];
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: {
+        // A frozen tab holds the lock: only the timeout signal ends the wait.
+        request: (_name: string, options: { signal?: AbortSignal }) =>
+          new Promise((_, reject) => {
+            given.push(options.signal);
+            options.signal?.addEventListener('abort', () => reject(options.signal?.reason));
+          }),
+      },
+    });
+    const realTimeout = AbortSignal.timeout;
+    const controller = new AbortController();
+    const timeout = jest.fn(() => controller.signal);
+    (AbortSignal as unknown as { timeout: unknown }).timeout = timeout;
+    try {
+      const waiting = refreshToken();
+      expect(timeout).toHaveBeenCalledWith(REFRESH_TIMEOUT_MS);
+      expect(given[0]).toBe(controller.signal);
+      controller.abort(new Error('timed out'));
+      await expect(waiting).rejects.toThrow('timed out');
+      expect(post).not.toHaveBeenCalled();
+    } finally {
+      (AbortSignal as unknown as { timeout: unknown }).timeout = realTimeout;
+      delete (navigator as { locks?: unknown }).locks;
+    }
+  });
+});
+
+describe('withFreshToken (#856)', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('replaces an expired bearer whatever its case, keeping the other headers', () => {
+    localStorage.setItem('token', 'fresh');
+    expect(withFreshToken({ authorization: 'Bearer old', 'X-Tenant': 't1' } as never)).toEqual({
+      'X-Tenant': 't1',
+      Authorization: 'Bearer fresh',
+    });
+    expect(withFreshToken({ Authorization: 'Bearer old' } as never)).toEqual({ Authorization: 'Bearer fresh' });
+    expect(withFreshToken(undefined)).toEqual({ Authorization: 'Bearer fresh' });
+  });
+
+  it('leaves the headers as they are when no token is stored', () => {
+    const headers = { Authorization: 'Bearer old' } as never;
+    expect(withFreshToken(headers)).toBe(headers);
   });
 });

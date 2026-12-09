@@ -26,6 +26,15 @@ const readStoredRefresh = (): string | null => {
 };
 
 const REFRESH_LOCK = 'auth-token-refresh';
+/**
+ * How long a refresh may wait for another tab's lock, and how long its request may take. A frozen
+ * tab holding the lock, or a refresh that never answers, then fails like a refused refresh, and
+ * the caller takes the logout path instead of hanging every request behind it.
+ */
+export const REFRESH_TIMEOUT_MS = 30_000;
+
+const timeoutSignal = (ms: number): AbortSignal | undefined =>
+  typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(ms) : undefined;
 
 let inFlight: Promise<RefreshTokenResponse | undefined> | null = null;
 
@@ -41,7 +50,9 @@ export const refreshToken = (): Promise<RefreshTokenResponse | undefined> => {
   const seen = readStoredRefresh();
   const run = () => refreshOnce(seen);
   const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
-  const request = (locks ? locks.request(REFRESH_LOCK, run) : run()) as Promise<RefreshTokenResponse | undefined>;
+  const request = (
+    locks ? locks.request(REFRESH_LOCK, { signal: timeoutSignal(REFRESH_TIMEOUT_MS) }, run) : run()
+  ) as Promise<RefreshTokenResponse | undefined>;
   const shared = request.finally(() => {
     inFlight = null;
   });
@@ -59,7 +70,8 @@ const refreshOnce = async (seen: string | null): Promise<RefreshTokenResponse | 
 
   const res = await client.post<RefreshTokenResponse>(
     AUTH_URL.REFRESH_TOKEN,
-    refreshTokenValue ? { refresh: refreshTokenValue } : undefined
+    refreshTokenValue ? { refresh: refreshTokenValue } : undefined,
+    { timeout: REFRESH_TIMEOUT_MS }
   );
 
   if (res.data?.access) {

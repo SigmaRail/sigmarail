@@ -18,7 +18,7 @@ function delayRequest(request?: AxiosRequestConfig) {
 }
 
 /** The retried request carries the refreshed access token, not the expired one it failed with (#856). */
-function withFreshToken(headers: AxiosRequestConfig['headers']): AxiosRequestConfig['headers'] {
+export function withFreshToken(headers: AxiosRequestConfig['headers']): AxiosRequestConfig['headers'] {
   let token: string | null = null;
   try {
     token = localStorage.getItem('token');
@@ -26,7 +26,13 @@ function withFreshToken(headers: AxiosRequestConfig['headers']): AxiosRequestCon
     // Ignore storage errors
   }
   if (!token) return headers;
-  return { ...(headers ?? {}), Authorization: `Bearer ${token}` };
+  // Header names are case-insensitive: an `authorization` already there is replaced, not doubled.
+  const fresh: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(headers ?? {})) {
+    if (name.toLowerCase() !== 'authorization') fresh[name] = value;
+  }
+  fresh['Authorization'] = `Bearer ${token}`;
+  return fresh as AxiosRequestConfig['headers'];
 }
 
 type CreateRefreshTokenInterceptorProps = { emitter?: Emitter };
