@@ -1,21 +1,21 @@
 {
   "etf-momentum-rotation": {
     "universe.rule.u1": "when price_above_sma200d: include the symbol",
-    "alpha.rule.a1": "when true: emit a up insight for 21 days and weight perf_3m",
+    "alpha.rule.a1": "when true: emit an up insight for 21 sessions and weight perf_3m",
     "portfolio.rule.p1": "when position is_open and not (in_universe): exit the whole position",
     "portfolio.rule.p2": "when (not (position is_open) and not (order is_pending)) and in_universe: target a weight of 0.95 / parameter top_n",
     "execution.rule.e1": "when true: place a market order at the open, good for the day"
   },
   "liquid-rs-leaders": {
     "universe.rule.u1": "when true: include the symbol",
-    "alpha.rule.a1": "when price_above_sma200d: emit a up insight for 1 days",
+    "alpha.rule.a1": "when price_above_sma200d: emit an up insight for 1 sessions",
     "portfolio.rule.p1": "when position is_open and (not (in_universe) or rs_rating is below parameter exit_rs): exit the whole position",
     "portfolio.rule.p2": "when not (position is_open) and not (order is_pending): target a weight of 0.95 / parameter max_names",
     "execution.rule.e1": "when true: place a market order at the open, good for the day"
   },
   "pullback-in-uptrend": {
     "universe.rule.u1": "when true: include the symbol",
-    "alpha.rule.a1": "when true: emit a up insight for parameter hold_days days",
+    "alpha.rule.a1": "when true: emit an up insight for parameter hold_days sessions",
     "portfolio.rule.p1": "when position is_open and (position days_held is at least parameter hold_days or price_vs_sma20 is at least 100): exit the whole position",
     "portfolio.rule.p2": "when (not (position is_open) and not (order is_pending)) and price_vs_sma20 is below 100 and symbol days_since_exit, or else 1,000 is at least parameter hold_days: target a weight of if atr_14_pct is above 4 then 0.06 otherwise 0.12",
     "risk.rule.r1": "when position return is at most -0.08: exit 1 of the position",
@@ -23,13 +23,13 @@
   },
   "spy-buy-and-hold": {
     "universe.rule.u1": "when true: include the symbol",
-    "alpha.rule.a1": "when true: emit a up insight for 1 days",
+    "alpha.rule.a1": "when true: emit an up insight for 1 sessions",
     "portfolio.rule.p1": "when not (position is_open) and not (order is_pending): target a weight of parameter target",
     "execution.rule.e1": "when true: place a market order at the open, good for the day"
   },
   "trend-template-breakout": {
     "universe.rule.u1": "when true: include the symbol",
-    "alpha.rule.a1": "when breakout_signal: emit a up insight for 5 days with confidence rs_rating / 100",
+    "alpha.rule.a1": "when breakout_signal: emit an up insight for 5 sessions with confidence rs_rating / 100",
     "portfolio.rule.p1": "when not (position is_open) and not (order is_pending) and not (symbol cooldown_active): target a quantity of (account equity × parameter risk_pct) / (closeunadj × ((atr_14_pct × parameter stop_atr) / 100))",
     "risk.rule.r0": "when position stop is known and position last_price is below position stop: exit 1 of the position; start a cooldown of 10 sessions",
     "risk.rule.r1": "when not (position stop is known): set the stop at position entry_price - stop_distance",

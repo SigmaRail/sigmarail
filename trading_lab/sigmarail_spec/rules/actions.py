@@ -179,9 +179,10 @@ class InsightAction(Action):
         )]
 
     def describe(self) -> str:
-        text = f"emit a {self.direction} insight for {self.period_days.describe()} days"
+        article = "an" if self.direction == "up" else "a"
+        text = f"emit {article} {self.direction} insight for {self.period_days.describe()} sessions"
         if self.setup is not None:
-            text = f"emit a {self.direction} {self.setup} insight for {self.period_days.describe()} days"
+            text = f"emit {article} {self.direction} {self.setup} insight for {self.period_days.describe()} sessions"
         if self.confidence is not None:
             text += f" with confidence {self.confidence.describe()}"
         if self.weight is not None:
@@ -200,8 +201,8 @@ class TargetWeightAction(Action):
         "into whole shares, rounded down: at the data date's close for a market order, at the limit price "
         "for a limit order, and at the stop price for a stop or stop_limit order. The target applies again "
         "at every decision the rule matches: a holding that grew past it is trimmed back, one that shrank or "
-        "was partly sold is bought back up to it. To buy once and let the position run, add "
-        "not pos.is_open to the rule's condition. A weight fixes the dollars in a position, not the loss at "
+        "was partly sold is bought back up to it. To buy once and let the position run, make "
+        "the rule match only when no position is open. A weight fixes the dollars in a position, not the loss at "
         "its stop; to fix the risk, use target_quantity.")
     weight: Expr = Field(**text("Weight", "fraction", "Share of equity to hold: 0.05 is 5%."))
     numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (NumericInput("weight", SCALE_FREE),)
@@ -220,7 +221,7 @@ class TargetQuantityAction(Action):
         "Sets how many whole shares of the symbol to hold; a fraction is cut (270.27 holds 270). The "
         "allocation counts it against its limits and may leave the symbol out, but doesn't yet resize it."
         " Like target_weight, it applies again at every decision the rule matches, so a partial sale "
-        "is bought back unless the rule's condition has not pos.is_open.")
+        "is bought back unless the rule matches only when no position is open, as the example's p1 does.")
     quantity: Expr = Field(**text(
         "Shares", "shares", "Number of shares to hold; a fraction is cut to a whole number (12.9 holds 12)."))
     numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (NumericInput("quantity", SCALE_FREE),)

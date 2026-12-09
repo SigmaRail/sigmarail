@@ -80,7 +80,7 @@
         "once",
         "terminal"
       ],
-      "example": "r0, Stopped out: when the position has a stop and yesterday's close is below it, sell all the shares and start a 10-session cooldown."
+      "example": "a1, Breakout: when the session's high is a new 90-day high (breakout_signal), give an up insight that lives 5 sessions, with confidence rs_rating / 100."
     },
     {
       "id": "condition",
@@ -159,7 +159,7 @@
         "once",
         "also_true"
       ],
-      "example": "Risk rules r0 (priority 40, sell all below the stop) and r1 (priority 30, sell a third at 2R): when both are true, r0 runs first, its exit is terminal, and r1 is skipped."
+      "example": "Risk rules r0 (priority 40, sell all below the stop) and r4 (priority 0, sell all below the 50-day average): when both are true, r0 runs first, its exit is terminal, and r4 is skipped; the trace lists r4 under also_true."
     },
     {
       "id": "once",
@@ -173,7 +173,7 @@
         "priority",
         "rule"
       ],
-      "example": "A rule that moves the stop to the entry price once per position fires the first time pos.r reaches 1 and not again until a new position opens."
+      "example": "r2 moves the stop to the entry price once per position: it fires the first time pos.r reaches 2 and not again until a new position opens."
     },
     {
       "id": "no_match",
@@ -424,7 +424,7 @@
         "raw_price",
         "daily_bar_fill"
       ],
-      "example": "A position bought at $50 gets set_stop 46. If it closes at $45.60, a Risk rule that reads pos.stop sells it at the next open, which may be lower still."
+      "example": "RBRK's stop was $92.82. It closed at $87.55, below the stop, so r0 sold it at the next open, at $87.51."
     },
     {
       "id": "entry_stop",
@@ -758,7 +758,7 @@
     },
     {
       "id": "also_true",
-      "term": "Also true",
+      "term": "Also true (in a trace)",
       "definition": "In a rule trace, the later rules whose condition was also true when a terminal action stopped them. It shows which other setups or exits would have applied.",
       "records": [
         "0040",

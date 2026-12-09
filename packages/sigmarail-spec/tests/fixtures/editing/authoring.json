@@ -490,7 +490,7 @@
       ],
       "terminal": false,
       "title": "Target a share count",
-      "meaning": "Sets how many whole shares of the symbol to hold; a fraction is cut (270.27 holds 270). The allocation counts it against its limits and may leave the symbol out, but doesn't yet resize it. Like target_weight, it applies again at every decision the rule matches, so a partial sale is bought back unless the rule's condition has not pos.is_open.",
+      "meaning": "Sets how many whole shares of the symbol to hold; a fraction is cut (270.27 holds 270). The allocation counts it against its limits and may leave the symbol out, but doesn't yet resize it. Like target_weight, it applies again at every decision the rule matches, so a partial sale is bought back unless the rule matches only when no position is open, as the example's p1 does.",
       "doc": null
     },
     {
@@ -507,7 +507,7 @@
       ],
       "terminal": false,
       "title": "Target a weight",
-      "meaning": "Sets how much of equity the symbol should be, before the allocation's limits. Execution turns it into whole shares, rounded down: at the data date's close for a market order, at the limit price for a limit order, and at the stop price for a stop or stop_limit order. The target applies again at every decision the rule matches: a holding that grew past it is trimmed back, one that shrank or was partly sold is bought back up to it. To buy once and let the position run, add not pos.is_open to the rule's condition. A weight fixes the dollars in a position, not the loss at its stop; to fix the risk, use target_quantity.",
+      "meaning": "Sets how much of equity the symbol should be, before the allocation's limits. Execution turns it into whole shares, rounded down: at the data date's close for a market order, at the limit price for a limit order, and at the stop price for a stop or stop_limit order. The target applies again at every decision the rule matches: a holding that grew past it is trimmed back, one that shrank or was partly sold is bought back up to it. To buy once and let the position run, make the rule match only when no position is open. A weight fixes the dollars in a position, not the loss at its stop; to fix the risk, use target_quantity.",
       "doc": null
     }
   ],

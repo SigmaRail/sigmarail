@@ -65,7 +65,7 @@
     },
     {
       "definition": "A condition (when) and one or more actions (then). A slot tries its rules highest priority first, then in document order, and a rule acts only when its condition is exactly true.",
-      "example": "r0, Stopped out: when the position has a stop and yesterday's close is below it, sell all the shares and start a 10-session cooldown.",
+      "example": "a1, Breakout: when the session's high is a new 90-day high (breakout_signal), give an up insight that lives 5 sessions, with confidence rs_rating / 100.",
       "fields": [],
       "id": "rule",
       "records": [
@@ -147,7 +147,7 @@
     },
     {
       "definition": "A number on each rule. Within a slot, rules run from the highest number down (40 before 30); rules with equal priority run in the order they are written. A terminal action stops the rules below it for that stock at this decision.",
-      "example": "Risk rules r0 (priority 40, sell all below the stop) and r1 (priority 30, sell a third at 2R): when both are true, r0 runs first, its exit is terminal, and r1 is skipped.",
+      "example": "Risk rules r0 (priority 40, sell all below the stop) and r4 (priority 0, sell all below the 50-day average): when both are true, r0 runs first, its exit is terminal, and r4 is skipped; the trace lists r4 under also_true.",
       "fields": [],
       "id": "priority",
       "records": [
@@ -162,7 +162,7 @@
     },
     {
       "definition": "How often a rule may fire, where firing means it matched and produced an effect. Once per position: at most once while a position is open; a partial sale doesn't reset it, and a new position can fire it again. Once per symbol: at most once for that stock in the whole run. Once per strategy: at most once in the run, for any stock. Left out: every time it matches.",
-      "example": "A rule that moves the stop to the entry price once per position fires the first time pos.r reaches 1 and not again until a new position opens.",
+      "example": "r2 moves the stop to the entry price once per position: it fires the first time pos.r reaches 2 and not again until a new position opens.",
       "fields": [],
       "id": "once",
       "records": [
@@ -406,7 +406,7 @@
     },
     {
       "definition": "A price stored on a position, below which you mean to sell, in raw prices. Without an attached stop it is a note, not a broker order: a Risk rule compares the previous close with it, and the sale fills at the next open, often below the stop. If the entry carried an attached stop (Execution), a sell stop rests at the broker, can fill during the day, and moves to each later stop from the next session.",
-      "example": "A position bought at $50 gets set_stop 46. If it closes at $45.60, a Risk rule that reads pos.stop sells it at the next open, which may be lower still.",
+      "example": "RBRK's stop was $92.82. It closed at $87.55, below the stop, so r0 sold it at the next open, at $87.51.",
       "fields": [
         "pos.stop",
         "pos.initial_stop",
@@ -767,7 +767,7 @@
         "stopped_by",
         "priority"
       ],
-      "term": "Also true"
+      "term": "Also true (in a trace)"
     },
     {
       "definition": "A weight target the runtime couldn't turn into shares because the stock had no price on the data date, so no order was placed. Exits and share targets are still placed; the report counts unsized orders as data gaps.",
