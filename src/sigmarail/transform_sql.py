@@ -785,6 +785,10 @@ def run_transform_file(
     else:
         path, text = None, str(path_or_text)
     spec = parse_transform(text, path=path)
+    # A view that declares force_refresh runs as the populate's default run does when the caller
+    # does not choose (#726): ClickHouse refuses a declared parameter it is not given.
+    if "force_refresh" in spec.param_names and "force_refresh" not in params:
+        params = {**params, "force_refresh": 0}
     target_columns = _insertable_columns(client, spec.target) if spec.target else []
     has_build_id = "build_id" in target_columns
     if spec.shape == "insert":

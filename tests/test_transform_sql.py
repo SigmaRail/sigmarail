@@ -285,6 +285,23 @@ class TestRunTransformFile:
         assert calls[0].lstrip().startswith("CREATE OR REPLACE VIEW xform_relative_strength")
         assert calls[1].startswith("INSERT INTO relative_strength")
 
+    def test_a_declared_force_refresh_defaults_to_zero(self):
+        """A caller that names no force_refresh gets the populate's default, not a ClickHouse error (#726)."""
+        from sigmarail.transform_sql import run_transform_file
+
+        calls = []
+        run_transform_file(self._client([], calls), VIEW_FORCE_REFRESH_SQL, {"chunk_start_date": "a", "chunk_end_date": "b"})
+        assert "force_refresh=0" in calls[-1]
+        calls.clear()
+        run_transform_file(
+            self._client([], calls), VIEW_FORCE_REFRESH_SQL,
+            {"chunk_start_date": "a", "chunk_end_date": "b", "force_refresh": 1},
+        )
+        assert "force_refresh=1" in calls[-1]
+        calls.clear()
+        run_transform_file(self._client([], calls), VIEW_SQL, {"chunk_start_date": "a", "chunk_end_date": "b"})
+        assert "force_refresh" not in calls[-1], "a view that does not declare it is not given it"
+
     def test_scoped_view_name_renames_registration(self):
         calls = []
 
