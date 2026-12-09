@@ -446,3 +446,32 @@ def test_version_1_slippage_never_moves_a_limit_fill_past_its_limit(harness, ord
     """ADR 0087 rules 2, 3 and 6."""
     event = _slipped_fill(harness, _algorithm(harness), order_type, quantity, slippage, bar, **prices)
     assert event.FillPrice == pytest.approx(expected)
+
+
+def test_a_full_exit_on_a_gap_down_below_the_stop_sells_once(harness):
+    """#807: an entry with attach_stop, then a Risk exit at the open decided on a gap-down
+    session that opens below the stop. The exit cancels the stop. LEAN may still offer the
+    stop to the fill model while the cancel is pending, so the model must not fill it:
+    only the exit sells."""
+    algorithm = _held_with_stop(harness, stop=95.0)
+    algorithm._orders[7].update(entry_session="2025-06-02", entry_bar_fill=None, submitted_for="2025-06-03")
+    algorithm.UtcTime = "now"
+    harness.OrderEvent = lambda order, time, fee: types.SimpleNamespace(
+        Status=None, FillQuantity=0, FillPrice=0.0, Message="")
+    harness.OrderFee = types.SimpleNamespace(Zero=0)
+    gap_down = types.SimpleNamespace(EndTime=datetime(2025, 6, 4, 16), Open=90, High=91, Low=88, Close=89)
+    slip = types.SimpleNamespace(GetSlippageApproximation=lambda asset, order: 0.0)
+    asset = types.SimpleNamespace(Symbol="sym-AAA", GetLastData=lambda: gap_down, SlippageModel=slip)
+    stop_order = lambda status: types.SimpleNamespace(Id=7, Status=status, Quantity=-100, StopPrice=95.0,
+                                                      LimitPrice=None)
+    # Left alone, the stop fills on this bar at the open.
+    assert algorithm._resting_fill(asset, stop_order(harness.OrderStatus.Submitted)).FillQuantity == -100
+
+    algorithm._sync_protective_stops([OrderIntent("AAA", -100, "moo")])
+    assert algorithm.Transactions.canceled[-1][0] == 7
+    # LEAN reports the cancel as pending, which the record reads as pending again.
+    algorithm.OnOrderEvent(types.SimpleNamespace(
+        OrderId=7, Symbol="sym-AAA", Status=harness.OrderStatus.CancelPending, FillQuantity=0, FillPrice=0.0,
+        OrderFee=types.SimpleNamespace(Value=types.SimpleNamespace(Amount=0.0)), Message=""))
+    for status in (harness.OrderStatus.CancelPending, harness.OrderStatus.Submitted):
+        assert algorithm._resting_fill(asset, stop_order(status)).FillQuantity == 0
