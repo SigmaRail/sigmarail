@@ -42,7 +42,7 @@ from pathlib import Path
 OWNER = "SigmaRail"
 REPO = "SigmaRail/sigmarail"
 PROJECT = "1"
-AREAS = ("spec", "data", "lean", "backend", "mcp", "webapp", "ci", "docs")
+AREAS = ("spec", "data", "lean", "runtime", "backend", "mcp", "webapp", "ci", "docs")
 CLAIM_REF = re.compile(r"^refs/heads/([a-z]+/(\d+)-[a-z0-9][a-z0-9._-]*)$")
 BRANCH = re.compile(r"^[a-z]+/(\d+)-[a-z0-9][a-z0-9._-]*$")
 HOOK_CACHE = Path.home() / ".cache" / "sigmarail" / "agent-board-hook.txt"
