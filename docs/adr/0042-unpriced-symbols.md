@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (2026-12-01, #154), by the Lead under the owner's standing rule
 - **Date:** 2026-12-01
+- **Refined by:** [0096](0096-decide-and-trade-at-the-close.md) (2026-12-09, #816): under `at_close`, for rule 1 (has a price) and rule 4 (one decision per data date), the data date is the decision session: a price is known on D, and there is still one decision per data date (0096 rule 3).
 - **Context doc:** none. Adds state fields (0012) and refines 0015's timing for symbols without a bar. Builds on 0003, 0006, 0013, 0014 and 0033. Needed by PR #139 (issue #138).
 
 ## Decision

@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (2026-12-01, #156), by the Lead under the owner's standing rule
 - **Date:** 2026-12-01
+- **Refined by:** [0096](0096-decide-and-trade-at-the-close.md) (2026-12-09, #816): the consequence's "D−1" is the data date. Under `at_close` a split effective at D+1's open comes after the decision on D's data, and the same rescale (`_rescaled`) applies to resting-order prices (0096 rules 3–4).
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.2. Builds on 0015 (price basis), 0020 (`closeunadj`), 0028 (raw order prices) and 0039 (history nodes take no `raw` input). Build sequence on #142, step 2a.
 
 ## Decision

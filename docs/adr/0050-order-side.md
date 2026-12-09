@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (2026-12-02, #234)
 - **Date:** 2026-12-02
+- **Refined by:** [0096](0096-decide-and-trade-at-the-close.md) (2026-12-09, #816): under `at_close` a `target_weight` is compared at the data date's close, which is D's close (0096 rule 3).
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.6 (Execution). Adds a field to 0012's `order` namespace and refines 0028's side column and rule 2. Needed by #169.
 
 ## Decision

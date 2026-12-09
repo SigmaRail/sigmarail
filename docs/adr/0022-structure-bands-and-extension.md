@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-29
+- **Refined by:** [0096](0096-decide-and-trade-at-the-close.md) (2026-12-09, #816): "completed weeks through D−1" means completed through the data date. Under `at_close` the data date is the decision session, so a Friday decision sees its own week as completed (0096 rule 3).
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.3
 
 ## Decision
