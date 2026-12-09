@@ -46,7 +46,7 @@ effect on the next run; a change to the plist takes effect after
      `scripts/data-updater.sh release` after the last. While held, the coordinator defers the
      updater, and `up`, `stop` and `run` refuse.
 5. Verifies each recreated service: running, no restarts, the new revision, and an HTTP answer
-   where it publishes a port (backend 5001, frontend 4300, MCP gateway 8003). A service that
+   where it publishes a port (backend 5001, frontend 4301, MCP gateway 8003). A service that
    fails is rolled back to its previous image and verified again.
 6. Posts one line on #121 for each deploy, failure or rollback. A deferral is printed to the
    log once, when it starts, not on every run.
