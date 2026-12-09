@@ -193,6 +193,8 @@ export function LearnSurface({
     // Right after a page load nothing has focus, so a key lands on the body, outside the page.
     const onBodyKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
+      // While the help modal is open, Escape is its own: it closes the modal, not Learn (#850).
+      if (learnRef.current?.modalOpen) return;
       if (event.target !== document.body && event.target !== document.documentElement) return;
       onKey(event);
     };

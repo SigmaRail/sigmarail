@@ -53,9 +53,17 @@ export type LearnApi = {
   modalOpen: boolean;
   /** Closes the help modal: a running tour pauses, and Learn mode stays as it was. */
   closeModal: () => void;
+  /**
+   * The element focus goes back to once the modal has gone, or null (crossing to the sidecar
+   * focuses its heading instead). Taking it clears it.
+   */
+  takeRestoreFocus: () => HTMLElement | null;
 };
 
 const NO_TOURS: LearnTour[] = [];
+
+/** The key marking the help modal's history entry (LearnModal.tsx). */
+const MODAL_HISTORY_KEY = "learnModal";
 
 /** A tour step's identity across pages that offer more or fewer steps. */
 function stepKey(step: LearnTourStep): string {
@@ -297,9 +305,13 @@ export function LearnProvider({
     if (active && active.step > 0) goTo(active.id, active.step - 1);
   }, [active, goTo]);
 
-  const skipTour = useCallback(() => {
-    setActive(null);
-    setSavedTick((n) => n + 1);
+  // Where focus goes once the modal has gone; the modal restores it after the page stops being
+  // inert, since an inert page can't take focus (#850 review item 6).
+  const restoreFocus = useRef<HTMLElement | null>(null);
+  const takeRestoreFocus = useCallback(() => {
+    const el = restoreFocus.current;
+    restoreFocus.current = null;
+    return el;
   }, []);
 
   const closeModal = useCallback(() => {
@@ -308,13 +320,19 @@ export function LearnProvider({
     setSavedTick((n) => n + 1);
     setModal(false);
     setHistory({ entries: [], index: -1 });
-    const back = origin.current;
+    restoreFocus.current = origin.current;
     origin.current = null;
-    // After the modal has gone: until then the page is inert and can't take focus.
-    window.setTimeout(() => {
-      if (back?.isConnected) back.focus({ preventScroll: true });
-    }, 0);
   }, []);
+
+  const skipTour = useCallback(() => {
+    // Below 900px the tour runs in the modal, so skipping it closes the modal as × does (#850 item 3).
+    if (narrow) {
+      closeModal();
+      return;
+    }
+    setActive(null);
+    setSavedTick((n) => n + 1);
+  }, [narrow, closeModal]);
 
   const entry = history.entries[history.index] ?? null;
 
@@ -335,10 +353,24 @@ export function LearnProvider({
     setFocusRequest((n) => n + 1);
   }, [narrow, modal, enabled, entry, store, prefix]);
 
+  // A tour step that changes page pushes its route above the modal's history entry, which then
+  // can't be popped when the modal closes. Back later lands on it: it is passed over, so Back
+  // still takes one press (#850 review item 1).
+  const modalShown = useRef(false);
+  useEffect(() => {
+    const onPop = (event: PopStateEvent) => {
+      if ((event.state ?? {})[MODAL_HISTORY_KEY] && !modalShown.current) window.history.back();
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
   const activeTour = useMemo(() => {
     const tour = active ? tourById(active.id) : undefined;
     return tour && active ? { tour, step: active.step } : null;
   }, [active, tourById]);
+
+  modalShown.current = narrow && (activeTour != null || (modal && entry != null));
 
   const api = useMemo<LearnApi>(
     () => ({
@@ -371,8 +403,9 @@ export function LearnProvider({
       explain,
       modalOpen: narrow && (activeTour != null || (modal && entry != null)),
       closeModal,
+      takeRestoreFocus,
     }),
-    [narrow, explain, modal, entry, closeModal, focusRequest, openFromKeyboard, enabled, setEnabled, turnOff, introSeen, markIntroSeen, requestFocus, content, history, open, setValue, close, back, forward, tours, activeTour, startTour, savedStep, nextStep, prevStep, skipTour],
+    [takeRestoreFocus, narrow, explain, modal, entry, closeModal, focusRequest, openFromKeyboard, enabled, setEnabled, turnOff, introSeen, markIntroSeen, requestFocus, content, history, open, setValue, close, back, forward, tours, activeTour, startTour, savedStep, nextStep, prevStep, skipTour],
   );
 
   return <LearnContext.Provider value={api}>{children}</LearnContext.Provider>;

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { Learnable } from "./Learnable";
 import { LearnButton } from "./LearnButton";
@@ -112,6 +112,16 @@ function expectClean() {
   expect(document.querySelector("[data-learn-modal-root]")).toBeNull();
   expect(document.querySelectorAll("[inert]")).toHaveLength(0);
   expect(document.body.style.overflow).toBe("");
+  expect(document.body.style.position).toBe("");
+  expect(document.body.style.top).toBe("");
+}
+
+/** The modal's history entry, while it is the current one. */
+const modalEntry = () => (window.history.state ?? {}).learnModal as string | undefined;
+
+/** The modal's entry is popped once it has gone (it waits one task). */
+async function expectEntryPopped() {
+  await waitFor(() => expect(modalEntry()).toBeUndefined());
 }
 
 describe("Learn below 900px (#849)", () => {
@@ -136,13 +146,11 @@ describe("Learn below 900px (#849)", () => {
   });
 
   it("Escape closes only the modal; a second Escape turns Learn off", () => {
-    jest.useFakeTimers();
     render(<Harness />);
     fireEvent.click(learnButton());
     const target = screen.getByText("Once".toLowerCase());
     fireEvent.click(target);
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-    act(() => void jest.runOnlyPendingTimers());
     expect(modal()).toBeNull();
     expectClean();
     expect(screen.getByTestId("learn-bar")).toBeInTheDocument();
@@ -152,18 +160,99 @@ describe("Learn below 900px (#849)", () => {
     expect(learnButton()).toHaveAttribute("aria-pressed", "false");
   });
 
-  it.each([
-    ["×", () => fireEvent.click(screen.getByRole("button", { name: "Close" }))],
-    ["the backdrop", () => fireEvent.click(screen.getByTestId("learn-modal-backdrop"))],
-    ["Back", () => act(() => void window.dispatchEvent(new PopStateEvent("popstate", { state: null })))],
-  ])("closing by %s leaves Learn on and nothing behind", (_, closeIt) => {
+  it("opening pushes one history entry of its own, without the router's state", () => {
+    window.history.replaceState({ usr: null, key: "router", idx: 3 }, "");
     render(<Harness />);
     fireEvent.click(learnButton());
+    const before = window.history.length;
     fireEvent.click(screen.getByText("Risk"));
+    expect(window.history.length).toBe(before + 1);
+    expect(window.history.state).toEqual({ learnModal: expect.any(String) });
+  });
+
+  const open = () => {
+    fireEvent.click(learnButton());
+    fireEvent.click(screen.getByText("Risk"));
+  };
+  const startTour = () => {
+    fireEvent.click(learnButton());
+    fireEvent.click(screen.getByRole("button", { name: "Tour" }));
+  };
+
+  it.each<[string, () => void, () => void, boolean]>([
+    ["×", open, () => fireEvent.click(screen.getByRole("button", { name: "Close" })), true],
+    ["the backdrop", open, () => fireEvent.click(screen.getByTestId("learn-modal-backdrop")), true],
+    ["Escape", open, () => fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" }), true],
+    ["Done", open, () => fireEvent.click(screen.getByRole("button", { name: "Done" })), false],
+    ["Skip tour", startTour, () => fireEvent.click(screen.getByRole("button", { name: "Skip tour" })), true],
+    [
+      "the tour's Finish",
+      startTour,
+      () => {
+        for (let i = 0; i < 2; i++) fireEvent.click(screen.getByRole("button", { name: "Next" }));
+        fireEvent.click(screen.getByRole("button", { name: "Finish" }));
+      },
+      true,
+    ],
+    ["crossing to 900px", open, () => setNarrow(false), true],
+  ])("closing by %s pops its history entry and leaves nothing behind", async (_, start, closeIt, learnOn) => {
+    render(<Harness />);
+    start();
+    expect(modalEntry()).toBeDefined();
     closeIt();
     expect(modal()).toBeNull();
     expectClean();
+    await expectEntryPopped();
+    expect(learnButton().getAttribute(narrow ? "aria-pressed" : "aria-expanded")).toBe(String(learnOn));
+  });
+
+  it("Back closes the modal only: the page stays and Learn stays on", async () => {
+    render(<Harness />);
+    open();
+    const path = window.location.pathname;
+    act(() => window.history.back());
+    await waitFor(() => expect(modal()).toBeNull());
+    expect(window.location.pathname).toBe(path);
+    expect(modalEntry()).toBeUndefined();
     expect(screen.getByTestId("learn-bar")).toBeInTheDocument();
+    expectClean();
+  });
+
+  it("unmounting with the modal open pops its entry", async () => {
+    const { unmount } = render(<Harness />);
+    open();
+    unmount();
+    expectClean();
+    await expectEntryPopped();
+  });
+
+  it("Escape with focus on the body closes the modal, not Learn", () => {
+    render(<Harness />);
+    open();
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(modal()).toBeNull();
+    expect(screen.getByTestId("learn-bar")).toBeInTheDocument();
+  });
+
+  it("Skip tour returns focus to the bar's page, and a later tap opens a fresh modal", () => {
+    render(<Harness />);
+    startTour();
+    fireEvent.click(screen.getByRole("button", { name: "Skip tour" }));
+    expect(modal()).toBeNull();
+    fireEvent.click(screen.getByText("once"));
+    expect(screen.getByRole("dialog", { name: "Once" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Back to the previous explanation" })).toBeDisabled();
+  });
+
+  it("focus goes back to a control inside a target that can't take focus itself", () => {
+    render(<Harness />);
+    fireEvent.click(learnButton());
+    const select = screen.getByLabelText("Kind");
+    fireEvent.click(select);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(document.activeElement).toBe(select);
   });
 
   it("turning Learn off leaves nothing behind", () => {

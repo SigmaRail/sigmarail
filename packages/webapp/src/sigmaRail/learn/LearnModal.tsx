@@ -1,11 +1,40 @@
-import { useEffect, useId, useRef, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "../lib/utils";
 import { useLearn } from "./LearnProvider";
 import { navButton, TopicBody, topicName } from "./LearnSidecar";
 
 /** The phone's Back gesture closes the modal: it opens on a history entry of its own (#849 item 11). */
-const HISTORY_KEY = "learnModal";
+export const HISTORY_KEY = "learnModal";
+
+/**
+ * The modal's history entry, owned here alone (#850 review item 1). Opening pushes one entry,
+ * marked only with this key (the router's own state isn't copied). Closing, however it happens,
+ * unmounts the modal, and unmounting pops that entry if it is still the current one. The pop
+ * waits one task, so a remount in the same commit (React's development double mount) keeps the
+ * entry instead of popping and pushing it again.
+ */
+let pendingPop: number | null = null;
+
+function ownEntry(): string {
+  if (pendingPop !== null) {
+    window.clearTimeout(pendingPop);
+    pendingPop = null;
+    const kept = (window.history.state ?? {})[HISTORY_KEY];
+    if (typeof kept === "string") return kept;
+  }
+  const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  window.history.pushState({ [HISTORY_KEY]: token }, "");
+  return token;
+}
+
+function releaseEntry(token: string) {
+  pendingPop = window.setTimeout(() => {
+    pendingPop = null;
+    // By now the modal is gone, so the pop this takes closes nothing.
+    if ((window.history.state ?? {})[HISTORY_KEY] === token) window.history.back();
+  }, 0);
+}
 
 /** Makes everything on the body but `keep` inert, and gives back what was there before. */
 function inertExcept(keep: Element): () => void {
@@ -18,12 +47,36 @@ function inertExcept(keep: Element): () => void {
   return () => changed.forEach((node) => node.removeAttribute("inert"));
 }
 
-/** Stops the page behind from scrolling, keeping where it is. */
+/**
+ * Stops the page behind from scrolling, keeping where it is. iOS Safari scrolls the body through
+ * `overflow: hidden`, so the body is pinned with `position: fixed` at its scroll offset and put
+ * back there on release (#850 review item 4); the page's own scroll containers get
+ * `overflow: hidden`.
+ */
 function lockScroll(): () => void {
-  const roots = [document.body, ...Array.from(document.querySelectorAll<HTMLElement>("[data-workbench-scroll-root]"))];
+  const body = document.body;
+  const scrollY = window.scrollY;
+  const bodyBefore = { position: body.style.position, top: body.style.top, width: body.style.width, overflow: body.style.overflow };
+  body.style.position = "fixed";
+  body.style.top = `-${scrollY}px`;
+  body.style.width = "100%";
+  body.style.overflow = "hidden";
+  const roots = Array.from(document.querySelectorAll<HTMLElement>("[data-workbench-scroll-root]"));
   const before = roots.map((el) => el.style.overflow);
   roots.forEach((el) => (el.style.overflow = "hidden"));
-  return () => roots.forEach((el, i) => (el.style.overflow = before[i]!));
+  return () => {
+    roots.forEach((el, i) => (el.style.overflow = before[i]!));
+    Object.assign(body.style, bodyBefore);
+    if (window.scrollY !== scrollY) window.scrollTo(0, scrollY);
+  };
+}
+
+const FOCUSABLE = 'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+
+/** The element itself when it can take focus, else a control inside it (#850 review item 6). */
+function focusTarget(el: HTMLElement): HTMLElement {
+  if (el.matches(FOCUSABLE) || el.tabIndex >= 0) return el;
+  return el.querySelector<HTMLElement>(FOCUSABLE) ?? el;
 }
 
 /**
@@ -41,31 +94,40 @@ export function LearnModal() {
     portal.current = document.createElement("div");
     portal.current.setAttribute("data-learn-modal-root", "");
   }
-  const closeModal = learn?.closeModal;
-  const closeRef = useRef(closeModal);
-  closeRef.current = closeModal;
-  // Set while × or the backdrop closes it, so the Back it takes doesn't close it twice.
-  const closing = useRef(false);
+  const learnRef = useRef(learn);
+  learnRef.current = learn;
 
   useEffect(() => {
     const root = portal.current!;
     document.body.appendChild(root);
     const restoreInert = inertExcept(root);
     const unlock = lockScroll();
-    if (!(window.history.state ?? {})[HISTORY_KEY]) {
-      window.history.pushState({ ...(window.history.state ?? {}), [HISTORY_KEY]: true }, "");
-    }
+    const token = ownEntry();
+    // Back leaves the modal's entry: it closes the modal only, and the page stays.
     const onPop = (event: PopStateEvent) => {
-      if ((event.state ?? {})[HISTORY_KEY]) return;
-      if (closing.current) return;
-      closeRef.current?.();
+      if ((event.state ?? {})[HISTORY_KEY] === token) return;
+      learnRef.current?.closeModal();
+    };
+    // Escape closes the modal wherever focus is, the body included, before the page sees it
+    // (#850 review item 2); a second Escape, back on the page, turns Learn off.
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      learnRef.current?.closeModal();
     };
     window.addEventListener("popstate", onPop);
+    document.addEventListener("keydown", onKey, true);
     return () => {
       window.removeEventListener("popstate", onPop);
+      document.removeEventListener("keydown", onKey, true);
       unlock();
       restoreInert();
       root.remove();
+      releaseEntry(token);
+      // Only now, with the page no longer inert, can focus go back to what was tapped.
+      const back = learnRef.current?.takeRestoreFocus();
+      if (back?.isConnected) focusTarget(back).focus({ preventScroll: true });
     };
   }, []);
 
@@ -79,23 +141,10 @@ export function LearnModal() {
   const { entry, activeTour } = learn;
   const topic = entry ? learn.topic(entry.topic) : undefined;
 
-  const close = () => {
-    if ((window.history.state ?? {})[HISTORY_KEY]) {
-      closing.current = true;
-      window.history.back();
-    }
-    learn.closeModal();
-  };
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Escape") return;
-    // Escape closes the modal only; a second Escape, back on the page, turns Learn off.
-    event.preventDefault();
-    event.stopPropagation();
-    close();
-  };
+  const close = learn.closeModal;
 
   return createPortal(
-    <div className="fixed inset-0 z-50" onKeyDown={onKeyDown} data-testid="learn-modal-layer">
+    <div className="fixed inset-0 z-50" data-testid="learn-modal-layer">
       <div
         aria-hidden="true"
         data-testid="learn-modal-backdrop"
