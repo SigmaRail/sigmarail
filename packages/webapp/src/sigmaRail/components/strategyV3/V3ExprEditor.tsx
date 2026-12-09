@@ -1,5 +1,7 @@
 import { useMemo, type ReactElement } from "react";
 import { cn } from "../../lib/utils";
+import { Learnable } from "../../learn/Learnable";
+import { useLearn } from "../../learn/LearnProvider";
 import type { V3Authoring, V3Document, V3Expr } from "./v3Document";
 import { fallbackDescription, useExprView } from "./V3ExprView";
 
@@ -43,6 +45,16 @@ function parseLiteral(text: string): string | number | boolean {
   return text;
 }
 
+/**
+ * The Spec's sentence for an all/any split into its checks, when it splits into exactly as many
+ * parts as there are checks; otherwise null (a check then shows its own short form).
+ */
+export function checkParts(sentence: string | undefined, type: string, count: number): string[] | null {
+  if (!sentence || (type !== "all" && type !== "any")) return null;
+  const parts = sentence.split(type === "all" ? " and " : " or ");
+  return parts.length === count ? parts : null;
+}
+
 export type V3ExprEditorProps = {
   value: V3Expr | null | undefined;
   onChange: (next: V3Expr | null) => void;
@@ -71,9 +83,13 @@ const sub = (path: string | undefined, suffix: string) => (path ? `${path}${suff
 export function V3ExprEditor(props: V3ExprEditorProps) {
   const { value, onChange, label, depth = 0, path } = props;
   const view = useExprView();
+  const learn = useLearn();
   if (!view || depth !== 0 || !path) return <ExprForm {...props} />;
   const name = label ?? "expression";
-  if (value && !view.isOpen(path)) {
+  // In Learn mode an expression shows its source, so each check, namespace and field in it can be
+  // clicked; the collapsed sentence has none of them (#684).
+  const showParts = Boolean(learn?.enabled && value);
+  if (value && !view.isOpen(path) && !showParts) {
     return (
       <button
         type="button"
@@ -98,7 +114,7 @@ export function V3ExprEditor(props: V3ExprEditorProps) {
           onChange(next);
         }}
       />
-      {value ? (
+      {value && !showParts ? (
         <button
           type="button"
           data-path={`${path}:close`}
@@ -114,6 +130,7 @@ export function V3ExprEditor(props: V3ExprEditorProps) {
 }
 
 function ExprForm({ value, onChange, expect, namespaces, authoring, doc, label, depth = 0, path }: V3ExprEditorProps) {
+  const view = useExprView();
   const nodes = useMemo(() => authoring.nodes.filter((n) => fits(n, expect)), [authoring.nodes, expect]);
   const meta = value ? authoring.nodes.find((n) => n.type === value.type) : undefined;
 
@@ -212,11 +229,14 @@ function ExprForm({ value, onChange, expect, namespaces, authoring, doc, label, 
           const items = Array.isArray(current) ? (current as (V3Expr | null)[]) : [];
           return (
             <span key={field.name} className="flex w-full flex-col gap-1 pl-3">
-              {items.map((item, i) => (
+              {items.map((item, i) => {
+                const itemPath = sub(childPath, `[${i}]`);
+                const partText = checkParts(depth === 0 && path ? view?.descriptions[path] : undefined, value.type, items.length)?.[i];
+                const row = (
                 <span key={i} className="inline-flex min-w-0 max-w-full items-start gap-1">
                   <V3ExprEditor
                     {...childProps}
-                    path={sub(childPath, `[${i}]`)}
+                    path={itemPath}
                     label={`${field.name} ${i + 1}`}
                     value={item}
                     onChange={(next) => update(items.map((x, j) => (j === i ? next : x)))}
@@ -232,7 +252,21 @@ function ExprForm({ value, onChange, expect, namespaces, authoring, doc, label, 
                     </button>
                   ) : null}
                 </span>
-              ))}
+                );
+                // Each check of a rule's top-level all/any is a part of the rule (#684).
+                return depth === 0 && CONNECTIVES.has(value.type) && item ? (
+                  <Learnable
+                    key={i}
+                    topic="glossary:check"
+                    id={itemPath}
+                    value={(itemPath && view?.descriptions[itemPath]) || partText || fallbackDescription(item)}
+                  >
+                    {row}
+                  </Learnable>
+                ) : (
+                  row
+                );
+              })}
               <button
                 type="button"
                 data-path={sub(childPath, ":add")}
@@ -330,6 +364,7 @@ function RefEditor({
   return (
     <span className="inline-flex max-w-full flex-wrap items-center gap-1">
       {typeSelect}
+      <Learnable topic={ns ? `namespace:${ns}` : "glossary:namespace"}>
       <select
         aria-label="Namespace"
         data-path={sub(path, ":ns")}
@@ -344,6 +379,8 @@ function RefEditor({
           </option>
         ))}
       </select>
+      </Learnable>
+      <Learnable topic={ns === "param" || ns === "def" ? `namespace:${ns}` : ns && field ? `field:${ns}.${field}` : "glossary:field"}>
       <select
         aria-label="Field"
         data-path={sub(path, ":field")}
@@ -361,6 +398,7 @@ function RefEditor({
           </option>
         ))}
       </select>
+      </Learnable>
       {selected && (selected.description || (selected.basis && selected.basis !== "none")) ? (
         <span className="max-w-full text-[10px] leading-tight text-ink-muted sm:max-w-72" data-testid="field-description">
           {selected.basis && selected.basis !== "none" ? <strong className="font-semibold">{selected.basis.replace(/_/g, "-")} · </strong> : null}

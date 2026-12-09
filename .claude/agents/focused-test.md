@@ -5,7 +5,7 @@ tools: Bash, Read
 model: haiku
 ---
 
-You run exactly the test command you are given in the directory you are given, then report. You do not edit source files, commit, push, or change CI.
+You run exactly the test command you are given in the directory you are given, then report. It must cover only the tests for the files changed, on one worker (jest `--maxWorkers=1`, pytest without `-n`); GitHub CI runs the full suite. Refuse a full suite, e2e, Playwright, lean-smoke or full `--sigmarail-clickhouse` run unless the brief says the Lead asked for it to reproduce a CI failure; report "refused: full run" instead. You do not edit source files, commit, push, or change CI.
 
 ## Before running
 
@@ -19,7 +19,7 @@ You run exactly the test command you are given in the directory you are given, t
   - `docker ps --filter label=org.sigmarail.purpose=test --format '{{.Names}}'` must print nothing.
   - There must be no running LEAN backtest container, for example from `docker ps` images matching `lean`.
   - If either is busy, do not start the run. Report "Docker busy" with what you saw.
-- For the lean-smoke tests (`tests/test_lean_smoke.py`, `tests/test_v3_lean_*.py`), run `scripts/lean-smoke-local.sh [image]` from the checkout. It applies CI's flags and environment, and the Docker check.
+- When the Lead has asked for a lean-smoke reproduction (`tests/test_lean_smoke.py`, `tests/test_v3_lean_*.py`), run `scripts/lean-smoke-local.sh [image]` from the checkout. It applies CI's flags and environment, and the Docker check.
 - Never point tests at production ClickHouse or run populate, load or rebuild commands against it. The managed `--sigmarail-clickhouse` fixture creates a disposable database.
 - Run commands longer than about two minutes in the background, and wait for their completion notice.
 

@@ -101,6 +101,10 @@ export type V3FieldMeta = {
   default?: unknown;
   min_items?: number;
   item_fields?: V3FieldMeta[];
+  /** Action-field text (ADR 0082); absent from older servers. */
+  title?: string;
+  unit?: string;
+  meaning?: string;
   ge?: number;
   le?: number;
 };
@@ -122,11 +126,29 @@ export type V3Authoring = {
     /** What the runtime does in the slot on its own, each with its records (ADR 0081). */
     fixed?: V3FixedBehaviour[];
   }[];
-  /** Plain text for each namespace (ADR 0082); absent from older servers. */
-  namespaces?: { ns: string; title: string; meaning: string }[];
-  actions: { type: string; fields: V3FieldMeta[]; terminal: boolean; doc: string | null }[];
+  actions: {
+    type: string;
+    fields: V3FieldMeta[];
+    terminal: boolean;
+    doc: string | null;
+    /** ADR 0082 text; absent from older servers. */
+    title?: string;
+    meaning?: string;
+  }[];
   nodes: { type: string; returns: "bool" | "number" | "any"; fields: V3FieldMeta[]; label?: string }[];
-  fields: { ns: string; name: string; type: string; basis: string; description?: string }[];
+  fields: {
+    ns: string;
+    name: string;
+    type: string;
+    basis: string;
+    description?: string;
+    /** ADR 0082 text; absent from older servers. */
+    title?: string;
+    unit?: string;
+    meaning?: string;
+  }[];
+  /** ADR 0082 namespace text; absent from older servers. */
+  namespaces?: { ns: string; title?: string; meaning?: string }[];
   allocation: { fields: V3FieldMeta[] };
   schedule: { fields: V3FieldMeta[] };
   param: { fields: V3FieldMeta[] };

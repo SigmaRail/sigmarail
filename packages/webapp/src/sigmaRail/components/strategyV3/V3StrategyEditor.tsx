@@ -4,6 +4,8 @@ import { Card } from "@sb/webapp-core/components/ui/card";
 import { Input } from "@sb/webapp-core/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@sb/webapp-core/components/ui/tabs";
 import { cn } from "../../lib/utils";
+import { Learnable } from "../../learn/Learnable";
+import { exprValue } from "./v3LearnValues";
 import { V3DiagnosticList } from "./V3DiagnosticList";
 import { V3ExprEditor } from "./V3ExprEditor";
 import { useExprView, V3ExprViewProvider, type V3ExprDescriptions } from "./V3ExprView";
@@ -95,11 +97,15 @@ export function V3StrategyEditor({
   return (
     <V3ExprViewProvider descriptions={expressionDescriptions}>
     <Tabs value={activeTab} onValueChange={onTabChange} className="space-y-3">
-      <TabsList className="grid w-full grid-cols-6 gap-1">
+      {/* Six tabs in a row, or rows of three when the editor is narrow (the Learn sidecar takes
+          part of a tablet's width): at least 84px each, so 1024px wide fits six and 768px three. */}
+      <Learnable topic="glossary:slot" id="pipeline" value={slotCounts(doc)}>
+      <TabsList className="grid h-auto w-full grid-cols-[repeat(auto-fit,minmax(5.25rem,1fr))] gap-1">
         {TABS.map(([key, label]) => {
           const count = countFor(key);
           return (
-            <TabsTrigger key={key} value={key} className="min-h-9 px-1 text-[11px] sm:text-xs">
+            <Learnable key={key} topic={key === "settings" ? "glossary:document" : `slot:${key}`} value={tabValue(doc, key)}>
+            <TabsTrigger value={key} className="min-h-9 px-1 text-[11px] sm:text-xs">
               {label}
               {count ? (
                 <span aria-label={`${count} problems`} className="ml-1 rounded bg-warn-soft px-1 text-[10px] text-warn">
@@ -107,9 +113,11 @@ export function V3StrategyEditor({
                 </span>
               ) : null}
             </TabsTrigger>
+            </Learnable>
           );
         })}
       </TabsList>
+      </Learnable>
 
       <TabsContent value="universe">
         <Card className="space-y-4 p-3.5 shadow-sm">
@@ -201,6 +209,21 @@ export function V3StrategyEditor({
 }
 
 const NO_DESCRIPTIONS: V3ExprDescriptions = {};
+
+const ruleWords = (n: number) => `${n} rule${n === 1 ? "" : "s"}`;
+
+/** A slot tab's value for Learn mode: how many rules this strategy gives it. */
+function tabValue(doc: V3Document, tab: string): string | undefined {
+  if (tab === "settings") return undefined;
+  if (tab === "risk" && "mode" in doc.risk) return `mode ${doc.risk.mode}`;
+  return ruleWords(slotRules(doc, tab as V3SlotKey)?.length ?? 0);
+}
+
+function slotCounts(doc: V3Document): string {
+  return (["universe", "alpha", "portfolio", "risk", "execution"] as V3SlotKey[])
+    .map((slot) => `${slot} ${tabValue(doc, slot)}`)
+    .join(", ");
+}
 
 /** Path under which the open/closed state of the whole Universe query is kept. */
 const QUERY_SECTION = "universe.query";
@@ -352,7 +375,9 @@ function UniverseQueryEditor({
         <p className="font-mono text-[11px] text-ink-muted">ticker (always returned)</p>
         {extraFields.map(([name, expr]) => (
           <div key={name} className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono text-[11px] [overflow-wrap:anywhere]">{name}</span>
+            <Learnable topic={`field:row.${name}`} value={`row.${name}`}>
+              <span className="font-mono text-[11px] [overflow-wrap:anywhere]">{name}</span>
+            </Learnable>
             <V3ExprEditor
               label={`Field ${name}`}
               path={`universe.query.fields.${name}`}
@@ -445,6 +470,8 @@ function AllocationEditor({
         Turns desired targets into final targets: holdings first, then new candidates in this order while the
         limits allow. Every field is required; there are no defaults (ADR 0013).
       </p>
+      <Learnable topic="model:allocation.order_by">
+      <div>
       <OrderKeysEditor
         label="Candidate order"
         path="portfolio.allocation.order_by"
@@ -454,10 +481,13 @@ function AllocationEditor({
         authoring={authoring}
         doc={doc}
       />
+      </div>
+      </Learnable>
       {authoring.allocation.fields
         .filter((f) => f.kind === "expr")
         .map((field) => (
-          <div key={field.name} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Learnable key={field.name} topic={`model:allocation.${field.name}`} value={exprValue(allocation[field.name as keyof V3Allocation], doc)}>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="w-28 shrink-0 text-[11px] font-semibold text-ink-muted">{field.name}</span>
             <V3ExprEditor
               label={field.name}
@@ -470,7 +500,9 @@ function AllocationEditor({
               doc={doc}
             />
           </div>
+          </Learnable>
         ))}
+      <Learnable topic="model:allocation.overflow" value={allocation.overflow}>
       <label className="flex items-center gap-2 text-[11px] font-semibold text-ink-muted">
         <span className="w-28">overflow</span>
         <select
@@ -488,6 +520,7 @@ function AllocationEditor({
           ))}
         </select>
       </label>
+      </Learnable>
       <V3DiagnosticList diagnostics={diagnostics} />
     </section>
   );
@@ -513,6 +546,7 @@ function SettingsEditor({
         <Input aria-label="Strategy name" className="h-8 max-w-md" value={doc.name}
           onChange={(e) => onChange({ ...doc, name: e.target.value })} />
       </label>
+      <Learnable topic="model:schedule.minutes" value={`${doc.schedule.minutes} minutes before the open`}>
       <label className="flex items-center gap-2 text-[12px]">
         <span className="w-28 font-semibold text-ink-muted">Decide</span>
         <Input
@@ -526,12 +560,14 @@ function SettingsEditor({
         />
         <span className="text-[11px] text-ink-muted">minutes before the open, on the prior session&apos;s data (ADR 0015)</span>
       </label>
+      </Learnable>
 
       <section aria-label="Parameters" className="space-y-1.5">
         <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">Parameters</h3>
         <p className="text-[11px] text-ink-muted">Declared values rules read as <code>param.name</code>; optimization varies only these.</p>
         {Object.entries(doc.params).map(([name, param]) => (
-          <div key={name} className="flex flex-wrap items-center gap-1.5">
+          <Learnable key={name} topic="glossary:param" id={`param:${name}`} value={`param.${name} = ${String(param.value)}`}>
+          <div className="flex flex-wrap items-center gap-1.5">
             <span className="w-28 font-mono text-[11px]">{name}</span>
             <select
               aria-label={`${name} type`}
@@ -581,6 +617,7 @@ function SettingsEditor({
               ×
             </button>
           </div>
+          </Learnable>
         ))}
         <NewNameInput
           placeholder="new parameter name"
@@ -594,7 +631,8 @@ function SettingsEditor({
         <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">Definitions</h3>
         <p className="text-[11px] text-ink-muted">Named expressions rules reuse as <code>def.name</code>.</p>
         {Object.entries(doc.defs).map(([name, expr]) => (
-          <div key={name} className="flex flex-wrap items-center gap-1.5">
+          <Learnable key={name} topic="glossary:def" id={`def:${name}`} value={`def.${name}`}>
+          <div className="flex flex-wrap items-center gap-1.5">
             <span className="w-28 font-mono text-[11px]">{name}</span>
             <V3ExprEditor
               label={`Definition ${name}`}
@@ -619,6 +657,7 @@ function SettingsEditor({
               ×
             </button>
           </div>
+          </Learnable>
         ))}
         <NewNameInput
           placeholder="new definition name"

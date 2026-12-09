@@ -1,5 +1,7 @@
 # Production coordinator
 
+> **Paused (2026-12-08, [ADR 0085](adr/0085-standing-team-and-live-review.md)).** This Mac is staging, not production. The launchd agent `org.sigmarail.operator` is unloaded, nothing deploys automatically, and the Lead rebuilds the staging services from the work folder. The rest of this page describes the paused coordinator, kept for the future production host.
+
 The production machine deploys what merges to `main` by itself. No person, chat session or
 GitHub workflow is involved: a launchd agent checks every two minutes and decides.
 
@@ -44,7 +46,7 @@ effect on the next run; a change to the plist takes effect after
      `scripts/data-updater.sh release` after the last. While held, the coordinator defers the
      updater, and `up`, `stop` and `run` refuse.
 5. Verifies each recreated service: running, no restarts, the new revision, and an HTTP answer
-   where it publishes a port (backend 5001, frontend 4300, MCP gateway 8003). A service that
+   where it publishes a port (backend 5001, frontend 4301, MCP gateway 8003). A service that
    fails is rolled back to its previous image and verified again.
 6. Posts one line on #121 for each deploy, failure or rollback. A deferral is printed to the
    log once, when it starts, not on every run.
