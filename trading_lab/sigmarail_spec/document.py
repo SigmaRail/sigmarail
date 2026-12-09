@@ -154,8 +154,9 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
            "The return of this symbol's most recent closed trade, which runs from the buy that opens a "
            "position to the sale that leaves it flat: its sales minus its buys and every fee, divided by "
            "its buys, so 0.05 is a 5% gain. Unlike the position's return, it is a finished result. Unknown "
-           "before the symbol's first close in the run, and unknown when the trade's fills aren't all known: "
-           "shares bought or sold with no fill reported, or a position open before its fills were recorded."),
+           "before the symbol's first close in the run, and unknown when the trade's fills don't all explain "
+           "it: shares bought or sold with no fill reported, a sale larger than the trade's fills, or a "
+           "position open before its fills were recorded."),
     # ADR 0042: whether the symbol has a close for the decision's data date, and sessions
     # since its last close (0 when known, unknown if it never had one in the run).
     _state("sym", "price_known", "bool", "bool", "Price known",
@@ -240,9 +241,10 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
     _state("acct", "loss_streak", "number", "count", "Losing trades in a row",
            "Closed trades in a row, across all symbols and counting back from the latest, that lost money "
            "after fees. A trade runs from the buy that opens a position to the sale that leaves it flat. "
-           "One that breaks even or gains resets it to 0, and one whose result is unknown, because its fills "
-           "aren't all known, leaves it as it was. 0 before any trade closes. Not the trades table's count, "
-           "which closes a trade at every sale."),
+           "One that breaks even or gains resets it to 0. After a trade whose result is unknown, because its "
+           "fills don't all explain it, the streak is unknown, so a rule on it holds back, until a later "
+           "trade breaks even or gains and resets it to 0; a loss in between doesn't make it known. 0 before "
+           "any trade closes. Not the trades table's count, which closes a trade at every sale."),
     # The candidate's latest Alpha insight, for Portfolio rules. Not named in ADR 0012;
     # these are the Insight effect's fields (ADR 0005), with its setup (ADR 0040).
     _state("cand", "direction", "string", "text", "Insight direction",
