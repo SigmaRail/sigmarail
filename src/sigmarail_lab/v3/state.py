@@ -127,7 +127,11 @@ class SymbolState:
     trade_buys: float = 0.0
     trade_sales: float = 0.0
     trade_fees: float = 0.0
-    #: The last closed trade's P&L over its buys; ``None`` before the symbol's first close.
+    #: Why the open trade's result can't be known: shares no reported fill explains. ``None``
+    #: while every share of the trade came from a fill (facts, not defaults: no stand-in price).
+    trade_unknown: str | None = None
+    #: The last closed trade's P&L over its buys; ``None`` before the symbol's first close,
+    #: or when that trade's fills weren't all known.
     last_trade_return: float | None = None
 
 
@@ -137,9 +141,19 @@ class ClosedTrade:
 
     session: date
     symbol: str
-    pnl: float
-    #: P&L over the trade's buys; ``None`` when it recorded no buys.
+    #: Sales minus buys minus fees; ``None`` when the trade's fills weren't all known.
+    pnl: float | None
+    #: P&L over the trade's buys; ``None`` when the P&L is unknown or it recorded no buys.
     return_: float | None
+    #: Why the result is unknown, when it is.
+    unknown: str | None = None
+
+    def to_json(self) -> dict[str, Any]:
+        out = {"symbol": self.symbol, "session": self.session.isoformat(), "pnl": self.pnl,
+               "return": self.return_}
+        if self.unknown is not None:
+            out["unknown"] = self.unknown
+        return out
 
 
 @dataclass
@@ -407,23 +421,23 @@ class StateBook:
     # ----- closed trades (ADR 0091 rule 3) ----------------------------------------------
 
     def trade_sync(self, symbol: str, quantity: int) -> None:
-        """Start the open trade's record from the book when it doesn't match ``quantity``
-        shares: a position restored from state written before trades were recorded, or
-        adopted. Its buys are then its shares at the average entry."""
+        """Match the open trade to the book's ``quantity`` shares. A mismatch is a position
+        whose fills weren't recorded (restored from state written before trades were, or
+        adopted from the broker): its result is unknown."""
         sym = self.symbols.setdefault(symbol, SymbolState())
         if sym.trade_quantity == quantity:
             return
-        pos = self.positions.get(symbol)
         sym.trade_quantity = quantity
-        sym.trade_buys = quantity * pos.entry_price if pos is not None else 0.0
-        sym.trade_sales = sym.trade_fees = 0.0
+        sym.trade_buys = sym.trade_sales = sym.trade_fees = 0.0
+        sym.trade_unknown = (None if quantity == 0 else
+                             "the position was open before its fills were recorded, so the trade's P&L is unknown")
 
     def trade_fill(self, symbol: str, quantity: int, price: float, fee: float,
                    session: date) -> ClosedTrade | None:
         """Add one fill to the symbol's open trade; returns the trade when the fill leaves it flat."""
         sym = self.symbols.setdefault(symbol, SymbolState())
         if quantity > 0 and sym.trade_quantity == 0:
-            sym.trade_buys = sym.trade_sales = sym.trade_fees = 0.0  # the fill opens a trade
+            self._open_trade(sym)  # the fill opens a trade
         if quantity > 0:
             sym.trade_buys += quantity * price
         elif -quantity > sym.trade_quantity:
@@ -432,18 +446,46 @@ class StateBook:
             sym.trade_sales -= quantity * price
         sym.trade_fees += fee
         sym.trade_quantity += quantity
-        if quantity >= 0 or sym.trade_quantity:
-            return None
-        pnl = sym.trade_sales - sym.trade_buys - sym.trade_fees
-        closed = ClosedTrade(session, symbol, pnl, pnl / sym.trade_buys if sym.trade_buys > 0 else None)
+        return self._closed_trade(symbol, sym, session) if quantity < 0 else None
+
+    def trade_unexplained(self, symbol: str, quantity: int, session: date) -> ClosedTrade | None:
+        """Shares the book holds that no reported fill explains (a fill the broker didn't
+        report, or one made while a deployment was down). The trade's result is then unknown;
+        no price stands in for the missing fill."""
+        sym = self.symbols.setdefault(symbol, SymbolState())
+        if quantity > 0 and sym.trade_quantity == 0:
+            self._open_trade(sym)
+        sym.trade_quantity += quantity
+        side = "bought" if quantity > 0 else "sold"
+        sym.trade_unknown = f"{abs(quantity)} shares were {side} with no fill reported, so the trade's P&L is unknown"
+        return self._closed_trade(symbol, sym, session) if quantity < 0 else None
+
+    @staticmethod
+    def _open_trade(sym: SymbolState) -> None:
         sym.trade_buys = sym.trade_sales = sym.trade_fees = 0.0
+        sym.trade_unknown = None
+
+    @staticmethod
+    def _closed_trade(symbol: str, sym: SymbolState, session: date) -> ClosedTrade | None:
+        if sym.trade_quantity:
+            return None
+        if sym.trade_unknown is not None:
+            closed = ClosedTrade(session, symbol, None, None, sym.trade_unknown)
+        else:
+            pnl = sym.trade_sales - sym.trade_buys - sym.trade_fees
+            closed = ClosedTrade(session, symbol, pnl, pnl / sym.trade_buys if sym.trade_buys > 0 else None)
+        StateBook._open_trade(sym)
         return closed
 
-    def trades_closed(self, trades: list[ClosedTrade]) -> None:
-        """Count closed trades in the order they closed: by session, then by symbol."""
-        for trade in sorted(trades, key=lambda t: (t.session, t.symbol)):
+    def trades_closed(self, trades: list[ClosedTrade]) -> list[ClosedTrade]:
+        """Count closed trades in the order they closed, by session then by symbol; returns
+        them in that order. A trade with an unknown result leaves the streak as it was."""
+        ordered = sorted(trades, key=lambda t: (t.session, t.symbol))
+        for trade in ordered:
             self.symbols.setdefault(trade.symbol, SymbolState()).last_trade_return = trade.return_
-            self.loss_streak = self.loss_streak + 1 if trade.pnl < 0 else 0
+            if trade.pnl is not None:
+                self.loss_streak = self.loss_streak + 1 if trade.pnl < 0 else 0
+        return ordered
 
     def _close(self, symbol: str) -> None:
         del self.positions[symbol]

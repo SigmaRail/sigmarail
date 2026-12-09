@@ -171,15 +171,44 @@ def test_trades_closed_in_one_session_count_in_symbol_order():
     assert run.read("acct", "loss_streak") == 1
 
 
-def test_a_sale_the_fills_do_not_explain_is_booked_at_the_last_close():
-    # No fills in the context (a restart, or a broker that reports none): the reconcile's
-    # prices close the trade, as they size the book.
+def test_a_trade_the_fills_do_not_explain_has_an_unknown_result():
+    # Facts, not defaults: shares with no reported fill (a restart, or a broker that reports
+    # none) get no stand-in price. The result is unknown and the record says why.
     run = Run([D[2], D[3], D[4]])
     run.decide(D[3], D[2], held={"SPY": (10, 100.0)}, closes={"SPY": 100.0})
     run.decide(D[4], D[3], closes={"SPY": 90.0})
-    assert run.read("sym", "last_trade_return") == pytest.approx(-0.1)
-    assert run.read("acct", "loss_streak") == 1
+    assert run.read("sym", "last_trade_return") is None
+    assert run.read("acct", "loss_streak") == 0
+    assert run.rt.records[-1]["closed_trades"] == [{
+        "symbol": "SPY", "session": "2024-12-03", "pnl": None, "return": None,
+        "unknown": "10 shares were sold with no fill reported, so the trade's P&L is unknown"}]
 
+
+def test_an_unknown_result_neither_adds_to_nor_resets_the_streak():
+    run = Run([D[2], D[3], D[4], D[5]], symbols=("AAA", "BBB"))
+    run.decide(D[3], D[2], fills=[("AAA", 10, 50.0, 0.0), ("AAA", -10, 45.0, 0.0)])
+    assert run.read("acct", "loss_streak") == 1
+    assert run.rt.records[-1]["closed_trades"] == [
+        {"symbol": "AAA", "session": "2024-12-02", "pnl": -50.0, "return": -0.1}]
+    # BBB's buy filled with a fill reported, its sale without one: the trade's result is unknown.
+    run.decide(D[4], D[3], held={"BBB": (10, 50.0)}, closes={"BBB": 50.0}, fills=[("BBB", 10, 50.0, 0.0)])
+    run.decide(D[5], D[4], closes={"BBB": 60.0})
+    assert run.read("sym", "last_trade_return", "BBB") is None
+    assert run.read("acct", "loss_streak") == 1
+    assert run.rt.records[-1]["closed_trades"][0]["unknown"].startswith("10 shares were sold with no fill reported")
+
+
+def test_a_position_restored_without_recorded_fills_closes_with_an_unknown_result():
+    book = book_from_json({"cash": 0.0, "session": 3, "positions": {"SPY": {
+        "quantity": 80, "entry_price": 50.0, "entry_date": "2025-01-02", "entry_session": 1,
+        "last_price": 50.0, "highest_price": 50.0, "lowest_price": 50.0}}})
+    book.trade_sync("SPY", 80)
+    trade = book.trade_fill("SPY", -80, 55.0, 1.0, date(2025, 1, 6))
+    assert (trade.pnl, trade.return_) == (None, None)
+    assert trade.unknown == "the position was open before its fills were recorded, so the trade's P&L is unknown"
+    book.trades_closed([trade])
+    assert book.namespaces("SPY", max_positions=None)[("sym", "last_trade_return")] is None
+    assert book.loss_streak == 0
 
 # ----- ADR 0092: trims and the size of entries ------------------------------------------
 

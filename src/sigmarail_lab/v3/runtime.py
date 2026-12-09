@@ -63,7 +63,7 @@ from .allocation import AllocationConfig, Desired, allocate
 from .decision import DecisionContext, Fill, OrderIntent, whole_shares
 from .state_store import STATE_KIND, STATE_VERSION, ReconciliationError, book_from_json, book_to_json
 from .regime import RegimeState
-from .state import StateBook
+from .state import ClosedTrade, StateBook
 
 
 class NotRunnable(RuntimeError):
@@ -155,6 +155,7 @@ class StrategyRuntime:
         self._seen_orders: set[int] = set()
         #: Fills of a skipped decision, for the next one's closed trades (ADR 0091 rule 3).
         self._held_fills: list[Fill] = []
+        self._closed_trades: list[ClosedTrade] = []
         #: The state paths each rule's condition reads, by (slot, rule id).
         self._reads: dict[tuple[str, str], tuple[tuple[str, str], ...]] = {}
         #: What restored state must belong to: this document with these parameters (#224).
@@ -253,6 +254,10 @@ class StrategyRuntime:
         if results:
             # What LEAN did with earlier orders: a broker refusal is a fact (ADR 0042 §3).
             record["order_results"] = results
+        if self._closed_trades:
+            # ADR 0091 rule 3: the trades behind acct.loss_streak and sym.last_trade_return,
+            # with why a result is unknown.
+            record["closed_trades"] = [t.to_json() for t in self._closed_trades]
         self.book.begin_decision(context.session)
         param_ns = {("param", k): v for k, v in self.params.items()}
         market = self.capture.market_row(context.data_through)
@@ -725,11 +730,9 @@ class StrategyRuntime:
                         self.once[slot] = self.once[slot].clear_position(symbol)
             unexplained = lean_qty - self.book.symbols[symbol].trade_quantity if symbol in self.book.symbols else lean_qty
             if unexplained:
-                # Shares the fills don't explain (none reported, or a restart) close or open
-                # the trade at the reconcile's prices, with no fee.
-                price = (context.position(symbol).average_price if unexplained > 0
-                         else self.book.last_prices.get(symbol, 0.0))
-                trade = self.book.trade_fill(symbol, unexplained, price, 0.0, context.data_through)
+                # Shares no reported fill explains make the trade's result unknown (ADR 0091
+                # rule 3; facts, not defaults): no price stands in for the missing fill.
+                trade = self.book.trade_unexplained(symbol, unexplained, context.data_through)
                 if trade is not None:
                     closed.append(trade)
             if symbol in self.book.positions and symbol in context.bars:
@@ -756,7 +759,7 @@ class StrategyRuntime:
                 if state.pending_quantity and symbol not in open_symbols:
                     self.book.order_canceled(symbol)
         self.book.cash = float(context.cash)
-        self.book.trades_closed(closed)
+        self._closed_trades = self.book.trades_closed(closed)
         return results
 
 
