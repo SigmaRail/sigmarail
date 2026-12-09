@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (2026-12-08), by the Lead (ADR 0065 rule 8): additions only, scope-critic and spec-checker clean, reviewed by the Risk reviewer on #761.
 - **Date:** 2026-12-08
+- **Amended:** 2026-12-09 (#761), rule 2: `acct.week_return` is known from the run's first decision when that decision is its week's first decision (its data date falls before its decision week), because the anchor rule 2 names is then that decision's own equity. A run that starts mid-week still reads unknown until its next week. A clarification: the anchor is unchanged, and the old sentence contradicted it. Raised by the runtime build; proposed for the Lead's acceptance (ADR 0065 rule 8)
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.2 (namespaces). Adds state fields, as [0012](0012-strategy-state.md) requires; `pos.stop` and `pos.entry_price` are 0012's. Builds on [0033](0033-market-regime-and-drawdown-pause.md) (`acct.drawdown`) and [0015](0015-timing-price-basis-stops.md) (timing).
 - **Need:** #33 M3, the all-slots MVP (#267), through the Risk rule design pass (#761, gap ranks 1 and 3). Five of the 22 decisions a growth trader's risk management makes can't be written today:
   - E1, cap total open risk;
@@ -27,7 +28,7 @@
    - `acct.week_return`: against the equity at the last data date before the calendar week (Monday to Sunday) of the **decision session**.
      - On a week's first decision it is 0, so a weekly limit clears when the new week starts, not one session later.
      - After a holiday Monday, Tuesday's decision has Friday as its data date and still reads 0.
-   - Each is unknown until the run has the earlier equity it needs. For `last_session_return` that is the run's first decision. For `week_return` it is every decision in the run's first week.
+   - Each is unknown until the run has the earlier equity it needs. For `last_session_return` that is the run's first decision. For `week_return` it is every decision of the run's first week that comes before the run's first week-opening decision. A run whose first decision opens its week (a Monday, or a Tuesday after a holiday Monday) reads 0 there and is known all week. A run that starts mid-week reads unknown until the next week's first decision, because its anchor is before the run.
 3. **Closed trades and the losing streak.**
    - **A closed trade** is a position from the fill that opens it to the fill that leaves it flat, including every add and trim on the way. Its P&L is all its sales minus all its buys, minus every fee on its fills. It is a loss when that P&L is below 0.
    - **How this compares:** the boundaries are those of the report's trades by setup, which run flat to flat. The P&L is net of fees, where the by-setup figures are gross at average cost, so the two can disagree on a trade that barely broke even. It is not the report's `win_rate`, which counts each closing fill (0089). The field text says both.
