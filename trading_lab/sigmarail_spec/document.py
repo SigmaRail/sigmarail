@@ -39,6 +39,7 @@ from .lang.values import Basis
 from .lang.screener import screener_catalog
 from .lang.nodes import In, Lit, Ref
 from .rules import InsightAction, Rule, validate_rules
+from .rules.actions import text as _text
 
 DOCUMENT_KIND = "sigmarail.strategy"
 DOCUMENT_VERSION = 3
@@ -315,10 +316,18 @@ class _Model(BaseModel):
 class ParamSpec(_Model):
     """A declared, tunable value (design section 4.10). Optimization varies only these."""
 
-    type: Literal["number", "bool", "string"]
-    value: float | bool | str
-    min: float | None = None
-    max: float | None = None
+    type: Literal["number", "bool", "string"] = Field(**_text(
+        "Type", "text", "number, bool or string: what kind of value the parameter holds."))
+    value: float | bool | str = Field(**_text(
+        "Value", "text",
+        "The value every rule reads as param.name: a number, true or false, or text, as the type says. It is "
+        "never unknown."))
+    min: float | None = Field(default=None, **_text(
+        "Lowest value to try", "ratio",
+        "For number parameters only: the lowest value an optimization may try. The value must not be below it."))
+    max: float | None = Field(default=None, **_text(
+        "Highest value to try", "ratio",
+        "For number parameters only: the highest value an optimization may try. The value must not be above it."))
 
     @model_validator(mode="after")
     def _consistent(self) -> ParamSpec:
@@ -347,8 +356,14 @@ def check_param_value(spec: ParamSpec, value: Any, what: str) -> None:
 class Schedule(_Model):
     """Decision timing (ADR 0015): before the session's open, on the prior session's data."""
 
-    decide: Literal["before_open"]
-    minutes: int = Field(ge=1, le=360)
+    decide: Literal["before_open"] = Field(**_text(
+        "When it decides", "text",
+        "Only before_open: rules read data through the previous session's close, and the orders work in the "
+        "session that follows. A rule can't react to today's open."))
+    minutes: int = Field(ge=1, le=360, **_text(
+        "Minutes before the open", "count",
+        "How many minutes before the open the strategy decides. Only 30 is accepted today. It changes no price "
+        "or fill: orders still fill at the open or during the session."))
 
 
 class UniverseSlot(_Model):
@@ -373,10 +388,22 @@ class GroupLimit(_Model):
     the group past ``max_weight``: ``skip`` it, or ``clip`` it to the room left.
     """
 
-    by: str = Field(pattern=r"^[a-z][a-z0-9_]{0,62}$")
-    max_positions: Any
-    max_weight: Any
-    overflow: Literal["skip", "clip"]
+    by: str = Field(pattern=r"^[a-z][a-z0-9_]{0,62}$", **_text(
+        "Group by", "text",
+        "A text field the Universe query returns that names each stock's group, such as sector. A stock whose "
+        "group is unknown belongs to no group, so this limit doesn't apply to it."))
+    max_positions: Any = Field(**_text(
+        "Most positions in a group", "count",
+        "The most holdings in one group. Holdings count first; a new candidate whose group is full is skipped, "
+        "and later candidates are still considered."))
+    max_weight: Any = Field(**_text(
+        "Largest group weight", "fraction",
+        "The most of equity one group may hold after this decision's buys: 0.3 is 30%. Holdings that grow past "
+        "it are not sold."))
+    overflow: Literal["skip", "clip"] = Field(**_text(
+        "When the group's weight is full", "text",
+        "What happens to a candidate that would take its group past max_weight: skip leaves it out; clip cuts it "
+        "to the room left, which makes that position smaller than planned."))
 
 
 class Allocation(_Model):
@@ -386,13 +413,41 @@ class Allocation(_Model):
     empty list is invalid, so a document has one canonical form.
     """
 
-    order_by: list[AllocationKey]
-    max_positions: Any
-    max_weight: Any
-    max_exposure: Any
-    cash_buffer: Any
-    overflow: Literal["skip", "scale"]
-    groups: list[GroupLimit] | None = Field(default=None, min_length=1)
+    order_by: list[AllocationKey] = Field(**_text(
+        "Candidate order", "text",
+        "Which candidates get the money first when there are more setups than room: expressions, each ascending "
+        "or descending, such as rs_rating descending. Holdings keep their weight first; adds to holdings, then "
+        "new candidates, are taken in this order while the limits allow. An unknown value sorts last, and ties "
+        "go by ticker, A to Z."))
+    max_positions: Any = Field(**_text(
+        "Most positions", "count",
+        "The most stocks held at once. A new candidate that would go past it is skipped, and later ones are "
+        "still checked; an add to a holding takes no slot. With a fixed risk per trade, max_positions × risk "
+        "per trade is about the most the account loses if every stop is hit at once, before gaps."))
+    max_weight: Any = Field(**_text(
+        "Largest position", "fraction",
+        "The largest share of equity a new target or an add may take: 0.25 is 25%. A bigger target_weight is "
+        "cut to it; a share target isn't resized yet (#722). It limits buying only: a holding that grows past "
+        "it isn't sold down."))
+    max_exposure: Any = Field(**_text(
+        "Most invested", "fraction",
+        "The most of equity that entries and adds may bring the invested total to: 1.0 is fully invested. The "
+        "room for new buying is the smaller of max_exposure and 1 − cash_buffer. Holdings that grow past it are "
+        "not cut."))
+    cash_buffer: Any = Field(**_text(
+        "Cash kept back", "fraction",
+        "The share of equity that entries and adds leave in cash: with max_exposure 1.0 and cash_buffer 0.02, "
+        "new buys stop at 98% invested. Holdings that grow into it are not sold."))
+    overflow: Literal["skip", "scale"] = Field(**_text(
+        "When buys don't fit", "text",
+        "What happens when this decision's new buys need more room than is left. skip keeps each position at "
+        "its planned size: candidates are bought in order, and the first that doesn't fit is skipped with every "
+        "candidate after it. scale buys them all, each shrunk by the same factor, so each risks less than "
+        "planned. Holdings are never scaled."))
+    groups: list[GroupLimit] | None = Field(default=None, min_length=1, **_text(
+        "Group limits", "text",
+        "Optional limits per group of stocks, such as at most 2 positions or 30% of equity in one sector. "
+        "Holdings count toward their group first."))
 
     def limits_json(self) -> dict[str, Any]:
         """The allocation as JSON, without ``groups`` when it is absent."""

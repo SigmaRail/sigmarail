@@ -22925,7 +22925,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Average daily dollar volume over the last 20 sessions: avg(daily_metrics.close * daily_metrics.volume)",
+        "definition": "The average daily dollar volume over the last 20 sessions: the average of the split-adjusted close times the split-adjusted volume.",
         "id": "sigmarail.mart.screener_price_tech_daily.adv20_dollar",
         "kind": "concept",
         "title": "Average daily dollar volume, 20 sessions (USD)",
@@ -23334,7 +23334,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Close - unadjusted, as traded (Sharadar SEP/SFP closeunadj via daily_prices)",
+        "definition": "The session's close as traded, not adjusted for any split or dividend: a price someone could have paid. Orders and stops use this basis.",
         "id": "sigmarail.mart.screener_price_tech_daily.closeunadj",
         "kind": "concept",
         "title": "Close, unadjusted as traded (price)",
@@ -23587,7 +23587,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Highest split-adjusted high over the last 30 price rows of the ticker (daily_metrics.high_30d)",
+        "definition": "The highest daily high of the last 30 sessions, split-adjusted; a newer listing reads its high since listing.",
         "id": "sigmarail.mart.screener_price_tech_daily.high_30d",
         "kind": "concept",
         "title": "30-day high (price)",
@@ -23633,7 +23633,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Highest split-adjusted high over the last 5 price rows of the ticker (daily_metrics.high_5d)",
+        "definition": "The highest daily high of the last 5 sessions, split-adjusted; a newer listing reads its high since listing.",
         "id": "sigmarail.mart.screener_price_tech_daily.high_5d",
         "kind": "concept",
         "title": "5-day high (price)",
@@ -23789,7 +23789,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Lowest split-adjusted low over the last 30 price rows of the ticker (daily_metrics.low_30d)",
+        "definition": "The lowest daily low of the last 30 sessions, split-adjusted; a newer listing reads its low since listing.",
         "id": "sigmarail.mart.screener_price_tech_daily.low_30d",
         "kind": "concept",
         "title": "30-day low (price)",
@@ -23835,7 +23835,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Lowest split-adjusted low over the last 5 price rows of the ticker (daily_metrics.low_5d)",
+        "definition": "The lowest daily low of the last 5 sessions, split-adjusted; a newer listing reads its low since listing.",
         "id": "sigmarail.mart.screener_price_tech_daily.low_5d",
         "kind": "concept",
         "title": "5-day low (price)",
@@ -24778,7 +24778,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From relative_strength",
+        "definition": "Meant as the 10-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary (#726).",
         "id": "sigmarail.mart.screener_price_tech_daily.sma10d_rs_rating",
         "kind": "concept",
         "title": "Relative strength rating, 10-day average (percentile 0-100)",
@@ -24985,7 +24985,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From relative_strength",
+        "definition": "Meant as the 200-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary (#726).",
         "id": "sigmarail.mart.screener_price_tech_daily.sma200d_rs_rating",
         "kind": "concept",
         "title": "Relative strength rating, 200-day average (percentile 0-100)",
@@ -25123,7 +25123,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From relative_strength",
+        "definition": "Meant as the 21-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary (#726).",
         "id": "sigmarail.mart.screener_price_tech_daily.sma21d_rs_rating",
         "kind": "concept",
         "title": "Relative strength rating, 21-day average (percentile 0-100)",
@@ -25215,7 +25215,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From relative_strength",
+        "definition": "Meant as the 50-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary (#726).",
         "id": "sigmarail.mart.screener_price_tech_daily.sma50d_rs_rating",
         "kind": "concept",
         "title": "Relative strength rating, 50-day average (percentile 0-100)",

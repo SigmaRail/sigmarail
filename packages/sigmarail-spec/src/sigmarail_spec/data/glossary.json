@@ -112,7 +112,7 @@
       "term": "Test"
     },
     {
-      "definition": "What a rule does when its condition is true, such as insight, target_weight, exit_fraction or order. An action returns an effect that its slot applies; it never changes state itself. Each slot allows only its own actions: Check refuses a strategy that puts one slot's action in another.",
+      "definition": "What a rule does when its condition is true, such as insight, target_weight, exit_fraction or order. An action returns an effect that its slot applies; it never changes state itself. Each slot allows only its own actions: Studio won't run a strategy that puts one slot's action in another.",
       "fields": [],
       "id": "action",
       "records": [
@@ -545,7 +545,7 @@
     },
     {
       "definition": "A backtest fills orders against each session's open, high, low and close. A market order fills at the open. A buy limit fills when the low reaches the limit; a buy stop fills when the high reaches the stop, or at the open if the stock gaps past it, which is worse. A sell stop the stock gaps below fills at the open. Slippage then moves each fill against you.",
-      "example": "An attached stop at $92; the stock opens at $90: it sells at about $89.96 ($90 less 5 bp).",
+      "example": "An attached stop at $92, with 5 bp slippage set in the run's costs; the stock opens at $90: it sells at about $89.96 ($90 less 5 bp).",
       "fields": [
         "order"
       ],
@@ -638,7 +638,7 @@
       "term": "Raw price"
     },
     {
-      "definition": "Prices come in three bases. Raw (as traded): the price on the tape that day; orders and stops use it. Split-adjusted: earlier prices divided by later splits, up to the data date the decision reads, so a chart has no split cliffs; averages and highs use it. Total-return: also adjusted for dividends; use it to measure returns. Check refuses a comparison across bases.",
+      "definition": "Prices come in three bases. Raw (as traded): the price on the tape that day; orders and stops use it. Split-adjusted: earlier prices divided by later splits, up to the data date the decision reads, so a chart has no split cliffs; averages and highs use it. Total-return: also adjusted for dividends; use it to measure returns. Studio won't run a strategy that compares across bases.",
       "example": "Before a 2-for-1 split, a $200 stock's raw close is $200 and its split-adjusted close is $100.",
       "fields": [
         "row.closeunadj",

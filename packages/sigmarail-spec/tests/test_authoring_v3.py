@@ -54,7 +54,8 @@ def test_allocation_limits_are_expressions_and_all_required():
 
 def test_rule_options_come_from_the_rule_model():
     fields = {f["name"]: f for f in v3_authoring()["rule"]["fields"]}
-    assert fields["priority"] == {"name": "priority", "required": False, "kind": "integer", "default": 0}
+    priority = {k: v for k, v in fields["priority"].items() if k not in ("title", "unit", "meaning")}
+    assert priority == {"name": "priority", "required": False, "kind": "integer", "default": 0}
     assert fields["once"]["values"] == ["symbol", "position", "strategy"]
     assert not fields["once"]["required"]
 

@@ -115,7 +115,7 @@
     {
       "id": "action",
       "term": "Action",
-      "definition": "What a rule does when its condition is true, such as insight, target_weight, exit_fraction or order. An action returns an effect that its slot applies; it never changes state itself. Each slot allows only its own actions: Check refuses a strategy that puts one slot's action in another.",
+      "definition": "What a rule does when its condition is true, such as insight, target_weight, exit_fraction or order. An action returns an effect that its slot applies; it never changes state itself. Each slot allows only its own actions: Studio won't run a strategy that puts one slot's action in another.",
       "records": [
         "0005",
         "0006"
@@ -560,7 +560,7 @@
         "stop",
         "entry_stop"
       ],
-      "example": "An attached stop at $92; the stock opens at $90: it sells at about $89.96 ($90 less 5 bp)."
+      "example": "An attached stop at $92, with 5 bp slippage set in the run's costs; the stock opens at $90: it sells at about $89.96 ($90 less 5 bp)."
     },
     {
       "id": "side",
@@ -641,7 +641,7 @@
     {
       "id": "price_basis",
       "term": "Price basis",
-      "definition": "Prices come in three bases. Raw (as traded): the price on the tape that day; orders and stops use it. Split-adjusted: earlier prices divided by later splits, up to the data date the decision reads, so a chart has no split cliffs; averages and highs use it. Total-return: also adjusted for dividends; use it to measure returns. Check refuses a comparison across bases.",
+      "definition": "Prices come in three bases. Raw (as traded): the price on the tape that day; orders and stops use it. Split-adjusted: earlier prices divided by later splits, up to the data date the decision reads, so a chart has no split cliffs; averages and highs use it. Total-return: also adjusted for dividends; use it to measure returns. Studio won't run a strategy that compares across bases.",
       "records": [
         "0015",
         "0043"

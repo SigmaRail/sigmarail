@@ -68,7 +68,7 @@ SLOT_RULES: MappingProxyType[Slot, SlotRules] = MappingProxyType({
             FixedBehaviour(
                 "leaving_sells_nothing",
                 "A stock leaving the universe sells nothing: a holding stays until a Portfolio or Risk rule "
-                "sells it.",
+                "sells it, or its attached stop fills.",
                 ("0013", "0081"),
             ),
         ),
