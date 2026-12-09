@@ -46,15 +46,22 @@ function withVerdict(row: Record<string, unknown>, verdict: { included: boolean;
   return { ...row, [INCLUDED]: verdict ? verdict.included : null, [DECIDING_RULE]: verdict?.rule ?? null };
 }
 
-/** "3 Jun" for an ISO date. */
-function shortDay(iso: string): string {
+/** "3 Jun", or "3 Jun 2026" with the year, for an ISO date. */
+function shortDay(iso: string, withYear = false): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
   if (!m) return iso;
   return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).toLocaleDateString("en-GB", {
     day: "numeric",
     month: "short",
+    ...(withYear ? { year: "numeric" as const } : {}),
     timeZone: "UTC",
   });
+}
+
+/** "2 Jun – 30 Jun 2025", or "2 Dec 2025 – 5 Jan 2026" across a year end (#810 review). */
+function dayRange(first: string, last: string): string {
+  const sameYear = first.slice(0, 4) === last.slice(0, 4);
+  return `${shortDay(first, !sameYear)} – ${shortDay(last, true)}`;
 }
 
 /** "3 June 2026" for an ISO date; the date itself when it isn't one. */
@@ -152,7 +159,7 @@ export function V3UniverseResults({
     const days = [...runCounts.counts.keys()].sort();
     const first = matchingRun.start || days[0]!;
     const last = matchingRun.end || days[days.length - 1]!;
-    const covers = `${shortDay(first)} – ${shortDay(last)}`;
+    const covers = dayRange(first, last);
     return {
       counts: runCounts.counts,
       label: `Members after rules (from run ${run}, ${covers})`,

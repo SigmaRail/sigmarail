@@ -408,7 +408,7 @@ describe("members after the rules, from a run of this revision (#750 data amendm
   test("draws the run's line, names the run, and adds Included and Deciding rule for the session", async () => {
     renderResults(null, doc, REV);
     expect(await screen.findByTestId("sector-chart-after-rules-legend")).toHaveTextContent(
-      "Members after rules (from run 7bbffb95, 27 Nov – 30 Nov)",
+      "Members after rules (from run 7bbffb95, 27 Nov – 30 Nov 2026)",
     );
     expect(fetchBacktestRuns).toHaveBeenCalledWith(expect.objectContaining({ irId: "rs-leaders", irContentHash: "sha256:rev1" }));
     expect(screen.queryByTestId("v3-universe-after-rules-note")).toBeNull();
@@ -467,7 +467,7 @@ describe("members after the rules, from a run of this revision (#750 data amendm
     } as any);
     renderResults(null, doc, REV);
     expect(await screen.findByTestId("sector-chart-after-rules-legend")).toHaveTextContent(
-      "Members after rules: run 7bbffb95 covers 27 Nov – 30 Nov; widen the window",
+      "Members after rules: run 7bbffb95 covers 27 Nov – 30 Nov 2026; widen the window",
     );
     expect(screen.queryByTestId("sector-chart-after-rules")).toBeNull();
   });
