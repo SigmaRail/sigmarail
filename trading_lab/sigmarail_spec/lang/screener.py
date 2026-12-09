@@ -115,22 +115,25 @@ def screener_columns() -> tuple[tuple[str, str, str], ...]:
 
 
 @lru_cache(maxsize=1)
-def screener_text() -> dict[str, tuple[str, str | None]]:
-    """``column -> (title, unit)`` from each column's entity metadata (#605, ADR 0082 rule 2)."""
+def screener_text() -> dict[str, tuple[str, str | None, str]]:
+    """``column -> (title, unit, definition)`` from each column's entity metadata (#605, ADR 0082 rule 2)."""
     doc = json.loads(files("sigmarail_spec").joinpath("data/fields.json").read_text(encoding="utf-8"))
-    return {
-        str(f["column"]): (str((f.get("metadata") or {}).get("title") or ""), (f.get("metadata") or {}).get("unit"))
-        for f in doc.get("fields", [])
-        if f.get("table") == SCREENER_TABLE
-    }
+    out: dict[str, tuple[str, str | None, str]] = {}
+    for f in doc.get("fields", []):
+        if f.get("table") != SCREENER_TABLE:
+            continue
+        meta = f.get("metadata") or {}
+        out[str(f["column"])] = (str(meta.get("title") or ""), meta.get("unit"), str(meta.get("definition") or ""))
+    return out
 
 
 def _spec(column: str, ch_type: str, description: str) -> FieldSpec | None:
     if column in SCREENER_EXCLUDED:
         return None
-    title, unit = screener_text().get(column, ("", None))
-    # ADR 0082 rule 2: the title is the entity's plain title, the meaning its description.
-    text = {"description": description, "title": title, "unit": unit, "meaning": description}
+    title, unit, definition = screener_text().get(column, ("", None, ""))
+    # ADR 0082 rule 2: the title is the entity's plain title, the meaning its plain definition;
+    # the SQL column comment is the fallback and stays the description.
+    text = {"description": description, "title": title, "unit": unit, "meaning": definition or description}
     if column in SCREENER_STRINGS_AS_TEXT:
         return FieldSpec("row", column, "string", **text)
     if column in SCREENER_FLAGS:

@@ -220,7 +220,13 @@ function ExprForm({ value, onChange, expect, namespaces, authoring, doc, label, 
         if (field.kind === "expr") {
           return (
             <span key={field.name} className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1">
-              {meta.fields.length > 1 ? <span className="text-[10px] text-ink-muted">{field.name}</span> : null}
+              {/* An operand's name ("left", "right") is styled apart from a field's caption, and stacked
+                  below 1280 px it gets its own line with room above, so the caption before it doesn't run on (#688 review). */}
+              {meta.fields.length > 1 ? (
+                <span className="text-[9px] font-semibold uppercase tracking-wide text-ink-faint max-xl:basis-full max-xl:pt-2" data-testid="operand-label">
+                  {field.name}
+                </span>
+              ) : null}
               <V3ExprEditor {...childProps} path={childPath} label={field.name} value={current as V3Expr | null} onChange={update} />
             </span>
           );
@@ -253,11 +259,11 @@ function ExprForm({ value, onChange, expect, namespaces, authoring, doc, label, 
                   ) : null}
                 </span>
                 );
-                // Each check of a rule's top-level all/any is a part of the rule (#684).
+                // Each test of a rule's top-level all/any is a part of the rule (#684).
                 return depth === 0 && CONNECTIVES.has(value.type) && item ? (
                   <Learnable
                     key={i}
-                    topic="glossary:check"
+                    topic="glossary:test"
                     id={itemPath}
                     value={(itemPath && view?.descriptions[itemPath]) || partText || fallbackDescription(item)}
                   >
@@ -310,7 +316,28 @@ export function typeFits(type: string | undefined, expect: ExprExpect): boolean 
   return expect === "any" || type === undefined || type === expect;
 }
 
-type FieldChoice = { name: string; type?: string; basis?: string; description?: string };
+type FieldChoice = { name: string; type?: string; basis?: string; description?: string; title?: string; meaning?: string };
+
+/**
+ * One line under a field picker: the field's title, e.g. "Relative strength rating (percentile 0-100)".
+ * Its meaning shows on hover and in Learn (#715 C4). Older servers send no title: then the
+ * description, after the price basis.
+ */
+function FieldCaption({ field }: { field: FieldChoice }) {
+  const basis = field.basis && field.basis !== "none" ? field.basis.replace(/_/g, "-") : null;
+  const text = field.title ?? field.description;
+  if (!text && !basis) return null;
+  return (
+    <span
+      className="block w-full truncate text-[10px] leading-tight text-ink-muted"
+      data-testid="field-description"
+      title={field.meaning ?? field.description}
+    >
+      {!field.title && basis ? <strong className="font-semibold">{basis} · </strong> : null}
+      {text}
+    </span>
+  );
+}
 
 /** The fields a reference in `ns` may name here: only those of the expected type. */
 export function fieldChoices(
@@ -332,7 +359,7 @@ export function fieldChoices(
   } else {
     choices = authoring.fields
       .filter((f) => f.ns === ns)
-      .map((f) => ({ name: f.name, type: f.type, basis: f.basis, description: f.description }));
+      .map((f) => ({ name: f.name, type: f.type, basis: f.basis, description: f.description, title: f.title, meaning: f.meaning }));
   }
   return choices.filter((c) => typeFits(c.type, expect));
 }
@@ -392,19 +419,14 @@ function RefEditor({
         <option value="">field…</option>
         {field && !selected ? <option value={field}>{field} (not offered here)</option> : null}
         {choices.map((c) => (
-          <option key={c.name} value={c.name} title={c.description}>
+          <option key={c.name} value={c.name} title={c.meaning ?? c.description}>
             {c.name}
             {c.basis && c.basis !== "none" ? ` · ${c.basis.replace(/_/g, "-")}` : ""}
           </option>
         ))}
       </select>
       </Learnable>
-      {selected && (selected.description || (selected.basis && selected.basis !== "none")) ? (
-        <span className="max-w-full text-[10px] leading-tight text-ink-muted sm:max-w-72" data-testid="field-description">
-          {selected.basis && selected.basis !== "none" ? <strong className="font-semibold">{selected.basis.replace(/_/g, "-")} · </strong> : null}
-          {selected.description}
-        </span>
-      ) : null}
+      {selected ? <FieldCaption field={selected} /> : null}
     </span>
   );
 }

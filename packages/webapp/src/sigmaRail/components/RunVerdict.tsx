@@ -14,9 +14,9 @@ const num = (v: unknown): number | null => (typeof v === "number" && Number.isFi
 
 /** One-line definitions for metrics the report serves no definition for. */
 const LOCAL_DEFINITIONS: Record<string, string> = {
-  total_return: "The portfolio's return over the run, after fees, in percent.",
-  annual_return: "The total return compounded to a yearly rate, in percent.",
-  max_drawdown: "The largest fall in equity from a previous high, as a percentage of that high.",
+  total_return: "The account's return over the run after commissions, fees and slippage: ending equity ÷ starting cash − 1. Stored as a fraction, shown as a percent (0.12 = 12%).",
+  annual_return: "The total return compounded to a yearly rate. Stored as a fraction, shown as a percent.",
+  max_drawdown: "The largest fall of the account's daily equity from a previous high over the whole run, as a share of that high. Stored as a positive fraction, shown as a percent (0.083 = an 8.3% fall), and never reset.",
   win_rate: "Win rate by closing fill, after fees: the percentage of closing fills that made money after fees.",
   closed_record_win_rate: "Win rate by closed trade, before fees: the percentage of closed trades that made money before fees.",
   benchmark_return: "The benchmark's total return over the run's sessions, in percent.",
@@ -198,7 +198,7 @@ export function RunVerdict({ report, trades }: { report: BacktestReport; trades:
       </Learnable>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Metric topic="glossary:max_drawdown" label="Worst drawdown" value={drawdown != null ? pct(Math.abs(drawdown)) : "not recorded"} definition={metricDefinition(report, "max_drawdown")} />
-        <Metric topic="glossary:trade" label="Trades" value={trades === "loading" ? "loading…" : trades != null ? String(trades) : "not recorded"} definition="Closed trades the run recorded, each from entry to exit." />
+        <Metric topic="glossary:trade" label="Trades" value={trades === "loading" ? "loading…" : trades != null ? String(trades) : "not recorded"} definition="Closed trades as LEAN counts them: each sale that reduces a position closes one, so a position sold in two parts counts twice." />
         <Metric
           topic="glossary:win_rate"
           label="Win rate"

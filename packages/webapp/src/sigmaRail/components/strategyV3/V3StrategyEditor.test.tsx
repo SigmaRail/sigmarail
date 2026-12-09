@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { readFileSync, readdirSync } from "fs";
 import { join } from "path";
 import { V3ConflictPanel } from "./V3ConflictPanel";
-import { fieldChoices } from "./V3ExprEditor";
+import { fieldChoices, V3ExprEditor } from "./V3ExprEditor";
 import { V3StrategyEditor } from "./V3StrategyEditor";
 import { documentForEditing, documentForSave, type V3Authoring, type V3Document } from "./v3Document";
 
@@ -235,6 +235,36 @@ describe("fieldChoices (design section 6.5)", () => {
         .sort(),
     );
     expect(fieldChoices("row", "any", authoring, doc).length).toBe(authoring.fields.filter((f) => f.ns === "row").length);
+  });
+});
+
+describe("the caption under a field picker (#715 C4)", () => {
+  const doc = example("liquid-rs-leaders");
+  const renderRef = (field: string, fields = authoring.fields) =>
+    render(
+      <V3ExprEditor
+        value={{ type: "ref", ns: "row", field }}
+        onChange={() => undefined}
+        expect="number"
+        namespaces={["row"]}
+        authoring={{ ...authoring, fields }}
+        doc={doc}
+      />,
+    );
+
+  it("reads the field's title on one line, with its meaning on hover", () => {
+    renderRef("rs_rating");
+    const rs = authoring.fields.find((f) => f.ns === "row" && f.name === "rs_rating")!;
+    const caption = screen.getByTestId("field-description");
+    expect(caption.textContent).toBe(rs.title);
+    expect(caption.getAttribute("title")).toBe(rs.meaning);
+    expect(caption.className).toContain("truncate");
+  });
+
+  it("falls back to the basis and description from a server that sends no title", () => {
+    renderRef("closeunadj", authoring.fields.map(({ title: _t, meaning: _m, ...f }) => f));
+    const close = authoring.fields.find((f) => f.ns === "row" && f.name === "closeunadj")!;
+    expect(screen.getByTestId("field-description").textContent).toBe(`raw · ${close.description}`);
   });
 });
 

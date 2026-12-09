@@ -32,7 +32,14 @@ export type LearnTopic = {
   related: string[];
 };
 
-export type LearnContent = { topics: Record<string, LearnTopic> };
+export type LearnContent = {
+  topics: Record<string, LearnTopic>;
+  /**
+   * Text for the group fields `grp.<by>_<suffix>`, keyed by suffix (ADR 0082 `group_fields`).
+   * `<by>` is any text field a strategy groups by, so these topics are made when asked for.
+   */
+  groupFields?: Record<string, { title?: string; unit?: string; meaning?: string }>;
+};
 
 /** One step of a tour: which target to spotlight, which topic to open, and where it lives. */
 export type LearnTourStep = {

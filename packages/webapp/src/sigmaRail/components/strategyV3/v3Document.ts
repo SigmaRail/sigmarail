@@ -109,10 +109,23 @@ export type V3FieldMeta = {
   le?: number;
 };
 
+/** One thing the runtime does in a slot by itself; `records` are accepted record ids, e.g. `0013`. */
+export type V3FixedBehaviour = { id: string; text: string; records: string[] };
+
 export type V3Authoring = {
   authoring_version: number;
   document: { kind: string; version: number };
-  slots: { slot: V3SlotKey; decision_unit: string; namespaces: string[]; actions: string[]; no_match: string }[];
+  slots: {
+    slot: V3SlotKey;
+    decision_unit: string;
+    namespaces: string[];
+    actions: string[];
+    no_match: string;
+    /** The question the slot answers (ADR 0054 rule 1); absent from older servers. */
+    question?: string;
+    /** What the runtime does in the slot on its own, each with its records (ADR 0081). */
+    fixed?: V3FixedBehaviour[];
+  }[];
   actions: {
     type: string;
     fields: V3FieldMeta[];

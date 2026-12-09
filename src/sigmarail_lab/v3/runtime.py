@@ -11,7 +11,7 @@ it runs, on data through D-1 (ADR 0015):
    allocation step (ADR 0013). ``cand.setup`` is the live insight's setup; an order that
    opens a position gives it that setup, read later as ``pos.entry_setup``.
 4. **Risk** rules on each open position: ``exit_fraction``, ``set_stop``, ``cooldown``,
-   ``pause_entries``. Risk exits override Portfolio targets. Stops a decision sets are
+   ``pause_entries``. An ``exit_fraction`` scales the Portfolio target (ADR 0081). Stops a decision sets are
    visible to that decision's Risk rules: when ``set_stop`` changes a position's stop, the
    Risk rules that have not matched yet run again on the new stop. So a stop set at the
    first decision after a fill is checked against the fill session's close in that

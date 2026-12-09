@@ -32,7 +32,7 @@ export function StoredStrategyReadOnly({ spec }: { spec: BacktestSpecSummary }) 
         ) : (
           <>
             <strong>Legacy strategy, not editable.</strong> It was saved before strategy document
-            version 3 and is kept as read-only history (ADR 0025). Write a new version 3 strategy
+            version 3 and is kept as read-only history. Write a new version 3 strategy
             to continue this idea.
           </>
         )}

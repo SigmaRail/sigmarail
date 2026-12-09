@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..lang import UNKNOWN, EvalContext, EvaluationError, Expr, Node, Ref
 from . import effects as fx
-from .actions import ID_PATTERN, ActionModel, RuleContext
+from .actions import ID_PATTERN, ActionModel, RuleContext, text
 from .slots import Slot
 
 OnceScope = Literal["symbol", "position", "strategy"]
@@ -30,12 +30,22 @@ class Rule(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    id: str = Field(pattern=_ID)
-    label: str = Field(min_length=1)
-    when: Expr
-    then: list[ActionModel] = Field(min_length=1)
-    priority: int = 0
-    once: OnceScope | None = None
+    id: str = Field(pattern=_ID, **text(
+        "Rule id", "text", "A short name unique in the strategy, such as r0. Traces and trades name the rule by it."))
+    label: str = Field(min_length=1, **text("Label", "text", "A plain name for the rule, such as Stopped out."))
+    when: Expr = Field(**text(
+        "When", "bool",
+        "The condition. The rule acts only when it is exactly true: false and unknown both mean it does nothing."))
+    then: list[ActionModel] = Field(min_length=1, **text(
+        "Then", "text", "One or more actions the rule takes, each one its slot allows."))
+    priority: int = Field(default=0, **text(
+        "Priority", "ratio",
+        "Within a slot, rules run from the highest number down; equal priorities run in the order written. A "
+        "terminal action stops the rules below it for that stock at this decision."))
+    once: OnceScope | None = Field(default=None, **text(
+        "Once", "text",
+        "How often the rule may fire: once per position (a partial sale doesn't reset it), once per symbol or "
+        "once per strategy in the run. Left out, it fires every time it matches."))
 
     def describe(self) -> str:
         actions = "; ".join(a.describe() for a in self.then)

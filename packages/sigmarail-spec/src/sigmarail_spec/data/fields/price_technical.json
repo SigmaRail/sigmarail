@@ -13,7 +13,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Average daily dollar volume over the last 20 sessions: avg(daily_metrics.close * daily_metrics.volume)",
+        "definition": "The average daily dollar volume over the last 20 sessions: the average of the split-adjusted close times the split-adjusted volume.",
         "id": "sigmarail.mart.screener_price_tech_daily.adv20_dollar",
         "kind": "concept",
         "title": "Average daily dollar volume, 20 sessions (USD)",
@@ -36,7 +36,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "ATR 14",
+        "definition": "The average daily price range over the last 14 sessions, gaps from the previous close included, in split-adjusted dollars. A simple average.",
         "id": "sigmarail.mart.screener_price_tech_daily.atr_14",
         "kind": "concept",
         "title": "Average true range, 14 days (price)",
@@ -59,7 +59,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "ATR_14 as percentage of closing price (e.g. 1.54 = 1.54%)",
+        "definition": "The 14-session average true range as a percent of the close (1.54 = 1.54%).",
         "id": "sigmarail.mart.screener_price_tech_daily.atr_14_pct",
         "kind": "concept",
         "title": "Average true range, 14 days, as a percent of close (percent)",
@@ -82,7 +82,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "ATR 21",
+        "definition": "The average daily price range over the last 21 sessions, gaps included, in split-adjusted dollars (simple average).",
         "id": "sigmarail.mart.screener_price_tech_daily.atr_21",
         "kind": "concept",
         "title": "Average true range, 21 days (price)",
@@ -105,7 +105,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "ATR 5",
+        "definition": "The average daily price range over the last 5 sessions, gaps included, in split-adjusted dollars (simple average).",
         "id": "sigmarail.mart.screener_price_tech_daily.atr_5",
         "kind": "concept",
         "title": "Average true range, 5 days (price)",
@@ -128,7 +128,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From industry_group_strength",
+        "definition": "The average RS rating of every security in this stock's SIC industry on the data date. Unknown when the stock has no SIC industry.",
         "id": "sigmarail.mart.screener_price_tech_daily.avg_rs_rating",
         "kind": "concept",
         "title": "Industry group's average relative strength rating (0-100)",
@@ -151,7 +151,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Average volume 20d",
+        "definition": "The average daily share volume over the last 20 sessions, split-adjusted.",
         "id": "sigmarail.mart.screener_price_tech_daily.avg_vol_20d",
         "kind": "concept",
         "title": "20-day average volume (shares)",
@@ -174,7 +174,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Average volume 30d",
+        "definition": "The average daily share volume over the last 30 sessions, split-adjusted.",
         "id": "sigmarail.mart.screener_price_tech_daily.avg_vol_30d",
         "kind": "concept",
         "title": "30-day average volume (shares)",
@@ -197,7 +197,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Average volume 50d",
+        "definition": "The average daily share volume over the last 50 sessions, split-adjusted. A stock listed less than 50 sessions ago averages the sessions it has.",
         "id": "sigmarail.mart.screener_price_tech_daily.avg_vol_50d",
         "kind": "concept",
         "title": "50-day average volume (shares)",
@@ -220,7 +220,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Average volume 5d",
+        "definition": "The average daily share volume over the last 5 sessions, split-adjusted.",
         "id": "sigmarail.mart.screener_price_tech_daily.avg_vol_5d",
         "kind": "concept",
         "title": "5-day average volume (shares)",
@@ -243,7 +243,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Average volume 60d",
+        "definition": "The average daily share volume over the last 60 sessions, split-adjusted. A newer listing averages the sessions it has.",
         "id": "sigmarail.mart.screener_price_tech_daily.avg_vol_60d",
         "kind": "concept",
         "title": "60-day average volume (shares)",
@@ -266,7 +266,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Average volume 90d",
+        "definition": "The average daily share volume over the last 90 sessions, split-adjusted. A newer listing averages the sessions it has.",
         "id": "sigmarail.mart.screener_price_tech_daily.avg_vol_90d",
         "kind": "concept",
         "title": "90-day average volume (shares)",
@@ -289,10 +289,10 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "True when the session's high equals the highest high of the last 90 sessions (a tie counts). It ignores the close and volume, so it is not a breakout above a base by itself. A stock listed less than 90 sessions ago compares with the sessions it has.",
         "id": "sigmarail.mart.screener_price_tech_daily.breakout_signal",
         "kind": "concept",
-        "title": "High is a new 90-day high (yes/no)",
+        "title": "Session high at a new 90-day high (yes/no)",
         "unit": "bool"
       },
       "name": "breakout_signal",
@@ -330,7 +330,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Security category (from tickers)",
+        "definition": "Sharadar's security category, from the latest classification snapshot on or before the data date; that may be a later label when classification_pit is false. Empty when there is none.",
         "id": "sigmarail.mart.screener_price_tech_daily.category",
         "kind": "concept",
         "title": "Security category (text)",
@@ -353,7 +353,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "True when the classification snapshot this row read was observed within one session of its date: observed_on on or after the snapshot date and no later than the next weekday (ADR 0047 rule 4). False for a seed, a backfill, a rewritten row or no snapshot. Never unknown.",
+        "definition": "True when the classification this row read was recorded within one weekday of its date, so it is the label of that day. False for seeded, backfilled or rewritten labels and when there is none. Never unknown.",
         "id": "sigmarail.mart.screener_price_tech_daily.classification_pit",
         "kind": "concept",
         "title": "Sector and industry were known on the day (yes/no)",
@@ -376,7 +376,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Close - split adjusted (daily_metrics.close)",
+        "definition": "The session's close, adjusted for every split up to today's data, including splits after the data date. Use closeunadj for a price someone could have paid.",
         "id": "sigmarail.mart.screener_price_tech_daily.close",
         "kind": "concept",
         "title": "Close, split-adjusted (price)",
@@ -399,7 +399,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Close - fully adjusted (daily_metrics.closeadj)",
+        "definition": "The session's close adjusted for splits, cash dividends and spinoffs up to today's data. Use it for returns, not as a price level.",
         "id": "sigmarail.mart.screener_price_tech_daily.closeadj",
         "kind": "concept",
         "title": "Close, adjusted for splits and dividends (price)",
@@ -422,7 +422,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Close - unadjusted, as traded (Sharadar SEP/SFP closeunadj via daily_prices)",
+        "definition": "The session's close as traded, not adjusted for any split or dividend: a price someone could have paid. Orders and stops use this basis.",
         "id": "sigmarail.mart.screener_price_tech_daily.closeunadj",
         "kind": "concept",
         "title": "Close, unadjusted as traded (price)",
@@ -445,7 +445,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Company name (from tickers)",
+        "definition": "The company's current name (today's listing, not as of the data date).",
         "id": "sigmarail.mart.screener_price_tech_daily.company_name",
         "kind": "concept",
         "title": "Company name (text)",
@@ -468,7 +468,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Trading currency (from tickers)",
+        "definition": "The security's trading currency from today's listing.",
         "id": "sigmarail.mart.screener_price_tech_daily.currency",
         "kind": "concept",
         "title": "Trading currency (text)",
@@ -491,7 +491,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Trading date",
+        "definition": "The data date: the last completed session before the decision, whose close these values are as of.",
         "id": "sigmarail.mart.screener_price_tech_daily.date",
         "kind": "concept",
         "title": "Date (date)",
@@ -514,7 +514,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "130-day EMA",
+        "definition": "Not built yet: always unknown.",
         "id": "sigmarail.mart.screener_price_tech_daily.ema130d",
         "kind": "concept",
         "title": "130-day exponential moving average (price)",
@@ -537,7 +537,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker's 21st price row; NULL before it (daily_metrics.ema21d)",
+        "definition": "The 21-session exponential average of the split-adjusted close (weight 2/22), started from the 21-session simple average; unknown for a stock's first 20 sessions.",
         "id": "sigmarail.mart.screener_price_tech_daily.ema21d",
         "kind": "concept",
         "title": "21-day exponential moving average (price)",
@@ -560,7 +560,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "30-day EMA",
+        "definition": "Not built yet: always unknown.",
         "id": "sigmarail.mart.screener_price_tech_daily.ema30d",
         "kind": "concept",
         "title": "30-day exponential moving average (price)",
@@ -583,7 +583,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker's 50th price row; NULL before it (daily_metrics.ema50d)",
+        "definition": "The 50-session exponential average of the split-adjusted close (weight 2/51), started from the 50-session simple average; unknown for a stock's first 49 sessions.",
         "id": "sigmarail.mart.screener_price_tech_daily.ema50d",
         "kind": "concept",
         "title": "50-day exponential moving average (price)",
@@ -606,7 +606,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Primary exchange (from tickers)",
+        "definition": "The primary exchange, from the latest classification snapshot on or before the data date; it may be a later label when classification_pit is false. Empty when there is none.",
         "id": "sigmarail.mart.screener_price_tech_daily.exchange",
         "kind": "concept",
         "title": "Exchange (text)",
@@ -629,7 +629,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Fama-French industry (Sharadar tickers.famaindustry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
+        "definition": "The Fama-French industry from the latest classification snapshot on or before the data date; may be a later label when classification_pit is false. Empty when there is none.",
         "id": "sigmarail.mart.screener_price_tech_daily.famaindustry",
         "kind": "concept",
         "title": "Fama-French industry (text)",
@@ -652,7 +652,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "High - split adjusted (daily_metrics.high)",
+        "definition": "The session's high, adjusted for every split up to today's data, including later ones.",
         "id": "sigmarail.mart.screener_price_tech_daily.high",
         "kind": "concept",
         "title": "High, split-adjusted (price)",
@@ -675,7 +675,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Highest split-adjusted high over the last 30 price rows of the ticker (daily_metrics.high_30d)",
+        "definition": "The highest daily high of the last 30 sessions, split-adjusted; a newer listing reads its high since listing.",
         "id": "sigmarail.mart.screener_price_tech_daily.high_30d",
         "kind": "concept",
         "title": "30-day high (price)",
@@ -698,7 +698,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Highest split-adjusted high over the last 252 price rows of the ticker (daily_metrics.high_52w)",
+        "definition": "The highest daily high of the last 252 sessions, split-adjusted. A stock listed less than a year ago reads its highest high since listing.",
         "id": "sigmarail.mart.screener_price_tech_daily.high_52w",
         "kind": "concept",
         "title": "52-week high (price)",
@@ -721,7 +721,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Highest split-adjusted high over the last 5 price rows of the ticker (daily_metrics.high_5d)",
+        "definition": "The highest daily high of the last 5 sessions, split-adjusted; a newer listing reads its high since listing.",
         "id": "sigmarail.mart.screener_price_tech_daily.high_5d",
         "kind": "concept",
         "title": "5-day high (price)",
@@ -744,7 +744,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Highest split-adjusted high over the last 90 price rows of the ticker (daily_metrics.high_90d)",
+        "definition": "The highest daily high of the last 90 sessions, split-adjusted; a newer listing reads its high since listing.",
         "id": "sigmarail.mart.screener_price_tech_daily.high_90d",
         "kind": "concept",
         "title": "90-day high (price)",
@@ -767,7 +767,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "High - fully adjusted",
+        "definition": "The session's high scaled by the same split-and-dividend factor as closeadj.",
         "id": "sigmarail.mart.screener_price_tech_daily.highadj",
         "kind": "concept",
         "title": "High, adjusted for splits and dividends (price)",
@@ -790,7 +790,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Industry (from tickers)",
+        "definition": "The industry from the latest classification snapshot on or before the data date; may be a later label when classification_pit is false. Empty when there is none.",
         "id": "sigmarail.mart.screener_price_tech_daily.industry",
         "kind": "concept",
         "title": "Industry (text)",
@@ -813,7 +813,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From industry_group_strength",
+        "definition": "Percentile of this stock's SIC industry among all industries by average RS rating on the data date (0–100; higher is stronger, unlike rankings where 1 is best). Small industries count too, so a one-stock group can top the list. Unknown when the stock has no SIC industry.",
         "id": "sigmarail.mart.screener_price_tech_daily.industry_group_rank",
         "kind": "concept",
         "title": "Industry group strength rank (percentile 0-100)",
@@ -854,7 +854,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Low - split adjusted (daily_metrics.low)",
+        "definition": "The session's low, adjusted for every split up to today's data, including later ones.",
         "id": "sigmarail.mart.screener_price_tech_daily.low",
         "kind": "concept",
         "title": "Low, split-adjusted (price)",
@@ -877,7 +877,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Lowest split-adjusted low over the last 30 price rows of the ticker (daily_metrics.low_30d)",
+        "definition": "The lowest daily low of the last 30 sessions, split-adjusted; a newer listing reads its low since listing.",
         "id": "sigmarail.mart.screener_price_tech_daily.low_30d",
         "kind": "concept",
         "title": "30-day low (price)",
@@ -900,7 +900,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Lowest split-adjusted low over the last 252 price rows of the ticker (daily_metrics.low_52w)",
+        "definition": "The lowest daily low of the last 252 sessions, split-adjusted. A stock listed less than a year ago reads its lowest low since listing.",
         "id": "sigmarail.mart.screener_price_tech_daily.low_52w",
         "kind": "concept",
         "title": "52-week low (price)",
@@ -923,7 +923,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Lowest split-adjusted low over the last 5 price rows of the ticker (daily_metrics.low_5d)",
+        "definition": "The lowest daily low of the last 5 sessions, split-adjusted; a newer listing reads its low since listing.",
         "id": "sigmarail.mart.screener_price_tech_daily.low_5d",
         "kind": "concept",
         "title": "5-day low (price)",
@@ -946,7 +946,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Lowest split-adjusted low over the last 90 price rows of the ticker (daily_metrics.low_90d)",
+        "definition": "The lowest daily low of the last 90 sessions, split-adjusted; a newer listing reads its low since listing.",
         "id": "sigmarail.mart.screener_price_tech_daily.low_90d",
         "kind": "concept",
         "title": "90-day low (price)",
@@ -969,7 +969,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Low - fully adjusted",
+        "definition": "The session's low scaled by the same split-and-dividend factor as closeadj.",
         "id": "sigmarail.mart.screener_price_tech_daily.lowadj",
         "kind": "concept",
         "title": "Low, adjusted for splits and dividends (price)",
@@ -992,7 +992,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Market capitalization in USD millions (Sharadar DAILY marketcap); NULL where DAILY has no row",
+        "definition": "Market value in USD millions. Unknown for funds, before December 1998, and for the newest sessions while the valuation feed catches up (about two sessions).",
         "id": "sigmarail.mart.screener_price_tech_daily.marketcap",
         "kind": "concept",
         "title": "Market capitalization (USD millions)",
@@ -1015,10 +1015,10 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From minervini_trend_template.tt_all_conditions_enhanced",
+        "definition": "True when all eight trend-template conditions hold, with the 200-day average required to be higher than 150 sessions ago. False, never unknown, when any input is missing.",
         "id": "sigmarail.mart.screener_price_tech_daily.minervini_tt_all_conditions_enhanced",
         "kind": "concept",
-        "title": "Trend Template, all enhanced conditions met (yes/no)",
+        "title": "Trend Template, all 8 conditions, 200-day up over 150 sessions (yes/no)",
         "unit": "bool"
       },
       "name": "minervini_tt_all_conditions_enhanced",
@@ -1038,10 +1038,10 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From minervini_trend_template.tt_all_conditions_full",
+        "definition": "True when all eight trend-template conditions hold: close above the 150- and 200-day averages, 150 above 200, 200 rising over 30 sessions, 50 above 150 and 200, close above 50, close 30% over the 52-week low, within 25% of the 52-week high, RS rating 70 or more. False, never unknown, when data is missing.",
         "id": "sigmarail.mart.screener_price_tech_daily.minervini_tt_all_conditions_full",
         "kind": "concept",
-        "title": "Trend Template, all standard conditions met (yes/no)",
+        "title": "Trend Template, all 8 conditions met (yes/no)",
         "unit": "bool"
       },
       "name": "minervini_tt_all_conditions_full",
@@ -1061,7 +1061,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From minervini_trend_template.tt_all_conditions_light",
+        "definition": "True when seven Trend Template conditions hold: all except close above the 50-day average, so a leader pulling back under its 50-day still passes. False, never unknown, when data is missing.",
         "id": "sigmarail.mart.screener_price_tech_daily.minervini_tt_all_conditions_light",
         "kind": "concept",
         "title": "Trend Template, all light conditions met (yes/no)",
@@ -1084,7 +1084,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From minervini_trend_template.tt_score_enhanced",
+        "definition": "How many of the eight enhanced conditions hold (the 200-day must be rising over 150 sessions). 0 when data is missing.",
         "id": "sigmarail.mart.screener_price_tech_daily.minervini_tt_score_enhanced",
         "kind": "concept",
         "title": "Trend Template conditions met, enhanced (count of 8)",
@@ -1107,7 +1107,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From minervini_trend_template.tt_score_full",
+        "definition": "How many of the eight standard trend-template conditions hold, 0 to 8. 0 when data is missing.",
         "id": "sigmarail.mart.screener_price_tech_daily.minervini_tt_score_full",
         "kind": "concept",
         "title": "Trend Template conditions met, standard (count of 8)",
@@ -1130,10 +1130,10 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From minervini_trend_template.tt_score_light",
+        "definition": "How many of the seven light conditions hold (0–7). 0 when data is missing.",
         "id": "sigmarail.mart.screener_price_tech_daily.minervini_tt_score_light",
         "kind": "concept",
-        "title": "Trend Template conditions met, light (count)",
+        "title": "Trend Template conditions met, light (count of 7)",
         "unit": "count"
       },
       "name": "minervini_tt_score_light",
@@ -1153,7 +1153,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Open - split adjusted (daily_metrics.open)",
+        "definition": "The session's open, adjusted for every split up to today's data, including later ones.",
         "id": "sigmarail.mart.screener_price_tech_daily.open",
         "kind": "concept",
         "title": "Open, split-adjusted (price)",
@@ -1176,7 +1176,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Open - fully adjusted",
+        "definition": "The session's open scaled by the same split-and-dividend factor as closeadj.",
         "id": "sigmarail.mart.screener_price_tech_daily.openadj",
         "kind": "concept",
         "title": "Open, adjusted for splits and dividends (price)",
@@ -1199,7 +1199,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "The change in the split-adjusted close over the last 10 sessions, as a fraction; dividends not included. Unknown with fewer than 11 sessions.",
         "id": "sigmarail.mart.screener_price_tech_daily.perf_10d",
         "kind": "concept",
         "title": "Price return, 10 sessions (fraction)",
@@ -1222,7 +1222,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "The change in the split-adjusted close over the last 21 sessions, as a fraction; dividends not included. Unknown with fewer than 22 sessions.",
         "id": "sigmarail.mart.screener_price_tech_daily.perf_1m",
         "kind": "concept",
         "title": "Price return, 1 month (fraction)",
@@ -1245,7 +1245,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "The change in the split-adjusted close over the last 252 sessions, as a fraction; dividends not included. Unknown with less than a year of history.",
         "id": "sigmarail.mart.screener_price_tech_daily.perf_1y",
         "kind": "concept",
         "title": "Price return, 1 year (fraction)",
@@ -1268,7 +1268,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "The change in the split-adjusted close over the last 63 sessions, as a fraction; dividends not included.",
         "id": "sigmarail.mart.screener_price_tech_daily.perf_3m",
         "kind": "concept",
         "title": "Price return, 3 months (fraction)",
@@ -1291,7 +1291,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "The change in the split-adjusted close over the last 5 sessions, as a fraction; dividends not included.",
         "id": "sigmarail.mart.screener_price_tech_daily.perf_5d",
         "kind": "concept",
         "title": "Price return, 5 sessions (fraction)",
@@ -1314,7 +1314,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "The change in the split-adjusted close over the last 126 sessions, as a fraction; dividends not included.",
         "id": "sigmarail.mart.screener_price_tech_daily.perf_6m",
         "kind": "concept",
         "title": "Price return, 6 months (fraction)",
@@ -1337,7 +1337,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "True when the close is at least 30% above the lowest daily low of the last 252 sessions (since listing for a newer stock).",
         "id": "sigmarail.mart.screener_price_tech_daily.price_30pct_above_52w_low",
         "kind": "concept",
         "title": "Close at least 30% above the 52-week low (yes/no)",
@@ -1360,7 +1360,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "True when the close is at least 70% above the lowest daily low of the last 252 sessions (since listing for a newer stock).",
         "id": "sigmarail.mart.screener_price_tech_daily.price_70pct_above_52w_low",
         "kind": "concept",
         "title": "Close at least 70% above the 52-week low (yes/no)",
@@ -1383,7 +1383,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "True when the close is above the 150-session average of closes; a newer listing uses the sessions it has. Unknown only when the row has no derived data.",
         "id": "sigmarail.mart.screener_price_tech_daily.price_above_sma150d",
         "kind": "concept",
         "title": "Close above the 150-day moving average (yes/no)",
@@ -1406,7 +1406,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "True when the close is above the 200-session average of closes; a newer listing uses the sessions it has.",
         "id": "sigmarail.mart.screener_price_tech_daily.price_above_sma200d",
         "kind": "concept",
         "title": "Close above the 200-day moving average (yes/no)",
@@ -1429,7 +1429,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "True when the close is above the average close of the last 20 sessions.",
         "id": "sigmarail.mart.screener_price_tech_daily.price_above_sma20d",
         "kind": "concept",
         "title": "Close above the 20-day moving average (yes/no)",
@@ -1452,7 +1452,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "True when the close is above the average close of the last 50 sessions; a newer listing uses the sessions it has.",
         "id": "sigmarail.mart.screener_price_tech_daily.price_above_sma50d",
         "kind": "concept",
         "title": "Close above the 50-day moving average (yes/no)",
@@ -1475,7 +1475,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "The close as a percent of the highest daily high of the last 252 sessions (100 = at the high).",
         "id": "sigmarail.mart.screener_price_tech_daily.price_vs_52w_high",
         "kind": "concept",
         "title": "Close as a percent of the 52-week high (percent)",
@@ -1498,7 +1498,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "The close as a percent of the lowest daily low of the last 252 sessions (130 = 30% above it).",
         "id": "sigmarail.mart.screener_price_tech_daily.price_vs_52w_low",
         "kind": "concept",
         "title": "Close as a percent of the 52-week low (percent)",
@@ -1521,7 +1521,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "The close as a percent of its 150-session average (105 = 5% above).",
         "id": "sigmarail.mart.screener_price_tech_daily.price_vs_sma150",
         "kind": "concept",
         "title": "Close as a percent of the 150-day moving average (percent)",
@@ -1544,7 +1544,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "The close as a percent of its 20-session average (105 = 5% above).",
         "id": "sigmarail.mart.screener_price_tech_daily.price_vs_sma20",
         "kind": "concept",
         "title": "Close as a percent of the 20-day moving average (percent)",
@@ -1567,7 +1567,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "The close as a percent of its 200-session average (105 = 5% above).",
         "id": "sigmarail.mart.screener_price_tech_daily.price_vs_sma200",
         "kind": "concept",
         "title": "Close as a percent of the 200-day moving average (percent)",
@@ -1590,7 +1590,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "The close as a percent of its 50-session average (105 = 5% above).",
         "id": "sigmarail.mart.screener_price_tech_daily.price_vs_sma50",
         "kind": "concept",
         "title": "Close as a percent of the 50-day moving average (percent)",
@@ -1613,7 +1613,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "True when the close is no more than 25% below the highest daily high of the last 252 sessions (since listing for a newer stock).",
         "id": "sigmarail.mart.screener_price_tech_daily.price_within_25pct_52w_high",
         "kind": "concept",
         "title": "Close within 25% of the 52-week high (yes/no)",
@@ -1636,7 +1636,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From relative_strength.rs_rating",
+        "definition": "Price-momentum rank on the data date, 0 weakest to 100 strongest, against all stocks and funds (ETFs included): 80 means it ranks above 80% of them. Blends 12-month (40%), 6-, 3- and 1-month (20% each) price change without dividends; unknown only with no history. Not the same as a newspaper RS Rating: stocks and ETFs are ranked together, the 12-month return carries 40%, and the scale is 0–100, so thresholds carry over only roughly.",
         "id": "sigmarail.mart.screener_price_tech_daily.rs_rating",
         "kind": "concept",
         "title": "Relative strength rating (percentile 0-100)",
@@ -1659,7 +1659,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From relative_strength.rs_rating_12m (12-month horizon RS rating, shared universe)",
+        "definition": "Rank 0–100 of the 12-month price change (no dividends) against all stocks and funds on the data date. Unknown with less than a year of history.",
         "id": "sigmarail.mart.screener_price_tech_daily.rs_rating_12m",
         "kind": "concept",
         "title": "Relative strength rating, 12 months (percentile 0-100)",
@@ -1682,7 +1682,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From relative_strength.rs_rating_1m (1-month horizon RS rating, shared universe)",
+        "definition": "Rank 0–100 of the 21-session price change (no dividends) against all stocks and funds on the data date.",
         "id": "sigmarail.mart.screener_price_tech_daily.rs_rating_1m",
         "kind": "concept",
         "title": "Relative strength rating, 1 month (percentile 0-100)",
@@ -1705,7 +1705,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From relative_strength.rs_rating_3m (3-month horizon RS rating, shared universe)",
+        "definition": "Rank 0–100 of the 63-session price change (no dividends) against all stocks and funds on the data date.",
         "id": "sigmarail.mart.screener_price_tech_daily.rs_rating_3m",
         "kind": "concept",
         "title": "Relative strength rating, 3 months (percentile 0-100)",
@@ -1728,7 +1728,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From relative_strength.rs_rating_6m (6-month horizon RS rating, shared universe)",
+        "definition": "Rank 0–100 of the 126-session price change (no dividends) against all stocks and funds on the data date.",
         "id": "sigmarail.mart.screener_price_tech_daily.rs_rating_6m",
         "kind": "concept",
         "title": "Relative strength rating, 6 months (percentile 0-100)",
@@ -1751,7 +1751,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Sector (from tickers)",
+        "definition": "The sector from the latest classification snapshot on or before the data date; may be a later label when classification_pit is false. Empty when there is none.",
         "id": "sigmarail.mart.screener_price_tech_daily.sector",
         "kind": "concept",
         "title": "Sector (text)",
@@ -1774,7 +1774,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Instrument type mapped from tickers.category (ADR 0016 mapping v1): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown",
+        "definition": "The kind of security, from the category on the data date: common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, or unknown when there is no category.",
         "id": "sigmarail.mart.screener_price_tech_daily.security_type",
         "kind": "concept",
         "title": "Security type (category)",
@@ -1797,7 +1797,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "SIC industry (Sharadar tickers.sicindustry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none; the key joining industry_group_strength",
+        "definition": "The SIC industry from the latest classification snapshot on or before the data date; may be a later label when classification_pit is false. Empty when there is none. Industry group fields use it.",
         "id": "sigmarail.mart.screener_price_tech_daily.sicindustry",
         "kind": "concept",
         "title": "SIC industry (text)",
@@ -1820,7 +1820,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "SIC sector (Sharadar tickers.sicsector) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
+        "definition": "The SIC sector from the latest classification snapshot on or before the data date; may be a later label when classification_pit is false. Empty when there is none.",
         "id": "sigmarail.mart.screener_price_tech_daily.sicsector",
         "kind": "concept",
         "title": "SIC sector (text)",
@@ -1843,7 +1843,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "10-day SMA",
+        "definition": "The average split-adjusted close of the last 10 sessions.",
         "id": "sigmarail.mart.screener_price_tech_daily.sma10d",
         "kind": "concept",
         "title": "10-day simple moving average (price)",
@@ -1866,7 +1866,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From relative_strength",
+        "definition": "Meant as the 10-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary.",
         "id": "sigmarail.mart.screener_price_tech_daily.sma10d_rs_rating",
         "kind": "concept",
         "title": "Relative strength rating, 10-day average (percentile 0-100)",
@@ -1889,7 +1889,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "How far the close is above (+) or below (-) its 10-session average, as a fraction of the average (0.05 = 5% above).",
         "id": "sigmarail.mart.screener_price_tech_daily.sma10d_trend",
         "kind": "concept",
         "title": "Close distance from the 10-day moving average (fraction)",
@@ -1912,7 +1912,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "150-day SMA",
+        "definition": "The average split-adjusted close of the last 150 sessions; a newer listing averages the sessions it has.",
         "id": "sigmarail.mart.screener_price_tech_daily.sma150d",
         "kind": "concept",
         "title": "150-day simple moving average (price)",
@@ -1935,7 +1935,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "True when the 150-session average close is above the 200-session one; a newer listing compares averages over the sessions it has.",
         "id": "sigmarail.mart.screener_price_tech_daily.sma150d_above_sma200d",
         "kind": "concept",
         "title": "150-day moving average above the 200-day (yes/no)",
@@ -1958,7 +1958,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "How far the close is above (+) or below (-) its 150-session average, as a fraction of the average.",
         "id": "sigmarail.mart.screener_price_tech_daily.sma150d_trend",
         "kind": "concept",
         "title": "Close distance from the 150-day moving average (fraction)",
@@ -1981,7 +1981,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "200-day SMA lagged 30 sessions (soft TT rising)",
+        "definition": "The 200-session average close as it stood 30 sessions before the data date, split-adjusted. Unknown for a stock's first 30 sessions.",
         "id": "sigmarail.mart.screener_price_tech_daily.sma200_lag_30d",
         "kind": "concept",
         "title": "200-day moving average 30 sessions ago (price)",
@@ -2004,7 +2004,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "200-day SMA",
+        "definition": "The average split-adjusted close of the last 200 sessions; a newer listing averages the sessions it has.",
         "id": "sigmarail.mart.screener_price_tech_daily.sma200d",
         "kind": "concept",
         "title": "200-day simple moving average (price)",
@@ -2027,7 +2027,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "True when the 200-session average is higher than 150 sessions ago. False, not unknown, for a stock with fewer than 151 sessions.",
         "id": "sigmarail.mart.screener_price_tech_daily.sma200d_rising_150d",
         "kind": "concept",
         "title": "200-day moving average higher than 150 sessions ago (yes/no)",
@@ -2050,7 +2050,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "True when the 200-session average is higher than 30 sessions ago. False, not unknown, for a stock with fewer than 31 sessions.",
         "id": "sigmarail.mart.screener_price_tech_daily.sma200d_rising_30d",
         "kind": "concept",
         "title": "200-day moving average higher than 30 sessions ago (yes/no)",
@@ -2073,7 +2073,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From relative_strength",
+        "definition": "Meant as the 200-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary.",
         "id": "sigmarail.mart.screener_price_tech_daily.sma200d_rs_rating",
         "kind": "concept",
         "title": "Relative strength rating, 200-day average (percentile 0-100)",
@@ -2096,7 +2096,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "The change in the 200-session average over the last 20 sessions, as a fraction (0.01 = up 1%).",
         "id": "sigmarail.mart.screener_price_tech_daily.sma200d_slope_20d",
         "kind": "concept",
         "title": "200-day moving average change over 20 sessions (fraction)",
@@ -2119,7 +2119,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived.sma200d_trend",
+        "definition": "How far the close is above (+) or below (-) its 200-session average, as a fraction of the average.",
         "id": "sigmarail.mart.screener_price_tech_daily.sma200d_trend",
         "kind": "concept",
         "title": "Close distance from the 200-day moving average (fraction)",
@@ -2142,7 +2142,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "20-day SMA",
+        "definition": "The average split-adjusted close of the last 20 sessions.",
         "id": "sigmarail.mart.screener_price_tech_daily.sma20d",
         "kind": "concept",
         "title": "20-day simple moving average (price)",
@@ -2165,10 +2165,10 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "True when the close is above its 20-session average and the previous close was at or below the previous average. A stock without enough history reads 0 (or false), not unknown.",
         "id": "sigmarail.mart.screener_price_tech_daily.sma20d_crossover_up",
         "kind": "concept",
-        "title": "Close crossed above the 20-day moving average today (yes/no)",
+        "title": "Close crossed above the 20-day average on the data date (yes/no)",
         "unit": "bool"
       },
       "name": "sma20d_crossover_up",
@@ -2188,7 +2188,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "How far the close is above (+) or below (-) its 20-session average, as a fraction of the average.",
         "id": "sigmarail.mart.screener_price_tech_daily.sma20d_trend",
         "kind": "concept",
         "title": "Close distance from the 20-day moving average (fraction)",
@@ -2211,7 +2211,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From relative_strength",
+        "definition": "Meant as the 21-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary.",
         "id": "sigmarail.mart.screener_price_tech_daily.sma21d_rs_rating",
         "kind": "concept",
         "title": "Relative strength rating, 21-day average (percentile 0-100)",
@@ -2234,7 +2234,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "50-day SMA",
+        "definition": "The average split-adjusted close of the last 50 sessions; a newer listing averages the sessions it has.",
         "id": "sigmarail.mart.screener_price_tech_daily.sma50d",
         "kind": "concept",
         "title": "50-day simple moving average (price)",
@@ -2257,7 +2257,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "True when the 50-session average close is above the 150-session one; a newer listing compares averages over the sessions it has.",
         "id": "sigmarail.mart.screener_price_tech_daily.sma50d_above_sma150d",
         "kind": "concept",
         "title": "50-day moving average above the 150-day (yes/no)",
@@ -2280,7 +2280,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "True when the 50-session average close is above the 200-session one; a newer listing compares averages over the sessions it has.",
         "id": "sigmarail.mart.screener_price_tech_daily.sma50d_above_sma200d",
         "kind": "concept",
         "title": "50-day moving average above the 200-day (yes/no)",
@@ -2303,7 +2303,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From relative_strength",
+        "definition": "Meant as the 50-session average of the RS rating; at present it averages only the sessions since the last monthly rebuild boundary.",
         "id": "sigmarail.mart.screener_price_tech_daily.sma50d_rs_rating",
         "kind": "concept",
         "title": "Relative strength rating, 50-day average (percentile 0-100)",
@@ -2326,7 +2326,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived.sma50d_slope_20d",
+        "definition": "The change in the 50-session average over the last 20 sessions, as a fraction (0.01 = up 1%).",
         "id": "sigmarail.mart.screener_price_tech_daily.sma50d_slope_20d",
         "kind": "concept",
         "title": "50-day moving average change over 20 sessions (fraction)",
@@ -2349,7 +2349,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "How far the close is above (+) or below (-) its 50-session average, as a fraction of the average.",
         "id": "sigmarail.mart.screener_price_tech_daily.sma50d_trend",
         "kind": "concept",
         "title": "Close distance from the 50-day moving average (fraction)",
@@ -2372,7 +2372,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Canonical detailed daily stage token projected from daily_metrics_derived.stage_code: 1A, 1B, 2A, 2B, 3A, 3B, 4A, or 4B. NULL until the required daily moving averages are available.",
+        "definition": "The chart stage on the data date with its substage (1A-4B), read from where the close sits against its 50-, 150- and 200-session averages. A/B means a stage's start versus 10 or more sessions in, only for stages 1 and 2; 3B and 4B describe positions. There's no moving-average slope check, so it isn't Weinstein's stage analysis. Unknown until a stage's rule first matches.",
         "id": "sigmarail.mart.screener_price_tech_daily.stage_code",
         "kind": "concept",
         "title": "Market stage with substage, such as 2A (code)",
@@ -2395,7 +2395,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Consecutive valid daily observations in the current detailed stage_code, projected from daily_metrics_derived.stage_duration. The source counts across full symbol history, so populate chunk boundaries do not reset the duration; NULL when stage_code is NULL.",
+        "definition": "How many sessions in a row the stock has been in its current stage code, including the data date. Unknown when the stage is unknown.",
         "id": "sigmarail.mart.screener_price_tech_daily.stage_duration",
         "kind": "concept",
         "title": "Sessions in the current stage (sessions)",
@@ -2418,10 +2418,10 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Normalized 30-session slope diagnostic from daily_metrics_derived.stage_slope30_atr; it is not a stage classifier.",
+        "definition": "Rise of the 150-day average over the last 30 sessions, divided by the 14-session ATR times the square root of 30. Positive is a rising long-term line, a slope check stage_code doesn't make.",
         "id": "sigmarail.mart.screener_price_tech_daily.stage_slope30_atr",
         "kind": "concept",
-        "title": "150-day moving average 30-session slope in ATR units (ratio)",
+        "title": "150-day average 30-session change, scaled by ATR (ratio)",
         "unit": "ratio"
       },
       "name": "stage_slope30_atr",
@@ -2441,7 +2441,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Stock ticker symbol",
+        "definition": "The security's ticker symbol (stocks and funds).",
         "id": "sigmarail.mart.screener_price_tech_daily.ticker",
         "kind": "concept",
         "title": "Ticker (text)",
@@ -2464,7 +2464,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Dividend-adjusted total return projected from daily_metrics_derived.",
+        "definition": "The change in closeadj over the last 10 sessions, as a fraction: price change plus dividends.",
         "id": "sigmarail.mart.screener_price_tech_daily.total_return_10d",
         "kind": "concept",
         "title": "Total return with dividends, 10 sessions (fraction)",
@@ -2487,7 +2487,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Dividend-adjusted total return projected from daily_metrics_derived.",
+        "definition": "Price change plus dividends over the last 21 sessions, as a fraction.",
         "id": "sigmarail.mart.screener_price_tech_daily.total_return_1m",
         "kind": "concept",
         "title": "Total return with dividends, 1 month (fraction)",
@@ -2510,7 +2510,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Dividend-adjusted total return projected from daily_metrics_derived.",
+        "definition": "Price change plus dividends over the last 252 sessions, as a fraction. Unknown with less than a year of history.",
         "id": "sigmarail.mart.screener_price_tech_daily.total_return_1y",
         "kind": "concept",
         "title": "Total return with dividends, 1 year (fraction)",
@@ -2533,7 +2533,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Dividend-adjusted total return projected from daily_metrics_derived.",
+        "definition": "Price change plus dividends over the last 63 sessions, as a fraction.",
         "id": "sigmarail.mart.screener_price_tech_daily.total_return_3m",
         "kind": "concept",
         "title": "Total return with dividends, 3 months (fraction)",
@@ -2556,7 +2556,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Dividend-adjusted total return projected from daily_metrics_derived.",
+        "definition": "Price change plus dividends over the last 5 sessions, as a fraction.",
         "id": "sigmarail.mart.screener_price_tech_daily.total_return_5d",
         "kind": "concept",
         "title": "Total return with dividends, 5 sessions (fraction)",
@@ -2579,7 +2579,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Dividend-adjusted total return projected from daily_metrics_derived.",
+        "definition": "Price change plus dividends over the last 126 sessions, as a fraction.",
         "id": "sigmarail.mart.screener_price_tech_daily.total_return_6m",
         "kind": "concept",
         "title": "Total return with dividends, 6 months (fraction)",
@@ -2602,7 +2602,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "True range",
+        "definition": "The session's full price range including any gap from the previous close: the largest of high minus low, high minus previous close and previous close minus low, split-adjusted.",
         "id": "sigmarail.mart.screener_price_tech_daily.true_range",
         "kind": "concept",
         "title": "True range (price)",
@@ -2625,7 +2625,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived.vcp_atr_compression_5d_90d",
+        "definition": "The 5-session high-to-low range divided by the 90-session high-to-low range (0.2 = a fifth as wide).",
         "id": "sigmarail.mart.screener_price_tech_daily.vcp_atr_compression_5d_90d",
         "kind": "concept",
         "title": "5-day price range to 90-day price range (ratio)",
@@ -2648,7 +2648,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived",
+        "definition": "How many of the last 30 sessions had a high-to-low range under 5% of the 30-session high at that day.",
         "id": "sigmarail.mart.screener_price_tech_daily.vcp_consolidation_days_5pct_30d",
         "kind": "concept",
         "title": "Sessions in the last 30 with a range under 5% of the 30-day high (sessions)",
@@ -2671,7 +2671,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived.vcp_max_drawdown_90d",
+        "definition": "The 90-session high minus the 90-session low, as a fraction of the high. Not a drawdown: the low may come first.",
         "id": "sigmarail.mart.screener_price_tech_daily.vcp_max_drawdown_90d",
         "kind": "concept",
         "title": "90-day high-to-low range as a share of the high (fraction)",
@@ -2694,7 +2694,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived.vcp_proximity_90d",
+        "definition": "The close divided by the highest high of the last 90 sessions (1.0 = at the high).",
         "id": "sigmarail.mart.screener_price_tech_daily.vcp_proximity_90d",
         "kind": "concept",
         "title": "Close as a share of the 90-day high (fraction)",
@@ -2717,7 +2717,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived.vcp_tightness_5d_90d",
+        "definition": "The 5-session high-to-low range divided by the 90-session high.",
         "id": "sigmarail.mart.screener_price_tech_daily.vcp_tightness_5d_90d",
         "kind": "concept",
         "title": "5-day price range as a share of the 90-day high (fraction)",
@@ -2740,7 +2740,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "From daily_metrics_derived.vcp_volume_dryup_5d_90d",
+        "definition": "The 5-session average volume divided by the 90-session average volume (below 1 = volume drying up).",
         "id": "sigmarail.mart.screener_price_tech_daily.vcp_volume_dryup_5d_90d",
         "kind": "concept",
         "title": "5-day to 90-day average volume (ratio)",
@@ -2763,7 +2763,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Volume - split adjusted (daily_metrics.volume)",
+        "definition": "Shares traded in the session, adjusted for later splits and stock dividends.",
         "id": "sigmarail.mart.screener_price_tech_daily.volume",
         "kind": "concept",
         "title": "Volume, split-adjusted (shares)",

@@ -37,6 +37,8 @@ export type SpecSlotText = {
 };
 
 export type SpecTeaching = {
+  /** Group field text by suffix; `{by}` in it names the group field (ADR 0082 `group_fields.suffix_text`). */
+  groupFields?: Record<string, SpecText>;
   fields?: SpecFieldText[];
   actions?: SpecActionText[];
   namespaces?: SpecNamespaceText[];
@@ -75,7 +77,7 @@ export function learnContentFromSpec(spec: SpecTeaching): LearnContent {
     put({
       id: `slot:${s.slot}`,
       title: s.title,
-      line: s.question,
+      line: s.question || undefined,
       fixed: s.fixed,
       records: s.records ?? [...new Set(s.fixed.flatMap((f) => f.records))],
       related: s.see_also ?? [],
@@ -91,16 +93,75 @@ export function learnContentFromSpec(spec: SpecTeaching): LearnContent {
       related: [...(g.see_also ?? []).map((id) => `glossary:${id}`), ...(g.fields ?? []).map((f) => (f.includes(".") ? `field:${f}` : `action:${f}`))],
     });
   }
-  return { topics };
+  // A field or action a glossary entry names links back to that entry, e.g. target_quantity → Position sizing.
+  for (const g of spec.glossary ?? []) {
+    for (const f of g.fields ?? []) {
+      const topic = topics[f.includes(".") ? `field:${f}` : `action:${f}`];
+      const link = `glossary:${g.id}`;
+      if (topic && !topic.related.includes(link)) topic.related = [...topic.related, link];
+    }
+  }
+  return { topics, groupFields: spec.groupFields };
 }
 
 /**
- * The text the authoring payload serves (ADR 0082, #680): each field's, action's, action
- * field's and namespace's `title`, `unit` and `meaning`. An older server without them falls
- * back to the field `description` and the action `doc`.
+ * A topic by id. A group field `field:grp.<by>_<suffix>` is made from its suffix's text, with
+ * `{by}` read as the field the strategy groups by, such as `sector`.
+ */
+export function findTopic(content: LearnContent, id: string): LearnTopic | undefined {
+  const known = content.topics[id];
+  if (known || !content.groupFields || !id.startsWith("field:grp.")) return known;
+  const name = id.slice("field:grp.".length);
+  for (const [suffix, text] of Object.entries(content.groupFields)) {
+    if (!name.endsWith(`_${suffix}`) || name.length <= suffix.length + 1) continue;
+    const by = name.slice(0, -(suffix.length + 1));
+    const fill = (value?: string) => value?.split("{by}").join(by);
+    return textTopic(id, `grp.${name}`, { title: fill(text.title), unit: text.unit, meaning: fill(text.meaning) });
+  }
+  return undefined;
+}
+
+/** Plain slot names, kept here until the Spec serves a slot title. */
+const SLOT_TITLES: Record<string, string> = {
+  universe: "Universe",
+  alpha: "Alpha",
+  portfolio: "Portfolio",
+  risk: "Risk",
+  execution: "Execution",
+};
+
+/**
+ * The text the authoring payload serves: each field's, action's, action field's and
+ * namespace's `title`, `unit` and `meaning` (ADR 0082, #680), and each slot's `question` and
+ * `fixed` behaviours (ADR 0081, #656). An older server without them falls back to the field
+ * `description` and the action `doc`, and a slot it serves no text for gets no topic.
  */
 export function specTeachingFromAuthoring(authoring: V3Authoring): SpecTeaching {
+  const served = authoring as V3Authoring & {
+    group_fields?: { suffix_text?: Record<string, SpecText> };
+    risk_mode_text?: Record<string, SpecText>;
+  };
+  const modelFields = (["allocation", "schedule", "param", "rule"] as const).flatMap((model) =>
+    (authoring[model]?.fields ?? [])
+      .filter((f) => f.title || f.meaning)
+      // "text" says nothing a reader needs on a setting, so it isn't shown (#688 review).
+      .map((f) => ({ model, name: f.name, title: f.title, unit: f.unit === "text" ? undefined : f.unit, meaning: f.meaning })),
+  );
+  // The Risk slot's two modes, "none" and "rules", are settings of the strategy too.
+  const riskModes = Object.entries(served.risk_mode_text ?? {})
+    .filter(([, t]) => t.title || t.meaning)
+    .map(([name, t]) => ({ model: "risk_mode", name, title: t.title, meaning: t.meaning }));
   return {
+    groupFields: served.group_fields?.suffix_text,
+    models: [...modelFields, ...riskModes],
+    slots: (authoring.slots ?? [])
+      .filter((s) => s.question || s.fixed?.length)
+      .map((s) => ({
+        slot: s.slot,
+        title: SLOT_TITLES[s.slot] ?? s.slot,
+        question: s.question ?? "",
+        fixed: (s.fixed ?? []).map((f) => ({ id: f.id, text: f.text, records: f.records })),
+      })),
     namespaces: (authoring.namespaces ?? []).map((n) => ({ ns: n.ns, title: n.title, meaning: n.meaning })),
     fields: authoring.fields.map((f) => ({
       ns: f.ns,
@@ -120,5 +181,8 @@ export function specTeachingFromAuthoring(authoring: V3Authoring): SpecTeaching 
 
 /** Merges content; later content wins for the same topic id. */
 export function mergeLearnContent(...contents: (LearnContent | null | undefined)[]): LearnContent {
-  return { topics: Object.assign({}, ...contents.map((c) => c?.topics ?? {})) };
+  return {
+    topics: Object.assign({}, ...contents.map((c) => c?.topics ?? {})),
+    groupFields: Object.assign({}, ...contents.map((c) => c?.groupFields ?? {})),
+  };
 }

@@ -546,6 +546,8 @@ def _render_documents(workspace: Path, lean_root: Path, lock: dict[str, Any]) ->
         "data/query-v1.json": models["strategy"]["data_query_schema"],
         "runtime-capabilities.json": capabilities,
         "annotations.json": annotations,
+        # ADR 0083: the glossary is authored at the package root and shipped as package data.
+        "glossary.json": json.loads((ROOT / "glossary.json").read_text(encoding="utf-8")),
         **{
             f"strategy/slots/{name}.json": {
                 "version": 1,
@@ -593,6 +595,7 @@ def _render_documents(workspace: Path, lean_root: Path, lock: dict[str, Any]) ->
         ("index", "sigmarail-spec://v1/index", "Contract index", "index.json"),
         ("data.schema", "sigmarail-spec://v1/data/schema", "SigmaRail SQL schema and lineage", "lineage.json"),
         ("semantics.annotations", "sigmarail-spec://v1/semantics/annotations", "Reviewed semantic annotations", "annotations.json"),
+        ("semantics.glossary", "sigmarail-spec://v1/semantics/glossary", "Glossary of strategy concepts", "glossary.json"),
         ("data.transforms", "sigmarail-spec://v1/data/transforms", "SigmaRail SQL transform catalog", "transforms.json"),
         ("data.fields", "sigmarail-spec://v1/data/fields", "SigmaRail queryable field catalog", "fields.json"),
         ("data.query", "sigmarail-spec://v1/data/query/v1", "Module-aware data query request schema", "data/query-v1.json"),
@@ -614,6 +617,7 @@ def _render_documents(workspace: Path, lean_root: Path, lock: dict[str, Any]) ->
         "index": "Compact entry point with retrieval guidance for the versioned SigmaRail contract.",
         "data.schema": "Sharadar-only SigmaRail tables, columns, types, comments, and lineage.",
         "semantics.annotations": "Reviewed semantic annotations not derivable from source code.",
+        "semantics.glossary": "Plain definitions of strategy concepts and run-result words, each with its records (ADR 0083).",
         "data.transforms": "Generated xform view targets, dependencies, outputs, and SQL provenance.",
         "data.fields": "Queryable SigmaRail fields matched to schema columns and current query mappings.",
         "data.query": "Versioned bounded query AST over registered module datasets and declared joins.",

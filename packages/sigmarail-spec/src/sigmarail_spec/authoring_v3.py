@@ -44,6 +44,14 @@ _NUMBER_NODES = frozenset({"add", "sub", "mul", "div", "min", "max", "abs", "pow
 _EXPR_NODES = frozenset(get_args(get_args(Expr)[0]))
 
 
+#: What each Risk mode does (ADR 0082 rule 3; text agreed on #715).
+RISK_MODE_TEXT: dict[str, tuple[str, str]] = {
+    "rules": ("Risk rules", "The Risk slot's rules run on every open position."),
+    "none": ("No Risk rules",
+             "No Risk rules run: nothing exits, trims, moves a stop or pauses entries. An entry's attached stop "
+             "still rests at the broker and can fill, and it sets pos.stop and pos.initial_stop."),
+}
+
 def _union_args(annotation: Any) -> tuple[Any, ...]:
     """Members of a union, flattening ``Annotated`` and nested unions."""
     if get_origin(annotation) is typing.Annotated:
@@ -171,6 +179,11 @@ def v3_authoring() -> dict[str, Any]:
                 "namespaces": sorted(SLOT_RULES[slot].namespaces),
                 "actions": sorted(SLOT_RULES[slot].actions),
                 "no_match": SLOT_RULES[slot].no_match,
+                # ADR 0054 rule 1 and ADR 0081: the slot's question and what runs in it on its own.
+                "question": SLOT_RULES[slot].question,
+                "fixed": [
+                    {"id": f.id, "text": f.text, "records": list(f.records)} for f in SLOT_RULES[slot].fixed
+                ],
             }
             for slot in SLOTS
         ],
@@ -204,7 +217,9 @@ def v3_authoring() -> dict[str, Any]:
         "param": {"fields": _model_fields(ParamSpec)},
         "rule": {"fields": _model_fields(Rule)},
         "risk_modes": ["none", "rules"],
+        # ADR 0082 rule 3: each risk mode's plain text.
+        "risk_mode_text": {mode: {"title": title, "meaning": meaning} for mode, (title, meaning) in RISK_MODE_TEXT.items()},
     }
 
 
-__all__ = ["AUTHORING_VERSION", "authoring_fields", "v3_authoring"]
+__all__ = ["AUTHORING_VERSION", "RISK_MODE_TEXT", "authoring_fields", "v3_authoring"]

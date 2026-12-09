@@ -1,7 +1,8 @@
+import { useState } from "react";
 import { cn } from "../../lib/utils";
 import { Learnable } from "../../learn/Learnable";
+import { useLearn } from "../../learn/LearnProvider";
 import type { V3Authoring, V3Document, V3SlotKey } from "./v3Document";
-import { FIXED_BEHAVIOUR, SLOT_QUESTIONS, namespaceName } from "./v3SlotFacts";
 
 /** Returned field names shown before "and N more". */
 const FIELDS_SHOWN = 8;
@@ -14,13 +15,16 @@ export type V3SlotHeaderProps = {
 
 /**
  * What a slot decides, what its rules read, its actions and what no match means, then what
- * SigmaRail does on its own (ADR 0054 rule 1, issue #625). Namespaces, actions, the decision
- * unit and the no-match text come from the Spec's served slot table.
+ * SigmaRail does on its own (ADR 0054 rule 1, ADR 0081, issue #656). Every word comes from the
+ * Spec's served slot table and namespace text; Studio adds none of its own.
  */
 export function V3SlotHeader({ slot, authoring, doc }: V3SlotHeaderProps) {
   const meta = authoring.slots.find((s) => s.slot === slot);
   if (!meta) return null;
-  const actionDocs = new Map(authoring.actions.map((a) => [a.type, a.doc ?? undefined]));
+  // The served action text (ADR 0082), as the field captions use; the raw docstring is for developers.
+  const actionDocs = new Map(authoring.actions.map((a) => [a.type, a.meaning ?? a.title ?? undefined]));
+  const nsText = new Map((authoring.namespaces ?? []).map((t) => [t.ns, t]));
+  const fixed = meta.fixed ?? [];
   const stops = slot === "execution";
   const fields = Object.keys(doc.universe.query?.fields ?? {});
   const shown = fields.slice(0, FIELDS_SHOWN);
@@ -29,7 +33,7 @@ export function V3SlotHeader({ slot, authoring, doc }: V3SlotHeaderProps) {
   return (
     <header aria-label={`${slot} slot`} className="space-y-2 border-b border-line pb-3" data-testid="slot-header">
       <section aria-label="What this slot decides">
-        <p className="text-[13px] font-semibold text-ink">{SLOT_QUESTIONS[slot]}</p>
+        {meta.question ? <p className="text-[13px] font-semibold text-ink">{meta.question}</p> : null}
         <p className="text-[11px] text-ink-muted">Rules run for {meta.decision_unit}.</p>
       </section>
 
@@ -40,17 +44,17 @@ export function V3SlotHeader({ slot, authoring, doc }: V3SlotHeaderProps) {
             <Learnable key={ns} topic={`namespace:${ns}`}>
             <span
               data-ns={ns}
-              title={`${ns}.<field>`}
+              title={nsText.get(ns)?.meaning ?? `${ns}.<field>`}
               className="rounded border border-line bg-surface px-1.5 py-0.5 text-[11px] text-ink"
             >
-              {namespaceName(ns)}
+              {nsText.get(ns)?.title ?? ns}
             </span>
             </Learnable>
           ))}
         </div>
         {meta.namespaces.includes("row") ? (
           <p className="text-[11px] text-ink-muted" data-testid="universe-fields-hint">
-            Universe fields are the fields the Universe query returns
+            {nsText.get("row")?.title ?? "row"} fields are the fields the Universe query returns
             {shown.length ? (
               <>
                 : <span className="font-mono [overflow-wrap:anywhere]">{shown.join(", ")}</span>
@@ -89,41 +93,49 @@ export function V3SlotHeader({ slot, authoring, doc }: V3SlotHeaderProps) {
         </Learnable>
       </section>
 
-      <Learnable topic={`slot:${slot}`} id={`fixed:${slot}`}>
-      <aside
-        aria-label="What SigmaRail does on its own"
-        className="space-y-1 rounded-md bg-surface-sunk p-2.5 text-[11px] text-ink-muted"
+      {fixed.length ? <FixedLine slot={slot} fixed={fixed} /> : null}
+    </header>
+  );
+}
+
+/**
+ * What SigmaRail does on its own, as one line that opens the slot's Learn topic, which lists each
+ * behaviour with its records (#715 C7): the rules come first on the page. Without Learn, or
+ * with no served topic for the slot, the line opens the list in place.
+ */
+function FixedLine({ slot, fixed }: { slot: V3SlotKey; fixed: { id: string; text: string }[] }) {
+  const learn = useLearn();
+  const [open, setOpen] = useState(false);
+  const inLearn = Boolean(learn?.topic(`slot:${slot}`)?.fixed?.length);
+  return (
+    <Learnable topic={`slot:${slot}`} id={`fixed:${slot}`}>
+    <aside aria-label="What SigmaRail does on its own" className="text-[11px] text-ink-muted">
+      <button
+        type="button"
+        data-testid="fixed-line"
+        aria-expanded={inLearn ? undefined : open}
+        className="rounded font-semibold text-ink-muted hover:text-ink focus:outline-none focus:ring-1 focus:ring-accent"
+        onClick={() => {
+          if (inLearn && learn) {
+            learn.setEnabled(true);
+            learn.open(`slot:${slot}`);
+          } else {
+            setOpen((v) => !v);
+          }
+        }}
       >
-        <h4 className="font-semibold text-ink">What SigmaRail does on its own</h4>
-        <ul className="list-disc space-y-1 pl-4">
-          {FIXED_BEHAVIOUR[slot].map((item) => (
-            <li key={item.text}>
-              {item.text}{" "}
-              {item.record ? (
-                <a
-                  href={item.record.href}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="whitespace-nowrap text-accent hover:underline"
-                >
-                  ({item.record.label})
-                </a>
-              ) : (
-                <span className="whitespace-nowrap italic">(no record yet)</span>
-              )}
-              {item.change ? (
-                <>
-                  {" "}
-                  <a href={item.change.href} target="_blank" rel="noreferrer" className="text-accent hover:underline">
-                    {item.change.text}
-                  </a>
-                </>
-              ) : null}
+        What SigmaRail does on its own ({fixed.length}) {inLearn ? "›" : open ? "▾" : "▸"}
+      </button>
+      {!inLearn && open ? (
+        <ul className="mt-1 list-disc space-y-1 rounded-md bg-surface-sunk p-2.5 pl-6">
+          {fixed.map((item) => (
+            <li key={item.id} data-fixed={item.id}>
+              {item.text}
             </li>
           ))}
         </ul>
-      </aside>
-      </Learnable>
-    </header>
+      ) : null}
+    </aside>
+    </Learnable>
   );
 }

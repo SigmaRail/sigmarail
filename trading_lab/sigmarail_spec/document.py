@@ -39,6 +39,7 @@ from .lang.values import Basis
 from .lang.screener import screener_catalog
 from .lang.nodes import In, Lit, Ref
 from .rules import InsightAction, Rule, validate_rules
+from .rules.actions import text as _text
 
 DOCUMENT_KIND = "sigmarail.strategy"
 DOCUMENT_VERSION = 3
@@ -60,8 +61,8 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
     _state("pos", "quantity", "number", "shares", "Shares held",
            "Shares of this symbol held at this decision; 0 when there is no position."),
     _state("pos", "entry_price", "number", "price", "Average entry price",
-           "The average price paid for the shares held, as traded. Buying more re-averages it; "
-           "selling part leaves it unchanged.", "raw"),
+           "The average price paid for the shares held, as traded, divided by the split ratio when the "
+           "stock splits. Buying more re-averages it; selling part leaves it unchanged.", "raw"),
     _state("pos", "entry_date", "string", "date", "Entry date",
            "The date of the session whose fill opened the position. Buying more does not change it."),
     _state("pos", "days_held", "number", "sessions", "Sessions held",
@@ -69,12 +70,15 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
            "fill, then one more each session. It counts sessions, not calendar days, and buying more does "
            "not reset it."),
     _state("pos", "last_price", "number", "price", "Last close",
-           "The symbol's close on the decision's data date (the session before the decision), as traded. "
-           "If that session has no close, the last close known.", "raw"),
+           "The symbol's close on the decision's data date (the session before the decision), as traded, "
+           "divided by the ratio when a split takes effect at this decision. With no close for that "
+           "session, the last close known, or the fill price if there is none since the fill.", "raw"),
     _state("pos", "highest_price", "number", "price", "Highest close since entry",
-           "The highest of the entry fill price and every close since the position opened, as traded.", "raw"),
+           "The highest of the entry fill price and every close since the position opened, as traded. "
+           "Divided by the ratio on a split. An add's fill price is not included.", "raw"),
     _state("pos", "lowest_price", "number", "price", "Lowest close since entry",
-           "The lowest of the entry fill price and every close since the position opened, as traded.", "raw"),
+           "The lowest of the entry fill price and every close since the position opened, as traded. "
+           "Divided by the ratio on a split. An add's fill price is not included.", "raw"),
     _state("pos", "return", "number", "fraction", "Return since entry",
            "The last close divided by the average entry price, minus 1: 0.10 is a 10% gain. Dividends "
            "go to cash and are not counted here."),
@@ -83,16 +87,18 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
            "there is no position; unknown when equity is not above 0."),
     _state("pos", "initial_stop", "number", "price", "First stop",
            "The first stop price set on the position, by a Risk set_stop or an order's attached stop, as "
-           "traded. Later stops do not change it. Unknown until a stop is set.", "raw"),
+           "traded. Later stops do not change it. Unknown until a stop is set. Divided by the ratio on a "
+           "split.", "raw"),
     _state("pos", "stop", "number", "price", "Current stop",
            "The latest stop price set on the position, as traded. A stop set only by a Risk rule places no "
            "order: a Risk rule must compare the price with it and exit, and that sale fills as its "
-           "Execution order does. Only an entry's attached stop rests at the broker. Unknown until a stop is "
-           "set.", "raw"),
+           "Execution order does. If the entry attached a stop, the resting broker order moves to each later "
+           "stop from the next session. Unknown until a stop is set. Divided by the ratio on a split.", "raw"),
     _state("pos", "r", "number", "ratio", "Gain in R",
            "The gain per share divided by the risk per share at the first stop: (last close − average entry "
            "price) ÷ (average entry price − first stop). 1 means the gain equals that risk. Unknown until a "
-           "stop is set, or when the first stop equals the average entry price."),
+           "stop is set, or when the first stop equals the average entry price. Measured against the first "
+           "stop, it only means something when that stop is below the entry price."),
     # ADR 0040: the setup of the candidate whose entry opened the position.
     _state("pos", "entry_setup", "string", "text", "Entry setup",
            "The setup of the insight behind the order that opened the position: the setup the insight "
@@ -103,10 +109,11 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
            "Orders that bought shares into the position, counting the one that opened it. The fills of "
            "one order count once."),
     _state("pos", "first_entry_price", "number", "price", "First entry price",
-           "The average fill price of the order that opened the position, as traded.", "raw"),
+           "The average fill price of the order that opened the position, as traded. Divided by the ratio "
+           "on a split.", "raw"),
     _state("pos", "last_entry_price", "number", "price", "Latest entry price",
-           "The average fill price of the latest order that bought shares into the position, as traded.",
-           "raw"),
+           "The average fill price of the latest order that bought shares into the position, as traded. "
+           "Divided by the ratio on a split.", "raw"),
     _state("pos", "sessions_since_entry", "number", "sessions", "Sessions since latest entry",
            "Trading sessions since the session of the latest order that bought shares: 0 at the first "
            "decision after its fill."),
@@ -130,18 +137,23 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
            "Trading sessions since the symbol's last close: 0 when it has one for the data date, unknown "
            "if it never had one in this run."),
     _state("order", "is_pending", "bool", "bool", "Order working",
-           "True when an order for this symbol is still waiting to fill. Execution places no new order "
-           "for a symbol while one is working."),
+           "True when an order for this symbol is still open at the broker; Execution places no new order "
+           "for it. In a backtest it is false at every decision, because each order ends before the next "
+           "one. A resting attached stop does not count."),
     _state("order", "pending_quantity", "number", "shares", "Shares still to fill",
            "Shares the working order still has to fill: positive to buy, negative to sell, 0 with no "
-           "working order."),
+           "working order. A resting attached stop does not count."),
     _state("order", "last_status", "string", "text", "Latest order status",
            "What happened to the symbol's latest order, as known at this decision: none, submitted, "
            "partial, filled, rejected or canceled. A day order that ends unfilled reads canceled; one "
-           "that filled in part reads partial."),
+           "that filled in part reads partial. With daily bars an order fills whole unless the run's costs "
+           "cap how many shares a fill may take; then it reads partial and the rest is canceled at the "
+           "close."),
     _state("order", "days_since_reject", "number", "sessions", "Sessions since rejection",
            "Trading sessions since the symbol's last rejected order. It counts sessions, not calendar "
-           "days. Unknown if no order was rejected."),
+           "days. Unknown if no order was rejected. An order is rejected when it needs more buying power "
+           "than the account has at submission, priced at the data date's close; a gap at the open doesn't "
+           "reject an order."),
     # ADR 0050: buy or sell, the side of the order an Execution rule decides; unknown before
     # targets exist (Portfolio, Risk).
     _state("order", "side", "string", "text", "Order side",
@@ -163,8 +175,7 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
     _state("acct", "positions_count", "number", "count", "Open positions",
            "How many symbols the strategy holds at this decision."),
     _state("acct", "slots_free", "number", "count", "Free position slots",
-           "The allocation's max_positions minus the open positions, never below 0. Unknown when "
-           "max_positions is unknown."),
+           "The allocation's max_positions minus the open positions, never below 0."),
     # ADR 0033: peak and drawdown on settled equity at each decision; paused while
     # a pause_entries effect is in force.
     _state("acct", "peak_equity", "number", "dollars", "Peak equity",
@@ -172,10 +183,10 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
            "starts again from that decision's equity.", "raw"),
     _state("acct", "drawdown", "number", "fraction", "Drawdown",
            "How far equity is below its peak: (peak − equity) ÷ peak, so 0.1 is 10% below and 0 is at "
-           "the peak."),
+           "the peak. Unknown when the peak is not above 0."),
     _state("acct", "paused", "bool", "bool", "Entries paused",
-           "True while a pause a Risk rule started is in force. Portfolio targets that open or add to a "
-           "position are then dropped; sales still run."),
+           "True while a pause a Risk rule started is in force. Portfolio targets that open a position are "
+           "then dropped and a raise is held at the current weight; sales still run."),
     # ADR 0042: holdings without a close for the data date, by count and by weight at their
     # last known close.
     _state("acct", "stale_positions", "number", "count", "Holdings without a price",
@@ -187,8 +198,9 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
     # The candidate's latest Alpha insight, for Portfolio rules. Not named in ADR 0012;
     # these are the Insight effect's fields (ADR 0005), with its setup (ADR 0040).
     _state("cand", "direction", "string", "text", "Insight direction",
-           "up, down or flat, from the symbol's live Alpha insight. It is only an input: it buys or sells "
-           "nothing unless a Portfolio rule reads it. Unknown when the symbol has no live insight."),
+           "up, from the symbol's live Alpha insight: version 3 is long only, and Check refuses any other "
+           "direction. It is only an input: it buys or sells nothing unless a Portfolio rule reads it. "
+           "Unknown when the symbol has no live insight."),
     _state("cand", "period_days", "number", "sessions", "Insight life",
            "How many decisions the insight lives, as its Alpha rule gave it, counting the decision that "
            "made it. It counts sessions, not calendar days: 1 means only that decision."),
@@ -213,6 +225,14 @@ MARKET_TABLE = "regime_signals_canonical"
 MARKET_TICKER = "SPY"
 _MARKET_WHEN = (" Read for the decision's data date; unknown when there is no market row for it or the row "
                 "has no value.")
+#: Scores whose SQL turns a missing input into 0.5 (``ifNull(z, 0)`` before the squeeze): never
+#: unknown while the market row exists.
+_MARKET_WHEN_FILLED = {
+    "s_ma200_macro": " Read for the decision's data date; unknown when there is no market row for it. A "
+                     "missing SPY distance reads 0.5, not unknown.",
+    "s_vix": " Read for the decision's data date; unknown when there is no market row for it. A missing VIX "
+             "close reads 0.5, not unknown.",
+}
 _MARKET_TEXT: tuple[tuple[str, Unit, str, str], ...] = (
     ("s_ma200_macro", "ratio", "Market trend score",
      "How far SPY's close is above its 200-day average, compared with the last 504 sessions and squeezed "
@@ -236,8 +256,8 @@ _MARKET_TEXT: tuple[tuple[str, Unit, str, str], ...] = (
      "1 when a breadth thrust happened in the last 20 sessions, otherwise 0."),
     ("s_thrust_raw", "count", "Breadth thrust today",
      "1 on a session with a breadth thrust, otherwise 0. A thrust is the 5-session average of breadth "
-     "above the 50-day average rising by 0.18 in 10 sessions, or crossing from below 0.45 to 0.60 or more "
-     "within 5 sessions."),
+     "above the 50-day average rising by 0.18 in 10 sessions, or at 0.60 or more while it was below 0.45 "
+     "five sessions earlier."),
     ("s_risk_off", "ratio", "Risk-off score",
      "The risk-off count below divided by 3: 0, 1/3, 2/3 or 1."),
     ("s_risk_off_raw", "count", "Risk-off signals",
@@ -246,7 +266,8 @@ _MARKET_TEXT: tuple[tuple[str, Unit, str, str], ...] = (
      "deviation above its 63-session average."),
 )
 MARKET_FIELDS: tuple[FieldSpec, ...] = tuple(
-    FieldSpec("mkt", name, "number", backends=_PY, title=title, unit=unit, meaning=meaning + _MARKET_WHEN)
+    FieldSpec("mkt", name, "number", backends=_PY, title=title, unit=unit,
+              meaning=meaning + _MARKET_WHEN_FILLED.get(name, _MARKET_WHEN))
     for base in ("s_ma200_macro", "s_breadth200", "s_breadth50", "s_vix", "s_thrust", "s_risk_off")
     for name, unit, title, meaning in _MARKET_TEXT
     if name in (base, f"{base}_raw")
@@ -295,10 +316,18 @@ class _Model(BaseModel):
 class ParamSpec(_Model):
     """A declared, tunable value (design section 4.10). Optimization varies only these."""
 
-    type: Literal["number", "bool", "string"]
-    value: float | bool | str
-    min: float | None = None
-    max: float | None = None
+    type: Literal["number", "bool", "string"] = Field(**_text(
+        "Type", "text", "number, bool or string: what kind of value the parameter holds."))
+    value: float | bool | str = Field(**_text(
+        "Value", "text",
+        "The value every rule reads as param.name: a number, true or false, or text, as the type says. It is "
+        "never unknown."))
+    min: float | None = Field(default=None, **_text(
+        "Lowest value to try", "ratio",
+        "For number parameters only: the lowest value an optimization may try. The value must not be below it."))
+    max: float | None = Field(default=None, **_text(
+        "Highest value to try", "ratio",
+        "For number parameters only: the highest value an optimization may try. The value must not be above it."))
 
     @model_validator(mode="after")
     def _consistent(self) -> ParamSpec:
@@ -327,8 +356,14 @@ def check_param_value(spec: ParamSpec, value: Any, what: str) -> None:
 class Schedule(_Model):
     """Decision timing (ADR 0015): before the session's open, on the prior session's data."""
 
-    decide: Literal["before_open"]
-    minutes: int = Field(ge=1, le=360)
+    decide: Literal["before_open"] = Field(**_text(
+        "When it decides", "text",
+        "Only before_open: rules read data through the previous session's close, and the orders work in the "
+        "session that follows. A rule can't react to today's open."))
+    minutes: int = Field(ge=1, le=360, **_text(
+        "Minutes before the open", "count",
+        "How many minutes before the open the strategy decides. Only 30 is accepted today. It changes no price "
+        "or fill: orders still fill at the open or during the session."))
 
 
 class UniverseSlot(_Model):
@@ -353,10 +388,22 @@ class GroupLimit(_Model):
     the group past ``max_weight``: ``skip`` it, or ``clip`` it to the room left.
     """
 
-    by: str = Field(pattern=r"^[a-z][a-z0-9_]{0,62}$")
-    max_positions: Any
-    max_weight: Any
-    overflow: Literal["skip", "clip"]
+    by: str = Field(pattern=r"^[a-z][a-z0-9_]{0,62}$", **_text(
+        "Group by", "text",
+        "A text field the Universe query returns that names each stock's group, such as sector. A stock whose "
+        "group is unknown belongs to no group, so this limit doesn't apply to it."))
+    max_positions: Any = Field(**_text(
+        "Most positions in a group", "count",
+        "The most holdings in one group. Holdings count first; a new candidate whose group is full is skipped, "
+        "and later candidates are still considered."))
+    max_weight: Any = Field(**_text(
+        "Largest group weight", "fraction",
+        "The most of equity one group may hold after this decision's buys: 0.3 is 30%. Holdings that grow past "
+        "it are not sold."))
+    overflow: Literal["skip", "clip"] = Field(**_text(
+        "When the group's weight is full", "text",
+        "What happens to a candidate that would take its group past max_weight: skip leaves it out; clip cuts it "
+        "to the room left, which makes that position smaller than planned."))
 
 
 class Allocation(_Model):
@@ -366,13 +413,42 @@ class Allocation(_Model):
     empty list is invalid, so a document has one canonical form.
     """
 
-    order_by: list[AllocationKey]
-    max_positions: Any
-    max_weight: Any
-    max_exposure: Any
-    cash_buffer: Any
-    overflow: Literal["skip", "scale"]
-    groups: list[GroupLimit] | None = Field(default=None, min_length=1)
+    order_by: list[AllocationKey] = Field(**_text(
+        "Candidate order", "text",
+        "Which candidates get the money first when there are more setups than room: expressions, each ascending "
+        "or descending, such as rs_rating descending. Holdings keep their weight first; adds to holdings, then "
+        "new candidates, are taken in this order while the limits allow. An unknown value sorts last, and ties "
+        "go by ticker, A to Z."))
+    max_positions: Any = Field(**_text(
+        "Most positions", "count",
+        "The most stocks held at once. A new candidate that would go past it is skipped, and later ones are "
+        "still checked; an add to a holding takes no slot. With a fixed risk per trade, max_positions × risk "
+        "per trade is about the most the account loses if every stop is hit at once, before gaps."))
+    max_weight: Any = Field(**_text(
+        "Largest position", "fraction",
+        "The largest share of equity a new target or an add may take: 0.25 is 25%. A bigger target_weight is "
+        "cut to it; a share target isn't resized yet. It limits buying only: a holding that grows past "
+        "it isn't sold down."))
+    max_exposure: Any = Field(**_text(
+        "Most invested", "fraction",
+        "The most of equity that entries and adds may bring the invested total to: 1.0 is fully invested. The "
+        "room for new buying is the smaller of max_exposure and 1 − cash_buffer. Holdings that grow past it are "
+        "not cut."))
+    cash_buffer: Any = Field(**_text(
+        "Cash kept back", "fraction",
+        "The share of equity that entries and adds leave in cash: with max_exposure 1.0 and cash_buffer 0.02, "
+        "new buys stop at 98% invested. Holdings that grow into it are not sold."))
+    overflow: Literal["skip", "scale"] = Field(**_text(
+        "When buys don't fit", "text",
+        "What happens when this decision's new buys need more room than is left. skip keeps each position at "
+        "its planned size: candidates are bought in order, and the first that doesn't fit is skipped with every "
+        "candidate after it. scale buys them all, each shrunk by the same factor, so each risks less than "
+        "planned. Holdings are never scaled. With 30% room and new targets of 20%, 15% and 5%, scale buys 15%, "
+        "11.25% and 3.75%; skip buys the 20%, then skips the 15% and the 5%, though the 5% would fit."))
+    groups: list[GroupLimit] | None = Field(default=None, min_length=1, **_text(
+        "Group limits", "text",
+        "Optional limits per group of stocks, such as at most 2 positions or 30% of equity in one sector. "
+        "Holdings count toward their group first."))
 
     def limits_json(self) -> dict[str, Any]:
         """The allocation as JSON, without ``groups`` when it is absent."""

@@ -20,7 +20,6 @@ tr[data-learn-spot]>td:last-child{box-shadow:inset -3px 3px 0 rgb(47 91 211),ins
 type HoverLabel = { top: number; left: number; title: string };
 
 const NATIVE = new Set(["A", "BUTTON", "INPUT", "SELECT", "TEXTAREA", "SUMMARY"]);
-const SPOT_WAIT_MS = 4000;
 
 function findTarget(root: HTMLElement, target: string): HTMLElement | null {
   const esc = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(target) : target.replace(/"/g, '\\"');
@@ -29,6 +28,9 @@ function findTarget(root: HTMLElement, target: string): HTMLElement | null {
     root.querySelector<HTMLElement>(`[data-learn="${esc}"]`)
   );
 }
+
+/** Controls that act when clicked; in Learn mode they only read. */
+const ACTS = 'button, input, select, textarea, [role="button"], [role="menuitem"], [role="checkbox"], [role="radio"], [role="switch"]';
 
 /**
  * The page with Learn mode around it (#684): the real UI on the left and, while Learn is on,
@@ -46,8 +48,21 @@ export function LearnSurface({
   mainClassName?: string;
 }) {
   const learn = useLearn();
+  // The latest Learn state, for listeners that outlive a render (a tour can start after they're added).
+  const learnRef = useRef(learn);
+  learnRef.current = learn;
   const mainRef = useRef<HTMLDivElement>(null);
   const enabled = Boolean(learn?.enabled);
+  // A control Learn mode held back, so the page says why instead of silently doing nothing.
+  const [held, setHeld] = useState<{ label: string; top: number; left: number } | null>(null);
+  useEffect(() => {
+    if (!held) return;
+    const timer = window.setTimeout(() => setHeld(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [held]);
+  useEffect(() => {
+    if (!enabled) setHeld(null);
+  }, [enabled]);
   const open = learn?.open;
   const setValue = learn?.setValue;
   const step = learn?.activeStep ?? null;
@@ -92,19 +107,56 @@ export function LearnSurface({
     const targetOf = (node: EventTarget | null) =>
       node instanceof Element ? (node.closest("[data-learn]") as HTMLElement | null) : null;
     const show = (el: HTMLElement) => open(el.dataset.learn!, el.dataset.learnValue);
+    const hold = (control: Element | null) => {
+      if (!control) return;
+      const label = (control.getAttribute("aria-label") || control.textContent || "This control").trim().slice(0, 40);
+      const rect = control.getBoundingClientRect();
+      setHeld({ label, top: rect.bottom + 6, left: Math.max(8, Math.min(rect.left, window.innerWidth - 320)) });
+    };
     // In Learn mode a click on a target explains it and does nothing else, so reading never
     // edits or deletes. Navigation still works: tabs (which switch on mouse down) and controls
     // marked `data-learn-pass`, such as Open.
+    const passes = (node: Element | null) => Boolean(node?.closest('[role="tab"], [data-learn-pass], a[href]'));
     const onClick = (event: MouseEvent) => {
-      const el = targetOf(event.target);
-      if (!el || !main.contains(el)) return;
-      show(el);
       const node = event.target instanceof Element ? event.target : null;
-      if (node?.closest('[role="tab"], [data-learn-pass]')) return;
-      event.preventDefault();
-      event.stopPropagation();
+      const el = targetOf(event.target);
+      if (el && main.contains(el)) show(el);
+      if (passes(node)) return;
+      // Any other control does nothing while Learn is on, target or not: Save, Run backtest and
+      // menus included (#712), as the sidecar says.
+      if (el || node?.closest(ACTS)) {
+        event.preventDefault();
+        event.stopPropagation();
+        // A target explains itself in the sidecar; any other control says why it did nothing.
+        if (!el) hold(node!.closest(ACTS));
+      }
+    };
+    // Menus open on pointer down or a key, before any click (#712).
+    const onPointerDown = (event: PointerEvent) => {
+      const node = event.target instanceof Element ? event.target : null;
+      if (node?.closest("[aria-haspopup]") && !passes(node)) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!targetOf(node)) hold(node.closest("[aria-haspopup]"));
+      }
+    };
+    const onMenuKey = (event: KeyboardEvent) => {
+      const node = event.target instanceof Element ? event.target : null;
+      if (/^(Enter| |ArrowDown|ArrowUp)$/.test(event.key) && node?.closest("[aria-haspopup]") && !passes(node)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
     };
     const onKey = (event: KeyboardEvent) => {
+      // Escape anywhere on the page closes Learn, as it does in the sidecar (#687 review). Menus
+      // and dialogs open outside the page, so their own Escape is left to them.
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        event.preventDefault();
+        const current = learnRef.current;
+        if (current?.activeTour) current.skipTour();
+        current?.turnOff();
+        return;
+      }
       const el = targetOf(event.target);
       if (!el || !main.contains(el)) return;
       const fromKeyboard = () => learn?.openFromKeyboard(el.dataset.learn!, el.dataset.learnValue, event.target as HTMLElement);
@@ -122,12 +174,24 @@ export function LearnSurface({
       const stepper = event.target instanceof HTMLSelectElement || (event.target instanceof HTMLInputElement && event.target.type === "number");
       if (stepper && /^(Arrow|Home|End|Page)/.test(event.key)) event.preventDefault();
     };
+    // Right after a page load nothing has focus, so a key lands on the body, outside the page.
+    const onBodyKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.target !== document.body && event.target !== document.documentElement) return;
+      onKey(event);
+    };
+    document.addEventListener("keydown", onBodyKey);
     main.addEventListener("click", onClick, true);
+    main.addEventListener("pointerdown", onPointerDown, true);
+    main.addEventListener("keydown", onMenuKey, true);
     main.addEventListener("keydown", onKey, true);
     main.addEventListener("keydown", onSelectKey, true);
     main.addEventListener("beforeinput", onBeforeInput, true);
     return () => {
+      document.removeEventListener("keydown", onBodyKey);
       main.removeEventListener("click", onClick, true);
+      main.removeEventListener("pointerdown", onPointerDown, true);
+      main.removeEventListener("keydown", onMenuKey, true);
       main.removeEventListener("keydown", onKey, true);
       main.removeEventListener("keydown", onSelectKey, true);
       main.removeEventListener("beforeinput", onBeforeInput, true);
@@ -135,37 +199,30 @@ export function LearnSurface({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, open, learn?.openFromKeyboard]);
 
-  // The tour's spotlight: outline the step's target and scroll to it, waiting for a new route
-  // to render it.
+  // The tour's spotlight: outline the step's target and scroll to it. It keeps watching for the
+  // whole step, so a target that renders late (a slow report) or is rendered again still gets it.
   useEffect(() => {
     const main = mainRef.current;
     if (!main || !step) return;
     let spot: HTMLElement | null = null;
     const place = () => {
+      if (spot?.isConnected && spot.hasAttribute("data-learn-spot")) return;
       const el = findTarget(main, step.target);
-      if (!el) return false;
+      if (!el) return;
+      const moved = el !== spot;
       spot = el;
       el.setAttribute("data-learn-spot", "");
-      el.scrollIntoView?.({ block: "center", behavior: "smooth" });
-      // The spotlighted control's value in this strategy, whichever topic the step opens.
-      setValue?.(el.dataset.learnValue);
-      return true;
+      if (moved) {
+        el.scrollIntoView?.({ block: "center", behavior: "smooth" });
+        // The spotlighted control's value in this strategy, whichever topic the step opens.
+        setValue?.(el.dataset.learnValue);
+      }
     };
-    let observer: MutationObserver | null = null;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    if (!place()) {
-      observer = new MutationObserver(() => {
-        if (place()) {
-          observer?.disconnect();
-          observer = null;
-        }
-      });
-      observer.observe(main, { childList: true, subtree: true });
-      timer = setTimeout(() => observer?.disconnect(), SPOT_WAIT_MS);
-    }
+    place();
+    const observer = new MutationObserver(place);
+    observer.observe(main, { childList: true, subtree: true });
     return () => {
-      observer?.disconnect();
-      if (timer) clearTimeout(timer);
+      observer.disconnect();
       (spot as HTMLElement | null)?.removeAttribute("data-learn-spot");
     };
   }, [step, setValue]);
@@ -191,6 +248,16 @@ export function LearnSurface({
           style={{ top: hover.top, left: hover.left, background: "rgb(47 91 211)" }}
         >
           {hover.title}
+        </div>
+      ) : null}
+      {held ? (
+        <div
+          role="status"
+          data-testid="learn-held"
+          className="fixed z-50 max-w-xs rounded border border-line bg-surface-raised px-2 py-1 text-[12px] text-ink shadow-lg"
+          style={{ top: held.top, left: held.left }}
+        >
+          Learn is on, so “{held.label}” is paused. Close Learn (✕ or Esc) to use it.
         </div>
       ) : null}
       {sidecarOpen ? <LearnSidecar /> : null}

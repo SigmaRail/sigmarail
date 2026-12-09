@@ -30,7 +30,7 @@ function LearnIntro({ id }: { id?: string }) {
       <li>Click any tab, field or action to read what it means here.</li>
       <li>On a focused control, press F1.</li>
       <li>While this panel is open, clicks read and don&apos;t edit; tabs still switch.</li>
-      <li>Close with ✕ to turn Learn off.</li>
+      <li>Close with ✕ or Esc to turn Learn off.</li>
     </ul>
   );
 }
@@ -59,6 +59,7 @@ function TourStart() {
           Take the tour
         </button>
       )}
+      <p className="w-full text-[11px] text-ink-muted">The tour opens the saved worked example, not a copy of it.</p>
     </div>
   );
 }
@@ -84,9 +85,14 @@ export function LearnSidecar() {
   const { entry, activeTour } = learn ?? { entry: null, activeTour: null };
   // The first time Learn opens, the intro fills the body. After that, with no topic open, the
   // body has one line and the intro waits behind the header's "?".
-  const [firstOpen] = useState(() => !learn?.introSeen);
+  const [firstOpen, setFirstOpen] = useState(() => !learn?.introSeen);
   const noTopic = !entry && !activeTour;
   const showIntro = noTopic && firstOpen;
+  // Once a topic or tour opens, the intro is done for this visit: closing the topic shows the
+  // short empty state, not the intro again (#712).
+  useEffect(() => {
+    if (!noTopic) setFirstOpen(false);
+  }, [noTopic]);
   const markIntroSeen = learn?.markIntroSeen;
   useEffect(() => {
     if (showIntro) markIntroSeen?.();
@@ -105,6 +111,7 @@ export function LearnSidecar() {
 
   return (
     <aside
+      id="learn-sidecar"
       aria-labelledby={headingId}
       data-testid="learn-sidecar"
       onKeyDown={onKeyDown}
@@ -163,7 +170,9 @@ export function LearnSidecar() {
             </button>
             <button
               type="button"
-              className="inline-flex h-8 items-center rounded border border-accent bg-accent px-3 text-[12px] font-semibold text-white hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1"
+              // The spotlight's blue, set here: the theme's accent is near white in some themes (#688 review).
+              className="inline-flex h-8 items-center rounded border px-3 text-[12px] font-semibold text-white hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
+              style={{ background: "rgb(47 91 211)", borderColor: "rgb(47 91 211)" }}
               onClick={learn.nextStep}
             >
               {activeTour.step + 1 < activeTour.tour.steps.length ? "Next" : "Finish"}
@@ -178,11 +187,9 @@ export function LearnSidecar() {
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
         {showIntro ? (
           <section aria-label="How Learn works" className="space-y-2 rounded border border-line bg-surface p-2.5">
-            {entry ? null : (
-              <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold focus:outline-none">
-                Learn
-              </h2>
-            )}
+            <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold focus:outline-none">
+              Learn
+            </h2>
             <LearnIntro />
             {activeTour ? null : <TourStart />}
           </section>
@@ -197,6 +204,11 @@ export function LearnSidecar() {
             </p>
             <TourStart />
           </section>
+        ) : null}
+        {activeTour && !entry ? (
+          <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold focus:outline-none">
+            Tour
+          </h2>
         ) : null}
         {entry ? (
           <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold focus:outline-none" aria-live="polite">

@@ -25,12 +25,14 @@ import { NameDialog } from "./components/NameDialog";
 import { HistoryNavigation } from "./components/HistoryNavigation";
 import { FieldPickerProvider } from "./components/workbench/FieldPickerProvider";
 import { fetchV3Authoring } from "./api/strategyV3";
-import { LearnProvider } from "./learn/LearnProvider";
+import { fetchGlossary } from "./api/glossary";
+import { exampleRunThatLoads } from "./learn/exampleRun";
+import { LearnProvider, useLearn } from "./learn/LearnProvider";
 import { LearnSurface } from "./learn/LearnSurface";
-import { slotTeachingFromFacts } from "./components/strategyV3/v3SlotFacts";
 import { learnContentFromSpec, specTeachingFromAuthoring } from "./learn/specContent";
+import { EXAMPLE_WALK_STRATEGY, exampleWalkTour, toursWithText } from "./learn/tours";
 import { useCommonQuery } from "@sb/webapp-api-client/providers";
-import { chartSearch, stockChartPath, stockFromPath, type ChartOrigin, stockPath, strategyIrIdFromPath, strategyPath, tabForPath, TAB_PATHS } from "./routes";
+import { backtestRunPath, chartSearch, stockChartPath, stockFromPath, type ChartOrigin, stockPath, strategyIrIdFromPath, strategyPath, tabForPath, TAB_PATHS } from "./routes";
 import { buildScreenerSearch, readScreenerState } from "./lib/screenerUrl";
 import { arrivalSelection, selectionAddress } from "./lib/screenerSelection";
 import { asOfDefaultNote, defaultAsOfDate } from "./lib/asOfDefault";
@@ -176,30 +178,64 @@ function TenantBoundSigmaRailApp() {
 
 /**
  * Learn mode for the whole Studio (#684), remembered per user. Its topics are the Spec text the
- * server serves: today the field and action text of the authoring payload; the glossary and
- * slot facts join when #680, #682 and #656 serve them (ADR 0081–0083). Studio adds none.
+ * server serves: slot questions and fixed behaviours, and field, action and namespace text on
+ * the authoring payload (ADR 0081, 0082), and the glossary (ADR 0083). Studio adds none.
+ * The example walk tour (#715 C2) keeps only the steps whose topic has served text, and ends at
+ * Execution when the example strategy has no run to show.
  */
 function LearnHost({ children }: { children: ReactNode }) {
   const { data: common } = useCommonQuery();
+  // Until the common query answers, whose Learn setting this is isn't known (#712).
+  const userPending = common === undefined;
   // The fragment-masked user still carries its id (commonQueryCurrentUserFragment).
   const userId = (common?.currentUser as { id?: string } | null | undefined)?.id ?? null;
   const location = useLocation();
   const navigate = useNavigate();
+  const generateLocalePath = useGenerateLocalePath();
   const authoringQuery = useQuery({ queryKey: ["strategy-v3-authoring"], queryFn: fetchV3Authoring, staleTime: Infinity });
+  const glossaryQuery = useQuery({ queryKey: ["sigmarail-glossary"], queryFn: fetchGlossary, staleTime: Infinity });
+  // Looked up only while Learn is on: it reads a run's report.
+  const [learnOn, setLearnOn] = useState(false);
+  const exampleRunQuery = useQuery({
+    queryKey: ["learn-example-run", EXAMPLE_WALK_STRATEGY],
+    queryFn: () => exampleRunThatLoads(EXAMPLE_WALK_STRATEGY),
+    // Only once the user is known, so it can't race the user query's token refresh on load.
+    enabled: learnOn && Boolean(userId),
+    staleTime: 5 * 60_000,
+  });
   const content = useMemo(
     () =>
       learnContentFromSpec({
         ...(authoringQuery.data ? specTeachingFromAuthoring(authoringQuery.data) : {}),
-        // Slot topics from the header copy until #656 serves them.
-        slots: slotTeachingFromFacts(),
+        glossary: glossaryQuery.data,
       }),
-    [authoringQuery.data],
+    [authoringQuery.data, glossaryQuery.data],
   );
+  const tours = useMemo(() => {
+    const at = (path: string) => withLocalePath(generateLocalePath, path);
+    const strategy = strategyPath(EXAMPLE_WALK_STRATEGY);
+    const runId = exampleRunQuery.data;
+    const tour = exampleWalkTour({
+      home: at(`${strategy}?slot=universe`),
+      strategy: (tab) => at(`${strategy}?slot=${tab}`),
+      results: runId ? at(backtestRunPath(runId, "overview")) : undefined,
+      trades: runId ? at(backtestRunPath(runId, "trades")) : undefined,
+    });
+    return toursWithText([tour], content);
+  }, [content, exampleRunQuery.data, generateLocalePath]);
   return (
-    <LearnProvider content={content} userId={userId} route={location.pathname} navigate={navigate}>
+    <LearnProvider content={content} tours={tours} userId={userId} userPending={userPending} route={`${location.pathname}${location.search}`} navigate={navigate}>
+      <LearnOnReporter onChange={setLearnOn} />
       {children}
     </LearnProvider>
   );
+}
+
+/** Tells LearnHost whether Learn is on. */
+function LearnOnReporter({ onChange }: { onChange: (on: boolean) => void }) {
+  const enabled = Boolean(useLearn()?.enabled);
+  useEffect(() => onChange(enabled), [enabled, onChange]);
+  return null;
 }
 
 function SigmaRailAppContent() {

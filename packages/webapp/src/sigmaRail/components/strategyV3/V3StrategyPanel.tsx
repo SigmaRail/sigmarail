@@ -24,6 +24,7 @@ import {
   submitBacktest,
 } from "../../api/backtests";
 import { firstProblemTab, lastRunSettings, type LastRunSettings } from "../../lib/strategyRun";
+import { readLastStrategy, writeLastStrategy } from "../../lib/lastStrategy";
 import { fetchV3Authoring, validateV3Document } from "../../api/strategyV3";
 import { screenToV3Query } from "../../lib/screenToV3Query";
 import type { BacktestSpecSummary, ScreenHandoff, StrategyLastSaved } from "../../types";
@@ -33,6 +34,7 @@ import { SpecLibraryModal } from "../workbench/SpecLibraryModal";
 import { StoredStrategyReadOnly } from "../workbench/StoredStrategyReadOnly";
 import { BacktestRunSetupDialog } from "../BacktestRunSetupDialog";
 import { V3ConflictPanel } from "./V3ConflictPanel";
+import { Learnable } from "../../learn/Learnable";
 import { V3NameInput } from "./V3NameInput";
 import { V3RunAfterBacktest } from "./V3RunAfterBacktest";
 import { V3UniverseResults } from "./V3UniverseResults";
@@ -114,7 +116,9 @@ export type V3StrategyPanelProps = {
   initialSpec?: BacktestSpecSummary | null;
   /** From `/strategies/:irId`. */
   routeStrategyIrId?: string | null;
-  /** Update the address bar when opening or saving a strategy. */
+  /** A saved strategy whose document starts a new, unsaved draft (Start from the worked example, #715 C1). */
+  draftFrom?: string | null;
+  /** Update the address bar when opening or saving a strategy; `null` starts a new draft. */
   onNavigateStrategy?: (irId: string | null) => void;
   /** A screen sent from Screens → Use in strategy (issue #429). */
   screenHandoff?: ScreenHandoff | null;
@@ -137,6 +141,7 @@ type PendingScreen = { name: string; query: V3Query; mode: "auto" | "ask" | "new
 export function V3StrategyPanel({
   initialSpec,
   routeStrategyIrId,
+  draftFrom,
   onNavigateStrategy,
   screenHandoff,
   onScreenHandoffDone,
@@ -228,9 +233,37 @@ export function V3StrategyPanel({
     }
   }, []);
 
-  // Load from the address bar, or start a new version 3 draft.
+  // Load from the address bar, or start a new version 3 draft: blank, or from a saved strategy's document.
   useEffect(() => {
     const id = (routeStrategyIrId || initialSpec?.ir_id || "").trim();
+    if (!id && draftFrom) {
+      let cancelled = false;
+      setLoadingId(draftFrom);
+      setLoadError(null);
+      void fetchBacktestSpecDetail(draftFrom)
+        .then((detail) => {
+          if (cancelled) return;
+          applyDetail(null);
+          const spec = (detail as unknown as Detail).spec;
+          if (!isV3Document(spec)) throw new Error("The worked example isn't a version 3 strategy");
+          // Unsaved until Save, which gives it its own id; the example itself is never changed.
+          // "Copy of …" so it can't be taken for the saved example the tour walks (#688 review).
+          const copy = documentForEditing({ ...spec, name: `Copy of ${spec.name}` });
+          setDoc(copy);
+          // Untouched, it has no unsaved edits: no draft is kept, so New blank strategy offers none.
+          setBase({ doc: documentForSave(copy), hash: null });
+          setDraftOffer(null);
+        })
+        .catch((err: unknown) => {
+          if (!cancelled) setLoadError(err ?? new Error("Could not load the worked example"));
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingId(null);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
     if (!id) {
       applyDetail(null);
       return;
@@ -243,7 +276,10 @@ export function V3StrategyPanel({
         if (!cancelled) applyDetail(detail as unknown as Detail);
       })
       .catch((err: unknown) => {
-        if (!cancelled) setLoadError(err ?? new Error("Could not load the strategy"));
+        if (cancelled) return;
+        setLoadError(err ?? new Error("Could not load the strategy"));
+        // A strategy that no longer opens isn't reopened next time.
+        if (readLastStrategy() === id) writeLastStrategy(null);
       })
       .finally(() => {
         if (!cancelled) setLoadingId(null);
@@ -251,7 +287,12 @@ export function V3StrategyPanel({
     return () => {
       cancelled = true;
     };
-  }, [routeStrategyIrId, initialSpec?.ir_id, applyDetail, loadAttempt]);
+  }, [routeStrategyIrId, initialSpec?.ir_id, draftFrom, applyDetail, loadAttempt]);
+
+  // Strategies reopens the strategy last opened here (#715 C1).
+  useEffect(() => {
+    if (loaded?.ir_id) writeLastStrategy(loaded.ir_id);
+  }, [loaded?.ir_id]);
 
   const savedDoc = useMemo(() => (doc ? documentForSave(doc) : null), [doc]);
   const isNew = !loaded?.ir_id;
@@ -775,7 +816,8 @@ export function V3StrategyPanel({
     const count = `${problems} problem${problems === 1 ? "" : "s"}`;
     if (validateError) status = "Check failed";
     else if (diagnostics == null) status = slowCheck ? "Checking… waiting for the server" : "Checking…";
-    else if (isNew || dirty) status = problems ? `Not runnable: ${count}` : "Runnable";
+    // Unsaved, it can't run yet even with no problems (#688 review).
+    else if (isNew || dirty) status = problems ? `Not runnable: ${count}` : "Runnable once saved";
     else status = problems ? `Saved · not runnable: ${count}` : "Saved · runnable";
   }
   const opening = Boolean(loadingId) && loadingId !== loaded?.ir_id;
@@ -793,14 +835,16 @@ export function V3StrategyPanel({
         <Card className="flex flex-col gap-1.5 px-3 py-2 shadow-none" data-testid="strategy-header">
           <div className="flex flex-wrap items-center gap-2">
             {doc && editable ? (
-              <V3NameInput
-                aria-label="Name of this strategy"
-                data-testid="strategy-name"
-                value={doc.name}
-                placeholder="Name this strategy"
-                onCommit={commitName}
-                className="min-w-[10rem] max-w-full flex-none rounded border border-transparent bg-transparent px-1.5 py-0.5 text-[15px] font-semibold text-ink [field-sizing:content] hover:border-line focus:border-accent focus:outline-none"
-              />
+              <Learnable topic="glossary:strategy" id={loaded?.ir_id ? `strategy:${loaded.ir_id}` : undefined} value={doc.name || undefined}>
+                <V3NameInput
+                  aria-label="Name of this strategy"
+                  data-testid="strategy-name"
+                  value={doc.name}
+                  placeholder="Name this strategy"
+                  onCommit={commitName}
+                  className="min-w-[10rem] max-w-full flex-none rounded border border-transparent bg-transparent px-1.5 py-0.5 text-[15px] font-semibold text-ink [field-sizing:content] hover:border-line focus:border-accent focus:outline-none"
+                />
+              </Learnable>
             ) : isLegacy && showBody && loaded ? (
               <h2 data-testid="strategy-name" className="min-w-0 truncate px-1.5 text-[15px] font-semibold text-ink">
                 {loaded.title || loaded.ir_id}
@@ -1141,7 +1185,7 @@ export function V3StrategyPanel({
         onClose={() => setLibraryOpen(false)}
         onSelectSpec={(spec) => {
           if (spec.catalog_template_id || spec.schema_status !== "v3") {
-            setError("Only version 3 strategies can be opened here; schema 2 items are read-only (ADR 0025).");
+            setError("Only version 3 strategies can be opened here; schema 2 items are read-only.");
             return;
           }
           if (spec.ir_id) onNavigateStrategy?.(spec.ir_id);
@@ -1152,7 +1196,7 @@ export function V3StrategyPanel({
             try {
               const detail = spec.ir_id ? await fetchBacktestSpecDetail(spec.ir_id) : null;
               if (!detail || detail.schema_status !== "v3" || !isV3Document(detail.spec)) {
-                setError("Only version 3 strategies can be copied (ADR 0025).");
+                setError("Only version 3 strategies can be copied.");
                 return;
               }
               const newId = newStrategyIrId();

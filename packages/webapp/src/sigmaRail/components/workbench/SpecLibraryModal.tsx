@@ -52,8 +52,8 @@ interface SpecLibraryModalProps {
   onClose: () => void;
   /** Open: load into compose (navigate to ir_id). */
   onSelectSpec: (spec: BacktestSpecSummary) => void;
-  /** Clone: copy to a new ir_id and open. */
-  onDuplicateSpec: (spec: BacktestSpecSummary) => void;
+  /** Clone: copy to a new ir_id and open. Without it the library offers no Copy. */
+  onDuplicateSpec?: (spec: BacktestSpecSummary) => void;
 }
 
 export function SpecLibraryModal({
@@ -463,6 +463,7 @@ export function SpecLibraryModal({
                           Details
                         </Button>
 
+                        {onDuplicateSpec ? (
                         <Button
                           type="button"
                           onClick={() => {
@@ -477,6 +478,7 @@ export function SpecLibraryModal({
                         >
                           Copy
                         </Button>
+                        ) : null}
 
                         {!spec.catalog_template_id && (
                           <Button

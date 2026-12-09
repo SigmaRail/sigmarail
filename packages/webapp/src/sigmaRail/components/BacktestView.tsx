@@ -26,6 +26,8 @@ import type {
   WorkbenchTab,
 } from "../types";
 import { V3StrategyPanel } from "./strategyV3/V3StrategyPanel";
+import { StrategiesLanding } from "./strategyV3/StrategiesLanding";
+import { EXAMPLE_WALK_STRATEGY } from "../learn/tours";
 import { BacktestRunSetupDialog } from "./BacktestRunSetupDialog";
 import { RunFunnelPanel } from "./runSlots/RunFunnelPanel";
 import { RunAlphaTab } from "./runSlots/RunAlphaTab";
@@ -1535,6 +1537,7 @@ export function BacktestView({
   onScreenHandoffDone?: () => void;
 }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const generateLocalePath = useGenerateLocalePath();
   const [paperRunId, setPaperRunId] = useState<string | null>(null);
   const [optimizerCompareRunIds, setOptimizerCompareRunIds] = useState<string[]>([]);
@@ -1554,12 +1557,17 @@ export function BacktestView({
     onTabChange("runs");
   }, [onTabChange]);
 
+  /** A saved strategy by id; with none, a new blank draft (`?new=blank`), never the landing. */
   const navigateToStrategy = useCallback(
-    (irId: string | null) => {
-      navigate(localePath(generateLocalePath, strategyPath(irId)));
+    (irId: string | null, options?: { replace?: boolean }) => {
+      const path = irId ? strategyPath(irId) : `${strategyPath(null)}?new=blank`;
+      navigate(localePath(generateLocalePath, path), { replace: options?.replace });
     },
     [navigate, generateLocalePath],
   );
+  // Strategies with no strategy and no new draft asked for reopens the last one, or offers a start (#715 C1).
+  const newDraft = new URLSearchParams(location.search).get("new");
+  const showLanding = activeTab === "compose" && !routeStrategyIrId && !newDraft && !screenHandoff && !loadedComposeSpec;
 
   const handleEditInComposer = useCallback((run: BacktestRunSummary) => {
     const id = run.ir_id || run.run_id;
@@ -1590,10 +1598,17 @@ export function BacktestView({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-surface">
-      {activeTab === "compose" ? (
+      {showLanding ? (
+        <StrategiesLanding
+          onOpen={navigateToStrategy}
+          onStartFromExample={() => navigate(localePath(generateLocalePath, `${strategyPath(null)}?new=example`))}
+          onNewBlank={() => navigateToStrategy(null)}
+        />
+      ) : activeTab === "compose" ? (
         <V3StrategyPanel
           initialSpec={loadedComposeSpec}
           routeStrategyIrId={routeStrategyIrId}
+          draftFrom={newDraft === "example" ? EXAMPLE_WALK_STRATEGY : null}
           onNavigateStrategy={navigateToStrategy}
           screenHandoff={screenHandoff}
           onScreenHandoffDone={onScreenHandoffDone}

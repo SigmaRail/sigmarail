@@ -1,10 +1,11 @@
 import { readFileSync } from "fs";
 import { join } from "path";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { LearnProvider, useLearn } from "../../learn/LearnProvider";
+import { learnContentFromSpec, specTeachingFromAuthoring } from "../../learn/specContent";
 import { V3SlotHeader } from "./V3SlotHeader";
 import { V3StrategyEditor } from "./V3StrategyEditor";
 import type { V3Authoring, V3Document, V3SlotKey } from "./v3Document";
-import { FIXED_BEHAVIOUR, NAMESPACE_NAMES, SLOT_QUESTIONS } from "./v3SlotFacts";
 
 const SPEC = join(__dirname, "../../../../../sigmarail-spec");
 const read = <T,>(path: string): T => JSON.parse(readFileSync(path, "utf-8")) as T;
@@ -13,13 +14,14 @@ const authoring = read<V3Authoring>(join(SPEC, "tests/fixtures/editing/authoring
 const example = read<V3Document>(join(SPEC, "examples/v3/liquid-rs-leaders.json"));
 const SLOTS: V3SlotKey[] = ["universe", "alpha", "portfolio", "risk", "execution"];
 const served = (slot: V3SlotKey) => authoring.slots.find((s) => s.slot === slot)!;
+const nsTitle = (ns: string) => authoring.namespaces!.find((t) => t.ns === ns)?.title;
 
 function renderHeader(slot: V3SlotKey, options: { authoring?: V3Authoring; doc?: V3Document } = {}) {
   render(<V3SlotHeader slot={slot} authoring={options.authoring ?? authoring} doc={options.doc ?? example} />);
   return screen.getByTestId("slot-header");
 }
 
-describe("V3SlotHeader (ADR 0054 rule 1, #625)", () => {
+describe("V3SlotHeader (ADR 0054 rule 1, ADR 0081, #656)", () => {
   it.each(SLOTS)("%s shows the four blocks in order", (slot) => {
     const header = renderHeader(slot);
     const blocks = [
@@ -32,18 +34,19 @@ describe("V3SlotHeader (ADR 0054 rule 1, #625)", () => {
        
       expect(blocks[i - 1]!.compareDocumentPosition(blocks[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
-    expect(within(blocks[0]!).getByText(SLOT_QUESTIONS[slot])).toBeTruthy();
+    expect(served(slot).question).toBeTruthy();
+    expect(within(blocks[0]!).getByText(served(slot).question!)).toBeTruthy();
     expect(blocks[0]!.textContent).toContain(served(slot).decision_unit);
   });
 
-  it.each(SLOTS)("%s lists the served namespaces in plain names", (slot) => {
+  it.each(SLOTS)("%s lists the served namespaces by their served titles", (slot) => {
     const header = renderHeader(slot);
     const chips = Array.from(header.querySelectorAll("[data-ns]"));
     expect(chips.map((c) => c.getAttribute("data-ns"))).toEqual(served(slot).namespaces);
     for (const chip of chips) {
       const ns = chip.getAttribute("data-ns")!;
-      expect(NAMESPACE_NAMES[ns]).toBeDefined();
-      expect(chip.textContent).toBe(NAMESPACE_NAMES[ns]);
+      expect(nsTitle(ns)).toBeDefined();
+      expect(chip.textContent).toBe(nsTitle(ns));
     }
   });
 
@@ -73,40 +76,75 @@ describe("V3SlotHeader (ADR 0054 rule 1, #625)", () => {
     }
   });
 
-  it.each(SLOTS)("%s names a record or 'no record yet' for every fixed item", (slot) => {
+  it.each(SLOTS)("%s lists every served fixed behaviour, without record citations", (slot) => {
     const box = within(renderHeader(slot)).getByRole("complementary", { name: "What SigmaRail does on its own" });
+    // One line, with the count; without Learn it opens the list in place (#715 C7).
+    const line = within(box).getByTestId("fixed-line");
+    expect(line.textContent).toContain(`What SigmaRail does on its own (${served(slot).fixed!.length})`);
+    expect(within(box).queryAllByRole("listitem")).toHaveLength(0);
+    fireEvent.click(line);
     const items = within(box).getAllByRole("listitem");
-    expect(items).toHaveLength(FIXED_BEHAVIOUR[slot].length);
-    expect(items.length).toBeGreaterThan(0);
+    const fixed = served(slot).fixed!;
+    expect(fixed.length).toBeGreaterThan(0);
+    expect(items).toHaveLength(fixed.length);
     items.forEach((item, i) => {
-      const fact = FIXED_BEHAVIOUR[slot][i]!;
-      expect(item.textContent).toContain(fact.text);
-      if (fact.record) {
-        const link = within(item).getByRole("link", { name: `(${fact.record.label})` });
-        expect(link.getAttribute("href")).toBe(fact.record.href);
-        expect(item.textContent).not.toContain("no record yet");
-      } else {
-        expect(item.textContent).toContain("(no record yet)");
-      }
+      const fact = fixed[i]!;
+      expect(item.textContent).toBe(fact.text);
+      expect(fact.records.length).toBeGreaterThan(0);
+      expect(within(item).queryByRole("link")).toBeNull();
     });
   });
 
-  it("links every record to a file that exists", () => {
-    const root = join(__dirname, "../../../../../..");
-    const records = SLOTS.flatMap((slot) => FIXED_BEHAVIOUR[slot].map((f) => f.record)).filter(Boolean);
-    for (const record of records) {
-      const path = record!.href.replace("https://github.com/SigmaRail/sigmarail/blob/main/", "").replace(/#.*$/, "");
-      expect(() => readFileSync(join(root, path))).not.toThrow();
-    }
+  it("titles each action chip with its served meaning, not the developer docstring (#688 review)", () => {
+    const actions = authoring.actions.map((a) => (a.type === "insight" ? { ...a, doc: "raw docstring (ADR 0040)", meaning: "Served meaning." } : a));
+    renderHeader("alpha", { authoring: { ...authoring, actions } });
+    expect(screen.getByText("insight", { selector: "code" }).getAttribute("title")).toBe("Served meaning.");
   });
 
-  it("states today's max_weight clip and links the change to #636 (ADR 0073)", () => {
-    const box = within(renderHeader("portfolio")).getByRole("complementary", { name: "What SigmaRail does on its own" });
-    const item = within(box).getByText(/A target above max_weight is cut to max_weight/).closest("li")!;
-    expect(within(item).getByRole("link", { name: "(ADR 0073)" })).toBeTruthy();
-    expect(within(item).getByRole("link", { name: /#636/ }).getAttribute("href")).toBe(
-      "https://github.com/SigmaRail/sigmarail/issues/636",
+  it("serves no Studio copy: a changed question and fixed list render as served", () => {
+    const changed: V3Authoring = {
+      ...authoring,
+      slots: authoring.slots.map((s) =>
+        s.slot === "risk" ? { ...s, question: "Served question?", fixed: [{ id: "x", text: "Served fixed.", records: ["0081"] }] } : s,
+      ),
+    };
+    const header = renderHeader("risk", { authoring: changed });
+    expect(within(header).getByText("Served question?")).toBeTruthy();
+    fireEvent.click(within(header).getByTestId("fixed-line"));
+    expect(within(header).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Served fixed."]);
+  });
+
+  it("with Learn, the one line turns Learn on and opens the slot's topic instead (#715 C7)", () => {
+    const content = learnContentFromSpec(specTeachingFromAuthoring(authoring));
+    let opened: string | undefined;
+    let on = false;
+    function Probe() {
+      const learn = useLearn();
+      opened = learn?.entry?.topic;
+      on = Boolean(learn?.enabled);
+      return null;
+    }
+    render(
+      <LearnProvider content={content} storage={null} initialEnabled={false}>
+        <V3SlotHeader slot="risk" authoring={authoring} doc={example} />
+        <Probe />
+      </LearnProvider>,
     );
+    const line = screen.getByTestId("fixed-line");
+    expect(line.textContent).toMatch(/›$/);
+    fireEvent.click(line);
+    expect(on).toBe(true);
+    expect(opened).toBe("slot:risk");
+    expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+  });
+
+  it("leaves out the question and fixed box when an older server sends neither", () => {
+    const older: V3Authoring = {
+      ...authoring,
+      slots: authoring.slots.map(({ question: _q, fixed: _f, ...s }) => s),
+    };
+    const header = renderHeader("alpha", { authoring: older });
+    expect(within(header).queryByRole("complementary", { name: "What SigmaRail does on its own" })).toBeNull();
   });
 
   it("renders whatever the served slot table holds", () => {
@@ -148,7 +186,7 @@ describe("V3StrategyEditor slot headers (#625)", () => {
     );
     const header = screen.getByTestId("slot-header");
     expect(header.getAttribute("aria-label")).toBe(`${slot} slot`);
-    expect(within(header).getByText(SLOT_QUESTIONS[slot])).toBeTruthy();
+    expect(within(header).getByText(served(slot).question!)).toBeTruthy();
     // The header comes before everything else in the tab.
     expect(header.parentElement!.firstElementChild).toBe(header);
   });

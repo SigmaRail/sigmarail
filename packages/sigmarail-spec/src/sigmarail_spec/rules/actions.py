@@ -142,23 +142,27 @@ class InsightAction(Action):
     title: ClassVar[str] = "Emit an insight"
     meaning: ClassVar[str] = (
         "Gives the symbol an insight that Portfolio rules read as cand; later Alpha rules don't run for it. "
-        "By itself an insight buys and sells nothing, and when it ends, or the symbol leaves the universe, "
-        "nothing is sold.")
+        "By itself an insight buys and sells nothing. It stays live for its whole life even if the symbol "
+        "leaves the universe, and when it ends nothing is sold.")
     direction: fx.Direction = Field(**text(
-        "Direction", "text", "up, down or flat. Only Portfolio rules that read cand.direction use it."))
+        "Direction", "text", "Only up is accepted: version 3 is long only, and Check refuses down or flat."))
     period_days: Expr = Field(**text(
         "Life in sessions", "sessions",
         "How many decisions the insight lives, counting the one that made it; rounded half to even (2.5 "
-        "gives 2), at least 1. Sessions, not calendar days."))
+        "gives 2), at least 1. Sessions, not calendar days. 1 allows a buy only at the decision that made it; "
+        "3 to 5 also allows an entry on the next few sessions."))
     confidence: Expr | None = Field(default=None, **text(
-        "Confidence", "ratio", "Optional number that Portfolio rules can read as cand.confidence."))
+        "Confidence", "ratio",
+        "Optional number you define, such as row.rs_rating / 100. Portfolio rules can read it as "
+        "cand.confidence, for example to prefer stronger setups. Nothing else uses it."))
     weight: Expr | None = Field(default=None, **text(
         "Suggested weight", "fraction",
         "Optional number that Portfolio rules can read as cand.weight; allocation ignores it."))
     setup: str | None = Field(default=None, pattern=ID_PATTERN, **text(
         "Setup name", "text",
         "Optional name of the setup; without it the setup is the rule's id. A position the insight opens "
-        "keeps it as pos.entry_setup."))
+        "keeps it as pos.entry_setup. SigmaRail doesn't detect chart patterns: the rule's conditions define "
+        "the setup."))
     numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (
         NumericInput("period_days", SCALE_FREE),
         NumericInput("confidence", SCALE_FREE),
@@ -175,9 +179,10 @@ class InsightAction(Action):
         )]
 
     def describe(self) -> str:
-        text = f"emit a {self.direction} insight for {self.period_days.describe()} days"
+        article = "an" if self.direction == "up" else "a"
+        text = f"emit {article} {self.direction} insight for {self.period_days.describe()} sessions"
         if self.setup is not None:
-            text = f"emit a {self.direction} {self.setup} insight for {self.period_days.describe()} days"
+            text = f"emit {article} {self.direction} {self.setup} insight for {self.period_days.describe()} sessions"
         if self.confidence is not None:
             text += f" with confidence {self.confidence.describe()}"
         if self.weight is not None:
@@ -193,9 +198,12 @@ class TargetWeightAction(Action):
     title: ClassVar[str] = "Target a weight"
     meaning: ClassVar[str] = (
         "Sets how much of equity the symbol should be, before the allocation's limits. Execution turns it "
-        "into whole shares, rounded down: at the data date's close for a market order, at its own price for "
-        "a limit or stop order. A rule that matches every decision resizes the holding whenever its weight "
-        "has drifted.")
+        "into whole shares, rounded down: at the data date's close for a market order, at the limit price "
+        "for a limit order, and at the stop price for a stop or stop_limit order. The target applies again "
+        "at every decision the rule matches: a holding that grew past it is trimmed back, one that shrank or "
+        "was partly sold is bought back up to it. To buy once and let the position run, make "
+        "the rule match only when no position is open. A weight fixes the dollars in a position, not the loss at "
+        "its stop; to fix the risk, use target_quantity.")
     weight: Expr = Field(**text("Weight", "fraction", "Share of equity to hold: 0.05 is 5%."))
     numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (NumericInput("weight", SCALE_FREE),)
 
@@ -209,8 +217,13 @@ class TargetWeightAction(Action):
 class TargetQuantityAction(Action):
     type: Literal["target_quantity"] = "target_quantity"
     title: ClassVar[str] = "Target a share count"
-    meaning: ClassVar[str] = "Sets how many shares of the symbol to hold."
-    quantity: Expr = Field(**text("Shares", "shares", "Number of shares to hold."))
+    meaning: ClassVar[str] = (
+        "Sets how many whole shares of the symbol to hold; a fraction is cut (270.27 holds 270). The "
+        "allocation counts it against its limits and may leave the symbol out, but doesn't yet resize it."
+        " Like target_weight, it applies again at every decision the rule matches, so a partial sale "
+        "is bought back unless the rule matches only when no position is open, as the example's p1 does.")
+    quantity: Expr = Field(**text(
+        "Shares", "shares", "Number of shares to hold; a fraction is cut to a whole number (12.9 holds 12)."))
     numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (NumericInput("quantity", SCALE_FREE),)
 
     def _effect(self, symbol, numbers):
@@ -225,7 +238,10 @@ class ExitAction(Action):
 
     type: Literal["exit"] = "exit"
     title: ClassVar[str] = "Exit the position"
-    meaning: ClassVar[str] = "Sells the whole position. Later Portfolio rules don't run for the symbol."
+    meaning: ClassVar[str] = (
+        "Sells the whole position. The sale fills as its Execution order does: a market order fills at the "
+        "next open. Later Portfolio rules don't run for the symbol. Use it when the setup is over; Risk sells "
+        "for protection with exit_fraction 1.")
 
     def _effect(self, symbol, numbers):
         return fx.Exit(symbol)
@@ -246,7 +262,8 @@ class ExitFractionAction(Action):
         "Multiplies the symbol's new target weight, after the allocation, by 1 − fraction. With no new "
         "weight, with a share target or without a price, it sells that fraction of the share target or of "
         "the position, rounded down to whole shares, so half of one share sells nothing. A full Portfolio "
-        "exit stays full, and several fractions apply in rule order.")
+        "exit stays full, and several fractions apply in rule order. A fraction of 1 sells everything, and "
+        "later Risk rules don't run for the symbol.")
     fraction: Expr = Field(**text("Fraction", "fraction", "Share of the position to sell: 0.5 is half, 1 is all."))
     numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (NumericInput("fraction", SCALE_FREE),)
 
@@ -254,7 +271,12 @@ class ExitFractionAction(Action):
         return fx.ExitFraction(symbol, numbers["fraction"])
 
     def describe(self) -> str:
-        return f"exit {self.fraction.describe()} of the position"
+        value = getattr(self.fraction, "value", None) if self.fraction.type == "lit" else None
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            if value >= 1:
+                return "sell all of the position"
+            return f"sell {round(value * 100, 4):g}% of the position"
+        return f"sell {self.fraction.describe()} of the position"
 
 
 class SetStopAction(Action):
@@ -282,9 +304,13 @@ class CooldownAction(Action):
     type: Literal["cooldown"] = "cooldown"
     title: ClassVar[str] = "Start a cooldown"
     meaning: ClassVar[str] = (
-        "Makes sym.cooldown_active true for this symbol for the given number of sessions, counting this "
-        "decision. It is only a fact: nothing stops a new entry unless a rule reads it.")
-    sessions: Expr = Field(**text("Sessions", "sessions", "How many sessions the cooldown runs, counting this one."))
+        "Makes sym.cooldown_active true for the given number of sessions, counting this decision. Portfolio "
+        "has already run this decision, so its rules see it on the next sessions − 1 decisions. It is only a "
+        "fact: nothing stops an entry unless a rule reads it.")
+    sessions: Expr = Field(**text(
+        "Sessions", "sessions",
+        "How many sessions the cooldown runs, counting this one; a fraction is cut to a whole number (2.9 "
+        "gives 2)."))
     numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (NumericInput("sessions", SCALE_FREE),)
 
     def _effect(self, symbol, numbers):
@@ -301,9 +327,12 @@ class PauseEntriesAction(Action):
     title: ClassVar[str] = "Pause new entries"
     meaning: ClassVar[str] = (
         "From this decision until the given number of calendar days after it, drops Portfolio targets that "
-        "open or add to a position; sales still run. A pause already in force is not extended.")
+        "open a position and holds a raise at the current weight; sales still run. A pause already in force "
+        "is not extended.")
     days: Expr = Field(**text(
-        "Calendar days", "calendar_days", "How many calendar days after this decision's date the pause lasts."))
+        "Calendar days", "calendar_days",
+        "How many calendar days after this decision's date the pause lasts, including that last day; a "
+        "fraction is cut to whole days."))
     numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (NumericInput("days", SCALE_FREE),)
 
     def _effect(self, symbol, numbers):
@@ -340,28 +369,45 @@ class OrderAction(Action):
     title: ClassVar[str] = "Place an order"
     meaning: ClassVar[str] = (
         "How Execution carries out a target: the order type, when it works and its prices. A run carries out "
-        "a market order at the open, and a limit, stop or stop_limit order for the day; any other "
-        "combination stops the run. Every order ends before the next decision. A symbol with an order still "
-        "working gets no new order.")
+        "a market order at the open, and a limit, stop or stop_limit order for the day; Check refuses any "
+        "other combination. A day order not filled by the close is canceled, so every order ends before the "
+        "next decision, except an attached stop, which keeps working and doesn't block new orders. A symbol "
+        "with an order still open at the broker gets no new order, which only happens live. Every fill pays "
+        "the run's stated slippage and commission.")
     order_type: fx.OrderType = Field(**text(
         "Order type", "text",
-        "market, limit, stop or stop_limit. stop and stop_limit orders only buy; one that would sell stops the "
-        "run."))
+        "market, limit, stop or stop_limit. market fills at the open, whatever the price; limit fills only "
+        "when the price reaches its limit; stop is a buy stop that buys once the price rises to it, the usual "
+        "breakout entry; stop_limit is a buy stop that won't pay more than its limit. stop and stop_limit "
+        "only buy: Check requires order.side = \"buy\" in the rule's condition."))
     session: fx.OrderSession = Field(**text(
         "When it works", "text",
-        "open for a market order, day for a limit, stop or stop_limit order. The document also accepts market "
-        "at the close and limit at the open or close, but a run stops on them."))
+        "open: a market order fills at the session's open. day: a limit, stop or stop_limit order works the "
+        "whole session and is judged on that session's daily bar (open, high, low, close). The schema also "
+        "accepts market at the close and limit at the open or close, but Check refuses them: the runtime "
+        "doesn't place them yet."))
     limit: Expr | None = Field(default=None, **text(
-        "Limit price", "price", "The worst price the order accepts, as traded."))
+        "Limit price", "price",
+        "The worst price the order should get, as traded. A buy limit fills if the day's low reaches it, at "
+        "the open or the limit, whichever is lower; a sell limit fills if the high reaches it, at the open or "
+        "the limit, whichever is higher. A stop_limit's limit is at or above its stop, and it doesn't fill "
+        "if the open is already above the limit. The run's slippage is added to the fill, so a recorded "
+        "price can be past the limit by that much."))
     tif: fx.TimeInForce = Field(default="day", **text(
-        "Time in force", "text", "Only day: the order ends with the session."))
+        "Time in force", "text",
+        "Only day: an order not filled by the close is canceled. The next decision may place it again."))
     stop: Expr | None = Field(default=None, **text(
-        "Buy stop price", "price", "The price that triggers a stop or stop_limit buy, as traded."))
+        "Buy stop price", "price",
+        "The price that triggers a stop or stop_limit buy, as traded. It triggers if the day's high reaches "
+        "the stop, and fills at the stop, or at the open if the open is already above it (a gap fills "
+        "worse). The run's slippage is added on top."))
     attach_stop: Expr | None = Field(default=None, **text(
         "Attached stop", "price",
-        "A protective sell stop, as traded, placed once the entry fills. It rests at the broker and sells "
-        "during the session at the stop, or at the open if the open is below it. A Risk set_stop moves it "
-        "from the next session."))
+        "A protective sell stop, as traded, placed once the entry fills. It keeps working until it fills, "
+        "the position is sold, or a Risk set_stop moves it from the next session. It sells when the day's "
+        "low reaches it, at the stop, or at the open if the open is already below it; the run's slippage is "
+        "added on top. It can fill in the entry's own session: when the daily bar can't tell which came "
+        "first, it is assumed to fill and the report marks it. Use it only on buys."))
     numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (
         NumericInput("limit", RAW_PRICE), NumericInput("stop", RAW_PRICE), NumericInput("attach_stop", RAW_PRICE),
     )

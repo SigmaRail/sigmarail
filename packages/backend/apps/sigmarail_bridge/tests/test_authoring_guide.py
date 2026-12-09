@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from sigmarail_spec.document import MARKET_FIELDS, REGIME_FIELDS
+from sigmarail_spec.rules import SLOT_RULES
 
 from apps.sigmarail_bridge import strategy_store
 from apps.sigmarail_bridge.authoring_guide import MINIMAL_DOCUMENT, strategy_authoring
@@ -93,6 +94,16 @@ def test_field_and_namespace_text_comes_from_the_spec():
         field = by_key[(spec.ns, spec.name)]
         assert (field["title"], field["unit"], field["meaning"]) == (spec.title, spec.unit, spec.meaning)
     assert {t["ns"] for t in served["namespaces"]} >= {ns for slot in served["slots"] for ns in slot["namespaces"]}
+
+
+def test_slot_question_and_fixed_behaviours_come_from_the_spec():
+    """ADR 0081: each slot's question and fixed behaviours are the Spec's, with their records."""
+    served = {s["slot"]: s for s in strategy_authoring()["slots"]}
+    for slot, rules in SLOT_RULES.items():
+        assert served[slot]["question"] == rules.question
+        assert [(f["id"], f["text"], f["records"]) for f in served[slot]["fixed"]] == [
+            (f.id, f.text, list(f.records)) for f in rules.fixed
+        ]
 
 
 @pytest.mark.parametrize(("position", "place"), [

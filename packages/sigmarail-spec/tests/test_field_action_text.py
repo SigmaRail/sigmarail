@@ -126,3 +126,53 @@ def test_counts_are_sessions_or_calendar_days_as_the_runtime_counts():
     assert by_type["pause_entries"].model_fields["days"].json_schema_extra["unit"] == "calendar_days"
     assert by_type["cooldown"].model_fields["sessions"].json_schema_extra["unit"] == "sessions"
     assert by_type["insight"].model_fields["period_days"].json_schema_extra["unit"] == "sessions"
+
+
+#: Table names, SQL files and record numbers: what a row meaning must not lean on (#715).
+_SOURCE_TEXT = re.compile(
+    r"\b(daily_metrics\w*|daily_prices|relative_strength\w*|industry_group_strength|screener_\w+|"
+    r"minervini_trend_template|tickers\.\w+)\b|\.sql\b|\bADR \d{4}\b|\b0\d{3}\b|"
+    r"\b[A-Z][A-Z0-9]*_\w+\b")  # an upper-case code name such as ATR_14
+
+
+def test_row_meanings_are_the_entity_definitions_not_source_names():
+    """A row field's meaning is its entity's plain definition, never a table, SQL file or record."""
+    from sigmarail_spec.lang.screener import screener_catalog, screener_text
+
+    text = screener_text()
+    rows = list(screener_catalog())
+    assert rows
+    for spec in rows:
+        definition = text.get(spec.name, ("", None, ""))[2]
+        if definition:
+            assert spec.meaning == definition, spec.name
+    leaning = [f"row.{f['name']}: {f['meaning']}" for f in v3_authoring()["fields"]
+               if f["ns"] == "row" and _SOURCE_TEXT.search(f.get("meaning") or "")]
+    assert not leaning, leaning
+
+
+def test_every_model_field_and_risk_mode_has_text():
+    """ADR 0082 rule 3: allocation, group limit, schedule, parameter and rule fields, and each risk mode."""
+    served = v3_authoring()
+    missing = []
+    for model in ("allocation", "schedule", "param", "rule"):
+        for field in served[model]["fields"]:
+            for item in [field, *field.get("item_fields", [])]:
+                missing += [f"{model}.{item['name']}: no {k}" for k in ("title", "unit", "meaning") if not item.get(k)]
+                if item.get("unit") and item["unit"] not in UNITS:
+                    missing.append(f"{model}.{item['name']}: unit {item['unit']}")
+                if _DEVELOPER_TEXT.search(item.get("meaning") or ""):
+                    missing.append(f"{model}.{item['name']}: developer text")
+    assert not missing, missing
+    assert set(served["risk_mode_text"]) == set(served["risk_modes"])
+    assert all(t["title"] and t["meaning"] for t in served["risk_mode_text"].values())
+
+
+def test_served_text_names_no_issue_numbers():
+    """Served copy is for a person: it never cites a tracker issue such as #722."""
+    import json
+
+    from sigmarail_spec.glossary import entries
+
+    served = json.dumps(v3_authoring()) + json.dumps(entries())
+    assert not re.findall(r"#\d+", served)
