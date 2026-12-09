@@ -110,8 +110,11 @@ export function learnContentFromSpec(spec: SpecTeaching): LearnContent {
   return { topics, groupFields: spec.groupFields };
 }
 
-/** Topic titles for the parts of a slot profile the Spec serves without one (#810 topic list). */
-const PROFILE_TITLES = { inputs: "What your rules can use", rulesRun: "How rules run" };
+/**
+ * Headings for a server older than the served `profile.titles` (0c8860cf), which carry the same
+ * #810 topic names. Remove once every backend serves them.
+ */
+const OLDER_SERVER_TITLES = { inputs: "What your rules can use", rulesRun: "How rules run" };
 
 /**
  * A slot's served profile as Learn topics (#810): `slot:<slot>` is "What <slot> does", with the
@@ -126,10 +129,11 @@ function slotProfileTopics(slot: string, title: string, question: string, profil
   const sub = (id: string) => `${home}.${id}`;
   const parts = [...profile.capabilities, ...profile.outputs];
   const back = [home];
+  const titles = profile.titles ?? {};
   const topics: LearnTopic[] = [
     {
       id: home,
-      title: `What ${title} does`,
+      title: titles.does || `What ${title} does`,
       line: question || undefined,
       definition: profile.does,
       records: [],
@@ -138,7 +142,7 @@ function slotProfileTopics(slot: string, title: string, question: string, profil
     },
     {
       id: inputs,
-      title: PROFILE_TITLES.inputs,
+      title: titles.inputs || OLDER_SERVER_TITLES.inputs,
       definition: profile.inputs.map((i) => `- ${i.text}`).join("\n"),
       records: [],
       related: back,
@@ -152,7 +156,14 @@ function slotProfileTopics(slot: string, title: string, question: string, profil
       records: p.records ?? [],
       related: back,
     })),
-    { id: rulesRun, title: PROFILE_TITLES.rulesRun, definition: profile.rules_run, records: [], related: back },
+    {
+      id: rulesRun,
+      title: titles.rules_run || OLDER_SERVER_TITLES.rulesRun,
+      // This slot's line first, then the shared body every slot has.
+      definition: [profile.rules_run, profile.rules_run_shared].filter(Boolean).join("\n\n"),
+      records: [],
+      related: back,
+    },
   ];
   return topics;
 }

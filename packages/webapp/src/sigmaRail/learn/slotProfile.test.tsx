@@ -17,7 +17,7 @@ describe("slot profiles as Learn topics (#810)", () => {
   it.each(SLOTS)("%s: What <slot> does links its own topics in teaching order", (slot) => {
     const p = profile(slot);
     const home = content.topics[`slot:${slot}`]!;
-    expect(home.title).toMatch(/^What .+ does$/);
+    expect(home.title).toBe(p.titles!.does);
     expect(home.line).toBe(authoring.slots.find((s) => s.slot === slot)!.question);
     expect(home.definition).toBe(p.does);
     expect(home.fixed).toBeUndefined();
@@ -29,10 +29,12 @@ describe("slot profiles as Learn topics (#810)", () => {
       `slot:${slot}.rules_run`,
     ]);
     for (const id of home.related) expect(content.topics[id]).toBeDefined();
-    expect(content.topics[`slot:${slot}.rules_run`]!.definition).toBe(p.rules_run);
+    const rulesRun = content.topics[`slot:${slot}.rules_run`]!;
+    expect(rulesRun.title).toBe(p.titles!.rules_run);
+    expect(rulesRun.definition).toBe(`${p.rules_run}\n\n${p.rules_run_shared}`);
     // "What your rules can use" names no internal group label (#810 topic list, done when).
     const inputs = content.topics[`slot:${slot}.inputs`]!;
-    expect(inputs.title).toBe("What your rules can use");
+    expect(inputs.title).toBe(p.titles!.inputs);
     expect(inputs.definition).not.toMatch(/\b(Definition|Parameter|Regime|Row|Namespace)\b:/);
   });
 
