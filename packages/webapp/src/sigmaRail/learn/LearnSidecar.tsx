@@ -118,7 +118,7 @@ export function LearnSidecar() {
       onKeyDown={onKeyDown}
       // Beside the page from 900px up; below that a sheet over the page from the right, so the
       // page keeps its width.
-      className="flex w-[22rem] max-w-[40vw] shrink-0 flex-col border-l border-line bg-surface-raised text-[13px] leading-snug text-ink max-[899px]:fixed max-[899px]:inset-y-0 max-[899px]:right-0 max-[899px]:z-40 max-[899px]:max-w-[85vw] max-[899px]:shadow-2xl"
+      className="flex w-[22rem] max-w-[40vw] shrink-0 flex-col border-l border-line bg-surface-raised text-[13px] leading-snug text-ink max-[899px]:fixed max-[899px]:inset-y-0 max-[899px]:right-0 max-[899px]:z-40 max-[899px]:max-w-[85vw] max-[899px]:shadow-2xl max-[639px]:inset-x-0 max-[639px]:w-full max-[639px]:max-w-none"
     >
       <div className="flex items-center gap-1.5 border-b border-line px-3 py-2">
         {/* During a tour its own Back and Next move between explanations. */}

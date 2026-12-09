@@ -131,7 +131,7 @@ export function MembershipAsOfTable({
                   return (
                     <WorkspaceTableHead
                       key={col}
-                      className={cn("sticky top-0 bg-surface px-1 py-0.5 font-normal text-ink-faint", readable && "whitespace-nowrap px-2 py-1.5 font-medium", readable && isNumericColumn(col) && "text-right")}
+                      className={cn("sticky top-0 bg-surface px-1 py-0.5 font-normal text-ink-faint", col === "ticker" && "left-0 z-[2]", readable && "whitespace-nowrap px-2 py-1.5 font-medium", readable && isNumericColumn(col) && "text-right")}
                     >
                       {columnLabel(col)}
                     </WorkspaceTableHead>
@@ -140,7 +140,7 @@ export function MembershipAsOfTable({
                 return (
                   <WorkspaceTableHead
                     key={col}
-                    className={cn("sticky top-0 bg-surface px-1 py-0.5 font-normal", readable && "whitespace-nowrap px-2 py-1.5 font-medium", readable && isNumericColumn(col) && "text-right")}
+                    className={cn("sticky top-0 bg-surface px-1 py-0.5 font-normal", col === "ticker" && "left-0 z-[2]", readable && "whitespace-nowrap px-2 py-1.5 font-medium", readable && isNumericColumn(col) && "text-right")}
                   >
                     <Button
                       type="button"
@@ -178,7 +178,11 @@ export function MembershipAsOfTable({
                 >
                   {columns.map((col) =>
                     col === "ticker" ? (
-                      <WorkspaceTableCell key={col} className={cn("px-1 py-0.5", readable && "whitespace-nowrap px-2 py-1.5")}>
+                      <WorkspaceTableCell
+                        key={col}
+                        // The ticker stays in view while the other columns scroll sideways (#750, phone).
+                        className={cn("sticky left-0 z-[1] bg-surface px-1 py-0.5", selected && "bg-accent-soft", readable && "whitespace-nowrap px-2 py-1.5")}
+                      >
                         <TickerLink
                           ticker={ticker}
                           asOf={tickerLink?.asOf}
