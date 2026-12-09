@@ -130,6 +130,25 @@ describe("Spec content (ADR 0081–0083 shapes)", () => {
     expect(topics["action:set_stop"]).toMatchObject({ title: "Set the stop", definition: "M-set_stop" });
     expect(topics["action:set_stop.price"]).toMatchObject({ title: "Stop price", definition: "M-price", related: ["action:set_stop"] });
   });
+
+  it("reads each slot's question and fixed behaviours from authoring, and makes no topic for a slot it serves none for (ADR 0081)", () => {
+    const authoring = {
+      slots: [
+        { slot: "risk", question: "Q-risk", fixed: [{ id: "f1", text: "T-f1", records: ["0013"] }, { id: "f2", text: "T-f2", records: ["0081", "0013"] }] },
+        { slot: "alpha" },
+      ],
+      fields: [],
+      actions: [],
+    } as unknown as V3Authoring;
+    const { topics } = learnContentFromSpec(specTeachingFromAuthoring(authoring));
+    expect(topics["slot:risk"]).toMatchObject({
+      title: "Risk",
+      line: "Q-risk",
+      fixed: [{ id: "f1", text: "T-f1", records: ["0013"] }, { id: "f2", text: "T-f2", records: ["0081", "0013"] }],
+      records: ["0013", "0081"],
+    });
+    expect(topics["slot:alpha"]).toBeUndefined();
+  });
 });
 
 describe("LearnProvider", () => {

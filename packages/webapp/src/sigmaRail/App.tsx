@@ -27,7 +27,6 @@ import { FieldPickerProvider } from "./components/workbench/FieldPickerProvider"
 import { fetchV3Authoring } from "./api/strategyV3";
 import { LearnProvider } from "./learn/LearnProvider";
 import { LearnSurface } from "./learn/LearnSurface";
-import { slotTeachingFromFacts } from "./components/strategyV3/v3SlotFacts";
 import { learnContentFromSpec, specTeachingFromAuthoring } from "./learn/specContent";
 import { useCommonQuery } from "@sb/webapp-api-client/providers";
 import { chartSearch, stockChartPath, stockFromPath, type ChartOrigin, stockPath, strategyIrIdFromPath, strategyPath, tabForPath, TAB_PATHS } from "./routes";
@@ -176,8 +175,8 @@ function TenantBoundSigmaRailApp() {
 
 /**
  * Learn mode for the whole Studio (#684), remembered per user. Its topics are the Spec text the
- * server serves: today the field and action text of the authoring payload; the glossary and
- * slot facts join when #680, #682 and #656 serve them (ADR 0081–0083). Studio adds none.
+ * server serves on the authoring payload: slot questions and fixed behaviours, and field,
+ * action and namespace text (ADR 0081, 0082). Studio adds none.
  */
 function LearnHost({ children }: { children: ReactNode }) {
   const { data: common } = useCommonQuery();
@@ -188,11 +187,7 @@ function LearnHost({ children }: { children: ReactNode }) {
   const authoringQuery = useQuery({ queryKey: ["strategy-v3-authoring"], queryFn: fetchV3Authoring, staleTime: Infinity });
   const content = useMemo(
     () =>
-      learnContentFromSpec({
-        ...(authoringQuery.data ? specTeachingFromAuthoring(authoringQuery.data) : {}),
-        // Slot topics from the header copy until #656 serves them.
-        slots: slotTeachingFromFacts(),
-      }),
+      learnContentFromSpec(authoringQuery.data ? specTeachingFromAuthoring(authoringQuery.data) : {}),
     [authoringQuery.data],
   );
   return (

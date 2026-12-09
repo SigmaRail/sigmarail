@@ -4,7 +4,6 @@ import { join } from "path";
 import { checkParts } from "../components/strategyV3/V3ExprEditor";
 import { V3StrategyEditor } from "../components/strategyV3/V3StrategyEditor";
 import { documentForEditing, type V3Authoring, type V3Document } from "../components/strategyV3/v3Document";
-import { slotTeachingFromFacts } from "../components/strategyV3/v3SlotFacts";
 import { LearnProvider } from "./LearnProvider";
 import { learnContentFromSpec, specTeachingFromAuthoring } from "./specContent";
 
@@ -14,11 +13,11 @@ const authoring = read<V3Authoring>(join(SPEC, "tests/fixtures/editing/authoring
 const doc = documentForEditing(read<V3Document>(join(SPEC, "examples/v3/trend-template-breakout.json")));
 const exprText = read<Record<string, Record<string, string>>>(join(SPEC, "tests/fixtures/editing/describe-expressions.json"))["trend-template-breakout"]!;
 
-// What the running Studio serves: authoring's field and action text, and the slot topics.
-const SERVED = learnContentFromSpec({ ...specTeachingFromAuthoring(authoring), slots: slotTeachingFromFacts() });
+// What the running Studio serves: authoring's slot, field, action and namespace text.
+const SERVED = learnContentFromSpec(specTeachingFromAuthoring(authoring));
 // Test-only glossary text (ADR 0083's shape), standing in for #682.
 const GLOSSARY = ["slot", "rule", "condition", "action", "priority", "once", "check"].map((id) => ({ id, term: id, definition: `D-${id}`, records: [] }));
-const WITH_GLOSSARY = learnContentFromSpec({ ...specTeachingFromAuthoring(authoring), slots: slotTeachingFromFacts(), glossary: GLOSSARY });
+const WITH_GLOSSARY = learnContentFromSpec({ ...specTeachingFromAuthoring(authoring), glossary: GLOSSARY });
 
 function renderRisk(enabled: boolean, content = WITH_GLOSSARY) {
   return render(

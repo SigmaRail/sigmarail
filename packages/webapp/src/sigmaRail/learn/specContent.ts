@@ -75,7 +75,7 @@ export function learnContentFromSpec(spec: SpecTeaching): LearnContent {
     put({
       id: `slot:${s.slot}`,
       title: s.title,
-      line: s.question,
+      line: s.question || undefined,
       fixed: s.fixed,
       records: s.records ?? [...new Set(s.fixed.flatMap((f) => f.records))],
       related: s.see_also ?? [],
@@ -94,13 +94,31 @@ export function learnContentFromSpec(spec: SpecTeaching): LearnContent {
   return { topics };
 }
 
+/** Plain slot names, kept here until the Spec serves a slot title. */
+const SLOT_TITLES: Record<string, string> = {
+  universe: "Universe",
+  alpha: "Alpha",
+  portfolio: "Portfolio",
+  risk: "Risk",
+  execution: "Execution",
+};
+
 /**
- * The text the authoring payload serves (ADR 0082, #680): each field's, action's, action
- * field's and namespace's `title`, `unit` and `meaning`. An older server without them falls
- * back to the field `description` and the action `doc`.
+ * The text the authoring payload serves: each field's, action's, action field's and
+ * namespace's `title`, `unit` and `meaning` (ADR 0082, #680), and each slot's `question` and
+ * `fixed` behaviours (ADR 0081, #656). An older server without them falls back to the field
+ * `description` and the action `doc`, and a slot it serves no text for gets no topic.
  */
 export function specTeachingFromAuthoring(authoring: V3Authoring): SpecTeaching {
   return {
+    slots: (authoring.slots ?? [])
+      .filter((s) => s.question || s.fixed?.length)
+      .map((s) => ({
+        slot: s.slot,
+        title: SLOT_TITLES[s.slot] ?? s.slot,
+        question: s.question ?? "",
+        fixed: (s.fixed ?? []).map((f) => ({ id: f.id, text: f.text, records: f.records })),
+      })),
     namespaces: (authoring.namespaces ?? []).map((n) => ({ ns: n.ns, title: n.title, meaning: n.meaning })),
     fields: authoring.fields.map((f) => ({
       ns: f.ns,
