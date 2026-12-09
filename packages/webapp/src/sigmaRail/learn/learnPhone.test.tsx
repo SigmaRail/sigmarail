@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { useState } from "react";
+import { StrictMode, useState } from "react";
 import { Learnable } from "./Learnable";
 import { LearnButton } from "./LearnButton";
 import { LearnProvider, useLearn } from "./LearnProvider";
@@ -380,5 +380,26 @@ describe("crossing 900px (#849 item 17)", () => {
     setNarrow(false);
     expect(within(screen.getByTestId("learn-sidecar")).getByRole("heading", { name: "Once" })).toBeInTheDocument();
     expectClean();
+  });
+});
+
+describe("crossing into a tour on a phone, with React's development double mount (#849 review)", () => {
+  it("wide → narrow mid-tour opens one sheet that stays open", async () => {
+    narrow = false;
+    render(
+      <StrictMode>
+        <Harness />
+      </StrictMode>,
+    );
+    fireEvent.click(learnButton());
+    fireEvent.click(within(screen.getByTestId("learn-sidecar")).getByRole("button", { name: /Take the tour|Resume tour/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    setNarrow(true);
+    // Past the task in which an unmounted modal pops its history entry.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(screen.getByRole("dialog", { name: "Priority" })).toHaveTextContent("Step 2 of 3");
+    expect(modalEntry()).toBeDefined();
+    act(() => void window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state })));
+    expect(modal()).not.toBeNull();
   });
 });

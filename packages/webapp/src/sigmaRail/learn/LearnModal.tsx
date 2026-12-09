@@ -172,10 +172,10 @@ export function LearnModal() {
             </p>
           ) : (
             <>
-              <button type="button" className={navButton} onClick={learn.back} disabled={!learn.canBack} aria-label="Back to the previous explanation">
+              <button type="button" className={cn(navButton, "h-11 w-11 justify-center px-0")} onClick={learn.back} disabled={!learn.canBack} aria-label="Back to the previous explanation">
                 ←
               </button>
-              <button type="button" className={navButton} onClick={learn.forward} disabled={!learn.canForward} aria-label="Forward to the next explanation">
+              <button type="button" className={cn(navButton, "h-11 w-11 justify-center px-0")} onClick={learn.forward} disabled={!learn.canForward} aria-label="Forward to the next explanation">
                 →
               </button>
             </>
