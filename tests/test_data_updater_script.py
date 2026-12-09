@@ -17,19 +17,26 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 DOCKER_STUB = r"""#!/usr/bin/env bash
-# Records each call; a compose call also records the build context it was given.
+# Records each compose call and the build context it was given. STUB_BUSY reports a running
+# populate; STUB_BUSY_AFTER_BUILD does so only once a compose build has run; STUB_FAIL_BUILD
+# makes compose build fail; STUB_RUNNING_REV is the scheduled container's revision label.
 log="$STUB_LOG"
+built="$STUB_LOG.built"
+busy() { [[ -n "${STUB_BUSY:-}" ]] || { [[ -n "${STUB_BUSY_AFTER_BUILD:-}" ]] && [[ -e "$built" ]]; }; }
 case "$1" in
   ps)
-    [[ -n "${STUB_BUSY:-}" ]] && echo stubcontainer
+    if busy || [[ -n "${STUB_RUNNING_REV:-}" ]]; then echo stubcontainer; fi
     exit 0 ;;
   exec)
-    [[ -n "${STUB_BUSY:-}" ]] && echo "4242 python -m sigmarail.populate --metrics relative-strength"
+    busy && echo "4242 python -m sigmarail.populate --metrics relative-strength"
+    exit 0 ;;
+  inspect)
+    echo "${STUB_RUNNING_REV:-}"
     exit 0 ;;
   compose)
     shift
     file=""; prev=""
-    for a in "$@"; do [[ "$prev" == "-f" ]] && file="$a"; prev="$a"; done
+    for a in "$@"; do [[ "$prev" == "-f" && -z "$file" ]] && file="$a"; prev="$a"; done  # the first -f: the Compose file
     ctx="$(cd "$(dirname "$file")/.." && pwd)"
     {
       echo "compose $*"
@@ -38,6 +45,10 @@ case "$1" in
       echo "marker=$(cat "$ctx/MARKER" 2>/dev/null)"
       echo "untracked=$([[ -e "$ctx/untracked.txt" ]] && echo yes || echo no)"
     } >> "$log"
+    if [[ " $* " == *" build data-updater"* ]]; then
+      [[ -n "${STUB_FAIL_BUILD:-}" ]] && exit 17
+      touch "$built"
+    fi
     exit 0 ;;
 esac
 echo "docker $*" >> "$log"
@@ -183,3 +194,54 @@ def test_an_unknown_revision_is_refused(repo):
     result = _run(repo, "build", SIGMARAIL_BUILD_REVISION="not-a-commit")
     assert result.returncode == 2
     assert _compose_calls(repo) == []
+
+
+@pytest.mark.parametrize("command", ["build", "up"])
+def test_a_failed_fetch_stops_before_any_build(repo, command):
+    _git(repo["work"], "remote", "set-url", "origin", str(repo["work"].parent / "missing.git"))
+    result = _run(repo, command)
+    assert result.returncode == 1
+    assert "Could not fetch origin/main" in result.stderr
+    assert _compose_calls(repo) == []
+
+
+@pytest.mark.parametrize("command", ["build", "up"])
+def test_a_failed_build_removes_the_export_and_never_recreates(repo, command):
+    result = _run(repo, command, STUB_FAIL_BUILD="1")
+    assert result.returncode == 17
+    assert [c["args"].split(" data-updater")[0].rsplit(" ", 1)[-1] for c in _compose_calls(repo)] == ["build"]
+    assert list(repo["tmp"].iterdir()) == [], "the export is removed after a failed build"
+
+
+def test_up_checks_again_after_the_build_and_keeps_the_old_container(repo):
+    """A job that starts during the build must not be killed by recreating the container."""
+    result = _run(repo, "up", STUB_BUSY_AFTER_BUILD="1")
+    assert result.returncode == 3
+    calls = _compose_calls(repo)
+    assert len(calls) == 1 and " build data-updater" in calls[0]["args"]
+    assert list(repo["tmp"].iterdir()) == []
+
+
+def test_run_uses_the_work_folder_compose_and_the_running_revision(repo):
+    result = _run(repo, "run", STUB_RUNNING_REV="abc1234")
+    assert result.returncode == 0, result.stderr
+    (call,) = _compose_calls(repo)
+    assert "run --rm --no-deps data-updater" in call["args"]
+    assert call["file"] == str(repo["work"] / "deploy" / "compose.primary.yml")
+    assert call["revision"] == "abc1234"
+
+
+def test_run_without_a_scheduled_container_says_unknown(repo):
+    result = _run(repo, "run")
+    assert result.returncode == 0, result.stderr
+    assert _compose_calls(repo)[0]["revision"] == "unknown"
+
+
+@pytest.mark.parametrize("command, step", [("stop", "stop data-updater"), ("status", "ps data-updater")])
+def test_stop_and_status_use_the_work_folder_compose_and_export_nothing(repo, command, step):
+    result = _run(repo, command)
+    assert result.returncode == 0, result.stderr
+    calls = _compose_calls(repo)
+    assert any(step in c["args"] for c in calls)
+    assert all(c["file"] == str(repo["work"] / "deploy" / "compose.primary.yml") for c in calls)
+    assert list(repo["tmp"].iterdir()) == []

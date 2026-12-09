@@ -33,7 +33,8 @@ up      Build from a clean export of origin/main and start the single scheduled 
 stop    Stop and remove only the updater container; preserve its data volume.
 status  Show the updater container state.
 logs    Follow the updater's Docker logs.
-run     Run one immediate production update (requires acknowledgement).
+run     Run one immediate production update (requires acknowledgement), in the image
+        the scheduled updater runs, stamped with its revision.
 hold    Keep the updater from being recreated, stopped or run until release (for a multi-step job).
 release Remove the hold.
 build   Build the updater image from a clean export of origin/main without starting it.
@@ -137,14 +138,31 @@ export_main() {
   EXPORT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/sigmarail-data-updater-main.XXXXXX")"
   trap 'rm -rf "$EXPORT_DIR"' EXIT
   git -C "$REPO_ROOT" archive --format=tar "$rev" | tar -x -C "$EXPORT_DIR"
-  # The short form, as deploy-on-merge labels every service.
-  export SIGMARAIL_BUILD_REVISION="$(git -C "$REPO_ROOT" rev-parse --short=7 "$rev")"
+  # The short form, as deploy-on-merge labels every service. Assigned apart from the export
+  # so that a failed rev-parse stops the script (set -e) instead of stamping an empty revision.
+  local short
+  short="$(git -C "$REPO_ROOT" rev-parse --short=7 "$rev")"
+  export SIGMARAIL_BUILD_REVISION="$short"
   MAIN_COMPOSE="$EXPORT_DIR/deploy/compose.primary.yml"
   echo "Building the updater from origin/main $rev (clean export)."
 }
 
 compose_main() {
   docker compose --project-directory "$EXPORT_DIR/deploy" -f "$MAIN_COMPOSE" --profile data-update "$@"
+}
+
+# The revision of the image the scheduled updater runs, from its container label; `run` starts
+# its one-off container from that image, so it carries the same stamp. "unknown" without one.
+running_revision() {
+  local id rev=""
+  id="$(docker ps -q \
+      --filter label=com.docker.compose.project=sigmarail \
+      --filter label=com.docker.compose.service=data-updater \
+      --filter label=com.docker.compose.oneoff=False | head -1)"
+  if [[ -n "$id" ]]; then
+    rev="$(docker inspect "$id" --format '{{index .Config.Labels "org.sigmarail.source.revision"}}' 2>/dev/null || true)"
+  fi
+  echo "${rev:-unknown}"
 }
 
 # List SigmaRail load/populate processes in any data-updater container (the scheduler or
@@ -207,6 +225,9 @@ case "${1:-}" in
   run)
     refuse_if_busy "start another update"
     load_keychain_secrets
+    # run builds nothing: it uses the image `up` built from origin/main, so it takes that revision.
+    SIGMARAIL_BUILD_REVISION="$(running_revision)"
+    export SIGMARAIL_BUILD_REVISION
     compose run --rm --no-deps data-updater /app/scripts/daily-update.sh
     ;;
   build)
