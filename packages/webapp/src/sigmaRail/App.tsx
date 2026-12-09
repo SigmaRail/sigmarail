@@ -30,7 +30,7 @@ import { exampleRunThatLoads } from "./learn/exampleRun";
 import { LearnProvider, useLearn } from "./learn/LearnProvider";
 import { LearnSurface } from "./learn/LearnSurface";
 import { learnContentFromSpec, specTeachingFromAuthoring } from "./learn/specContent";
-import { EXAMPLE_WALK_STRATEGY, exampleWalkTour, toursWithText } from "./learn/tours";
+import { EXAMPLE_WALK_STRATEGY, exampleWalkTours } from "./learn/tours";
 import { useCommonQuery } from "@sb/webapp-api-client/providers";
 import { backtestRunPath, chartSearch, stockChartPath, stockFromPath, type ChartOrigin, stockPath, strategyIrIdFromPath, strategyPath, tabForPath, TAB_PATHS } from "./routes";
 import { buildScreenerSearch, readScreenerState } from "./lib/screenerUrl";
@@ -181,7 +181,8 @@ function TenantBoundSigmaRailApp() {
  * server serves: slot questions and fixed behaviours, and field, action and namespace text on
  * the authoring payload (ADR 0081, 0082), and the glossary (ADR 0083). Studio adds none.
  * The example walk tour (#715 C2) keeps only the steps whose topic has served text, and ends at
- * Execution when the example strategy has no run to show.
+ * Execution when the example strategy has no run to show. It is offered once that text and the
+ * run lookup have settled, so its steps are the same on every page (#848).
  */
 function LearnHost({ children }: { children: ReactNode }) {
   const { data: common } = useCommonQuery();
@@ -211,18 +212,27 @@ function LearnHost({ children }: { children: ReactNode }) {
       }),
     [authoringQuery.data, glossaryQuery.data],
   );
+  // The walk waits for its text and its run lookup, so every page builds the same steps (#848).
+  const walkSettled =
+    authoringQuery.status !== "pending" &&
+    glossaryQuery.status !== "pending" &&
+    // With no user the run is never looked up, so there is nothing to wait for.
+    (userId == null || exampleRunQuery.status !== "pending");
   const tours = useMemo(() => {
     const at = (path: string) => withLocalePath(generateLocalePath, path);
     const strategy = strategyPath(EXAMPLE_WALK_STRATEGY);
     const runId = exampleRunQuery.data;
-    const tour = exampleWalkTour({
-      home: at(`${strategy}?slot=universe`),
-      strategy: (tab) => at(`${strategy}?slot=${tab}`),
-      results: runId ? at(backtestRunPath(runId, "overview")) : undefined,
-      trades: runId ? at(backtestRunPath(runId, "trades")) : undefined,
-    });
-    return toursWithText([tour], content);
-  }, [content, exampleRunQuery.data, generateLocalePath]);
+    return exampleWalkTours(
+      {
+        home: at(`${strategy}?slot=universe`),
+        strategy: (tab) => at(`${strategy}?slot=${tab}`),
+        results: runId ? at(backtestRunPath(runId, "overview")) : undefined,
+        trades: runId ? at(backtestRunPath(runId, "trades")) : undefined,
+      },
+      content,
+      walkSettled,
+    );
+  }, [content, exampleRunQuery.data, generateLocalePath, walkSettled]);
   return (
     <LearnProvider content={content} tours={tours} userId={userId} userPending={userPending} route={`${location.pathname}${location.search}`} navigate={navigate}>
       <LearnOnReporter onChange={setLearnOn} />
