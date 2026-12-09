@@ -207,12 +207,10 @@ test('6. the Universe tab: the query with its counts, the rules, membership over
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expectStatus(page, 'Saved · runnable');
   const added = await getStrategy(page, irId);
-  expect(Object.keys((added.spec.universe as { query: { fields: object } }).query.fields)).toEqual([
-    'ticker',
-    'rs_rating',
-    'price_above_sma200d',
-    'adv20_dollar',
-  ]);
+  // The stored spec is jsonb, which doesn't keep key order: compare the set of fields.
+  expect(Object.keys((added.spec.universe as { query: { fields: object } }).query.fields).sort()).toEqual(
+    ['adv20_dollar', 'price_above_sma200d', 'rs_rating', 'ticker'],
+  );
   await rows.locator('[data-column-menu="adv20_dollar"]').click();
   await page.getByRole('menuitem', { name: 'Remove column' }).click();
   await expect(rows.locator('[data-column-menu="adv20_dollar"]')).toHaveCount(0);
