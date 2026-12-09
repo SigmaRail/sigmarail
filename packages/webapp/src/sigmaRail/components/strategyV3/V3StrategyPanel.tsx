@@ -24,6 +24,7 @@ import {
   submitBacktest,
 } from "../../api/backtests";
 import { firstProblemTab, lastRunSettings, type LastRunSettings } from "../../lib/strategyRun";
+import { readLastStrategy, writeLastStrategy } from "../../lib/lastStrategy";
 import { fetchV3Authoring, validateV3Document } from "../../api/strategyV3";
 import { screenToV3Query } from "../../lib/screenToV3Query";
 import type { BacktestSpecSummary, ScreenHandoff, StrategyLastSaved } from "../../types";
@@ -115,7 +116,9 @@ export type V3StrategyPanelProps = {
   initialSpec?: BacktestSpecSummary | null;
   /** From `/strategies/:irId`. */
   routeStrategyIrId?: string | null;
-  /** Update the address bar when opening or saving a strategy. */
+  /** A saved strategy whose document starts a new, unsaved draft (Start from the worked example, #715 C1). */
+  draftFrom?: string | null;
+  /** Update the address bar when opening or saving a strategy; `null` starts a new draft. */
   onNavigateStrategy?: (irId: string | null) => void;
   /** A screen sent from Screens → Use in strategy (issue #429). */
   screenHandoff?: ScreenHandoff | null;
@@ -138,6 +141,7 @@ type PendingScreen = { name: string; query: V3Query; mode: "auto" | "ask" | "new
 export function V3StrategyPanel({
   initialSpec,
   routeStrategyIrId,
+  draftFrom,
   onNavigateStrategy,
   screenHandoff,
   onScreenHandoffDone,
@@ -229,9 +233,33 @@ export function V3StrategyPanel({
     }
   }, []);
 
-  // Load from the address bar, or start a new version 3 draft.
+  // Load from the address bar, or start a new version 3 draft: blank, or from a saved strategy's document.
   useEffect(() => {
     const id = (routeStrategyIrId || initialSpec?.ir_id || "").trim();
+    if (!id && draftFrom) {
+      let cancelled = false;
+      setLoadingId(draftFrom);
+      setLoadError(null);
+      void fetchBacktestSpecDetail(draftFrom)
+        .then((detail) => {
+          if (cancelled) return;
+          applyDetail(null);
+          const spec = (detail as unknown as Detail).spec;
+          if (!isV3Document(spec)) throw new Error("The worked example isn't a version 3 strategy");
+          // Unsaved until Save, which gives it its own id; the example itself is never changed.
+          setDoc(documentForEditing(spec));
+          setDraftOffer(null);
+        })
+        .catch((err: unknown) => {
+          if (!cancelled) setLoadError(err ?? new Error("Could not load the worked example"));
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingId(null);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
     if (!id) {
       applyDetail(null);
       return;
@@ -244,7 +272,10 @@ export function V3StrategyPanel({
         if (!cancelled) applyDetail(detail as unknown as Detail);
       })
       .catch((err: unknown) => {
-        if (!cancelled) setLoadError(err ?? new Error("Could not load the strategy"));
+        if (cancelled) return;
+        setLoadError(err ?? new Error("Could not load the strategy"));
+        // A strategy that no longer opens isn't reopened next time.
+        if (readLastStrategy() === id) writeLastStrategy(null);
       })
       .finally(() => {
         if (!cancelled) setLoadingId(null);
@@ -252,7 +283,12 @@ export function V3StrategyPanel({
     return () => {
       cancelled = true;
     };
-  }, [routeStrategyIrId, initialSpec?.ir_id, applyDetail, loadAttempt]);
+  }, [routeStrategyIrId, initialSpec?.ir_id, draftFrom, applyDetail, loadAttempt]);
+
+  // Strategies reopens the strategy last opened here (#715 C1).
+  useEffect(() => {
+    if (loaded?.ir_id) writeLastStrategy(loaded.ir_id);
+  }, [loaded?.ir_id]);
 
   const savedDoc = useMemo(() => (doc ? documentForSave(doc) : null), [doc]);
   const isNew = !loaded?.ir_id;

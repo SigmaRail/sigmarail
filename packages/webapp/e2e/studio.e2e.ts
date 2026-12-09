@@ -6,7 +6,8 @@ import { example, openStrategies, saveStrategy, signIn } from './support';
 test('a user signs in and reaches the Strategies page', async ({ page }) => {
   await signIn(page);
   await openStrategies(page);
-  await expect(page.getByRole('tab', { name: 'Universe' })).toBeVisible();
+  // A fresh browser has no strategy to reopen, so Strategies offers a start (#715 C1).
+  await expect(page.getByTestId('strategies-empty')).toBeVisible();
 });
 
 // A version 3 example saved through the API is listed in Studio. This is the
@@ -16,7 +17,6 @@ test('an example strategy saved through the API appears in Studio', async ({ pag
   const doc = example('liquid-rs-leaders');
   await saveStrategy(page, 'e2e-liquid-rs-leaders', 'E2E liquid RS leaders', doc);
   await openStrategies(page);
-  await page.getByRole('button', { name: 'More actions' }).click();
-  await page.getByRole('menuitem', { name: 'Strategy library' }).click();
+  await page.getByRole('button', { name: 'Open a saved strategy from the library' }).click();
   await expect(page.getByText('E2E liquid RS leaders').first()).toBeVisible();
 });

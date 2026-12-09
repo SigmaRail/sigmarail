@@ -18,6 +18,7 @@ import { ApiError as HttpApiError, SERVER_TIMEOUT } from "../../api/httpErrors";
 import { RequestPending, SLOW_REQUEST_MS } from "../RequestState";
 import { DRAFT_WRITE_MS, V3StrategyPanel } from "./V3StrategyPanel";
 import { draftKey, readDraft, TAB_ID, writeDraft, type V3Draft } from "./v3Draft";
+import { readLastStrategy, writeLastStrategy } from "../../lib/lastStrategy";
 import { blankV3Document, documentForEditing, documentForSave, type V3Authoring, type V3Document } from "./v3Document";
 
 jest.mock("../../api/backtests", () => ({
@@ -51,13 +52,13 @@ const validate = validateV3Document as jest.Mock;
 
 const SAVED = { ir_id: "strat-1", title: example.name, schema_status: "v3", spec: example, ir_content_hash: "h1" };
 
-function renderPanel(routeStrategyIrId: string | null = null) {
+function renderPanel(routeStrategyIrId: string | null = null, draftFrom: string | null = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onNavigateStrategy = jest.fn();
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <V3StrategyPanel routeStrategyIrId={routeStrategyIrId} onNavigateStrategy={onNavigateStrategy} />
+        <V3StrategyPanel routeStrategyIrId={routeStrategyIrId} draftFrom={draftFrom} onNavigateStrategy={onNavigateStrategy} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -74,6 +75,30 @@ beforeEach(() => {
   head.mockResolvedValue({ ir_id: "strat-1", ir_content_hash: "h1" });
   detail.mockResolvedValue(SAVED);
   (fetchBacktestRuns as jest.Mock).mockResolvedValue([]);
+});
+
+describe("V3StrategyPanel: opening Strategies (#715 C1)", () => {
+  it("remembers the strategy it opened, so Strategies reopens it", async () => {
+    renderPanel("strat-1");
+    await nameInput();
+    await waitFor(() => expect(readLastStrategy()).toBe("strat-1"));
+  });
+
+  it("forgets a remembered strategy that no longer opens", async () => {
+    writeLastStrategy("gone");
+    detail.mockRejectedValue(new Error("not found"));
+    renderPanel("gone");
+    await waitFor(() => expect(readLastStrategy()).toBeNull());
+  });
+
+  it("starts an unsaved draft from the worked example, leaving the example unchanged", async () => {
+    renderPanel(null, "trend-template-breakout");
+    expect((await nameInput()).value).toBe(example.name);
+    expect(detail).toHaveBeenCalledWith("trend-template-breakout");
+    expect(screen.getByText("Draft")).toBeTruthy();
+    expect(save).not.toHaveBeenCalled();
+    expect(readLastStrategy()).toBeNull();
+  });
 });
 
 describe("V3StrategyPanel header (issue #419)", () => {

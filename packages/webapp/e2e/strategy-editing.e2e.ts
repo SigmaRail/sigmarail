@@ -27,8 +27,7 @@ test('1. build pullback-in-uptrend in Studio until it is runnable, and save it u
   test.setTimeout(240_000);
   const doc = example('pullback-in-uptrend');
   await openStrategies(page);
-  await page.getByRole('button', { name: 'More actions' }).click();
-  await page.getByRole('menuitem', { name: 'New strategy' }).click();
+  await page.getByRole('button', { name: 'New blank strategy' }).click();
   await expectStatus(page, /^Not runnable: \d+ problems?$/);
 
   await buildDocument(page, doc);
