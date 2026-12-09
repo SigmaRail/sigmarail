@@ -21,7 +21,7 @@ Studio should explain what each of the five slots is for and show each rule's co
 
 Each slot panel has the same parts, top to bottom:
 
-1. **Header** (ADR 0054 rule 1). It shows the slot's question, the namespaces its rules read, what it produces, and what happens when no rule matches, all from `GetSigmaRailStrategyAuthoring.slots`. For example, Universe asks "Which stocks are eligible today?", reads `row`, `param`, `def` and `mkt`, produces members, and leaves a symbol out when no rule matches.
+1. **Header** (ADR 0054 rule 1). It shows the slot's question, the namespaces its rules read, what it produces, and what happens when no rule matches, all from `GetSigmaRailStrategyAuthoring.slots`. For example, Universe asks "Which stocks are eligible today?", reads `row`, `param`, `def` and `mkt`, produces members, and leaves a symbol out when no rule matches. Under the question, once ADR 0090 is built, the slot's profile: Does, Inputs, Capabilities and Outputs.
 2. **Requirements** (rule 4). One line per requirement, either met or missing:
    - A missing `run` requirement is red, says "blocks runs", and links to its diagnostic.
    - A missing `coverage` requirement is grey and states only what is absent, for example "No price floor on `closeunadj` (ADR 0020)". It never suggests a method.
