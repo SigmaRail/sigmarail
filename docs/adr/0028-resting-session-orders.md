@@ -3,6 +3,7 @@
 - **Status:** Accepted (2026-11-30, #90)
 - **Date:** 2026-11-30
 - **Amended:** 2026-12-09 (#807, #781), rule 6, live: a sale that would close the position is sent only after the broker confirms the attached stop's cancel. If the broker reports that the stop filled instead, the sale isn't sent and the trace records `stop_filled_first`. This closes the live double sale of #807, where a market exit and a stop whose cancel was still pending both filled at the open. It doesn't close #781's gap (no stop while a full sell limit rests); a one-cancels-other pair for that, and an attached take-profit (#767), are LATER until the live brokerage's OCO support is confirmed. A clarification of how rule 6 cancels; accepted by the Lead 2026-12-09 (ADR 0065 rule 8)
+- **Amended:** 2026-12-09 (#769), rule 4, the attached stop in the entry bar: the order is unknown only when the entry is a buy `stop` or `stop_limit` filled during the session. A buy `limit` filled during the session is certain to come first, because the price falls through the limit before it can reach a stop below it (an attached stop at or above the limit is marketable once the entry fills), so the stop fills as a known fill, not an assumed one. The fill price doesn't change; only the label, and with it the report's count of assumed fills and the P&L they account for. Need: the #769 proof, where 8 of run X2's fills were wrongly counted as assumed, which overstates the report's assumed-fill P&L. The build changes `attached_stop_in_entry_bar` (`fills.py`) to know the entry's order type, with its docstring and a test. A correction of a label, narrowing "assumed" to rule 4's own test of an unknown order; accepted by the Lead 2026-12-09 (ADR 0065 rule 8)
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.6 (Execution). Extends 0015; keeps 0011's daily decisions.
 
 ## Decision
@@ -23,7 +24,7 @@
    - **Buy `stop`:** fills when high ≥ `stop`, at max(open, `stop`).
    - **Buy `stop_limit`:** does not fill when open > `limit`. Otherwise it fills as a `stop`.
    - **`limit` with session `day`:** a buy fills when low ≤ `limit`, at min(open, `limit`). A sell fills when high ≥ `limit`, at max(open, `limit`).
-   - **Attached stop in the entry bar:** when the entry fills at the open, or the bar closes below the stop, the stop fills. When the entry fills during the session and the bar's low reaches the stop but its close does not, the order is unknown, and the stop is assumed to fill.
+   - **Attached stop in the entry bar:** when the entry fills at the open, or the bar closes below the stop, the stop fills. When a buy `limit` entry fills during the session and the bar's low reaches the stop, the entry came first, so the stop fills as a known fill. When a buy `stop` or `stop_limit` entry fills during the session and the bar's low reaches the stop but its close does not, the order is unknown, and the stop is assumed to fill (amended 2026-12-09).
    - **Sell stop and sell limit in one bar:** the order is unknown, and the stop is assumed to fill first.
 
    Stated costs and slippage (0007) apply on top of these prices. The trace flags every assumed fill. The backtest report shows how many there were and the P&L they account for.
