@@ -1185,7 +1185,7 @@ export function V3StrategyPanel({
         onClose={() => setLibraryOpen(false)}
         onSelectSpec={(spec) => {
           if (spec.catalog_template_id || spec.schema_status !== "v3") {
-            setError("Only version 3 strategies can be opened here; schema 2 items are read-only (ADR 0025).");
+            setError("Only version 3 strategies can be opened here; schema 2 items are read-only.");
             return;
           }
           if (spec.ir_id) onNavigateStrategy?.(spec.ir_id);
@@ -1196,7 +1196,7 @@ export function V3StrategyPanel({
             try {
               const detail = spec.ir_id ? await fetchBacktestSpecDetail(spec.ir_id) : null;
               if (!detail || detail.schema_status !== "v3" || !isV3Document(detail.spec)) {
-                setError("Only version 3 strategies can be copied (ADR 0025).");
+                setError("Only version 3 strategies can be copied.");
                 return;
               }
               const newId = newStrategyIrId();

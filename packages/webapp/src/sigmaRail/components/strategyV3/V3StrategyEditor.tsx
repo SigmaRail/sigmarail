@@ -179,7 +179,7 @@ export function V3StrategyEditor({
           {"rules" in doc.risk ? (
             <>
               <p className="text-[11px] text-ink-muted">
-                Stops are raw traded prices. Execution enforces them only through a rule you write (ADR 0015).
+                Stops are raw traded prices. Execution enforces them only through a rule you write.
               </p>
               {rulesEditor("risk")}
             </>
@@ -481,7 +481,7 @@ function AllocationEditor({
       <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">Allocation</h3>
       <p className="text-[11px] text-ink-muted">
         Turns desired targets into final targets: holdings first, then new candidates in this order while the
-        limits allow. Every field is required; there are no defaults (ADR 0013).
+        limits allow. Every field is required; there are no defaults.
       </p>
       <Learnable topic="model:allocation.order_by" value={orderValue(allocation.order_by, view?.descriptions ?? {}, "portfolio.allocation.order_by")}>
       <div>
@@ -571,7 +571,7 @@ function SettingsEditor({
           value={doc.schedule.minutes}
           onChange={(e) => onChange({ ...doc, schedule: { ...doc.schedule, minutes: Number(e.target.value) } })}
         />
-        <span className="text-[11px] text-ink-muted">minutes before the open, on the prior session&apos;s data (ADR 0015)</span>
+        <span className="text-[11px] text-ink-muted">minutes before the open, on the prior session&apos;s data</span>
       </label>
       </Learnable>
 
