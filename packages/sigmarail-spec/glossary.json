@@ -677,7 +677,7 @@
     {
       "id": "trade",
       "term": "Trade",
-      "definition": "A trade runs from the first buy until the position is flat again; buying more joins it, and a partial sale leaves it open. A trade's profit is before commission (slippage is already in its prices); the run's commission total is shown separately.",
+      "definition": "A closed trade, as the trades table and the Trades count show it, is LEAN's: each sale that reduces a position closes one trade for each purchase it sells from, oldest purchase first. A partial sale closes a trade, and the shares left stay open. A trade's profit is before commission (slippage is already in its prices); the run's commission total is shown separately. The by-setup win rates count SigmaRail's own trades instead, which run from the first buy until the position is flat, so there a partial sale doesn't close one.",
       "records": [
         "0089"
       ],
@@ -685,8 +685,7 @@
       "see_also": [
         "why",
         "order"
-      ],
-      "example": "RGC: one buy of 113 shares, closed by two sales: one trade."
+      ]
     },
     {
       "id": "why",
