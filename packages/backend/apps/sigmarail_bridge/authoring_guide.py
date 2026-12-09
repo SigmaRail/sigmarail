@@ -40,7 +40,7 @@ MINIMAL_DOCUMENT: dict[str, Any] = {
     "name": "Hold SPY above its 200-day average",
     "params": {"weight": {"type": "number", "value": 0.95, "min": 0.1, "max": 1.0}},
     "defs": {},
-    "schedule": {"decide": "before_open", "minutes": 30},
+    "schedule": {"decide": "at_close"},
     "universe": {
         "query": {
             "type": "query",
@@ -86,8 +86,8 @@ MINIMAL_DOCUMENT: dict[str, Any] = {
     },
     "risk": {"mode": "none"},
     "execution": {
-        "rules": [{"id": "e1", "label": "Market order at the open", "when": {"type": "lit", "value": True},
-                   "then": [{"type": "order", "order_type": "market", "session": "open"}]}],
+        "rules": [{"id": "e1", "label": "Market order at the close", "when": {"type": "lit", "value": True},
+                   "then": [{"type": "order", "order_type": "market", "session": "close"}]}],
     },
 }
 
@@ -136,7 +136,9 @@ def guide() -> dict[str, Any]:
             "params": {"literal": "{<name>: {type: number|bool|string, value, min?, max?}}; {} for none. "
                                   "Read as {type: ref, ns: param, field: <name>}."},
             "defs": {"expr": "{<name>: expression}; {} for none. Read as {type: ref, ns: def, field: <name>}."},
-            "schedule": {"literal": "{decide: before_open, minutes: 1 to 360}"},
+            "schedule": {"literal": "{decide: at_close} (Trade at the close: decide on the session's close; "
+                                    "a market order at the close fills at it) or {decide: before_open, minutes: 30} "
+                                    "(Trade at the open: decide on the prior close; market orders fill at the open)"},
             "universe.query": {
                 "literal": "{type: query, version: 3, from: screener, fields, where?, order_by?, limit?}",
                 "fields": {"expr": "{<name>: expression}, 1 to 200 entries, each name lowercase letters, digits "

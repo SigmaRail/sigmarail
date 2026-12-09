@@ -1,4 +1,4 @@
-# List backtest runs visible to the selected tenant, optionally filtered to a visible strategy. Use the returned run IDs with GetSigmaRailBacktestReport or CompareSigmaRailBacktests; ownership is enforced before analytical artifacts are accessed.
+# List backtest runs visible to the selected tenant, optionally filtered to a visible strategy, each with its document's schedule (Trade at the open or Trade at the close). Use the returned run IDs with GetSigmaRailBacktestReport or CompareSigmaRailBacktests; ownership is enforced before analytical artifacts are accessed.
 query ListSigmaRailBacktestRuns($tenantId: ID!, $irId: String, $limit: Int) {
   sigmarailBacktestRuns(tenantId: $tenantId, irId: $irId, limit: $limit)
 }

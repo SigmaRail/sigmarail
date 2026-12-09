@@ -24,7 +24,7 @@ from apps.sigmarail_bridge.models import (
     WorkspaceStrategyReference,
 )
 
-from .v3_examples import example
+from .v3_examples import at_the_open, example
 
 pytestmark = pytest.mark.django_db
 
@@ -77,7 +77,7 @@ def client(user, tenant, tenant_membership_factory):
 @pytest.fixture
 def saved(client):
     """A saved version 3 strategy and a finished approval run on its first revision."""
-    document = example(LEADERS)
+    document = at_the_open(example(LEADERS))  # live runs Trade at the open only (ADR 0096 rule 7)
     created = client.post("/api/backtests/specs", {"ir_id": "leaders", "title": "Leaders", "spec": document},
                           format="json")
     assert created.status_code == 201, created.json()
@@ -255,5 +255,18 @@ def test_a_warehouse_failure_registers_no_deployment(client, saved):
     fake.query = outage
     response = _deploy(client, fake)
     assert response.status_code == 502
+    assert fake.inserts == []
+    assert not WorkspaceDeploymentReference.objects.exists()
+
+
+def test_a_strategy_that_trades_at_the_close_is_refused_live(client, saved):
+    """ADR 0096 rule 7: live at the close isn't built, so the gate refuses before registering."""
+    run = WorkspaceBacktestReference.objects.get(run_id="approval")
+    run.strategy_snapshot = {**run.strategy_snapshot, "schedule": {"decide": "at_close"}}
+    run.save()
+    fake = FakeClickHouse({"approval": _run_row("approval", saved.first_hash)})
+    response = _deploy(client, fake)
+    assert response.status_code == 400
+    assert response.json()["code"] == "live_schedule_not_built"
     assert fake.inserts == []
     assert not WorkspaceDeploymentReference.objects.exists()

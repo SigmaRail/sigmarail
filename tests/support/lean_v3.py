@@ -31,6 +31,18 @@ from sigmarail_studio_mcp.backtest_runner.project_staging import stage_lean_proj
 PRICE_COLUMNS = ("ticker", "date", "open", "high", "low", "close", "volume", "closeadj", "closeunadj")
 
 
+def trade_at_the_open(doc: dict[str, Any]) -> dict[str, Any]:
+    """The document under schedule.decide before_open, its market orders at the close moved to
+    the open: the examples trade at the close (ADR 0096), and these LEAN cases were written for
+    the decision before the open (ADR 0015)."""
+    doc["schedule"] = {"decide": "before_open", "minutes": 30}
+    for rule in doc["execution"]["rules"]:
+        for action in rule["then"]:
+            if action.get("type") == "order" and action.get("session") == "close":
+                action["session"] = "open"
+    return doc
+
+
 def clickhouse(ch: Mapping[str, Any], sql: str) -> str:
     response = requests.post(
         f"http://127.0.0.1:{ch['http_port']}/",

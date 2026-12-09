@@ -8,8 +8,7 @@
     {
       "op": "set_schedule",
       "value": {
-        "decide": "before_open",
-        "minutes": 30
+        "decide": "at_close"
       }
     },
     {
@@ -313,7 +312,7 @@
       "slot": "execution",
       "rule": {
         "id": "e1",
-        "label": "Market on open",
+        "label": "Market on close",
         "when": {
           "type": "lit",
           "value": true
@@ -322,7 +321,7 @@
           {
             "type": "order",
             "order_type": "market",
-            "session": "open"
+            "session": "close"
           }
         ]
       },

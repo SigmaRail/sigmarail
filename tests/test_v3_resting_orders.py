@@ -18,6 +18,13 @@ from sigmarail_lab.v3.runtime import Capture, NotRunnable, StrategyRuntime
 
 ROOT = Path(__file__).resolve().parents[1]
 SPY_DOC = json.loads((ROOT / "packages/sigmarail-spec/examples/v3/spy-buy-and-hold.json").read_text())
+# These tests decide before the open, on data through the previous session (ADR 0015); the
+# example itself trades at the close (ADR 0096), which tests/test_v3_at_close.py covers.
+SPY_DOC["schedule"] = {"decide": "before_open", "minutes": 30}
+for _rule in SPY_DOC["execution"]["rules"]:
+    for _action in _rule["then"]:
+        if _action.get("type") == "order" and _action.get("session") == "close":
+            _action["session"] = "open"  # its market order, at the open under before_open
 D = [date(2025, 3, 3), date(2025, 3, 4), date(2025, 3, 5), date(2025, 3, 6)]
 
 
@@ -135,7 +142,7 @@ def test_a_stop_order_on_a_sell_and_a_bad_stop_limit_are_not_runnable():
 
     # Validation stops a buy-only rule that could see a sell; reaching one anyway is an error.
     with pytest.raises(NotRunnable, match="rule e_buy placed a stop order for a sell of SPY"):
-        _intent_type("SPY", Order("SPY", "stop", "day", stop=102.0), -10, "e_buy", D[1])
+        _intent_type("SPY", Order("SPY", "stop", "day", stop=102.0), -10, "e_buy", D[1], decide="before_open")
     bad = doc_with({"type": "order", "order_type": "stop_limit", "session": "day",
                     "stop": times(ref("row", "closeunadj"), 1.02), "limit": ref("row", "closeunadj")})
     with pytest.raises(NotRunnable, match="below its stop"):

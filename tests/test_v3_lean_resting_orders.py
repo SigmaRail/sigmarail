@@ -23,7 +23,7 @@ from pathlib import Path
 import pytest
 
 from sigmarail_lab.v3.run_package import build_run_package, parse_run_package
-from tests.support.lean_v3 import run_v3_package, seed_database, session_record
+from tests.support.lean_v3 import run_v3_package, seed_database, session_record, trade_at_the_open
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("SIGMARAIL_LEAN_SMOKE") != "1",
@@ -60,7 +60,7 @@ def side_is(side):
 
 
 def strategy() -> dict:
-    doc = json.loads((ROOT / "packages/sigmarail-spec/examples/v3/spy-buy-and-hold.json").read_text())
+    doc = trade_at_the_open(json.loads((ROOT / "packages/sigmarail-spec/examples/v3/spy-buy-and-hold.json").read_text()))
     doc["name"] = "Buy stop at the 5-day high"
     doc["params"] = {"target": {"type": "number", "value": 0.5, "min": 0.0, "max": 1.0}}
     fields = doc["universe"]["query"]["fields"]

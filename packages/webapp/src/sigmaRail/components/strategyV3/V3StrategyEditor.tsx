@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Input } from "@sb/webapp-core/components/ui/input";
@@ -26,6 +26,7 @@ import {
   type V3Document,
   type V3Expr,
   type V3OrderKey,
+  type V3Decide,
   type V3Param,
   type V3RuleDescriptions,
   type V3SlotKey,
@@ -750,6 +751,13 @@ function SettingsEditor({
   diagnostics: V3Diagnostic[];
 }) {
   const minutes = authoring.schedule.fields.find((f) => f.name === "minutes");
+  const decideField = authoring.schedule.fields.find((f) => f.name === "decide");
+  // The served values; a stored value the server doesn't list shows as stored, mapped to no mode.
+  const served = (decideField?.values ?? []).map(String) as V3Decide[];
+  const decideValues = served.includes(doc.schedule.decide) ? served : [...served, doc.schedule.decide];
+  // Minutes come back as they were when the author returns to trading at the open; the Spec
+  // accepts only 30 today, which a new choice starts from.
+  const lastMinutes = useRef(doc.schedule.minutes ?? 30);
   const paramTypes = (authoring.param.fields.find((f) => f.name === "type")?.values ?? ["number"]) as V3Param["type"][];
   return (
     <>
@@ -758,21 +766,68 @@ function SettingsEditor({
         <Input aria-label="Strategy name" className="h-8 max-w-md" value={doc.name}
           onChange={(e) => onChange({ ...doc, name: e.target.value })} />
       </label>
-      <Learnable topic="model:schedule.minutes" value={`${doc.schedule.minutes} minutes before the open`}>
-      <label className="flex items-center gap-2 text-[12px]">
-        <span className="w-28 font-semibold text-ink-muted">Decide</span>
-        <Input
-          aria-label="Minutes before the open"
-          type="number"
-          className="h-8 w-24"
-          min={minutes?.ge}
-          max={minutes?.le}
-          value={doc.schedule.minutes}
-          onChange={(e) => onChange({ ...doc, schedule: { ...doc.schedule, minutes: Number(e.target.value) } })}
-        />
-        <span className="text-[11px] text-ink-muted">minutes before the open, on the prior session&apos;s data</span>
-      </label>
-      </Learnable>
+      <fieldset className="space-y-1.5 text-[12px]">
+        <legend className="sr-only">{decideField?.title ?? "decide"}</legend>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {/* On a phone the label has its own line and the modes line up under it (#816 review). */}
+          <span className="shrink-0 font-semibold text-ink-muted max-sm:w-full sm:w-40" title="schedule.decide">
+            {decideField?.title ?? "decide"}
+          </span>
+          {/* The served values with their served titles and meanings (ADR 0096); each is a Learn target. */}
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {decideValues.map((value) => {
+            const text = decideField?.value_text?.find((t) => t.value === value);
+            return (
+              <Learnable key={value} topic={`model:schedule_decide.${value}`}>
+                <label className="inline-flex items-center gap-1.5" title={text?.meaning}>
+                  <input
+                    type="radio"
+                    name="schedule-decide"
+                    value={value}
+                    checked={doc.schedule.decide === value}
+                    onChange={() =>
+                      onChange({
+                        ...doc,
+                        // Minutes belong to trading at the open only: Check refuses them at the close.
+                        schedule:
+                          value === "before_open"
+                            ? { decide: value, minutes: doc.schedule.minutes ?? lastMinutes.current }
+                            : { decide: value },
+                      })
+                    }
+                  />
+                  {text?.title ?? value}
+                </label>
+              </Learnable>
+            );
+          })}
+          </span>
+        </div>
+        {doc.schedule.decide === "before_open" ? (
+          <Learnable topic="model:schedule.minutes" value={`${doc.schedule.minutes ?? ""}`}>
+            <label className="flex items-center gap-2">
+              {/* One label column for both schedule rows, wide enough for the served minutes title on one
+                  line, so the radios and the input start at the same x (#816 review). */}
+              <span className="shrink-0 whitespace-nowrap font-semibold text-ink-muted sm:w-40" title="schedule.minutes">
+                {minutes?.title ?? "minutes"}
+              </span>
+              <Input
+                aria-label={minutes?.title ?? "minutes"}
+                type="number"
+                className="h-8 w-24"
+                min={minutes?.ge}
+                max={minutes?.le}
+                value={doc.schedule.minutes ?? ""}
+                onChange={(e) => {
+                  const next = Number(e.target.value);
+                  lastMinutes.current = next;
+                  onChange({ ...doc, schedule: { ...doc.schedule, minutes: next } });
+                }}
+              />
+            </label>
+          </Learnable>
+        ) : null}
+      </fieldset>
 
       <section aria-label="Parameters" className="space-y-1.5">
         <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">Parameters</h3>

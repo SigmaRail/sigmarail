@@ -56,7 +56,7 @@ def blank_document(name: str = "Untitled strategy") -> dict[str, Any]:
     """
     return {
         "kind": DOCUMENT_KIND, "version": DOCUMENT_VERSION, "name": name, "params": {}, "defs": {},
-        "schedule": {"decide": "before_open", "minutes": 30},
+        "schedule": {"decide": "at_close"},
         "universe": {"query": None, "rules": []},
         "alpha": {"rules": []},
         "portfolio": {"rules": [], "allocation": {f: [] if f == "order_by" else None for f in ALLOCATION_FIELDS}},
@@ -285,7 +285,7 @@ def diagnose(document: Any) -> list[Diagnostic]:
 
     assembled = copy.deepcopy(document)
     if schedule_problems:
-        assembled["schedule"] = {"decide": "before_open", "minutes": 30}
+        assembled["schedule"] = {"decide": "at_close"}
     if out and any(d.path == "name" for d in out):
         assembled["name"] = "untitled"
     kept_groups = False

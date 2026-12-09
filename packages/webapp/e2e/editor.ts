@@ -114,8 +114,12 @@ async function addRule(page: Page, slot: string, rule: Rule): Promise<void> {
 export async function buildDocument(page: Page, doc: Json): Promise<void> {
   await openTab(page, 'settings');
   await page.getByLabel('Strategy name').fill(String(doc.name));
-  const schedule = doc.schedule as { minutes: number };
-  await page.getByLabel('Minutes before the open').fill(String(schedule.minutes));
+  // When it trades (ADR 0096): the new-strategy draft is at the close; minutes only at the open.
+  const schedule = doc.schedule as { decide: string; minutes?: number };
+  await page.locator(`input[name="schedule-decide"][value="${schedule.decide}"]`).check();
+  if (schedule.decide === 'before_open') {
+    await page.getByLabel('Minutes before the open').fill(String(schedule.minutes));
+  }
   for (const [name, param] of Object.entries(doc.params as Record<string, Json>)) {
     await addName(page, 'new parameter name', name);
     await page.getByLabel(`${name} type`).selectOption(String(param.type));

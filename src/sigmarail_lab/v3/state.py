@@ -194,10 +194,13 @@ class StateBook:
 
     # ----- session and market events -------------------------------------------------
 
-    def begin_session(self, session_date: date) -> None:
+    def begin_session(self, session_date: date, *, sessions: int = 1) -> None:
+        """Advance to ``session_date``, ``sessions`` sessions after the last one begun: the
+        run's data dates in between, so a decision skipped there still counts its session and
+        every stored session number shares one base with the fills' (ADR 0096 rule 3)."""
         if self.session_date is not None and session_date <= self.session_date:
             raise StateError(f"session {session_date} is not after {self.session_date}")
-        self.session += 1
+        self.session += max(int(sessions), 1)
         self.session_date = session_date
         self.priced = set()
 
@@ -324,11 +327,12 @@ class StateBook:
         order.attach_stop_rule = attach_stop_rule if attach_stop is not None else None
         order.filled = 0
 
-    def order_rejected(self, symbol: str) -> None:
+    def order_rejected(self, symbol: str, *, sessions_ago: int = 0) -> None:
         order = self._order(symbol)
         order.pending_quantity = 0
         order.last_status = "rejected"
-        order.last_reject_session = self.session
+        # ADR 0096 rule 3 amendment: dated by the session it was rejected in.
+        order.last_reject_session = self.session - max(sessions_ago, 0)
         order.end_entry()
 
     def order_canceled(self, symbol: str) -> None:
@@ -341,10 +345,19 @@ class StateBook:
         order.attach_stop = None
         order.attach_stop_rule = None
 
-    def fill(self, symbol: str, quantity: int, price: float, fee: float = 0.0) -> None:
-        """Apply a fill of ``quantity`` shares (negative sells) at a raw ``price``."""
+    def fill(self, symbol: str, quantity: int, price: float, fee: float = 0.0, *,
+             sessions_ago: int = 0, fill_date: date | None = None) -> None:
+        """Apply a fill of ``quantity`` shares (negative sells) at a raw ``price``.
+
+        ``sessions_ago`` and ``fill_date`` date the fill by its own session, ``sessions_ago``
+        sessions before this decision's data date (ADR 0096 rule 3 amendment): the entry, add
+        or exit it makes is dated there, so ``pos.days_held``, ``pos.sessions_since_entry`` and
+        ``sym.days_since_exit`` count from it. Left out, the fill is in the data date's session."""
         if quantity == 0:
             return
+        if sessions_ago < 0:
+            raise StateError(f"{symbol}: a fill can't be after the data date ({sessions_ago} sessions ago)")
+        fill_session = self.session - sessions_ago
         order = self._order(symbol)
         remaining = order.pending_quantity - quantity
         if order.pending_quantity and (remaining * order.pending_quantity) < 0:
@@ -358,24 +371,24 @@ class StateBook:
             if quantity < 0:
                 raise StateError(f"{symbol}: sell of {-quantity} with no position (long only)")
             pos = self.positions[symbol] = Position(
-                quantity=quantity, entry_price=price, entry_date=self.session_date,
-                entry_session=self.session, last_price=price, highest_price=price, lowest_price=price,
+                quantity=quantity, entry_price=price, entry_date=fill_date or self.session_date,
+                entry_session=fill_session, last_price=price, highest_price=price, lowest_price=price,
                 entry_setup=order.entry_setup, entry_count=0, peak_quantity=quantity,
             )
             order.entry_number = None  # this order's fills open the position: its first entry
-            self._record_entry(pos, order, quantity, price)
+            self._record_entry(pos, order, quantity, price, fill_session)
         else:
             new_qty = pos.quantity + quantity
             if new_qty < 0:
                 raise StateError(f"{symbol}: sell of {-quantity} exceeds held {pos.quantity}")
             if quantity > 0:
-                self._record_entry(pos, order, quantity, price)
+                self._record_entry(pos, order, quantity, price, fill_session)
                 pos.entry_price = (pos.entry_price * pos.quantity + price * quantity) / new_qty
             # ADR 0092 rule 4: a position with no recorded peak starts from what it held.
             pos.peak_quantity = max(pos.quantity if pos.peak_quantity is None else pos.peak_quantity, new_qty)
             pos.quantity = new_qty
             if new_qty == 0:
-                self._close(symbol)
+                self._close(symbol, fill_session)
         if quantity > 0 and order.attach_stop is not None and symbol in self.positions:
             # ADR 0028 rule 3: the attached stop becomes the position's stop, and its
             # initial_stop when it has none (ADR 0044 rule 3).
@@ -385,7 +398,7 @@ class StateBook:
             order.attach_stop = None
             order.attach_stop_rule = None
 
-    def _record_entry(self, pos: Position, order: OrderState, quantity: int, price: float) -> None:
+    def _record_entry(self, pos: Position, order: OrderState, quantity: int, price: float, session: int) -> None:
         """ADR 0044: count the order once as an entry; its fills set the entry's average price.
 
         An entry is one order. A buy order canceled or rejected after a partial fill ends its
@@ -404,7 +417,7 @@ class StateBook:
             pos.entry_count += 1
             order.entry_number = pos.entry_count
             order.entry_quantity, order.entry_cost = 0, 0.0
-            pos.last_entry_session = self.session
+            pos.last_entry_session = session
             pos.last_entry_setup = order.entry_setup
         order.entry_quantity += quantity
         order.entry_cost += quantity * price
@@ -500,11 +513,11 @@ class StateBook:
                 self.loss_streak += 1
         return ordered
 
-    def _close(self, symbol: str) -> None:
+    def _close(self, symbol: str, session: int) -> None:
         del self.positions[symbol]
         sym = self.symbols.setdefault(symbol, SymbolState())
         sym.exit_count += 1
-        sym.last_exit_session = self.session
+        sym.last_exit_session = session
 
     # ----- slot effects ---------------------------------------------------------------
 

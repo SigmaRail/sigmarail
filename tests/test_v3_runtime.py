@@ -11,6 +11,13 @@ from sigmarail_lab.v3.runtime import Capture, NotRunnable, StrategyRuntime
 
 ROOT = Path(__file__).resolve().parents[1]
 SPY_DOC = json.loads((ROOT / "packages/sigmarail-spec/examples/v3/spy-buy-and-hold.json").read_text())
+# These tests decide before the open, on data through the previous session (ADR 0015); the
+# example itself trades at the close (ADR 0096), which tests/test_v3_at_close.py covers.
+SPY_DOC["schedule"] = {"decide": "before_open", "minutes": 30}
+for _rule in SPY_DOC["execution"]["rules"]:
+    for _action in _rule["then"]:
+        if _action.get("type") == "order" and _action.get("session") == "close":
+            _action["session"] = "open"  # its market order, at the open under before_open
 DAYS = [date(2024, 12, 2), date(2024, 12, 3), date(2024, 12, 4), date(2024, 12, 5)]
 BARS = {  # raw open, close (reference prices)
     DAYS[0]: (500.00, 500.00), DAYS[1]: (502.00, 505.00), DAYS[2]: (506.00, 504.00), DAYS[3]: (503.00, 508.00),

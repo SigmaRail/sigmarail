@@ -55,6 +55,9 @@ class OrderState:
     submitted_for: date
     #: LEAN's message for a rejection or cancellation, when it gave one.
     message: str = ""
+    #: The session a rejected order was rejected in (ADR 0096 rule 3 amendment); None when
+    #: not rejected or not known, and the runtime then dates the rejection at the data date.
+    rejected_on: date | None = None
 
     @property
     def is_pending(self) -> bool:
@@ -113,7 +116,8 @@ class DecisionContext:
 
 #: Order kinds the harness places: ``moo`` = market on open; the others rest for the
 #: session's whole day and are judged on its daily bar (ADR 0028).
-IntentType = Literal["moo", "limit_day", "stop_day", "stop_limit_day"]
+#: ``moc``: market on close, placed only under schedule.decide at_close (ADR 0096 rule 2).
+IntentType = Literal["moo", "moc", "limit_day", "stop_day", "stop_limit_day"]
 
 
 @dataclass(frozen=True)

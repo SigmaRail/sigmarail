@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (2026-12-04, #294); partly deferred by 0064
 - **Date:** 2026-12-04
+- **Refined by:** [0096](0096-decide-and-trade-at-the-close.md) (2026-12-09, #816): "periods completed through D−1" means completed through the data date. Under `at_close` the data date is the decision session, so a Friday decision sees its own week as completed (0096 rule 3).
 - **Context doc:** [technical-facts.md](../architecture/technical-facts.md) sections 2–3. Extends [0057](0057-stored-ema50d.md) (one recursive transform, seeded refresh) to the `fold` class of [0059](0059-technical-fact-tables.md); keeps [0022](0022-structure-bands-and-extension.md)'s completed-week rule and [0047](0047-pit-classification.md)'s point-in-time rule. Issue #285.
 
 ## Context

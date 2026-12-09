@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from sigmarail_lab.v3.run_package import build_run_package, parse_run_package
-from tests.support.lean_v3 import clickhouse, run_v3_package, seed_database, session_record
+from tests.support.lean_v3 import clickhouse, run_v3_package, seed_database, session_record, trade_at_the_open
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("SIGMARAIL_LEAN_SMOKE") != "1",
@@ -79,7 +79,7 @@ def test_spy_buy_and_hold_case_1_in_lean(pytestconfig, sigmarail_clickhouse_serv
     assert ch is not None, "requires --sigmarail-clickhouse"
     seed_database(ch, DATABASE, _reference_prices())
 
-    strategy = json.loads(SPY_DOCUMENT.read_text(encoding="utf-8"))
+    strategy = trade_at_the_open(json.loads(SPY_DOCUMENT.read_text(encoding="utf-8")))
     # ADR 0014: the Universe rows for every decision date travel in the run package.
     capture = {"kind": "sigmarail.universe_capture", "version": 1, "fields": ["ticker"],
                "members": {day: [{"ticker": "SPY"}] for day in (D0, D1, D2)}}
@@ -91,6 +91,55 @@ def test_spy_buy_and_hold_case_1_in_lean(pytestconfig, sigmarail_clickhouse_serv
         package=package, package_hash=package_hash, job_id="sigmarail-v3-spy", strategy_id="spy-buy-and-hold",
     )
     _assert_case_1(run.artifact, run.engine_log, package_hash)
+
+
+def test_spy_buy_and_hold_at_the_close_in_lean(pytestconfig, sigmarail_clickhouse_service, tmp_path):
+    """ADR 0096: the example as written, trading at the close. Each decision runs at its
+    session's close on that session's bar; the market order at the close fills at D0's close
+    in D0's own step (the SigmaRail LEAN image), dated at that close."""
+    ch = sigmarail_clickhouse_service
+    assert ch is not None, "requires --sigmarail-clickhouse"
+    seed_database(ch, DATABASE, _reference_prices())
+
+    strategy = json.loads(SPY_DOCUMENT.read_text(encoding="utf-8"))
+    assert strategy["schedule"]["decide"] == "at_close"
+    capture = {"kind": "sigmarail.universe_capture", "version": 1, "fields": ["ticker"],
+               "members": {day: [{"ticker": "SPY"}] for day in BARS}}
+    package = build_run_package(strategy, {"target": 0.95}, RUN_SPEC, capture)
+    package_hash = parse_run_package(package).package_hash
+
+    run = run_v3_package(
+        pytestconfig=pytestconfig, ch=ch, tmp_path=tmp_path, database=DATABASE,
+        package=package, package_hash=package_hash, job_id="sigmarail-v3-spy-at-close",
+        strategy_id="spy-buy-and-hold",
+    )
+    artifact = run.artifact
+    assert artifact["decide"] == "at_close" and artifact["decision_minutes_before_open"] is None
+    decisions = {d["session"]: d for d in artifact["decisions"]}
+    # No session is skipped: each decides on its own session's bar.
+    assert [(day, decisions[day]["skipped"], decisions[day]["data_through"]) for day in BARS] == [
+        (day, False, day) for day in BARS]
+    assert [i["quantity"] for i in decisions[D0]["intents"]] == [190]
+    assert all(decisions[day]["intents"] == [] for day in (D1, D2, D3))
+
+    (order,) = artifact["orders"]
+    assert (order["order_type"], order["status"], order["submitted_for"]) == ("moc", "filled", D0)
+    assert (order["fill_quantity"], order["fees"]) == (190, 0.0)
+    assert order["fill_price"] == pytest.approx(500.00, abs=1e-9)  # D0's close
+    fill = [e for e in order["events"] if e["fill_quantity"]]
+    assert [(e["time"], e["processed_at"]) for e in fill] == [(f"{D0}T16:00:00", f"{D0}T16:00:00")], fill
+
+    expected = {
+        D0: (5000.00, 190, 100000.00),
+        D1: (5000.00, 190, 100950.00),
+        D2: (5000.00, 190, 100760.00),
+        D3: (5000.00, 190, 101520.00),
+    }
+    for day, (cash, quantity, equity) in expected.items():
+        session = session_record(artifact, day)
+        assert session["cash"] == pytest.approx(cash, abs=0.005), (day, session)
+        assert session["equity"] == pytest.approx(equity, abs=0.005), (day, session)
+        assert session["positions"]["SPY"]["quantity"] == quantity, (day, session)
 
 
 def _lean_workspace(tmp_path: Path) -> Path:
@@ -222,7 +271,7 @@ def test_spy_buy_and_hold_case_1_through_the_v3_job_path(sigmarail_clickhouse_se
     assert ch is not None, "requires --sigmarail-clickhouse"
     seed_database(ch, DATABASE, _reference_prices())
     _seed_reference_screener(ch)
-    strategy = json.loads(SPY_DOCUMENT.read_text(encoding="utf-8"))
+    strategy = trade_at_the_open(json.loads(SPY_DOCUMENT.read_text(encoding="utf-8")))
     stated = {k: v for k, v in RUN_SPEC.items() if k != "data_snapshot"}
     client = clickhouse_connect.get_client(host="127.0.0.1", port=ch["http_port"], username="default",
                                            database=DATABASE)

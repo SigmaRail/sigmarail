@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-28
+- **Refined by:** [0096](0096-decide-and-trade-at-the-close.md) (2026-12-09, #816): a document's `schedule.decide` says when it decides. This record's timing is `before_open` ("Trade at the open"). Under `at_close` ("Trade at the close") the decision is at D's close on data through D, so the data date is D; `market` at `close` fills at D's close and `market` at `open` at D+1's open (0096 rules 1–2). A resting stop is judged on D's bar before that decision (rule 5). Live at the close is #819.
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), sections 4.3 and 4.6
 
 ## Decision

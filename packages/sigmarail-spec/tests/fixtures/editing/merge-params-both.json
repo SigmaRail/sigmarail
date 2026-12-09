@@ -75,8 +75,7 @@
       }
     },
     "schedule": {
-      "decide": "before_open",
-      "minutes": 30
+      "decide": "at_close"
     },
     "universe": {
       "query": {
@@ -322,7 +321,7 @@
       "rules": [
         {
           "id": "e1",
-          "label": "Market on open",
+          "label": "Market on close",
           "when": {
             "type": "lit",
             "value": true
@@ -331,7 +330,7 @@
             {
               "type": "order",
               "order_type": "market",
-              "session": "open"
+              "session": "close"
             }
           ]
         }
@@ -457,8 +456,7 @@
       }
     },
     "schedule": {
-      "decide": "before_open",
-      "minutes": 30
+      "decide": "at_close"
     },
     "universe": {
       "query": {
@@ -704,7 +702,7 @@
       "rules": [
         {
           "id": "e1",
-          "label": "Market on open",
+          "label": "Market on close",
           "when": {
             "type": "lit",
             "value": true
@@ -713,7 +711,7 @@
             {
               "type": "order",
               "order_type": "market",
-              "session": "open"
+              "session": "close"
             }
           ]
         }
@@ -795,8 +793,7 @@
       }
     },
     "schedule": {
-      "decide": "before_open",
-      "minutes": 30
+      "decide": "at_close"
     },
     "universe": {
       "query": {
@@ -1042,7 +1039,7 @@
       "rules": [
         {
           "id": "e1",
-          "label": "Market on open",
+          "label": "Market on close",
           "when": {
             "type": "lit",
             "value": true
@@ -1051,7 +1048,7 @@
             {
               "type": "order",
               "order_type": "market",
-              "session": "open"
+              "session": "close"
             }
           ]
         }
@@ -1134,8 +1131,7 @@
         }
       },
       "schedule": {
-        "decide": "before_open",
-        "minutes": 30
+        "decide": "at_close"
       },
       "universe": {
         "query": {
@@ -1381,7 +1377,7 @@
         "rules": [
           {
             "id": "e1",
-            "label": "Market on open",
+            "label": "Market on close",
             "when": {
               "type": "lit",
               "value": true
@@ -1390,7 +1386,7 @@
               {
                 "type": "order",
                 "order_type": "market",
-                "session": "open"
+                "session": "close"
               }
             ]
           }

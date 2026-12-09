@@ -38,6 +38,7 @@ def harness(monkeypatch):
 
 def _algorithm(harness, session):
     algorithm = harness.SigmaRailV3Algorithm()
+    algorithm._decide_mode = "before_open"  # Initialize sets it from the document's schedule
     algorithm.Time = session
     hours = types.SimpleNamespace(GetPreviousTradingDay=lambda t: datetime.combine(t.date() - timedelta(days=1), datetime.min.time()))
     algorithm._anchor = "SPY"

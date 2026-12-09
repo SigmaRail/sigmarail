@@ -29,7 +29,7 @@ from pathlib import Path
 import pytest
 
 from sigmarail_lab.v3.run_package import build_run_package, parse_run_package
-from tests.support.lean_v3 import run_v3_package, seed_database, session_record
+from tests.support.lean_v3 import run_v3_package, seed_database, session_record, trade_at_the_open
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("SIGMARAIL_LEAN_SMOKE") != "1",
@@ -116,7 +116,7 @@ def test_raw_fills_split_and_dividends_in_lean(request, pytestconfig, sigmarail_
           "firstpricedate": D0, "lastpricedate": D7}],
     )
 
-    strategy = json.loads(SPY_DOCUMENT.read_text(encoding="utf-8"))
+    strategy = trade_at_the_open(json.loads(SPY_DOCUMENT.read_text(encoding="utf-8")))
     strategy["name"] = f"{TICKER} buy and hold"
     strategy["universe"]["query"]["where"]["right"]["value"] = TICKER
     capture = {"kind": "sigmarail.universe_capture", "version": 1, "fields": ["ticker"],

@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (2026-12-08, #654), by the Lead (ADR 0065, 0066): scope-critic BUILD NOW, spec check acceptable, no owner's yes needed
 - **Date:** 2026-12-08
+- **Refined by:** [0096](0096-decide-and-trade-at-the-close.md) (2026-12-09, #816): under `at_close` an entry stop is decided at D's close, rests for D+1 and expires at D+1's close, still one session (rule 1); rule 3's "at or below D's open" reads D+1's open (0096 rule 2).
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.6 (Execution). Builds on 0028 (resting orders), 0043 (`as_raw`), 0050 (`order.side`) and 0072 (coverage). Issue #651.
 - **Need:** #33 M3, the all-slots MVP (#267). Its Execution row is "buy stop at the pivot, valid one session, at most 3% chase". The quant review found breakout entries filling at gap-up opens, and #651 asks how long an entry stop lives and where its price comes from.
 - **Cost:** none stored; one trace field in the runtime, synthetic fill tests, and a new version of one method and the MVP fixture

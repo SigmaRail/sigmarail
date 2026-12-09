@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Input } from "@sb/webapp-core/components/ui/input";
 import { cn } from "../../lib/utils";
@@ -14,6 +15,7 @@ import {
   type V3Action,
   type V3Authoring,
   type V3Diagnostic,
+  type V3OrderPair,
   type V3Document,
   type V3Expr,
   type V3Rule,
@@ -191,6 +193,7 @@ export function V3RuleListEditor({
                     namespaces={slotMeta.namespaces}
                     authoring={authoring}
                     doc={doc}
+                    diagnostics={diagnostics}
                     onChange={(next) =>
                       updateRule(index, { ...rule, then: rule.then.map((a, j) => (j === ai ? next : a)) })
                     }
@@ -216,7 +219,10 @@ export function V3RuleListEditor({
               </div>
             </div>
             </Learnable>
-            <V3DiagnosticList diagnostics={diagnosticsForRule(diagnostics, slot, rule.id)} />
+            {/* A diagnostic on one action field shows beside that field, not again here. */}
+            <V3DiagnosticList
+              diagnostics={diagnosticsForRule(diagnostics, slot, rule.id).filter((d) => !onActionField(d.path))}
+            />
           </article>
           </Learnable>
         );
@@ -245,6 +251,7 @@ function ActionCard({
   namespaces,
   authoring,
   doc,
+  diagnostics,
   onChange,
   onRemove,
 }: {
@@ -256,10 +263,13 @@ function ActionCard({
   namespaces: string[];
   authoring: V3Authoring;
   doc: V3Document;
+  diagnostics: V3Diagnostic[];
   onChange: (next: V3Action) => void;
   onRemove: () => void;
 }) {
   const descriptions = useExprView()?.descriptions ?? {};
+  const choices = (field: { name: string; values?: (string | number | boolean)[] }) =>
+    action.type === "order" ? orderChoices(field, action, authoring, doc) : (field.values ?? []).map(String);
   const describe = (field: string) => descriptions[`${path}.${field}`];
   return (
     <Learnable topic={`action:${action.type}`} id={learnId} value={actionValue(action, doc, describe)}>
@@ -276,7 +286,8 @@ function ActionCard({
         };
         if (field.kind === "enum") {
           return (
-            <Learnable key={field.name} topic={`action:${action.type}.${field.name}`} value={current == null ? undefined : String(current)}>
+            <Fragment key={field.name}>
+            <Learnable topic={`action:${action.type}.${field.name}`} value={current == null ? undefined : String(current)}>
             <label className="inline-flex items-center gap-1 text-[10px] text-ink-muted">
               {field.name}
               <select
@@ -284,17 +295,25 @@ function ActionCard({
                 data-path={`${path}.${field.name}`}
                 className={selectClass}
                 value={current == null ? "" : String(current)}
-                onChange={(e) => set(e.target.value === "" ? undefined : e.target.value)}
+                onChange={(e) => {
+                  const value = e.target.value === "" ? undefined : e.target.value;
+                  if (action.type === "order" && field.name === "order_type" && value !== undefined) {
+                    onChange(withOrderType(action, value, authoring, doc));
+                  } else set(value);
+                }}
               >
                 {!field.required ? <option value="">—</option> : null}
-                {(field.values ?? []).map((v) => (
-                  <option key={String(v)} value={String(v)}>
-                    {String(v)}
+                {choices(field).map((v) => (
+                  <option key={v} value={v}>
+                    {v}
                   </option>
                 ))}
               </select>
             </label>
             </Learnable>
+            {/* The served Check message for this field, with no path in front (#839 review). */}
+            <FieldDiagnostics diagnostics={diagnostics.filter((d) => d.path === `${path}.${field.name}`)} />
+            </Fragment>
           );
         }
         if (field.kind === "string") {
@@ -353,5 +372,63 @@ function ActionCard({
       </button>
     </div>
     </Learnable>
+  );
+}
+
+/** True for a path that names one field of an action, e.g. `execution.rules[id=e1].then[0].session`. */
+function onActionField(path: string): boolean {
+  return /\.then\[\d+\]\.[a-z_]+$/.test(path);
+}
+
+/** The served order pairs for the document's decide value, or null when the server serves none. */
+function servedOrders(authoring: V3Authoring, doc: V3Document): V3OrderPair[] | null {
+  const orders = authoring.schedule.orders;
+  if (!orders) return null;
+  return orders[doc.schedule.decide] ?? [];
+}
+
+/**
+ * An order's type and session choices: only the pairs the runtime places under the strategy's
+ * decide value (#839, ADR 0096 rule 2). A stored value outside them stays listed, so it shows as
+ * stored next to its Check message. An older server without `orders` keeps the field's values.
+ */
+function orderChoices(
+  field: { name: string; values?: (string | number | boolean)[] },
+  action: V3Action,
+  authoring: V3Authoring,
+  doc: V3Document,
+): string[] {
+  const all = (field.values ?? []).map(String);
+  const pairs = servedOrders(authoring, doc);
+  if (!pairs || (field.name !== "order_type" && field.name !== "session")) return all;
+  const offered =
+    field.name === "order_type"
+      ? pairs.map((p) => p.order_type)
+      : pairs.filter((p) => p.order_type === String(action.order_type)).map((p) => p.session);
+  const current = action[field.name];
+  const keep = new Set([...offered, ...(current == null ? [] : [String(current)])]);
+  // In the field's own order, then anything served that the field doesn't list.
+  return [...all.filter((v) => keep.has(v)), ...[...keep].filter((v) => !all.includes(v))];
+}
+
+/** A new order type keeps its session if the runtime places that pair, else takes its first served one. */
+function withOrderType(action: V3Action, orderType: string, authoring: V3Authoring, doc: V3Document): V3Action {
+  const pairs = servedOrders(authoring, doc);
+  const next: V3Action = { ...action, order_type: orderType };
+  if (!pairs) return next;
+  const sessions = pairs.filter((p) => p.order_type === orderType).map((p) => p.session);
+  if (sessions.length && !sessions.includes(String(action.session))) next.session = sessions[0];
+  return next;
+}
+
+/** One field's Check messages, shown under it without the document path. */
+function FieldDiagnostics({ diagnostics }: { diagnostics: V3Diagnostic[] }) {
+  if (diagnostics.length === 0) return null;
+  return (
+    <ul role="alert" className="basis-full space-y-0.5 rounded border border-warn/30 bg-warn-soft px-2 py-1 text-[11px] text-warn">
+      {diagnostics.map((d, i) => (
+        <li key={`${d.code}-${i}`}>{d.message}</li>
+      ))}
+    </ul>
   );
 }

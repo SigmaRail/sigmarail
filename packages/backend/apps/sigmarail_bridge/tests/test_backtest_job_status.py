@@ -78,3 +78,14 @@ def test_a_failed_job_says_why_in_words_with_a_next_step_and_whether_a_retry_may
     assert by_id["job-too-large"]["failure"] == failure
     assert by_id["job-running"]["failure"] is None
     assert {run["job_id"]: run["failure"] for run in runs["runs"]} == {"job-too-large": failure, "job-running": None}
+
+
+def test_a_run_shows_its_documents_schedule_and_title():
+    """ADR 0096: run views show the schedule of the document the run used."""
+    from apps.sigmarail_bridge.graphql import run_schedule
+
+    assert run_schedule({"schedule": {"decide": "at_close"}}) == {"decide": "at_close", "title": "Trade at the close"}
+    assert run_schedule({"schedule": {"decide": "before_open", "minutes": 30}}) == {
+        "decide": "before_open", "minutes": 30, "title": "Trade at the open"}
+    assert run_schedule({"schedule": {"decide": "later_mode"}}) == {"decide": "later_mode", "title": None}
+    assert run_schedule(None) is None and run_schedule({}) is None

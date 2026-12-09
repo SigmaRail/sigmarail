@@ -31,6 +31,11 @@ _RUN_COLUMNS = (
 )
 
 
+#: The ``schedule.decide`` values live paper trading runs (ADR 0096 rule 7). Live at the close
+#: waits for its own issue (#819); every other value is refused before anything is registered.
+LIVE_DECIDE = frozenset({"before_open"})
+
+
 def _denied(code: str, error: str, **extra: Any) -> dict[str, Any]:
     return {"ok": False, "code": code, "error": error, **extra}
 
@@ -77,6 +82,12 @@ def check_v3_promotion_gate(
     stored_hash = (run.strategy_content_hash or "").strip()
     if not stored_hash or not isinstance(run.strategy_snapshot, dict):
         return _denied("approval_run_without_snapshot", "the approval run has no stored copy of its strategy")
+    decide = str((run.strategy_snapshot.get("schedule") or {}).get("decide") or "")
+    if decide not in LIVE_DECIDE:
+        return _denied("live_schedule_not_built",
+                       f"live trading runs only Trade at the open; this strategy decides {decide or 'at no set time'}, "
+                       "and live trading at the close is not built yet (ADR 0096 rule 7). Backtests of it run now.",
+                       decide=decide)
 
     rows = client.query(_RUN_COLUMNS, parameters={"run_id": run_id})
     if not rows.result_rows:

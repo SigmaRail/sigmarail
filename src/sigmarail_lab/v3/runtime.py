@@ -46,6 +46,7 @@ with ``row.in_universe`` false. So do query rows the Universe rules leave out.
 
 from __future__ import annotations
 
+import bisect
 import hashlib
 import json
 import math
@@ -130,6 +131,8 @@ class StrategyRuntime:
         self.doc: StrategyDocument = load_document(dict(document))
         self.params = param_values(self.doc, dict(params))
         self.capture = capture
+        #: The run's data dates in order: its trading sessions, for counting sessions (ADR 0096).
+        self._data_dates = sorted(capture.members)
         missing = set(self.doc.universe.query.fields) - set(capture.fields)
         if missing:
             raise ValueError(f"capture lacks query fields {sorted(missing)}")
@@ -454,8 +457,8 @@ class StrategyRuntime:
             # #637: the order used is the first one placed, by the rule that placed it. A
             # higher-priority rule that matched with an unknown price placed nothing (ADR 0042).
             rule_id, first = next((r.rule_id, e) for r in trace.rules for e in r.effects if isinstance(e, fx.Order))
-            order = _rescaled(first, context.splits.get(symbol))
-            kind = _intent_type(symbol, order, delta, rule_id, context.session)
+            order = _rescaled(first, self._split_after_data(context, symbol))
+            kind = _intent_type(symbol, order, delta, rule_id, context.session, decide=self.doc.schedule.decide)
             price = order.stop if order.stop is not None else order.limit
             if price is not None and symbol not in quantity_targets and targets[symbol] != 0:
                 # ADR 0028 rule 2: the quantity is fixed now, sized at the stop or limit price.
@@ -676,6 +679,37 @@ class StrategyRuntime:
                 ("cand", "confidence"): insight.confidence, ("cand", "weight"): insight.weight,
                 ("cand", "setup"): insight.setup}
 
+    @staticmethod
+    def _fill_session(symbol: str, delta: int, fills: list[Fill], data_through: date) -> date:
+        """The fill session of a net change (ADR 0096 rule 3 amendment): an entry or add is
+        dated by its first buy fill, an exit by the sell fill that ended it. A market-on-close
+        fill at D's close is in D, an order filled during D+1 in D+1. A change no fill reports
+        is dated at the data date."""
+        sessions = [f.session for f in fills if f.symbol == symbol and (f.quantity > 0) == (delta > 0)]
+        if not sessions:
+            return data_through
+        return min(min(sessions) if delta > 0 else max(sessions), data_through)
+
+    def _sessions_between(self, earlier: date, data_through: date) -> int:
+        """Trading sessions from ``earlier`` to the data date, counted on the run's data dates,
+        so a decision skipped in between doesn't shift a fill's session (ADR 0096 rule 3)."""
+        dates = self._data_dates
+        return max(bisect.bisect_left(dates, data_through.isoformat()) - bisect.bisect_left(dates, earlier.isoformat()), 0)
+
+    def _split_after_data(self, context: DecisionContext, symbol: str) -> float:
+        """The split ratio between the data date's prices and the session the orders work in.
+
+        Under before_open a split LEAN applied at this session's open falls after the data date
+        D-1, so its prices are divided by the ratio (ADR 0015, 0043). Under at_close the split
+        reached this decision before the data date's own bar, which is already in the new
+        share terms (ADR 0096 rule 4)."""
+        decide = self.doc.schedule.decide
+        if decide == "before_open":
+            return float(context.splits.get(symbol, 1.0))
+        if decide == "at_close":
+            return 1.0
+        raise NotRunnable(f"schedule.decide {decide!r} is not run by this runtime (ADR 0096)")
+
     def _price(self, symbol: str) -> float:
         price = self.book.last_prices.get(symbol)
         if price is None:
@@ -688,7 +722,9 @@ class StrategyRuntime:
         Returns the orders LEAN resolved since the last decision: filled, rejected or canceled.
         """
         results: list[dict[str, Any]] = []
-        self.book.begin_session(context.data_through)
+        previous = self.book.session_date
+        self.book.begin_session(context.data_through, sessions=1 if previous is None
+                                else self._sessions_between(previous, context.data_through))
         for symbol, bar in context.bars.items():
             self.book.mark(symbol, bar.close)
         # ADR 0091 rule 3: closed trades from the fills, before a split rescales the book
@@ -703,17 +739,21 @@ class StrategyRuntime:
             if trade is not None:
                 closed.append(trade)
         # ADR 0015: a split rescales quantity, prices and stops in the book, matching
-        # LEAN's quantity change, so it is not mistaken for a trade. The D-1 bar is still
-        # pre-split; the rescaled last price is what sizing uses.
+        # LEAN's quantity change, so it is not mistaken for a trade. Under before_open the D-1
+        # bar is still pre-split; the rescaled last price is what sizing uses. Under at_close
+        # the data date's bar is already post-split (ADR 0096 rule 4): its close is the mark.
         for symbol, ratio in context.splits.items():
             self.book.split(symbol, float(ratio))
+            if symbol in context.bars:
+                self.book.mark(symbol, context.bars[symbol].close / self._split_after_data(context, symbol))
         verify = self._verify_after_restore
         if verify:
             self._check_restored(context)
             self._verify_after_restore = False
         for symbol, order in context.last_orders.items():
             if order.order_id not in self._seen_orders and order.status == "rejected":
-                self.book.order_rejected(symbol)
+                rejected_on = min(order.rejected_on or context.data_through, context.data_through)
+                self.book.order_rejected(symbol, sessions_ago=self._sessions_between(rejected_on, context.data_through))
                 self._seen_orders.add(order.order_id)
                 results.append(_order_result(order))
         for symbol in sorted(set(context.positions) | set(self.book.positions) | {f.symbol for f in fills}):
@@ -728,7 +768,9 @@ class StrategyRuntime:
                     price = (pos.average_price * lean_qty - self.book.positions[symbol].entry_price * book_qty) / delta
                 else:
                     price = self.book.last_prices.get(symbol, 0.0)
-                self.book.fill(symbol, delta, price)
+                fill_date = self._fill_session(symbol, delta, fills, context.data_through)
+                self.book.fill(symbol, delta, price, fill_date=fill_date,
+                               sessions_ago=self._sessions_between(fill_date, context.data_through))
                 if delta < 0 and lean_qty > 0:
                     self.book.trim(symbol)  # ADR 0092 rule 1: one net sale per decision
                 if lean_qty == 0:
@@ -742,7 +784,7 @@ class StrategyRuntime:
                 if trade is not None:
                     closed.append(trade)
             if symbol in self.book.positions and symbol in context.bars:
-                self.book.mark(symbol, context.bars[symbol].close / float(context.splits.get(symbol, 1.0)))
+                self.book.mark(symbol, context.bars[symbol].close / self._split_after_data(context, symbol))
         # After the fills: a day order that expired after a partial fill keeps its fills and
         # reads ``partial`` (ADR 0028 rule 6).
         for symbol, order in context.last_orders.items():
@@ -769,15 +811,26 @@ class StrategyRuntime:
         return results
 
 
+#: The order kinds the harness places for each ``schedule.decide`` value, by (order type,
+#: session) (ADR 0028 rule 4, ADR 0096 rule 2). A decide value not here places nothing.
+_DAY_KINDS = {("market", "open"): "moo", ("limit", "day"): "limit_day", ("stop", "day"): "stop_day",
+              ("stop_limit", "day"): "stop_limit_day"}
+INTENT_KINDS: dict[str, dict[tuple[str, str], str]] = {
+    "before_open": _DAY_KINDS,
+    "at_close": {**_DAY_KINDS, ("market", "close"): "moc"},
+}
+
+
 def _intent_type(symbol: str, order: fx.Order, delta: int, rule_id: str = "execution",
-                 session: date | None = None) -> str:
-    """The order kind the harness places for an Execution ``order`` effect (ADR 0028)."""
-    kinds = {("market", "open"): "moo", ("limit", "day"): "limit_day", ("stop", "day"): "stop_day",
-             ("stop_limit", "day"): "stop_limit_day"}
+                 session: date | None = None, *, decide: str) -> str:
+    """The order kind the harness places for an Execution ``order`` effect (ADR 0028, 0096)."""
+    kinds = INTENT_KINDS.get(decide)
+    if kinds is None:
+        raise NotRunnable(f"schedule.decide {decide!r} is not run by this runtime (ADR 0096)")
     kind = kinds.get((order.order_type, order.session))
     if kind is None:
-        raise NotRunnable(f"{symbol}: {order.order_type} orders at the {order.session} are not supported yet; "
-                          "ADR 0028 rule 4 states fills for market orders at the open and for day orders")
+        raise NotRunnable(f"{symbol}: {order.order_type} orders at the {order.session} are not supported under "
+                          f"schedule.decide {decide}; ADR 0028 rule 4 and ADR 0096 rule 2 state the fills it runs")
     if kind in ("stop_day", "stop_limit_day") and delta < 0:
         # ADR 0050 rule 4: an error, never a fallback to another order type.
         raise NotRunnable(f"{session}: rule {rule_id} placed a {order.order_type} order for a sell of {symbol}; "

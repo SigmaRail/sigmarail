@@ -66,8 +66,10 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
     _state("pos", "entry_date", "string", "date", "Entry date",
            "The date of the session whose fill opened the position. Buying more does not change it."),
     _state("pos", "days_held", "number", "sessions", "Sessions held",
-           "Trading sessions since the session the position opened in: 0 at the first decision after the "
-           "fill, then one more each session. It counts sessions, not calendar days, and buying more does "
+           "Trading sessions from the session the position opened in to the decision's data date, one more "
+           "each session. Under Trade at the open it is 0 at the first decision after the fill. Under Trade "
+           "at the close, a fill at the close reads 1 at the next decision, and a fill during a session reads "
+           "0 at that session's closing decision. It counts sessions, not calendar days, and buying more does "
            "not reset it."),
     _state("pos", "last_price", "number", "price", "Last close",
            "The symbol's close on the decision's data date (the session before the decision), as traded, "
@@ -115,8 +117,10 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
            "The average fill price of the latest order that bought shares into the position, as traded. "
            "Divided by the ratio on a split.", "raw"),
     _state("pos", "sessions_since_entry", "number", "sessions", "Sessions since latest entry",
-           "Trading sessions since the session of the latest order that bought shares: 0 at the first "
-           "decision after its fill."),
+           "Trading sessions from the session of the latest order that bought shares to the decision's data "
+           "date. Under Trade at the open it is 0 at the first decision after its fill. Under Trade at the "
+           "close, a fill at the close reads 1 at the next decision, and a fill during a session reads 0 at "
+           "that session's closing decision."),
     _state("pos", "last_entry_setup", "string", "text", "Latest entry setup",
            "The setup of the latest order that bought shares into the position."),
     # ADR 0091 rule 1: open risk to the stop, as a share of equity.
@@ -144,9 +148,11 @@ STATE_FIELDS: tuple[FieldSpec, ...] = (
            "True while a cooldown a Risk rule started on this symbol is still running. It only reports: "
            "nothing stops a new entry unless a rule reads it."),
     _state("sym", "days_since_exit", "number", "sessions", "Sessions since exit",
-           "Trading sessions since the session in which a position in this symbol was last fully sold: 0 "
-           "at the first decision after that sale. It counts sessions, not calendar days. Unknown if no "
-           "position in it was closed in this run."),
+           "Trading sessions from the session in which a position in this symbol was last fully sold to the "
+           "decision's data date. Under Trade at the open it is 0 at the first decision after that sale. "
+           "Under Trade at the close, a sale at the close reads 1 at the next decision, and a sale during a "
+           "session reads 0 at that session's closing decision. It counts sessions, not calendar days. "
+           "Unknown if no position in it was closed in this run."),
     _state("sym", "exit_count", "number", "count", "Number of exits",
            "Times a position in this symbol was fully sold in this run."),
     # ADR 0091 rule 3: the symbol's last closed trade, first buy to flat, net of fees.
@@ -403,17 +409,48 @@ def check_param_value(spec: ParamSpec, value: Any, what: str) -> None:
         raise ValueError(f"{what} must be a string")
 
 
-class Schedule(_Model):
-    """Decision timing (ADR 0015): before the session's open, on the prior session's data."""
+#: Each ``schedule.decide`` value's title and meaning (ADR 0096). A new decision mode is a new
+#: value here with its own record; nothing may treat the schedule as two-valued.
+DECIDE_VALUES: dict[str, dict[str, str]] = {
+    "before_open": {
+        "title": "Trade at the open",
+        "meaning": (
+            "Decides before the session opens, on data through the previous session's close, so a rule "
+            "can't react to today's open. A market order at the open fills at that open; a limit, stop or "
+            "stop_limit day order works through that session."),
+    },
+    "at_close": {
+        "title": "Trade at the close",
+        "meaning": (
+            "Decides at the session's close, on data through that close. A market order at the close fills "
+            "at that close, with the run's costs and slippage on top. A market order at the open fills at the "
+            "next session's open, and a limit, stop or stop_limit day order works through the next session "
+            "and is canceled at its close. A stop the day's low reached has already sold before the "
+            "decision. A live deployment is refused until live trading at the close is built; backtests run "
+            "now."),
+    },
+}
 
-    decide: Literal["before_open"] = Field(**_text(
-        "When it decides", "text",
-        "Only before_open: rules read data through the previous session's close, and the orders work in the "
-        "session that follows. A rule can't react to today's open."))
-    minutes: int = Field(ge=1, le=360, **_text(
+
+class Schedule(_Model):
+    """When a strategy decides and trades (ADR 0015, 0096): one value of ``DECIDE_VALUES``."""
+
+    decide: Literal["before_open", "at_close"] = Field(
+        title="When it trades", description=(
+            "When the strategy decides and when its orders work: Trade at the open (before_open) or Trade at "
+            "the close (at_close). Each value's own text says what it does."),
+        json_schema_extra={"unit": "text", "values": DECIDE_VALUES})
+    minutes: int | None = Field(default=None, ge=1, le=360, **_text(
         "Minutes before the open", "count",
-        "How many minutes before the open the strategy decides. Only 30 is accepted today. It changes no price "
-        "or fill: orders still fill at the open or during the session."))
+        "Only under Trade at the open, where it is required: how many minutes before the open the strategy "
+        "decides. Only 30 is accepted today. It changes no price or fill. Leave it out under Trade at the "
+        "close: a backtest decides on the stored close."))
+
+    @model_validator(mode="after")
+    def _minutes_for_before_open(self) -> "Schedule":
+        if self.decide == "before_open" and self.minutes is None:
+            raise ValueError("schedule.minutes is required when decide is before_open")
+        return self
 
 
 class UniverseSlot(_Model):
@@ -889,38 +926,63 @@ def side_diagnostics(execution_rules: list[Rule]) -> list[Diagnostic]:
     return out
 
 
-#: The (order type, session) pairs the v3 runtime places (ADR 0028 rule 4 states fills for
-#: market orders at the open and for day orders). The order schema accepts more; Validate
-#: refuses the rest so a run never fails on them (#665).
-RUNTIME_ORDERS = frozenset({("market", "open"), ("limit", "day"), ("stop", "day"), ("stop_limit", "day")})
-RUNTIME_ORDERS_TEXT = "a market order at the open, or a limit, stop or stop_limit order for the day"
+#: The (order type, session) pairs the v3 runtime places under each ``schedule.decide`` (ADR
+#: 0028 rule 4, ADR 0096 rule 2). The order schema accepts more; Validate refuses the rest so a
+#: run never fails on them (#665). A decide value missing here runs no order at all.
+_DAY_ORDERS = frozenset({("market", "open"), ("limit", "day"), ("stop", "day"), ("stop_limit", "day")})
+RUNTIME_ORDERS: dict[str, frozenset[tuple[str, str]]] = {
+    "before_open": _DAY_ORDERS,
+    "at_close": _DAY_ORDERS | {("market", "close")},
+}
+RUNTIME_ORDERS_TEXT = {
+    "before_open": "a market order at the open, or a limit, stop or stop_limit order for the day",
+    "at_close": "a market order at the close or the open, or a limit, stop or stop_limit order for the day",
+}
 
-#: The v3 runtime decides this many minutes before the open (ADR 0015); the schedule must say so (#666).
+#: Under before_open the v3 runtime decides this many minutes before the open (ADR 0015); the
+#: schedule must say so (#666). Under at_close ``minutes`` is left out (ADR 0096 rule 1).
 RUNTIME_DECISION_MINUTES = 30
 
 
 def runtime_diagnostics(doc: StrategyDocument) -> list[Diagnostic]:
-    """What the document asks for that the v3 runtime can't run (#665, #666).
+    """What the document asks for that the v3 runtime can't run (#665, #666, ADR 0096).
 
     ``unsupported_order`` at an Execution ``order`` action whose type and session the runtime
-    doesn't place, and ``unsupported_schedule`` at ``schedule.minutes`` other than the runtime's
-    fixed decision time. Each names what is supported.
+    doesn't place under the document's ``schedule.decide``, and ``unsupported_schedule`` at
+    ``schedule.minutes`` when it isn't the runtime's fixed time under before_open or is given
+    under at_close. Each names what is supported.
     """
     out: list[Diagnostic] = []
+    decide = doc.schedule.decide
+    placed = RUNTIME_ORDERS.get(decide, frozenset())
     for i, rule in enumerate(doc.execution.rules):
         for j, action in enumerate(rule.then):
             if getattr(action, "type", None) != "order":
                 continue
-            if (action.order_type, action.session) not in RUNTIME_ORDERS:
-                out.append(Diagnostic(
-                    "unsupported_order", f"execution.rules[{i}].then[{j}].session",
-                    f"rule {rule.id} places a {action.order_type} order at the {action.session}; the runtime places "
-                    f"{RUNTIME_ORDERS_TEXT}, and this one is not built yet (ADR 0028 rule 4)", rule.id))
-    if doc.schedule.minutes != RUNTIME_DECISION_MINUTES:
+            pair = (action.order_type, action.session)
+            if pair not in placed:
+                path = f"execution.rules[{i}].then[{j}].session"
+                other = next((v for v, pairs in RUNTIME_ORDERS.items() if v != decide and pair in pairs), None)
+                if other is not None:  # built under another mode: say which, for a person (#839)
+                    instead = "the open" if action.order_type == "market" else "another session"
+                    message = (f"A {action.order_type} order at the {action.session} needs "
+                               f"{DECIDE_VALUES[other]['title']}. Choose it in Settings, or pick {instead}.")
+                else:
+                    supported = RUNTIME_ORDERS_TEXT.get(decide, "no order")
+                    message = (f"rule {rule.id} places a {action.order_type} order at the {action.session}; under "
+                               f"{DECIDE_VALUES[decide]['title']} the runtime places {supported}, and this one is "
+                               "not built yet (ADR 0028 rule 4, ADR 0096 rule 2)")
+                out.append(Diagnostic("unsupported_order", path, message, rule.id))
+    if decide == "before_open" and doc.schedule.minutes != RUNTIME_DECISION_MINUTES:
         out.append(Diagnostic(
             "unsupported_schedule", "schedule.minutes",
             f"the runtime decides {RUNTIME_DECISION_MINUTES} minutes before the open; other decision times are "
             f"not built yet, so set minutes to {RUNTIME_DECISION_MINUTES} (ADR 0015)"))
+    elif decide == "at_close" and doc.schedule.minutes is not None:
+        out.append(Diagnostic(
+            "unsupported_schedule", "schedule.minutes",
+            "Trade at the close decides on the session's close, so it takes no minutes; remove minutes "
+            "(ADR 0096 rule 1)"))
     return out
 
 
@@ -1001,7 +1063,7 @@ def document_hash(data: dict[str, Any]) -> str:
 __all__ = [
     "DOCUMENT_KIND", "DOCUMENT_VERSION", "MARKET_FIELDS", "MARKET_TABLE", "MARKET_TICKER", "REGIME_FIELDS",
     "SETUP_FIELDS", "STATE_FIELDS", "GROUP_FIELD_SUFFIXES", "GROUP_FIELD_TEXT", "IN_UNIVERSE", "Allocation", "DocumentError", "GroupLimit", "NoRisk",
-    "ParamSpec", "PortfolioSlot", "RegimeBlock", "RuleSlot", "Schedule", "StrategyDocument", "UniverseSlot",
+    "ParamSpec", "PortfolioSlot", "RegimeBlock", "RuleSlot", "Schedule", "DECIDE_VALUES", "StrategyDocument", "UniverseSlot",
     "check_groups", "check_history_params", "check_limit_params", "limit_param", "document_hash", "document_setups", "group_fields", "inline_defs",
     "load_document", "param_values", "side_diagnostics",
     "parse_document", "reads_market", "row_catalog", "setup_diagnostics",

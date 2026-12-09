@@ -380,7 +380,7 @@
           },
           {
             "id": "signal_a_day_old",
-            "title": "The signal is a day old when the order fills",
+            "title": "Under Trade at the open, the signal is a day old when the order fills",
             "summary": "Alpha reads the last close; in trade-at-the-open mode a market buy fills at the next open, gap included.",
             "text": "To enter as a stock crosses your pivot during the session, Execution can place a buy stop at a price the screen returns. A gap above it fills at the open, worse than the stop, and the order lasts one day (see Execution, \"Buy stops\").",
             "rules": [],
@@ -1301,7 +1301,7 @@
           "required": true,
           "title": "Order type",
           "unit": "text",
-          "meaning": "market, limit, stop or stop_limit. market fills at the open, whatever the price; limit fills only when the price reaches its limit; stop is a buy stop that buys once the price rises to it, the usual breakout entry; stop_limit is a buy stop that won't pay more than its limit. stop and stop_limit only buy: Check requires order.side = \"buy\" in the rule's condition.",
+          "meaning": "market, limit, stop or stop_limit. market fills when its session says, at the open, or at the close under Trade at the close, whatever the price; limit fills only when the price reaches its limit; stop is a buy stop that buys once the price rises to it, the usual breakout entry; stop_limit is a buy stop that won't pay more than its limit. stop and stop_limit only buy: Check requires order.side = \"buy\" in the rule's condition.",
           "kind": "enum",
           "values": [
             "market",
@@ -1315,7 +1315,7 @@
           "required": true,
           "title": "When it works",
           "unit": "text",
-          "meaning": "open: a market order fills at the session's open. day: a limit, stop or stop_limit order works the whole session and is judged on that session's daily bar (open, high, low, close). The schema also accepts market at the close and limit at the open or close, but Check refuses them: the runtime doesn't place them yet.",
+          "meaning": "open: a market order fills at the next open: the same session's under Trade at the open, the next session's under Trade at the close. close: a market order fills at the decision session's close, only under Trade at the close. day: a limit, stop or stop_limit order works one whole session, the next one under Trade at the close, and is judged on that session's daily bar (open, high, low, close). The schema also accepts limit at the open or close, and market at the close under Trade at the open, but Check refuses them: the runtime doesn't place them yet.",
           "kind": "enum",
           "values": [
             "open",
@@ -1336,7 +1336,7 @@
           "required": false,
           "title": "Time in force",
           "unit": "text",
-          "meaning": "Only day: an order not filled by the close is canceled. The next decision may place it again.",
+          "meaning": "Only day: an order not filled by the close of the session it works in is canceled. The next decision may place it again.",
           "kind": "enum",
           "values": [
             "day"
@@ -1356,7 +1356,7 @@
           "required": false,
           "title": "Attached stop",
           "unit": "price",
-          "meaning": "A protective sell stop, as traded, placed once the entry fills. It keeps working until it fills, the position is sold, or a Risk set_stop moves it from the next session. It sells when the day's low reaches it, at the stop, or at the open if the open is already below it; the run's slippage is added on top. It can fill in the entry's own session: when the daily bar can't tell which came first, it is assumed to fill and the report marks it. Use it only on buys.",
+          "meaning": "A protective sell stop, as traded, placed once the entry fills. It keeps working until it fills, the position is sold, or a Risk set_stop moves it from the next session. It sells when the day's low reaches it, at the stop, or at the open if the open is already below it; the run's slippage is added on top. It can fill in the entry's own session: when the daily bar can't tell which came first, it is assumed to fill and the report marks it. Under Trade at the close, an entry filled at the close starts its stop on the next session, so it can't fill in the entry's own session. Use it only on buys.",
           "kind": "expr"
         }
       ],
@@ -1396,7 +1396,7 @@
       ],
       "terminal": false,
       "title": "Set the stop",
-      "meaning": "Records a stop price on the position as pos.stop. It places no order: unless the entry carried an attached stop, a Risk rule must compare the price with pos.stop and exit, and that sale is ordered at this decision and fills as its Execution order does, at the next open for a market order. An attached stop moves to the new price from the next session. Rules in the same pass all read the stop as it stood when the pass started; when several set a stop, the last one applied wins. Risk rules not yet matched run again on the new stop.",
+      "meaning": "Records a stop price on the position as pos.stop. It places no order: unless the entry carried an attached stop, a Risk rule must compare the price with pos.stop and exit, and that sale is ordered at this decision and fills as its Execution order does: a market order at the open fills at the next open, and a market order at the close (Trade at the close) fills at this decision's close. An attached stop moves to the new price from the next session. Rules in the same pass all read the stop as it stood when the pass started; when several set a stop, the last one applied wins. Risk rules not yet matched run again on the new stop.",
       "doc": "Set the protective stop. The price is a raw traded price (ADR 0015)."
     },
     {
@@ -3216,10 +3216,10 @@
       "name": "days_held",
       "type": "number",
       "basis": "none",
-      "description": "Trading sessions since the session the position opened in: 0 at the first decision after the fill, then one more each session. It counts sessions, not calendar days, and buying more does not reset it.",
+      "description": "Trading sessions from the session the position opened in to the decision's data date, one more each session. Under Trade at the open it is 0 at the first decision after the fill. Under Trade at the close, a fill at the close reads 1 at the next decision, and a fill during a session reads 0 at that session's closing decision. It counts sessions, not calendar days, and buying more does not reset it.",
       "title": "Sessions held",
       "unit": "sessions",
-      "meaning": "Trading sessions since the session the position opened in: 0 at the first decision after the fill, then one more each session. It counts sessions, not calendar days, and buying more does not reset it."
+      "meaning": "Trading sessions from the session the position opened in to the decision's data date, one more each session. Under Trade at the open it is 0 at the first decision after the fill. Under Trade at the close, a fill at the close reads 1 at the next decision, and a fill during a session reads 0 at that session's closing decision. It counts sessions, not calendar days, and buying more does not reset it."
     },
     {
       "ns": "pos",
@@ -3346,10 +3346,10 @@
       "name": "sessions_since_entry",
       "type": "number",
       "basis": "none",
-      "description": "Trading sessions since the session of the latest order that bought shares: 0 at the first decision after its fill.",
+      "description": "Trading sessions from the session of the latest order that bought shares to the decision's data date. Under Trade at the open it is 0 at the first decision after its fill. Under Trade at the close, a fill at the close reads 1 at the next decision, and a fill during a session reads 0 at that session's closing decision.",
       "title": "Sessions since latest entry",
       "unit": "sessions",
-      "meaning": "Trading sessions since the session of the latest order that bought shares: 0 at the first decision after its fill."
+      "meaning": "Trading sessions from the session of the latest order that bought shares to the decision's data date. Under Trade at the open it is 0 at the first decision after its fill. Under Trade at the close, a fill at the close reads 1 at the next decision, and a fill during a session reads 0 at that session's closing decision."
     },
     {
       "ns": "pos",
@@ -3426,10 +3426,10 @@
       "name": "days_since_exit",
       "type": "number",
       "basis": "none",
-      "description": "Trading sessions since the session in which a position in this symbol was last fully sold: 0 at the first decision after that sale. It counts sessions, not calendar days. Unknown if no position in it was closed in this run.",
+      "description": "Trading sessions from the session in which a position in this symbol was last fully sold to the decision's data date. Under Trade at the open it is 0 at the first decision after that sale. Under Trade at the close, a sale at the close reads 1 at the next decision, and a sale during a session reads 0 at that session's closing decision. It counts sessions, not calendar days. Unknown if no position in it was closed in this run.",
       "title": "Sessions since exit",
       "unit": "sessions",
-      "meaning": "Trading sessions since the session in which a position in this symbol was last fully sold: 0 at the first decision after that sale. It counts sessions, not calendar days. Unknown if no position in it was closed in this run."
+      "meaning": "Trading sessions from the session in which a position in this symbol was last fully sold to the decision's data date. Under Trade at the open it is 0 at the first decision after that sale. Under Trade at the close, a sale at the close reads 1 at the next decision, and a sale during a session reads 0 at that session's closing decision. It counts sessions, not calendar days. Unknown if no position in it was closed in this run."
     },
     {
       "ns": "sym",
@@ -4000,25 +4000,80 @@
       {
         "name": "decide",
         "required": true,
-        "title": "When it decides",
+        "title": "When it trades",
         "unit": "text",
-        "meaning": "Only before_open: rules read data through the previous session's close, and the orders work in the session that follows. A rule can't react to today's open.",
+        "meaning": "When the strategy decides and when its orders work: Trade at the open (before_open) or Trade at the close (at_close). Each value's own text says what it does.",
+        "value_text": [
+          {
+            "value": "before_open",
+            "title": "Trade at the open",
+            "meaning": "Decides before the session opens, on data through the previous session's close, so a rule can't react to today's open. A market order at the open fills at that open; a limit, stop or stop_limit day order works through that session."
+          },
+          {
+            "value": "at_close",
+            "title": "Trade at the close",
+            "meaning": "Decides at the session's close, on data through that close. A market order at the close fills at that close, with the run's costs and slippage on top. A market order at the open fills at the next session's open, and a limit, stop or stop_limit day order works through the next session and is canceled at its close. A stop the day's low reached has already sold before the decision. A live deployment is refused until live trading at the close is built; backtests run now."
+          }
+        ],
         "kind": "enum",
         "values": [
-          "before_open"
+          "before_open",
+          "at_close"
         ]
       },
       {
         "name": "minutes",
-        "required": true,
+        "required": false,
         "title": "Minutes before the open",
         "unit": "count",
-        "meaning": "How many minutes before the open the strategy decides. Only 30 is accepted today. It changes no price or fill: orders still fill at the open or during the session.",
+        "meaning": "Only under Trade at the open, where it is required: how many minutes before the open the strategy decides. Only 30 is accepted today. It changes no price or fill. Leave it out under Trade at the close: a backtest decides on the stored close.",
         "kind": "integer",
         "ge": 1,
         "le": 360
       }
-    ]
+    ],
+    "orders": {
+      "before_open": [
+        {
+          "order_type": "limit",
+          "session": "day"
+        },
+        {
+          "order_type": "market",
+          "session": "open"
+        },
+        {
+          "order_type": "stop",
+          "session": "day"
+        },
+        {
+          "order_type": "stop_limit",
+          "session": "day"
+        }
+      ],
+      "at_close": [
+        {
+          "order_type": "limit",
+          "session": "day"
+        },
+        {
+          "order_type": "market",
+          "session": "close"
+        },
+        {
+          "order_type": "market",
+          "session": "open"
+        },
+        {
+          "order_type": "stop",
+          "session": "day"
+        },
+        {
+          "order_type": "stop_limit",
+          "session": "day"
+        }
+      ]
+    }
   },
   "param": {
     "fields": [

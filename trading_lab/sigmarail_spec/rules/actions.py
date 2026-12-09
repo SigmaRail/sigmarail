@@ -287,7 +287,8 @@ class SetStopAction(Action):
     meaning: ClassVar[str] = (
         "Records a stop price on the position as pos.stop. It places no order: unless the entry carried an "
         "attached stop, a Risk rule must compare the price with pos.stop and exit, and that sale is ordered "
-        "at this decision and fills as its Execution order does, at the next open for a market order. An "
+        "at this decision and fills as its Execution order does: a market order at the open fills at the next "
+        "open, and a market order at the close (Trade at the close) fills at this decision's close. An "
         "attached stop moves to the new price from the next session. Rules in the same pass all read the stop "
         "as it stood when the pass started; when several set a stop, the last one applied wins. Risk rules "
         "not yet matched run again on the new stop.")
@@ -377,16 +378,19 @@ class OrderAction(Action):
         "the run's stated slippage and commission.")
     order_type: fx.OrderType = Field(**text(
         "Order type", "text",
-        "market, limit, stop or stop_limit. market fills at the open, whatever the price; limit fills only "
+        "market, limit, stop or stop_limit. market fills when its session says, at the open, or at the close under Trade at the close, "
+        "whatever the price; limit fills only "
         "when the price reaches its limit; stop is a buy stop that buys once the price rises to it, the usual "
         "breakout entry; stop_limit is a buy stop that won't pay more than its limit. stop and stop_limit "
         "only buy: Check requires order.side = \"buy\" in the rule's condition."))
     session: fx.OrderSession = Field(**text(
         "When it works", "text",
-        "open: a market order fills at the session's open. day: a limit, stop or stop_limit order works the "
-        "whole session and is judged on that session's daily bar (open, high, low, close). The schema also "
-        "accepts market at the close and limit at the open or close, but Check refuses them: the runtime "
-        "doesn't place them yet."))
+        "open: a market order fills at the next open: the same session's under Trade at the open, the next "
+        "session's under Trade at the close. close: a market order fills at the decision session's close, "
+        "only under Trade at the close. day: a limit, stop or stop_limit order works one whole session, the "
+        "next one under Trade at the close, and is judged on that session's daily bar (open, high, low, "
+        "close). The schema also accepts limit at the open or close, and market at the close under Trade at "
+        "the open, but Check refuses them: the runtime doesn't place them yet."))
     limit: Expr | None = Field(default=None, **text(
         "Limit price", "price",
         "The worst price the order should get, as traded. A buy limit fills if the day's low reaches it, at "
@@ -396,7 +400,8 @@ class OrderAction(Action):
         "price can be past the limit by that much."))
     tif: fx.TimeInForce = Field(default="day", **text(
         "Time in force", "text",
-        "Only day: an order not filled by the close is canceled. The next decision may place it again."))
+        "Only day: an order not filled by the close of the session it works in is canceled. The next decision "
+        "may place it again."))
     stop: Expr | None = Field(default=None, **text(
         "Buy stop price", "price",
         "The price that triggers a stop or stop_limit buy, as traded. It triggers if the day's high reaches "
@@ -408,7 +413,9 @@ class OrderAction(Action):
         "the position is sold, or a Risk set_stop moves it from the next session. It sells when the day's "
         "low reaches it, at the stop, or at the open if the open is already below it; the run's slippage is "
         "added on top. It can fill in the entry's own session: when the daily bar can't tell which came "
-        "first, it is assumed to fill and the report marks it. Use it only on buys."))
+        "first, it is assumed to fill and the report marks it. Under Trade at the close, an entry filled at "
+        "the close starts its stop on the next session, so it can't fill in the entry's own session. Use it "
+        "only on buys."))
     numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (
         NumericInput("limit", RAW_PRICE), NumericInput("stop", RAW_PRICE), NumericInput("attach_stop", RAW_PRICE),
     )
@@ -441,6 +448,8 @@ class OrderAction(Action):
             text += f" limited to {self.limit.describe()}"
         if self.attach_stop is not None:
             text += f", with a protective stop at {self.attach_stop.describe()} once filled"
+        if (self.order_type, self.session) == ("market", "close"):
+            return text  # it fills at the close, so a time in force adds nothing (#839)
         return text + f", good for the {self.tif}"
 
 

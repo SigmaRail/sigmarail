@@ -604,37 +604,53 @@ def test_a_buy_only_order_needs_a_buy_side_condition():
 # ----- #665, #666: Validate refuses what the v3 runtime can't run --------------------------------
 
 
-def _spy():
+OPEN = {"decide": "before_open", "minutes": 30}
+CLOSE = {"decide": "at_close"}
+
+
+def _spy(schedule=None):
     import json
     from pathlib import Path
 
-    return json.loads((Path(__file__).parents[2] / "examples/v3/spy-buy-and-hold.json").read_text())
+    doc = json.loads((Path(__file__).parents[2] / "examples/v3/spy-buy-and-hold.json").read_text())
+    if schedule is not None:
+        doc["schedule"] = dict(schedule)
+        if schedule["decide"] == "before_open":  # the example trades at the close; at the open it buys at the open
+            for rule in doc["execution"]["rules"]:
+                for action in rule["then"]:
+                    if action.get("session") == "close":
+                        action["session"] = "open"
+    return doc
 
 
-@pytest.mark.parametrize("action", [
-    _order("market", "close"), _order("limit", "open", limit=lit(10)), _order("limit", "close", limit=lit(10)),
+@pytest.mark.parametrize(("schedule", "action"), [
+    (OPEN, _order("limit", "open", limit=lit(10))), (OPEN, _order("limit", "close", limit=lit(10))),
+    (CLOSE, _order("limit", "open", limit=lit(10))), (CLOSE, _order("limit", "close", limit=lit(10))),
 ])
-def test_validate_refuses_orders_the_runtime_does_not_place(action):
-    from sigmarail_spec.document import parse_document, validate_document
+def test_validate_refuses_orders_the_runtime_does_not_place(schedule, action):
+    from sigmarail_spec.document import DECIDE_VALUES, parse_document, validate_document
     from sigmarail_spec.edits import diagnose
 
-    doc = _spy()
+    doc = _spy(schedule)
     doc["execution"]["rules"] = [{"id": "e1", "label": "Order", "when": TRUE, "then": [action]}]
     found = [d for d in validate_document(parse_document(doc)) if d.code == "unsupported_order"]
     assert [(d.path, d.rule_id) for d in found] == [("execution.rules[0].then[0].session", "e1")]
     assert f"{action['order_type']} order at the {action['session']}" in found[0].message
-    assert "market order at the open" in found[0].message and "for the day" in found[0].message
+    assert DECIDE_VALUES[schedule["decide"]]["title"] in found[0].message
+    assert "for the day" in found[0].message and "execution.rules" not in found[0].message
     # Check (the editor's diagnose) reports it at the rule.
     assert [d.code for d in diagnose(doc) if d.rule_id == "e1"] == ["unsupported_order"]
 
 
-@pytest.mark.parametrize("action", [
-    _order("market", "open"), _order("limit", "day", limit=lit(10)),
+@pytest.mark.parametrize(("schedule", "action"), [
+    (OPEN, _order("market", "open")), (OPEN, _order("limit", "day", limit=lit(10))),
+    (CLOSE, _order("market", "close")), (CLOSE, _order("market", "open")),
+    (CLOSE, _order("limit", "day", limit=lit(10))),
 ])
-def test_validate_accepts_orders_the_runtime_places(action):
+def test_validate_accepts_orders_the_runtime_places(schedule, action):
     from sigmarail_spec.document import parse_document, validate_document
 
-    doc = _spy()
+    doc = _spy(schedule)
     doc["execution"]["rules"] = [{"id": "e1", "label": "Order", "when": TRUE, "then": [action]}]
     assert [d.code for d in validate_document(parse_document(doc))] == []
 
@@ -644,12 +660,67 @@ def test_validate_refuses_a_schedule_other_than_the_runtime_decision_time(minute
     from sigmarail_spec.document import parse_document, validate_document
     from sigmarail_spec.edits import diagnose
 
-    doc = _spy()
-    doc["schedule"]["minutes"] = minutes
+    doc = _spy({**OPEN, "minutes": minutes})
     found = validate_document(parse_document(doc))
     assert [(d.code, d.path) for d in found] == [("unsupported_schedule", "schedule.minutes")]
     assert "30 minutes before the open" in found[0].message
     assert [d.code for d in diagnose(doc)] == ["unsupported_schedule"]
+
+
+def test_a_market_order_at_the_close_under_trade_at_the_open_says_how_to_fix_it():
+    """#839: built under the other mode, so the message names it, for a person, with no path."""
+    from sigmarail_spec.document import parse_document, validate_document
+
+    doc = _spy(OPEN)
+    doc["execution"]["rules"] = [{"id": "e1", "label": "Order", "when": TRUE, "then": [_order("market", "close")]}]
+    (found,) = [d for d in validate_document(parse_document(doc)) if d.code == "unsupported_order"]
+    assert found.path == "execution.rules[0].then[0].session" and found.rule_id == "e1"
+    assert found.message == ("A market order at the close needs Trade at the close. Choose it in Settings, "
+                             "or pick the open.")
+
+
+def test_each_decide_values_orders_are_served():
+    """#839: the authoring payload serves the pairs the runtime places under each decide value."""
+    from sigmarail_spec.authoring_v3 import v3_authoring
+    from sigmarail_spec.document import RUNTIME_ORDERS
+
+    served = v3_authoring()["schedule"]["orders"]
+    assert {d: {(o["order_type"], o["session"]) for o in pairs} for d, pairs in served.items()} == RUNTIME_ORDERS
+    assert {"order_type": "market", "session": "close"} in served["at_close"]
+    assert {"order_type": "market", "session": "close"} not in served["before_open"]
+
+
+def test_check_refuses_minutes_under_trade_at_the_close():
+    """ADR 0096 rule 1: at_close takes no minutes."""
+    from sigmarail_spec.document import parse_document, validate_document
+
+    found = validate_document(parse_document(_spy({**CLOSE, "minutes": 30})))
+    assert [(d.code, d.path) for d in found] == [("unsupported_schedule", "schedule.minutes")]
+    assert "remove minutes" in found[0].message
+    assert validate_document(parse_document(_spy(CLOSE))) == []
+
+
+def test_trade_at_the_open_still_needs_minutes():
+    from sigmarail_spec.document import DocumentError, parse_document
+
+    with pytest.raises((DocumentError, ValueError)):
+        parse_document(_spy({"decide": "before_open"}))
+
+
+def test_each_decide_value_has_a_title_and_meaning_served():
+    """ADR 0096 amendment: every schedule.decide value is served with its title and meaning."""
+    from typing import get_args
+
+    from sigmarail_spec.authoring_v3 import v3_authoring
+    from sigmarail_spec.document import DECIDE_VALUES, Schedule
+
+    values = get_args(Schedule.model_fields["decide"].annotation)
+    assert set(values) == set(DECIDE_VALUES)
+    decide = next(f for f in v3_authoring()["schedule"]["fields"] if f["name"] == "decide")
+    served = {v["value"]: v for v in decide["value_text"]}
+    assert served["before_open"]["title"] == "Trade at the open"
+    assert served["at_close"]["title"] == "Trade at the close"
+    assert all(v["meaning"] for v in served.values()) and set(served) == set(values)
 
 
 def test_examples_use_only_what_the_runtime_runs():

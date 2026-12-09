@@ -4,7 +4,7 @@ import { join } from "path";
 import { V3ConflictPanel } from "./V3ConflictPanel";
 import { fieldChoices, V3ExprEditor } from "./V3ExprEditor";
 import { V3StrategyEditor } from "./V3StrategyEditor";
-import { documentForEditing, documentForSave, type V3Authoring, type V3Document } from "./v3Document";
+import { blankV3Document, documentForEditing, documentForSave, type V3Authoring, type V3Document } from "./v3Document";
 
 const SPEC = join(__dirname, "../../../../../sigmarail-spec");
 const EXAMPLES = join(SPEC, "examples/v3");
@@ -286,5 +286,84 @@ describe("V3ConflictPanel (design section 6.3)", () => {
     expect(onResolve).toHaveBeenCalledWith(conflict, "mine");
     fireEvent.click(screen.getByRole("button", { name: "Take theirs" }));
     expect(onResolve).toHaveBeenLastCalledWith(conflict, "theirs");
+  });
+});
+
+describe("when it trades (ADR 0096, #816)", () => {
+  const decide = authoring.schedule.fields.find((f) => f.name === "decide")!;
+  const titleOf = (value: string) => decide.value_text!.find((t) => t.value === value)!.title!;
+
+  it("a new strategy trades at the close, with no minutes", () => {
+    expect(blankV3Document("x").schedule).toEqual({ decide: "at_close" });
+  });
+
+  it("shows each served mode by its served title; minutes only at the open", () => {
+    const doc = example("liquid-rs-leaders");
+    expect(doc.schedule.decide).toBe("at_close");
+    const { onChange } = renderEditor(doc, { activeTab: "settings" });
+    const close = screen.getByRole("radio", { name: titleOf("at_close") });
+    const open = screen.getByRole("radio", { name: titleOf("before_open") });
+    expect(close).toBeChecked();
+    expect(screen.queryByLabelText("Minutes before the open")).toBeNull();
+    fireEvent.click(open);
+    expect(lastChange(onChange).schedule).toEqual({ decide: "before_open", minutes: 30 });
+  });
+
+  it("switching to the close drops the minutes, which Check refuses there", () => {
+    const doc = example("trend-template-breakout");
+    expect(doc.schedule).toMatchObject({ decide: "before_open", minutes: 30 });
+    const { onChange } = renderEditor(doc, { activeTab: "settings" });
+    expect(screen.getByLabelText("Minutes before the open")).toHaveValue(30);
+    fireEvent.click(screen.getByRole("radio", { name: titleOf("at_close") }));
+    expect(lastChange(onChange).schedule).toEqual({ decide: "at_close" });
+  });
+});
+
+describe("a decide value the server doesn't list (ADR 0096)", () => {
+  it("shows as stored, mapped to neither mode", () => {
+    const doc = { ...example("liquid-rs-leaders"), schedule: { decide: "at_noon" } } as V3Document;
+    renderEditor(doc, { activeTab: "settings" });
+    expect(screen.getByRole("radio", { name: "at_noon" })).toBeChecked();
+    expect(screen.getAllByRole("radio", { checked: true })).toHaveLength(1);
+  });
+});
+
+describe("an execution order offers only the pairs its schedule places (#839)", () => {
+  const orders = authoring.schedule.orders!;
+  const optionsOf = (label: string) =>
+    Array.from((screen.getByLabelText(label) as HTMLSelectElement).options).map((o) => o.value);
+  const sessionsFor = (decide: string, type: string) =>
+    orders[decide]!.filter((p) => p.order_type === type).map((p) => p.session).sort();
+
+  it("under Trade at the open, a market order isn't offered the close", () => {
+    renderEditor(example("trend-template-breakout"), { activeTab: "execution" });
+    expect(optionsOf("session").sort()).toEqual(sessionsFor("before_open", "market"));
+    expect(optionsOf("session")).not.toContain("close");
+  });
+
+  it("under Trade at the close, the same order is offered the close", () => {
+    renderEditor(example("liquid-rs-leaders"), { activeTab: "execution" });
+    expect(optionsOf("session").sort()).toEqual(sessionsFor("at_close", "market"));
+    expect(optionsOf("session")).toContain("close");
+  });
+
+  it("a new type takes a session the runtime places for it", () => {
+    const { onChange } = renderEditor(example("liquid-rs-leaders"), { activeTab: "execution" });
+    fireEvent.change(screen.getByLabelText("order_type"), { target: { value: "limit" } });
+    const order = lastChange(onChange).execution.rules[0]!.then[0]!;
+    expect(order).toMatchObject({ order_type: "limit", session: sessionsFor("at_close", "limit")[0] });
+  });
+
+  it("a stored close under the open shows as stored, with the served message beside it and no path", () => {
+    const doc = example("trend-template-breakout");
+    doc.execution.rules[0]!.then[0]!.session = "close";
+    const path = "execution.rules[id=e1].then[0].session";
+    const message = "A market order at the close needs Trade at the close. Choose it in Settings, or pick the open.";
+    renderEditor(doc, { activeTab: "execution", diagnostics: [{ path, code: "runtime_order", message }] });
+    expect(screen.getByLabelText("session")).toHaveValue("close");
+    const alert = screen.getByText(message);
+    expect(alert.textContent).toBe(message);
+    expect(screen.queryByText(path)).toBeNull();
+    expect(screen.getAllByText(message)).toHaveLength(1);
   });
 });

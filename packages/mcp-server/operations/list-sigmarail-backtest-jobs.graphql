@@ -1,4 +1,4 @@
-# List backtest jobs owned by the selected tenant, including status and stored progress.
+# List backtest jobs owned by the selected tenant, including status, stored progress and each document's schedule.
 query ListSigmaRailBacktestJobs($tenantId: ID!, $limit: Int, $status: String) {
   sigmarailBacktestJobs(tenantId: $tenantId, limit: $limit, status: $status)
 }

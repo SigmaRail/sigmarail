@@ -29,7 +29,7 @@ from apps.sigmarail_bridge.models import (
     WorkspaceStrategyReference,
 )
 
-from .v3_examples import example
+from .v3_examples import at_the_open, example
 
 pytestmark = pytest.mark.django_db
 
@@ -373,7 +373,7 @@ def test_a_deployment_uses_its_approval_runs_copy_after_the_strategy_changed(
     user, tenant, tenant_membership_factory
 ):
     client = _client(user, tenant, tenant_membership_factory)
-    document = example(LEADERS)
+    document = at_the_open(example(LEADERS))  # live runs Trade at the open only
     first = _save(client, tenant, document).json()
     WorkspaceBacktestReference.objects.create(
         tenant=tenant, created_by=user, ir_id="leaders", job_id="approval", run_id="approval",

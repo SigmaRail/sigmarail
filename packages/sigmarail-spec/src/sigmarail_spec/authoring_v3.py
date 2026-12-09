@@ -24,6 +24,7 @@ from .document import (
     IN_UNIVERSE,
     MARKET_FIELDS,
     REGIME_FIELDS,
+    RUNTIME_ORDERS,
     STATE_FIELDS,
     Allocation,
     GroupLimit,
@@ -121,6 +122,8 @@ def _add_text(out: dict[str, Any], info: Any) -> None:
         out["unit"] = extra["unit"]
     if info.description:
         out["meaning"] = info.description
+    if extra.get("values"):
+        out["value_text"] = [{"value": v, **t} for v, t in extra["values"].items()]  # ADR 0096
 
 
 def _add_bounds(out: dict[str, Any], info: Any) -> None:
@@ -213,7 +216,13 @@ def v3_authoring() -> dict[str, Any]:
                 for suffix, (title, unit, meaning) in GROUP_FIELD_TEXT.items()
             },
         },
-        "schedule": {"fields": _model_fields(Schedule)},
+        "schedule": {
+            "fields": _model_fields(Schedule),
+            # ADR 0096 rule 2: the (order type, session) pairs the runtime places under each decide
+            # value, so a client offers only those and hard-codes nothing (#839).
+            "orders": {decide: [{"order_type": t, "session": s} for t, s in sorted(pairs)]
+                       for decide, pairs in RUNTIME_ORDERS.items()},
+        },
         "param": {"fields": _model_fields(ParamSpec)},
         "rule": {"fields": _model_fields(Rule)},
         "risk_modes": ["none", "rules"],

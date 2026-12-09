@@ -1,4 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { readFileSync } from "fs";
+import { join } from "path";
 import { useState } from "react";
 import { Learnable } from "./Learnable";
 import { LearnProvider, useLearn } from "./LearnProvider";
@@ -198,6 +200,17 @@ describe("Spec content (ADR 0081–0083 shapes)", () => {
     const { topics } = learnContentFromSpec(specTeachingFromAuthoring(authoring));
     expect(topics["model:allocation.max_positions"]).toMatchObject({ title: "Most positions", line: "Unit: count", definition: "M-max" });
     expect(topics["model:schedule.minutes"]).toMatchObject({ title: "Minutes", definition: "M-min" });
+  });
+
+  it("gives each served decide value a topic of its own (ADR 0096, #816)", () => {
+    const authoring = JSON.parse(
+      readFileSync(join(__dirname, "../../../../sigmarail-spec/tests/fixtures/editing/authoring.json"), "utf-8"),
+    ) as V3Authoring;
+    const decide = authoring.schedule.fields.find((f) => f.name === "decide")!;
+    const { topics } = learnContentFromSpec(specTeachingFromAuthoring(authoring));
+    for (const text of decide.value_text!) {
+      expect(topics[`model:schedule_decide.${text.value}`]).toMatchObject({ title: text.title, definition: text.meaning });
+    }
     expect(topics["model:allocation.overflow"]!.line).toBeUndefined();
     expect(topics["model:allocation.bare"]).toBeUndefined();
   });

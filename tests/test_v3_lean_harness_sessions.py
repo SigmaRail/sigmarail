@@ -69,13 +69,17 @@ def test_the_artifact_is_streamed_as_compact_json(harness, tmp_path, monkeypatch
     algorithm._decisions, algorithm._sessions, algorithm._corporate_actions = [], [{"session": "2025-06-03"}], []
     algorithm._benchmark = {"symbol": "SPY", "price_basis": "raw", "closes": [], "corporate_actions": []}
     algorithm._orders = {}
+    algorithm._decide_mode = "at_close"
     algorithm.Log = lambda message: None
 
     algorithm._write_sessions_artifact()
 
     text = (tmp_path / harness.SESSIONS_ARTIFACT).read_text()
     assert "\n" not in text and ": " not in text
-    assert json.loads(text)["sessions"] == [{"session": "2025-06-03"}]
+    artifact = json.loads(text)
+    assert artifact["sessions"] == [{"session": "2025-06-03"}]
+    # ADR 0096: the run says when it decided; minutes before the open only under before_open.
+    assert (artifact["decide"], artifact["decision_minutes_before_open"]) == ("at_close", None)
 
 
 def _projecting(harness, *, recorded, record_bytes, total):

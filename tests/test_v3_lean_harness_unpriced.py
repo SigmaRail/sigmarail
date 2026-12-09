@@ -46,6 +46,7 @@ def _holding(quantity, price):
 
 def _algorithm(harness, bars, *, benchmark_closes=(), decide=None, tickets=None):
     algorithm = harness.SigmaRailV3Algorithm()
+    algorithm._decide_mode = "before_open"  # Initialize sets it from the document's schedule
     algorithm.Time = SESSION
     hours = types.SimpleNamespace(GetPreviousTradingDay=lambda t: datetime(2025, 6, 3, 0, 0))
     algorithm._anchor = "SPY"
