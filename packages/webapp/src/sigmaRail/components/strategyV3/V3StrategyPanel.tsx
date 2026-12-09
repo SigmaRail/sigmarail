@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { Badge } from "@sb/webapp-core/components/ui/badge";
@@ -340,7 +340,9 @@ export function V3StrategyPanel({
     setExpressionDescriptions(result.expressions ?? {});
     setDescribedDoc(checkedDoc);
   }, []);
-  useEffect(() => {
+  // A layout effect, so a remembered check is applied before the browser paints: otherwise one
+  // frame of "Checking…" shows between Revert and the saved document's own result (#852 review).
+  useLayoutEffect(() => {
     if (!savedDoc) {
       setDiagnostics(null);
       setRuleDescriptions({});
