@@ -3,14 +3,17 @@
 services:
   clickhouse:
     image: clickhouse/clickhouse-server:26.5
+    # Loopback by default. GitHub-hosted lean-smoke sets SIGMARAIL_TEST_CLICKHOUSE_BIND=0.0.0.0 on
+    # its throwaway VM: on Linux the LEAN CLI points host.docker.internal at the docker0 address
+    # (172.17.0.1), which a port published only on 127.0.0.1 doesn't answer (#214).
     ports:
       - target: 8123
         published: "0"
-        host_ip: 127.0.0.1
+        host_ip: ${SIGMARAIL_TEST_CLICKHOUSE_BIND:-127.0.0.1}
         protocol: tcp
       - target: 9000
         published: "0"
-        host_ip: 127.0.0.1
+        host_ip: ${SIGMARAIL_TEST_CLICKHOUSE_BIND:-127.0.0.1}
         protocol: tcp
     volumes:
       - ${SIGMARAIL_TEST_FIXTURE_DIR:?pytest must generate a temporary synthetic fixture directory}:/var/lib/clickhouse/user_files
