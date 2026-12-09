@@ -98,6 +98,11 @@ describe("V3StrategyPanel: opening Strategies (#715 C1)", () => {
     expect(screen.getByText("Draft")).toBeTruthy();
     expect(save).not.toHaveBeenCalled();
     expect(readLastStrategy()).toBeNull();
+    // Untouched, it keeps no draft, so a later New blank strategy offers nothing to restore.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, DRAFT_WRITE_MS + 50));
+    });
+    expect(readDraft(null)).toBeNull();
   });
 });
 
@@ -765,7 +770,7 @@ describe("V3StrategyPanel request states (issue #418)", () => {
     const alert = await screen.findByTestId("strategy-check-error");
     expect(screen.getByTestId("strategy-status").textContent).toBe("Check failed");
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(screen.getByTestId("strategy-status").textContent).toBe("Runnable"));
+    await waitFor(() => expect(screen.getByTestId("strategy-status").textContent).toBe("Runnable once saved"));
     expect(screen.queryByTestId("strategy-check-error")).toBeNull();
   });
 });

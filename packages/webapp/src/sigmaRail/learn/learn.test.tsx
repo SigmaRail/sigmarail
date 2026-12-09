@@ -170,13 +170,20 @@ describe("Spec content (ADR 0081–0083 shapes)", () => {
     const authoring = {
       fields: [],
       actions: [],
-      allocation: { fields: [{ name: "max_positions", required: true, kind: "expr", title: "Most positions", unit: "count", meaning: "M-max" }, { name: "bare", required: false, kind: "expr" }] },
+      allocation: {
+        fields: [
+          { name: "max_positions", required: true, kind: "expr", title: "Most positions", unit: "count", meaning: "M-max" },
+          { name: "overflow", required: true, kind: "enum", title: "Overflow", unit: "text", meaning: "M-over" },
+          { name: "bare", required: false, kind: "expr" },
+        ],
+      },
       schedule: { fields: [{ name: "minutes", required: true, kind: "expr", title: "Minutes", meaning: "M-min" }] },
       param: { fields: [] },
     } as unknown as V3Authoring;
     const { topics } = learnContentFromSpec(specTeachingFromAuthoring(authoring));
     expect(topics["model:allocation.max_positions"]).toMatchObject({ title: "Most positions", line: "Unit: count", definition: "M-max" });
     expect(topics["model:schedule.minutes"]).toMatchObject({ title: "Minutes", definition: "M-min" });
+    expect(topics["model:allocation.overflow"]!.line).toBeUndefined();
     expect(topics["model:allocation.bare"]).toBeUndefined();
   });
 

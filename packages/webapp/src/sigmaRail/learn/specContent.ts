@@ -141,7 +141,8 @@ export function specTeachingFromAuthoring(authoring: V3Authoring): SpecTeaching 
   const modelFields = (["allocation", "schedule", "param", "rule"] as const).flatMap((model) =>
     (authoring[model]?.fields ?? [])
       .filter((f) => f.title || f.meaning)
-      .map((f) => ({ model, name: f.name, title: f.title, unit: f.unit, meaning: f.meaning })),
+      // "text" says nothing a reader needs on a setting, so it isn't shown (#688 review).
+      .map((f) => ({ model, name: f.name, title: f.title, unit: f.unit === "text" ? undefined : f.unit, meaning: f.meaning })),
   );
   return {
     groupFields: served.group_fields?.suffix_text,

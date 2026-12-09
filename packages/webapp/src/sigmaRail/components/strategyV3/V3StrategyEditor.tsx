@@ -452,6 +452,16 @@ export function querySummary(query: NonNullable<V3Document["universe"]["query"]>
     .join("; ");
 }
 
+/** A candidate order as words, e.g. `rs_rating descending, then ticker A–Z` (#688 review). */
+function orderValue(keys: V3OrderKey[], descriptions: V3ExprDescriptions, path: string): string | undefined {
+  const words = keys.map((key, i) => {
+    const what = descriptions[`${path}[${i}].expr`];
+    if (!what) return null;
+    return what === "ticker" ? `ticker ${key.direction === "asc" ? "A–Z" : "Z–A"}` : `${what} ${key.direction === "asc" ? "ascending" : "descending"}`;
+  });
+  return words.length && words.every(Boolean) ? words.join(", then ") : undefined;
+}
+
 function AllocationEditor({
   allocation,
   onChange,
@@ -473,7 +483,7 @@ function AllocationEditor({
         Turns desired targets into final targets: holdings first, then new candidates in this order while the
         limits allow. Every field is required; there are no defaults (ADR 0013).
       </p>
-      <Learnable topic="model:allocation.order_by">
+      <Learnable topic="model:allocation.order_by" value={orderValue(allocation.order_by, view?.descriptions ?? {}, "portfolio.allocation.order_by")}>
       <div>
       <OrderKeysEditor
         label="Candidate order"

@@ -31,7 +31,7 @@ test('1. build pullback-in-uptrend in Studio until it is runnable, and save it u
   await expectStatus(page, /^Not runnable: \d+ problems?$/);
 
   await buildDocument(page, doc);
-  await expectStatus(page, 'Runnable');
+  await expectStatus(page, 'Runnable once saved');
 
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expectStatus(page, 'Saved · runnable');

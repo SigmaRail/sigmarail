@@ -72,6 +72,11 @@ describe("Learn targets on the strategy editor (#684)", () => {
     expect(value).not.toContain("…");
   });
 
+  it("gives the candidate order its value in words", () => {
+    const { container } = renderRisk(true, WITH_GLOSSARY, "portfolio");
+    expect(container.querySelector('[data-learn="model:allocation.order_by"]')?.getAttribute("data-learn-value")).toBe("rs_rating descending, then ticker A–Z");
+  });
+
   it("has a target for every step of the example walk that is on the strategy editor (#715 C2)", () => {
     const tour = exampleWalkTour({ home: "home", strategy: (tab) => `strategy/${tab}` });
     const glossary = [...new Set(tour.steps.map((step) => step.topic).filter((t) => t.startsWith("glossary:")))].map((t) => {

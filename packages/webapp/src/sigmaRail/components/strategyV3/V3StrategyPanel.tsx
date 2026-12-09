@@ -248,7 +248,10 @@ export function V3StrategyPanel({
           if (!isV3Document(spec)) throw new Error("The worked example isn't a version 3 strategy");
           // Unsaved until Save, which gives it its own id; the example itself is never changed.
           // "Copy of …" so it can't be taken for the saved example the tour walks (#688 review).
-          setDoc(documentForEditing({ ...spec, name: `Copy of ${spec.name}` }));
+          const copy = documentForEditing({ ...spec, name: `Copy of ${spec.name}` });
+          setDoc(copy);
+          // Untouched, it has no unsaved edits: no draft is kept, so New blank strategy offers none.
+          setBase({ doc: documentForSave(copy), hash: null });
           setDraftOffer(null);
         })
         .catch((err: unknown) => {
@@ -813,7 +816,8 @@ export function V3StrategyPanel({
     const count = `${problems} problem${problems === 1 ? "" : "s"}`;
     if (validateError) status = "Check failed";
     else if (diagnostics == null) status = slowCheck ? "Checking… waiting for the server" : "Checking…";
-    else if (isNew || dirty) status = problems ? `Not runnable: ${count}` : "Runnable";
+    // Unsaved, it can't run yet even with no problems (#688 review).
+    else if (isNew || dirty) status = problems ? `Not runnable: ${count}` : "Runnable once saved";
     else status = problems ? `Saved · not runnable: ${count}` : "Saved · runnable";
   }
   const opening = Boolean(loadingId) && loadingId !== loaded?.ir_id;
