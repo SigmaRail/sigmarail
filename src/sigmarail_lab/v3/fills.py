@@ -23,8 +23,11 @@ Two orders whose order the bar can't tell:
 
 * **An attached stop in its entry bar.** When the entry fills at the open, or the bar closes
   below the stop, the stop fills. Whether the entry filled at the open is the entry's own
-  judgement (``Fill.at_open``), not a comparison of its cost-adjusted price with the open (#248). When the entry fills during the session and the low reaches
-  the stop but the close doesn't, the order is unknown and the stop is assumed to fill.
+  judgement (``Fill.at_open``), not a comparison of its cost-adjusted price with the open (#248).
+  When a buy ``limit`` entry fills during the session, the price fell through the limit before
+  it could reach a stop below it, so the stop fills as a known fill. When a buy ``stop`` or
+  ``stop_limit`` entry fills during the session and the low reaches the stop but the close
+  doesn't, the order is unknown and the stop is assumed to fill (amended 2026-12-09, #818).
 * **A sell stop and a sell limit in one bar.** When both are reached, the stop is assumed to
   fill first, unless the open already decides it: an open at or below the stop fills the stop,
   an open at or above the limit fills the limit.
@@ -86,12 +89,22 @@ def sell_stop(stop: float, bar: DailyBar) -> Fill | None:
     return None
 
 
-def attached_stop_in_entry_bar(stop: float, entry_at_open: bool, bar: DailyBar) -> Fill | None:
+ENTRY_ORDER_TYPES = ("moo", "limit_day", "stop_day", "stop_limit_day")
+
+
+def attached_stop_in_entry_bar(stop: float, entry_at_open: bool, bar: DailyBar, entry_order_type: str) -> Fill | None:
     """The protective stop attached to an entry, judged on the bar the entry filled in.
 
     ``entry_at_open`` comes from the entry's fill judgement (``Fill.at_open``, or a market-on-open
     order): the recorded fill price includes slippage, so it can't be compared with the open.
+    ``entry_order_type`` is the entry's order type (``ENTRY_ORDER_TYPES``). A buy ``limit``
+    filled during the session came before a low through a stop below it, because the price
+    reached the limit on its way down; an attached stop at or above the limit is marketable
+    once the entry fills. So only a ``stop`` or ``stop_limit`` entry leaves the order unknown
+    (ADR 0028 rule 4, amended #818). The price is the same either way; only ``assumed`` differs.
     """
+    if entry_order_type not in ENTRY_ORDER_TYPES:
+        raise ValueError(f"unknown entry order type {entry_order_type!r}; expected one of {ENTRY_ORDER_TYPES}")
     if bar.low > stop:
         return None
     if entry_at_open:
@@ -99,6 +112,8 @@ def attached_stop_in_entry_bar(stop: float, entry_at_open: bool, bar: DailyBar) 
         return Fill(min(bar.open, stop), reason="the entry filled at the open and the low reached the stop")
     if bar.close < stop:
         return Fill(stop, reason="the bar closed below the stop after the entry")
+    if entry_order_type == "limit_day":
+        return Fill(stop, reason="a limit entry filled during the session before the low reached the stop below it")
     return Fill(stop, assumed=True,
                 reason="the entry filled during the session and the low reached the stop; which came first is "
                        "unknown, so the stop is assumed to fill")
@@ -122,5 +137,5 @@ def sell_stop_and_limit(stop: float, limit: float, bar: DailyBar) -> tuple[Liter
                                "stop is assumed to fill first")
 
 
-__all__ = ["DailyBar", "Fill", "attached_stop_in_entry_bar", "buy_stop", "buy_stop_limit", "limit_day", "sell_stop",
+__all__ = ["DailyBar", "ENTRY_ORDER_TYPES", "Fill", "attached_stop_in_entry_bar", "buy_stop", "buy_stop_limit", "limit_day", "sell_stop",
            "sell_stop_and_limit"]

@@ -89,24 +89,41 @@ def test_a_resting_sell_stop_fills_at_the_lower_of_the_open_and_the_stop(b, expe
 
 def test_an_entry_at_the_open_then_a_low_through_the_stop_stops_out():
     # A buy stop gapped open at 104; the low later reached the 96 stop.
-    fill = attached_stop_in_entry_bar(96.0, entry_at_open=True, bar=bar(104, 105, 95, 98))
+    fill = attached_stop_in_entry_bar(96.0, entry_at_open=True, bar=bar(104, 105, 95, 98), entry_order_type="stop_day")
     assert (fill.price, fill.assumed) == (96.0, False)
 
 
 def test_an_entry_during_the_session_and_a_close_below_the_stop_stops_out():
-    fill = attached_stop_in_entry_bar(96.0, entry_at_open=False, bar=bar(98, 101, 94, 95))
+    fill = attached_stop_in_entry_bar(96.0, entry_at_open=False, bar=bar(98, 101, 94, 95), entry_order_type="stop_day")
     assert (fill.price, fill.assumed) == (96.0, False)
 
 
-def test_an_entry_during_the_session_and_a_low_through_the_stop_is_assumed_to_stop_out():
+@pytest.mark.parametrize("entry_order_type", ["stop_day", "stop_limit_day"])
+def test_a_stop_entry_during_the_session_and_a_low_through_the_stop_is_assumed_to_stop_out(entry_order_type):
     # The low may have come before the entry, or after; rule 4 assumes the worse.
-    fill = attached_stop_in_entry_bar(96.0, entry_at_open=False, bar=bar(98, 101, 95, 99))
+    fill = attached_stop_in_entry_bar(96.0, entry_at_open=False, bar=bar(98, 101, 95, 99),
+                                      entry_order_type=entry_order_type)
     assert (fill.price, fill.assumed) == (96.0, True)
     assert "assumed" in fill.reason
 
 
+def test_a_limit_entry_during_the_session_and_a_low_through_the_stop_is_a_known_stop_out():
+    # ADR 0028 rule 4 (amended, #818): the price fell through the 97 limit before it could reach
+    # the 96 stop below it, so the entry came first. Same price; the fill isn't assumed.
+    fill = attached_stop_in_entry_bar(96.0, entry_at_open=False, bar=bar(98, 101, 95, 99),
+                                      entry_order_type="limit_day")
+    assert (fill.price, fill.assumed) == (96.0, False)
+    assert fill.reason == "a limit entry filled during the session before the low reached the stop below it"
+
+
+def test_an_unknown_entry_order_type_is_refused():
+    with pytest.raises(ValueError, match="entry order type"):
+        attached_stop_in_entry_bar(96.0, entry_at_open=False, bar=bar(98, 101, 95, 99), entry_order_type="limit")
+
+
 def test_an_entry_bar_that_stays_above_the_stop_keeps_the_position():
-    assert attached_stop_in_entry_bar(96.0, entry_at_open=False, bar=bar(98, 101, 96.5, 99)) is None
+    assert attached_stop_in_entry_bar(96.0, entry_at_open=False, bar=bar(98, 101, 96.5, 99),
+                                      entry_order_type="limit_day") is None
 
 
 def test_an_entry_judged_at_the_open_stops_out_unflagged_whatever_its_slipped_price():
@@ -114,7 +131,8 @@ def test_an_entry_judged_at_the_open_stops_out_unflagged_whatever_its_slipped_pr
     # price 104.1, but the judgement, not the price, decides.
     entry = buy_stop(100.0, bar(104, 105, 95, 98))
     assert entry.at_open and entry.price == 104.0
-    fill = attached_stop_in_entry_bar(96.0, entry_at_open=entry.at_open, bar=bar(104, 105, 95, 98))
+    fill = attached_stop_in_entry_bar(96.0, entry_at_open=entry.at_open, bar=bar(104, 105, 95, 98),
+                                      entry_order_type="stop_day")
     assert (fill.price, fill.assumed) == (96.0, False)
 
 
@@ -122,7 +140,8 @@ def test_an_open_below_the_stop_fills_the_attached_stop_at_the_open():
     # A day limit bought at an open of 95 under a 96 stop: the stop fills at the open, not at 96.
     entry = limit_day("buy", 97.0, bar(95, 99, 94, 98))
     assert entry.at_open
-    fill = attached_stop_in_entry_bar(96.0, entry_at_open=entry.at_open, bar=bar(95, 99, 94, 98))
+    fill = attached_stop_in_entry_bar(96.0, entry_at_open=entry.at_open, bar=bar(95, 99, 94, 98),
+                                      entry_order_type="limit_day")
     assert (fill.price, fill.assumed) == (95.0, False)
 
 
