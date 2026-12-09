@@ -30,7 +30,7 @@ function LearnIntro({ id }: { id?: string }) {
       <li>Click any tab, field or action to read what it means here.</li>
       <li>On a focused control, press F1.</li>
       <li>While this panel is open, clicks read and don&apos;t edit; tabs still switch.</li>
-      <li>Close with ✕ to turn Learn off.</li>
+      <li>Close with ✕ or Esc to turn Learn off.</li>
     </ul>
   );
 }

@@ -95,6 +95,12 @@ describe("V3SlotHeader (ADR 0054 rule 1, ADR 0081, #656)", () => {
     });
   });
 
+  it("titles each action chip with its served meaning, not the developer docstring (#688 review)", () => {
+    const actions = authoring.actions.map((a) => (a.type === "insight" ? { ...a, doc: "raw docstring (ADR 0040)", meaning: "Served meaning." } : a));
+    renderHeader("alpha", { authoring: { ...authoring, actions } });
+    expect(screen.getByText("insight", { selector: "code" }).getAttribute("title")).toBe("Served meaning.");
+  });
+
   it("serves no Studio copy: a changed question and fixed list render as served", () => {
     const changed: V3Authoring = {
       ...authoring,

@@ -174,6 +174,13 @@ export function LearnSurface({
       const stepper = event.target instanceof HTMLSelectElement || (event.target instanceof HTMLInputElement && event.target.type === "number");
       if (stepper && /^(Arrow|Home|End|Page)/.test(event.key)) event.preventDefault();
     };
+    // Right after a page load nothing has focus, so a key lands on the body, outside the page.
+    const onBodyKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.target !== document.body && event.target !== document.documentElement) return;
+      onKey(event);
+    };
+    document.addEventListener("keydown", onBodyKey);
     main.addEventListener("click", onClick, true);
     main.addEventListener("pointerdown", onPointerDown, true);
     main.addEventListener("keydown", onMenuKey, true);
@@ -181,6 +188,7 @@ export function LearnSurface({
     main.addEventListener("keydown", onSelectKey, true);
     main.addEventListener("beforeinput", onBeforeInput, true);
     return () => {
+      document.removeEventListener("keydown", onBodyKey);
       main.removeEventListener("click", onClick, true);
       main.removeEventListener("pointerdown", onPointerDown, true);
       main.removeEventListener("keydown", onMenuKey, true);

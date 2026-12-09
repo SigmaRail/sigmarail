@@ -21,7 +21,8 @@ export type V3SlotHeaderProps = {
 export function V3SlotHeader({ slot, authoring, doc }: V3SlotHeaderProps) {
   const meta = authoring.slots.find((s) => s.slot === slot);
   if (!meta) return null;
-  const actionDocs = new Map(authoring.actions.map((a) => [a.type, a.doc ?? undefined]));
+  // The served action text (ADR 0082), as the field captions use; the raw docstring is for developers.
+  const actionDocs = new Map(authoring.actions.map((a) => [a.type, a.meaning ?? a.title ?? undefined]));
   const nsText = new Map((authoring.namespaces ?? []).map((t) => [t.ns, t]));
   const fixed = meta.fixed ?? [];
   const stops = slot === "execution";

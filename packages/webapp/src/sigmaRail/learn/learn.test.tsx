@@ -371,6 +371,14 @@ describe("Learnable targets", () => {
     expect(sidecar()).toBeNull();
   });
 
+  it("closes with Escape right after load, when nothing has focus (#688 review)", () => {
+    render(<Harness store={new MemoryStore()} initialEnabled />);
+    expect(sidecar()).not.toBeNull();
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(sidecar()).toBeNull();
+  });
+
   it("closes with Escape from anywhere on the page, and ends a running tour", () => {
     render(<Harness store={new MemoryStore()} />);
     takeTour();
