@@ -43,6 +43,7 @@ import { TradeCandlestickModal } from "./TradeCandlestickModal";
 import { RegimeSectorAttribution } from "./RegimeSectorAttribution";
 import { MultiRunCompareView } from "./MultiRunCompareView";
 import { ActiveBacktestBanner } from "./ActiveBacktestBanner";
+import { REPORT_PREPARE_RETRY_MS, reportNotReady, retryReport, RunReportFailed, RunReportWaiting } from "./RunReportStatus";
 import { LiveLogDrawer } from "./LiveLogDrawer";
 import { PromotePanel } from "./PromotePanel";
 import { OptimizerView } from "./OptimizerView";
@@ -1180,19 +1181,27 @@ function RunsTab({
   );
   const nextVisibleRun = defaultRunId(filteredRuns) ?? filteredRuns[0]?.run_id ?? null;
 
+  // A run still queued, running or failed has no report yet: asking would cache a 404 that then
+  // shows as an error the moment the run finishes (#860). A finished run's report can still be
+  // on its way, so a 404 is asked again for about two minutes, shown as being prepared.
+  const selectedRunStatus = runs.find((r) => r.run_id === selectedRunId)?.status;
+  const runHasNoReport = selectedRunStatus === "failed" || selectedRunStatus === "running" || selectedRunStatus === "pending";
   const reportEnabled = Boolean(selectedRunId && !isCompareMode && viewMode === "split" && !openRunHidden);
   const reportQuery = useQuery({
     queryKey: ["backtest-report", selectedRunId],
     queryFn: () => fetchBacktestReport(selectedRunId!),
-    enabled: reportEnabled,
+    // Until the list says the run's status, a report request could race an unfinished run.
+    enabled: reportEnabled && !runsQuery.isPending && !runHasNoReport,
+    retry: retryReport,
+    retryDelay: REPORT_PREPARE_RETRY_MS,
   });
+  const reportPreparing = reportNotReady(reportQuery.failureReason) || reportNotReady(reportQuery.error);
 
   // The run id comes from the address, so the detail panels' requests start with the report's
   // instead of queueing until it answers (#604). A run the list shows as failed or running gets
   // a placeholder rather than the panels, so nothing is fetched for it, and nothing unfinished
   // is cached as its result.
   const queryClient = useQueryClient();
-  const selectedRunStatus = runs.find((r) => r.run_id === selectedRunId)?.status;
   const runUnfinished = selectedRunStatus === "failed" || selectedRunStatus === "running";
   useEffect(() => {
     if (!reportEnabled || !selectedRunId || runUnfinished) return;
@@ -1443,15 +1452,17 @@ function RunsTab({
                   </div>
                 </Card>
               </div>
-            ) : runs.find((r) => r.run_id === selectedRunId)?.status === "running" ? (
+            ) : selectedRunStatus === "running" || selectedRunStatus === "pending" ? (
               <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
-                <Card className="max-w-lg space-y-3 p-6 text-left shadow-none">
+                <Card data-testid="run-in-progress" className="max-w-lg space-y-3 p-6 text-left shadow-none">
                   <div className="flex items-center justify-center gap-2">
-                    <Badge variant="info">Running</Badge>
+                    <Badge variant="info">{runStatusWord(selectedRunStatus)}</Badge>
                     <h3 className="text-base font-semibold text-foreground">Backtest run</h3>
                   </div>
                   <p className="mt-2 text-xs text-ink-muted">
-                    The execution engine is processing this simulation.
+                    {selectedRunStatus === "pending"
+                      ? "This run is waiting to start. Its report opens here when it finishes."
+                      : "The engine is simulating this run. Its report opens here when it finishes."}
                   </p>
                   <div className="mt-4 flex justify-center gap-2">
                     <Button
@@ -1472,16 +1483,10 @@ function RunsTab({
                   </div>
                 </Card>
               </div>
-            ) : reportQuery.isLoading ? (
-              <div className="flex flex-1 items-center justify-center text-[13px] text-ink-muted">
-                Loading report…
-              </div>
+            ) : reportQuery.isPending || (reportQuery.isError && reportQuery.isFetching) ? (
+              <RunReportWaiting key={selectedRunId} preparing={reportPreparing} />
             ) : reportQuery.isError ? (
-              <div className="flex flex-1 items-center justify-center p-8">
-                <div className="max-w-md rounded border border-danger/30 bg-danger-soft px-4 py-3 text-[12px] text-danger">
-                  {(reportQuery.error as Error).message}
-                </div>
-              </div>
+              <RunReportFailed error={reportQuery.error} onRetry={() => void reportQuery.refetch()} />
             ) : reportQuery.data ? (
               <ReportPanel
                 report={reportQuery.data}
