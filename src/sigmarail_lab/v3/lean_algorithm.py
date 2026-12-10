@@ -20,6 +20,7 @@ from AlgorithmImports import *
 import hashlib
 import json
 from collections import deque
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -40,6 +41,9 @@ from sigmarail_lab.v3.run_package import (
     resolve_package_path,
 )
 
+#: ADR 0099 (amended): live, a closing sale held for its stop's cancel is sent by 09:25 ET, before
+#: the broker's market-on-open cutoff (about 09:28), or not that session.
+HELD_SALE_DEADLINE = (9, 25)
 #: Strategy section 4.7 decides 30 minutes before the open.
 DECISION_MINUTES_BEFORE_OPEN = 30
 SESSIONS_ARTIFACT = "sigmarail-v3-sessions.json"
@@ -342,6 +346,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             _decision_time_rule(self.TimeRules, anchor, self._decide_mode, getattr(self, "LiveMode", False)),
             self._decide_session_or_record_failure,
         )
+        if getattr(self, "LiveMode", False) and self._decide_mode == "before_open":
+            # ADR 0099 (amended): a closing sale waiting on its stop's cancel is sent by 09:25 ET or not at all.
+            self.Schedule.On(self.DateRules.EveryDay(anchor), self.TimeRules.At(*HELD_SALE_DEADLINE),
+                             self._expire_held_sales)
 
     def _subscribe(self, ticker):
         equity = self.AddEquity(ticker, Resolution.Daily)
@@ -599,30 +607,13 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             }
         )
         placed = []
+        closing = self._closing_sales(intents) if getattr(self, "LiveMode", False) else set()
         for intent in intents:
-            symbol = self._symbols[intent.symbol]
-            # LEAN scans its orders while it processes the submission, so an order can fill
-            # inside this call, a market at close one at once (ADR 0096 rule 2): its record
-            # must exist, from the intent, before its first event (OnOrderEvent reads this).
-            self._placing = (intent, session)
-            try:
-                ticket = self._place(symbol, intent)
-            finally:
-                self._placing = None
-            order_id = int(ticket.OrderId)
-            if order_id <= 0:
-                # LEAN refused the order before giving it an id (its pre-order checks, for
-                # example a security that has never had a price: SecurityPriceZero). No order
-                # event follows; record the refusal under an id of its own (ADR 0042 §3).
-                self._invalid_orders += 1
-                order_id = -self._invalid_orders
-                self._orders[order_id] = self._rejected_at_submission(order_id, intent, session, ticket)
-                self._count_record_bytes(self._orders[order_id])
-            else:
-                self._record_intent(order_id, intent, session)
-                # A submission-time rejection may already have arrived as an order event.
-                if _status_name(ticket.Status) == "rejected":
-                    self._orders[order_id]["status"] = "rejected"
+            if id(intent) in closing:
+                # ADR 0028 rule 6 (live): sent only once the broker confirms the stop's cancel.
+                self._hold_for_cancel(intent, session, record)
+                continue
+            order_id = self._submit(intent, session)
             record["order_ids"].append(order_id)
             placed.append((intent, order_id))
         if getattr(self, "LiveMode", False) and not getattr(self, "_protection_restored", False):
@@ -758,6 +749,142 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if intent.order_type == "stop_limit_day":
             return self.StopLimitOrder(symbol, quantity, intent.stop, intent.limit, False, tag)
         raise ValueError(f"unsupported order type {intent.order_type!r}")
+
+    def _submit(self, intent, session):
+        """Place one intent and record it; return its order id."""
+        symbol = self._symbols[intent.symbol]
+        # LEAN scans its orders while it processes the submission, so an order can fill
+        # inside this call, a market at close one at once (ADR 0096 rule 2): its record
+        # must exist, from the intent, before its first event (OnOrderEvent reads this).
+        self._placing = (intent, session)
+        try:
+            ticket = self._place(symbol, intent)
+        finally:
+            self._placing = None
+        order_id = int(ticket.OrderId)
+        if order_id <= 0:
+            # LEAN refused the order before giving it an id (its pre-order checks, for
+            # example a security that has never had a price: SecurityPriceZero). No order
+            # event follows; record the refusal under an id of its own (ADR 0042 §3).
+            self._invalid_orders += 1
+            order_id = -self._invalid_orders
+            self._orders[order_id] = self._rejected_at_submission(order_id, intent, session, ticket)
+            self._count_record_bytes(self._orders[order_id])
+        else:
+            self._record_intent(order_id, intent, session)
+            # A submission-time rejection may already have arrived as an order event.
+            if _status_name(ticket.Status) == "rejected":
+                self._orders[order_id]["status"] = "rejected"
+        return order_id
+
+    # -- live closing sales and the stop (ADR 0028 rule 6, as amended; 0099 amended) ---------
+
+    def _closing_sales(self, intents):
+        """The sales of this decision that would close a position its resting protective stop
+        guards: live, they wait for the stop's confirmed cancel (``id`` of each intent)."""
+        selling = {}
+        for intent in intents:
+            if intent.quantity < 0:
+                selling[intent.symbol] = selling.get(intent.symbol, 0) + int(intent.quantity)
+        closing = set()
+        for intent in intents:
+            ticker = intent.symbol
+            stop_id = getattr(self, "_protective", {}).get(ticker)
+            if intent.quantity >= 0 or stop_id is None:
+                continue
+            if self._orders[stop_id]["status"] not in ("pending", "partially_filled"):
+                continue
+            held = int(self.Portfolio[self._symbols[ticker]].Quantity)
+            if held + selling[ticker] - self._pending_sales(ticker) <= 0:
+                closing.add(id(intent))
+        return closing
+
+    def _hold_for_cancel(self, intent, session, record):
+        """Request the stop's cancel and keep the sale until the broker confirms it."""
+        ticker = intent.symbol
+        stop_id = self._protective.pop(ticker)  # cancelling: no longer kept in step with the position
+        stop = self._orders[stop_id]
+        if not stop.get("cancel_requested"):
+            self.Transactions.CancelOrder(stop_id, "a sale closes the position (ADR 0028 rule 6)")
+            stop["cancel_requested"] = True
+        trace = {"symbol": ticker, "stop_order_id": stop_id, "tag": intent.tag, "outcome": "waiting"}
+        record.setdefault("held_for_cancel", []).append(trace)
+        self._held_sales = getattr(self, "_held_sales", {})
+        self._held_sales.setdefault(stop_id, []).append({"intent": intent, "session": session,
+                                                         "record": record, "trace": trace})
+
+    def _on_held_stop_event(self, stop_id, status):
+        """The broker answered a cancel this algorithm requested for a closing sale."""
+        held = getattr(self, "_held_sales", {})
+        late = getattr(self, "_late_cancels", set())
+        if status == "canceled" and stop_id in late:
+            # Confirmed after the deadline: no sale was sent, so the position gets its stop back.
+            late.discard(stop_id)
+            canceled = self._orders[stop_id]
+            if self._protective.get(canceled["symbol"]) == stop_id:
+                del self._protective[canceled["symbol"]]
+            self._replace_stop(canceled)
+            return
+        if stop_id not in held:
+            return
+        if status == "filled":
+            for entry in held.pop(stop_id):
+                entry["trace"]["outcome"] = "stop_filled_first"  # the stop sold it; no sale
+            return
+        if status != "canceled":
+            return
+        stop = self._orders[stop_id]
+        for entry in held.pop(stop_id):
+            intent, trace = entry["intent"], entry["trace"]
+            shares = int(self.Portfolio[self._symbols[intent.symbol]].Quantity)
+            if shares <= 0:
+                trace["outcome"] = "nothing_held"  # a partial stop fill sold the rest
+                continue
+            if -intent.quantity > shares:
+                intent = replace(intent, quantity=-shares)
+            order_id = self._submit(intent, entry["session"])
+            entry["record"]["order_ids"].append(order_id)
+            trace.update({"outcome": "sent", "order_id": order_id})
+            # A sale that doesn't close the position gets the stop back (#763, ``_restore_stop``).
+            self._closed_by_sale = getattr(self, "_closed_by_sale", {})
+            self._closed_by_sale[intent.symbol] = stop
+
+    def _expire_held_sales(self):
+        """The morning deadline (09:25 ET): a sale whose stop cancel isn't confirmed isn't sent.
+        The stop keeps the position; if the cancel confirms later, the stop is placed again,
+        so the position is never left unprotected. The next decision decides again."""
+        held = getattr(self, "_held_sales", {})
+        self._late_cancels = getattr(self, "_late_cancels", set())
+        for stop_id, entries in list(held.items()):
+            for entry in entries:
+                entry["trace"]["outcome"] = "cancel_unconfirmed"
+            del held[stop_id]
+            stop = self._orders[stop_id]
+            self._late_cancels.add(stop_id)
+            if stop["status"] in ("pending", "partially_filled"):
+                self._protective[stop["symbol"]] = stop_id
+
+    def _replace_stop(self, canceled):
+        """Place the canceled stop again at its price, for the shares still held."""
+        ticker = canceled["symbol"]
+        symbol = self._symbols.get(ticker)
+        held = int(self.Portfolio[symbol].Quantity) if symbol is not None else 0
+        if held <= 0 or ticker in self._protective:
+            return
+        tag = f"v3:attach_stop:replaced-{ticker}"
+        ticket = self.StopMarketOrder(symbol, -held, float(canceled["stop"]), False, tag)
+        order_id = int(ticket.OrderId)
+        if order_id <= 0:
+            return
+        self._orders[order_id] = {
+            **{k: canceled.get(k) for k in ("setup", "entry_order_id")},
+            "order_id": order_id, "symbol": ticker, "quantity": -held, "order_type": PROTECTIVE_STOP,
+            "tag": tag, "submitted_for": _as_date(self.Time).isoformat(), "status": "pending",
+            "fill_price": None, "fill_quantity": 0, "fees": 0.0, "events": [], "stop": float(canceled["stop"]),
+            "entry_session": None, "entry_bar_fill": None, "restored": "cancel_unconfirmed",
+        }
+        self._protective[ticker] = order_id
+        self._count_record_bytes(self._orders[order_id])
 
     def _expire_day_orders(self, session):
         """A day order rests for its session only (ADR 0028 rule 1): before the next decision,
@@ -1298,6 +1425,12 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 and record.get("order_type") != PROTECTIVE_STOP
                 and record["quantity"] < (record.get("fill_quantity") or 0)):
             self._restore_stop(record["symbol"], order_id)  # a sale ended with shares unsold
+            if getattr(self, "LiveMode", False) and record["symbol"] in getattr(self, "_closed_by_sale", {}) \
+                    and not self._pending_sales(record["symbol"]):
+                # Live, a closing sale that didn't sell gives the position its stop back at once.
+                self._replace_stop(self._closed_by_sale.pop(record["symbol"]))
+        if getattr(self, "LiveMode", False) and record.get("order_type") == PROTECTIVE_STOP:
+            self._on_held_stop_event(order_id, status)
 
     def OnData(self, data):
         self._ingest_slice(data)
