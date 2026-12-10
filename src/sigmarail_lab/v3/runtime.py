@@ -14,13 +14,14 @@ data through D itself under Trade at the close (``at_close``, ADR 0096):
 4. **Risk** rules on each open position: ``exit_fraction``, ``set_stop``, ``cooldown``,
    ``pause_entries``. An ``exit_fraction`` scales the Portfolio target (ADR 0081). Stops a decision sets are
    visible to that decision's Risk rules: when ``set_stop`` changes a position's stop, the
-   Risk rules that have not matched yet run again on the new stop. Under ``before_open``,
-   a stop set at the first decision after a fill is checked against the fill session's
-   close in that decision, and breached, exits at the next session (ADR 0015
-   ``decision_time``). Under ``at_close`` a fill happens at the decision session's close,
-   so the first decision after it is the next session's: its stop is checked against that
-   next session's close, and with a market-at-close rule a breach exits at that same close
-   (ADR 0096). Each rule matches at most once per decision, so each effect applies once.
+   Risk rules that have not matched yet run again on the new stop, in a further pass of
+   the same decision against the same data-date close. So a stop set at the first decision
+   after a fill is checked in that decision. Under ``before_open`` that decision reads the
+   fill session's close, and a breach exits at the next session (ADR 0015
+   ``decision_time``). Under ``at_close`` the fill is at its own decision session's close,
+   so the first decision after it is the next session's and reads that session's close;
+   with a market-at-close rule a breach exits at that same close (ADR 0096). Each rule
+   matches at most once per decision, so each effect applies once.
 5. **Execution** rules on each target that differs from holdings: ``order``. A target
    that no Execution rule matches makes the run fail (ADR 0006: not runnable).
 
