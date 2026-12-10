@@ -5,6 +5,8 @@ import {
   holdsSlot,
   refusalWords,
   requestDeployment,
+  alertWords,
+  clockSkew,
   runnerWords,
   type PaperDeployment,
 } from "./paperDeployments";
@@ -59,14 +61,39 @@ describe("paper deployments client (#883)", () => {
     expect(holdsSlot({ ...base, requested_action: "stop", runner_status: "running" })).toBe(false);
   });
 
-  it("says each runner status in plain words", () => {
-    expect(runnerWords(base).text).toBe("Waiting for the paper runner to pick it up");
-    expect(runnerWords({ ...base, runner_status: "running" }).text).toBe("Running");
-    expect(runnerWords({ ...base, runner_status: "waiting_slot" }).text).toMatch(/^Waiting for a free slot/);
-    expect(runnerWords({ ...base, requested_action: "stop", runner_status: "running" }).text).toBe("Stopping…");
-    expect(runnerWords({ ...base, requested_action: "stop_and_liquidate", runner_status: "stopped" }).text).toBe("Stopped, positions closed");
+  it("says each runner status in plain words, from the runner's answer to the latest request", () => {
+    const now = new Date("2026-12-10T15:00:00Z");
+    const asked = { ...base, requested_at: "2026-12-10T14:58:00Z" };
+    const heard = { ...asked, heartbeat_at: "2026-12-10T14:59:30Z" };
+    expect(runnerWords(asked, now).text).toBe("Requested, waiting for the runner");
+    expect(runnerWords({ ...asked, runner_status: "stopped", heartbeat_at: "2026-12-09T20:00:00Z" }, now).text)
+      .toBe("Requested, waiting for the runner");
+    expect(runnerWords({ ...heard, runner_status: "running" }, now).text).toBe("Running");
+    expect(runnerWords({ ...heard, runner_status: "waiting_slot" }, now).text).toMatch(/^Waiting for a free slot/);
+    expect(runnerWords({ ...heard, runner_status: "running" }, new Date("2026-12-10T15:10:00Z")).text)
+      .toMatch(/^No word from the runner since \d\d:\d\d$/);
+    expect(runnerWords({ ...heard, requested_action: "stop", runner_status: "running" }, now).text).toBe("Stopping");
+    expect(runnerWords({ ...heard, requested_action: "stop_and_liquidate", runner_status: "stopped" }, now).text)
+      .toMatch(/^Stopped and sold everything at \d\d:\d\d$/);
     for (const status of ["starting", "clock_alert", "clock_skew", "start_failed", "failed", "stopped"]) {
-      expect(runnerWords({ ...base, runner_status: status }).text).not.toContain("_");
+      expect(runnerWords({ ...heard, runner_status: status }, now).text).not.toContain("_");
+    }
+  });
+
+  it("reads how far off the clock is from the runner's clock alert", () => {
+    const alert = { at: null, source: "runner" as const, kind: "clock", message: "the host clock is 3.4 s from the broker's", ticker: null, session: null };
+    expect(clockSkew([alert])).toBe("3.4 seconds");
+    expect(runnerWords({ ...base, requested_at: null, heartbeat_at: new Date().toISOString(), runner_status: "clock_skew", alerts: [alert] }).text)
+      .toMatch(/^Refused for now: this server's clock is 3.4 seconds off the broker's/);
+  });
+
+  it("says each alert kind in plain words, with what was done and whether to act", () => {
+    const skip = alertWords({ at: null, source: "engine", kind: "session_skipped", ticker: null, session: "2026-12-11",
+      message: "session 2026-12-11 skipped, no completed 2026-12-10 bar for any symbol: data not loaded; not tried again today (ADR 0099 rule 3)" });
+    expect(skip).toEqual({ what: "Skipped 12-11: that day's market data hadn't loaded", did: "No new orders that session; resting orders and stops kept.", act: false });
+    for (const kind of ["correction", "clock", "protection", "halt", "order", "setup_failed", "start_failed", "gave_up", "capture_failed", "session_record", "split_history", "new_kind"]) {
+      const words = alertWords({ at: null, source: "engine", kind, ticker: "AAPL", session: null, message: "x (ADR 0012)" });
+      expect(`${words.what} ${words.did}`).not.toMatch(/_|ADR/);
     }
   });
 });

@@ -19,9 +19,6 @@ const RUNNER_ENDED = new Set(["stopped", "failed"]);
 
 export type DeploymentAction = "start" | "stop" | "stop_and_liquidate";
 
-export type DeploymentAlert = { at?: string | null; kind?: string | null; message: string };
-export type SkippedSession = { session: string; reason?: string | null };
-
 export type PaperDeployment = {
   deployment_id: string;
   ir_id: string | null;
@@ -34,10 +31,27 @@ export type PaperDeployment = {
   heartbeat_at: string | null;
   created_at: string | null;
   stopped_at: string | null;
-  /** Not served yet (#883): read when the backend sends them. */
-  alerts?: DeploymentAlert[] | null;
-  skipped_sessions?: SkippedSession[] | null;
+  /** On the list and the single deployment: the strategy version it runs. */
+  strategy_content_hash?: string | null;
+  /** The single deployment only (sigmarailLiveDeployment). */
+  configuration?: { account_profile_id?: string | null } | null;
+  alerts?: PaperAlert[];
+  skipped_sessions?: SkippedSession[];
+  /** Whether the backend could read the deployment's monitor folder. */
+  paper_record?: "available" | "not_started" | "unavailable";
 };
+
+/** One alert from the engine or the paper runner, newest first (at most 50). */
+export type PaperAlert = {
+  at: string | null;
+  source: "engine" | "runner" | null;
+  kind: string | null;
+  message: string | null;
+  ticker: string | null;
+  session: string | null;
+};
+
+export type SkippedSession = { session: string; reason: string | null };
 
 export type DeploymentRequestResult =
   | { ok: true; deployment: PaperDeployment }
@@ -130,8 +144,8 @@ export function canStop(deployment: PaperDeployment): boolean {
 /** Each refusal of a request in plain words; never a code, field name or record number. */
 const REFUSALS: Record<string, string> = {
   deployment_limit: `At most ${MAX_RUNNING} paper deployments run at once. Stop one first.`,
-  account_not_found: "That paper account isn't active in this workspace. Choose another.",
-  account_missing: "Choose a paper account first.",
+  account_not_found: "That paper account isn't active on this server. A person must add the account's key file; Studio never asks for keys.",
+  account_missing: "There is no paper account on this server. A person must add the account's key file; Studio never asks for keys.",
   account_mismatch: "This deployment already trades another account. Deploy the strategy again to use this one.",
   missing_fields: "Choose a finished backtest and a paper account first.",
   not_found: "The strategy, run or deployment wasn't found in this workspace.",
@@ -150,15 +164,68 @@ export function refusalWords(code: string): string {
 
 export type RunnerState = { tone: "ok" | "wait" | "warn" | "off"; text: string };
 
-/** What the paper runner last said about a deployment, in plain words. */
-export function runnerWords(deployment: PaperDeployment): RunnerState {
+/** The runner reports every minute; this long without a word means it isn't reporting. */
+export const STALE_AFTER_MS = 5 * 60_000;
+
+function parseTime(value: string | null | undefined): Date | null {
+  if (!value) return null;
+  const time = new Date(value);
+  return Number.isNaN(time.getTime()) ? null : time;
+}
+
+/** "14:05" in the viewer's time zone. */
+export function clockTime(value: string | null | undefined): string | null {
+  const time = parseTime(value);
+  if (!time) return null;
+  return `${String(time.getHours()).padStart(2, "0")}:${String(time.getMinutes()).padStart(2, "0")}`;
+}
+
+/** "just now", "4 min ago", "2 h ago", "3 days ago". */
+export function ageWords(value: string | null | undefined, now: Date = new Date()): string | null {
+  const time = parseTime(value);
+  if (!time) return null;
+  const minutes = Math.floor((now.getTime() - time.getTime()) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 48 * 60) return `${Math.floor(minutes / 60)} h ago`;
+  return `${Math.floor(minutes / (24 * 60))} days ago`;
+}
+
+/** How far the clock was off, from the runner's newest clock alert ("1.3 seconds"), if it said. */
+export function clockSkew(alerts: PaperAlert[] | undefined): string | null {
+  for (const alert of alerts ?? []) {
+    if (alert.kind !== "clock") continue;
+    const match = /([\d.]+) s from the broker/.exec(alert.message ?? "");
+    if (match) return `${match[1]} seconds`;
+  }
+  return null;
+}
+
+/** What the paper runner last said about a deployment, in plain words (#883 Done when 4, 6, 7). */
+export function runnerWords(deployment: PaperDeployment, now: Date = new Date()): RunnerState {
   const asked = deployment.requested_action;
   const status = deployment.runner_status;
-  if (asked && asked !== "start" && status !== "stopped") {
+  const heard = parseTime(deployment.heartbeat_at);
+  const requested = parseTime(deployment.requested_at);
+  // A report from before the latest request is about the earlier request.
+  const answered = Boolean(status) && Boolean(heard) && (!requested || heard!.getTime() >= requested.getTime());
+  if (asked && asked !== "start") {
+    if (status === "stopped" && answered) {
+      const at = clockTime(deployment.heartbeat_at);
+      const what = asked === "stop_and_liquidate" ? "Stopped and sold everything" : "Stopped";
+      return { tone: "off", text: at ? `${what} at ${at}` : what };
+    }
+    return { tone: "wait", text: asked === "stop_and_liquidate" ? "Stopping and selling everything" : "Stopping" };
+  }
+  if (asked === "start" && !answered) {
+    const since = requested && now.getTime() - requested.getTime() > STALE_AFTER_MS ? clockTime(deployment.requested_at) : null;
     return {
-      tone: "wait",
-      text: asked === "stop_and_liquidate" ? "Stopping and closing its positions…" : "Stopping…",
+      tone: since ? "warn" : "wait",
+      text: since ? `Requested at ${since}; no word from the runner since` : "Requested, waiting for the runner",
     };
+  }
+  if (holdsSlot(deployment) && heard && now.getTime() - heard.getTime() > STALE_AFTER_MS) {
+    return { tone: "warn", text: `No word from the runner since ${clockTime(deployment.heartbeat_at)}` };
   }
   switch (status) {
     case "running":
@@ -166,19 +233,135 @@ export function runnerWords(deployment: PaperDeployment): RunnerState {
     case "starting":
       return { tone: "wait", text: "Starting" };
     case "waiting_slot":
-      return { tone: "wait", text: `Waiting for a free slot: ${MAX_RUNNING} deployments already run on this server.` };
-    case "clock_alert":
-      return { tone: "warn", text: "Running, but this server's clock is more than 2 seconds off the broker's." };
-    case "clock_skew":
-      return { tone: "warn", text: "Not started: this server's clock is more than 2 seconds off the broker's. It tries again shortly." };
+      return { tone: "wait", text: `Waiting for a free slot: ${MAX_RUNNING} deployments already run on this server` };
+    case "clock_alert": {
+      const skew = clockSkew(deployment.alerts);
+      return { tone: "warn", text: `Running, but this server's clock is ${skew ? `${skew}` : "more than 2 seconds"} off the broker's` };
+    }
+    case "clock_skew": {
+      const skew = clockSkew(deployment.alerts);
+      return {
+        tone: "warn",
+        text: `Refused for now: this server's clock is ${skew ? `${skew}` : "more than 2 seconds"} off the broker's. The runner tries again each minute.`,
+      };
+    }
     case "start_failed":
-      return { tone: "warn", text: "Its engine didn't start. The runner tries again." };
+      return { tone: "warn", text: "Restarting: its engine didn't start, and the runner tries again" };
     case "failed":
-      return { tone: "off", text: "Failed: the runner couldn't start it, or gave up restarting it. Its slot is free." };
+      return { tone: "off", text: "Refused: the runner couldn't start it, or gave up restarting it. See its alerts." };
     case "stopped":
-      return { tone: "off", text: asked === "stop_and_liquidate" ? "Stopped, positions closed" : "Stopped" };
+      return { tone: "off", text: "Stopped" };
     default:
-      if (asked === "start") return { tone: "wait", text: "Waiting for the paper runner to pick it up" };
       return { tone: "off", text: "Not started" };
+  }
+}
+
+/** A skipped session's reason in plain words: the runtime writes file names and paths. */
+export function skipReasonWords(reason: string | null | undefined): string {
+  const text = reason ?? "";
+  if (/data not loaded/.test(text)) return "that day's market data hadn't loaded";
+  if (/has \d+ lines for/.test(text)) return "that day's data file was listed twice";
+  if (/missing|has no line/.test(text)) return "that day's members file was missing";
+  if (/sha256|hash/i.test(text)) return "that day's members file didn't match its checksum";
+  return text ? "that day's members file couldn't be used" : "no reason was recorded";
+}
+
+export type AlertWords = {
+  /** What happened, in a sentence. */
+  what: string;
+  /** What the strategy or the runner did about it. */
+  did: string;
+  /** Whether a person needs to act. */
+  act: boolean;
+};
+
+function shortDate(session: string | null | undefined): string | null {
+  return session && /^\d{4}-\d{2}-\d{2}$/.test(session) ? session.slice(5) : null;
+}
+
+/** One alert in plain words (#883 Done when 8). Each kind the engine and runner write has its own. */
+export function alertWords(alert: PaperAlert): AlertWords {
+  const on = shortDate(alert.session);
+  const ticker = alert.ticker ? `${alert.ticker}: ` : "";
+  const message = alert.message ?? "";
+  switch (alert.kind) {
+    case "session_skipped": {
+      const reason = /skipped, (.*?)(; not tried again today.*)?$/.exec(message)?.[1];
+      return {
+        what: `Skipped ${on ?? "a session"}: ${skipReasonWords(reason ?? message)}`,
+        did: "No new orders that session; resting orders and stops kept.",
+        act: false,
+      };
+    }
+    case "correction":
+      return {
+        what: "A data correction: a table was loaded again after a day's members file was written",
+        did: "The strategy keeps the file it decided on; a correction needs a new deployment.",
+        act: true,
+      };
+    case "clock":
+      return {
+        what: /can't be read/.test(message)
+          ? "The broker's clock couldn't be read"
+          : `This server's clock is ${clockSkew([alert]) ?? "more than 2 seconds"} off the broker's`,
+        did: "The runner won't start it until the clocks agree; a running deployment keeps running.",
+        act: true,
+      };
+    case "protection":
+      return {
+        what: `${ticker}a protective stop couldn't be placed or kept as planned`,
+        did: "The engine kept the position protected where it could and recorded what happened.",
+        act: true,
+      };
+    case "halt":
+      return {
+        what: `${ticker}the engine found something it couldn't reconcile with the broker`,
+        did: "It stopped rather than guess. Resting orders and stops at the broker stay.",
+        act: true,
+      };
+    case "order":
+      return {
+        what: `${ticker}an open order at the broker isn't one of this deployment's`,
+        did: "The engine left it alone.",
+        act: true,
+      };
+    case "setup_failed":
+      return {
+        what: "The runner couldn't set it up: its paper account's key file or its saved strategy couldn't be used",
+        did: "It wasn't started and its slot is free.",
+        act: true,
+      };
+    case "start_failed":
+      return { what: "Its engine didn't start", did: "The runner tries again, a few times a day.", act: false };
+    case "gave_up":
+      return {
+        what: "It stopped or failed to start too many times today",
+        did: "The runner gave up on it and freed its slot.",
+        act: true,
+      };
+    case "capture_failed":
+      return {
+        what: "The day's members file couldn't be written yet",
+        did: "The runner tries again each minute; until it's written, the next session waits for it.",
+        act: false,
+      };
+    case "session_record":
+      return {
+        what: `${on ? `${on}: ` : ""}a session's record was found incomplete after a restart`,
+        did: "What was already sent stands and isn't sent again.",
+        act: false,
+      };
+    case "split_history":
+      return {
+        what: `${ticker}the split history couldn't be read`,
+        did: "The engine keeps the shares it holds as recorded.",
+        act: true,
+      };
+    default:
+      return {
+        what: `${ticker}the ${alert.source === "runner" ? "paper runner" : "engine"} raised an alert`,
+        did: "Its full text is kept in the deployment's record.",
+        act: true,
+      };
   }
 }

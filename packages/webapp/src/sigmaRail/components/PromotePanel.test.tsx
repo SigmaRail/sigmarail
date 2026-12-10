@@ -28,6 +28,8 @@ const AT_OPEN = { decide: "before_open", minutes: 30, title: "Trade at the open"
 const PAPER = { id: "acct-1", provider: "alpaca", data_provider: "alpaca", environment: "paper", display_name: "Alpaca paper", account_identifier: "", active: true };
 const LIVE_ACCOUNT = { ...PAPER, id: "acct-live", environment: "live", display_name: "Real money" };
 
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
 function deployment(over: Partial<PaperDeployment> = {}): PaperDeployment {
   return {
     deployment_id: "d1d1d1d1-0000-4000-8000-000000000001",
@@ -35,11 +37,12 @@ function deployment(over: Partial<PaperDeployment> = {}): PaperDeployment {
     approval_run_id: RUN.run_id,
     status: "registered",
     requested_action: "start",
-    requested_at: "2026-12-10T14:00:00+00:00",
+    requested_at: ago(3),
     runner_status: "running",
     container_name: "sigmarail-live-d1d1d1d1",
-    heartbeat_at: "2026-12-10T14:05:00+00:00",
-    created_at: "2026-12-10T14:00:00+00:00",
+    heartbeat_at: ago(0),
+    created_at: ago(3),
+    strategy_content_hash: "abcdef0123456789",
     stopped_at: null,
     ...over,
   };
@@ -102,29 +105,37 @@ describe("Deploy to paper (#883)", () => {
     expect(within(card).getByTestId("deploy-slots")).toHaveTextContent("0 of 2 paper deployments running.");
   });
 
-  it("deploys the run's strategy through the request mutation and selects the new deployment", async () => {
-    const started = deployment({ runner_status: null });
+  it("reviews the start in one step, then asks through the request mutation", async () => {
+    const started = deployment({ runner_status: null, heartbeat_at: null });
     jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: true, deployment: started });
-    renderPanel();
+    renderPanel({ run: { ...RUN, schedule: AT_OPEN, ir_content_hash: "0123456789abcdef", run_timestamp: "2026-12-09 19:17:00" } });
     fireEvent.click(await screen.findByRole("button", { name: "Deploy to paper" }));
+    const review = screen.getByTestId("deploy-review");
+    for (const words of ["RS leaders", "revision #01234567", "Alpaca paper: paper account, no real money", "Trade at the open", "The next trading session, after that day's data loads"]) {
+      expect(review).toHaveTextContent(words);
+    }
+    expect(paper.requestDeployment).not.toHaveBeenCalled();
+    fireEvent.click(within(review).getByRole("button", { name: "Start on paper" }));
     await waitFor(() =>
       expect(paper.requestDeployment).toHaveBeenCalledWith({
         action: "start", irId: RUN.ir_id, approvalRunId: RUN.run_id, accountProfileId: "acct-1",
       }),
     );
-    expect(await screen.findByTestId("deploy-outcome")).toHaveTextContent("Deployment requested.");
+    expect(await screen.findByTestId("deploy-outcome")).toHaveTextContent("Requested.");
+    expect(screen.queryByTestId("deploy-review")).toBeNull();
   });
 
   it("says a gate or cap refusal in plain words, never the code", async () => {
     jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: false, code: "run_snapshot_mismatch", message: "hash differs" });
     renderPanel();
     fireEvent.click(await screen.findByRole("button", { name: "Deploy to paper" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start on paper" }));
     const outcome = await screen.findByTestId("deploy-outcome");
     expect(outcome).toHaveTextContent("The strategy this run ran differs from the copy saved with it.");
     expect(outcome.textContent).not.toMatch(/run_snapshot_mismatch|hash differs/);
   });
 
-  it("with 2 deployments running, says the cap and won't deploy a third", async () => {
+  it("with 2 deployments running, names them, offers to show each to stop it, and won't deploy a third", async () => {
     renderPanel({
       deployments: [
         deployment(),
@@ -135,59 +146,104 @@ describe("Deploy to paper (#883)", () => {
     await waitFor(() =>
       expect(screen.getByTestId("deploy-slots")).toHaveTextContent("2 of 2 paper deployments are running, the most this server runs at once."),
     );
+    expect(within(screen.getByTestId("deploy-slots")).getAllByRole("button", { name: "Show RS leaders to stop it" })).toHaveLength(2);
     expect(screen.getByRole("button", { name: "Deploy to paper" })).toBeDisabled();
   });
 
-  it("with no active paper account, says so and offers no deploy", async () => {
+  it("with no paper account, says a person adds its key file and offers no deploy", async () => {
     renderPanel({ accounts: [LIVE_ACCOUNT] });
-    expect(await screen.findByTestId("no-paper-account")).toHaveTextContent("never asks for broker keys");
+    expect(await screen.findByTestId("no-paper-account")).toHaveTextContent(
+      "There is no paper account on this server. A person must add the account's key file; Studio never asks for keys.",
+    );
     expect(screen.getByRole("button", { name: "Deploy to paper" })).toBeDisabled();
   });
 });
 
 describe("Monitor and stop a paper deployment (#883)", () => {
-  it("shows the runner's status and when it last reported, and says alerts aren't reported yet", async () => {
-    renderPanel({ deployments: [deployment({ runner_status: "clock_alert" })] });
+  it("shows the runner's status, how long since it reported, and the account", async () => {
+    renderPanel({ deployments: [deployment({ runner_status: "clock_alert", configuration: { account_profile_id: "acct-1" } })] });
     const monitor = await screen.findByTestId("deployment-monitor");
-    expect(within(monitor).getByTestId("runner-status")).toHaveTextContent("clock is more than 2 seconds off the broker's");
-    expect(within(monitor).getByTestId("runner-heartbeat")).toHaveTextContent(/2026-12-(10) \d\d:05/);
-    expect(within(monitor).getByTestId("monitor-not-reported")).toBeTruthy();
+    await waitFor(() => expect(within(monitor).getByTestId("runner-status")).toHaveTextContent("clock is more than 2 seconds off the broker's"));
+    expect(within(monitor).getByTestId("runner-heartbeat")).toHaveTextContent("just now");
+    expect(monitor).toHaveTextContent("Alpaca paper, paper: no real money");
     expect(monitor.textContent).not.toMatch(/clock_alert|sigmarail-live/);
   });
 
-  it("lists alerts and skipped sessions once the record carries them", async () => {
+  it("says Requested, waiting for the runner until the runner answers, never Running", async () => {
+    renderPanel({ deployments: [deployment({ runner_status: "stopped", requested_at: ago(0), heartbeat_at: ago(30) })] });
+    const status = await screen.findAllByTestId("runner-status");
+    expect(status[0]).toHaveTextContent("Requested, waiting for the runner");
+  });
+
+  it("says when the runner has gone quiet instead of keeping an old status", async () => {
+    renderPanel({ deployments: [deployment({ requested_at: ago(60), heartbeat_at: ago(20) })] });
+    const status = await screen.findAllByTestId("runner-status");
+    expect(status[0]).toHaveTextContent(/^No word from the runner since \d\d:\d\d$/);
+  });
+
+  it("lists alerts in plain words with what was done and whether to act, and the skipped sessions", async () => {
     renderPanel({
       deployments: [
         deployment({
-          alerts: [{ at: "2026-12-10T13:00:00+00:00", kind: "correction", message: "A table was loaded again after 2026-12-09's file was written." }],
-          skipped_sessions: [{ session: "2026-12-09", reason: "its data file was missing" }],
+          paper_record: "available",
+          alerts: [
+            { at: ago(5), source: "engine", kind: "session_skipped", ticker: null, session: "2026-12-11",
+              message: "session 2026-12-11 skipped, capture/2026-12-10.json is missing; not tried again today (ADR 0099 rule 3)" },
+            { at: ago(9), source: "runner", kind: "correction", ticker: null, session: null, message: "fp changed for 2026-12-09" },
+          ],
+          skipped_sessions: [{ session: "2026-12-11", reason: "capture/2026-12-10.json is missing" }],
         }),
       ],
     });
     const monitor = await screen.findByTestId("deployment-monitor");
-    expect(within(monitor).getByTestId("deployment-alerts")).toHaveTextContent("A table was loaded again");
-    expect(within(monitor).getByTestId("deployment-skipped")).toHaveTextContent("2026-12-09: its data file was missing");
-    expect(within(monitor).queryByTestId("monitor-not-reported")).toBeNull();
+    await waitFor(() => expect(within(monitor).getAllByTestId("deployment-alert")).toHaveLength(2));
+    const [skip, correction] = within(monitor).getAllByTestId("deployment-alert");
+    expect(skip).toHaveTextContent("Skipped 12-11: that day's members file was missing");
+    expect(skip).toHaveTextContent("resting orders and stops kept");
+    expect(skip).toHaveTextContent("Nothing to do.");
+    expect(correction).toHaveTextContent("A person should look at this.");
+    const skipped = within(monitor).getByTestId("deployment-skipped");
+    expect(skipped).toHaveTextContent("Skipped sessions (1)");
+    expect(skipped).toHaveTextContent("2026-12-11: that day's members file was missing");
+    expect(monitor.textContent).not.toMatch(/ADR|session_skipped|capture\//);
   });
 
-  it("stops a running deployment, or stops and closes its positions, through the same mutation", async () => {
+  it("says when the record can't be read, or hasn't started, rather than 'no alerts'", async () => {
+    renderPanel({ deployments: [deployment({ paper_record: "unavailable", alerts: [], skipped_sessions: [] })] });
+    const monitor = await screen.findByTestId("deployment-monitor");
+    await waitFor(() => expect(within(monitor).getByTestId("paper-record-unavailable")).toHaveTextContent("can't read this deployment's record"));
+    expect(within(monitor).queryByText("No alerts.")).toBeNull();
+  });
+
+  it("Stop and Stop and sell everything each ask on their own before the request", async () => {
     const running = deployment();
     jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: true, deployment: { ...running, requested_action: "stop" } });
     renderPanel({ deployments: [running] });
     fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    expect(screen.getByTestId("stop-confirm")).toHaveTextContent("positions and open orders stay at the broker");
+    expect(paper.requestDeployment).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Yes, stop it" }));
     await waitFor(() =>
       expect(paper.requestDeployment).toHaveBeenCalledWith({ action: "stop", deploymentId: running.deployment_id }),
     );
     expect(await screen.findByTestId("stop-outcome")).toHaveTextContent("positions and orders stay at the broker");
-    fireEvent.click(screen.getByRole("button", { name: "Stop and close positions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop and sell everything" }));
+    expect(screen.getByTestId("stop-confirm")).toHaveTextContent("sell every position it holds at market");
+    fireEvent.click(screen.getByRole("button", { name: "Yes, stop and sell everything" }));
     await waitFor(() =>
       expect(paper.requestDeployment).toHaveBeenCalledWith({ action: "stop_and_liquidate", deploymentId: running.deployment_id }),
     );
   });
 
-  it("offers no stop for a deployment that has stopped", async () => {
-    renderPanel({ deployments: [deployment({ requested_action: "stop", runner_status: "stopped" })] });
-    expect(await screen.findByTestId("deployment-monitor")).toHaveTextContent("Stopped");
+  it("shows Stopped at the time the runner reported, and offers no stop", async () => {
+    renderPanel({ deployments: [deployment({ requested_action: "stop", requested_at: ago(10), runner_status: "stopped", heartbeat_at: ago(2) })] });
+    const monitor = await screen.findByTestId("deployment-monitor");
+    await waitFor(() => expect(within(monitor).getByTestId("runner-status")).toHaveTextContent(/^Stopped at \d\d:\d\d$/));
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  it("with no deployments, says so and points to Deploy", async () => {
+    renderPanel();
+    expect(await screen.findByTestId("no-deployments")).toHaveTextContent("Choose a finished run above and deploy it to paper.");
   });
 });
