@@ -1551,3 +1551,23 @@ def test_r8_e_a_split_that_rounds_the_stop_and_sale_down_is_reconciled_at_once(h
     assert broker.updates[-1] == (31, -1, 180.0)
     broker.confirm_update(31)
     broker.check()
+
+
+def test_r8_e_a_held_trim_a_split_rounds_to_no_shares_is_resolved_split_to_none(harness):  # noqa: F811
+    """Hold 3 under a stop of 3, trimmed by 1: the stop's replace to 2 in flight, the sale held.
+    A 1-for-2 reverse split rounds the sale to none: it is resolved ``split_to_none`` (ADR 0028
+    rule 6), nothing is sent, and the stop covers the share held."""
+    algorithm = _restarted(harness, held=3, decide=lambda context: [OrderIntent("AAA", -1, "moo", "v3:trim")])
+    broker = algorithm.broker
+    algorithm._decide_session()
+    protection = algorithm._live_protection()
+    algorithm.Time = broker.time = datetime(2025, 6, 4, 9, 1)
+    broker.split("AAA", 0.5)  # 1 held; the replace to 2 is 1 at the broker
+
+    assert algorithm._decisions[0]["held_for_cancel"][0]["outcome"] == "split_to_none"
+    assert "AAA" not in protection.held_sales
+    broker.confirm_update(31)
+    algorithm.Time = datetime(2025, 6, 4, 9, 2)
+    algorithm._protection_pass()
+    assert broker.sales() == [] and broker.stops() == [(31, 1, 90.0)]
+    broker.check()

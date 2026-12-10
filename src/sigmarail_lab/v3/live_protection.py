@@ -227,9 +227,20 @@ class Protection:
             if session is not None:
                 applied.append(session)
                 del applied[:-SPLITS_KEPT]
+            held = self.desk.held(ticker)
+            kept, gone = [], []
             for waiting in self.held_sales.get(ticker, ()):
                 intent = waiting.intent
                 waiting.intent = replace(intent, quantity=split_shares(intent.quantity, ratio))
+                # ADR 0028 rule 6 (amended, #902): a sale a reverse split rounds to none while
+                # shares are still held is resolved with nothing sent; the next decision decides
+                # again. With none held, it goes on to ``nothing_held``.
+                (gone if intent.quantity and not waiting.intent.quantity and held > 0 else kept).append(waiting)
+            if gone:
+                if kept:
+                    self.held_sales[ticker] = kept
+                else:
+                    self.held_sales.pop(ticker, None)
             change = self.changes.get(ticker)
             if change is not None:
                 # A replace stays one (``Change.replacing``) when its target rounds to none.
@@ -237,6 +248,8 @@ class Protection:
                                                price=None if change.price is None else change.price / ratio)
             self._dirty.add(ticker)
             self._save()
+            for waiting in gone:
+                self.desk.resolved(waiting, "split_to_none")
 
     def run(self, work: Callable[[], Any]) -> Any:
         """Run ``work`` holding the lock (scheduled passes and decisions wait for it), then
