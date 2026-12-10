@@ -1,0 +1,4 @@
+# Read one session's record of a tenant-owned paper deployment: its decision, slot record and orders. session is a record date from GetSigmaRailLiveDeployment's sessions.
+query GetSigmaRailPaperSession($tenantId: ID!, $deploymentId: String!, $session: String!) {
+  sigmarailPaperSession(tenantId: $tenantId, deploymentId: $deploymentId, session: $session)
+}

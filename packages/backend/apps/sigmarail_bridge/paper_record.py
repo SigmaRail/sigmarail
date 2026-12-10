@@ -7,11 +7,15 @@ a separate tree, mounted read-only at ``SIGMARAIL_PAPER_MONITOR_ROOT``, one fold
 - ``alerts.jsonl``: the algorithm's alerts; ``runner-alerts.jsonl``: the paper runner's. One
   writer each. Each line is ``{"at", "source", "kind", "message", "ticker"?, "session"?}``.
 - ``sessions/index.json``: one JSON line per decided or skipped session (ADR 0099 rule 6). A
-  skipped session's line says ``"skipped": true`` and carries its ``reason``.
+  skipped session's line says ``"skipped": true`` and carries its ``reason``. Beside it, a copy of
+  each session's record, ``sessions/<session>.json``.
+- ``engine-status.json`` (the engine's ``{at, open_positions, next_session}``) and
+  ``runner-status.json`` (the runner's ``{at, clock_skew_seconds}``), each replaced whole.
 
 The files are appended to and never rewritten. A last line without its newline was cut short by a
 crash and is not a record. The backend only reads, and reads only each file's last ``TAIL_BYTES``,
-so a long-running deployment costs the same to read as a new one.
+so a long-running deployment costs the same to read as a new one. A missing value is unknown
+(``None``), never zero.
 """
 
 from __future__ import annotations
@@ -26,7 +30,10 @@ LIMIT = 50
 #: How far back from a file's end to read: about 4 000 index lines, far more than ``LIMIT``.
 TAIL_BYTES = 512 * 1024
 ALERT_FILES = ("alerts.jsonl", "runner-alerts.jsonl")
+#: A status file or session record larger than this is not read.
+DOCUMENT_BYTES = 1024 * 1024
 _DEPLOYMENT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")  # as the runner's folder names
+_SESSION = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 def _tail_lines(path: Path) -> list[str]:
@@ -62,17 +69,46 @@ def _text(value) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-def _skipped_sessions(folder: Path, limit: int) -> list[dict]:
-    skipped, seen = [], set()
-    for line in _objects(folder / "sessions" / "index.json"):
+def _document(path: Path) -> dict | None:
+    """A whole JSON object file, or ``None`` when it is missing, too large or not an object."""
+    try:
+        if not path.is_file() or path.stat().st_size > DOCUMENT_BYTES:
+            return None
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return document if isinstance(document, dict) else None
+
+
+def _count(value) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def _number(value) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _sessions(folder: Path, limit: int) -> tuple[list[dict], list[dict]]:
+    """The decided sessions, ``{session, skipped, reason, record}`` with ``record`` the id that
+    opens the session's record (``None`` without its copy), and the skipped ones alone."""
+    sessions_folder = folder / "sessions"
+    decided, skipped, seen = [], [], set()
+    for line in _objects(sessions_folder / "index.json"):
         session = _text(line.get("session"))
-        if line.get("kind") != "decision" or not line.get("skipped") or session is None or session in seen:
+        if line.get("kind") != "decision" or session is None or session in seen:
             continue
         seen.add(session)
-        skipped.append({"session": session, "reason": _text(line.get("reason"))})
-        if len(skipped) >= limit:
+        reason = _text(line.get("reason"))
+        is_skipped = bool(line.get("skipped"))
+        if len(decided) < limit:
+            on_disk = _SESSION.fullmatch(session) and (sessions_folder / f"{session}.json").is_file()
+            decided.append({"session": session, "skipped": is_skipped, "reason": reason,
+                            "record": session if on_disk else None})
+        if is_skipped and len(skipped) < limit:
+            skipped.append({"session": session, "reason": reason})
+        if len(decided) >= limit and len(skipped) >= limit:
             break
-    return skipped
+    return decided, skipped
 
 
 def _alerts(folder: Path, limit: int) -> list[dict]:
@@ -94,25 +130,70 @@ def _alerts(folder: Path, limit: int) -> list[dict]:
     return alerts[:limit]
 
 
-def read_paper_record(deployment_id: str, *, limit: int = LIMIT, root: str | None = None) -> dict:
-    """``alerts`` and ``skipped_sessions``, newest first and at most ``limit`` each, with
-    ``paper_record``: ``available``; ``not_started`` when the deployment has no monitor folder
-    yet; ``unavailable`` when the backend has no monitor root or can't read it."""
-    empty = {"alerts": [], "skipped_sessions": []}
+def _status(folder: Path) -> dict:
+    engine = _document(folder / "engine-status.json") or {}
+    runner = _document(folder / "runner-status.json") or {}
+    return {
+        "open_positions": _count(engine.get("open_positions")),
+        "next_session": _text(engine.get("next_session")),
+        "engine_status_at": _text(engine.get("at")),
+        "clock_skew_seconds": _number(runner.get("clock_skew_seconds")),
+        "clock_checked_at": _text(runner.get("at")),
+    }
+
+
+_EMPTY = {"alerts": [], "sessions": [], "skipped_sessions": [], "open_positions": None, "next_session": None,
+          "engine_status_at": None, "clock_skew_seconds": None, "clock_checked_at": None}
+
+
+def _folder(deployment_id: str, root: str | None) -> tuple[Path | None, str]:
+    """The deployment's monitor folder and ``available``, or ``None`` and why not."""
     root = root if root is not None else os.environ.get(ROOT_ENV, "")
     if not root or not _DEPLOYMENT_ID.fullmatch(deployment_id or ""):
-        return {**empty, "paper_record": "unavailable"}
+        return None, "unavailable"
     base = Path(root)
+    if not base.is_dir():
+        return None, "unavailable"
     folder = base / deployment_id
+    if not folder.is_dir():
+        return None, "not_started"
+    return folder, "available"
+
+
+def read_paper_record(deployment_id: str, *, limit: int = LIMIT, root: str | None = None) -> dict:
+    """The monitor's fields, lists newest first and at most ``limit`` each, with ``paper_record``:
+    ``available``; ``not_started`` when the deployment has no monitor folder yet; ``unavailable``
+    when the backend has no monitor root or can't read it."""
     try:
-        if not base.is_dir():
-            return {**empty, "paper_record": "unavailable"}
-        if not folder.is_dir():
-            return {**empty, "paper_record": "not_started"}
+        folder, state = _folder(deployment_id, root)
+        if folder is None:
+            return {**_EMPTY, "paper_record": state}
+        sessions, skipped = _sessions(folder, limit)
         return {
+            **_status(folder),
             "alerts": _alerts(folder, limit),
-            "skipped_sessions": _skipped_sessions(folder, limit),
+            "sessions": sessions,
+            "skipped_sessions": skipped,
             "paper_record": "available",
         }
     except OSError:
-        return {**empty, "paper_record": "unavailable"}
+        return {**_EMPTY, "paper_record": "unavailable"}
+
+
+def read_session_record(deployment_id: str, session: str, *, root: str | None = None) -> dict:
+    """One session's record, ``{"record": {...}}``, or ``{"error", "code"}``: ``not_found`` for
+    a session the deployment has no record of, ``unavailable`` when the monitor can't be read."""
+    if not _SESSION.fullmatch(session or ""):
+        return {"error": "session must be a date, YYYY-MM-DD.", "code": "invalid_session"}
+    try:
+        folder, state = _folder(deployment_id, root)
+        if folder is None:
+            return ({"error": "This deployment has no session records yet.", "code": "not_found"}
+                    if state == "not_started" else
+                    {"error": "The deployment's record can't be read just now.", "code": "unavailable"})
+        record = _document(folder / "sessions" / f"{session}.json")
+    except OSError:
+        return {"error": "The deployment's record can't be read just now.", "code": "unavailable"}
+    if record is None:
+        return {"error": "No record of that session.", "code": "not_found"}
+    return {"record": record}
