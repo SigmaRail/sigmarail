@@ -3,8 +3,13 @@
 import ast
 import inspect
 
+import pytest
+
 from apps.sigmarail_bridge import deployments, promotion_gate
 from apps.sigmarail_bridge.deployments import REFUSAL_FALLBACK, REFUSAL_WORDS, _refused
+
+# The finances app's autouse fixture reads the database for every test.
+pytestmark = pytest.mark.django_db
 
 
 def _codes(module, function_name):

@@ -9,6 +9,9 @@ import pytest
 from apps.sigmarail_bridge import paper_record
 from apps.sigmarail_bridge.paper_record import read_paper_record
 
+# The finances app's autouse fixture reads the database for every test.
+pytestmark = pytest.mark.django_db
+
 
 def _lines(path, items, tail=""):
     path.parent.mkdir(parents=True, exist_ok=True)
