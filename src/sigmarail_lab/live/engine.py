@@ -161,6 +161,12 @@ def write_config(tmp: Path, config: Mapping[str, Any]) -> Path:
     return path
 
 
+#: Where the engine writes what Studio's monitor reads (#883): alerts and a copy of the
+#: sessions index, nothing else. The backend mounts the monitor tree read-only; it never mounts
+#: the deployments' folders, beside the engine configs that hold the keys.
+MONITOR_IN_CONTAINER = "/Monitor"
+
+
 @dataclass(frozen=True)
 class EngineLaunch:
     """What the runner asks Docker for. Host paths: the runner talks to the host's Docker."""
@@ -174,6 +180,8 @@ class EngineLaunch:
     data_folder: Path
     network: str | None = None
     oom_score_adj: int | None = None
+    #: The deployment's own folder of the monitor tree (#883), the only one it can write there.
+    monitor: Path | None = None
 
     @property
     def name(self) -> str:
@@ -196,6 +204,8 @@ class EngineLaunch:
             "auto_remove": False,  # the runner reads its exit and log, then removes it
             "restart_policy": {"Name": "no"},  # the runner supervises it (rule 2)
         }
+        if self.monitor is not None:
+            kwargs["volumes"][str(self.monitor)] = {"bind": MONITOR_IN_CONTAINER, "mode": "rw"}
         if self.network:
             kwargs["network"] = self.network
         if self.oom_score_adj is not None:

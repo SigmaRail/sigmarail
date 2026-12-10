@@ -114,7 +114,8 @@ def setup(tmp_path):
     settings = Settings(root=tmp_path / "deployments", tmp_root=tmp_root, repo_root=repo, lean_config=lean_json,
                         image="lean-live:test", data_folder=tmp_path / "lean-data",
                         clickhouse=engine.ClickHouse("10.0.0.2", 8123, "sigmarail", "lean", CH_PASSWORD),
-                        keys_file=keys, network="sigmarail_default", oom_score_adj=-500)
+                        keys_file=keys, network="sigmarail_default", oom_score_adj=-500,
+                        monitor_root=tmp_path / "monitor")
     return settings
 
 
@@ -399,6 +400,7 @@ def test_the_container_is_named_labelled_and_mounted_as_a_backtest_and_supervise
         str(setup.data_folder): {"bind": "/Lean/Data", "mode": "rw"},
         str(folder.storage): {"bind": "/Storage", "mode": "rw"},
         str(launch.config): {"bind": "/Lean/Launcher/config.json", "mode": "ro"},
+        str(setup.monitor_root / DEPLOYMENT): {"bind": "/Monitor", "mode": "rw"},  # #883
     }
     assert folder.storage.is_dir() and kwargs["environment"]["PYTHONPATH"] == "/LeanCLI"
     assert (kwargs["network"], kwargs["oom_score_adj"]) == ("sigmarail_default", -500)
@@ -576,7 +578,9 @@ def test_the_store_reads_requests_and_reports_only_the_runners_fields(monkeypatc
 
 
 def _runner_alerts(settings):
-    path = project.deployment_folder(settings.root, DEPLOYMENT).output / "runner-alerts.jsonl"
+    """The monitor tree's runner alerts (#883): never in the deployment's folder."""
+    assert not (project.deployment_folder(settings.root, DEPLOYMENT).output / "runner-alerts.jsonl").exists()
+    path = settings.monitor_root / DEPLOYMENT / "runner-alerts.jsonl"
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
 
@@ -619,7 +623,7 @@ def test_a_failed_capture_is_an_alert_line_with_no_keys(setup):
 
     (line,) = _runner_alerts(setup)
     assert line["kind"] == "capture_failed" and "login failed" in line["message"]
-    raw = (project.deployment_folder(setup.root, DEPLOYMENT).output / "runner-alerts.jsonl").read_text()
+    raw = (setup.monitor_root / DEPLOYMENT / "runner-alerts.jsonl").read_text()
     assert CH_PASSWORD not in raw and SECRET not in raw
 
 
@@ -630,3 +634,37 @@ def test_a_deployment_given_up_on_is_an_alert_line(setup):
         runner.tick()
 
     assert [a["kind"] for a in _runner_alerts(setup)][-1] == "gave_up"
+
+
+def test_the_engine_mounts_only_its_own_monitor_folder(setup):
+    runner, launched, _ = _runner(setup, _deployment(), FakeDocker(), FakeBroker())
+    runner.tick()
+
+    volumes = launched[-1].run_kwargs()["volumes"]
+    assert volumes[str(setup.monitor_root / DEPLOYMENT)] == {"bind": "/Monitor", "mode": "rw"}
+
+
+def test_no_file_under_the_monitor_tree_holds_a_key(setup):
+    """The backend mounts the monitor tree (#883): whatever a deployment does, no key, secret or
+    warehouse password is ever written there, though alerts quote errors that held them."""
+    docker, broker = FakeDocker(), FakeBroker()
+    runner, _, _ = _runner(setup, _deployment(), docker, broker)
+    runner.tick()  # started: the keyed engine config exists, outside the monitor tree
+
+    def failing(folder, package, held):
+        raise OSError(f"key PKID secret {SECRET} password {CH_PASSWORD}")
+
+    runner.produce = failing
+    runner.captured_at.clear()
+    runner.tick()
+    broker.skew = 9.0
+    runner.clock_checked.clear()
+    runner.tick()
+
+    files = [p for p in setup.monitor_root.rglob("*") if p.is_file()]
+    assert files  # alerts were written
+    for path in files:
+        raw = path.read_bytes()
+        for secret in (SECRET, CH_PASSWORD, "PKID"):
+            assert secret.encode() not in raw, f"{path} holds a key"
+    assert not any(setup.monitor_root in p.parents for p in setup.tmp_root.rglob("*"))

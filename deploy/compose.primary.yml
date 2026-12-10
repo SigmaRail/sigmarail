@@ -74,10 +74,15 @@ services:
       # #882: finished runs' reports and captured benchmarks are kept here (report_cache.py). The
       # service user creates it 0700 on first use; it lives in the container, so a rebuild empties it.
       SIGMARAIL_REPORT_CACHE_DIR: /tmp/sigmarail-report-cache
+      # #883: paper deployments' monitor files (alerts, sessions index copy), read-only. Never
+      # the deployments' own folders, beside the engine configs that hold the keys.
+      SIGMARAIL_PAPER_MONITOR_ROOT: /paper/monitor
     ports:
       - "127.0.0.1:5001:80"
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    volumes:
+      - ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/monitor:/paper/monitor:ro
     depends_on:
       db:
         condition: service_healthy
@@ -240,12 +245,15 @@ services:
       SIGMARAIL_LEAN_OOM_SCORE_ADJ: "-500"
       # Each deployment's engine config, keys included: mode 600 in a mode-700 folder, a host path.
       SIGMARAIL_PAPER_CONFIG_ROOT: ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/tmp
+      # #883: what Studio's monitor reads, one folder per deployment, nothing else; a host path.
+      SIGMARAIL_PAPER_MONITOR_ROOT: ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/monitor
     secrets:
       - paper_broker_keys
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/deployments:${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/deployments
       - ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/tmp:${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/tmp
+      - ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/monitor:${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/monitor
     depends_on:
       db:
         condition: service_healthy

@@ -50,7 +50,7 @@ MAX_RESTARTS = 3
 #: How often a running deployment's capture job looks for a newly loaded session.
 CAPTURE_EVERY = timedelta(minutes=10)
 STOP_ACTIONS = ("stop", "stop_and_liquidate")
-#: The runner's alerts, one JSON line each, in the deployment's output folder; the backend
+#: The runner's alerts, one JSON line each, in the deployment's monitor folder; the backend
 #: serves them with the engine's ``alerts.jsonl`` (#883). One writer per file.
 RUNNER_ALERTS_FILE = "runner-alerts.jsonl"
 
@@ -100,6 +100,10 @@ class Settings:
     keys_file: Path | None = None
     network: str | None = None  # the stack's network, so the engine reaches ClickHouse as backtests do
     oom_score_adj: int | None = None  # as backtests (#447)
+    #: What Studio's monitor reads (#883): ``<monitor_root>/<deployment>/`` holds the engine's
+    #: alerts and sessions index copy and the runner's alerts, and nothing else. The backend
+    #: mounts it read-only. None: no monitor files.
+    monitor_root: Path | None = None
 
 
 @dataclass
@@ -201,11 +205,20 @@ class PaperRunner:
             template, keys=keys, clickhouse=self.settings.clickhouse, deployment_id=deployment.deployment_id,
             parameters=staged["parameters"], algorithm_type=staged["algorithm-type-name"]))
         folder.storage.mkdir(parents=True, exist_ok=True)
+        monitor = self._monitor(deployment)
+        if monitor is not None:
+            monitor.mkdir(parents=True, exist_ok=True)
         return engine.EngineLaunch(
             deployment_id=deployment.deployment_id, image=self.settings.image, config=config,
             project=folder.project, output=folder.output, storage=folder.storage,
             data_folder=self.settings.data_folder, network=self.settings.network,
-            oom_score_adj=self.settings.oom_score_adj)
+            oom_score_adj=self.settings.oom_score_adj, monitor=monitor)
+
+    def _monitor(self, deployment: Deployment) -> Path | None:
+        """The deployment's folder of the monitor tree, or None without one (#883)."""
+        if self.settings.monitor_root is None:
+            return None
+        return project.deployment_folder(self.settings.monitor_root, deployment.deployment_id).root
 
     def _retire(self, deployment: Deployment, name: str) -> None:
         """A stopped container: keep its exit and log in the output folder, remove it, and
@@ -327,15 +340,17 @@ class PaperRunner:
     # ----- alerts (#883) ------------------------------------------------------------------------
 
     def _alert(self, deployment: Deployment, kind: str, message: str) -> None:
-        """An alert: the runner's log and a line of the deployment's ``runner-alerts.jsonl``,
-        appended and fsynced, with the keys and the warehouse password redacted. Never fails
-        the pass."""
+        """An alert: the runner's log and a line of ``runner-alerts.jsonl`` in the deployment's
+        monitor folder, appended and fsynced, with the keys and the warehouse password redacted.
+        Never fails the pass."""
         message = engine.redact(message, self._secrets(deployment))
         logger.error("paper deployment %s alert: %s", deployment.deployment_id, message)
         try:
-            folder = project.deployment_folder(self.settings.root, deployment.deployment_id)
+            monitor = self._monitor(deployment)
+            if monitor is None:
+                return
             at = self.now().astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            _append_line(folder.output / RUNNER_ALERTS_FILE,
+            _append_line(monitor / RUNNER_ALERTS_FILE,
                          {"at": at, "source": "runner", "kind": kind, "message": message})
         except (OSError, project.DeploymentSetupError):
             logger.exception("paper deployment %s: the alert can't be written", deployment.deployment_id)
@@ -484,7 +499,9 @@ def main() -> int:  # pragma: no cover - the service's entry point
         clickhouse=engine.ClickHouse.from_env(os.environ),
         keys_file=Path(os.environ["SIGMARAIL_PAPER_BROKER_KEYS"]),
         network=os.environ.get("SIGMARAIL_PAPER_DOCKER_NETWORK") or None,
-        oom_score_adj=int(oom) if oom else None)
+        oom_score_adj=int(oom) if oom else None,
+        monitor_root=Path(os.environ["SIGMARAIL_PAPER_MONITOR_ROOT"]) if os.environ.get("SIGMARAIL_PAPER_MONITOR_ROOT")
+        else None)
 
     def client_factory() -> Any:
         from sigmarail.database import get_client

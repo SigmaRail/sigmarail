@@ -26,7 +26,9 @@ DATA_DATE = "2025-06-03"
 def paper(harness, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(harness, "_PROJECT_ROOT", tmp_path / "project")
     monkeypatch.setattr(harness, "RESULTS_DIR", tmp_path / "results")
+    monkeypatch.setattr(harness, "MONITOR_DIR", tmp_path / "monitor")
     (tmp_path / "results").mkdir()
+    (tmp_path / "monitor").mkdir()
     (tmp_path / "project" / "capture").mkdir(parents=True)
     return harness, tmp_path
 
@@ -192,7 +194,13 @@ def test_each_fill_appends_an_index_line(paper):
 
 
 def _alerts(root):
-    return [json.loads(line) for line in (root / "results" / "alerts.jsonl").read_text().splitlines()]
+    """The monitor tree's alerts (#883): never in the output folder, beside the engine's config."""
+    assert not (root / "results" / "alerts.jsonl").exists()
+    return [json.loads(line) for line in (root / "monitor" / "alerts.jsonl").read_text().splitlines()]
+
+
+def _monitor_index(root):
+    return [json.loads(line) for line in (root / "monitor" / "sessions" / "index.json").read_text().splitlines()]
 
 
 def test_a_skipped_session_is_an_alert_line_and_its_index_line_says_why(paper, trade_bar):
@@ -207,6 +215,7 @@ def test_a_skipped_session_is_an_alert_line_and_its_index_line_says_why(paper, t
     assert line["at"] == "2025-06-04T13:20:00Z" and "the capture for 2025-06-03 is missing" in line["message"]
     assert "ticker" not in line
     assert "the capture for 2025-06-03 is missing" in _index(root)[0]["reason"]
+    assert _monitor_index(root) == _index(root)  # the monitor's copy of the index
 
 
 def test_a_protection_alert_names_its_ticker(paper, trade_bar):
@@ -224,7 +233,7 @@ def test_a_protection_alert_names_its_ticker(paper, trade_bar):
 
 def test_an_alert_after_a_line_a_crash_cut_short_starts_a_line_of_its_own(paper, trade_bar):
     harness, root = paper
-    (root / "results" / "alerts.jsonl").write_text('{"at": "2025-06-04T13:00:00Z", "kind": "prot')
+    (root / "monitor" / "alerts.jsonl").write_text('{"at": "2025-06-04T13:00:00Z", "kind": "prot')
     algorithm = _paper_algorithm(harness)
     algorithm.UtcTime = datetime(2025, 6, 4, 13, 31)
 
@@ -239,4 +248,27 @@ def test_a_backtest_writes_no_alerts_file(paper, trade_bar):
 
     algorithm._alert("protection", "AAA: something")
 
-    assert not (root / "results" / "alerts.jsonl").exists() and algorithm.alerts == ["SigmaRail v3 alert: AAA: something"]
+    assert not (root / "monitor" / "alerts.jsonl").exists() and algorithm.alerts == ["SigmaRail v3 alert: AAA: something"]
+
+
+def test_the_monitors_index_copy_catches_up_a_line_a_crash_left_out(paper, trade_bar):
+    """Stopped between the index's line and its copy's: the next line brings the copy up to date."""
+    harness, root = paper
+    algorithm = _paper_algorithm(harness)
+    algorithm.UtcTime = datetime(2025, 6, 4, 13, 20)
+    algorithm._decide_session()  # skipped: one index line, copied
+    (root / "monitor" / "sessions" / "index.json").write_text("")  # the copy lost it
+    algorithm._append_paper_index({"kind": "fill", "order_id": 7})
+
+    assert _monitor_index(root) == _index(root) and len(_index(root)) == 2
+
+
+def test_without_a_monitor_folder_nothing_is_written_there(paper, trade_bar):
+    harness, root = paper
+    (root / "monitor").rmdir()
+    algorithm = _paper_algorithm(harness)
+    algorithm.UtcTime = datetime(2025, 6, 4, 13, 20)
+
+    algorithm._decide_session()
+
+    assert not (root / "monitor").exists() and len(_index(root)) == 1

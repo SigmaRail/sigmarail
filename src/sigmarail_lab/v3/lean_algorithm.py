@@ -57,6 +57,9 @@ PROGRESS_ARTIFACT = "sigmarail-progress.json"
 PROGRESS_KIND = "sigmarail.v3.progress"
 #: LEAN's results folder, which the worker mounts as the run's output; progress is written only there.
 RESULTS_DIR = Path("/Results")
+#: The deployment's monitor folder (#883): only the alerts and a copy of the sessions index,
+#: which the backend reads; never the output folder, beside the engine's keyed config.
+MONITOR_DIR = Path("/Monitor")
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 #: ADR 0099 rule 2: a paper deployment's capture files, one per data date, and their index.
@@ -65,8 +68,8 @@ CAPTURE_INDEX = "index.jsonl"
 #: ADR 0099 rule 6: a paper deployment's session record, one file per decision and an index.
 PAPER_SESSIONS_DIR = "sessions"
 PAPER_SESSIONS_INDEX = "index.json"
-#: The engine's alerts, one JSON line each, beside ``sessions/`` in the deployment's output
-#: folder; the backend serves them (#883). The paper runner writes its own file there.
+#: The engine's alerts, one JSON line each, in the deployment's monitor folder; the backend
+#: serves them (#883). The paper runner writes its own file there.
 ALERTS_FILE = "alerts.jsonl"
 
 
@@ -228,6 +231,13 @@ def _live_brokerage_model(base, account_type=None):
 
         model = _LIVE_MODELS[base] = SigmaRailLiveBrokerageModel
     return model() if account_type is None else model(account_type)
+
+
+def _complete_lines(path):
+    """A JSON-lines file's complete lines: one a crash cut short (no newline) isn't one."""
+    if not path.exists():
+        return []
+    return [line for line in path.read_text(encoding="utf-8").split("\n")[:-1] if line.strip()]
 
 
 def _append_line(path, line):
@@ -897,32 +907,43 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             "sha256": "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()})
 
     def _append_paper_index(self, line):
-        """Append one line to the sessions index and fsync it (#896)."""
+        """Append one line to the sessions index and fsync it (#896), then to the monitor's
+        copy (#883). The copy catches up from the index, so a crash between the two leaves no
+        line out for long."""
         _append_line(self._paper_sessions_dir() / PAPER_SESSIONS_INDEX, line)
+        monitor = self._monitor_dir()
+        if monitor is None:
+            return
+        try:
+            path = monitor / PAPER_SESSIONS_DIR / PAPER_SESSIONS_INDEX
+            copied = len(_complete_lines(path))
+            for missing in self._read_paper_index()[copied:]:
+                _append_line(path, missing)
+        except OSError as error:
+            self.Debug(f"SigmaRail v3: the monitor's sessions index couldn't be written ({error})")
+
+    def _monitor_dir(self):
+        """The deployment's monitor folder, when the runner mounted one (#883)."""
+        return MONITOR_DIR if getattr(self, "_paper", False) and MONITOR_DIR.is_dir() else None
 
     def _alert(self, kind, message, *, ticker=None, session=None):
         """An alert: LEAN's log and, for a paper deployment, a line of ``alerts.jsonl`` in its
         output folder, which the backend serves (#883). Never stops the algorithm."""
         self.Debug(f"SigmaRail v3 alert: {message}")
-        if not getattr(self, "_paper", False):
+        monitor = self._monitor_dir()
+        if monitor is None:
             return
         at = getattr(self, "UtcTime", None) or self.Time
         line = {"at": at.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": "engine", "kind": kind, "message": message,
                 **({"ticker": ticker} if ticker else {}), **({"session": session} if session else {})}
         try:
-            _append_line(self._paper_sessions_dir().parent / ALERTS_FILE, line)
+            _append_line(monitor / ALERTS_FILE, line)
         except OSError as error:
             self.Debug(f"SigmaRail v3: the alert couldn't be written to {ALERTS_FILE} ({error})")
 
     def _read_paper_index(self):
         """The index's lines; a last line without its newline (cut short by a crash) is skipped."""
-        path = self._paper_sessions_dir() / PAPER_SESSIONS_INDEX
-        if not path.exists():
-            return []
-        text = path.read_text(encoding="utf-8")
-        lines = text.split("\n")
-        complete = lines[:-1]  # the part after the last newline is empty or cut short
-        return [json.loads(line) for line in complete if line.strip()]
+        return [json.loads(line) for line in _complete_lines(self._paper_sessions_dir() / PAPER_SESSIONS_INDEX)]
 
     def _index_session_file(self, session):
         """A session file the index doesn't list (stopped between the two writes) gets its line,
