@@ -64,6 +64,8 @@ export function MonitorView({
   });
 
   const deployments = deploymentsQuery.data ?? [];
+  // Nothing registered: the registry answered and lists no deployment.
+  const nothingDeployed = deploymentsQuery.isSuccess && deployments.length === 0;
   const localDeployments = runtimeQuery.data?.deployments ?? [];
   const localRuntimeDeployment = runtimeQuery.data?.deployment;
   const monitoredDeployments =
@@ -121,6 +123,12 @@ export function MonitorView({
             <p className="px-4 py-6 text-sm text-muted-foreground">
               Checking local deployments…
             </p>
+          ) : runtimeQuery.isError && nothingDeployed ? (
+            // With nothing deployed, an unreadable runtime status means nothing to monitor (#869);
+            // the error shows only when there is a deployment whose runtime can't be read.
+            <p data-testid="monitor-nothing-deployed" className="px-4 py-8 text-center text-sm text-muted-foreground">
+              Nothing deployed yet.
+            </p>
           ) : runtimeQuery.isError ? (
             <div className="p-3 sm:p-4">
               <Alert variant="destructive">
@@ -140,10 +148,9 @@ export function MonitorView({
               </Alert>
             </div>
           ) : monitoredDeployments.length === 0 ? (
-            <div className="px-4 py-8 text-center text-sm text-muted-foreground">
-              No runtime is active. Start one from Deploy to see live
-              performance here.
-            </div>
+            <p data-testid="monitor-nothing-deployed" className="px-4 py-8 text-center text-sm text-muted-foreground">
+              {nothingDeployed ? "Nothing deployed yet." : "No deployment is running. Start one from Deploy to see its performance here."}
+            </p>
           ) : (
             <ul>
               {monitoredDeployments.map((deployment, index) => {
@@ -380,7 +387,7 @@ export function MonitorView({
           ) : deployments.length === 0 ? (
             <div className="px-4 py-8 text-center">
               <p className="text-sm text-muted-foreground">
-                No paper deployments registered yet.
+                Nothing deployed yet.
               </p>
               <Button
                 type="button"
@@ -388,7 +395,7 @@ export function MonitorView({
                 className="mt-3"
                 size="sm"
               >
-                Register in Deploy
+                Go to Deploy
               </Button>
             </div>
           ) : (
