@@ -111,9 +111,10 @@ tool-call guidance, not semantic validation. SigmaRail Spec remains authoritativ
 shape and meaning. Apollo's generic ad hoc GraphQL `execute` tool is disabled. Only reviewed
 mutation operations in `mutation-allowlist.txt` are configured. `CancelSigmaRailBacktest`
 cancels only a pending or running backtest owned by the selected tenant. Live deployment listing
-status and daily performance history are tenant-scoped read operations; live start/stop, order
-cancellation, and liquidation are not exposed until the LEAN controller is integrated with the
-container runtime.
+status and daily performance history are tenant-scoped read operations. `StopSigmaRailDeployment`
+asks the paper runner to stop a version 3 deployment and leaves its positions and orders at the
+broker (ADR 0100). Starting a deployment, liquidation and order cancellation are not exposed:
+they are Studio actions for the owner.
 
 Read-only market context also exposes the date-scoped regime, per-ticker allocation
 explanations, entry-gate evaluation, transition weighting, candidate ranking, and comparisons
