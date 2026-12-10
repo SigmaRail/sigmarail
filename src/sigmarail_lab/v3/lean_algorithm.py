@@ -65,6 +65,9 @@ CAPTURE_INDEX = "index.jsonl"
 #: ADR 0099 rule 6: a paper deployment's session record, one file per decision and an index.
 PAPER_SESSIONS_DIR = "sessions"
 PAPER_SESSIONS_INDEX = "index.json"
+#: The engine's alerts, one JSON line each, beside ``sessions/`` in the deployment's output
+#: folder; the backend serves them (#883). The paper runner writes its own file there.
+ALERTS_FILE = "alerts.jsonl"
 
 
 
@@ -227,6 +230,28 @@ def _live_brokerage_model(base, account_type=None):
     return model() if account_type is None else model(account_type)
 
 
+def _append_line(path, line):
+    """Append one JSON line to ``path`` and fsync it (#896). A last line a crash cut short was
+    never a record: it is cut off first, so the new line starts a line of its own. One writer
+    per file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = (json.dumps(line, separators=(",", ":"), sort_keys=True, default=str) + "\n").encode("utf-8")
+    with path.open("a+b") as handle:
+        size = handle.seek(0, os.SEEK_END)
+        if size:
+            handle.seek(size - 1)
+            if handle.read(1) != b"\n":
+                handle.seek(0)
+                kept = handle.read().rfind(b"\n") + 1
+                handle.truncate(kept)
+                handle.seek(kept)
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
+    if not size:
+        _fsync_dir(path.parent)  # a new file's name is on disk too
+
+
 def _has_filled(record):
     """Whether the order filled, wholly or in part: a reverse split can round its filled
     shares to none in today's shares, as the broker counts them (#896)."""
@@ -374,8 +399,8 @@ class _LeanDesk:
                 # restores it: an order an earlier process placed comes back untagged, so a
                 # protective stop counts as a working sale (#896: the brokerage must carry it).
                 self.untagged.add(int(order.Id))
-                self.alert(f"{ticker}: open order {int(order.Id)} has no tag (no client order id); "
-                           "it is counted as a working sale, not as a protective stop")
+                algorithm._alert("order", f"{ticker}: open order {int(order.Id)} has no tag (no client order id); "
+                                 "it is counted as a working sale, not as a protective stop", ticker=ticker)
             is_stop = tag.startswith(STOP_TAG)
             if is_stop:
                 algorithm._adopt_stop(order, ticker)
@@ -628,7 +653,9 @@ class _LeanDesk:
 
     def halt(self, message):
         algorithm = self.algorithm
-        algorithm.Debug(f"SigmaRail v3 alert: {message}; the deployment stops instead of guessing (ADR 0012)")
+        prefix = message.split(":", 1)[0]
+        algorithm._alert("halt", f"{message}; the deployment stops instead of guessing (ADR 0012)",
+                         ticker=prefix if prefix in algorithm._symbols or prefix in self.symbols else None)
         quit_ = getattr(algorithm, "Quit", None)
         if quit_ is not None:
             quit_(message)
@@ -649,7 +676,10 @@ class _LeanDesk:
             self.algorithm.ObjectStore.Save(key, payload)
 
     def alert(self, message):
-        self.algorithm.Debug(f"SigmaRail v3 alert: {message}")
+        """Protection's alerts each start with the ticker they are about."""
+        prefix = message.split(":", 1)[0]
+        ticker = prefix if prefix in self.algorithm._symbols or prefix in self.symbols else None
+        self.algorithm._alert("protection", message, ticker=ticker)
 
     def intent_from(self, data):
         return OrderIntent(**data)
@@ -842,7 +872,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         directory = self._paper_sessions_dir()
         name = f"{record['session']}.json"
         if (directory / name).exists():
-            self.Debug(f"SigmaRail v3 alert: {PAPER_SESSIONS_DIR}/{name} exists; the session's first record stands")
+            self._alert("session_record", f"{PAPER_SESSIONS_DIR}/{name} exists; the session's first record stands",
+                        session=record["session"])
             return
         runtime = self._runtime
         decided = not record.get("skipped")
@@ -862,29 +893,26 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         _write_durable(directory / name, text.encode("utf-8"))
         self._append_paper_index({
             "kind": "decision", "session": record["session"], "file": name, "skipped": not decided,
+            **({"reason": record.get("reason")} if not decided else {}),
             "sha256": "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()})
 
     def _append_paper_index(self, line):
-        """Append one line and fsync it (#896). A last line a crash cut short was never a
-        record: it is cut off first, so the new line starts a line of its own."""
-        directory = self._paper_sessions_dir()
-        directory.mkdir(parents=True, exist_ok=True)
-        path = directory / PAPER_SESSIONS_INDEX
-        data = (json.dumps(line, separators=(",", ":"), sort_keys=True, default=str) + "\n").encode("utf-8")
-        with path.open("a+b") as handle:
-            size = handle.seek(0, os.SEEK_END)
-            if size:
-                handle.seek(size - 1)
-                if handle.read(1) != b"\n":
-                    handle.seek(0)
-                    kept = handle.read().rfind(b"\n") + 1
-                    handle.truncate(kept)
-                    handle.seek(kept)
-            handle.write(data)
-            handle.flush()
-            os.fsync(handle.fileno())
-        if not size:
-            _fsync_dir(directory)  # a new index's name is on disk too
+        """Append one line to the sessions index and fsync it (#896)."""
+        _append_line(self._paper_sessions_dir() / PAPER_SESSIONS_INDEX, line)
+
+    def _alert(self, kind, message, *, ticker=None, session=None):
+        """An alert: LEAN's log and, for a paper deployment, a line of ``alerts.jsonl`` in its
+        output folder, which the backend serves (#883). Never stops the algorithm."""
+        self.Debug(f"SigmaRail v3 alert: {message}")
+        if not getattr(self, "_paper", False):
+            return
+        at = getattr(self, "UtcTime", None) or self.Time
+        line = {"at": at.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": "engine", "kind": kind, "message": message,
+                **({"ticker": ticker} if ticker else {}), **({"session": session} if session else {})}
+        try:
+            _append_line(self._paper_sessions_dir().parent / ALERTS_FILE, line)
+        except OSError as error:
+            self.Debug(f"SigmaRail v3: the alert couldn't be written to {ALERTS_FILE} ({error})")
 
     def _read_paper_index(self):
         """The index's lines; a last line without its newline (cut short by a crash) is skipped."""
@@ -904,11 +932,12 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         name = f"{session}.json"
         raw = (self._paper_sessions_dir() / name).read_bytes()
         document = json.loads(raw)
+        decision = document.get("decision") or {}
         self._append_paper_index({
-            "kind": "decision", "session": session, "file": name,
-            "skipped": bool((document.get("decision") or {}).get("skipped")),
+            "kind": "decision", "session": session, "file": name, "skipped": bool(decision.get("skipped")),
+            **({"reason": decision.get("reason")} if decision.get("skipped") else {}),
             "sha256": "sha256:" + hashlib.sha256(raw).hexdigest()})
-        self.Debug(f"SigmaRail v3 alert: {PAPER_SESSIONS_DIR}/{name} had no index line; added")
+        self._alert("session_record", f"{PAPER_SESSIONS_DIR}/{name} had no index line; added", session=session)
 
     def _write_decided_marker(self, record):
         """``sessions/<session>.decided``, written and synced before the first order is sent: a
@@ -922,7 +951,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         the orders it did send come back as orders of an earlier process (#224)."""
         record = json.loads((self._paper_sessions_dir() / f"{session}{DECIDED_SUFFIX}").read_text(encoding="utf-8"))
         record.update({"interrupted": True, "order_ids": []})
-        self.Debug(f"SigmaRail v3 alert: session {session} stopped while placing its orders; not decided again")
+        self._alert("session_record", f"session {session} stopped while placing its orders; not decided again",
+                    session=session)
         self._write_paper_session(record, interrupted=True)
 
     def _paper_sessions_dir(self):
@@ -1146,7 +1176,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._decisions.append(record)
         # #896 finding 8: a paper session's file says it was skipped, so it isn't tried again today.
         retry = "; not tried again today (ADR 0099 rule 3)" if getattr(self, "_paper", False) else ""
-        self.Debug(f"SigmaRail v3 alert: session {record['session']} skipped, {reason}{retry}")
+        self._alert("session_skipped", f"session {record['session']} skipped, {reason}{retry}",
+                    session=record["session"])
         self._count_record_bytes(record)
         self._check_record_size()
         if getattr(self, "_paper", False):
@@ -1327,7 +1358,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         for a paper deployment, an index line."""
         line = {"kind": "protection", "session": _as_date(self.Time).isoformat(), "symbol": ticker,
                 "outcome": outcome, **facts}
-        self.Debug(f"SigmaRail v3 alert: {ticker}: {outcome} {json.dumps(facts, default=str)}")
+        self._alert("protection", f"{ticker}: {outcome} {json.dumps(facts, default=str)}", ticker=ticker)
         if getattr(self, "_paper", False):
             self._append_paper_index(line)
 
@@ -2067,7 +2098,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             try:
                 splits = self._split_history(symbol, start, end)
             except Exception as error:  # noqa: BLE001 - the shares check then halts, with this alert
-                self.Debug(f"SigmaRail v3 alert: {ticker}: LEAN's split history couldn't be read ({error})")
+                self._alert("split_history", f"{ticker}: LEAN's split history couldn't be read ({error})", ticker=ticker)
                 continue
             for split in sorted(splits, key=lambda s: s.Time):
                 if split.Type == SplitType.SplitOccurred:

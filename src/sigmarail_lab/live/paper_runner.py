@@ -50,6 +50,9 @@ MAX_RESTARTS = 3
 #: How often a running deployment's capture job looks for a newly loaded session.
 CAPTURE_EVERY = timedelta(minutes=10)
 STOP_ACTIONS = ("stop", "stop_and_liquidate")
+#: The runner's alerts, one JSON line each, in the deployment's output folder; the backend
+#: serves them with the engine's ``alerts.jsonl`` (#883). One writer per file.
+RUNNER_ALERTS_FILE = "runner-alerts.jsonl"
 
 
 @dataclass
@@ -167,7 +170,7 @@ class PaperRunner:
         except (BrokerKeysError, project.DeploymentSetupError) as exc:
             # Only what can't change on a retry; a bad broker reply is tried again next pass.
             # It can't start as recorded; it ends, and its slot frees (the backend's RUNNER_ENDED).
-            logger.error("paper deployment %s can't be set up: %s", deployment.deployment_id, exc)
+            self._alert(deployment, "setup_failed", f"can't be set up: {exc}")
             self.store.report(deployment.deployment_id, "failed", name)
             return
         self.store.report(deployment.deployment_id, "starting", name)
@@ -178,7 +181,7 @@ class PaperRunner:
         try:
             self.docker.run(self._launch(deployment, folder, keys))
         except Exception as exc:  # noqa: BLE001 - the config is never in the message: it holds only paths
-            logger.error("paper deployment %s: the engine container didn't start: %s", deployment.deployment_id, exc)
+            self._alert(deployment, "start_failed", f"the engine container didn't start: {exc}")
         if self.docker.state(name) != "running":
             if self.docker.state(name) is None:
                 engine.wipe_tmp(self.settings.tmp_root, deployment.deployment_id)  # no container, no keys
@@ -248,7 +251,7 @@ class PaperRunner:
         self.restarts[deployment.deployment_id] = (today, count)
         if count <= MAX_RESTARTS:
             return False
-        logger.error("paper deployment %s %s %d times today; giving up", deployment.deployment_id, what, count)
+        self._alert(deployment, "gave_up", f"{what} {count} times today; giving up")
         self.store.report(deployment.deployment_id, "failed", name)
         return True
 
@@ -275,11 +278,11 @@ class PaperRunner:
         try:
             broker = self.broker_for(deployment.account_profile_id).clock()
         except (BrokerKeysError, OSError, ValueError, KeyError) as exc:
-            logger.error("paper deployment %s: the broker's clock can't be read: %s", deployment.deployment_id, exc)
+            self._alert(deployment, "clock", f"the broker's clock can't be read: {exc}")
             return False
         skew = abs((self.now() - broker).total_seconds())
         if skew > MAX_CLOCK_SKEW_SECONDS:
-            logger.error("paper deployment %s: the host clock is %.1f s from the broker's", deployment.deployment_id, skew)
+            self._alert(deployment, "clock", f"the host clock is {skew:.1f} s from the broker's")
             return False
         self.clock_checked[deployment.deployment_id] = today
         return True
@@ -301,8 +304,9 @@ class PaperRunner:
         try:
             held = self.broker_for(deployment.account_profile_id).held_tickers()
             written = self.produce(folder, package, held)
-        except Exception:
-            logger.exception("paper deployment %s: the capture job failed; tried again", deployment.deployment_id)
+        except Exception as exc:  # tried again at the next pass
+            logger.debug("paper deployment %s: the capture job's error", deployment.deployment_id, exc_info=True)
+            self._alert(deployment, "capture_failed", f"the capture job failed; tried again: {exc}")
             return
         self.captured_at[deployment.deployment_id] = now
         if written:
@@ -312,14 +316,48 @@ class PaperRunner:
             # alert; the file stays, and a correction needs a new deployment.
             try:
                 messages = self.corrections(folder)
-            except Exception:
-                logger.exception("paper deployment %s: the corrections check failed; tried again",
-                                 deployment.deployment_id)
+            except Exception as exc:  # noqa: BLE001 - tried again at the next pass
+                self._alert(deployment, "capture_failed", f"the corrections check failed; tried again: {exc}")
                 return
             # Marked done only once it ran (#896 round 2, finding 7).
             self.corrections_checked[deployment.deployment_id] = now.date()
             for message in messages:
-                logger.error("paper deployment %s alert: %s", deployment.deployment_id, message)
+                self._alert(deployment, "correction", message)
+
+    # ----- alerts (#883) ------------------------------------------------------------------------
+
+    def _alert(self, deployment: Deployment, kind: str, message: str) -> None:
+        """An alert: the runner's log and a line of the deployment's ``runner-alerts.jsonl``,
+        appended and fsynced, with the keys and the warehouse password redacted. Never fails
+        the pass."""
+        message = engine.redact(message, self._secrets(deployment))
+        logger.error("paper deployment %s alert: %s", deployment.deployment_id, message)
+        try:
+            folder = project.deployment_folder(self.settings.root, deployment.deployment_id)
+            at = self.now().astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            _append_line(folder.output / RUNNER_ALERTS_FILE,
+                         {"at": at, "source": "runner", "kind": kind, "message": message})
+        except (OSError, project.DeploymentSetupError):
+            logger.exception("paper deployment %s: the alert can't be written", deployment.deployment_id)
+
+
+def _append_line(path: Path, line: Mapping[str, Any]) -> None:
+    """Append one JSON line and fsync it. A last line a crash cut short is cut off first, so
+    the new line starts a line of its own."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = (json.dumps(line, separators=(",", ":"), sort_keys=True) + "\n").encode("utf-8")
+    with path.open("a+b") as handle:
+        size = handle.seek(0, os.SEEK_END)
+        if size:
+            handle.seek(size - 1)
+            if handle.read(1) != b"\n":
+                handle.seek(0)
+                kept = handle.read().rfind(b"\n") + 1
+                handle.truncate(kept)
+                handle.seek(kept)
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
 
 
 # ----- the production collaborators --------------------------------------------------------------

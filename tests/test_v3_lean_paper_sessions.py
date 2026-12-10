@@ -126,7 +126,7 @@ def test_no_file_no_decision(paper, trade_bar, setup, reason):
     assert algorithm.contexts == [] and algorithm.alerts[0].startswith("SigmaRail v3 alert: session 2025-06-04 skipped")
     assert algorithm._runtime._data_dates == ["2025-06-03"]  # still a session, for counting
     assert _index(root) == [{"kind": "decision", "session": "2025-06-04", "file": "2025-06-04.json",
-                             "skipped": True, "sha256": _index(root)[0]["sha256"]}]
+                             "skipped": True, "reason": record["reason"], "sha256": _index(root)[0]["sha256"]}]
 
 
 def test_a_session_decided_before_a_restart_is_not_decided_again(paper, trade_bar):
@@ -186,3 +186,57 @@ def test_each_fill_appends_an_index_line(paper):
     (line,) = _index(root)
     assert (line["kind"], line["session"], line["order_id"], line["fill_quantity"], line["fill_price"]) == (
         "fill", "2025-06-04", 7, 10, 50.5)
+
+
+# ----- alerts the backend reads (#883, step 10's monitor) -----------------------------------------
+
+
+def _alerts(root):
+    return [json.loads(line) for line in (root / "results" / "alerts.jsonl").read_text().splitlines()]
+
+
+def test_a_skipped_session_is_an_alert_line_and_its_index_line_says_why(paper, trade_bar):
+    harness, root = paper
+    algorithm = _paper_algorithm(harness)
+    algorithm.UtcTime = datetime(2025, 6, 4, 13, 20)
+
+    algorithm._decide_session()  # no capture file: skipped
+
+    (line,) = _alerts(root)
+    assert line["kind"] == "session_skipped" and line["session"] == "2025-06-04" and line["source"] == "engine"
+    assert line["at"] == "2025-06-04T13:20:00Z" and "the capture for 2025-06-03 is missing" in line["message"]
+    assert "ticker" not in line
+    assert "the capture for 2025-06-03 is missing" in _index(root)[0]["reason"]
+
+
+def test_a_protection_alert_names_its_ticker(paper, trade_bar):
+    harness, root = paper
+    algorithm = _paper_algorithm(harness)
+    algorithm.UtcTime = datetime(2025, 6, 4, 13, 31)
+    algorithm._symbols = {"AAA": "sym-AAA"}
+
+    algorithm._live_protection().desk.alert("AAA: the broker refused the stop's change (refused)")
+
+    assert _alerts(root) == [{"at": "2025-06-04T13:31:00Z", "source": "engine", "kind": "protection",
+                              "ticker": "AAA", "message": "AAA: the broker refused the stop's change (refused)"}]
+    assert algorithm.alerts == ["SigmaRail v3 alert: AAA: the broker refused the stop's change (refused)"]
+
+
+def test_an_alert_after_a_line_a_crash_cut_short_starts_a_line_of_its_own(paper, trade_bar):
+    harness, root = paper
+    (root / "results" / "alerts.jsonl").write_text('{"at": "2025-06-04T13:00:00Z", "kind": "prot')
+    algorithm = _paper_algorithm(harness)
+    algorithm.UtcTime = datetime(2025, 6, 4, 13, 31)
+
+    algorithm._alert("split_history", "AAA: LEAN's split history couldn't be read (timeout)", ticker="AAA")
+
+    assert [line["kind"] for line in _alerts(root)] == ["split_history"]
+
+
+def test_a_backtest_writes_no_alerts_file(paper, trade_bar):
+    harness, root = paper
+    algorithm = _algorithm(harness, {"AAA": Bar(date(2025, 6, 3), 50.0, 51.0, 49.0, 50.0, 1e5)})
+
+    algorithm._alert("protection", "AAA: something")
+
+    assert not (root / "results" / "alerts.jsonl").exists() and algorithm.alerts == ["SigmaRail v3 alert: AAA: something"]

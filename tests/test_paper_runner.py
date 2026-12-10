@@ -570,3 +570,63 @@ def test_the_store_reads_requests_and_reports_only_the_runners_fields(monkeypatc
     store_module.DjangoStore().report(DEPLOYMENT, "running", NAME)
     assert written == [(DEPLOYMENT, {"runner_status": "running", "heartbeat_at": "now", "updated_at": "now",
                                      "container_name": NAME})]
+
+
+# ----- alerts the backend reads (#883, step 10's monitor) -----------------------------------------
+
+
+def _runner_alerts(settings):
+    path = project.deployment_folder(settings.root, DEPLOYMENT).output / "runner-alerts.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+def test_a_refused_start_on_the_clock_is_an_alert_line(setup):
+    runner, _, _ = _runner(setup, _deployment(), FakeDocker(), FakeBroker(skew=3.0))
+    runner.tick()
+
+    (line,) = _runner_alerts(setup)
+    assert (line["at"], line["source"], line["kind"]) == ("2026-12-11T23:00:00Z", "runner", "clock")
+    assert "3.0 s from the broker's" in line["message"]
+
+
+def test_a_correction_is_an_alert_line(setup):
+    docker = FakeDocker({NAME: "running"})
+    runner, _, _ = _runner(setup, _deployment(status="running"), docker, FakeBroker(),
+                           corrections=lambda folder: ["2025-06-03: daily_prices loaded again after its file"])
+    project.stage(project.deployment_folder(setup.root, DEPLOYMENT), repo_root=setup.repo_root,
+                  package=project.build_package(_pyramid_doc(max_entries=1, max_exposure=0.95), {}, APPROVAL,
+                                                cash=25000.0, account_type="cash", today=NOW.date()),
+                  deployment_id=DEPLOYMENT)
+    runner.tick()
+
+    assert [(a["kind"], a["message"]) for a in _runner_alerts(setup)] == [
+        ("correction", "2025-06-03: daily_prices loaded again after its file")]
+
+
+def test_a_failed_capture_is_an_alert_line_with_no_keys(setup):
+    docker = FakeDocker({NAME: "running"})
+    runner, _, _ = _runner(setup, _deployment(status="running"), docker, FakeBroker())
+    project.stage(project.deployment_folder(setup.root, DEPLOYMENT), repo_root=setup.repo_root,
+                  package=project.build_package(_pyramid_doc(max_entries=1, max_exposure=0.95), {}, APPROVAL,
+                                                cash=25000.0, account_type="cash", today=NOW.date()),
+                  deployment_id=DEPLOYMENT)
+
+    def failing(folder, package, held):
+        raise OSError(f"login failed for lean:{CH_PASSWORD} with key {SECRET}")
+
+    runner.produce = failing
+    runner.tick()
+
+    (line,) = _runner_alerts(setup)
+    assert line["kind"] == "capture_failed" and "login failed" in line["message"]
+    raw = (project.deployment_folder(setup.root, DEPLOYMENT).output / "runner-alerts.jsonl").read_text()
+    assert CH_PASSWORD not in raw and SECRET not in raw
+
+
+def test_a_deployment_given_up_on_is_an_alert_line(setup):
+    docker = FakeDocker()
+    runner, _, _ = _runner(setup, _deployment(), docker, FakeBroker(), on_launch=None)
+    for _ in range(4):
+        runner.tick()
+
+    assert [a["kind"] for a in _runner_alerts(setup)][-1] == "gave_up"
