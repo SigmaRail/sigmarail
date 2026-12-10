@@ -1089,7 +1089,7 @@
     },
     {
       "id": "deployment_stop",
-      "term": "Stop",
+      "term": "Stop a deployment",
       "definition": "**Stop** shuts down the trading engine. It makes no more decisions, places no new orders, and moves no stops.\n\nEverything already at the broker stays as it is. Your shares stay in the account, and the orders resting there, including the stops, stay at their last price. Nothing adjusts those stops any more. Stop is useful when you want to look at the positions yourself or hand them to another deployment.",
       "records": [
         "0100"

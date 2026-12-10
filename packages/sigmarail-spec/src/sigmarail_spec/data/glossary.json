@@ -1097,7 +1097,7 @@
         "stop_and_sell",
         "deployment_slots"
       ],
-      "term": "Stop"
+      "term": "Stop a deployment"
     },
     {
       "definition": "**Stop and sell everything** shuts down the engine as Stop does. It then cancels every open order in this paper account and sells every position there at the market price. That includes the orders and shares of any other deployment trading the same account. It can't be undone: you have to buy the positions back yourself.\n\nThe sales are market orders, so you get whatever price the market gives. The paper account fills them during market hours.",
