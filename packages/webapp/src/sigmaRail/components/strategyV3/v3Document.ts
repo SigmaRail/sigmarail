@@ -203,6 +203,8 @@ export type V3Authoring = {
   param: { fields: V3FieldMeta[]; title?: string; summary?: string };
   /** Rule options such as `priority` and `once`; absent from older servers. */
   rule?: { fields: V3FieldMeta[] };
+  /** Run settings taught in Learn, such as costs (#855); absent from older servers. */
+  run?: { fields: V3FieldMeta[] };
   risk_modes: string[];
   /** Diagnostics shown and counted as one under a title (#863); absent from older servers. */
   problem_groups?: V3ProblemGroup[];
