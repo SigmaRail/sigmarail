@@ -10,6 +10,7 @@ from .artifact_redaction import safe_artifact_output, sanitize_artifact
 import json
 import hashlib
 import time
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 
@@ -587,6 +588,75 @@ def _v3_accounting_ledger(v3_sessions: Any) -> dict[str, Any] | None:
     }
 
 
+#: Version 3 records write LEAN's decimal amounts as binary64 floats: each carries a relative
+#: error under 2**-53, far below a millionth of a dollar for any account this size.
+V3_ROUNDING_BOUND = "0.000001"
+
+
+def _v3_accounting_evidence(v3_sessions: Any) -> dict[str, Any] | None:
+    """A version 3 sessions record as the ``accountingEvidence`` envelope C-ACCOUNTING-V1 reads (#859).
+
+    Version 3 runs start in cash, so there are no opening lots. Every order and fill event is
+    listed with its fee; terminal marks are the last session's closes. A dividend on a held
+    position is a typed cash adjustment of quantity x distribution. A split on a held position is
+    a corporate action, which C-ACCOUNTING-V1 does not apply, so it reports that entry as
+    unsupported rather than reconciling around it. Actions on symbols not held move no cash or
+    quantity and are left out. A failed run's partial record is not attested complete.
+    """
+    if not isinstance(v3_sessions, dict) or v3_sessions.get("kind") != "sigmarail.v3.sessions":
+        return None
+    run_spec = v3_sessions.get("run_spec") if isinstance(v3_sessions.get("run_spec"), dict) else {}
+    sessions = [s for s in v3_sessions.get("sessions") or [] if isinstance(s, dict)]
+    if run_spec.get("cash") is None or not sessions:
+        return None
+    currency = V3_ACCOUNT_CURRENCY
+
+    def number(value: Any) -> Any:
+        # C-ACCOUNTING-V1 rejects a missing or non-string amount; pass a missing one through as is.
+        return str(value) if value is not None else None
+
+    orders, fills = [], []
+    for order in v3_sessions.get("orders") or []:
+        if not isinstance(order, dict) or order.get("order_id") is None:
+            continue
+        symbol = str(order.get("symbol") or "")
+        orders.append({"id": str(order["order_id"]), "symbol": symbol, "quantity": number(order.get("quantity"))})
+        for event in order.get("events") or []:
+            if isinstance(event, dict) and event.get("fill_quantity"):
+                fills.append({
+                    "symbol": symbol, "quantity": number(event["fill_quantity"]),
+                    "price": number(event.get("fill_price")), "fee": number(event.get("fee")),
+                    "currency": currency, "fee_currency": currency, "order_index": len(orders) - 1,
+                })
+    adjustments, actions = [], []
+    for index, action in enumerate(v3_sessions.get("corporate_actions") or []):
+        if not isinstance(action, dict) or not action.get("quantity_after"):
+            continue
+        source = f"v3_sessions.corporate_actions[{index}]"
+        if action.get("type") == "dividend":
+            adjustments.append({"kind": "dividend", "currency": currency, "source_reference": source,
+                                "amount": str(_held_dividend({**action, "kind": "dividend"}))})
+        else:
+            actions.append({"symbol": str(action.get("symbol") or ""), "action": action.get("type"),
+                            "quantity_after": number(action.get("quantity_after")), "price_basis": "raw",
+                            "effective_date": action.get("session"), "source_reference": source})
+    last = sessions[-1]
+    positions = last.get("positions") if isinstance(last.get("positions"), dict) else {}
+    marks = [
+        {"symbol": str(ticker), "price": number(position.get("close")), "currency": currency}
+        for ticker, position in sorted(positions.items())
+        if isinstance(position, dict) and position.get("quantity")
+    ]
+    return {"accountingEvidence": {
+        "start_cash": number(run_spec["cash"]), "start_equity": number(run_spec["cash"]),
+        "end_cash": number(last.get("cash")), "end_equity": number(last.get("equity")),
+        "opening_lots": [], "orders": orders, "fills": fills, "marks": marks,
+        "adjustments": adjustments, "corporate_actions": actions, "fx": [],
+        "rounding_bound": V3_ROUNDING_BOUND, "currency": currency,
+        "complete": not v3_sessions.get("failure"),
+    }}
+
+
 def v3_price_gaps(v3_sessions: Any) -> dict[str, Any] | None:
     """ADR 0042 data-quality findings of a version 3 run: orders it could not size, orders
     LEAN refused, and symbol-sessions without a price. Gaps the pre-run coverage check
@@ -856,7 +926,7 @@ def _entry_setup(recorded: Any, insights: list[tuple[str, str, Any]] | None, ses
 def _validity_warnings(
     run: dict[str, Any], artifact_types: list[str], benchmark: dict[str, Any],
     accounting: dict[str, Any], lineage: dict[str, Any], costs: dict[str, Any] | None = None,
-    price_gaps: dict[str, Any] | None = None,
+    price_gaps: dict[str, Any] | None = None, bridge_reconciles: bool = False,
 ) -> list[dict[str, str]]:
     """Return fixed, actionable warnings for unresolved validity dimensions."""
     warnings: list[dict[str, str]] = []
@@ -866,7 +936,7 @@ def _validity_warnings(
         warnings.append({"code": code, "message": message, "action": WARNING_GUIDE[code][1]})
 
     add("quality_unverified", "Backtest quality has not been certified.")
-    if accounting.get("status") != "reconciled":
+    if accounting.get("status") != "reconciled" and not bridge_reconciles:
         add("accounting_unreconciled", "Accounting evidence is incomplete or does not reconcile.")
     if benchmark.get("status") != "available":
         add("benchmark_invalid_or_unavailable", "Benchmark-relative metrics are unavailable.")
@@ -1018,6 +1088,36 @@ RATE_DEFINITIONS: dict[str, str] = {
 }
 
 
+def _held_dividend(action: dict[str, Any]) -> Decimal:
+    """Cash a version 3 dividend paid: the held quantity times the distribution per share.
+
+    The harness records every dividend it sees, held or not; ``quantity_after`` is the holding
+    on the ex-date (a dividend doesn't change it), so an unheld one pays nothing and a short
+    holding pays the dividend out. Other actions, and ledgers in another shape, pay nothing here.
+    """
+    if action.get("kind") != "dividend" or "quantity_after" not in action or "distribution" not in action:
+        return Decimal(0)
+    return Decimal(str(action["quantity_after"] or 0)) * Decimal(str(action["distribution"] or 0))
+
+
+def _bridge_reconciles(summary: dict[str, Any]) -> bool:
+    """Whether a version 3 run's own record balances: no evidence missing, and both the cash
+    bridge and the terminal marks within C-ACCOUNTING-V1's 0.01 tolerance (#859)."""
+    bridge = summary.get("cash_bridge")
+    if summary.get("missing_evidence") or not isinstance(bridge, dict):
+        return False
+    try:
+        cash_residual = Decimal(str(bridge["residual"]))
+        if summary.get("final_holdings_count"):
+            equity_residual = Decimal(str(summary["final_equity_residual"]))
+        else:
+            equity_residual = Decimal(str(summary["final_equity"])) - Decimal(str(summary["final_cash"]))
+    except (InvalidOperation, ValueError, TypeError, KeyError):
+        return False
+    tolerance = Decimal("0.01")
+    return abs(cash_residual) <= tolerance and abs(equity_residual) <= tolerance
+
+
 def _accounting_summary(ledger: Any = None, order_events: Any = None) -> dict[str, Any]:
     """Summarize captured LEAN accounting evidence without claiming reconciliation."""
     from collections import defaultdict
@@ -1130,14 +1230,18 @@ def _accounting_summary(ledger: Any = None, order_events: Any = None) -> dict[st
     if initial_cash is not None and final_cash is not None and len(fills) == fills_with_fee:
         try:
             fees = sum(fee_totals.values(), Decimal(0))
+            # #859: cash paid on held positions (quantity_after x distribution), as LEAN credits it.
+            dividends = sum((_held_dividend(action) for action in actions if isinstance(action, dict)), Decimal(0))
+            expected = Decimal(str(initial_cash)) + signed_fill_cashflows - fees + dividends
             cash_bridge = {
                 "signed_fill_cashflows": str(signed_fill_cashflows),
                 "fees": str(fees),
-                "expected_final_cash": str(Decimal(str(initial_cash)) + signed_fill_cashflows - fees),
+                "dividends": str(dividends),
+                "expected_final_cash": str(expected),
                 "observed_final_cash": str(Decimal(str(final_cash))),
-                "residual": str(Decimal(str(final_cash)) - (Decimal(str(initial_cash)) + signed_fill_cashflows - fees)),
+                "residual": str(Decimal(str(final_cash)) - expected),
             }
-        except (InvalidOperation, ValueError):
+        except (InvalidOperation, ValueError, TypeError):
             cash_bridge = None
 
     final_marked_value = None
@@ -1517,9 +1621,18 @@ def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
     assumed = v3_assumed_fills(v3_sessions)
     side_changed = v3_side_changed(v3_sessions)
     classification = v3_classification(v3_sessions)
+    # #859: version 3 runs carry no accountingEvidence envelope; their session record is the evidence.
+    reconciliation_input = evidence
+    if not (isinstance(evidence, dict) and "accountingEvidence" in evidence) and v3_sessions is not None:
+        reconciliation_input = _v3_accounting_evidence(v3_sessions) or evidence
+    reconciliation = reconcile_accounting(reconciliation_input)
+    accounting_summary = _accounting_summary(accounting_ledger, order_events)
     validity_warnings = _validity_warnings(
-        run, artifact_types, benchmark,
-        reconcile_accounting(evidence), lineage, costs, price_gaps,
+        run, artifact_types, benchmark, reconciliation, lineage, costs, price_gaps,
+        # C-ACCOUNTING-V1 does not apply held splits; a version 3 run whose own record balances
+        # (cash bridge and terminal marks) is not flagged for them (#859).
+        bridge_reconciles=(accounting_summary.get("evidence_source") == "v3_sessions"
+                           and _bridge_reconciles(accounting_summary)),
     )
 
     return {
@@ -1537,7 +1650,7 @@ def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
         "run_timestamp": str(run.get("run_timestamp") or ""),
         "metrics": metrics,
         "costs": costs,
-        "accounting_reconciliation": reconcile_accounting(evidence),
+        "accounting_reconciliation": reconciliation,
         "metric_metadata": {
             "profit_factor": derived,
             "win_rate": {"population": "LEAN portfolio statistics", "source": "strategy_runs.win_rate",
@@ -1562,7 +1675,7 @@ def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
             + [(warning["code"], warning["message"]) for warning in validity_warnings]),
         "rate_definitions": RATE_DEFINITIONS,
         "artifact_refs": artifact_refs,
-        "accounting_evidence": _accounting_summary(accounting_ledger, order_events),
+        "accounting_evidence": accounting_summary,
         **({"v3_sessions": _v3_sessions_for_report(v3_sessions), "trades_by_setup": v3_trades_by_setup(v3_sessions)}
            if v3_sessions is not None else {}),
         **({"data_quality": {
