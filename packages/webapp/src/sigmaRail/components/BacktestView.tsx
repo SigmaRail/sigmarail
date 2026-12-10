@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { strategyRevision } from "../routes";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { backtestRunFromPath, backtestRunPath, strategyPath, type BacktestSection } from "../routes";
@@ -248,6 +248,7 @@ const RUN_STATUS_STYLE: Record<string, string> = {
 
 function ReportPanel({
   report,
+  run,
   schedule,
   runSubTab,
   onRunSubTabChange,
@@ -255,6 +256,8 @@ function ReportPanel({
   onEditInComposer,
 }: {
   report: BacktestReport;
+  /** The run's row in the runs list: its strategy's name and result sentence head the page (#870). */
+  run?: BacktestRunSummary;
   /** The run's schedule from the runs list, when the report itself does not carry one (#842). */
   schedule?: BacktestRunSummary["schedule"];
   runSubTab: BacktestSection;
@@ -417,6 +420,14 @@ function ReportPanel({
     <div className="flex min-h-0 flex-1 flex-col p-4">
       {/* Header Info */}
       <div className="mb-4">
+        <h2 data-testid="report-strategy-name" className="text-base font-semibold text-ink">
+          {run?.spec_title || strategyTitle || "Strategy not recorded"}
+        </h2>
+        {run && runHeadline(run) ? (
+          <p data-testid="report-headline" className="mb-2 text-[12px] text-ink">
+            {runHeadline(run)}
+          </p>
+        ) : null}
         <div className="flex flex-wrap items-start justify-between gap-2">
           <RunIdDetails runId={report.run_id} strategyId={report.ir_id} />
           <div className="flex items-center gap-2">
@@ -1015,6 +1026,13 @@ function RunsTab({
     compareRunIds.length >= 2 || initialCompareRunIds.length >= 2 || new URLSearchParams(window.location.search).get("view") === "compare",
   );
   const [viewMode, setViewMode] = useState<"split" | "table">("split");
+  // Below the wide layout the page shows one thing at a time (#870): an open run's report, or the
+  // run list with its filters, one tap apart. Wide screens show both side by side as before.
+  const [narrowList, setNarrowList] = useState(false);
+  // A run the bare /backtests list opened by itself keeps the list in front on a phone; a run the
+  // person chose (a link, a row, "Open the run") opens its report first.
+  const autoOpenedRunId = useRef<string | null>(null);
+  useEffect(() => setNarrowList(Boolean(selectedRunId) && selectedRunId === autoOpenedRunId.current), [selectedRunId]);
   const [filters, setFilters] = useState<RunFilters>(() => ({
     ...INITIAL_RUN_FILTERS,
     irId: initialIrId,
@@ -1154,6 +1172,7 @@ function RunsTab({
   useEffect(() => {
     if (selectedRunId || isCompareMode) return;
     const opening = defaultRunId(filteredRuns);
+    autoOpenedRunId.current = opening ?? null;
     if (opening) navigate(localePath(generateLocalePath, backtestRunPath(opening)), { replace: true });
   }, [selectedRunId, isCompareMode, filteredRuns, navigate, generateLocalePath]);
 
@@ -1215,9 +1234,11 @@ function RunsTab({
     prefetchRunDetails(queryClient, selectedRunId, section === "overview");
   }, [queryClient, reportEnabled, selectedRunId, section, runUnfinished]);
 
+  const narrowShowsRun = viewMode === "split" && Boolean(selectedRunId || isCompareMode) && !narrowList;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      <header className="space-y-3 border-b bg-background p-3 sm:p-4">
+      <header className={`space-y-3 border-b bg-background p-3 sm:p-4 ${narrowShowsRun ? "hidden lg:block" : ""}`}>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <PageHeadline
             header="Backtest runs"
@@ -1256,6 +1277,7 @@ function RunsTab({
                 onClick={() => {
                   setViewMode("split");
                   setIsCompareMode(true);
+                  setNarrowList(false);
                 }}
                 size="sm"
               >
@@ -1305,7 +1327,10 @@ function RunsTab({
       ) : (
         <div className="flex min-h-0 flex-1 flex-col bg-background lg:flex-row">
           {/* Left Filtered Runs Sidebar */}
-          <aside className="flex h-36 w-full shrink-0 flex-col border-b bg-background lg:h-auto lg:w-80 lg:border-b-0 lg:border-r">
+          <aside
+            data-testid="runs-list-pane"
+            className={`${narrowShowsRun ? "hidden lg:flex" : "flex"} min-h-0 w-full flex-1 flex-col border-b bg-background lg:w-80 lg:flex-none lg:border-b-0 lg:border-r`}
+          >
             <div className="min-h-0 flex-1 overflow-y-auto divide-y divide-line/60">
               {runsQuery.isLoading ? (
                 <div className="px-3 py-6 text-[12px] text-ink-muted">Loading runs…</div>
@@ -1346,6 +1371,7 @@ function RunsTab({
                     onSelect={() => {
                       setSelectedRunId(run.run_id);
                       setIsCompareMode(false);
+                      setNarrowList(false);
                     }}
                     onToggleCheck={() => handleToggleCheck(run.run_id)}
                     onViewLog={(jobId, irId, status) =>
@@ -1358,7 +1384,15 @@ function RunsTab({
           </aside>
 
           {/* Right Active Run Inspector / Compare Pane */}
-          <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-surface-raised">
+          <main
+            data-testid="run-pane"
+            className={`${narrowShowsRun ? "flex" : "hidden lg:flex"} min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-surface-raised`}
+          >
+            <div className="flex items-center border-b border-line px-3 py-2 lg:hidden">
+              <Button type="button" variant="outline" size="sm" onClick={() => setNarrowList(true)}>
+                ← All runs
+              </Button>
+            </div>
             <ActiveBacktestBanner
               jobs={jobs}
               strategyNames={strategyNames}
@@ -1504,6 +1538,7 @@ function RunsTab({
             ) : reportQuery.data ? (
               <ReportPanel
                 report={reportQuery.data}
+                run={selectedRun}
                 schedule={runs.find((item) => item.run_id === selectedRunId)?.schedule}
                 runSubTab={section}
                 onRunSubTabChange={(s) => {
