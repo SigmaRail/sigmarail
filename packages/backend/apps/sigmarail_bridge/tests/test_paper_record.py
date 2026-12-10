@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from apps.sigmarail_bridge import paper_record
-from apps.sigmarail_bridge.paper_record import read_paper_record, read_session_record
+from apps.sigmarail_bridge.paper_record import read_paper_record
 
 
 def _lines(path, items, tail=""):
@@ -44,7 +44,7 @@ def test_skipped_sessions_newest_first_with_reasons(tmp_path, folder):
     ]
 
 
-def test_decided_sessions_with_their_records(tmp_path, folder):
+def test_decided_sessions_with_the_runfacts_arguments_for_their_records(tmp_path, folder):
     _lines(folder / "sessions" / "index.json", [
         {"kind": "decision", "session": "2026-12-08", "skipped": False},
         {"kind": "decision", "session": "2026-12-09", "skipped": True, "reason": "data stale"},
@@ -55,18 +55,9 @@ def test_decided_sessions_with_their_records(tmp_path, folder):
 
     assert sessions == [
         {"session": "2026-12-09", "skipped": True, "reason": "data stale", "record": None},  # no copy yet
-        {"session": "2026-12-08", "skipped": False, "reason": None, "record": "2026-12-08"},
+        {"session": "2026-12-08", "skipped": False, "reason": None,  # runFacts' arguments (ADR 0061 rule 4)
+         "record": {"run": "paper:dep-1", "from": "2026-12-08", "to": "2026-12-08"}},
     ]
-    assert read_session_record("dep-1", "2026-12-08", root=str(tmp_path)) == {
-        "record": {"decision": {"session": "2026-12-08"}}}
-    assert read_session_record("dep-1", "2026-12-09", root=str(tmp_path))["code"] == "not_found"
-
-
-def test_a_session_record_never_leaves_its_folder(tmp_path, folder):
-    (tmp_path / "secret.json").write_text("{}")
-    assert read_session_record("dep-1", "../../secret", root=str(tmp_path))["code"] == "invalid_session"
-    assert read_session_record("../x", "2026-12-08", root=str(tmp_path))["code"] == "unavailable"
-    assert read_session_record("dep-2", "2026-12-08", root=str(tmp_path))["code"] == "not_found"
 
 
 def test_status_files(tmp_path, folder):
@@ -165,19 +156,3 @@ def test_live_deployment_returns_the_paper_record(user, tenant, tmp_path, monkey
     assert result["alerts"][0]["message"] == "hello"
     assert result["skipped_sessions"] == []
 
-
-@pytest.mark.django_db
-def test_paper_session_is_scoped_to_the_tenant(user, tenant, tenant_factory, tmp_path, monkeypatch):
-    from apps.sigmarail_bridge.graphql import Query
-    from apps.sigmarail_bridge.models import WorkspaceDeploymentReference
-
-    WorkspaceDeploymentReference.objects.create(
-        tenant=tenant_factory(), created_by=user, deployment_id="dep-1", ir_id="strategy-a", status="registered")
-    (tmp_path / "dep-1" / "sessions").mkdir(parents=True)
-    (tmp_path / "dep-1" / "sessions" / "2026-12-08.json").write_text("{}")
-    monkeypatch.setenv("SIGMARAIL_PAPER_MONITOR_ROOT", str(tmp_path))
-    info = SimpleNamespace(context=SimpleNamespace(user=user))
-    with patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=tenant):
-        result = Query.resolve_sigmarail_paper_session(None, info, "dep-1", "2026-12-08", "tenant-id")
-
-    assert result["code"] == "not_found" and "record" not in result

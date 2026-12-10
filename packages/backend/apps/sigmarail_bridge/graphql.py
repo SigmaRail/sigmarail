@@ -19,7 +19,7 @@ from sigmarail_lab.run_failure import failure_reason
 from apps.multitenancy.middleware import get_current_tenant_with_membership_check
 from .backtest_runs import run_schedule
 from .core_data import _clickhouse_client, _preview_json_value
-from .paper_record import read_paper_record, read_session_record
+from .paper_record import read_paper_record
 
 logger = logging.getLogger(__name__)
 
@@ -413,17 +413,9 @@ class Query(graphene.ObjectType):
             "ticker, session}, from the engine and the paper runner) and skipped sessions "
             "({session, reason}), newest first, read from its monitor folder; paper_record says "
             "whether that folder was available, not_started or unavailable. It also returns sessions "
-            "({session, skipped, reason, record}; open record with sigmarailPaperSession), open_positions, "
+            "({session, skipped, reason, record}; record holds the runFacts run, from and to that open the "
+            "session's record), open_positions, "
             "next_session and clock_skew_seconds (host minus broker), each null when not yet reported."
-        ),
-    )
-    sigmarail_paper_session = GenericScalar(
-        deployment_id=graphene.String(required=True),
-        session=graphene.String(required=True),
-        tenant_id=graphene.ID(required=True),
-        description=(
-            "Read one session's record of a tenant-owned paper deployment (ADR 0099 rule 6): its decision, "
-            "slot record and orders. session is the date the deployment's sessions list gives as record."
         ),
     )
     sigmarail_live_performance = GenericScalar(
@@ -1494,18 +1486,6 @@ class Query(graphene.ObjectType):
             # ClickHouse account snapshot is stale or unavailable.
             pass
         return result
-
-    @staticmethod
-    def resolve_sigmarail_paper_session(root, info, deployment_id, session, tenant_id):
-        tenant = _authorize_tenant(info, tenant_id)
-        from .models import WorkspaceDeploymentReference
-
-        deployment_id = str(deployment_id or "").strip()
-        if not WorkspaceDeploymentReference.objects.filter(tenant=tenant, deployment_id=deployment_id).exists():
-            return {"error": "Deployment not found.", "code": "not_found"}
-        session = str(session or "").strip()
-        return {"deployment_id": deployment_id, "session": session,
-                **read_session_record(deployment_id, session)}
 
     @staticmethod
     def resolve_sigmarail_live_performance(root, info, deployment_id, tenant_id, days=30):

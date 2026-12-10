@@ -8,7 +8,8 @@ a separate tree, mounted read-only at ``SIGMARAIL_PAPER_MONITOR_ROOT``, one fold
   writer each. Each line is ``{"at", "source", "kind", "message", "ticker"?, "session"?}``.
 - ``sessions/index.json``: one JSON line per decided or skipped session (ADR 0099 rule 6). A
   skipped session's line says ``"skipped": true`` and carries its ``reason``. Beside it, a copy of
-  each session's record, ``sessions/<session>.json``.
+  each session's record, ``sessions/<session>.json``, which only runFacts reads (ADR 0061 rule 4,
+  0099 rule 6); the monitor serves the arguments that open it.
 - ``engine-status.json`` (the engine's ``{at, open_positions, next_session}``) and
   ``runner-status.json`` (the runner's ``{at, clock_skew_seconds}``), each replaced whole.
 
@@ -33,6 +34,8 @@ ALERT_FILES = ("alerts.jsonl", "runner-alerts.jsonl")
 #: A status file or session record larger than this is not read.
 DOCUMENT_BYTES = 1024 * 1024
 _DEPLOYMENT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")  # as the runner's folder names
+#: runFacts' ``run`` for a paper deployment is this prefix and the deployment id.
+PAPER_RUN_PREFIX = "paper:"
 _SESSION = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
@@ -88,9 +91,14 @@ def _number(value) -> float | None:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
+def run_facts_run(deployment_id: str) -> str:
+    """The ``run`` runFacts takes for a paper deployment's sessions (ADR 0061 rule 4)."""
+    return f"{PAPER_RUN_PREFIX}{deployment_id}"
+
+
 def _sessions(folder: Path, limit: int) -> tuple[list[dict], list[dict]]:
-    """The decided sessions, ``{session, skipped, reason, record}`` with ``record`` the id that
-    opens the session's record (``None`` without its copy), and the skipped ones alone."""
+    """The decided sessions, ``{session, skipped, reason, record}`` with ``record`` the runFacts
+    arguments that open the session's record (``None`` without its copy), and the skipped ones."""
     sessions_folder = folder / "sessions"
     decided, skipped, seen = [], [], set()
     for line in _objects(sessions_folder / "index.json"):
@@ -102,8 +110,8 @@ def _sessions(folder: Path, limit: int) -> tuple[list[dict], list[dict]]:
         is_skipped = bool(line.get("skipped"))
         if len(decided) < limit:
             on_disk = _SESSION.fullmatch(session) and (sessions_folder / f"{session}.json").is_file()
-            decided.append({"session": session, "skipped": is_skipped, "reason": reason,
-                            "record": session if on_disk else None})
+            record = {"run": run_facts_run(folder.name), "from": session, "to": session} if on_disk else None
+            decided.append({"session": session, "skipped": is_skipped, "reason": reason, "record": record})
         if is_skipped and len(skipped) < limit:
             skipped.append({"session": session, "reason": reason})
         if len(decided) >= limit and len(skipped) >= limit:
@@ -179,21 +187,3 @@ def read_paper_record(deployment_id: str, *, limit: int = LIMIT, root: str | Non
     except OSError:
         return {**_EMPTY, "paper_record": "unavailable"}
 
-
-def read_session_record(deployment_id: str, session: str, *, root: str | None = None) -> dict:
-    """One session's record, ``{"record": {...}}``, or ``{"error", "code"}``: ``not_found`` for
-    a session the deployment has no record of, ``unavailable`` when the monitor can't be read."""
-    if not _SESSION.fullmatch(session or ""):
-        return {"error": "session must be a date, YYYY-MM-DD.", "code": "invalid_session"}
-    try:
-        folder, state = _folder(deployment_id, root)
-        if folder is None:
-            return ({"error": "This deployment has no session records yet.", "code": "not_found"}
-                    if state == "not_started" else
-                    {"error": "The deployment's record can't be read just now.", "code": "unavailable"})
-        record = _document(folder / "sessions" / f"{session}.json")
-    except OSError:
-        return {"error": "The deployment's record can't be read just now.", "code": "unavailable"}
-    if record is None:
-        return {"error": "No record of that session.", "code": "not_found"}
-    return {"record": record}
