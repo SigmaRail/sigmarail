@@ -976,7 +976,7 @@
     {
       "id": "paper_trading_limits",
       "term": "What paper trading can't tell you",
-      "definition": "Paper trading shows that the strategy behaves the same way live as it did in the backtest: the same rules, on the same kind of data, with orders that really reach a broker. It does **not** show that the strategy makes money. A few weeks of paper trading are too few trades to judge that.\n\nPaper fills can also be kinder than real ones. Your orders don't move the price, and the paper account's fees may differ from the costs the backtest stated. The deployment's report shows both the stated costs and the broker's fees, so you can see the gap.",
+      "definition": "Paper trading shows that the strategy behaves the same way live as it did in the backtest: the same rules, on the same kind of data, with orders that really reach a broker. It does **not** show that the strategy makes money. A few weeks of paper trading are too few trades to judge that.\n\nPaper fills can also be kinder than real ones. Your orders don't move the price, and the paper account's fees may differ from the costs the backtest stated.",
       "records": [
         "0100",
         "0099"
