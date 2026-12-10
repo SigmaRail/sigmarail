@@ -13,7 +13,13 @@ from datetime import date
 
 import pytest
 
-from tests.test_v3_capture import FAKE_ROWS, _FakeScreener, _Result, liquidity_document
+from tests.test_v3_capture import (
+    FAKE_MARKET,
+    FAKE_ROWS,
+    _FakeScreener,
+    _Result,
+    liquidity_document,
+)
 
 SCREENER = "screener_price_tech_daily"
 MARKET = "regime_signals_canonical"
@@ -24,10 +30,14 @@ NEXT = {"2032-03-01": "2032-03-02", "2032-03-02": "2032-03-03", "2032-03-03": "2
 
 
 class _Warehouse(_FakeScreener):
-    """The fake screener, with cost rows and a ``build_state`` of date pieces."""
+    """The fake screener, with cost rows, a ``build_state`` of date pieces and a market row for
+    every date marked loaded."""
 
     def __init__(self, rows, pieces=None):
         super().__init__(rows)
+        #: SPY's market rows: the fake screener's, and 03-02's, which a loaded date has.
+        self.market = {**FAKE_MARKET, "2032-03-02": {"s_ma200_macro": 0.5, "s_breadth200": 0.5,
+                                                     "s_breadth50": 0.5}}
         self.pieces = dict(pieces if pieces is not None else
                            {(t, d): 1000 + i for i, d in enumerate(sorted(rows)) for t in (SCREENER, MARKET)})
         #: Called after the first marker read: a load during the capture.
@@ -42,6 +52,14 @@ class _Warehouse(_FakeScreener):
                 hook, self.after_marker = self.after_marker, None
                 hook(self)
             return _Result(["table", "fp"], out)
+        if MARKET in sql:
+            from sigmarail_spec.document import MARKET_FIELDS
+
+            self.calls.append((sql, dict(parameters or {})))
+            names = [f.name for f in MARKET_FIELDS]
+            wanted = {d.isoformat() for d in parameters["dates"]}
+            rows = [(d, *[self.market[d].get(n) for n in names]) for d in sorted(self.market) if d in wanted]
+            return _Result(["d", *names], rows)
         if "ORDER BY date, ticker" in sql:  # cost rows (ADR 0046)
             self.calls.append((sql, dict(parameters or {})))
             fields = [f for f in COSTS if f"`{f}`" in sql]
@@ -222,6 +240,29 @@ def test_a_load_while_the_capture_runs_writes_nothing(tmp_path):
     assert not (tmp_path / "capture" / "2032-03-01.json").exists()
     # The next run, on a settled marker, writes the date with the new fingerprint.
     assert json.loads(produce(tmp_path, client, "2032-03-01").path.read_bytes())["loaded"][SCREENER] == "4242"
+
+
+def test_a_missing_market_row_while_marked_loaded_writes_nothing(tmp_path):
+    """A rebuild keeps D's market piece while it rewrites D's row: between its delete and its
+    insert, the row is gone. An empty market would be read as the regime's ``missing`` setting."""
+    from sigmarail.v3_session_capture import NotLoaded
+
+    client = _Warehouse(FAKE_ROWS)
+    produce(tmp_path, client, "2032-03-01")
+    before = index_lines(tmp_path)
+    del client.market["2032-03-02"]
+    assert (MARKET, "2032-03-02") in client.pieces
+    with pytest.raises(NotLoaded, match="market row missing while marked loaded") as caught:
+        produce(tmp_path, client, "2032-03-02")
+    assert caught.value.missing == [MARKET]
+    assert any(MARKET in sql and "build_state" not in sql for sql, _ in client.calls)
+    assert not (tmp_path / "capture" / "2032-03-02.json").exists()
+    assert not list((tmp_path / "capture").glob(".*.tmp"))
+    assert index_lines(tmp_path) == before
+    # The next run, after the row is inserted again, writes the date.
+    client.market["2032-03-02"] = {"s_ma200_macro": 0.5}
+    assert produce(tmp_path, client, "2032-03-02").status == "written"
+    assert len(index_lines(tmp_path)) == 2
 
 
 def test_the_marker_reads_date_pieces_of_build_state():

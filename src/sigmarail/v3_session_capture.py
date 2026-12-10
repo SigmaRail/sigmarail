@@ -24,6 +24,11 @@ rows, and deletes a per-ticker table's date pieces before it rewrites them, so a
 means the date isn't loaded or is being rebuilt. The marker is read before and after the
 queries; if it changed, nothing is written and the run can be repeated.
 
+A rebuild of ``regime_signals_canonical`` keeps D's date piece while it rewrites D's market row
+in place. If the strategy reads the market, the piece is there, and D's market row is not (say,
+between a delete and its insert), the producer writes nothing: an empty market would be read as
+the regime's ``missing`` setting, turning the race into silent behaviour. The next run retries.
+
 **Corrections.** Each file records the marker's ``fp`` for each table it read. If a later
 marker for D has a different ``fp``, or no piece, D was loaded again after the file was written:
 :func:`find_corrections` (and a repeated :func:`produce_session_capture`) reports it as an alert,
@@ -222,9 +227,10 @@ def produce_session_capture(
     open order in, and ``cost_fields`` the screener fields its expression costs read (ADR 0046).
     ``client`` reads ClickHouse; the producer only reads.
 
-    Raises :class:`NotLoaded` when the marker doesn't cover D, and :class:`CaptureIndexError`
-    when the folder doesn't match its index, when a later date is already written, or when the
-    query's statement differs from the one the deployment's earlier files were captured under.
+    Raises :class:`NotLoaded` when the marker doesn't cover D, or when D's market row is
+    missing while it is marked loaded, and :class:`CaptureIndexError` when the folder doesn't
+    match its index, when a later date is already written, or when the query's statement
+    differs from the one the deployment's earlier files were captured under.
     For a date already written, the file is never rewritten: the result says whether its
     tables were loaded again since (``corrected``).
     """
@@ -278,6 +284,10 @@ def produce_session_capture(
             raise NotLoaded(day, set(tables) - set(after))
         raise NotLoaded(day, [t for t in tables if after.get(t) != marker.get(t)],
                         "loaded again while the capture ran; nothing was written")
+
+    # D is marked loaded, so its market row must be there; without it, write nothing.
+    if MARKET_TABLE in tables and day not in (payload.get("market") or {}):
+        raise NotLoaded(day, [MARKET_TABLE], "market row missing while marked loaded")
 
     payload[LOADED_KEY] = {t: marker[t] for t in tables}
     data = canonical_bytes(payload)
