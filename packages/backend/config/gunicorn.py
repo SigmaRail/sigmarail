@@ -46,6 +46,10 @@ errorlog = "-"
 workers = max_workers()
 worker_class = "uvicorn.workers.UvicornWorker"
 timeout = 120  # Increase timeout for slow requests
+# #882: load Django once in the master and fork workers from it. Each worker used to import
+# the whole app itself (80 s each on a loaded host, past the timeout once), and again on every
+# max_requests recycle; see when_ready for the routes and schema loaded before the fork.
+preload_app = env.bool("GUNICORN_PRELOAD", default=True)
 
 
 class HealthCheckFilter(logging.Filter):
@@ -55,6 +59,28 @@ class HealthCheckFilter(logging.Filter):
 
 def on_starting(server):
     server.log.access_log.addFilter(HealthCheckFilter())
+
+
+def when_ready(server):
+    """Load what a first request would load lazily, once, before the workers fork (#882).
+
+    The URL routes import every view, and the GraphQL schema builds every type; without this,
+    each worker's first requests took 14-18 s. Database connections opened while loading are
+    closed so no worker inherits a socket.
+    """
+    if not preload_app:
+        return
+    import time
+
+    started = time.monotonic()
+    from django.db import connections
+    from django.urls import get_resolver
+
+    get_resolver()._populate()
+    from config.schema import schema  # noqa: F401
+
+    connections.close_all()
+    server.log.info("Loaded routes and GraphQL schema before forking in %.1fs", time.monotonic() - started)
 
 
 def worker_abort(worker):

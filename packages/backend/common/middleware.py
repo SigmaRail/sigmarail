@@ -215,6 +215,8 @@ class SlowRequestLogMiddleware:
 
     def __call__(self, request):
         started = time.monotonic()
+        # Read before the view does: a view that reads the body as a stream leaves none to read after.
+        operation = _graphql_operation(request)
         response = self.get_response(request)
         elapsed = time.monotonic() - started
         if elapsed >= self.threshold:
@@ -222,7 +224,7 @@ class SlowRequestLogMiddleware:
 
             logging.getLogger("slow_requests").warning(
                 "slow request %.1fs %s %s %s status=%s",
-                elapsed, request.method, request.path, _graphql_operation(request), getattr(response, "status_code", "?"),
+                elapsed, request.method, request.path, operation, getattr(response, "status_code", "?"),
             )
         return response
 
@@ -234,9 +236,9 @@ def _graphql_operation(request) -> str:
     try:
         import json
 
-        body = request.body
-        if len(body) > 1_000_000:
+        if int(request.META.get("CONTENT_LENGTH") or 0) > 1_000_000:
             return ""
+        body = request.body
         return f"op={json.loads(body).get('operationName') or ''}"
     except Exception:
         return ""
