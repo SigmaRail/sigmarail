@@ -131,3 +131,13 @@ def test_the_run_costs_setting_is_served_as_a_topic():
     costs = {f["name"]: f for f in v3_authoring()["run"]["fields"]}["costs"]
     assert costs["title"] == "Run costs"
     assert "already in the returns" in costs["meaning"] and "past its limit" in costs["meaning"]
+
+
+def test_minutes_is_served_as_its_one_runnable_value():
+    """#841: Check accepts only 30 minutes, so the editor is offered only 30 (ge = le = 30)."""
+    from sigmarail_spec.authoring_v3 import v3_authoring
+    from sigmarail_spec.document import Schedule
+
+    minutes = {f["name"]: f for f in v3_authoring()["schedule"]["fields"]}["minutes"]
+    assert (minutes["ge"], minutes["le"]) == (30, 30)
+    assert Schedule.model_validate({"decide": "before_open", "minutes": 45}).minutes == 45  # the document allows it

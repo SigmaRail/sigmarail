@@ -18,6 +18,7 @@ from pydantic import BaseModel
 
 from .run_costs import RUN_SETTING_TEXT
 from .document import (
+    RUNTIME_DECISION_MINUTES,
     ALLOCATION_STEP,
     DOCUMENT_KIND,
     DOCUMENT_VERSION,
@@ -179,6 +180,19 @@ PARAM_SUMMARY = ("A named value your rules read as param.name, which an optimiza
                  "number.")
 
 
+def _schedule_fields() -> list[dict[str, Any]]:
+    """Schedule's fields, with ``minutes`` bounded to the one value the runtime runs (#841).
+
+    The document accepts 1 to 360 minutes so a later runtime can add decision times; Check
+    refuses any but :data:`RUNTIME_DECISION_MINUTES`, so an editor offers only that one.
+    """
+    fields = _model_fields(Schedule)
+    for field in fields:
+        if field["name"] == "minutes":
+            field["ge"] = field["le"] = RUNTIME_DECISION_MINUTES
+    return fields
+
+
 def v3_authoring() -> dict[str, Any]:
     """Everything a version 3 editor needs to build a valid document, as plain data."""
     action_by_type = {cls.model_fields["type"].default: cls for cls in ACTION_TYPES}
@@ -228,7 +242,7 @@ def v3_authoring() -> dict[str, Any]:
             },
         },
         "schedule": {
-            "fields": _model_fields(Schedule),
+            "fields": _schedule_fields(),
             # ADR 0096 rule 2: the (order type, session) pairs the runtime places under each decide
             # value, so a client offers only those and hard-codes nothing (#839).
             "orders": {decide: [{"order_type": t, "session": s} for t, s in sorted(pairs)]

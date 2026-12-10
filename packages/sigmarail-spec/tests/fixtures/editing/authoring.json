@@ -4119,8 +4119,8 @@
         "summary": "Only under Trade at the open, where it is required. Only 30 is accepted today. It changes no price or fill.",
         "unit_text": "minutes",
         "kind": "integer",
-        "ge": 1,
-        "le": 360
+        "ge": 30,
+        "le": 30
       }
     ],
     "orders": {
