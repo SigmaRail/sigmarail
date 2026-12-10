@@ -151,13 +151,21 @@ use Sharadar data. See the test configuration and fixtures in `tests/` for detai
 ## License and copyright
 
 Original SigmaRail code is Copyright © 2026 Mark Diggory and is licensed under
-the [Apache License, Version 2.0](LICENSE). The license grants permission to use,
-modify, and distribute the code under its terms; it does not transfer copyright
-ownership. Third-party and vendored components retain their own copyright notices
-and license terms; see their individual notices and license files. See [NOTICE](NOTICE)
-for attribution and the distinction between the code license and third-party data.
+the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0-only). The
+license grants permission to use, modify, and distribute the code under its terms;
+it does not transfer copyright ownership. If you modify SigmaRail and let others
+use it over a network, the AGPL requires you to offer them your modified source.
+Versions published before December 9, 2026 were released under the Apache License,
+Version 2.0, and copies of those versions remain available under it.
 
-The Apache license applies to SigmaRail code only. It does not grant rights to
+Parts of the Studio application (`packages/`) come from the
+[AppTension SaaS Boilerplate](https://github.com/apptension/saas-boilerplate) and
+remain under its [MIT license](licenses/apptension-saas-boilerplate-MIT.txt). Other
+third-party and vendored components retain their own copyright notices and license
+terms; see their individual notices and license files. See [NOTICE](NOTICE) for
+attribution and the distinction between the code license and third-party data.
+
+The AGPL applies to SigmaRail code only. It does not grant rights to
 third-party datasets, provider APIs, credentials, or trademarks. Provider data
 and services are not included with SigmaRail. Users must obtain any required
 provider subscription and license directly, confirm that it permits their

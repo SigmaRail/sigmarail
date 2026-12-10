@@ -1,13 +1,25 @@
 SigmaRail
 Copyright 2026 Mark Diggory
 
+Original SigmaRail code is licensed under the GNU Affero General Public
+License, version 3 only (AGPL-3.0-only); see LICENSE. Versions published before
+December 9, 2026 were released under the Apache License, Version 2.0.
+
 This attribution applies to original SigmaRail code written for this project.
 Third-party and vendored components retain their own copyright notices and
 license terms. Refer to their individual notices and license files.
 
+AppTension SaaS Boilerplate
+
+Parts of packages/ (the Django backend, the webapp and its libraries, workers,
+and internal tooling) are derived from the AppTension SaaS Boilerplate
+(https://github.com/apptension/saas-boilerplate), Copyright (c) 2023 Apptension,
+licensed under the MIT License; see licenses/apptension-saas-boilerplate-MIT.txt.
+SigmaRail's additions and changes to those parts are licensed under AGPL-3.0-only.
+
 Market data and provider services
 
-The Apache License applies to SigmaRail code; it does not grant rights to any
+The AGPL applies to SigmaRail code; it does not grant rights to any
 third-party market data, data-provider API, account, credential, or trademark.
 No provider datasets, provider accounts, API credentials, or data licenses are
 included with SigmaRail. Provider names identify upstream sources only and do
