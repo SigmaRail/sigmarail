@@ -42,7 +42,8 @@ export function openLotsWords(lots: number, positions: number): string {
 export function closedWinRateWords(wins: number, loaded: number, total?: number | null): string {
   const pct = loaded ? Math.round((wins / loaded) * 100) : 0;
   const ofWhat = total != null && total > loaded ? `${loaded} loaded of ${total} closed trades` : `${loaded} closed trades`;
-  return `${wins} of ${ofWhat} won (${pct}%): win rate by closed trade, before fees`;
+  // Never "win rate" alone here: that name is the closing-fill figure (#866, ADR 0089 rule 4).
+  return `${wins} of ${ofWhat} made money before fees (${pct}%)`;
 }
 
 /** Money with its sign written one way everywhere (#688 review): `+$1,234.50`, `−$1,654.05`. */

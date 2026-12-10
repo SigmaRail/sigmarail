@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { TradeAnalyticsResponse, TradeExcursionPoint } from "../types";
+import { EXPECTANCY_LABEL, expectancyDefinition, expectancyWords } from "../lib/expectancyWords";
 
 const SCATTER_W = 600;
 const SCATTER_H = 220;
@@ -90,15 +91,18 @@ export function TradeAnalyticsPanel({
     <section className="mb-6 space-y-4">
       {/* Top Metrics Row */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
-        <div className="rounded border border-line bg-surface px-3 py-2">
-          <div className="text-[10px] text-ink-muted">Expectancy</div>
-          <div className="mt-0.5 text-[14px] font-bold tabular-nums text-emerald-400">
-            +{stats.expectancy.toFixed(3)}
+        <div className="rounded border border-line bg-surface px-3 py-2" title={expectancyDefinition(stats.expectancy)}>
+          <div className="text-[10px] text-ink-muted">{EXPECTANCY_LABEL}</div>
+          <div
+            data-testid="expectancy-value"
+            className={`mt-0.5 text-[14px] font-bold tabular-nums ${stats.expectancy < 0 ? "text-rose-400" : "text-emerald-400"}`}
+          >
+            {expectancyWords(stats.expectancy)}
           </div>
         </div>
 
         <div className="rounded border border-line bg-surface px-3 py-2">
-          <div className="text-[10px] text-ink-muted">Avg Win / Loss</div>
+          <div className="text-[10px] text-ink-muted">Avg closed-trade win / loss, before fees</div>
           <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-ink">
             <span className="text-emerald-400">+${stats.average_profit.toFixed(0)}</span>
             <span className="text-ink-faint"> / </span>

@@ -51,12 +51,12 @@ describe("Metrics in plain words with units (#577)", () => {
 
 describe("The Trades tab's win rate says what it counts (#577)", () => {
   it("names the count and its basis beside the number", () => {
-    expect(closedWinRateWords(122, 175, 175)).toBe("122 of 175 closed trades won (70%): win rate by closed trade, before fees");
+    expect(closedWinRateWords(122, 175, 175)).toBe("122 of 175 closed trades made money before fees (70%)");
   });
 
   it("says when only part of the closed trades are loaded", () => {
     expect(closedWinRateWords(300, 500, 640)).toBe(
-      "300 of 500 loaded of 640 closed trades won (60%): win rate by closed trade, before fees",
+      "300 of 500 loaded of 640 closed trades made money before fees (60%)",
     );
   });
 });

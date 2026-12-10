@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { fetchMultiRunCompare } from "../api/backtests";
 import type { MultiRunCompareRunItem } from "../types";
+import { EXPECTANCY_LABEL, expectancyWords } from "../lib/expectancyWords";
 import { MultiEquityCurveChart } from "./MultiEquityCurveChart";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
@@ -140,7 +141,7 @@ export function MultiRunCompareView({
               ["Max drawdown", formatPct(run.metrics.max_drawdown)],
               ["Win rate", formatPct(run.metrics.win_rate)],
               ["Profit factor", formatNum(run.metrics.profit_factor)],
-              ["Trade expectancy", run.metrics.expectancy == null ? "—" : `+${run.metrics.expectancy.toFixed(3)}`],
+              [EXPECTANCY_LABEL, run.metrics.expectancy == null ? "—" : expectancyWords(run.metrics.expectancy)],
               ["Trades / orders", `${run.metrics.total_trades ?? "—"} / ${run.metrics.total_orders ?? "—"}`],
               ["Execution fees", formatDollar(run.metrics.total_fees)],
               ["Win / loss streak", `${run.metrics.max_consecutive_wins ?? "—"} / ${run.metrics.max_consecutive_losses ?? "—"}`],
@@ -312,10 +313,10 @@ export function MultiRunCompareView({
 
               {/* Expectancy */}
               <WorkspaceTableRow className="hover:bg-surface-sunk/40">
-                <WorkspaceTableCell className="px-3 py-1.5 font-sans font-medium text-ink-muted">Trade Expectancy</WorkspaceTableCell>
+                <WorkspaceTableCell className="px-3 py-1.5 font-sans font-medium text-ink-muted">{EXPECTANCY_LABEL}</WorkspaceTableCell>
                 {runs.map((r) => (
-                  <WorkspaceTableCell key={r.run_id} className="px-3 py-1.5 tabular-nums text-emerald-400">
-                    {r.metrics.expectancy != null ? `+${r.metrics.expectancy.toFixed(3)}` : "—"}
+                  <WorkspaceTableCell key={r.run_id} className={`px-3 py-1.5 tabular-nums ${(r.metrics.expectancy ?? 0) < 0 ? "text-rose-400" : "text-emerald-400"}`}>
+                    {r.metrics.expectancy != null ? expectancyWords(r.metrics.expectancy) : "—"}
                   </WorkspaceTableCell>
                 ))}
               </WorkspaceTableRow>
