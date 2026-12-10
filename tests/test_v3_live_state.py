@@ -289,6 +289,7 @@ def test_live_mode_saves_the_state_after_each_fill(harness):  # noqa: F811
         records=[], snapshot=lambda fills=(): {"fills": [(f.symbol, f.quantity, f.price) for f in fills]})
     algorithm._fills_since_decision = []
     algorithm._count_record_bytes = lambda *items: None
+    algorithm.Transactions = SimpleNamespace(GetOpenOrders=list)  # live events reconcile the stops (#896)
     algorithm._orders = {7: {"order_id": 7, "symbol": "AAA", "quantity": 10, "order_type": "market",
                              "status": "submitted", "submitted_for": "2025-06-03", "tag": "p_entry",
                              "fill_price": None, "fill_quantity": 0, "fees": 0.0, "events": []}}
