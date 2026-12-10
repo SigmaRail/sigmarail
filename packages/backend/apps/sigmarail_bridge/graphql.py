@@ -409,9 +409,10 @@ class Query(graphene.ObjectType):
         description=(
             "Read one tenant-owned deployment and its latest analytical account snapshot. "
             "The snapshot may lag the broker/runtime mark; its timestamp is returned separately. "
-            "A paper deployment also returns its newest 50 alerts ({at, kind, message, session}) "
-            "and skipped sessions ({session, reason}), newest first, read from its folder; "
-            "paper_record says whether that folder was available, not_started or unavailable."
+            "A paper deployment also returns its newest 50 alerts ({at, source, kind, message, "
+            "ticker, session}, from the engine and the paper runner) and skipped sessions "
+            "({session, reason}), newest first, read from its monitor folder; paper_record says "
+            "whether that folder was available, not_started or unavailable."
         ),
     )
     sigmarail_live_performance = GenericScalar(

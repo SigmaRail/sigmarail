@@ -1,4 +1,4 @@
-"""A paper deployment's alerts and skipped sessions, read from its folder (#883)."""
+"""A paper deployment's alerts and skipped sessions, read from its monitor folder (#883)."""
 
 import json
 from types import SimpleNamespace
@@ -15,61 +15,72 @@ def _lines(path, items, tail=""):
     path.write_text("".join(json.dumps(item) + "\n" for item in items) + tail, encoding="utf-8")
 
 
+def _alert(at, message, source="engine", **extra):
+    return {"at": at, "source": source, "kind": "protection", "message": message, **extra}
+
+
 @pytest.fixture
-def output(tmp_path):
-    folder = tmp_path / "dep-1" / "output"
-    folder.mkdir(parents=True)
-    return folder
+def folder(tmp_path):
+    path = tmp_path / "dep-1"
+    path.mkdir()
+    return path
 
 
-def test_skipped_sessions_newest_first_with_reasons(tmp_path, output):
-    sessions = output / "sessions"
-    _lines(sessions / "index.json", [
-        {"kind": "decision", "session": "2026-12-07", "file": "2026-12-07.json", "skipped": True},
-        {"kind": "decision", "session": "2026-12-08", "file": "2026-12-08.json", "skipped": False},
-        {"kind": "decision", "session": "2026-12-09", "file": "2026-12-09.json", "skipped": True,
-         "reason": "capture file missing"},
+def test_skipped_sessions_newest_first_with_reasons(tmp_path, folder):
+    _lines(folder / "sessions" / "index.json", [
+        {"kind": "decision", "session": "2026-12-07", "skipped": True, "reason": "data stale"},
+        {"kind": "decision", "session": "2026-12-08", "skipped": False},
+        {"kind": "decision", "session": "2026-12-09", "skipped": True, "reason": "capture file missing"},
+        {"kind": "decision", "session": "2026-12-10", "skipped": True},
     ])
-    (sessions / "2026-12-07.json").write_text(
-        json.dumps({"decision": {"session": "2026-12-07", "skipped": True, "reason": "data stale"}}),
-        encoding="utf-8")
 
     result = read_paper_record("dep-1", root=str(tmp_path))
 
     assert result["paper_record"] == "available"
     assert result["skipped_sessions"] == [
-        {"session": "2026-12-09", "reason": "capture file missing"},  # from the index line
-        {"session": "2026-12-07", "reason": "data stale"},  # from the session's file
+        {"session": "2026-12-10", "reason": None},
+        {"session": "2026-12-09", "reason": "capture file missing"},
+        {"session": "2026-12-07", "reason": "data stale"},
     ]
 
 
-def test_alerts_newest_first_and_bounded(tmp_path, output):
-    _lines(output / "alerts.jsonl", [
-        {"at": f"2026-12-0{day}T14:00:00Z", "kind": "session_skipped", "message": f"alert {day}"}
-        for day in range(1, 8)
-    ] + [{"at": "2026-12-08T14:00:00Z", "kind": "x"}])  # no message: not an alert
+def test_engine_and_runner_alerts_merge_newest_first(tmp_path, folder):
+    _lines(folder / "alerts.jsonl", [
+        _alert("2026-12-10T14:00:00Z", "engine one", ticker="AAPL"),
+        _alert("2026-12-10T16:00:00Z", "engine two", session="2026-12-10"),
+    ])
+    _lines(folder / "runner-alerts.jsonl", [_alert("2026-12-10T15:00:00Z", "runner one", source="runner")])
 
-    result = read_paper_record("dep-1", limit=3, root=str(tmp_path))
+    alerts = read_paper_record("dep-1", root=str(tmp_path))["alerts"]
 
-    assert [alert["message"] for alert in result["alerts"]] == ["alert 7", "alert 6", "alert 5"]
-    assert result["alerts"][0] == {
-        "at": "2026-12-07T14:00:00Z", "kind": "session_skipped", "message": "alert 7", "session": None}
+    assert [alert["message"] for alert in alerts] == ["engine two", "runner one", "engine one"]
+    assert alerts[2] == {"at": "2026-12-10T14:00:00Z", "source": "engine", "kind": "protection",
+                         "ticker": "AAPL", "session": None, "message": "engine one"}
 
 
-def test_a_cut_short_last_line_and_bad_lines_are_not_records(tmp_path, output):
-    _lines(output / "alerts.jsonl", [{"at": "a", "kind": "k", "message": "kept"}],
-           tail='not json\n{"at": "b", "kind": "k", "message": "cut')
+def test_alerts_are_bounded(tmp_path, folder):
+    _lines(folder / "alerts.jsonl", [_alert(f"2026-12-0{day}T14:00:00Z", f"alert {day}") for day in range(1, 8)]
+           + [{"at": "2026-12-08T14:00:00Z", "kind": "x"}])  # no message: not an alert
+    _lines(folder / "runner-alerts.jsonl", [_alert("2026-12-01T00:00:00Z", "old", source="runner")])
+
+    alerts = read_paper_record("dep-1", limit=3, root=str(tmp_path))["alerts"]
+
+    assert [alert["message"] for alert in alerts] == ["alert 7", "alert 6", "alert 5"]
+
+
+def test_a_cut_short_last_line_and_bad_lines_are_not_records(tmp_path, folder):
+    _lines(folder / "alerts.jsonl", [_alert("a", "kept")], tail='not json\n{"at": "b", "message": "cut')
 
     assert [alert["message"] for alert in read_paper_record("dep-1", root=str(tmp_path))["alerts"]] == ["kept"]
 
 
-def test_only_the_files_tail_is_read(tmp_path, output, monkeypatch):
-    monkeypatch.setattr(paper_record, "TAIL_BYTES", 200)
-    _lines(output / "alerts.jsonl", [{"at": "t", "kind": "k", "message": f"alert {i:03d}"} for i in range(100)])
+def test_only_the_files_tail_is_read(tmp_path, folder, monkeypatch):
+    monkeypatch.setattr(paper_record, "TAIL_BYTES", 300)
+    _lines(folder / "alerts.jsonl", [_alert("t", f"alert {i:03d}") for i in range(100)])
 
     alerts = read_paper_record("dep-1", root=str(tmp_path))["alerts"]
 
-    assert alerts and len(alerts) < 10  # about 200 bytes' worth, never a partial first line
+    assert alerts and len(alerts) < 10  # about 300 bytes' worth, never a partial first line
     assert alerts[0]["message"] == "alert 099"
     assert all(alert["message"].startswith("alert ") for alert in alerts)
 
@@ -82,16 +93,9 @@ def test_no_folder_yet_and_no_root(tmp_path):
 
 
 def test_a_deployment_id_never_leaves_the_root(tmp_path):
-    (tmp_path / "output").mkdir()
+    (tmp_path / "x").mkdir()
     assert read_paper_record("../x", root=str(tmp_path / "root"))["paper_record"] == "unavailable"
     assert read_paper_record("", root=str(tmp_path))["paper_record"] == "unavailable"
-
-
-def test_a_session_name_never_leaves_the_sessions_folder(tmp_path, output):
-    _lines(output / "sessions" / "index.json",
-           [{"kind": "decision", "session": "../../secret", "skipped": True}])
-
-    assert read_paper_record("dep-1", root=str(tmp_path))["skipped_sessions"] == []
 
 
 @pytest.mark.django_db
@@ -101,8 +105,8 @@ def test_live_deployment_returns_the_paper_record(user, tenant, tmp_path, monkey
 
     WorkspaceDeploymentReference.objects.create(
         tenant=tenant, created_by=user, deployment_id="dep-1", ir_id="strategy-a", status="registered")
-    _lines(tmp_path / "dep-1" / "output" / "alerts.jsonl", [{"at": "t", "kind": "k", "message": "hello"}])
-    monkeypatch.setenv("SIGMARAIL_PAPER_ROOT", str(tmp_path))
+    _lines(tmp_path / "dep-1" / "alerts.jsonl", [_alert("t", "hello")])
+    monkeypatch.setenv("SIGMARAIL_PAPER_MONITOR_ROOT", str(tmp_path))
     info = SimpleNamespace(context=SimpleNamespace(user=user))
     with (
         patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=tenant),
