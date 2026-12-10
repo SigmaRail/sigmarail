@@ -164,23 +164,6 @@ class Query(graphene.ObjectType):
             "stored is false until the query's mask is registered and backfilled."
         ),
     )
-    sigmarail_universe_after_rules = GenericScalar(
-        document=GenericScalar(required=True),
-        start_date=graphene.String(required=True),
-        end_date=graphene.String(required=True),
-        as_of=graphene.String(),
-        bucket=graphene.String(),
-        tenant_id=graphene.ID(required=True),
-        description=(
-            "Members after the Universe rules for a version 3 document as edited (ADR 0097): the run's own "
-            "Universe step on the query's rows, every screener session of the window, served in calendar "
-            "buckets with members_after_rules mean, min and max beside the query's members (labelled mean "
-            "over sessions). members gives each query row on asOf (a data date, default the last session): "
-            "included, the matched rules with their effects, and every rule's status. Refused, with a "
-            "reason, when the Universe has Check problems, a Universe rule has once, or the window is over "
-            "260 sessions. A preview, not a run."
-        ),
-    )
     sigmarail_screen_presets = GenericScalar(
         tenant_id=graphene.ID(required=True),
         description="List supported named screen presets backed by the canonical SigmaRail universe templates.",
@@ -816,33 +799,6 @@ class Query(graphene.ObjectType):
             raise ValidationError(str(exc)) from exc
         finally:
             client.close()
-
-    @staticmethod
-    def resolve_sigmarail_universe_after_rules(root, info, document, start_date, end_date, tenant_id,
-                                               as_of=None, bucket=None):
-        _authorize_tenant(info, tenant_id)
-        document_data = _json_object(document, "document")
-        try:
-            start = date.fromisoformat(str(start_date)).isoformat()
-            end = date.fromisoformat(str(end_date)).isoformat()
-            day = date.fromisoformat(str(as_of)).isoformat() if as_of else None
-        except (TypeError, ValueError) as exc:
-            raise ValidationError("startDate, endDate and asOf must be ISO dates (YYYY-MM-DD).") from exc
-        if start > end:
-            raise ValidationError("startDate must be on or before endDate.")
-        from sigmarail.universe_v3 import UniverseQueryError
-
-        from .universe_preview import universe_after_rules
-
-        try:
-            return universe_after_rules(document_data, start, end, as_of=day, bucket=bucket,
-                                        client_factory=_clickhouse_client)
-        except UniverseQueryError as exc:
-            return {"refused": {"code": "check_problems",
-                                "reason": "Fix the Universe's problems to see its members after the rules.",
-                                "problems": list(exc.diagnostics)}}
-        except ValueError as exc:
-            raise ValidationError(str(exc)) from exc
 
     @staticmethod
     def resolve_sigmarail_screen_presets(root, info, tenant_id):
