@@ -33,15 +33,15 @@ class _Store(dict):
         self[key] = value
 
 
-def _restarted(harness, *, decide=None, tickets=None, broker_open=(), store=None, at=(9, 0)):
+def _restarted(harness, *, decide=None, tickets=None, broker_open=(), store=None, at=(9, 0), day=4, stop=45.0):
     """A new process: no orders, no protective stops, the state's position with its stop."""
     bars = {"AAA": Bar(PREVIOUS, 50.0, 51.0, 49.0, 50.0, 1e5)}
     algorithm = _algorithm(harness, bars, decide=decide or (lambda context: [EXIT]),
                            tickets=tickets if tickets is not None else [_ticket(21), _ticket(22)])
     algorithm.LiveMode = True
-    algorithm.Time = datetime(2025, 6, 4, *at)
+    algorithm.Time = datetime(2025, 6, day, *at)
     algorithm._runtime = types.SimpleNamespace(
-        book=types.SimpleNamespace(positions={"AAA": types.SimpleNamespace(stop=45.0)}, orders={}), records=[])
+        book=types.SimpleNamespace(positions={"AAA": types.SimpleNamespace(stop=stop)}, orders={}), records=[])
     algorithm.canceled = []
     algorithm.Transactions = types.SimpleNamespace(
         CancelOrder=lambda order_id, tag: algorithm.canceled.append(order_id),
@@ -243,3 +243,77 @@ def test_a_session_file_without_its_line_gets_it_on_restart(harness, tmp_path): 
 
     assert _index(tmp_path) == [{"kind": "decision", "session": "2025-06-04", "file": "2025-06-04.json",
                                  "skipped": False, "sha256": "sha256:" + hashlib.sha256(raw).hexdigest()}]
+
+
+# --- second round (#896) -----------------------------------------------------------------------
+
+
+def _held_then_down(live):
+    """A sale held on 2025-06-04 at 09:00, saved; then the process stops."""
+    harness, algorithm = live
+    store = _Store()
+    algorithm.ObjectStore, algorithm._held_key = store, "sigmarail/v3-held/d1.json"
+    algorithm.Transactions.GetOrderById = lambda order_id: types.SimpleNamespace(BrokerId=[f"b-{order_id}"])
+    algorithm._decide_session()
+    return harness, algorithm, store
+
+
+def test_r2_1_a_held_sale_from_an_earlier_session_is_never_sent_after_a_restart(live):  # noqa: F811
+    harness, _, store = _held_then_down(live)
+
+    # Restarted the next day before 09:25; the stop is gone, the shares are still held.
+    restarted = _restarted(harness, store=store, at=(9, 10), day=5)
+    restarted._recover_live()
+
+    assert not [o for o in restarted._orders.values() if o["order_type"] == "moo"]  # yesterday's sale expired
+    assert restarted.stops == [("sym-AAA", -10, 45.0)] and restarted._protective == {"AAA": 30}
+    assert json.loads(store["sigmarail/v3-held/d1.json"])["held"] == []
+
+
+def test_r2_1_a_resting_stop_of_an_earlier_sessions_held_sale_stays(live):  # noqa: F811
+    harness, _, store = _held_then_down(live)
+
+    restarted = _restarted(harness, store=store, broker_open=[RESTING], at=(9, 10), day=5)
+    restarted._recover_live()
+
+    assert restarted.canceled == [] and restarted._protective == {"AAA": 31}  # it guards the position
+
+
+def test_r2_2_a_late_cancel_is_matched_by_broker_id_not_by_ticker(live):  # noqa: F811
+    harness, algorithm, store = _held_then_down(live)
+    algorithm._expire_held_sales()  # 09:25: stop 7's cancel never confirmed; it's a late cancel
+
+    other = types.SimpleNamespace(**{**vars(RESTING), "BrokerId": ["b-new"]})  # an unrelated, later stop
+    restarted = _restarted(harness, store=_Store(store), broker_open=[other], at=(9, 40))
+    restarted._recover_live()
+    assert getattr(restarted, "_late_cancels", set()) == set()
+
+    same = types.SimpleNamespace(**{**vars(RESTING), "BrokerId": ["b-7"]})  # stop 7, re-numbered by LEAN
+    again = _restarted(harness, store=_Store(store), broker_open=[same], at=(9, 40))
+    again._recover_live()
+    assert again._late_cancels == {31}
+
+
+def test_r2_3_a_stale_sales_stop_is_not_placed_on_a_position_bought_again(live):  # noqa: F811
+    harness, algorithm, store = _held_then_down(live)
+    algorithm.OnOrderEvent(_event(harness, 7, harness.OrderStatus.Canceled))  # the sale goes out
+    assert "AAA" in json.loads(store["sigmarail/v3-held/d1.json"])["closed_by_sale"]
+
+    # Two days later the position was bought again, with no stop of its own.
+    restarted = _restarted(harness, store=store, day=6, stop=None)
+    restarted._recover_live()
+
+    assert restarted.stops == []
+
+
+def test_r2_4_the_held_sale_is_saved_before_the_stops_cancel_is_requested(live):  # noqa: F811
+    harness, algorithm = live
+    store = _Store()
+    algorithm.ObjectStore, algorithm._held_key = store, "sigmarail/v3-held/d1.json"
+    saved_at_cancel = []
+    algorithm.Transactions.CancelOrder = lambda order_id, tag: saved_at_cancel.append(
+        json.loads(store.get("sigmarail/v3-held/d1.json", '{"held": []}'))["held"])
+
+    algorithm._decide_session()
+
+    assert [h["symbol"] for h in saved_at_cancel[0]] == ["AAA"]
