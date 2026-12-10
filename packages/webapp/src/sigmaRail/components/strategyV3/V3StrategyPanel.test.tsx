@@ -887,6 +887,17 @@ describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
 });
 
 describe("V3StrategyPanel: Revert and the check (#852)", () => {
+  it("can undo a Revert until the next edit (#871)", async () => {
+    renderPanel("strat-1");
+    await waitFor(() => expect(screen.getByTestId("strategy-status").textContent).toBe("Saved · runnable"));
+    fireEvent.change(await nameInput(), { target: { value: "My edit" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Revert" }));
+    expect((await nameInput()).value).not.toBe("My edit");
+    fireEvent.click(screen.getByRole("button", { name: "Undo revert" }));
+    expect((await nameInput()).value).toBe("My edit");
+    expect(screen.queryByRole("button", { name: "Undo revert" })).toBeNull();
+  });
+
   const PROBLEMS = [
     { path: "name", code: "x", message: "first problem" },
     { path: "name", code: "y", message: "second problem" },

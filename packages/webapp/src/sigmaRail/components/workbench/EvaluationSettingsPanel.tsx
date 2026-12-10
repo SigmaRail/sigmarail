@@ -172,10 +172,10 @@ export function EvaluationSettingsPanel({
           <Select value={String(config.initial_cash)} onValueChange={(value) => onChangeConfig({ ...config, initial_cash: Number(value) })}>
             <SelectTrigger className="h-9 px-2.5 py-1.5 text-xs"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="25000">$25,000 USD (PDT Cash)</SelectItem>
-              <SelectItem value="50000">$50,000 USD (Standard Margin)</SelectItem>
-              <SelectItem value="100000">$100,000 USD (Institutional Base)</SelectItem>
-              <SelectItem value="500000">$500,000 USD (High Capacity)</SelectItem>
+              <SelectItem value="25000">$25,000</SelectItem>
+              <SelectItem value="50000">$50,000</SelectItem>
+              <SelectItem value="100000">$100,000</SelectItem>
+              <SelectItem value="500000">$500,000</SelectItem>
             </SelectContent>
           </Select>
         </div>

@@ -491,7 +491,7 @@ export function SpecLibraryModal({
                             className="rounded border border-line bg-surface-sunk px-2 py-1 text-[11px] font-medium text-ink hover:bg-surface hover:border-accent/40 transition-colors flex items-center gap-1"
                             title="Show this strategy's backtest runs"
                           >
-                            <span aria-hidden="true">📊</span> Runs
+                            Runs
                           </Button>
                         )}
                       </div>

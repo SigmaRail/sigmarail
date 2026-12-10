@@ -210,10 +210,10 @@ export function DayZeroShiftedTimelinePanel({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface-raised px-4 py-2.5">
         <div className="flex items-center gap-2">
           <span className="text-[13px] font-bold text-ink">
-            Shifted Timeline Matrix (Day 0 Baseline)
+            Trades lined up by days since the first buy
           </span>
-          <span className="rounded bg-surface-sunk px-2 py-0.5 font-mono text-[10px] text-ink-muted">
-            First Buy Entry = Day 0
+          <span className="text-[10px] text-ink-muted">
+            Day 0 is each position's first buy, so trades opened on different dates can be compared.
           </span>
         </div>
 

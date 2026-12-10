@@ -438,8 +438,7 @@ function ReportPanel({
                 size="sm"
                 onClick={onEditInComposer}
               >
-                <span>✏️</span>
-                <span>Open in Composer</span>
+                <span>Open in the editor</span>
               </Button>
             )}
             {onPromote && report.ir_id ? (

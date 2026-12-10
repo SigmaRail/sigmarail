@@ -519,7 +519,7 @@ export function ClosedTradesTable({
                       className="h-8 whitespace-nowrap px-2 text-xs"
                       title="View trade candlestick chart"
                     >
-                      📊 View
+                      Chart
                     </Button>
                   </WorkspaceTableCell>
                 </WorkspaceTableRow>

@@ -104,7 +104,7 @@ export function ActiveBacktestBanner({
                       className="h-8 min-h-8 px-2 text-xs"
                       title="View live container log"
                     >
-                      📜 Live log
+                      Live log
                     </Button>
                     <Button
                       type="button"
@@ -120,7 +120,7 @@ export function ActiveBacktestBanner({
                       className="h-8 min-h-8 px-2 text-xs"
                       title="Abort this backtest"
                     >
-                      {cancellingId === job.job_id ? "Aborting…" : "⏹ Abort"}
+                      {cancellingId === job.job_id ? "Aborting…" : "Abort"}
                     </Button>
                   </div>
                 </div>

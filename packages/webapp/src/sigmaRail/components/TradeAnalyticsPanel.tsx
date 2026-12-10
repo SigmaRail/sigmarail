@@ -155,10 +155,10 @@ export function TradeAnalyticsPanel({
           <div className="flex items-center justify-between">
             <div>
               <h4 className="text-[11px] font-semibold uppercase tracking-wider text-ink">
-                MAE vs MFE Excursion Distribution
+                How far each trade went against you and for you
               </h4>
               <p className="text-[10px] text-ink-faint">
-                Trade Drawdown (MAE %) vs Peak Profit (MFE %) for {scatterGeometry.valid.length} closed trades
+                For {scatterGeometry.valid.length} closed trades: the worst loss while open (across) against the best gain while open (up)
               </p>
             </div>
             {hoveredTrade ? (
@@ -219,7 +219,7 @@ export function TradeAnalyticsPanel({
                 fontSize="9"
                 fontFamily="ui-monospace, monospace"
               >
-                MFE % ({scatterGeometry.maxY.toFixed(0)}%)
+                Best gain while open, up to {scatterGeometry.maxY.toFixed(0)}%
               </text>
               <text
                 x={SCATTER_W - PAD.right}
@@ -229,7 +229,7 @@ export function TradeAnalyticsPanel({
                 fontSize="9"
                 fontFamily="ui-monospace, monospace"
               >
-                MAE % ({scatterGeometry.maxX.toFixed(0)}%)
+                Worst loss while open, up to {scatterGeometry.maxX.toFixed(0)}%
               </text>
               <text
                 x={PAD.left}

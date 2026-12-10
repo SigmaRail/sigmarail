@@ -432,8 +432,13 @@ export function V3StrategyPanel({
     void pullRemote();
   }, [remoteHash, base?.hash, saving, pullRemote]);
 
+  // Revert discards every unsaved edit in one click, so it can be undone until the next edit or
+  // save (#871).
+  const [beforeRevert, setBeforeRevert] = useState<typeof doc>(null);
+  useEffect(() => setBeforeRevert(null), [base]);
   const revert = useCallback(() => {
     if (!base) return;
+    if (!pendingRef.current) setBeforeRevert(docRef.current);
     setDoc(documentForEditing(base.doc));
     setPending(null);
     setError(null);
@@ -926,8 +931,12 @@ export function V3StrategyPanel({
               {doc && editable ? (
                 <>
                   {(dirty || conflictCount > 0) && !isNew ? (
-                    <Button type="button" variant="ghost" size="sm" onClick={revert}>
+                    <Button type="button" variant="ghost" size="sm" onClick={revert} title="Discard every unsaved edit; you can undo it">
                       Revert
+                    </Button>
+                  ) : beforeRevert && !isNew ? (
+                    <Button type="button" variant="ghost" size="sm" onClick={() => { setDoc(beforeRevert); setBeforeRevert(null); }}>
+                      Undo revert
                     </Button>
                   ) : null}
                   <Button
@@ -965,7 +974,7 @@ export function V3StrategyPanel({
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
             <Badge variant={dirty || conflictCount ? "warning" : "muted"} className="px-2 py-0.5 text-[11px]">
-              {isLegacy ? "Legacy" : isNew ? "Draft" : conflictCount ? "Conflicts" : dirty ? "Unsaved changes" : "Saved"}
+              {isLegacy ? "Legacy" : opening ? "Opening…" : isNew ? "Draft" : conflictCount ? "Conflicts" : dirty ? "Unsaved changes" : "Saved"}
             </Badge>
             {loaded?.ir_id && showBody ? <CopyIdBadge id={loaded.ir_id} label="ID" truncate={false} /> : null}
             {status && showBody ? (
@@ -1125,7 +1134,7 @@ export function V3StrategyPanel({
             data-testid="run-queued"
             className="flex flex-wrap items-center gap-2 rounded border border-accent/40 bg-accent-soft px-3 py-2 text-[12px] text-ink"
           >
-            <span>Backtest queued. It runs in turn; follow it in Backtests.</span>
+            <span>Backtest queued. It runs in turn; follow it in Runs.</span>
             <Link
               to={generateLocalePath(backtestRunPath(queuedRunId).replace(/^\/+/, ""))}
               className="font-medium text-accent underline"

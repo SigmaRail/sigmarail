@@ -1,3 +1,4 @@
+import { ScrollText } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge } from "@sb/webapp-core/components/ui/badge";
 import { Button } from "@sb/webapp-core/components/ui/button";
@@ -330,7 +331,7 @@ export function RunScreenerTable({
                             aria-label={`View log for ${r.run_id}`}
                             title="View log"
                           >
-                            📜
+                            <ScrollText className="h-3.5 w-3.5" aria-hidden="true" />
                           </Button>
                         ) : null}
                       </div>
@@ -466,10 +467,9 @@ export function RunScreenerTable({
                           size="sm"
                           onClick={() => onEditInComposer(r)}
                           className="h-7 px-2 text-[10px]"
-                          title="Load this spec into Strategy Composer"
+                          title="Open this strategy in the editor"
                         >
-                          <span>✏️</span>
-                          <span>Compose</span>
+                          <span>Edit</span>
                         </Button>
                       ) : null}
                       {onPromoteRun && isDone ? (

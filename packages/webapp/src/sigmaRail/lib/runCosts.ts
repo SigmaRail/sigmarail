@@ -8,10 +8,11 @@ export type RunCosts = {
 
 export type RunCostsDraft = Record<keyof RunCosts, string>;
 
-export const RUN_COST_FIELDS: { key: keyof RunCosts; label: string; max: number; step: string }[] = [
-  { key: "commission_per_share", label: "Commission / share ($)", max: 1, step: "0.001" },
-  { key: "commission_minimum", label: "Min commission / order ($)", max: 1000, step: "0.01" },
-  { key: "slippage_bps", label: "Slippage (bps)", max: 1000, step: "0.5" },
+/** `example` is a typical retail value, shown as the field's placeholder (#871); it is never a default. */
+export const RUN_COST_FIELDS: { key: keyof RunCosts; label: string; max: number; step: string; example: string }[] = [
+  { key: "commission_per_share", label: "Commission / share ($)", max: 1, step: "0.001", example: "0.005" },
+  { key: "commission_minimum", label: "Min commission / order ($)", max: 1000, step: "0.01", example: "1" },
+  { key: "slippage_bps", label: "Slippage (bps)", max: 1000, step: "0.5", example: "5" },
 ];
 
 export const EMPTY_RUN_COSTS: RunCostsDraft = {
