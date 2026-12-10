@@ -58,7 +58,7 @@ import {
 } from "./v3Merge";
 import { clearDraft, clearOwnDraft, draftKey, parseDraft, readDraft, TAB_ID, writeDraft, type V3Draft } from "./v3Draft";
 import { describeTabChanges, mergeOtherTab, otherTabEdits } from "./v3Tabs";
-import { currentDescriptions, currentDiagnostics } from "./v3Descriptions";
+import { markUpdating, currentDescriptions, currentDiagnostics } from "./v3Descriptions";
 
 /** What a draft holds, whichever tab wrote it and when. */
 function draftContent(draft: V3Draft): string {
@@ -310,8 +310,8 @@ export function V3StrategyPanel({
   const dirty = Boolean(savedDoc && base && canonical(savedDoc) !== canonical(base.doc));
   // Only descriptions of items unchanged since the check that made them (issue #513).
   const shownRuleDescriptions = useMemo(
-    () => currentDescriptions(ruleDescriptions, describedDoc, savedDoc),
-    [ruleDescriptions, describedDoc, savedDoc],
+    () => currentDescriptions(ruleDescriptions, describedDoc, savedDoc, validating ? markUpdating : undefined),
+    [ruleDescriptions, describedDoc, savedDoc, validating],
   );
   const shownDiagnostics = useMemo(
     () => currentDiagnostics(diagnostics ?? [], describedDoc, savedDoc),
@@ -779,6 +779,9 @@ export function V3StrategyPanel({
   const startNew = () => {
     onNavigateStrategy?.(null);
     applyDetail(null);
+    // A fresh editor: the Universe counts and rows of the strategy left behind don't carry over
+    // while the new one's load (#871).
+    setEditorSession((n) => n + 1);
   };
 
   // Whether the problems shown were found in the document now open (#852).

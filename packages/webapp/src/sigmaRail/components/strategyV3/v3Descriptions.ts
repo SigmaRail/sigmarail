@@ -24,6 +24,12 @@ export function currentDescriptions<T>(
   descriptions: Record<string, T>,
   checked: V3Document | null,
   current: V3Document | null,
+  /**
+   * While the next check runs, a changed item keeps its last description through `whileChecking`
+   * (#871): the sentence doesn't vanish for a second and leave raw node names. Without it, a
+   * changed item has none until its check returns.
+   */
+  whileChecking?: (text: T) => T,
 ): Record<string, T> {
   if (!checked || !current || checked === current) return descriptions;
   const stale = changedItems(checked, current);
@@ -32,9 +38,14 @@ export function currentDescriptions<T>(
   for (const [path, text] of Object.entries(descriptions)) {
     const item = itemOfPath(path);
     if (item !== null && !stale.has(item)) out[path] = text;
+    else if (whileChecking) out[path] = whileChecking(text);
   }
   return out;
 }
+
+/** A rule's last sentence, marked as being checked again (#871). */
+export const UPDATING_SUFFIX = " (updating…)";
+export const markUpdating = (text: string) => (text.endsWith(UPDATING_SUFFIX) ? text : `${text}${UPDATING_SUFFIX}`);
 
 /**
  * The check's diagnostics that still hold for `current`: those on an item changed since the
