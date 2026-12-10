@@ -163,6 +163,8 @@ def test_run_facts_reads_a_paper_session_through_the_deployments_ownership(
         user, tenant, tenant_factory, tmp_path, monkeypatch):
     """ADR 0099 rule 6, 0061 rules 3 and 4: runFacts answers for "paper:<id>" from the monitor
     folder, checking the tenant through the deployment, and never reads the warehouse."""
+    import hashlib
+
     from apps.sigmarail_bridge.graphql import Query
     from apps.sigmarail_bridge.models import WorkspaceDeploymentReference
 
@@ -170,24 +172,32 @@ def test_run_facts_reads_a_paper_session_through_the_deployments_ownership(
         tenant=tenant, created_by=user, deployment_id="dep-1", ir_id="strategy-a", status="registered")
     WorkspaceDeploymentReference.objects.create(
         tenant=tenant_factory(), created_by=user, deployment_id="dep-2", ir_id="strategy-a", status="registered")
-    (tmp_path / "dep-1").mkdir()
+    sessions = tmp_path / "dep-1" / "sessions"
+    sessions.mkdir(parents=True)
+    index = []
+    for day, tampered in (("2026-12-08", False), ("2026-12-09", True)):
+        raw = json.dumps({"kind": "sigmarail.v3.paper_session", "version": 1,
+                          "decision": {"session": day, "skipped": True, "reason": "capture file missing"},
+                          "slot_record": None, "orders": []}).encode()
+        (sessions / f"{day}.json").write_bytes(raw + (b" " if tampered else b""))
+        index.append({"kind": "decision", "session": day, "file": f"{day}.json", "skipped": True,
+                      "reason": "capture file missing", "sha256": "sha256:" + hashlib.sha256(raw).hexdigest()})
+    _lines(sessions / "index.json", index)
     monkeypatch.setenv("SIGMARAIL_PAPER_MONITOR_ROOT", str(tmp_path))
     info = SimpleNamespace(context=SimpleNamespace(user=user))
     with (
         patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=tenant),
         patch("apps.sigmarail_bridge.graphql._clickhouse_client") as warehouse,
-        patch("sigmarail.features.run_facts.get_paper_run_facts", create=True,
-              return_value={"view": "universe", "sessions": []}) as reader,
     ):
-        result = Query.resolve_run_facts(None, info, "tenant-id", "paper:dep-1", "universe",
-                                         "2026-12-08", "2026-12-08")
-        other = Query.resolve_run_facts(None, info, "tenant-id", "paper:dep-2", "universe")
+        result = Query.resolve_run_facts(None, info, "tenant-id", "paper:dep-1", "overview")
+        other = Query.resolve_run_facts(None, info, "tenant-id", "paper:dep-2", "overview")
+        unknown = Query.resolve_run_facts(None, info, "tenant-id", "paper:dep-3", "overview")
 
-    assert result == {"view": "universe", "sessions": []}
-    args, kwargs = reader.call_args
-    assert args == (tmp_path / "dep-1", "universe", "2026-12-08", "2026-12-08", None, None)
-    assert kwargs["evidence"]["status"] == "exploratory"
-    assert other["code"] == "not_found" and reader.call_count == 1  # another tenant's deployment
+    assert "error" not in result, result
+    assert result["run_id"] == "paper:dep-1" and result["source"] == "paper_sessions"
+    assert [row["session"] for row in result["rows"]] == ["2026-12-08"]
+    assert [item["session"] for item in result["unreadable"]] == ["2026-12-09"]  # its bytes don't match
+    assert other["code"] == "not_found" and unknown["code"] == "not_found"  # another tenant's; none
     warehouse.assert_not_called()
 
 

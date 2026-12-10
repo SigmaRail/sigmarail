@@ -1369,7 +1369,8 @@ class Query(graphene.ObjectType):
         folder, state = monitor_folder(deployment_id)
         if folder is None:
             return {"error": "The deployment's record can't be read.", "code": state}
-        return get_paper_run_facts(folder, view, from_, to, tickers, cursor, evidence=RUN_EVIDENCE_NOT_RECORDED)
+        return get_paper_run_facts(folder, view, from_, to, tickers, cursor, evidence=RUN_EVIDENCE_NOT_RECORDED,
+                                   run_id=run)
 
     @staticmethod
     def resolve_sigmarail_backtest_order_events(root, info, run_id, tenant_id, limit=None):
