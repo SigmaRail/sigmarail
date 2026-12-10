@@ -2,17 +2,44 @@
 
 - **Status:** Accepted (2026-12-09), by the Lead (ADR 0065 rule 8)
 - **Date:** 2026-12-09
-- **Amended:** 2026-12-10 (#883), accepted by the Lead 2026-12-10 (ADR 0065 rule 8). **Rule 5, how keys reach LEAN.**
-  - The LEAN CLI takes Alpaca keys as command-line flags (`--alpaca-api-key`, `--alpaca-api-secret`) or from its config file (`--lean-config`). It has no environment-variable route.
+- **Amended:** 2026-12-10 (#883), accepted by the Lead 2026-12-10 (ADR 0065 rule 8); its CLI route is superseded by the later 2026-12-10 amendment below. **Rule 5, how keys reach LEAN.**
+  - *(Superseded 2026-12-10, below.)* The LEAN CLI takes Alpaca keys as command-line flags (`--alpaca-api-key`, `--alpaca-api-secret`) or from its config file (`--lean-config`). It has no environment-variable route.
   - Flags show in the host's process list, so the runner never passes keys as flags. For each start, it writes a config file and passes it with `--lean-config`. **That file is the stack's `lean.json` plus the keys and `alpaca-environment: paper`**, because `--lean-config` replaces the whole `lean.json` and the CLI reads every other setting from it. The stack's `lean.json` holds no secrets. The file is mode 600, in the deployment's own folder (mode 700) under the runner's `TMPDIR`, and is deleted with that folder when the container stops (2ec8e37d, refining this rule on 2026-12-10).
-  - **The CLI's copy.** The CLI writes the merged config, keys included, to `config.json` in a `lean-cli-*` temp directory and bind-mounts it into the container. With `--detach` that file stays for the container's life. The runner talks to the host's Docker, so the file has to be on a host path; a tmpfs inside the runner won't do. The backtest worker solves the same problem with a `TMPDIR` on a host directory mounted at the same path.
+  - *(Superseded 2026-12-10, below.)* **The CLI's copy.** The CLI writes the merged config, keys included, to `config.json` in a `lean-cli-*` temp directory and bind-mounts it into the container. With `--detach` that file stays for the container's life. The runner talks to the host's Docker, so the file has to be on a host path; a tmpfs inside the runner won't do. The backtest worker solves the same problem with a `TMPDIR` on a host directory mounted at the same path.
   - **The key directory.** The runner's `TMPDIR` and its input config files live in one host directory outside the repository, beside the key file, mode 700, mounted into the runner at the same path and into no other service. The runner deletes a deployment's `lean-cli-*` directory when its container stops, and removes any stale ones at its own start.
-  - The runner never passes `--verbose`, which logs the config. Its `--output` and the staged project are never in the key directory.
+  - *(Superseded 2026-12-10, below.)* The runner never passes `--verbose`, which logs the config. Its `--output` and the staged project are never in the key directory.
   - The keys exist only in the key directory and in the LEAN container, which carries the `live` label.
-  - Before the first start, the build checks that the CLI's output, the staged project, the runner's logs and the copied `output/code` hold no key.
+  - *(Superseded 2026-12-10, below.)* Before the first start, the build checks that the CLI's output, the staged project, the runner's logs and the copied `output/code` hold no key.
+- **Amended:** 2026-12-10 (#883, the no-broker staging check on #896), accepted by the Lead 2026-12-10 (ADR 0065 rule 8). **Rules 2 and 5: the runner starts the engine itself.** It supersedes the 2026-12-10 amendment's route through the LEAN CLI. The staging check found that `lean live deploy` with Alpaca needs three things from QuantConnect: an OAuth authorization, an organization id, and a licensed module download (product 347). Our image also has no Alpaca brokerage library.
+  - **Launch.**
+    - The runner creates each deployment's engine container itself, through the Docker SDK, and starts the engine's own launcher (`QuantConnect.Lean.Launcher.dll`, the image's entrypoint) with `--config` pointing at its config file.
+    - **The image.** It is one pinned LEAN fork image for backtests and live: the fork's image gains the Alpaca brokerage, and the single pin in `ci.yml` and `compose.primary.yml` moves with it, so backtests run the same engine. Live gets no separate pin.
+    - **The config.** It is the stack's `lean.json` engine settings (data folder, the ClickHouse providers) plus:
+      - the live environment block: Alpaca as the brokerage, the transaction handler and the data queue handler;
+      - the Alpaca key, secret and paper setting under the names the brokerage reads;
+      - the algorithm's location and language;
+      - the run's `parameters` (`deployment-id`, the package and its sha256), which the engine reads from its own config. The CLI read them from the project's `config.json`.
+      - The exact key names are the brokerage's, and are listed in the fork's pull request. The build checks each one against the brokerage's source, not the CLI's option names.
+    - There is no LEAN CLI, no QuantConnect account, no OAuth and no module download for live. Backtests are unchanged.
+  - **Name, labels and mounts.**
+    - The name is `sigmarail-live-<first 8 of deployment id>`, with the labels `org.sigmarail.purpose=live` and `org.sigmarail.deployment=<deployment id>`.
+    - The mounts are the paths the CLI gives a backtest: the project at `/LeanCLI` with `PYTHONPATH=/LeanCLI`, the output folder at `/Results`, the data folder at `/Lean/Data`, and the config file, read-only.
+    - The project is writable, as in a backtest, because Python writes `__pycache__` there. The producer writes `capture/` inside it from the host, and files written after the start appear in the container; the check showed this.
+    - It is on the stack's network, so it can reach ClickHouse, as backtests do. It has the backtests' memory limit.
+    - The container has no restart policy of its own and no `auto_remove`: the runner supervises it (rule 2). After it stops, the runner reads its exit and log, then removes it, which frees the name for a restart. A stop gives the engine 60 seconds before it is killed.
+    - The engine's log is the container's log plus `/Results`. The runner keeps it in the deployment's output folder.
+  - **Keys.**
+    - They go only into the engine's config file. That file is mode 600, in the deployment's mode-700 folder under the runner's root, outside the repository.
+    - The root is a host directory mounted into the runner at the same path, because the runner talks to the host's Docker and the bind source is a host path. It is mounted read-only into that deployment's container alone.
+    - The runner writes the file from the secret at every start, including rule 2's restarts, and deletes it when the container stops. At its own start, it removes a file only when its deployment has no running container. With no CLI, there is no other copy.
+    - The engine's log and the runner's log never print the config. Before the first start, the build checks that the logs, the output folder and the project hold no key.
+  - **The brokerage makes no QuantConnect call.**
+    - The Alpaca brokerage in our image must not contact QuantConnect: no subscription check, no license read, no call to `api.quantconnect.com`.
+    - A test proves it: the brokerage starts against a stubbed Alpaca, with its API address set by config to the stub and QuantConnect's hosts unreachable, and no request to them is made.
+    - How the brokerage gets into the LEAN fork image is decided in the fork's pull request. Upstream's Alpaca brokerage (`QuantConnect/Lean.Brokerages.Alpaca`, Apache 2.0) calls a license check for product 347 (`ValidateSubscription`, `modules/license/read`). We don't change or remove that check. The fork either carries its own Alpaca brokerage, written against Alpaca's API with no QuantConnect code path, or the owner subscribes to the module. Which one is the owner's choice, recorded on #883.
 - **Context doc:** [contracts.md](../architecture/contracts.md), "GraphQL operations and SigmaRail MCP tools"; `deploy/compose.primary.yml`, `packages/backend/apps/sigmarail_bridge/promotion_gate.py` (`register_deployment_response`, which today writes ClickHouse `live_deployments` through `screens.live_promotion`), `models.py` (`WorkspaceDeploymentReference`, `WorkspaceBrokerAccountReference`), `studio/screens/live_runtime.py` (today's launcher, legacy only). The M3 hosting record that [0029](0029-application-boundaries.md) leaves to "its own record". Builds on [0012](0012-strategy-state.md), [0065](0065-two-issue-threads-and-owner-approvals.md) (who promotes), [0085](0085-standing-team-and-live-review.md) (this Mac is staging) and [0099](0099-live-session-inputs.md). Issues #883 and #872.
 - **Need:** #33 M3, paper trading of the all-slots MVP (#267). Today's live launcher runs inside Studio's retiring `studio/` code, starts only the legacy algorithm and reads broker keys from the Mac's keychain, which the Compose stack can't reach (#883).
-- **Cost:** one Compose service built from the backtest worker's image; no new stored data beyond the deployment rows that already exist. At most 2 deployments at once on this Mac, as today.
+- **Cost:** one Compose service built from the backtest worker's image; no new stored data beyond the deployment rows that already exist. At most 2 deployments at once on this Mac, as today. Amended 2026-12-10: the Alpaca brokerage added to the LEAN fork image, with its no-QuantConnect-call test.
 
 ## Decision
 
