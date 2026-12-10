@@ -146,3 +146,10 @@ describe("Learn targets on the strategy editor (#684)", () => {
     expect(checkParts(undefined, "all", 2)).toBeNull();
   });
 });
+
+it("teaches the run's costs from the served run model (#855)", () => {
+  const model = specTeachingFromAuthoring(authoring).models.find((m) => m.model === "run" && m.name === "costs");
+  expect(model?.title).toBe("Run costs");
+  expect(model?.unit).toBeUndefined();
+  expect(model?.meaning).toMatch(/slippage/);
+});

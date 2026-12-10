@@ -184,7 +184,7 @@ def test_run_job_v3_runs_lean_with_the_package_and_records_the_sessions_artifact
     capture = [u for u in updates if u.get("stage") == "capture"]
     assert [(u["capture_phase"], u["capture_dates_done"], u["capture_dates_total"]) for u in capture] == [
         ("members", 0, 4), ("members", 4, 4), ("others", 0, 4), ("others", 4, 4)]
-    assert all(u["last_heartbeat"] and "of 4 decision dates" in u["last_log_line"] for u in capture)
+    assert all(u["last_heartbeat"] and u["last_log_line"].startswith("Preparing data: ") and "of 4 sessions" in u["last_log_line"] for u in capture)
     # Issue #183: the run's clock starts with its capture, and LEAN's updates keep that start.
     started = capture[0]["started_at"]
     assert started is not None and all(u["started_at"] == started for u in capture)

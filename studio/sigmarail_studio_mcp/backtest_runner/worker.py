@@ -216,6 +216,9 @@ def _claim_pending_job() -> dict[str, Any] | None:
             "runner_id": worker_id,
             "worker_claimed_at": now.isoformat(),
             "last_heartbeat": now.isoformat(),
+            # #861: from the claim, the run is being prepared (staging, then its data capture).
+            "stage": "capture",
+            "last_log_line": "Preparing the run",
         })
         reference.progress = progress
         reference.save(update_fields=["status", "progress", "updated_at"])

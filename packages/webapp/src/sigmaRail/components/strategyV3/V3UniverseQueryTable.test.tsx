@@ -127,8 +127,10 @@ describe("funnel counts on each query condition (#833)", () => {
     renderPage();
     await waitFor(() => expect(screen.getByTestId("query-funnel-scanned")).toHaveTextContent("5,210 scanned · counts for 27 Nov 2026"));
     expect(lines()).toHaveLength(5);
-    // Each line reads as its part of the query's sentence.
-    expect(lines()[1]).toHaveTextContent("rs_rating is at least 80");
+    // Each line reads as its part of the query's sentence, its row fields by their plain names (#831).
+    expect(lines()[1]).toHaveTextContent("Relative strength rating (percentile 0-100) is at least 80");
+    expect(lines()[0]).toHaveTextContent("Trend Template, all 8 conditions met (yes/no)");
+    for (const line of lines()) expect(line.textContent).not.toMatch(/minervini_tt_all_conditions_full|rs_rating|adv20_dollar/);
     await waitFor(() => expect(within(lines()[0]!).getByTestId("query-condition-counts")).toHaveTextContent("980 left · −300 alone · 130 unknown"));
     expect(within(lines()[1]!).getByTestId("query-condition-counts")).toHaveTextContent(/^412 left · none alone$/);
     expect(within(lines()[2]!).queryByTestId("query-condition-counts")).toBeNull();
@@ -179,6 +181,22 @@ describe("funnel counts on each query condition (#833)", () => {
     renderPage();
     for (let n = 5; n >= 1; n--) fireEvent.click(screen.getByRole("button", { name: `Remove condition ${n}` }));
     expect(current.universe.query!.where).toBeNull();
+  });
+
+  test("a cleared filter shows an empty state with + Condition, never a bare select (#836)", async () => {
+    renderPage();
+    for (let n = 5; n >= 1; n--) fireEvent.click(screen.getByRole("button", { name: `Remove condition ${n}` }));
+    expect(screen.getByTestId("query-conditions-empty")).toHaveTextContent("No conditions yet.");
+    expect(screen.queryByLabelText("Query filter")).toBeNull();
+    // The last removal can still be undone from the empty state.
+    expect(screen.getByTestId("condition-undo")).toHaveTextContent("Removed condition 1.");
+    // + Condition opens a new condition; choosing its kind makes the filter an all again.
+    fireEvent.click(screen.getByRole("button", { name: "+ Condition" }));
+    const kind = screen.getByLabelText("New condition") as HTMLSelectElement;
+    const first = Array.from(kind.options).find((o) => o.value)!.value;
+    fireEvent.change(kind, { target: { value: first } });
+    expect(current.universe.query!.where).toMatchObject({ type: "all", items: [{ type: first }] });
+    expect(screen.queryByTestId("query-conditions-empty")).toBeNull();
   });
 
   test("the conditions combine as all or any, and can be wrapped in not and unwrapped (#834 review)", async () => {

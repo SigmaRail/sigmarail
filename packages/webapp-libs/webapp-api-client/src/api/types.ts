@@ -14,6 +14,8 @@ export type FormSubmitError<T = unknown> = { [key in keyof T | 'nonFieldErrors']
 
 export type PendingRequest = {
   request?: AxiosRequestConfig;
+  /** The 401 this request failed with, so a failed refresh rejects it with its own error. */
+  error?: unknown;
   resolve(value: any): void;
   reject(value: any): void;
 };

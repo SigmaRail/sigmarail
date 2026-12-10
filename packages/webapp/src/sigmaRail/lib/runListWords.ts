@@ -1,4 +1,4 @@
-import type { BacktestRunSummary } from "../types";
+import type { BacktestRunSummary, RunPhase, RunSchedule, RunSessions } from "../types";
 import { failureWords } from "./runFailureWords";
 
 /** A run's status as a word (#553): readable without colour and by a screen reader. */
@@ -43,11 +43,8 @@ export function runHeadline(run: BacktestRunSummary): string {
       return `Return ${ret} · Sharpe ${sharpe} · worst drawdown ${dd}`;
     }
     case "running":
-      return run.progress_pct != null
-        ? `Running: ${Math.round(Math.min(1, Math.max(0, run.progress_pct)) * 100)}% done`
-        : "Running: progress not recorded";
     case "pending":
-      return "Waiting to start: what it waits for is not recorded";
+      return runProgressLine(run) ?? (run.status === "pending" ? "Queued" : "Running");
     case "cancelled":
       // Cancelling records no message (only the status), so a cancelled run is not an error.
       return "This run was cancelled.";
@@ -95,4 +92,49 @@ export function runTimeLabel(timestamp: string | null | undefined): string | nul
 export function byRunTime<T extends Pick<BacktestRunSummary, "status" | "run_timestamp">>(runs: T[]): T[] {
   const at = (run: T) => runTime(run.run_timestamp)?.getTime() ?? -Infinity;
   return [...runs].sort((a, b) => Number(isLiveRun(b)) - Number(isLiveRun(a)) || at(b) - at(a));
+}
+
+/**
+ * A run's timing in the Spec's own words (#842): the served title of its schedule ("Trade at the
+ * close"), else the stored value as is, else null when the run recorded no schedule.
+ */
+export function runTiming(schedule: RunSchedule | null | undefined): string | null {
+  if (!schedule?.decide) return null;
+  return schedule.title || schedule.decide;
+}
+
+type InProgress = {
+  status?: string | null;
+  phase?: RunPhase | null;
+  sessions?: RunSessions | null;
+  progress_pct?: number | null;
+};
+
+/**
+ * Where an unfinished run is, in plain words (#861): the served phase title, and while it
+ * simulates, the session it is on ("Simulating 2026-03-14, session 70 of 252"). Null when the
+ * server says nothing about it.
+ */
+export function runProgressLine(run: InProgress): string | null {
+  const phase = run.phase;
+  const title = phase?.title || null;
+  const sessions = run.sessions;
+  if (phase?.code === "simulating" && sessions) {
+    const at = sessions.date ? ` ${sessions.date},` : "";
+    return `${title ?? "Simulating"}${at} session ${sessions.done} of ${sessions.total}`;
+  }
+  if (title) return title;
+  if (run.status === "running" && run.progress_pct != null && run.progress_pct > 0) {
+    return `Simulating: ${Math.round(Math.min(1, run.progress_pct) * 100)}% done`;
+  }
+  return null;
+}
+
+/** How far a simulating run is, 0–1, or null when not known: sessions first, else progress_pct. */
+export function runProgressFraction(run: InProgress): number | null {
+  if (run.phase && run.phase.code !== "simulating") return null;
+  const sessions = run.sessions;
+  if (sessions && sessions.total > 0) return Math.min(1, Math.max(0, sessions.done / sessions.total));
+  if (run.progress_pct != null && run.progress_pct > 0) return Math.min(1, run.progress_pct);
+  return null;
 }

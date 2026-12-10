@@ -46,9 +46,20 @@ class NumericInput:
     bases: frozenset[Basis]
 
 
-def text(title: str, unit: str, meaning: str) -> Any:
-    """A field's plain text for a person (ADR 0082 rule 3): its title, unit and meaning."""
-    return {"title": title, "description": meaning, "json_schema_extra": {"unit": unit}}
+def text(title: str, unit: str, meaning: str, *, summary: str | None = None, unit_text: str | None = None,
+         display: str | None = None, values: dict[str, dict[str, str]] | None = None) -> Any:
+    """A field's plain text for a person (ADR 0082 rule 3): its title, unit and meaning.
+
+    For an editor's field row (#864): ``summary`` is the meaning in one line (the full meaning
+    stays on hover and in Learn), ``unit_text`` the words shown beside the value, ``display`` how a
+    number reads beside the box (``percent_of_equity``: 0.25 reads "25% of equity"; the stored
+    value is unchanged), and ``values`` each choice's own title.
+    """
+    extra: dict[str, Any] = {"unit": unit}
+    for key, value in (("summary", summary), ("unit_text", unit_text), ("display", display), ("values", values)):
+        if value:
+            extra[key] = value
+    return {"title": title, "description": meaning, "json_schema_extra": extra}
 
 
 SCALE_FREE: frozenset[Basis] = frozenset({"none"})
@@ -382,7 +393,10 @@ class OrderAction(Action):
         "whatever the price; limit fills only "
         "when the price reaches its limit; stop is a buy stop that buys once the price rises to it, the usual "
         "breakout entry; stop_limit is a buy stop that won't pay more than its limit. stop and stop_limit "
-        "only buy: Check requires order.side = \"buy\" in the rule's condition."))
+        "only buy: Check requires order.side = \"buy\" in the rule's condition.",
+        summary="Market fills whatever the price; limit only at its price or better; a buy stop buys once the price rises to it (the usual breakout entry); a buy stop-limit won't pay more than its limit.",
+        unit_text="choice",
+        values={"market": {"title": "Market"}, "limit": {"title": "Limit"}, "stop": {"title": "Buy stop"}, "stop_limit": {"title": "Buy stop-limit"}}))
     session: fx.OrderSession = Field(**text(
         "When it works", "text",
         "open: a market order fills at the next open: the same session's under Trade at the open, the next "
@@ -390,23 +404,33 @@ class OrderAction(Action):
         "only under Trade at the close. day: a limit, stop or stop_limit order works one whole session, the "
         "next one under Trade at the close, and is judged on that session's daily bar (open, high, low, "
         "close). The schema also accepts limit at the open or close, and market at the close under Trade at "
-        "the open, but Check refuses them: the runtime doesn't place them yet."))
+        "the open, but Check refuses them: the runtime doesn't place them yet.",
+        summary="Open and close are for market orders (close only under Trade at the close); day is for limit, stop and stop-limit orders, judged on the whole session's bar.",
+        unit_text="choice",
+        values={"open": {"title": "At the open"}, "close": {"title": "At the close"}, "day": {"title": "For the day"}}))
     limit: Expr | None = Field(default=None, **text(
         "Limit price", "price",
         "The worst price the order should get, as traded. A buy limit fills if the day's low reaches it, at "
         "the open or the limit, whichever is lower; a sell limit fills if the high reaches it, at the open or "
         "the limit, whichever is higher. A stop_limit's limit is at or above its stop, and it doesn't fill "
-        "if the open is already above the limit. The run's slippage is added to the fill, so a recorded "
-        "price can be past the limit by that much."))
+        "if the open is already above the limit. The run's slippage moves the fill against you, but never past "
+        "the limit: a buy never records more than its limit, and a sell never less.",
+        summary="The worst price the order should get. Slippage never takes the fill past it.",
+        unit_text="$ a share, as traded"))
     tif: fx.TimeInForce = Field(default="day", **text(
         "Time in force", "text",
         "Only day: an order not filled by the close of the session it works in is canceled. The next decision "
-        "may place it again."))
+        "may place it again.",
+        summary="An order not filled by the close of its session is canceled; the next decision may place it again.",
+        unit_text="fixed: Day",
+        values={"day": {"title": "Day"}}))
     stop: Expr | None = Field(default=None, **text(
         "Buy stop price", "price",
         "The price that triggers a stop or stop_limit buy, as traded. It triggers if the day's high reaches "
         "the stop, and fills at the stop, or at the open if the open is already above it (a gap fills "
-        "worse). The run's slippage is added on top."))
+        "worse). The run's slippage is added on top.",
+        summary="The price that triggers a buy stop or stop-limit. A gap above it fills at the open, which is worse.",
+        unit_text="$ a share, as traded"))
     attach_stop: Expr | None = Field(default=None, **text(
         "Attached stop", "price",
         "A protective sell stop, as traded, placed once the entry fills. It keeps working until it fills, "
@@ -415,7 +439,9 @@ class OrderAction(Action):
         "added on top. It can fill in the entry's own session: when the daily bar can't tell which came "
         "first, it is assumed to fill and the report marks it. Under Trade at the close, an entry filled at "
         "the close starts its stop on the next session, so it can't fill in the entry's own session. Use it "
-        "only on buys."))
+        "only on buys.",
+        summary="A protective sell stop placed once the entry fills. It is the only stop that rests with the broker and works inside the day.",
+        unit_text="$ a share, as traded"))
     numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (
         NumericInput("limit", RAW_PRICE), NumericInput("stop", RAW_PRICE), NumericInput("attach_stop", RAW_PRICE),
     )

@@ -1104,7 +1104,7 @@
             "id": "buy_stops",
             "title": "Buy stops",
             "summary": "`stop` buys once the price rises to the stop: the breakout entry. `stop_limit` does the same but won't pay more than its limit.",
-            "text": "Both are buy-only, so the rule must test that the order's side is buy. A gap above the stop fills at the open, which is worse. A `stop_limit` doesn't fill if the stock opens above its limit, so it can miss the breakout entirely: that is the price of not chasing. The order lasts one day: if the price doesn't reach the stop, it expires at the close, and the next decision places it again or not.\n\n**The breakout buy stop:** place a `stop` for the day just over the pivot, for example `as_raw(row.high_90d) × 1.001`. The trigger price must come from fields the screen returns.\n\n**Cap the chase with a stop-limit:** buy once the stop is reached, but never above a limit, for example pivot × 1.03. A gap over the limit buys nothing. *The order record doesn't yet say whether an unfilled stop-limit never triggered or gapped over its limit.*\n\nExample, a \"what if\" on the run's own bars, RBRK on 6 June (daily-bar open $102.80, not in the run record): a $102 buy stop fills at the open, $102.85 with slippage, worse than the stop. A $101/$102 stop-limit places nothing.",
+            "text": "Both are buy-only, so the rule must test that the order's side is buy. A gap above the stop fills at the open, which is worse. A `stop_limit` doesn't fill if the stock opens above its limit, so it can miss the breakout entirely: that is the price of not chasing. The order lasts one day: if the price doesn't reach the stop, it expires at the close, and the next decision places it again or not.\n\n**The breakout buy stop:** place a `stop` for the day just over the pivot, for example `as_raw(row.high_90d) × 1.001`. The trigger price must come from fields the screen returns.\n\n**Cap the chase with a stop-limit:** buy once the stop is reached, but never above a limit, for example pivot × 1.03. A gap over the limit buys nothing. An unfilled stop-limit's order record says which happened: it never triggered (the day's high stayed below the stop) or it gapped past its limit (the open was above the limit).\n\nExample, a \"what if\" on the run's own bars, RBRK on 6 June (daily-bar open $102.80, not in the run record): a $102 buy stop fills at the open, $102.85 with slippage, worse than the stop. A $101/$102 stop-limit places nothing.",
             "rules": [],
             "records": [
               "0028",
@@ -1302,6 +1302,26 @@
           "title": "Order type",
           "unit": "text",
           "meaning": "market, limit, stop or stop_limit. market fills when its session says, at the open, or at the close under Trade at the close, whatever the price; limit fills only when the price reaches its limit; stop is a buy stop that buys once the price rises to it, the usual breakout entry; stop_limit is a buy stop that won't pay more than its limit. stop and stop_limit only buy: Check requires order.side = \"buy\" in the rule's condition.",
+          "summary": "Market fills whatever the price; limit only at its price or better; a buy stop buys once the price rises to it (the usual breakout entry); a buy stop-limit won't pay more than its limit.",
+          "unit_text": "choice",
+          "value_text": [
+            {
+              "value": "market",
+              "title": "Market"
+            },
+            {
+              "value": "limit",
+              "title": "Limit"
+            },
+            {
+              "value": "stop",
+              "title": "Buy stop"
+            },
+            {
+              "value": "stop_limit",
+              "title": "Buy stop-limit"
+            }
+          ],
           "kind": "enum",
           "values": [
             "market",
@@ -1316,6 +1336,22 @@
           "title": "When it works",
           "unit": "text",
           "meaning": "open: a market order fills at the next open: the same session's under Trade at the open, the next session's under Trade at the close. close: a market order fills at the decision session's close, only under Trade at the close. day: a limit, stop or stop_limit order works one whole session, the next one under Trade at the close, and is judged on that session's daily bar (open, high, low, close). The schema also accepts limit at the open or close, and market at the close under Trade at the open, but Check refuses them: the runtime doesn't place them yet.",
+          "summary": "Open and close are for market orders (close only under Trade at the close); day is for limit, stop and stop-limit orders, judged on the whole session's bar.",
+          "unit_text": "choice",
+          "value_text": [
+            {
+              "value": "open",
+              "title": "At the open"
+            },
+            {
+              "value": "close",
+              "title": "At the close"
+            },
+            {
+              "value": "day",
+              "title": "For the day"
+            }
+          ],
           "kind": "enum",
           "values": [
             "open",
@@ -1328,7 +1364,9 @@
           "required": false,
           "title": "Limit price",
           "unit": "price",
-          "meaning": "The worst price the order should get, as traded. A buy limit fills if the day's low reaches it, at the open or the limit, whichever is lower; a sell limit fills if the high reaches it, at the open or the limit, whichever is higher. A stop_limit's limit is at or above its stop, and it doesn't fill if the open is already above the limit. The run's slippage is added to the fill, so a recorded price can be past the limit by that much.",
+          "meaning": "The worst price the order should get, as traded. A buy limit fills if the day's low reaches it, at the open or the limit, whichever is lower; a sell limit fills if the high reaches it, at the open or the limit, whichever is higher. A stop_limit's limit is at or above its stop, and it doesn't fill if the open is already above the limit. The run's slippage moves the fill against you, but never past the limit: a buy never records more than its limit, and a sell never less.",
+          "summary": "The worst price the order should get. Slippage never takes the fill past it.",
+          "unit_text": "$ a share, as traded",
           "kind": "expr"
         },
         {
@@ -1337,6 +1375,14 @@
           "title": "Time in force",
           "unit": "text",
           "meaning": "Only day: an order not filled by the close of the session it works in is canceled. The next decision may place it again.",
+          "summary": "An order not filled by the close of its session is canceled; the next decision may place it again.",
+          "unit_text": "fixed: Day",
+          "value_text": [
+            {
+              "value": "day",
+              "title": "Day"
+            }
+          ],
           "kind": "enum",
           "values": [
             "day"
@@ -1349,6 +1395,8 @@
           "title": "Buy stop price",
           "unit": "price",
           "meaning": "The price that triggers a stop or stop_limit buy, as traded. It triggers if the day's high reaches the stop, and fills at the stop, or at the open if the open is already above it (a gap fills worse). The run's slippage is added on top.",
+          "summary": "The price that triggers a buy stop or stop-limit. A gap above it fills at the open, which is worse.",
+          "unit_text": "$ a share, as traded",
           "kind": "expr"
         },
         {
@@ -1357,6 +1405,8 @@
           "title": "Attached stop",
           "unit": "price",
           "meaning": "A protective sell stop, as traded, placed once the entry fills. It keeps working until it fills, the position is sold, or a Risk set_stop moves it from the next session. It sells when the day's low reaches it, at the stop, or at the open if the open is already below it; the run's slippage is added on top. It can fill in the entry's own session: when the daily bar can't tell which came first, it is assumed to fill and the report marks it. Under Trade at the close, an entry filled at the close starts its stop on the next session, so it can't fill in the entry's own session. Use it only on buys.",
+          "summary": "A protective sell stop placed once the entry fills. It is the only stop that rests with the broker and works inside the day.",
+          "unit_text": "$ a share, as traded",
           "kind": "expr"
         }
       ],
@@ -3880,6 +3930,8 @@
         "title": "Candidate order",
         "unit": "text",
         "meaning": "Which candidates get the money first when there are more setups than room: expressions, each ascending or descending, such as rs_rating descending. Holdings keep their weight first; adds to holdings, then new candidates, are taken in this order while the limits allow. An unknown value sorts last, and ties go by ticker, A to Z.",
+        "summary": "Who gets the money first when there are more candidates than room, such as RS rating, highest first.",
+        "unit_text": "choose a value, then ascending or descending",
         "kind": "order_keys"
       },
       {
@@ -3888,6 +3940,8 @@
         "title": "Most positions",
         "unit": "count",
         "meaning": "The most stocks held at once. A new candidate that would go past it is skipped, and later ones are still checked; an add to a holding takes no slot. With a fixed risk per trade, max_positions × risk per trade is about the most the account loses if every stop is hit at once, before gaps.",
+        "summary": "The most stocks held at once. A new one past it is skipped; an add to a holding takes no slot.",
+        "unit_text": "stocks",
         "kind": "expr"
       },
       {
@@ -3896,6 +3950,9 @@
         "title": "Largest position",
         "unit": "fraction",
         "meaning": "The largest share of equity a new target or an add may take: 0.25 is 25%. A bigger target_weight is cut to it; a share target isn't resized yet. It limits buying only: a holding that grows past it isn't sold down.",
+        "summary": "The most equity one new target or add may take; a share-count target isn't cut yet. It limits buying only: a holding that grows past it isn't sold down.",
+        "unit_text": "share of equity: 0.25 = 25%",
+        "display": "percent_of_equity",
         "kind": "expr"
       },
       {
@@ -3904,6 +3961,9 @@
         "title": "Most invested",
         "unit": "fraction",
         "meaning": "The most of equity that entries and adds may bring the invested total to: 1.0 is fully invested. The room for new buying is the smaller of max_exposure and 1 − cash_buffer. Holdings that grow past it are not cut.",
+        "summary": "The most equity entries and adds may bring the invested total to. Holdings that grow past it aren't cut.",
+        "unit_text": "share of equity: 1.0 = fully invested",
+        "display": "percent_of_equity",
         "kind": "expr"
       },
       {
@@ -3912,6 +3972,9 @@
         "title": "Cash kept back",
         "unit": "fraction",
         "meaning": "The share of equity that entries and adds leave in cash: with max_exposure 1.0 and cash_buffer 0.02, new buys stop at 98% invested. Holdings that grow into it are not sold.",
+        "summary": "The share of equity buys leave in cash. With Most invested 1.0 and 0.02 here, new buys stop at 98% invested.",
+        "unit_text": "share of equity: 0.02 = 2%",
+        "display": "percent_of_equity",
         "kind": "expr"
       },
       {
@@ -3920,6 +3983,20 @@
         "title": "When buys don't fit",
         "unit": "text",
         "meaning": "What happens when this decision's new buys need more room than is left. skip keeps each position at its planned size: candidates are bought in order, and the first that doesn't fit is skipped with every candidate after it. scale buys them all, each shrunk by the same factor, so each risks less than planned. Holdings are never scaled. With 30% room and new targets of 20%, 15% and 5%, scale buys 15%, 11.25% and 3.75%; skip buys the 20%, then skips the 15% and the 5%, though the 5% would fit.",
+        "summary": "What happens when this decision's new buys need more room than is left.",
+        "unit_text": "choice",
+        "value_text": [
+          {
+            "value": "skip",
+            "title": "Skip",
+            "meaning": "Buy in order; the first that doesn't fit and every later one are skipped."
+          },
+          {
+            "value": "scale",
+            "title": "Scale down",
+            "meaning": "Buy them all, each shrunk by the same factor."
+          }
+        ],
         "kind": "enum",
         "values": [
           "skip",
@@ -3932,6 +4009,8 @@
         "title": "Group limits",
         "unit": "text",
         "meaning": "Optional limits per group of stocks, such as at most 2 positions or 30% of equity in one sector. Holdings count toward their group first.",
+        "summary": "Limits per group of stocks, such as at most 2 positions in one sector.",
+        "unit_text": "optional",
         "kind": "group_limits",
         "item_fields": [
           {
@@ -3975,6 +4054,14 @@
       }
     ]
   },
+  "problem_groups": [
+    {
+      "path": "portfolio.allocation",
+      "code": "missing_value",
+      "title": "Set the five limits (none is filled in for you)",
+      "meaning": "The allocation needs a value for each limit."
+    }
+  ],
   "group_fields": {
     "ns": "grp",
     "type": "number",
@@ -4003,6 +4090,8 @@
         "title": "When it trades",
         "unit": "text",
         "meaning": "When the strategy decides and when its orders work: Trade at the open (before_open) or Trade at the close (at_close). Each value's own text says what it does.",
+        "summary": "When the strategy decides and when its orders work.",
+        "unit_text": "choice",
         "value_text": [
           {
             "value": "before_open",
@@ -4027,9 +4116,11 @@
         "title": "Minutes before the open",
         "unit": "count",
         "meaning": "Only under Trade at the open, where it is required: how many minutes before the open the strategy decides. Only 30 is accepted today. It changes no price or fill. Leave it out under Trade at the close: a backtest decides on the stored close.",
+        "summary": "Only under Trade at the open, where it is required. Only 30 is accepted today. It changes no price or fill.",
+        "unit_text": "minutes",
         "kind": "integer",
-        "ge": 1,
-        "le": 360
+        "ge": 30,
+        "le": 30
       }
     ],
     "orders": {
@@ -4075,7 +4166,19 @@
       ]
     }
   },
+  "run": {
+    "fields": [
+      {
+        "name": "costs",
+        "unit": "text",
+        "title": "Run costs",
+        "meaning": "What each fill pays in this run, set when you run the backtest, not in the strategy: a commission per order (per share, with a minimum) and slippage in basis points (5 bps is 0.05%). Slippage is the price given up on each fill: buys fill higher and sells lower than the price before costs. It never takes a limit or stop-limit fill past its limit. Both are already in the returns. A run's trading cost is its fees plus its slippage, in dollars, summed over its fills. A run that stated slippage without recording its dollars still paid it in its fill prices."
+      }
+    ]
+  },
   "param": {
+    "title": "Parameter",
+    "summary": "A named value your rules read as param.name, which an optimization may vary when it is a number.",
     "fields": [
       {
         "name": "type",
@@ -4083,6 +4186,22 @@
         "title": "Type",
         "unit": "text",
         "meaning": "number, bool or string: what kind of value the parameter holds.",
+        "summary": "What kind of value the parameter holds.",
+        "unit_text": "choice",
+        "value_text": [
+          {
+            "value": "number",
+            "title": "Number"
+          },
+          {
+            "value": "bool",
+            "title": "True/false"
+          },
+          {
+            "value": "string",
+            "title": "Text"
+          }
+        ],
         "kind": "enum",
         "values": [
           "number",

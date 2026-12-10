@@ -307,6 +307,52 @@ def test_a_resting_order_is_judged_only_on_a_bar_of_its_session(harness):
     assert algorithm._resting_fill(asset, order).FillQuantity == 0
 
 
+def _fill_once(harness, algorithm, record, order, bar, slippage=0.0):
+    """One fill-model call for a resting order on a bar of its session."""
+    algorithm._orders = {record["order_id"]: record}
+    algorithm.UtcTime = "now"
+    harness.OrderEvent = lambda order, time, fee: types.SimpleNamespace(
+        Status=None, FillQuantity=0, FillPrice=0.0, Message="")
+    harness.OrderFee = types.SimpleNamespace(Zero=0)
+    lean_bar = types.SimpleNamespace(EndTime=datetime(2025, 1, 10, 16), Open=bar.open, High=bar.high,
+                                     Low=bar.low, Close=bar.close)
+    slip = types.SimpleNamespace(GetSlippageApproximation=lambda asset, order: slippage)
+    asset = types.SimpleNamespace(GetLastData=lambda: lean_bar, SlippageModel=slip)
+    return algorithm._resting_fill(asset, order)
+
+
+def test_a_gap_open_buy_stop_says_it_filled_at_the_open(harness):
+    """#817, YPF on 10 Jan 2025: the stop gapped open and filled at the open, 47.42 × 1.0005."""
+    algorithm = _algorithm(harness)
+    record = _record(1, "stop_day", 100, session="2025-01-10", stop=47.0)
+    order = types.SimpleNamespace(Id=1, Status=1, Quantity=100, StopPrice=47.0, LimitPrice=None)
+    event = _fill_once(harness, algorithm, record, order, DailyBar(47.42, 48.1, 47.1, 47.9), slippage=47.42 * 0.0005)
+    assert event.FillPrice == pytest.approx(47.44371)
+    assert event.Message == "SigmaRail fill: the open was at or above the stop, so it filled at the open"
+
+
+@pytest.mark.parametrize(("bar", "unfilled"), [
+    (DailyBar(97, 99.5, 96, 99), {"outcome": "never_triggered", "reason": "the high 99.5 stayed below the stop 100"}),
+    (DailyBar(102, 105, 101.5, 104), {"outcome": "gapped_past_limit", "reason": "the open 102 was above the limit 101"}),
+])
+def test_an_unfilled_stop_limits_record_says_why_from_its_sessions_bar(harness, bar, unfilled):
+    """#815: never triggered, or gapped past its limit, as the session's bar shows it."""
+    algorithm = _algorithm(harness)
+    record = _record(1, "stop_limit_day", 100, session="2025-01-10", stop=100.0, limit=101.0)
+    order = types.SimpleNamespace(Id=1, Status=1, Quantity=100, StopPrice=100.0, LimitPrice=101.0)
+    assert _fill_once(harness, algorithm, record, order, bar).FillQuantity == 0
+    assert algorithm._orders[1]["unfilled"] == {"session": "2025-01-10", **unfilled, "open": bar.open,
+                                                "high": bar.high, "stop": 100.0, "limit": 101.0}
+
+
+def test_a_filled_stop_limits_record_has_no_unfilled_reason(harness):
+    algorithm = _algorithm(harness)
+    record = _record(1, "stop_limit_day", 100, session="2025-01-10", stop=100.0, limit=101.0)
+    order = types.SimpleNamespace(Id=1, Status=1, Quantity=100, StopPrice=100.0, LimitPrice=101.0)
+    assert _fill_once(harness, algorithm, record, order, DailyBar(98, 103, 97, 101)).FillQuantity == 100
+    assert "unfilled" not in algorithm._orders[1]
+
+
 def _filled_entry(harness, algorithm, order_type, slippage, bar, **prices):
     """Run the fill model on an entry carrying ``attach_stop``, then the fill event's protection."""
     algorithm._orders = {1: _record(1, order_type, 100, attach_stop=96.0, **prices)}

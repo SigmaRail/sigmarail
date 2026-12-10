@@ -10,7 +10,11 @@ Buy orders:
 
 * ``stop``: fills when ``high >= stop``, at ``max(open, stop)``.
 * ``stop_limit``: no fill when ``open > limit``; otherwise as a ``stop``. The fill is then at
-  most the limit, because both the open and the stop are.
+  most the limit, because both the open and the stop are. ``stop_limit_miss`` says why one
+  didn't fill: the high stayed below the stop, or the open was above the limit (#815).
+
+A fill at the open (``Fill.at_open``: the open already met the order, a gap) says so in its
+reason; a fill during the session says which of the high or low reached the price (#817).
 * ``limit`` for the ``day``: fills when ``low <= limit``, at ``min(open, limit)``.
 
 Sell orders:
@@ -61,31 +65,58 @@ class Fill:
 Side = Literal["buy", "sell"]
 
 
+def _reached(price: float, at_open: bool, *, gap: str, during: str) -> Fill:
+    # #817: a gap fill is at the open, not at the price the high or low reached.
+    return Fill(price, reason=gap if at_open else during, at_open=at_open)
+
+
 def buy_stop(stop: float, bar: DailyBar) -> Fill | None:
     if bar.high >= stop:
-        return Fill(max(bar.open, stop), reason="the high reached the stop", at_open=bar.open >= stop)
+        return _reached(max(bar.open, stop), bar.open >= stop,
+                        gap="the open was at or above the stop, so it filled at the open",
+                        during="the high reached the stop")
+    return None
+
+
+StopLimitMiss = Literal["never_triggered", "gapped_past_limit"]
+
+
+def stop_limit_miss(stop: float, limit: float, bar: DailyBar) -> tuple[StopLimitMiss, str] | None:
+    """Why a buy ``stop_limit`` didn't fill on ``bar``, read from the bar: ``never_triggered``
+    (the high stayed below the stop) or ``gapped_past_limit`` (the open was above the limit, so the
+    stop was passed at a price it may not pay), with the reason in words. ``None`` when it fills."""
+    if limit < stop:
+        raise ValueError(f"a stop-limit's limit {limit} is below its stop {stop}")
+    if bar.open > limit:
+        return "gapped_past_limit", f"the open {bar.open:g} was above the limit {limit:g}"
+    if bar.high < stop:
+        return "never_triggered", f"the high {bar.high:g} stayed below the stop {stop:g}"
     return None
 
 
 def buy_stop_limit(stop: float, limit: float, bar: DailyBar) -> Fill | None:
-    if limit < stop:
-        raise ValueError(f"a stop-limit's limit {limit} is below its stop {stop}")
-    if bar.open > limit:
-        return None  # it gapped through the limit
+    if stop_limit_miss(stop, limit, bar) is not None:
+        return None
     return buy_stop(stop, bar)
 
 
 def limit_day(side: Side, limit: float, bar: DailyBar) -> Fill | None:
     if side == "buy" and bar.low <= limit:
-        return Fill(min(bar.open, limit), reason="the low reached the limit", at_open=bar.open <= limit)
+        return _reached(min(bar.open, limit), bar.open <= limit,
+                        gap="the open was at or below the limit, so it filled at the open",
+                        during="the low reached the limit")
     if side == "sell" and bar.high >= limit:
-        return Fill(max(bar.open, limit), reason="the high reached the limit", at_open=bar.open >= limit)
+        return _reached(max(bar.open, limit), bar.open >= limit,
+                        gap="the open was at or above the limit, so it filled at the open",
+                        during="the high reached the limit")
     return None
 
 
 def sell_stop(stop: float, bar: DailyBar) -> Fill | None:
     if bar.low <= stop:
-        return Fill(min(bar.open, stop), reason="the low reached the stop", at_open=bar.open <= stop)
+        return _reached(min(bar.open, stop), bar.open <= stop,
+                        gap="the open was at or below the stop, so it filled at the open",
+                        during="the low reached the stop")
     return None
 
 
@@ -140,5 +171,5 @@ def sell_stop_and_limit(stop: float, limit: float, bar: DailyBar) -> tuple[Liter
                                "stop is assumed to fill first")
 
 
-__all__ = ["DailyBar", "ENTRY_ORDER_TYPES", "Fill", "attached_stop_in_entry_bar", "buy_stop", "buy_stop_limit", "limit_day", "sell_stop",
-           "sell_stop_and_limit"]
+__all__ = ["DailyBar", "ENTRY_ORDER_TYPES", "Fill", "StopLimitMiss", "attached_stop_in_entry_bar", "buy_stop", "buy_stop_limit",
+           "limit_day", "sell_stop", "sell_stop_and_limit", "stop_limit_miss"]

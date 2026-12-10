@@ -1,4 +1,4 @@
-import { ApolloClient, FetchResult, HttpLink, InMemoryCache, Observable, from, split } from '@apollo/client';
+import { ApolloClient, ApolloLink, FetchResult, HttpLink, InMemoryCache, Observable, from, split } from '@apollo/client';
 import { setContext } from '@apollo/client/link/context';
 import { onError } from '@apollo/client/link/error';
 import { RetryLink } from '@apollo/client/link/retry';
@@ -10,6 +10,7 @@ import { ToastEmitterActions } from '@sb/webapp-core/toast';
 import UploadHttpLink from 'apollo-upload-client/UploadHttpLink.mjs';
 import { GraphQLFormattedError } from 'graphql';
 import { Kind, OperationTypeNode } from 'graphql/language';
+import { tap } from 'rxjs';
 
 import { apiURL, auth } from '../api';
 import { Emitter } from '../utils/eventEmitter';
@@ -27,7 +28,8 @@ let redirectTimeout: NodeJS.Timeout | null = null;
 // Flag to track if we're currently refreshing to prevent infinite loops
 let isRefreshing = false;
 // Queue of pending requests waiting for token refresh
-let pendingRequests: Array<() => void> = [];
+// Each waits to be retried after the refresh, or failed when it fails (#874 review).
+let pendingRequests: Array<{ retry: () => void; fail: (error: unknown) => void }> = [];
 
 // Interface for Apollo client methods we need for auth cleanup
 interface ApolloClientLike {
@@ -190,12 +192,29 @@ const is401Error = (error: any): boolean => {
   );
 };
 
+export const NETWORK_ERROR_TOAST = 'Network error occurred';
+/** Dispatched on the emitter when a request succeeds after a network-error toast (#874). */
+export const NETWORK_RECOVERED = 'NETWORK_RECOVERED';
+let networkErrorShown = false;
+
 function showNetworkErrorMessage() {
+  networkErrorShown = true;
   emitter.dispatchEvent(ToastEmitterActions.ADD_TOAST, {
-    description: 'Network error occurred',
+    description: NETWORK_ERROR_TOAST,
     variant: 'destructive',
   });
 }
+
+// Once the server answers again, the network-error toast is out of date and is taken down (#874).
+export const recoveryLink = new ApolloLink((operation, forward) =>
+  forward(operation).pipe(
+    tap(() => {
+      if (!networkErrorShown) return;
+      networkErrorShown = false;
+      emitter.dispatchEvent(NETWORK_RECOVERED, {});
+    })
+  )
+);
 
 const handleApiErrors = (
   callRefresh: () => Observable<FetchResult> | void,
@@ -235,7 +254,7 @@ const handleApiErrors = (
   }
 };
 
-const refreshTokenLink = onError((error: any) => {
+export const refreshTokenLink = onError((error: any) => {
   let { graphQLErrors, networkError, operation, forward } = error;
   
   if (!networkError && error.error) {
@@ -247,13 +266,16 @@ const refreshTokenLink = onError((error: any) => {
       // If we're already refreshing, queue this request
       if (isRefreshing) {
         IS_LOCAL_ENV && console.log('[refreshTokenLink] Already refreshing, queueing request');
-        pendingRequests.push(() => {
-          const subscriber = {
-            next: observer.next.bind(observer),
-            error: observer.error.bind(observer),
-            complete: observer.complete.bind(observer),
-          };
-          forward(operation).subscribe(subscriber);
+        pendingRequests.push({
+          retry: () => {
+            const subscriber = {
+              next: observer.next.bind(observer),
+              error: observer.error.bind(observer),
+              complete: observer.complete.bind(observer),
+            };
+            forward(operation).subscribe(subscriber);
+          },
+          fail: (error) => observer.error(error),
         });
         return;
       }
@@ -263,12 +285,13 @@ const refreshTokenLink = onError((error: any) => {
 
       (async () => {
         try {
-          await auth.refreshToken();
+          await auth.refreshTokenWhenReachable();
           IS_LOCAL_ENV && console.log('[refreshTokenLink] Token refresh successful');
 
           // Process any queued requests
-          pendingRequests.forEach((callback) => callback());
+          const waiting = pendingRequests;
           pendingRequests = [];
+          waiting.forEach(({ retry }) => retry());
 
           // Retry the failed request
           const subscriber = {
@@ -281,12 +304,15 @@ const refreshTokenLink = onError((error: any) => {
         } catch (err) {
           IS_LOCAL_ENV && console.log('[refreshTokenLink] Token refresh failed, redirecting to login', err);
 
-          // Clear pending requests
+          // Every queued operation settles: with no page reload after a refresh that got no
+          // answer, one left waiting would hang its mutation for good (#874 review).
+          const waiting = pendingRequests;
           pendingRequests = [];
+          waiting.forEach(({ fail }) => fail(err));
 
-          // If refresh token fails, redirect to login
-          // Page reload will clear cache automatically
-          redirectToLogin();
+          // Only a refused refresh signs out; a backend that stayed away through a restart fails
+          // this request and leaves the session for the next one (#874).
+          if (auth.refreshRefusedSession(err)) redirectToLogin();
           observer.error(err);
         } finally {
           isRefreshing = false;
@@ -345,7 +371,7 @@ export const client = new ApolloClient({
   devtools: {
     enabled: IS_LOCAL_ENV,
   },
-  link: from([retryLink, splitLink]),
+  link: from([recoveryLink, retryLink, splitLink]),
   cache: new InMemoryCache({
     typePolicies: {
       Query: {

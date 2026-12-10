@@ -502,3 +502,177 @@ def test_validity_actions_match_the_warning_details_and_name_v3_cost_settings():
 def test_win_rate_metadata_says_lean_subtracts_twice_the_closing_fee(client):
     basis = get_backtest_report(client, RUN_ID)["metric_metadata"]["win_rate"]["pnl_basis"]
     assert "twice" in basis and "closing fill" in basis and "fees separate" not in basis
+
+
+# #859: a held dividend. AAA: buy 100 at 50.025 (fee 1), a 0.50 dividend on the 100 held,
+# sell 40 at 52.0 (fee 1). BBB pays a dividend while not held, which pays nothing.
+DIV_CASH_BUY = 100000.0 - 100 * 50.025 - 1.0
+DIV_CASH_PAID = DIV_CASH_BUY + 100 * 0.5
+DIV_CASH_END = DIV_CASH_PAID + 40 * 52.0 - 1.0
+DIVIDEND_SESSIONS = {
+    **V3_SESSIONS,
+    "sessions": [
+        {"session": "2025-06-02", "cash": 100000.0, "equity": 100000.0, "total_fees": 0.0,
+         "positions": {"AAA": _position(0, 49.0), "BBB": _position(0, 740.0)}, "orders": []},
+        {"session": "2025-06-03", "cash": DIV_CASH_BUY, "equity": DIV_CASH_BUY + 100 * 51.0, "total_fees": 1.0,
+         "positions": {"AAA": _position(100, 51.0), "BBB": _position(0, 740.0)}, "orders": []},
+        {"session": "2025-06-10", "cash": DIV_CASH_PAID, "equity": DIV_CASH_PAID + 100 * 51.5, "total_fees": 1.0,
+         "positions": {"AAA": _position(100, 51.5), "BBB": _position(0, 745.0)}, "orders": []},
+        {"session": "2025-06-16", "cash": DIV_CASH_END, "equity": DIV_CASH_END + 60 * 52.5, "total_fees": 2.0,
+         "positions": {"AAA": _position(60, 52.5), "BBB": _position(0, 750.0)}, "orders": []},
+    ],
+    "corporate_actions": [
+        {"session": "2025-06-10", "symbol": "AAA", "type": "dividend", "distribution": 0.5,
+         "reference_price": 51.0, "quantity_after": 100, "cash_after": DIV_CASH_PAID},
+        {"session": "2025-06-10", "symbol": "BBB", "type": "dividend", "distribution": 2.0,
+         "reference_price": 740.0, "quantity_after": 0, "cash_after": DIV_CASH_PAID},
+    ],
+    "orders": [
+        _order(1, "AAA", 100, "2025-06-03", 50.025, 1.0),
+        _order(2, "AAA", -40, "2025-06-12", 52.0, 1.0),
+    ],
+}
+
+
+def test_v3_cash_bridge_credits_dividends_on_held_positions():
+    client = _Client({"v3_sessions": json.dumps(DIVIDEND_SESSIONS)})
+
+    report = get_backtest_report(client, RUN_ID)
+
+    bridge = report["accounting_evidence"]["cash_bridge"]
+    assert float(bridge["dividends"]) == pytest.approx(50.0)
+    assert float(bridge["residual"]) == pytest.approx(0.0, abs=1e-6)
+    assert report["accounting_evidence"]["missing_evidence"] == []
+
+
+def test_v3_accounting_reconciliation_reads_the_session_record():
+    client = _Client({"v3_sessions": json.dumps(DIVIDEND_SESSIONS)})
+
+    report = get_backtest_report(client, RUN_ID)
+
+    reconciliation = report["accounting_reconciliation"]
+    assert reconciliation["missing_artifacts"] == []
+    assert reconciliation["unresolved_reasons"] == []
+    assert reconciliation["status"] == "reconciled"
+    assert float(reconciliation["adjustments"]) == pytest.approx(50.0)
+    assert float(reconciliation["cash_residual"]) == pytest.approx(0.0, abs=1e-6)
+    assert float(reconciliation["equity_residual"]) == pytest.approx(0.0, abs=1e-6)
+    assert float(reconciliation["pnl_residual"]) == pytest.approx(0.0, abs=1e-6)
+    assert "accounting_unreconciled" not in {w["code"] for w in report["validity_warnings"]}
+
+
+def test_a_held_split_without_cash_in_lieu_balances_but_is_named_unsupported():
+    # BBB: 3 shares become 6 in a 2-for-1 split; no cash moves.
+    cash = 100000.0 - 3 * 748.374 - 1.0
+    record = {
+        **V3_SESSIONS,
+        "sessions": [
+            {"session": "2025-06-03", "cash": cash, "equity": cash + 3 * 750.0, "total_fees": 1.0,
+             "positions": {"BBB": _position(3, 750.0)}, "orders": []},
+            {"session": "2025-06-16", "cash": cash, "equity": cash + 6 * 380.0, "total_fees": 1.0,
+             "positions": {"BBB": _position(6, 380.0)}, "orders": []},
+        ],
+        "corporate_actions": [
+            {"session": "2025-06-16", "symbol": "BBB", "type": "split", "split_factor": 0.5,
+             "reference_price": 760.0, "quantity_after": 6, "cash_after": cash},
+            {"session": "2025-06-16", "symbol": "CCC", "type": "split", "split_factor": 0.25,
+             "reference_price": 100.0, "quantity_after": 0, "cash_after": cash},
+        ],
+        "orders": [_order(2, "BBB", 3, "2025-06-03", 748.374, 1.0)],
+    }
+
+    report = get_backtest_report(_Client({"v3_sessions": json.dumps(record)}), RUN_ID)
+
+    reconciliation = report["accounting_reconciliation"]
+    assert reconciliation["status"] == "unreconciled"
+    # Only the held split is evidence; C-ACCOUNTING-V1 names it rather than reconciling around it.
+    assert [r["code"] for r in reconciliation["unresolved_reasons"]] == ["unsupported_corporate_actions_entry"]
+    assert reconciliation["unresolved_reasons"][0]["source_entry"] == "accountingEvidence.corporate_actions[0]"
+    assert float(report["accounting_evidence"]["cash_bridge"]["residual"]) == pytest.approx(0.0, abs=1e-6)
+    assert "accounting_unreconciled" not in {w["code"] for w in report["validity_warnings"]}
+
+
+def test_a_v3_cash_residual_still_flags_the_run(client):
+    # The split's 15.66 cash in lieu is not in the record's terms, so the bridge doesn't balance.
+    report = get_backtest_report(client, RUN_ID)
+
+    assert "accounting_unreconciled" in {w["code"] for w in report["validity_warnings"]}
+
+
+# #860: the report reads the session record without walking it when redaction would change
+# nothing, and its output is the same as with the full walk, inline or as an index.
+@pytest.mark.parametrize("inline_bytes", [None, 100])
+@pytest.mark.parametrize("record", [
+    DIVIDEND_SESSIONS,
+    {**DIVIDEND_SESSIONS, "run_spec": {**DIVIDEND_SESSIONS["run_spec"], "data_snapshot": "ch:8123/db;capture=sha256:ab"},
+     "slot_records": [{"session": "2025-06-03", "token": "abc", "note": "DB_PASSWORD=x",
+                       "alpha": [{"symbol": "KEY", "rules": [{"id": "r1", "status": "matched",
+                                                               "effects": [{"kind": "insight", "setup": "a=1"}]}]}]}]},
+], ids=["plain", "redacted"])
+def test_v3_report_output_is_unchanged_by_the_faster_read(monkeypatch, record, inline_bytes):
+    from sigmarail.features import backtest_report
+    from sigmarail.features.artifact_redaction import sanitize_artifact
+
+    if inline_bytes is not None:
+        monkeypatch.setattr(backtest_report, "REPORT_INLINE_SESSION_BYTES", inline_bytes)
+    client = _Client({"v3_sessions": json.dumps(record, separators=(",", ":"))})
+
+    faster = get_backtest_report(client, RUN_ID)
+    monkeypatch.setattr(backtest_report, "sanitize_json_text", lambda text: sanitize_artifact(json.loads(text)))
+    walked = get_backtest_report(client, RUN_ID)
+
+    assert faster == walked
+    assert ("inline" in faster["v3_sessions"]) is (inline_bytes is not None)
+
+
+# #862: each validity warning says in plain words what it means for trusting the numbers, and
+# accounting_unreconciled tells missing evidence apart from numbers that don't add up.
+def _warning(report, code):
+    return next((w for w in report["validity_warnings"] if w["code"] == code), None)
+
+
+def test_quality_and_snapshot_warnings_use_plain_words(client):
+    report = get_backtest_report(client, RUN_ID)
+
+    assert _warning(report, "quality_unverified")["message"] == (
+        "Exploratory result: the data behind it hasn't been certified yet, which is true of every "
+        "run today. Fine for comparing ideas; not yet evidence for trading.")
+    assert _warning(report, "historical_snapshot_incomplete")["message"] == (
+        "This run can't be re-run exactly: some of the data versions it used weren't saved with "
+        "it. Its results are as computed; a later re-run may differ if the data has changed.")
+
+
+def test_accounting_that_does_not_add_up_names_the_cash_and_position_differences(client):
+    # The split's 15.66 cash in lieu is not in the record's terms; positions balance.
+    warning = _warning(get_backtest_report(client, RUN_ID), "accounting_unreconciled")
+
+    assert warning["message"] == (
+        "The run's cash and positions don't add up: they differ by $15.66 (cash) and $0.00 "
+        "(positions). Treat this run's returns as suspect.")
+    assert float(warning["cash_residual"]) == pytest.approx(15.66)
+    assert float(warning["equity_residual"]) == pytest.approx(0.0, abs=1e-6)
+
+
+def test_accounting_that_cannot_be_checked_names_what_is_missing():
+    record = {**DIVIDEND_SESSIONS, "orders": [_order(1, "AAA", 100, "2025-06-03", 50.025, None),
+                                              _order(2, "AAA", -40, "2025-06-12", 52.0, 1.0)]}
+
+    warning = _warning(get_backtest_report(_Client({"v3_sessions": json.dumps(record)}), RUN_ID),
+                       "accounting_unreconciled")
+
+    assert warning["message"] == (
+        "The run's cash and positions couldn't be checked against its trades: fee amount or "
+        "currency on one or more fills. The returns come from LEAN's equity and are unaffected.")
+    assert "cash_residual" not in warning
+
+
+def test_a_run_with_no_accounting_evidence_says_so():
+    from sigmarail.features.accounting import reconcile_accounting
+    from sigmarail.features.backtest_report import _validity_warnings
+
+    warnings = _validity_warnings({}, [], {"status": "available"}, reconcile_accounting(None),
+                                  {"exact_reproduction_available": True})
+
+    message = next(w["message"] for w in warnings if w["code"] == "accounting_unreconciled")
+    assert message.startswith("The run's cash and positions couldn't be checked against its trades: "
+                              "the run recorded none of start_cash, end_cash,")

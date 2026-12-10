@@ -24,6 +24,8 @@ import type {
   PromotionGateResult,
 } from "../types";
 import { CopyIdBadge } from "./CopyIdBadge";
+import { deployVerdict } from "../lib/deployVerdict";
+import { runHeadline, runStrategyName, runTiming, runTimeLabel } from "../lib/runListWords";
 import { studioAgentBridge } from "../lib/studioAgentBridge";
 import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
 import { Button } from "@sb/webapp-core/components/ui/button";
@@ -95,10 +97,13 @@ function MetricChip({ label, value }: { label: string; value: string }) {
 
 function DeploymentRow({
   deployment,
+  name,
   selected,
   onSelect,
 }: {
   deployment: LiveDeploymentSummary;
+  /** The strategy's name, when the runs list knows it (#869). */
+  name?: string;
   selected: boolean;
   onSelect: () => void;
 }) {
@@ -109,11 +114,11 @@ function DeploymentRow({
       variant={selected ? "secondary" : "ghost"}
       className="h-auto w-full justify-start rounded-none border-b px-3 py-2.5 text-left"
     >
-      <div className="font-mono text-[11px] font-medium text-ink">
-        {truncateId(deployment.deployment_id)}
+      <div className="truncate text-[12px] font-medium text-ink">
+        {name ?? "Strategy not recorded"}
       </div>
       <div className="mt-0.5 truncate font-mono text-[10px] text-ink-faint">
-        {deployment.ir_id ?? "—"}
+        deployment {truncateId(deployment.deployment_id)}
       </div>
       <div className="mt-1 flex flex-wrap gap-2 text-[10px]">
         <span className="rounded bg-surface-sunk px-1.5 py-0.5 text-ink-muted">
@@ -156,9 +161,10 @@ export function PromotePanel({
   const [verificationMessage, setVerificationMessage] = useState<string | null>(null);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
 
+  // Only finished runs can approve a deployment.
   const runsQuery = useQuery({
-    queryKey: ["backtest-runs"],
-    queryFn: () => fetchBacktestRuns(30),
+    queryKey: ["backtest-runs", "deploy"],
+    queryFn: () => fetchBacktestRuns({ limit: 30, status: "done" }),
   });
 
   const deploymentsQuery = useQuery({
@@ -221,6 +227,12 @@ export function PromotePanel({
   );
 
   const irId = selectedRun?.ir_id?.trim() ?? "";
+  // Each strategy's name by its id, so runs and deployments read by name (#869).
+  const strategyNames = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const run of runs) if (run.ir_id && run.spec_title) out[run.ir_id] = run.spec_title;
+    return out;
+  }, [runs]);
 
   useEffect(() => {
     if (initialRunId) {
@@ -342,6 +354,17 @@ export function PromotePanel({
   });
 
   const canPromote = Boolean(gateQuery.data?.ok && irId && selectedRunId);
+  // Whether this run can be deployed here, said before any account field (#869).
+  const verdict = selectedRun
+    ? deployVerdict({
+        run: selectedRun,
+        runtime,
+        gate: gateQuery.data,
+        gateError: gateQuery.error,
+        gateLoading: gateQuery.isLoading,
+      })
+    : null;
+  const canDeploy = verdict?.kind === "can_deploy";
   const runtimeDeployments = runtime?.deployments ?? [];
   const runtimeDeployment = runtimeDeployments.find((item) => item.deployment_id === selectedLocalDeploymentId) ?? runtime?.deployment;
   const runtimeLimitReached = runtime?.status === "external_running" || (runtime?.active_count ?? 0) >= (runtime?.max_concurrent ?? 2);
@@ -386,21 +409,22 @@ export function PromotePanel({
       <header className="shrink-0 border-b px-3 py-3 sm:px-4">
         <PageHeadline
           header="Deploy"
-          subheader="Choose a backtest, configure an account, and manage a local runtime."
+          subheader="Choose a finished backtest to see whether its strategy can run on a paper account."
           className="space-y-1"
         />
       </header>
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-      <aside className="flex max-h-48 w-full shrink-0 flex-col border-b bg-background lg:max-h-none lg:w-72 lg:border-b-0 lg:border-r">
+      {/* On a phone the runs stack in a list about half the screen tall, not one sideways row (#869). */}
+      <aside data-testid="deploy-runs" className="flex max-h-[45vh] w-full shrink-0 flex-col border-b bg-background lg:max-h-none lg:w-72 lg:border-b-0 lg:border-r">
         <div className="border-b px-3 py-2.5">
           <h2 className="text-sm font-semibold">Backtest runs</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">Select a run to review its deployment gate.</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">Choose a run to see whether it can be deployed.</p>
         </div>
-        <div className="flex min-h-0 flex-1 gap-2 overflow-x-auto overflow-y-hidden p-2 lg:block lg:space-y-1 lg:overflow-x-hidden lg:overflow-y-auto">
+        <div className="min-h-0 flex-1 space-y-1 overflow-y-auto overflow-x-hidden p-2">
           {runsQuery.isLoading ? (
             <div className="px-3 py-6 text-sm text-muted-foreground">Loading runs…</div>
           ) : runs.length === 0 ? (
-            <div className="min-w-48 px-3 py-6 text-center text-sm text-muted-foreground lg:min-w-0">
+            <div className="px-3 py-6 text-center text-sm text-muted-foreground">
               No completed runs yet.
             </div>
           ) : (
@@ -414,13 +438,15 @@ export function PromotePanel({
                   setSelectedRunId(run.run_id);
                 }}
                 variant={run.run_id === selectedRunId ? "secondary" : "ghost"}
-                className="h-auto min-w-48 shrink-0 justify-start rounded-md border px-3 py-2.5 text-left lg:w-full lg:min-w-0 lg:rounded-none lg:border-x-0 lg:border-t-0"
+                className="h-auto w-full min-w-0 justify-start rounded-none border-x-0 border-t-0 border-b px-3 py-2.5 text-left"
               >
-                <div className="font-mono text-[11px] font-medium text-ink">
-                  {truncateId(run.run_id)}
-                </div>
-                <div className="mt-0.5 truncate font-mono text-[10px] text-ink-faint">
-                  {run.ir_id ?? "—"}
+                <div className="w-full min-w-0">
+                  <div className="truncate text-[12px] font-medium text-ink">{runStrategyName(run)}</div>
+                  <div className="mt-0.5 truncate text-[10px] text-ink-muted">
+                    {[runTimeLabel(run.run_timestamp) && `ran ${runTimeLabel(run.run_timestamp)}`, runTiming(run.schedule), runHeadline(run)]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </div>
                 </div>
               </Button>
             ))
@@ -430,13 +456,50 @@ export function PromotePanel({
 
       <main className="flex min-w-0 flex-1 flex-col overflow-y-auto bg-surface-raised p-4">
         <section className="mb-6 max-w-5xl space-y-3">
-          <div>
-            <h2 className="text-lg font-semibold">Local runtime</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Configure a brokerage profile and review the selected backtest before starting a local runtime.
-            </p>
-          </div>
+          {selectedRun ? (
+            <div data-testid="deploy-selected-run" className="rounded border border-line bg-surface p-3">
+              <h2 className="text-base font-semibold text-ink">{runStrategyName(selectedRun)}</h2>
+              <p className="mt-0.5 text-[12px] text-ink-muted">
+                {[runTiming(selectedRun.schedule), runHeadline(selectedRun)].filter(Boolean).join(" · ")}
+              </p>
+              <div className="mt-1">
+                <CopyIdBadge id={selectedRun.run_id} label="run" head={8} tail={6} />
+              </div>
+              {verdict ? (
+                <p
+                  data-testid="deploy-verdict"
+                  role="status"
+                  className={`mt-3 rounded border px-3 py-2 text-[12px] ${
+                    verdict.kind === "can_deploy"
+                      ? "border-accent/40 bg-accent-soft text-ink"
+                      : verdict.kind === "checking"
+                        ? "border-line bg-surface-sunk text-ink-muted"
+                        : "border-warn/40 bg-warn-soft text-warn"
+                  }`}
+                >
+                  {verdict.text}
+                </p>
+              ) : null}
+              {canDeploy ? (
+                <>
+                  <GateMetrics gate={gateQuery.data} />
+                  {gateQuery.data?.warnings && gateQuery.data.warnings.length > 0 ? (
+                    <ul className="mt-3 space-y-1">
+                      {gateQuery.data.warnings.map((w) => (
+                        <li key={w} className="rounded border border-warn/40 bg-warn-soft px-2 py-1 text-[11px] text-warn">
+                          {w}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </>
+              ) : null}
+            </div>
+          ) : (
+            <p className="text-[12px] text-ink-muted">Choose a finished backtest run.</p>
+          )}
 
+          {canDeploy ? (
           <Card className="p-3 shadow-none sm:p-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
@@ -475,7 +538,7 @@ export function PromotePanel({
                   setCredentialValues({});
                 }} options={brokerages.map((item) => ({ value: item.id, label: item.label }))} />
               <ProfileSelectField label="Market data provider" value={accountDataProvider} disabled={!creatingAccount && Boolean(account)} onValueChange={(value) => { setAccountDataProvider(value); setCredentialValues({}); }} options={dataProviders.map((item) => ({ value: item.id, label: item.label }))} />
-              <ProfileSelectField label="Account environment" value={accountEnvironment} disabled={!creatingAccount && Boolean(account)} onValueChange={(value) => { setAccountEnvironment(value as "paper" | "live"); setAccountName(`${selectedBrokerage?.label ?? accountProvider} ${value}`); }} options={(Object.keys(selectedBrokerage?.environments ?? { paper: "paper" }) as Array<"paper" | "live">).map((env) => ({ value: env, label: env === "live" ? "Live account" : "Paper / test account" }))} />
+              <ProfileSelectField label="Account environment" value={accountEnvironment} disabled={!creatingAccount && Boolean(account)} onValueChange={(value) => { setAccountEnvironment(value as "paper" | "live"); setAccountName(`${selectedBrokerage?.label ?? accountProvider} ${value}`); }} options={(Object.keys(selectedBrokerage?.environments ?? { paper: "paper" }) as Array<"paper" | "live">).filter((env) => env === "paper").map((env) => ({ value: env, label: "Paper / test account" }))} />
               <label className="block text-sm font-medium">Account name
                 <Input value={accountName} onChange={(e) => setAccountName(e.target.value)} className="mt-1.5 h-9" />
               </label>
@@ -518,7 +581,44 @@ export function PromotePanel({
             {accountMessage ? <p className="mt-2 text-[11px] text-accent">{accountMessage}</p> : null}
             {verificationMessage ? <p className="mt-2 text-[11px] text-accent">{verificationMessage}</p> : account?.credentials_configured ? <p className="mt-2 text-[11px] text-ink-muted">Credentials configured; connection not verified. A broker check does not confirm market-data entitlement.</p> : null}
           </Card>
+          ) : null}
 
+          {canDeploy ? (
+            <Card className="p-3 shadow-none sm:p-4">
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  disabled={!canPromote || account?.environment !== "paper" || !runtime?.enabled || runtime?.remote_start_supported === false || !account?.active || !account?.credentials_configured || runtimeLimitReached || runtimeAction.isPending}
+                  onClick={() => {
+                    // Paper only (#869): no real-money path exists.
+                    if (!account || account.environment !== "paper") return;
+                    if (window.confirm(`Start a paper deployment for ${account.display_name}? It will send orders to this paper account.`)) {
+                      runtimeAction.mutate({ action: "start-paper", ir_id: irId, approval_backtest_run_id: selectedRunId!, account_profile_id: account.id });
+                    }
+                  }}
+                  size="sm"
+                >
+                  {runtimeAction.isPending ? "Starting…" : `Start paper ${selectedBrokerage?.label ?? ""} deployment`.replace("  ", " ")}
+                </Button>
+                {runtimeLimitReached ? <span className="text-[11px] text-warn">{runtime?.status === "external_running" ? "Stop the unmanaged LEAN runtime before starting a Studio deployment." : `Stop a managed run before starting another (limit ${runtime?.max_concurrent ?? 2}).`}</span> : null}
+                {runtime?.remote_start_supported === false ? <span className="text-[11px] text-warn">Starting a deployment from Studio isn't available on this server.</span> : null}
+                {!account?.credentials_configured ? <span className="text-[11px] text-warn">Save this account and its credentials first</span> : null}
+                {account?.environment === "live" ? <span className="text-[11px] text-warn">Only paper accounts can be used. Choose or add a paper account.</span> : null}
+                {!irId ? (
+                  <span className="text-[11px] text-warn">This run has no strategy recorded.</span>
+                ) : null}
+              </div>
+
+              {registerError ? (
+                <p className="mt-2 text-[12px] text-danger">{registerError}</p>
+              ) : null}
+              {registerSuccess ? (
+                <p className="mt-2 text-[12px] text-accent">{registerSuccess}</p>
+              ) : null}
+            </Card>
+          ) : null}
+
+          {runtime?.enabled ? (
           <Card className="p-3 shadow-none sm:p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -551,7 +651,6 @@ export function PromotePanel({
               ) : null}
             </div>
             {runtime?.status === "external_running" ? <p className="mt-2 text-[11px] text-warn">A LEAN container is running outside Studio’s managed state. Studio will not stop or liquidate it.</p> : null}
-            {!runtime?.enabled ? <p className="mt-2 text-[11px] text-warn">Controls are disabled. Set <code>VERA_ENABLE_LOCAL_LEAN_CONTROL=1</code> for the Studio API process and restart it.</p> : null}
             {runtimeError ? <p className="mt-2 text-[11px] text-danger">{runtimeError}</p> : null}
             {runtimeDeployment?.output_dir ? <p className="mt-2 break-all font-mono text-[10px] text-ink-faint">LEAN output: {runtimeDeployment.output_dir}</p> : null}
             {runtimeDeployments.length > 0 ? (
@@ -559,113 +658,23 @@ export function PromotePanel({
                 <div className="text-[10px] font-semibold uppercase tracking-wide text-ink-faint">Managed deployments</div>
                 {runtimeDeployments.map((deployment) => (
                   <Button key={deployment.deployment_id} type="button" variant={deployment.deployment_id === selectedLocalDeploymentId ? "secondary" : "ghost"} onClick={() => setSelectedLocalDeploymentId(deployment.deployment_id ?? null)} className="flex h-auto w-full items-center justify-between gap-2 px-2 py-1.5 text-left text-xs">
-                    <span className="min-w-0 truncate">{deployment.account_name ?? "Paper account"} · {deployment.ir_id ?? "strategy"}</span>
+                    <span className="min-w-0 truncate">{deployment.account_name ?? "Paper account"} · {(deployment.ir_id && strategyNames[deployment.ir_id]) || "Strategy not recorded"}</span>
                     <span className="shrink-0 font-mono">{deployment.status}</span>
                   </Button>
                 ))}
               </div>
             ) : null}
           </Card>
-
-          {selectedRun ? (
-            <div className="mt-4 rounded border border-line bg-surface p-3">
-              <dl className="grid gap-2 text-[12px] sm:grid-cols-2">
-                <div>
-                  <dt className="font-mono text-[10px] text-ink-faint">run_id</dt>
-                  <dd className="font-mono break-all text-ink">{selectedRun.run_id}</dd>
-                </div>
-                <div>
-                  <dt className="font-mono text-[10px] text-ink-faint">ir_id</dt>
-                  <dd className="font-mono break-all text-ink">{irId || "—"}</dd>
-                </div>
-              </dl>
-
-              {gateQuery.isLoading ? (
-                <p className="mt-3 text-[12px] text-ink-muted">Checking promotion gate…</p>
-              ) : gateQuery.isError ? (
-                <p className="mt-3 text-[12px] text-danger">
-                  {(gateQuery.error as Error).message}
-                </p>
-              ) : gateQuery.data && !gateQuery.data.ok ? (
-                <p className="mt-3 text-[12px] text-warn">
-                  {gateQuery.data.error ?? "Run is not eligible for promotion"}
-                </p>
-              ) : (
-                <>
-                  <GateMetrics gate={gateQuery.data} />
-                  {gateQuery.data?.warnings && gateQuery.data.warnings.length > 0 ? (
-                    <ul className="mt-3 space-y-1">
-                      {gateQuery.data.warnings.map((w) => (
-                        <li
-                          key={w}
-                          className="rounded border border-warn/40 bg-warn-soft px-2 py-1 text-[11px] text-warn"
-                        >
-                          {w}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                  {gateQuery.data?.highlights && gateQuery.data.highlights.length > 0 ? (
-                    <ul className="mt-3 space-y-1">
-                      {gateQuery.data.highlights.map((h) => (
-                        <li
-                          key={h}
-                          className="rounded border border-line bg-surface-sunk px-2 py-1 text-[11px] text-ink-muted"
-                        >
-                          {h}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </>
-              )}
-
-              <div className="mt-4 flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  disabled={!canPromote || !runtime?.enabled || runtime?.remote_start_supported === false || !account?.active || !account?.credentials_configured || runtimeLimitReached || runtimeAction.isPending}
-                  onClick={() => {
-                    if (!account) return;
-                    if (account.environment === "paper") {
-                      if (window.confirm(`Start a PAPER LEAN deployment for ${account.display_name}? This will submit orders to the paper account.`)) {
-                        runtimeAction.mutate({ action: "start-paper", ir_id: irId, approval_backtest_run_id: selectedRunId!, account_profile_id: account.id });
-                      }
-                    } else {
-                      const expected = `LIVE ${account.display_name}`;
-                      if (window.prompt(`This starts a LIVE brokerage account and may place real orders. Type ${expected} to continue.`) === expected) runtimeAction.mutate({ action: "start-live", ir_id: irId, approval_backtest_run_id: selectedRunId!, account_profile_id: account.id, live_confirmation: expected });
-                    }
-                  }}
-                  size="sm"
-                >
-                  {runtimeAction.isPending ? "Starting…" : `Start ${account?.environment === "live" ? "LIVE" : "paper"} ${selectedBrokerage?.label ?? "LEAN"} deployment`}
-                </Button>
-                {runtimeLimitReached ? <span className="text-[11px] text-warn">{runtime?.status === "external_running" ? "Stop the unmanaged LEAN runtime before starting a Studio deployment." : `Stop a managed run before starting another (limit ${runtime?.max_concurrent ?? 2}).`}</span> : null}
-                {runtime?.remote_start_supported === false ? <span className="text-[11px] text-warn">Remote deployment starts are disabled during the AppTension migration.</span> : null}
-                {!account?.credentials_configured ? <span className="text-[11px] text-warn">Save this account and its credentials first</span> : null}
-                {account?.environment === "live" ? <span className="rounded bg-danger-soft px-2 py-1 text-[11px] font-semibold text-danger">LIVE account — orders can move real money</span> : null}
-                {!irId ? (
-                  <span className="text-[11px] text-warn">Run has no ir_id</span>
-                ) : null}
-              </div>
-
-              {registerError ? (
-                <p className="mt-2 text-[12px] text-danger">{registerError}</p>
-              ) : null}
-              {registerSuccess ? (
-                <p className="mt-2 text-[12px] text-accent">{registerSuccess}</p>
-              ) : null}
-            </div>
-          ) : (
-            <p className="mt-4 text-[12px] text-ink-muted">Select a backtest run.</p>
-          )}
+          ) : null}
         </section>
 
         <section className="flex min-h-0 flex-1 flex-col border-t border-line pt-4">
-          <h3 className="text-sm font-semibold text-ink">Active deployments</h3>
-          <p className="mt-0.5 text-[11px] text-ink-muted">live_deployments · ClickHouse</p>
+          <h3 className="text-sm font-semibold text-ink">Paper deployments</h3>
+          <p className="mt-0.5 text-[11px] text-ink-muted">Deployments registered from this workspace.</p>
 
-          <div className="mt-3 flex min-h-0 flex-1 gap-0 rounded border border-line bg-surface">
-            <div className="w-72 shrink-0 overflow-y-auto border-r border-line">
+          {/* Side by side from tablet width; on a phone the list sits above the status (#869). */}
+          <div data-testid="paper-deployments" className="mt-3 flex min-h-0 flex-1 flex-col gap-0 rounded border border-line bg-surface md:flex-row">
+            <div className="max-h-[40vh] w-full shrink-0 overflow-y-auto border-b border-line md:max-h-none md:w-72 md:border-b-0 md:border-r">
               {deploymentsQuery.isLoading ? (
                 <div className="px-3 py-6 text-[12px] text-ink-muted">Loading…</div>
               ) : deployments.length === 0 ? (
@@ -677,13 +686,14 @@ export function PromotePanel({
                   <DeploymentRow
                     key={d.deployment_id}
                     deployment={d}
+                    name={d.ir_id ? strategyNames[d.ir_id] : undefined}
                     selected={d.deployment_id === selectedDeploymentId}
                     onSelect={() => setSelectedDeploymentId(d.deployment_id)}
                   />
                 ))
               )}
             </div>
-            <div className="min-w-0 flex-1 overflow-y-auto p-4">
+            <div className="min-w-0 flex-1 overflow-y-auto p-3 sm:p-4">
               {!selectedDeploymentId ? (
                 <p className="text-[12px] text-ink-muted">Select a deployment.</p>
               ) : statusQuery.isLoading ? (

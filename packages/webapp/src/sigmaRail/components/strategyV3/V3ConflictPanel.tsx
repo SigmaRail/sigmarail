@@ -23,7 +23,7 @@ export function V3ConflictPanel({ conflicts, onResolve }: V3ConflictPanelProps) 
   return (
     <section
       aria-label="Conflicts"
-      className="space-y-2 rounded border border-warn/40 bg-warn-soft px-3 py-2 text-[12px] text-ink"
+      className="space-y-2 rounded border border-warn/40 bg-warn-soft px-3 py-2 text-[12px] text-warn"
     >
       <p className="font-semibold">
         {conflicts.length === 1 ? "One change conflicts" : `${conflicts.length} changes conflict`} with a save made

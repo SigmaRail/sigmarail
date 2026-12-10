@@ -37,6 +37,63 @@ _NO_METRICS = {
 }
 
 
+def run_schedule(snapshot: object) -> dict | None:
+    """The schedule of the document a run used, with its title (ADR 0096: run views show it).
+
+    ``None`` when the run stored no version 3 document. The title comes from the Spec, so an
+    unknown value is shown as stored, with no title.
+    """
+    from sigmarail_spec.document import DECIDE_VALUES
+
+    schedule = snapshot.get("schedule") if isinstance(snapshot, dict) else None
+    if not isinstance(schedule, dict) or not schedule.get("decide"):
+        return None
+    decide = str(schedule["decide"])
+    return {**schedule, "title": DECIDE_VALUES.get(decide, {}).get("title")}
+
+
+#: A run's phase by its job status or, while it runs, by the stage the worker records (#861).
+PHASE_TITLES = {
+    "queued": "Queued",
+    "waiting": "Waiting for its turn",
+    "preparing": "Preparing data",
+    "simulating": "Simulating",
+    "reporting": "Building the report",
+    "done": "Done",
+    "failed": "Failed",
+    "cancelled": "Cancelled",
+}
+_STAGE_PHASES = {"waiting": "waiting", "capture": "preparing", "backtest": "simulating", "report": "reporting"}
+
+
+def run_phase(status: object, progress: object) -> dict[str, str] | None:
+    """{code, title} of where a run is (#861), or ``None`` for a status this doesn't know."""
+    status = str(status or "").strip().lower()
+    stage = str(progress.get("stage") or "") if isinstance(progress, dict) else ""
+    if status == "pending":
+        code = "queued"
+    elif status == "running":
+        code = _STAGE_PHASES.get(stage, "simulating")
+    elif status in PHASE_TITLES:
+        code = status
+    else:
+        return None
+    return {"code": code, "title": PHASE_TITLES[code]}
+
+
+def run_sessions(progress: object) -> dict[str, Any] | None:
+    """Trading sessions simulated out of the run's total, and the session being simulated (#861).
+
+    ``None`` until the worker records both counts."""
+    if not isinstance(progress, dict):
+        return None
+    done, total = progress.get("sessions_done"), progress.get("sessions_total")
+    if not isinstance(done, int) or not isinstance(total, int) or isinstance(done, bool) or total <= 0:
+        return None
+    date = progress.get("current_sim_date")
+    return {"done": done, "total": total, "date": str(date)[:10] if date else None}
+
+
 def _job_row(reference: WorkspaceBacktestReference) -> dict[str, Any]:
     configuration = reference.configuration if isinstance(reference.configuration, dict) else {}
     progress = reference.progress if isinstance(reference.progress, dict) else {}
@@ -52,6 +109,13 @@ def _job_row(reference: WorkspaceBacktestReference) -> dict[str, Any]:
         "period_start": configuration.get("start_date"),
         "period_end": configuration.get("end_date"),
     }
+
+
+def _where(reference: WorkspaceBacktestReference | None, run: dict[str, Any]) -> dict[str, Any]:
+    """A run's ``phase`` and ``sessions`` (#861), from its job record when there is one."""
+    progress = reference.progress if reference is not None else None
+    status = reference.status if reference is not None else run.get("status")
+    return {"phase": run_phase(status, progress), "sessions": run_sessions(progress)}
 
 
 def run_time(value: Any) -> float:
@@ -146,6 +210,8 @@ def list_workspace_backtest_runs(
             "spec_ir_content_hash": current,
             "revision_stale": bool(used and current and used != current),
             "is_shared": False,
+            "schedule": run_schedule(reference.strategy_snapshot if reference is not None else None),
+            **_where(reference, run),
         })
     if term:
         enriched = [run for run in enriched if _matches(run, term)]

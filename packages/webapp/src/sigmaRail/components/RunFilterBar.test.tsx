@@ -11,6 +11,12 @@ beforeAll(() => {
 });
 
 describe("Backtests filters (#553)", () => {
+  it("says the runs are loading, not 0 / 0 runs, before the list answers (#874 live check)", () => {
+    render(<RunFilterBar filters={INITIAL_RUN_FILTERS} onChange={() => undefined} runs={[]} filteredCount={0} loading />);
+    expect(screen.getByTestId("run-count-loading")).toHaveTextContent("Loading runs…");
+    expect(screen.queryByText(/0 \/ 0 runs/)).toBeNull();
+  });
+
   it("names filters by what they do and keeps Strategy outside the folded filters", () => {
     render(
       <RunFilterBar

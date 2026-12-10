@@ -201,7 +201,7 @@ export function specTeachingFromAuthoring(authoring: V3Authoring): SpecTeaching 
     group_fields?: { suffix_text?: Record<string, SpecText> };
     risk_mode_text?: Record<string, SpecText>;
   };
-  const modelFields = (["allocation", "schedule", "param", "rule"] as const).flatMap((model) =>
+  const modelFields = (["allocation", "schedule", "param", "rule", "run"] as const).flatMap((model) =>
     (authoring[model]?.fields ?? [])
       .filter((f) => f.title || f.meaning)
       // "text" says nothing a reader needs on a setting, so it isn't shown (#688 review).

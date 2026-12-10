@@ -1,7 +1,8 @@
 """Five-slot runtime for strategy document version 3 (design section 4.6).
 
 ``StrategyRuntime.decide`` is the LEAN harness's ``decide(context)`` hook. Each session
-it runs, on data through D-1 (ADR 0015):
+it runs, on data through D-1 under Trade at the open (``before_open``, ADR 0015), or on
+data through D itself under Trade at the close (``at_close``, ADR 0096):
 
 1. **Universe** rules on each captured query row: ``include`` / ``exclude``.
 2. **Alpha** rules on each member and each holding: ``insight``. An insight is terminal:
@@ -13,10 +14,14 @@ it runs, on data through D-1 (ADR 0015):
 4. **Risk** rules on each open position: ``exit_fraction``, ``set_stop``, ``cooldown``,
    ``pause_entries``. An ``exit_fraction`` scales the Portfolio target (ADR 0081). Stops a decision sets are
    visible to that decision's Risk rules: when ``set_stop`` changes a position's stop, the
-   Risk rules that have not matched yet run again on the new stop. So a stop set at the
-   first decision after a fill is checked against the fill session's close in that
-   decision, and breached, exits at the next session (ADR 0015 ``decision_time``). Each
-   rule matches at most once per decision, so each effect applies once.
+   Risk rules that have not matched yet run again on the new stop, in a further pass of
+   the same decision against the same data-date close. So a stop set at the first decision
+   after a fill is checked in that decision. Under ``before_open`` that decision reads the
+   fill session's close, and a breach exits at the next session (ADR 0015
+   ``decision_time``). Under ``at_close`` the fill is at its own decision session's close,
+   so the first decision after it is the next session's and reads that session's close;
+   with a market-at-close rule a breach exits at that same close (ADR 0096). Each rule
+   matches at most once per decision, so each effect applies once.
 5. **Execution** rules on each target that differs from holdings: ``order``. A target
    that no Execution rule matches makes the run fail (ADR 0006: not runnable).
 
@@ -53,13 +58,14 @@ import math
 from dataclasses import asdict, dataclass, field
 from datetime import date
 from decimal import ROUND_FLOOR, Decimal
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
-from sigmarail_spec.document import MARKET_FIELDS, StrategyDocument, load_document, param_values, reads_market
+from sigmarail_spec.document import StrategyDocument, load_document, param_values, reads_market
 from sigmarail_spec.lang import Ref, is_unknown
 from sigmarail_spec.rules import OnceState, RuleContext, RuleSet, RuleTrace
 from sigmarail_spec.rules import effects as fx
 
+from . import universe_step
 from .allocation import AllocationConfig, Desired, allocate
 from .decision import DecisionContext, Fill, OrderIntent, whole_shares
 from .state_store import STATE_KIND, STATE_VERSION, ReconciliationError, book_from_json, book_to_json
@@ -170,8 +176,13 @@ class StrategyRuntime:
 
     # ----- live state (ADR 0012, #224) --------------------------------------------------
 
-    def snapshot(self) -> dict[str, Any]:
-        """The runtime's state as JSON: what a live deployment persists after each decision and fill."""
+    def snapshot(self, fills_since_decision: Sequence[Fill] = ()) -> dict[str, Any]:
+        """The runtime's state as JSON: what a live deployment persists after each decision and fill.
+
+        ``fills_since_decision`` are the fills LEAN reported since the last decision, which the
+        adapter holds until the next one. They are kept with the fills of skipped decisions, so
+        a restart before the next decision still counts their closed trades (ADR 0091 rule 3).
+        """
         return {
             "kind": STATE_KIND,
             "version": STATE_VERSION,
@@ -184,6 +195,7 @@ class StrategyRuntime:
                 "state": self.regime.state, "consecutive_on": self.regime.consecutive_on,
                 "consecutive_off": self.regime.consecutive_off},
             # Not the seen order ids: a new LEAN process numbers its orders from 1 again.
+            "fills": [_fill_to_json(f) for f in (*self._held_fills, *fills_since_decision)],
         }
 
     def restore(self, snapshot: Mapping[str, Any]) -> None:
@@ -208,6 +220,9 @@ class StrategyRuntime:
             self.regime.state = bool(regime["state"])
             self.regime.consecutive_on = int(regime["consecutive_on"])
             self.regime.consecutive_off = int(regime["consecutive_off"])
+        # The fills no decision has counted yet: the next decision counts them first. A state
+        # saved before fills were persisted has none, as before.
+        self._held_fills = [_fill_from_json(f) for f in snapshot.get("fills") or ()]
         self._seen_orders = set()
         self._verify_after_restore = True
 
@@ -264,12 +279,11 @@ class StrategyRuntime:
         self.book.begin_decision(context.session)
         param_ns = {("param", k): v for k, v in self.params.items()}
         market = self.capture.market_row(context.data_through)
-        common = {**param_ns, **{("mkt", f.name): (market or {}).get(f.name) for f in MARKET_FIELDS}}
+        regime = None
         if self.regime is not None:
-            score, on = self.regime.update(market)
-            common[("regime", "score")] = score
-            common[("regime", "on")] = on
+            regime = score, on = self.regime.update(market)
             record["regime"] = {"score": score, "on": on, "market_row": market is not None}
+        common = universe_step.common_values(self.params, market, regime)
         rows = self.capture.rows(context.data_through)
         if rows is None:
             record["skipped"] = f"no captured universe for {context.data_through.isoformat()}"
@@ -280,19 +294,21 @@ class StrategyRuntime:
         row_values: dict[str, dict[tuple[str, str], Any]] = {}
         members: list[str] = []
         record["universe"] = []
-        for row in rows:
-            symbol = str(row["ticker"])
-            values = self._row_ns(row, in_universe=True)
+        # The Universe step is shared with the after-rules preview (ADR 0097 rule 1).
+        outcomes, self.once["universe"] = universe_step.run_universe(
+            self.slots["universe"], self.doc.universe.query.fields, rows, common, self.once["universe"])
+        for row, outcome in zip(rows, outcomes, strict=True):
+            symbol, values, trace, included = outcome.symbol, outcome.values, outcome.trace, outcome.included
             row_values[symbol] = values
-            trace = self._run("universe", symbol, {**values, **common})
-            kinds = {e.kind for e in trace.effects}
-            included = "include" in kinds and "exclude" not in kinds
             if included:
                 members.append(symbol)
             else:
                 # A row the Universe rules leave out is not a member, like one the filter dropped.
                 row_values[symbol] = self._row_ns(row, in_universe=False)
-            record["universe"].append(self._trace_json("universe", trace, values, included=included))
+            # ADR 0061 rule 1 (amended, #805): row values only for the rows the record keeps,
+            # members and rows a rule matched, so the record grows with what it explains.
+            kept = included or any(r.status == "matched" for r in trace.rules)
+            record["universe"].append(self._trace_json("universe", trace, values, rows=kept, included=included))
         for symbol in self.book.positions:
             if symbol not in row_values:
                 other = self.capture.other(context.data_through, symbol)
@@ -580,29 +596,31 @@ class StrategyRuntime:
         raise NotRunnable(f"{symbol}: Risk stops did not settle after {self._risk_pass_limit} passes")
 
     def _trace_json(self, slot: str, trace: RuleTrace, values: Mapping[tuple[str, str], Any],
-                    **extra: Any) -> dict[str, Any]:
-        """A rule trace as JSON, with the state values each evaluated condition read (ADR 0061 rule 1).
+                    *, rows: bool = True, **extra: Any) -> dict[str, Any]:
+        """A rule trace as JSON, with the values each evaluated condition read (ADR 0061 rule 1).
 
         ``read`` maps each state path (``pos``, ``acct``, ``cand``, ``sym``, ``grp``, ``order``)
-        that a rule's condition references to the value it saw; ``null`` is unknown. Skipped
-        rules evaluated nothing and carry none. Row, market, regime and parameter values are
-        not copied: the capture and the session record hold them.
+        and each ``row`` field that a rule's condition references to the value it saw; ``null``
+        is unknown. Only the fields a condition names are copied, never the whole row; with
+        ``rows`` false (a Universe row the record doesn't keep) none are. Skipped rules
+        evaluated nothing and carry none. Market, regime and parameter values are not copied.
         """
         out = _trace_json(trace, **extra)
         for rule in out["rules"]:
             if rule["status"] == "skipped":
                 continue
-            paths = self._state_reads(slot, rule["id"])
+            paths = [(ns, name) for ns, name in self._condition_reads(slot, rule["id"]) if rows or ns != "row"]
             if paths:
                 rule["read"] = {f"{ns}.{name}": _json_value(values.get((ns, name))) for ns, name in paths}
         return out
 
-    def _state_reads(self, slot: str, rule_id: str) -> tuple[tuple[str, str], ...]:
+    def _condition_reads(self, slot: str, rule_id: str) -> tuple[tuple[str, str], ...]:
+        """The state paths and ``row`` fields a rule's condition reads, in first-seen order."""
         key = (slot, rule_id)
         paths = self._reads.get(key)
         if paths is None:
             rule = next(r for r in self.slots[slot].rules if r.id == rule_id)
-            paths = self._reads[key] = _state_refs(rule.when)
+            paths = self._reads[key] = _state_refs(rule.when, also=("row",))
         return paths
 
     def _shadowed(self, slot: str, trace: RuleTrace, values: dict[tuple[str, str], Any]) -> list[str]:
@@ -629,9 +647,7 @@ class StrategyRuntime:
         return trace
 
     def _row_ns(self, row: Mapping[str, Any] | None, *, in_universe: bool) -> dict[tuple[str, str], Any]:
-        values = {("row", f): (row.get(f) if row is not None else None) for f in self.doc.universe.query.fields}
-        values[("row", "in_universe")] = in_universe
-        return values
+        return universe_step.row_values(self.doc.universe.query.fields, row, in_universe=in_universe)
 
     def _group_facts(self, held: list[str], row_values: Mapping[str, Mapping[tuple[str, str], Any]]):
         """``grp`` values for Portfolio and Risk (ADR 0045), as a function of the symbol.
@@ -853,6 +869,16 @@ def _rescaled(order: fx.Order, ratio: float | None) -> fx.Order:
                              for name in ("limit", "stop", "attach_stop") if getattr(order, name) is not None})
 
 
+def _fill_to_json(fill: Fill) -> dict[str, Any]:
+    return {"order_id": fill.order_id, "symbol": fill.symbol, "quantity": fill.quantity,
+            "price": fill.price, "fee": fill.fee, "session": fill.session.isoformat()}
+
+
+def _fill_from_json(item: Mapping[str, Any]) -> Fill:
+    return Fill(order_id=int(item["order_id"]), symbol=str(item["symbol"]), quantity=int(item["quantity"]),
+                price=float(item["price"]), fee=float(item["fee"]), session=date.fromisoformat(item["session"]))
+
+
 def _order_result(order) -> dict[str, Any]:
     result = {"order_id": order.order_id, "symbol": order.symbol, "quantity": order.quantity,
               "status": order.status}
@@ -869,13 +895,13 @@ _OPTIONAL_DECISION_KEYS = ("held", "requested", "limit", "group")
 _STATE_NAMESPACES = frozenset({"pos", "acct", "cand", "sym", "grp", "order"})
 
 
-def _state_refs(expr) -> tuple[tuple[str, str], ...]:
-    """The state paths ``expr`` references, in first-seen order."""
+def _state_refs(expr, *, also: tuple[str, ...] = ()) -> tuple[tuple[str, str], ...]:
+    """The state paths ``expr`` references (and those in the ``also`` namespaces), in first-seen order."""
     found: dict[tuple[str, str], None] = {}
 
     def walk(node) -> None:
         if isinstance(node, Ref):
-            if node.ns in _STATE_NAMESPACES:
+            if node.ns in _STATE_NAMESPACES or node.ns in also:
                 found.setdefault((node.ns, node.field), None)
             return
         for _, child in node.children():

@@ -203,3 +203,42 @@ class ManageCookiesMiddleware:
                 response.delete_cookie(cookie, samesite=cookie_samesite)
 
         return response
+
+
+class SlowRequestLogMiddleware:
+    """Log each request that takes longer than ``SLOW_REQUEST_SECONDS`` (default 10), with its path
+    and, for GraphQL, its operation name (#882). Uvicorn's access log has no durations."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+        self.threshold = float(os.environ.get("SLOW_REQUEST_SECONDS", "10"))
+
+    def __call__(self, request):
+        started = time.monotonic()
+        # Read before the view does: a view that reads the body as a stream leaves none to read after.
+        operation = _graphql_operation(request)
+        response = self.get_response(request)
+        elapsed = time.monotonic() - started
+        if elapsed >= self.threshold:
+            import logging
+
+            logging.getLogger("slow_requests").warning(
+                "slow request %.1fs %s %s %s status=%s",
+                elapsed, request.method, request.path, operation, getattr(response, "status_code", "?"),
+            )
+        return response
+
+
+def _graphql_operation(request) -> str:
+    """The GraphQL operation name of a small JSON POST, or an empty string."""
+    if request.method != "POST" or "graphql" not in request.path:
+        return ""
+    try:
+        import json
+
+        if int(request.META.get("CONTENT_LENGTH") or 0) > 1_000_000:
+            return ""
+        body = request.body
+        return f"op={json.loads(body).get('operationName') or ''}"
+    except Exception:
+        return ""

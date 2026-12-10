@@ -1,3 +1,4 @@
+import type { OrderEventWithCosts } from "../../lib/costWords";
 /**
  * What a version 3 run's slot tabs show, read from runFacts rows (ADR 0061 rule 4, issue #330).
  *
@@ -341,7 +342,14 @@ export function noRiskRules(rows: SlotRow[]): boolean {
 
 /** A skipped session's recorded reason, or that none was recorded (#566). */
 export function skippedReason(skipped: string): string {
-  return skipped.trim() ? skipped.trim() : "reason not recorded";
+  const text = skipped.trim();
+  if (!text) return "reason not recorded";
+  // The runtime's words for a data date with no captured universe rows (#871).
+  const noUniverse = /^no captured universe for (\S+)$/.exec(text);
+  if (noUniverse) {
+    return `the run had no universe rows for ${noUniverse[1]}, so there was nothing to choose from. This usually means that day's data wasn't loaded when the run was set up; a run ending a day earlier avoids it`;
+  }
+  return text;
 }
 
 // -- Execution --------------------------------------------------------------------------------
@@ -363,6 +371,8 @@ export type OrderRecord = {
   attach_stop?: number;
   expired?: boolean;
   entry_order_id?: number | null;
+  /** Each fill, with its costs block when the run recorded one (ADR 0046, #865). */
+  events?: OrderEventWithCosts[] | null;
 };
 
 /** An order Execution decided to place (OrderIntent). */

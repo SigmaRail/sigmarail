@@ -154,7 +154,7 @@ def test_live_mode_passes_the_brokers_open_orders_and_saves_the_state_after_a_de
     saved = {}
     algorithm.ObjectStore = SimpleNamespace(Save=lambda key, text: saved.__setitem__(key, text))
     algorithm._state_key = "sigmarail/v3-state/dep-1.json"
-    algorithm._runtime = SimpleNamespace(records=[], snapshot=lambda: {"kind": "sigmarail.v3_runtime_state", "book": {}})
+    algorithm._runtime = SimpleNamespace(records=[], snapshot=lambda fills=(): {"kind": "sigmarail.v3_runtime_state", "book": {}})
 
     algorithm._decide_session()
 
@@ -219,3 +219,86 @@ def test_with_a_stop_an_unexplained_increase_still_halts():
     doc = _pyramid_doc(max_entries=1, max_exposure=0.95, risk=[SET_STOP])
     with pytest.raises(ReconciliationError, match="SPY: the broker holds"):
         _run(doc, restart_after=2, broker_edit=lambda qty: qty + 10)
+
+
+# --- #804: fills between decisions survive a restart (ADR 0012, ADR 0091 rule 3) ------------
+
+from sigmarail_lab.v3.decision import Fill  # noqa: E402
+from tests.test_v3_runtime_facts import D, Run  # noqa: E402
+
+
+def _restarted(run, fills_since_decision=()):
+    stored = json.loads(json.dumps(run.rt.snapshot(fills_since_decision)))  # what the store keeps
+    again = Run([D[2], D[3], D[4], D[5]])
+    again.rt.restore(stored)
+    return again
+
+
+def test_a_restart_between_a_fill_and_the_next_decision_keeps_the_trades_result():
+    straight = Run([D[2], D[3], D[4], D[5]])
+    straight.decide(D[3], D[2])
+    straight.decide(D[4], D[3], closes={"SPY": 99.0}, fills=[("SPY", 20, 100.0, 1.0), ("SPY", -20, 103.0, 1.0)])
+
+    run = Run([D[2], D[3], D[4], D[5]])
+    run.decide(D[3], D[2])
+    # The buy and the sale fill, then the deployment restarts before its next decision.
+    reported = (Fill(1, "SPY", 20, 100.0, 1.0, D[3]), Fill(2, "SPY", -20, 103.0, 1.0, D[3]))
+    run = _restarted(run, reported)
+    # The new process reports no fills of its own: the stored ones are the trade.
+    run.decide(D[4], D[3], closes={"SPY": 99.0})
+
+    assert run.rt.records[-1]["closed_trades"] == straight.rt.records[-1]["closed_trades"] == [
+        {"symbol": "SPY", "session": "2024-12-03", "pnl": 58.0, "return": 0.029}]
+    assert run.read("acct", "loss_streak") == 0
+    assert run.rt.snapshot()["fills"] == []  # counted once, then cleared
+
+
+def test_the_fills_of_a_skipped_decision_survive_a_restart():
+    run = Run([D[2], D[3], D[4], D[5]])
+    run.decide(D[3], D[2])
+    # A second decision on the same data date is skipped; it holds the fills it was given.
+    run.decide(D[3], D[2], fills=[("SPY", 20, 100.0, 1.0)])
+    later = Fill(5, "SPY", -20, 97.0, 1.0, D[3])
+    stored = run.rt.snapshot((later,))
+    assert [f["quantity"] for f in stored["fills"]] == [20, -20]
+    run = _restarted(run, (later,))
+    run.decide(D[4], D[3], closes={"SPY": 97.0})
+    assert run.rt.records[-1]["closed_trades"] == [
+        {"symbol": "SPY", "session": "2024-12-03", "pnl": -62.0, "return": -0.031}]
+    assert run.read("acct", "loss_streak") == 1
+
+
+def test_a_state_stored_before_fills_were_persisted_restores_with_none():
+    run = Run([D[2], D[3], D[4], D[5]])
+    run.decide(D[3], D[2])
+    stored = run.rt.snapshot()
+    del stored["fills"]
+    again = Run([D[2], D[3], D[4], D[5]])
+    again.rt.restore(stored)
+    assert again.rt.snapshot()["fills"] == []
+
+
+def test_live_mode_saves_the_state_after_each_fill(harness):  # noqa: F811
+    bars = {"AAA": Bar(date(2025, 6, 3), 50.0, 51.0, 49.0, 50.0, 1e5)}
+    algorithm = _algorithm(harness, bars)
+    algorithm.LiveMode = True
+    saved = []
+    algorithm.ObjectStore = SimpleNamespace(Save=lambda key, text: saved.append((key, json.loads(text))))
+    algorithm._state_key = "sigmarail/v3-state/dep-1.json"
+    algorithm._runtime = SimpleNamespace(
+        records=[], snapshot=lambda fills=(): {"fills": [(f.symbol, f.quantity, f.price) for f in fills]})
+    algorithm._fills_since_decision = []
+    algorithm._count_record_bytes = lambda *items: None
+    algorithm._orders = {7: {"order_id": 7, "symbol": "AAA", "quantity": 10, "order_type": "market",
+                             "status": "submitted", "submitted_for": "2025-06-03", "tag": "p_entry",
+                             "fill_price": None, "fill_quantity": 0, "fees": 0.0, "events": []}}
+
+    def event(status, quantity):
+        return SimpleNamespace(OrderId=7, Symbol="sym-AAA", Status=status, FillQuantity=quantity,
+                               FillPrice=50.5 if quantity else 0.0, Message="",
+                               OrderFee=SimpleNamespace(Value=SimpleNamespace(Amount=1.0 if quantity else 0.0)))
+
+    algorithm.OnOrderEvent(event(harness.OrderStatus.Submitted, 0))
+    assert saved == []  # no fill, nothing new to keep
+    algorithm.OnOrderEvent(event(harness.OrderStatus.Filled, 10))
+    assert saved == [("sigmarail/v3-state/dep-1.json", {"fills": [["AAA", 10, 50.5]]})]

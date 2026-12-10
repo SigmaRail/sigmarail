@@ -5,7 +5,8 @@ the broker is authoritative for positions and open orders, and the fields only t
 knows are restored from the persisted state: entry prices and dates, setups, stops, highs
 and lows, ADR 0044's entries, ADR 0092's trims and entry sizes, ADR 0091's open trades,
 results, streak and anchoring equities, cooldowns, exit history, the equity peak and pause, the
-``once`` rules that fired, live insights and the regime's confirmation counts.
+``once`` rules that fired, live insights, the regime's confirmation counts and the fills no
+decision has counted yet (#804).
 
 :func:`book_to_json` and :func:`book_from_json` round-trip a :class:`StateBook` exactly;
 ``StrategyRuntime.snapshot`` and ``restore`` add the runtime's own state around it.

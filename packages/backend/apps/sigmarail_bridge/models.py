@@ -6,6 +6,8 @@ from django.core.exceptions import ValidationError
 
 from common.models import TenantDependentModelMixin, TimestampedMixin
 
+from .fields import DocumentJSONField
+
 
 class WorkspaceOwnedModelMixin(TenantDependentModelMixin):
     """Require an explicit tenant for persisted workspace-owned records."""
@@ -66,7 +68,7 @@ class WorkspaceStrategyReference(TenantDependentModelMixin, TimestampedMixin):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     ir_id = models.CharField(max_length=255, unique=True)
     title = models.CharField(max_length=255, blank=True, default="")
-    spec = models.JSONField(null=True, blank=True)
+    spec = DocumentJSONField(null=True, blank=True)
     pipeline_document = models.JSONField(null=True, blank=True)
     notes = models.TextField(blank=True, default="")
     category = models.CharField(max_length=80, blank=True, default="")
@@ -126,7 +128,7 @@ class StrategyRevision(models.Model):
     )
     content_hash = models.CharField(max_length=64)
     title = models.CharField(max_length=255, blank=True, default="")
-    document = models.JSONField()
+    document = DocumentJSONField()
     source = models.CharField(max_length=16, choices=SOURCES)
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
@@ -203,7 +205,7 @@ class WorkspaceBacktestReference(WorkspaceOwnedModelMixin, TimestampedMixin):
     run_id = models.CharField(max_length=255, unique=True, null=True, blank=True)
     ir_id = models.CharField(max_length=255)
     strategy_content_hash = models.CharField(max_length=64, blank=True, default="")
-    strategy_snapshot = models.JSONField(null=True, blank=True)
+    strategy_snapshot = DocumentJSONField(null=True, blank=True)
     configuration = models.JSONField(default=dict, blank=True)
     status = models.CharField(max_length=24, default="pending")
     progress = models.JSONField(default=dict, blank=True)
@@ -230,7 +232,7 @@ class WorkspaceOptimizerReference(WorkspaceOwnedModelMixin, TimestampedMixin):
     session_id = models.CharField(max_length=255, unique=True)
     base_ir_id = models.CharField(max_length=255)
     base_strategy_content_hash = models.CharField(max_length=64, blank=True, default="")
-    strategy_snapshot = models.JSONField(null=True, blank=True)
+    strategy_snapshot = DocumentJSONField(null=True, blank=True)
     configuration = models.JSONField(default=dict, blank=True)
     status = models.CharField(max_length=24, default="pending")
     result_summary = models.JSONField(null=True, blank=True)
@@ -255,7 +257,7 @@ class WorkspaceDeploymentReference(WorkspaceOwnedModelMixin, TimestampedMixin):
     deployment_id = models.CharField(max_length=255, unique=True)
     ir_id = models.CharField(max_length=255)
     strategy_content_hash = models.CharField(max_length=64, blank=True, default="")
-    strategy_snapshot = models.JSONField(null=True, blank=True)
+    strategy_snapshot = DocumentJSONField(null=True, blank=True)
     approval_run_id = models.CharField(max_length=255, blank=True, default="")
     configuration = models.JSONField(default=dict, blank=True)
     status = models.CharField(max_length=24, default="pending")

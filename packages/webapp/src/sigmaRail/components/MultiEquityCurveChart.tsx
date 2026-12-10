@@ -21,9 +21,12 @@ function truncateId(id: string, head = 6, tail = 4): string {
 
 export function MultiEquityCurveChart({
   runs,
-  title = "Multi-Run Normalized Equity Overlay (Base 100)",
+  labels = {},
+  title = "Equity of each run, starting at 100",
 }: {
   runs: MultiRunCompareRunItem[];
+  /** Each run's name in the legend, by run id (#868); the id fragment only when there is none. */
+  labels?: Record<string, string>;
   title?: string;
 }) {
   const seriesData = useMemo(() => {
@@ -109,13 +112,13 @@ export function MultiEquityCurveChart({
         </h4>
         <div className="flex flex-wrap items-center gap-3 text-[11px]">
           {seriesData.paths.map((p) => (
-            <div key={p.run.run_id} className="flex items-center gap-1.5 font-mono">
+            <div key={p.run.run_id} className="flex items-center gap-1.5">
               <span
                 className="inline-block h-2.5 w-2.5 rounded-full"
                 style={{ backgroundColor: p.color.hex }}
               />
-              <span className="font-semibold text-ink">
-                {truncateId(p.run.run_id)}
+              <span className="font-semibold text-ink" title={`Run ${p.run.run_id}`}>
+                {labels[p.run.run_id] ?? truncateId(p.run.run_id)}
               </span>
               {p.run.metrics.total_return != null ? (
                 <span className={p.run.metrics.total_return >= 0 ? "text-emerald-400" : "text-rose-400"}>

@@ -181,7 +181,7 @@ export function BacktestRunSetupDialog({
           <fieldset className="space-y-1">
             <legend className="text-[11px] font-bold uppercase text-ink-muted">Trading costs (required; 0 for none)</legend>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {RUN_COST_FIELDS.map(({ key, label, max, step }) => (
+              {RUN_COST_FIELDS.map(({ key, label, max, step, example }) => (
                 <label key={key} className="block min-w-0 space-y-1 text-xs font-medium">
                   <span>{label}</span>
                   <Input
@@ -190,6 +190,7 @@ export function BacktestRunSetupDialog({
                     min={0}
                     max={max}
                     step={step}
+                    placeholder={`e.g. ${example}`}
                     className="h-9 w-full min-w-0 px-2.5 py-1.5 text-xs font-mono"
                     value={costs[key]}
                     onChange={(e) => {

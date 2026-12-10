@@ -36,6 +36,7 @@ from .models import (
 )
 from .in_process_api import InProcessDispatchError, dispatch_api_request
 from . import promotion_gate, stored_screens, strategy_store
+from .backtest_runs import run_phase, run_schedule, run_sessions
 
 logger = logging.getLogger(__name__)
 
@@ -674,6 +675,9 @@ class DomainAPIRouteView(APIView):
                     "result_summary": job.result_summary,
                     "lean_output_path": progress.get("lean_output_path", ""),
                     "is_shared": False,
+                    "schedule": run_schedule(job.strategy_snapshot),
+                    "phase": run_phase(job.status, progress),
+                    "sessions": run_sessions(progress),
                 })
             return Response({"jobs": records, "count": len(records)})
 
@@ -700,6 +704,9 @@ class DomainAPIRouteView(APIView):
                 "strategy_content_hash": job.strategy_content_hash,
                 "result_summary": job.result_summary,
                 "is_shared": False,
+                "schedule": run_schedule(job.strategy_snapshot),
+                "phase": run_phase(job.status, progress),
+                "sessions": run_sessions(progress),
             })
 
         if request.method == "GET" and (head_match := re.fullmatch(r"backtests/specs/([^/]+)/head", path)):

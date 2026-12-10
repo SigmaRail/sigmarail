@@ -43,6 +43,11 @@ from sigmarail_lab.v3.run_package import (
 DECISION_MINUTES_BEFORE_OPEN = 30
 SESSIONS_ARTIFACT = "sigmarail-v3-sessions.json"
 ARTIFACT_KIND = "sigmarail.v3.sessions"
+#: #861: the simulation's progress, rewritten as each session is recorded, for the worker to read.
+PROGRESS_ARTIFACT = "sigmarail-progress.json"
+PROGRESS_KIND = "sigmarail.v3.progress"
+#: LEAN's results folder, which the worker mounts as the run's output; progress is written only there.
+RESULTS_DIR = Path("/Results")
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -132,10 +137,17 @@ def _daily_fill_model(algorithm, market=False):
                 return algorithm._with_costs(asset, order, algorithm._close_fill(asset, order))
             return EquityFillModel.MarketOnCloseFill(self, asset, order)
 
-        if market:
-            # ADR 0046: expression costs cap and price every fill, market-on-open orders too.
-            def MarketOnOpenFill(self, asset, order):
-                return algorithm._with_costs(asset, order, EquityFillModel.MarketOnOpenFill(self, asset, order))
+        def MarketOnOpenFill(self, asset, order):
+            event = EquityFillModel.MarketOnOpenFill(self, asset, order)
+            if market:
+                # ADR 0046: expression costs cap and price every fill, market-on-open orders too.
+                return algorithm._with_costs(asset, order, event)
+            # #865: LEAN's model added its slippage to the open; the same model gives it back.
+            if event.FillQuantity:
+                slip = float(asset.SlippageModel.GetSlippageApproximation(asset, order))
+                algorithm._note_stated_slippage(order, event, float(event.FillPrice) - slip if order.Quantity > 0
+                                                else float(event.FillPrice) + slip)
+            return event
 
     return SigmaRailDailyFillModel()
 
@@ -437,7 +449,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if getattr(self, "_state_key", None) is not None:
             # The orders this decision records as pending are in the state: after a restart,
             # their fills explain the broker's positions (ADR 0012).
-            self.ObjectStore.Save(self._state_key, json.dumps(self._runtime.snapshot(), sort_keys=True))
+            self._save_state()
         record.update(
             {
                 "skipped": False,
@@ -865,6 +877,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         event.FillQuantity = quantity
         event.FillPrice = _capped_at_limit(record, order, fill.price + slip if order.Quantity > 0 else fill.price - slip)
         event.Message = (ASSUMED_FILL if fill.assumed else "SigmaRail fill: ") + fill.reason
+        self._note_stated_slippage(order, event, fill.price)
         return event
 
     def _close_fill(self, asset, order):
@@ -884,7 +897,30 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         event.FillQuantity = int(order.Quantity)
         event.FillPrice = close + slip if order.Quantity > 0 else close - slip
         event.Message = "SigmaRail fill: market on close at the decision session's close"
+        self._note_stated_slippage(order, event, close)
         return event
+
+    def _save_state(self):
+        """Persist the runtime's live state with the fills no decision has counted yet."""
+        fills = tuple(getattr(self, "_fills_since_decision", ()))
+        self.ObjectStore.Save(self._state_key, json.dumps(self._runtime.snapshot(fills), sort_keys=True))
+
+    def _note_stated_slippage(self, order, event, before):
+        """#865: the costs block of a fill under version 1 costs, as expression costs record it
+        (ADR 0046): the slippage in dollars is the fill price's distance from ``before``, the
+        price before slippage, times the shares; the commission is the fee model's for the
+        order. Expression costs record their own in ``_with_costs``."""
+        costs = getattr(getattr(getattr(self, "_package", None), "run_spec", None), "costs", None)
+        if costs is None or not hasattr(costs, "commission") or not event.FillQuantity:
+            return
+        fraction = float(getattr(costs, "slippage_fraction", 0.0) or 0.0)
+        self._fill_costs = getattr(self, "_fill_costs", {})
+        self._fill_costs[int(order.Id)] = {
+            "slippage_bps": fraction * 10000,
+            "slippage": abs(float(event.FillPrice) - float(before)) * abs(int(event.FillQuantity)),
+            "commission": float(costs.commission(abs(int(order.Quantity)))),
+            "fees": 0.0,
+        }
 
     def _judge(self, record, order, session, bar):
         kind = record.get("order_type")
@@ -904,7 +940,14 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if kind == "stop_day":
             return daily_fills.buy_stop(float(order.StopPrice), bar)
         if kind == "stop_limit_day":
-            return daily_fills.buy_stop_limit(float(order.StopPrice), float(order.LimitPrice), bar)
+            stop, limit = float(order.StopPrice), float(order.LimitPrice)
+            miss = daily_fills.stop_limit_miss(stop, limit, bar)
+            if miss is not None:
+                # #815: why it didn't fill, read from the session's bar, for the record.
+                record["unfilled"] = {"session": session, "outcome": miss[0], "reason": miss[1],
+                                      "open": bar.open, "high": bar.high, "stop": stop, "limit": limit}
+                return None
+            return daily_fills.buy_stop_limit(stop, limit, bar)
         if kind == "limit_day":
             side = "buy" if order.Quantity > 0 else "sell"
             protective = getattr(self, "_protective", {}).get(ticker)
@@ -1080,6 +1123,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._fills_since_decision.append(Fill(
                 order_id=order_id, symbol=record["symbol"], quantity=fill_quantity,
                 price=float(order_event.FillPrice), fee=fee, session=executed_at.date()))
+            if getattr(self, "_state_key", None) is not None:
+                # ADR 0012: live state persists after each fill as well as each decision, so a
+                # restart before the next decision still counts this fill's trade (#804).
+                self._save_state()
         if fill_quantity and message.startswith(ASSUMED_FILL):
             # ADR 0028 rule 4: the bar couldn't say whether this fill happened.
             record["assumed_fill"] = True
@@ -1229,6 +1276,28 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             }
         )
         self._count_record_bytes(self._sessions[-1])
+        self._write_progress()
+
+    def _write_progress(self):
+        """#861: the session just recorded, out of the run's sessions, in a small file the worker
+        reads while the run goes on. Written whole and renamed into place, so a reader never sees
+        half a file; only when the count of recorded sessions changes."""
+        done = len(self._sessions)
+        if done == getattr(self, "_progress_written", None):
+            return
+        output = RESULTS_DIR
+        if not output.is_dir():
+            return  # not under LEAN: nobody is waiting on it
+        progress = {"kind": PROGRESS_KIND, "version": 1, "session": self._sessions[-1]["session"],
+                    "sessions_done": done, "sessions_total": getattr(self, "_total_sessions", None),
+                    "decide": getattr(self, "_decide_mode", None)}
+        try:
+            partial = output / (PROGRESS_ARTIFACT + ".tmp")
+            partial.write_text(json.dumps(progress, separators=(",", ":")), encoding="utf-8")
+            partial.replace(output / PROGRESS_ARTIFACT)
+        except OSError:
+            return  # progress is for the display; the run goes on without it
+        self._progress_written = done
 
     def _rerecord_session(self):
         """Record the session again after the decision at its close and its market-on-close

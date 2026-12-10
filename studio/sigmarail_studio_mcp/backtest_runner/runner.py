@@ -334,7 +334,7 @@ def _v3_capture_progress(job_id: str, extra_env: dict[str, str] | None, started_
             job_id, status="running", runner_id=_runner_id(), stage="capture",
             capture_phase=phase, capture_dates_done=done, capture_dates_total=total,
             started_at=started_at, last_heartbeat=datetime.utcnow(),
-            last_log_line=f"Capturing Universe rows ({phase}): {done} of {total} decision dates",
+            last_log_line=_capture_progress_line(phase, done, total),
         )
         if accepted:
             return
@@ -349,8 +349,11 @@ def _v3_capture_progress(job_id: str, extra_env: dict[str, str] | None, started_
     return report
 
 
-def _update_postgres_job(job_id: str, *, status: str, **telemetry: Any) -> bool:
-    """Update AppTension's authoritative job record for pinned strategy runs."""
+def _update_postgres_job(job_id: str, *, status: str, merge_progress: bool = False, **telemetry: Any) -> bool:
+    """Update AppTension's authoritative job record for pinned strategy runs.
+
+    Each update replaces the job's ``progress``; with ``merge_progress`` the given keys are
+    laid over the stored ones instead, so what the update doesn't restate is kept."""
     try:
         import django
         from django.utils import timezone
@@ -366,6 +369,7 @@ def _update_postgres_job(job_id: str, *, status: str, **telemetry: Any) -> bool:
                 "estimated_remaining_seconds", "last_heartbeat", "last_log_line",
                 "started_at", "completed_at", "lean_output_path", "runner_id",
                 "stage", "capture_phase", "capture_dates_done", "capture_dates_total",
+                "sessions_done", "sessions_total",
             )
             if key in telemetry and telemetry[key] is not None
         }
@@ -390,6 +394,10 @@ def _update_postgres_job(job_id: str, *, status: str, **telemetry: Any) -> bool:
         if not allowed_current_statuses:
             return False
         jobs = WorkspaceBacktestReference.objects.filter(job_id=job_id)
+        if merge_progress and "progress" in updates:
+            current = jobs.values_list("progress", flat=True).first()
+            if isinstance(current, dict):
+                updates["progress"] = {**current, **updates["progress"]}
         updated = jobs.filter(status__in=allowed_current_statuses).update(**updates)
         if updated == 1:
             return True
@@ -482,6 +490,50 @@ def _parse_progress_from_log(
         return progress, sim_date_str, last_line
     except Exception:
         return 0.0, None, ""
+
+
+def _read_sim_progress(output_path: Path) -> dict[str, Any] | None:
+    """#861: the session a version 3 run is simulating, from the file its harness rewrites as
+    each session is recorded: ``{"sessions_done", "sessions_total", "session"}``. None before
+    the first session (LEAN still starting) and for runs whose harness writes none."""
+    try:
+        data = json.loads((output_path / v3_jobs.PROGRESS_ARTIFACT).read_text(encoding="utf-8"))
+        done, total, session = data["sessions_done"], data["sessions_total"], str(data["session"])
+        if not (isinstance(done, int) and isinstance(total, int) and total > 0):
+            return None
+        date.fromisoformat(session)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return {"sessions_done": min(done, total), "sessions_total": total, "session": session}
+
+
+#: What each capture phase reads, in plain words (#871); see sigmarail.v3_capture.
+CAPTURE_PHASE_TEXT = {"members": "Universe rows", "others": "rows for tickers outside the Universe"}
+
+
+def _capture_progress_line(phase: str, done: int, total: int) -> str:
+    """The status line while a run's data is captured, e.g. "Preparing data: Universe rows, 12 of 42 sessions"."""
+    what = CAPTURE_PHASE_TEXT.get(phase, "Universe rows")
+    return f"Preparing data: {what}, {done} of {total} sessions"
+
+
+def _status_line(sim: dict[str, Any] | None, log_line: str, *, writes_progress: bool) -> str:
+    """A running job's status line: the session progress for a harness that writes it (from
+    "Starting the LEAN engine" until its first session), otherwise LEAN's last log line."""
+    if writes_progress or sim is not None:
+        return _sim_progress_line(sim)
+    return log_line or _sim_progress_line(None)
+
+
+def _sim_progress_line(progress: dict[str, Any] | None) -> str:
+    """The plain status under the bar while LEAN runs; the raw log stays behind Live log (#861)."""
+    if progress is None:
+        return "Starting the LEAN engine"
+    if progress["sessions_done"] >= progress["sessions_total"]:
+        # LEAN still writes its results and shuts down after the last session.
+        return f"Simulated all {progress['sessions_total']} sessions; LEAN is finishing"
+    return (f"Simulating {progress['session']}, session {progress['sessions_done']} "
+            f"of {progress['sessions_total']}")
 
 
 def _insert_job_state(
@@ -736,6 +788,12 @@ def _engine_git_info(lean_root: Path) -> tuple[str, str]:
                 return sha, (branch or "local")
         except Exception:
             continue
+    # #862: the worker image has no .git; it carries the revision it was built from.
+    revision = os.environ.get("SIGMARAIL_BUILD_REVISION", "").strip()
+    if revision and revision != "unknown":
+        branch = os.environ.get("SIGMARAIL_BUILD_BRANCH", "").strip()
+        # An unrecorded branch is said so: an empty one would be stored as "local".
+        return revision[:12], (branch if branch and branch != "unknown" else "unknown")
     return "", ""
 
 
@@ -1252,6 +1310,7 @@ def run_job(
             if not _update_postgres_job(
                 job_id, status="running", runner_id=runner_id, started_at=started_at,
                 lean_output_path=str(output_path), last_heartbeat=started_at, stage="backtest",
+                last_log_line=_sim_progress_line(None),
             ):
                 raise RuntimeError(f"PostgreSQL backtest record was not found for job {job_id}")
         else:
@@ -1358,7 +1417,7 @@ def run_job(
             start_date=start_date, end_date=end_date, started_at=started_at, output_path=output_path,
             postgres_control=postgres_control, runner_id=runner_id, merged_env=merged_env,
             original_submitted_at=original_submitted_at, lean_project=lean_project, get_client=get_client,
-            paused=paused,
+            paused=paused, writes_progress=v3_package is not None,
         )
     finally:
         if watch is not None:
@@ -1406,6 +1465,20 @@ def run_job(
     else:
         final_status = "done" if succeeded else "failed"
         error_msg = "" if succeeded else f"lean exited rc={returncode}"
+
+    if postgres_control and not is_cancelled:
+        # #861: LEAN has exited; the results and the report are written now. The sessions the
+        # run simulated stay with the stage, so the bar doesn't fall back while it runs. The
+        # update merges, so a run without a progress file keeps its last sessions and percent.
+        sim = _read_sim_progress(output_path)
+        sim_fields = ({} if sim is None else
+                      {"sessions_done": sim["sessions_done"], "sessions_total": sim["sessions_total"],
+                       "current_sim_date": sim["session"],
+                       "progress_pct": round(sim["sessions_done"] / sim["sessions_total"], 4)})
+        _update_postgres_job(job_id, status="running", runner_id=runner_id, started_at=started_at,
+                             lean_output_path=str(output_path), last_heartbeat=datetime.utcnow(),
+                             stage="report", last_log_line="Building the report", merge_progress=True,
+                             **sim_fields)
 
     result_summary = None
     if succeeded and not is_cancelled:
@@ -1625,7 +1698,7 @@ def _take_docker_slot(
     if postgres_control:
         _update_postgres_job(job_id, status="running", runner_id=runner_id, started_at=started_at,
                              lean_output_path=str(output_path), last_heartbeat=datetime.utcnow(),
-                             stage="backtest")
+                             stage="backtest", last_log_line=_sim_progress_line(None))
     return owner
 
 
@@ -1633,12 +1706,14 @@ def _run_lean_process(
     cmd: list[str], *, lean_root: Path, log_path: Path, job_id: str, ir_id: str, start_date: str,
     end_date: str, started_at: datetime, output_path: Path, postgres_control: bool, runner_id: str,
     merged_env: dict[str, str], original_submitted_at: datetime, lean_project: str, get_client: Any,
-    paused: timedelta = timedelta(0),
+    paused: timedelta = timedelta(0), writes_progress: bool = False,
 ) -> int:
     """Run LEAN, report progress and stop it on cancellation; return its exit code.
 
     ``paused`` is time since ``started_at`` that was not run time (pulling the image, waiting
-    for the Docker slot); it is left out of elapsed and remaining time.
+    for the Docker slot); it is left out of elapsed and remaining time. ``writes_progress``:
+    the harness writes the session progress file (version 3, #861), and its status line is
+    read from that file; any other harness keeps its log line.
     """
     with open(log_path, "wb") as log_fh:
         proc = subprocess.Popen(
@@ -1655,6 +1730,13 @@ def _run_lean_process(
                     if proc.poll() is not None:
                         break
                     prog, sim_d, last_line = _parse_progress_from_log(log_path, start_date, end_date)
+                    sim = _read_sim_progress(output_path)
+                    if sim is not None:
+                        prog = round(sim["sessions_done"] / sim["sessions_total"], 4)
+                        sim_d = sim["session"]
+                    last_line = _status_line(sim, last_line, writes_progress=writes_progress)
+                    counts = ({} if sim is None else
+                              {"sessions_done": sim["sessions_done"], "sessions_total": sim["sessions_total"]})
                     elapsed = int((datetime.utcnow() - started_at - paused).total_seconds())
                     est_rem = max(0, int((elapsed / prog) - elapsed)) if prog > 0.02 else 0
 
@@ -1697,7 +1779,7 @@ def _run_lean_process(
                                 progress_pct=prog, current_sim_date=sim_d,
                                 elapsed_seconds=elapsed, estimated_remaining_seconds=est_rem,
                                 last_heartbeat=datetime.utcnow(), last_log_line=last_line,
-                                stage="backtest",
+                                stage="backtest", **counts,
                             )
                         else:
                             _insert_job_state(

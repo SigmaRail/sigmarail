@@ -1,0 +1,24 @@
+import type { BacktestReport } from "../types";
+import { orderSlippageWords, SLIPPAGE_NOT_RECORDED, tradingCostsLine } from "./costWords";
+
+describe("trading costs (#865)", () => {
+  it("splits trading costs into fees and slippage, in dollars", () => {
+    const report = { costs: { stated: true, slippage_bps: 5, totals: { commission: 120, fees: 20.95, slippage: 61.5 } } } as BacktestReport;
+    expect(tradingCostsLine(report)?.line).toBe("Trading costs $202.45: fees $140.95, slippage $61.50 (5 bps)");
+    expect(tradingCostsLine(report)?.explanation).toMatch(/already in the returns/);
+  });
+
+  it("says an older run's slippage was applied but its dollars weren't recorded", () => {
+    const report = { costs: { stated: true, slippage_bps: 5 } } as BacktestReport;
+    expect(tradingCostsLine(report)?.line).toBe(SLIPPAGE_NOT_RECORDED);
+    expect(tradingCostsLine({ costs: { stated: true, slippage_bps: 0 } } as BacktestReport)).toBeNull();
+  });
+
+  it("gives an order's slippage with the price before it", () => {
+    const buy = { quantity: 100, fill_price: 41.25, fill_quantity: 100, events: [{ costs: { slippage_bps: 5, slippage: 2.06 } }] };
+    expect(orderSlippageWords(buy)).toBe("Slippage $2.06 (5.0 bps): filled at $41.25, $41.23 before slippage");
+    const sell = { quantity: -100, fill_price: 41.25, fill_quantity: -100, events: [{ costs: { slippage_bps: 5, slippage: 2.06 } }] };
+    expect(orderSlippageWords(sell)).toBe("Slippage $2.06 (5.0 bps): filled at $41.25, $41.27 before slippage");
+    expect(orderSlippageWords({ quantity: 1, events: [{}] })).toBeNull();
+  });
+});

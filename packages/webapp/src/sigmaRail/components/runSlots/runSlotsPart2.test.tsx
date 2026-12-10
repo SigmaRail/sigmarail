@@ -198,13 +198,19 @@ describe("Execution (#330)", () => {
     );
     const table = screen.getByTestId("run-execution-sessions");
     expect(cells(within(table).getByRole("button", { name: "2026-11-02" }).closest("tr")!)).toEqual(["3", "1", "0", "1", "1", "2", "$1.00"]);
+    // #871: the table starts on sessions with orders; the box shows every session.
+    const rowsShown = () => within(screen.getByTestId("run-execution-sessions")).getAllByRole("row").length;
+    const withOrders = rowsShown();
+    fireEvent.click(screen.getByTestId("execution-only-with-orders"));
+    expect(rowsShown()).toBeGreaterThanOrEqual(withOrders);
+    fireEvent.click(screen.getByTestId("execution-only-with-orders"));
     fireEvent.click(within(table).getByRole("button", { name: "2026-11-02" }));
     const session = screen.getByTestId("execution-session");
     expect(session.querySelector('[data-order="1"]')).toHaveTextContent("AAAOpen: buy 100 shares+100Market on openFilled100 @ 41.25$1.00rule e1 · entry setup “breakout”");
     expect(session.querySelector('[data-order="2"]')).toHaveTextContent("Limit, for the day · limit 25.00Canceled (expired at the close)");
     expect(session.querySelector('[data-order="3"]')).toHaveTextContent("EEEnot recorded-10Market on openRejected");
     expect(screen.getByTestId("run-execution-purposes")).toHaveTextContent(
-      "What they were for: 1 opened a position, 0 added to one, 0 trimmed one, 0 took one to zero shares (a share target of zero); for 2 the target was not recorded.",
+      "What they were for: 1 opened a position, 0 added to one, 0 trimmed one, 0 took one to zero shares (a share target of zero); for 2 the run kept no share target, so what they were for can't be told.",
     );
     // #577: says what Trades counts as closed, so the two counts don't read as a contradiction.
     expect(screen.getByTestId("run-execution-purposes")).toHaveTextContent(
@@ -213,7 +219,8 @@ describe("Execution (#330)", () => {
     const unplaced = screen.getByTestId("execution-not-placed");
     expect(unplaced).toHaveTextContent("CCC: no price for the data date to convert a weight to shares");
     expect(unplaced).toHaveTextContent("DDD: rule e2: a buy decided, but at 80 the target gives 0 shares, so none was placed");
-    expect(screen.getByText(/Slippage is not recorded for this run/)).toBeTruthy();
+    // #865: with no stated slippage in the report, nothing claims it was or wasn't recorded.
+    expect(screen.queryByText(/Slippage is not recorded/)).toBeNull();
   });
 
   it("says what each order was for, from the recorded target and order shares (#566)", () => {

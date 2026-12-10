@@ -26,6 +26,8 @@ STRATEGY_SCHEMA_VERSION_ENV = "SIGMARAIL_STRATEGY_SCHEMA_VERSION"
 STRATEGY_BASE64_ENV = "SIGMARAIL_STRATEGY_BASE64"
 RUN_PACKAGE_FILE = "run-package.json"
 SESSIONS_ARTIFACT = "sigmarail-v3-sessions.json"
+#: #861: the harness rewrites this as each session is recorded (``sigmarail_lab.v3.lean_algorithm``).
+PROGRESS_ARTIFACT = "sigmarail-progress.json"
 ALGORITHM_TYPE = "SigmaRailV3Algorithm"
 #: The fields a queued job states; the worker adds ``data_snapshot``.
 STATED_RUN_SPEC_FIELDS = frozenset({"start", "end", "cash", "benchmark", "costs", "brokerage"})
@@ -149,6 +151,7 @@ def build_v3_lean_cmd(
 
 __all__ = [
     "RUN_PACKAGE_FILE",
+    "PROGRESS_ARTIFACT",
     "SESSIONS_ARTIFACT",
     "V3_RUN_SPEC_ENV",
     "V3JobError",

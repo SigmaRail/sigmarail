@@ -507,7 +507,23 @@ def runtime_status() -> dict[str, Any]:
     state = _read_state()
     deployments = _deployments(state)
     if not deployments:
-        project = _project()
+        try:
+            project = _project()
+        except (RuntimeError, RuntimeErrorDetail):  # no LEAN workspace template, or no project in it
+            if enabled:
+                raise
+            # With local LEAN control off, a host without the LEAN workspace (the backend container)
+            # has nothing to report: the answer is "off", not an error (#869).
+            return {
+                "enabled": False,
+                "mode": "paper",
+                "project": _PROJECT_NAME,
+                "status": "idle",
+                "active_count": 0,
+                "max_concurrent": _MAX_CONCURRENT_DEPLOYMENTS,
+                "deployments": [],
+                "deployment": None,
+            }
         latest = _latest_live_dir(project)
         container = _container_for(latest) if latest else None
         inspected = _inspect_container(container)

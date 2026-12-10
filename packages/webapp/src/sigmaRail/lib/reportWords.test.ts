@@ -41,7 +41,7 @@ describe("report sections, grouped (#552)", () => {
 describe("developer warnings move to Technical details (#548)", () => {
   it("turns the local-checkout line into a sentence for Technical details", () => {
     expect(developerWarning("git_commit is local — MCP path did not record repo SHA")).toBe(
-      "The code version this run used wasn't recorded: it was submitted from a local checkout.",
+      "The code version this run used wasn't recorded, so the run can't be tied to an exact build.",
     );
   });
 

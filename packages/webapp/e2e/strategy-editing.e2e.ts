@@ -28,7 +28,7 @@ test('1. build pullback-in-uptrend in Studio until it is runnable, and save it u
   const doc = example('pullback-in-uptrend');
   await openStrategies(page);
   await page.getByRole('button', { name: 'New blank strategy' }).click();
-  await expectStatus(page, /^Not runnable: \d+ problems?$/);
+  await expectStatus(page, /^Not runnable: \d+ things? to do$/);
 
   await buildDocument(page, doc);
   await expectStatus(page, 'Runnable once saved');
@@ -51,9 +51,9 @@ test('2. a strategy missing its Execution rule saves as not runnable, and its ba
   await expectStatus(page, 'Saved · runnable');
 
   await page.getByRole('article', { name: 'Rule e1' }).getByRole('button', { name: 'Delete rule' }).click();
-  await expectStatus(page, 'Not runnable: 1 problem');
+  await expectStatus(page, 'Not runnable: 1 thing to do');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expectStatus(page, 'Saved · not runnable: 1 problem');
+  await expectStatus(page, 'Saved · not runnable: 1 thing to do');
   expect(((await getStrategy(page, irId)).spec.execution as { rules: unknown[] }).rules).toEqual([]);
 
   const data = await graphql<{ sigmarailSubmitBacktest: Record<string, unknown> }>(

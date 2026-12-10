@@ -9,7 +9,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@sb/webapp-core/components/ui/dropdown-menu";
 import { MoreHorizontal } from "lucide-react";
@@ -38,7 +37,7 @@ import { Learnable } from "../../learn/Learnable";
 import { V3NameInput } from "./V3NameInput";
 import { V3UniverseResults } from "./V3UniverseResults";
 import { V3StrategyEditor } from "./V3StrategyEditor";
-import {
+import { problemCount,
   blankV3Document,
   documentForEditing,
   documentForSave,
@@ -59,7 +58,7 @@ import {
 } from "./v3Merge";
 import { clearDraft, clearOwnDraft, draftKey, parseDraft, readDraft, TAB_ID, writeDraft, type V3Draft } from "./v3Draft";
 import { describeTabChanges, mergeOtherTab, otherTabEdits } from "./v3Tabs";
-import { currentDescriptions, currentDiagnostics } from "./v3Descriptions";
+import { markUpdating, currentDescriptions, currentDiagnostics } from "./v3Descriptions";
 
 /** What a draft holds, whichever tab wrote it and when. */
 function draftContent(draft: V3Draft): string {
@@ -119,6 +118,8 @@ export type V3StrategyPanelProps = {
   draftFrom?: string | null;
   /** Update the address bar when opening or saving a strategy; `null` starts a new draft. */
   onNavigateStrategy?: (irId: string | null) => void;
+  /** Start a new unsaved draft from the worked example (#867). */
+  onStartFromExample?: () => void;
   /** A screen sent from Screens → Use in strategy (issue #429). */
   screenHandoff?: ScreenHandoff | null;
   /** The handoff was used, refused or declined; don't send it again. */
@@ -142,6 +143,7 @@ export function V3StrategyPanel({
   routeStrategyIrId,
   draftFrom,
   onNavigateStrategy,
+  onStartFromExample,
   screenHandoff,
   onScreenHandoffDone,
 }: V3StrategyPanelProps) {
@@ -308,8 +310,8 @@ export function V3StrategyPanel({
   const dirty = Boolean(savedDoc && base && canonical(savedDoc) !== canonical(base.doc));
   // Only descriptions of items unchanged since the check that made them (issue #513).
   const shownRuleDescriptions = useMemo(
-    () => currentDescriptions(ruleDescriptions, describedDoc, savedDoc),
-    [ruleDescriptions, describedDoc, savedDoc],
+    () => currentDescriptions(ruleDescriptions, describedDoc, savedDoc, validating ? markUpdating : undefined),
+    [ruleDescriptions, describedDoc, savedDoc, validating],
   );
   const shownDiagnostics = useMemo(
     () => currentDiagnostics(diagnostics ?? [], describedDoc, savedDoc),
@@ -430,8 +432,13 @@ export function V3StrategyPanel({
     void pullRemote();
   }, [remoteHash, base?.hash, saving, pullRemote]);
 
+  // Revert discards every unsaved edit in one click, so it can be undone until the next edit or
+  // save (#871).
+  const [beforeRevert, setBeforeRevert] = useState<typeof doc>(null);
+  useEffect(() => setBeforeRevert(null), [base]);
   const revert = useCallback(() => {
     if (!base) return;
+    if (!pendingRef.current) setBeforeRevert(docRef.current);
     setDoc(documentForEditing(base.doc));
     setPending(null);
     setError(null);
@@ -772,11 +779,15 @@ export function V3StrategyPanel({
   const startNew = () => {
     onNavigateStrategy?.(null);
     applyDetail(null);
+    // A fresh editor: the Universe counts and rows of the strategy left behind don't carry over
+    // while the new one's load (#871).
+    setEditorSession((n) => n + 1);
   };
 
   // Whether the problems shown were found in the document now open (#852).
   const checkedIsCurrent = Boolean(savedDoc && describedDoc && canonical(describedDoc) === canonical(savedDoc));
-  const problems = diagnostics?.length ?? 0;
+  // Served groups count once: a blank strategy's five missing limits are one thing to do (#863).
+  const problems = diagnostics ? problemCount(diagnostics, authoringQuery.data?.problem_groups) : 0;
   const canRun = Boolean(loaded?.ir_id && !dirty && diagnostics && checkedIsCurrent && !validating && !validateError && problems === 0);
   const runBlockedReason = !loaded?.ir_id
     ? "Save the strategy to run it."
@@ -787,7 +798,7 @@ export function V3StrategyPanel({
         : !diagnostics || validating
           ? "Checking the strategy…"
           : problems
-            ? `Fix ${problems === 1 ? "the problem" : `the ${problems} problems`} to run it.`
+            ? `Fix ${problems === 1 ? "the one thing left" : `the ${problems} things left`} to run it.`
             : undefined;
   const problemTab = diagnostics ? firstProblemTab(diagnostics) : null;
 
@@ -843,7 +854,7 @@ export function V3StrategyPanel({
   const slowCheck = useSlowPending(Boolean(doc) && validating && !validateError);
   let status: string | null = null;
   if (doc) {
-    const count = `${problems} problem${problems === 1 ? "" : "s"}`;
+    const count = `${problems} thing${problems === 1 ? "" : "s"} to do`;
     if (validateError) status = "Check failed";
     else if (diagnostics == null || (!dirty && !checkedIsCurrent)) status = slowCheck ? "Checking… waiting for the server" : "Checking…";
     // Unsaved, it can't run yet even with no problems (#688 review).
@@ -862,6 +873,20 @@ export function V3StrategyPanel({
         {/* Two rows: the name and the actions, then one line of status. The actions wrap under the
             name on a narrow view (an open Learn sidecar, a tablet) instead of squeezing the
             name and status into a thin column. */}
+        {/* Starting another strategy and the library are always in view, not only in a menu (#867). */}
+        <div className="flex flex-wrap items-center gap-1.5" data-testid="strategy-start-actions">
+          <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={startNew}>
+            New blank strategy
+          </Button>
+          {onStartFromExample ? (
+            <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={onStartFromExample}>
+              Start from the worked example
+            </Button>
+          ) : null}
+          <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setLibraryOpen(true)}>
+            Strategy library
+          </Button>
+        </div>
         <Card className="flex flex-col gap-1.5 px-3 py-2 shadow-none" data-testid="strategy-header">
           <div className="flex flex-wrap items-center gap-2">
             {doc && editable ? (
@@ -910,8 +935,12 @@ export function V3StrategyPanel({
               {doc && editable ? (
                 <>
                   {(dirty || conflictCount > 0) && !isNew ? (
-                    <Button type="button" variant="ghost" size="sm" onClick={revert}>
+                    <Button type="button" variant="ghost" size="sm" onClick={revert} title="Discard every unsaved edit; you can undo it">
                       Revert
+                    </Button>
+                  ) : beforeRevert && !isNew ? (
+                    <Button type="button" variant="ghost" size="sm" onClick={() => { setDoc(beforeRevert); setBeforeRevert(null); }}>
+                      Undo revert
                     </Button>
                   ) : null}
                   <Button
@@ -926,35 +955,30 @@ export function V3StrategyPanel({
                 </>
               ) : null}
               {/* Rarely used actions sit behind one menu, so the header keeps two rows beside an open
-                  Learn sidecar at 1024px. */}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button type="button" variant="ghost" size="sm" aria-label="More actions" title="More actions">
-                    <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  {doc && editable && canRerun && lastRun ? (
-                    <>
-                      <DropdownMenuItem
-                        disabled={rerun.isPending || runOpen}
-                        title={`Queue this revision from ${lastRun.start_date} to ${lastRun.end_date} with the last run's costs`}
-                        onSelect={() => rerun.mutate()}
-                      >
-                        {rerun.isPending ? "Queuing…" : "Re-run with last settings"}
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                    </>
-                  ) : null}
-                  <DropdownMenuItem onSelect={() => setLibraryOpen(true)}>Strategy library</DropdownMenuItem>
-                  <DropdownMenuItem onSelect={startNew}>New strategy</DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+                  Learn sidecar at 1024px. New and the library are visible above (#867). */}
+              {doc && editable && canRerun && lastRun ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button type="button" variant="ghost" size="sm" aria-label="More actions" title="More actions">
+                      <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                      disabled={rerun.isPending || runOpen}
+                      title={`Queue this revision from ${lastRun.start_date} to ${lastRun.end_date} with the last run's costs`}
+                      onSelect={() => rerun.mutate()}
+                    >
+                      {rerun.isPending ? "Queuing…" : "Re-run with last settings"}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : null}
             </div>
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
             <Badge variant={dirty || conflictCount ? "warning" : "muted"} className="px-2 py-0.5 text-[11px]">
-              {isLegacy ? "Legacy" : isNew ? "Draft" : conflictCount ? "Conflicts" : dirty ? "Unsaved changes" : "Saved"}
+              {isLegacy ? "Legacy" : opening ? "Opening…" : isNew ? "Draft" : conflictCount ? "Conflicts" : dirty ? "Unsaved changes" : "Saved"}
             </Badge>
             {loaded?.ir_id && showBody ? <CopyIdBadge id={loaded.ir_id} label="ID" truncate={false} /> : null}
             {status && showBody ? (
@@ -1114,7 +1138,7 @@ export function V3StrategyPanel({
             data-testid="run-queued"
             className="flex flex-wrap items-center gap-2 rounded border border-accent/40 bg-accent-soft px-3 py-2 text-[12px] text-ink"
           >
-            <span>Backtest queued. It runs in turn; follow it in Backtests.</span>
+            <span>Backtest queued. It runs in turn; follow it in Runs.</span>
             <Link
               to={generateLocalePath(backtestRunPath(queuedRunId).replace(/^\/+/, ""))}
               className="font-medium text-accent underline"
@@ -1209,7 +1233,7 @@ export function V3StrategyPanel({
           onOpenChange={setRunOpen}
           initialIrId={loaded.ir_id}
           lastRun={lastRun}
-          runNotes={problems > 0 && loaded.ir_id ? { [loaded.ir_id]: `not runnable: ${problems} problem${problems === 1 ? "" : "s"}` } : {}}
+          runNotes={problems > 0 && loaded.ir_id ? { [loaded.ir_id]: `not runnable: ${problems} thing${problems === 1 ? "" : "s"} to do` } : {}}
           onQueued={(_irId, response) => queued(response.run_id ?? response.job_id)}
         />
       ) : null}

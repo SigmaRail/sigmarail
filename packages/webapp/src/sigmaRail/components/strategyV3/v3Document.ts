@@ -116,6 +116,12 @@ export type V3FieldMeta = {
   title?: string;
   unit?: string;
   meaning?: string;
+  /** The one-line meaning for the field's row (#864); `meaning` stays for hover and Learn. */
+  summary?: string;
+  /** The words beside the value, e.g. "stocks" or "share of equity: 0.25 = 25%" (#864). */
+  unit_text?: string;
+  /** How to read the stored number: percent_of_equity shows 0.25 as "= 25% of equity" (#864). */
+  display?: string;
   ge?: number;
   le?: number;
 };
@@ -193,10 +199,15 @@ export type V3Authoring = {
   allocation: { fields: V3FieldMeta[] };
   /** `orders`: the (order_type, session) pairs the runtime places under each decide value (#839). */
   schedule: { fields: V3FieldMeta[]; orders?: Record<string, V3OrderPair[]> };
-  param: { fields: V3FieldMeta[] };
+  /** `title` and `summary` caption the Parameters section (#864). */
+  param: { fields: V3FieldMeta[]; title?: string; summary?: string };
   /** Rule options such as `priority` and `once`; absent from older servers. */
   rule?: { fields: V3FieldMeta[] };
+  /** Run settings taught in Learn, such as costs (#855); absent from older servers. */
+  run?: { fields: V3FieldMeta[] };
   risk_modes: string[];
+  /** Diagnostics shown and counted as one under a title (#863); absent from older servers. */
+  problem_groups?: V3ProblemGroup[];
 };
 
 /** Paths name rules by id (`alpha.rules[id=a1].when`); `rule_id` is set inside a rule. */
@@ -319,4 +330,27 @@ export function documentForSave(doc: V3Document): V3Document {
   const query = { ...doc.universe.query };
   if (query.where == null) delete query.where;
   return { ...doc, universe: { ...doc.universe, query } };
+}
+
+/** Check's diagnostics that count as one thing to do under one served title (#863). */
+export type V3ProblemGroup = { path: string; code: string; title: string; meaning?: string };
+
+/** Whether a diagnostic belongs to a served problem group: its code, at or under its path. */
+export function inProblemGroup(d: V3Diagnostic, group: V3ProblemGroup): boolean {
+  return d.code === group.code && (d.path === group.path || d.path.startsWith(`${group.path}.`));
+}
+
+/**
+ * How many things a strategy has to do before it runs (#863): each served group with any member
+ * counts once, so a blank strategy's five missing limits read as one.
+ */
+export function problemCount(diagnostics: V3Diagnostic[], groups: V3ProblemGroup[] = []): number {
+  const hit = new Set<number>();
+  let loose = 0;
+  for (const d of diagnostics) {
+    const g = groups.findIndex((group) => inProblemGroup(d, group));
+    if (g >= 0) hit.add(g);
+    else loose++;
+  }
+  return loose + hit.size;
 }

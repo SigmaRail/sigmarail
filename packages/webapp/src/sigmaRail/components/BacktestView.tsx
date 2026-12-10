@@ -1,12 +1,12 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { strategyRevision } from "../routes";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { backtestRunFromPath, backtestRunPath, strategyPath, type BacktestSection } from "../routes";
 import { isPlainClick } from "../lib/plainClick";
 import { defaultRunId, failureWords } from "../lib/runFailureWords";
-import { byRunTime, isLiveRun, runHeadline, runRevision, runStatusWord, runStrategyName, runTimeLabel } from "../lib/runListWords";
+import { byRunTime, isLiveRun, runHeadline, runRevision, runStatusWord, runProgressLine, runStrategyName, runTimeLabel, runTiming } from "../lib/runListWords";
 import { latestOrderEvents } from "../lib/orderEvents";
 import {
   fetchBacktestReport,
@@ -43,6 +43,7 @@ import { TradeCandlestickModal } from "./TradeCandlestickModal";
 import { RegimeSectorAttribution } from "./RegimeSectorAttribution";
 import { MultiRunCompareView } from "./MultiRunCompareView";
 import { ActiveBacktestBanner } from "./ActiveBacktestBanner";
+import { REPORT_PREPARE_RETRY_MS, ReportPartBoundary, reportNotReady, retryReport, RunReportFailed, RunReportWaiting } from "./RunReportStatus";
 import { LiveLogDrawer } from "./LiveLogDrawer";
 import { PromotePanel } from "./PromotePanel";
 import { OptimizerView } from "./OptimizerView";
@@ -134,6 +135,7 @@ function RunListItem({
   const revision = runRevision(run);
   const headline = runHeadline(run);
   const strategy = runStrategyName(run);
+  const timing = runTiming(run.schedule);
 
   return (
     <div
@@ -192,6 +194,11 @@ function RunListItem({
             </span>
           ) : null}
           <span>{formatPeriod(run)}</span>
+          {timing ? (
+            <span data-testid="run-timing" className="font-sans">
+              · {timing}
+            </span>
+          ) : null}
         </div>
 
         {headline ? (
@@ -241,12 +248,18 @@ const RUN_STATUS_STYLE: Record<string, string> = {
 
 function ReportPanel({
   report,
+  run,
+  schedule,
   runSubTab,
   onRunSubTabChange,
   onPromote,
   onEditInComposer,
 }: {
   report: BacktestReport;
+  /** The run's row in the runs list: its strategy's name and result sentence head the page (#870). */
+  run?: BacktestRunSummary;
+  /** The run's schedule from the runs list, when the report itself does not carry one (#842). */
+  schedule?: BacktestRunSummary["schedule"];
   runSubTab: BacktestSection;
   onRunSubTabChange: (section: BacktestSection) => void;
   onPromote?: () => void;
@@ -296,6 +309,7 @@ function ReportPanel({
     staleTime: 60_000,
   });
   const strategyTitle = strategyQuery.data?.title ?? null;
+  const timing = runTiming(report.schedule ?? schedule);
   // Warnings for the reader stay in Warnings; developer lines go to Technical details (#548).
   const readerWarnings = (report.warnings ?? []).filter((w) => developerWarning(w) === null);
   const developerNotes = (report.warnings ?? []).flatMap((w) => developerWarning(w) ?? []);
@@ -406,6 +420,14 @@ function ReportPanel({
     <div className="flex min-h-0 flex-1 flex-col p-4">
       {/* Header Info */}
       <div className="mb-4">
+        <h2 data-testid="report-strategy-name" className="text-base font-semibold text-ink">
+          {run?.spec_title || strategyTitle || "Strategy not recorded"}
+        </h2>
+        {run && runHeadline(run) ? (
+          <p data-testid="report-headline" className="mb-2 text-[12px] text-ink">
+            {runHeadline(run)}
+          </p>
+        ) : null}
         <div className="flex flex-wrap items-start justify-between gap-2">
           <RunIdDetails runId={report.run_id} strategyId={report.ir_id} />
           <div className="flex items-center gap-2">
@@ -416,8 +438,7 @@ function ReportPanel({
                 size="sm"
                 onClick={onEditInComposer}
               >
-                <span>✏️</span>
-                <span>Open in Composer</span>
+                <span>Open in the editor</span>
               </Button>
             )}
             {onPromote && report.ir_id ? (
@@ -432,14 +453,23 @@ function ReportPanel({
             ) : null}
           </div>
         </div>
-        {report.period ? (
-          <div className="mt-1 text-[12px] text-ink-muted">
-            Period:{" "}
-            <span className="font-medium text-ink">
-              {report.period.start || "—"} → {report.period.end || "—"}
-            </span>
-            {report.run_timestamp ? (
-              <span className="ml-3 font-mono text-[11px] text-ink-faint">
+        {report.period || timing ? (
+          <div className="mt-1 flex flex-wrap items-baseline gap-x-3 text-[12px] text-ink-muted">
+            {report.period ? (
+              <span>
+                Period:{" "}
+                <span className="font-medium text-ink">
+                  {report.period.start || "—"} → {report.period.end || "—"}
+                </span>
+              </span>
+            ) : null}
+            {timing ? (
+              <span data-testid="report-timing">
+                Timing: <span className="font-medium text-ink">{timing}</span>
+              </span>
+            ) : null}
+            {report.period && report.run_timestamp ? (
+              <span className="font-mono text-[11px] text-ink-faint">
                 · {runTimeLabel(report.run_timestamp) ?? report.run_timestamp}
               </span>
             ) : null}
@@ -513,7 +543,9 @@ function ReportPanel({
 
           {/* 1. Benchmark Comparison & Active Risk Card */}
           <section className="mb-4">
-            <BenchmarkComparisonPanel runId={report.run_id} />
+            <ReportPartBoundary key={report.run_id}>
+              <BenchmarkComparisonPanel runId={report.run_id} />
+            </ReportPartBoundary>
           </section>
 
           {/* 2. Underwater Drawdown & Recovery Analysis */}
@@ -995,6 +1027,13 @@ function RunsTab({
     compareRunIds.length >= 2 || initialCompareRunIds.length >= 2 || new URLSearchParams(window.location.search).get("view") === "compare",
   );
   const [viewMode, setViewMode] = useState<"split" | "table">("split");
+  // Below the wide layout the page shows one thing at a time (#870): an open run's report, or the
+  // run list with its filters, one tap apart. Wide screens show both side by side as before.
+  const [narrowList, setNarrowList] = useState(false);
+  // A run the bare /backtests list opened by itself keeps the list in front on a phone; a run the
+  // person chose (a link, a row, "Open the run") opens its report first.
+  const autoOpenedRunId = useRef<string | null>(null);
+  useEffect(() => setNarrowList(Boolean(selectedRunId) && selectedRunId === autoOpenedRunId.current), [selectedRunId]);
   const [filters, setFilters] = useState<RunFilters>(() => ({
     ...INITIAL_RUN_FILTERS,
     irId: initialIrId,
@@ -1093,6 +1132,12 @@ function RunsTab({
 
   // Newest first by when each run was made, whatever form its time came in (#596).
   const runs = useMemo(() => byRunTime(runsQuery.data ?? []), [runsQuery.data]);
+  // Each strategy's name by its id, from the runs list, so a run in progress reads by name (#861).
+  const strategyNames = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const run of runs) if (run.ir_id && run.spec_title) out[run.ir_id] = run.spec_title;
+    return out;
+  }, [runs]);
   const jobs = jobsQuery.data ?? [];
 
   // Client-side additional facet filtering
@@ -1128,6 +1173,7 @@ function RunsTab({
   useEffect(() => {
     if (selectedRunId || isCompareMode) return;
     const opening = defaultRunId(filteredRuns);
+    autoOpenedRunId.current = opening ?? null;
     if (opening) navigate(localePath(generateLocalePath, backtestRunPath(opening)), { replace: true });
   }, [selectedRunId, isCompareMode, filteredRuns, navigate, generateLocalePath]);
 
@@ -1161,28 +1207,39 @@ function RunsTab({
   );
   const nextVisibleRun = defaultRunId(filteredRuns) ?? filteredRuns[0]?.run_id ?? null;
 
+  // A run still queued, running or failed has no report yet: asking would cache a 404 that then
+  // shows as an error the moment the run finishes (#860). A finished run's report can still be
+  // on its way, so a 404 is asked again for about two minutes, shown as being prepared.
+  const selectedRun = runs.find((r) => r.run_id === selectedRunId);
+  const selectedRunStatus = selectedRun?.status;
+  const runHasNoReport = selectedRunStatus === "failed" || selectedRunStatus === "running" || selectedRunStatus === "pending";
   const reportEnabled = Boolean(selectedRunId && !isCompareMode && viewMode === "split" && !openRunHidden);
   const reportQuery = useQuery({
     queryKey: ["backtest-report", selectedRunId],
     queryFn: () => fetchBacktestReport(selectedRunId!),
-    enabled: reportEnabled,
+    // Until the list says the run's status, a report request could race an unfinished run.
+    enabled: reportEnabled && !runsQuery.isPending && !runHasNoReport,
+    retry: retryReport,
+    retryDelay: REPORT_PREPARE_RETRY_MS,
   });
+  const reportPreparing = reportNotReady(reportQuery.failureReason) || reportNotReady(reportQuery.error);
 
   // The run id comes from the address, so the detail panels' requests start with the report's
   // instead of queueing until it answers (#604). A run the list shows as failed or running gets
   // a placeholder rather than the panels, so nothing is fetched for it, and nothing unfinished
   // is cached as its result.
   const queryClient = useQueryClient();
-  const selectedRunStatus = runs.find((r) => r.run_id === selectedRunId)?.status;
   const runUnfinished = selectedRunStatus === "failed" || selectedRunStatus === "running";
   useEffect(() => {
     if (!reportEnabled || !selectedRunId || runUnfinished) return;
     prefetchRunDetails(queryClient, selectedRunId, section === "overview");
   }, [queryClient, reportEnabled, selectedRunId, section, runUnfinished]);
 
+  const narrowShowsRun = viewMode === "split" && Boolean(selectedRunId || isCompareMode) && !narrowList;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      <header className="space-y-3 border-b bg-background p-3 sm:p-4">
+      <header className={`space-y-3 border-b bg-background p-3 sm:p-4 ${narrowShowsRun ? "hidden lg:block" : ""}`}>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <PageHeadline
             header="Backtest runs"
@@ -1221,6 +1278,7 @@ function RunsTab({
                 onClick={() => {
                   setViewMode("split");
                   setIsCompareMode(true);
+                  setNarrowList(false);
                 }}
                 size="sm"
               >
@@ -1244,7 +1302,7 @@ function RunsTab({
           </div>
         </div>
 
-        <RunFilterBar filters={filters} onChange={setFilters} runs={runs} filteredCount={filteredRuns.length} updating={runsUpdating} />
+        <RunFilterBar filters={filters} onChange={setFilters} runs={runs} filteredCount={filteredRuns.length} updating={runsUpdating} loading={runsQuery.isPending} />
       </header>
 
       {/* Main Body: Full Table Mode vs Split Inspector Mode */}
@@ -1270,7 +1328,10 @@ function RunsTab({
       ) : (
         <div className="flex min-h-0 flex-1 flex-col bg-background lg:flex-row">
           {/* Left Filtered Runs Sidebar */}
-          <aside className="flex h-36 w-full shrink-0 flex-col border-b bg-background lg:h-auto lg:w-80 lg:border-b-0 lg:border-r">
+          <aside
+            data-testid="runs-list-pane"
+            className={`${narrowShowsRun ? "hidden lg:flex" : "flex"} min-h-0 w-full flex-1 flex-col border-b bg-background lg:w-80 lg:flex-none lg:border-b-0 lg:border-r`}
+          >
             <div className="min-h-0 flex-1 overflow-y-auto divide-y divide-line/60">
               {runsQuery.isLoading ? (
                 <div className="px-3 py-6 text-[12px] text-ink-muted">Loading runs…</div>
@@ -1311,6 +1372,7 @@ function RunsTab({
                     onSelect={() => {
                       setSelectedRunId(run.run_id);
                       setIsCompareMode(false);
+                      setNarrowList(false);
                     }}
                     onToggleCheck={() => handleToggleCheck(run.run_id)}
                     onViewLog={(jobId, irId, status) =>
@@ -1323,9 +1385,18 @@ function RunsTab({
           </aside>
 
           {/* Right Active Run Inspector / Compare Pane */}
-          <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-surface-raised">
+          <main
+            data-testid="run-pane"
+            className={`${narrowShowsRun ? "flex" : "hidden lg:flex"} min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-surface-raised`}
+          >
+            <div className="flex items-center border-b border-line px-3 py-2 lg:hidden">
+              <Button type="button" variant="outline" size="sm" onClick={() => setNarrowList(true)}>
+                ← All runs
+              </Button>
+            </div>
             <ActiveBacktestBanner
               jobs={jobs}
+              strategyNames={strategyNames}
               onViewLog={(jobId, irId, status) =>
                 setLogModalJob({ jobId, irId, status })
               }
@@ -1334,6 +1405,7 @@ function RunsTab({
             {isCompareMode && checkedRunIds.length >= 2 ? (
               <MultiRunCompareView
                 runIds={checkedRunIds}
+                summaries={runs}
                 onClose={() => setIsCompareMode(false)}
                 onSelectRun={(rid) => {
                   setSelectedRunId(rid);
@@ -1424,15 +1496,22 @@ function RunsTab({
                   </div>
                 </Card>
               </div>
-            ) : runs.find((r) => r.run_id === selectedRunId)?.status === "running" ? (
+            ) : selectedRunStatus === "running" || selectedRunStatus === "pending" ? (
               <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
-                <Card className="max-w-lg space-y-3 p-6 text-left shadow-none">
+                <Card data-testid="run-in-progress" className="max-w-lg space-y-3 p-6 text-left shadow-none">
                   <div className="flex items-center justify-center gap-2">
-                    <Badge variant="info">Running</Badge>
+                    <Badge variant="info">{runStatusWord(selectedRunStatus)}</Badge>
                     <h3 className="text-base font-semibold text-foreground">Backtest run</h3>
                   </div>
+                  {selectedRun && runProgressLine(selectedRun) ? (
+                    <p data-testid="run-in-progress-phase" className="mt-2 text-center text-[13px] font-medium text-ink">
+                      {runProgressLine(selectedRun)}
+                    </p>
+                  ) : null}
                   <p className="mt-2 text-xs text-ink-muted">
-                    The execution engine is processing this simulation.
+                    {selectedRunStatus === "pending"
+                      ? "This run is waiting to start. Its report opens here when it finishes."
+                      : "The engine is simulating this run. Its report opens here when it finishes."}
                   </p>
                   <div className="mt-4 flex justify-center gap-2">
                     <Button
@@ -1453,19 +1532,19 @@ function RunsTab({
                   </div>
                 </Card>
               </div>
-            ) : reportQuery.isLoading ? (
-              <div className="flex flex-1 items-center justify-center text-[13px] text-ink-muted">
-                Loading report…
-              </div>
+            ) : reportQuery.isPending || (reportQuery.isError && reportQuery.isFetching) ? (
+              <RunReportWaiting key={selectedRunId} preparing={reportPreparing} />
             ) : reportQuery.isError ? (
-              <div className="flex flex-1 items-center justify-center p-8">
-                <div className="max-w-md rounded border border-danger/30 bg-danger-soft px-4 py-3 text-[12px] text-danger">
-                  {(reportQuery.error as Error).message}
-                </div>
-              </div>
+              <RunReportFailed error={reportQuery.error} onRetry={() => void reportQuery.refetch()} />
             ) : reportQuery.data ? (
+              <ReportPartBoundary whole key={selectedRunId} onRetry={() => {
+                void queryClient.invalidateQueries({ queryKey: ["backtest-report", selectedRunId] });
+                void queryClient.invalidateQueries({ queryKey: ["benchmark-comparison", selectedRunId] });
+              }}>
               <ReportPanel
                 report={reportQuery.data}
+                run={selectedRun}
+                schedule={runs.find((item) => item.run_id === selectedRunId)?.schedule}
                 runSubTab={section}
                 onRunSubTabChange={(s) => {
                   if (selectedRunId) navigate(localePath(generateLocalePath, backtestRunPath(selectedRunId, s)));
@@ -1484,6 +1563,7 @@ function RunsTab({
                     : undefined
                 }
               />
+              </ReportPartBoundary>
             ) : null}
           </main>
         </div>
@@ -1610,6 +1690,7 @@ export function BacktestView({
           routeStrategyIrId={routeStrategyIrId}
           draftFrom={newDraft === "example" ? EXAMPLE_WALK_STRATEGY : null}
           onNavigateStrategy={navigateToStrategy}
+          onStartFromExample={() => navigate(localePath(generateLocalePath, `${strategyPath(null)}?new=example`))}
           screenHandoff={screenHandoff}
           onScreenHandoffDone={onScreenHandoffDone}
         />

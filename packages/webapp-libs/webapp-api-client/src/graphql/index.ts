@@ -11,3 +11,4 @@ export * from './__generated/gql/graphql';
 export * from './common.graphql';
 
 export { apolloClient, apolloEmitter, invalidateApolloStore, redirectToLogin };
+export { NETWORK_ERROR_TOAST, NETWORK_RECOVERED } from './apolloClient';

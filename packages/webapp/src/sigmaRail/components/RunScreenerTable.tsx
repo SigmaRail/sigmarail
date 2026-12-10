@@ -1,3 +1,4 @@
+import { ScrollText } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge } from "@sb/webapp-core/components/ui/badge";
 import { Button } from "@sb/webapp-core/components/ui/button";
@@ -12,6 +13,7 @@ import {
   TableRow as WorkspaceTableRow,
 } from "@sb/webapp-core/components/ui/table";
 import { failureWords } from "../lib/runFailureWords";
+import { runTiming } from "../lib/runListWords";
 import type { BacktestRunSummary } from "../types";
 import { CopyIdBadge } from "./CopyIdBadge";
 
@@ -186,6 +188,7 @@ export function RunScreenerTable({
                     {renderStatus(run)}
                     {run.is_shared ? <Badge variant="muted" className="px-2 py-0.5 text-[10px]">Shared</Badge> : null}
                     <span>{run.run_timestamp?.slice(0, 16) || "—"}</span>
+                    {runTiming(run.schedule) ? <span data-testid="run-timing">{runTiming(run.schedule)}</span> : null}
                   </div>
                 </div>
               </div>
@@ -328,7 +331,7 @@ export function RunScreenerTable({
                             aria-label={`View log for ${r.run_id}`}
                             title="View log"
                           >
-                            📜
+                            <ScrollText className="h-3.5 w-3.5" aria-hidden="true" />
                           </Button>
                         ) : null}
                       </div>
@@ -352,6 +355,9 @@ export function RunScreenerTable({
                           tail={4}
                         />
                         <span>{r.run_timestamp?.slice(0, 16) || "—"}</span>
+                        {runTiming(r.schedule) ? (
+                          <span data-testid="run-timing" className="font-sans">{runTiming(r.schedule)}</span>
+                        ) : null}
                       </div>
                     </div>
                   </WorkspaceTableCell>
@@ -461,10 +467,9 @@ export function RunScreenerTable({
                           size="sm"
                           onClick={() => onEditInComposer(r)}
                           className="h-7 px-2 text-[10px]"
-                          title="Load this spec into Strategy Composer"
+                          title="Open this strategy in the editor"
                         >
-                          <span>✏️</span>
-                          <span>Compose</span>
+                          <span>Edit</span>
                         </Button>
                       ) : null}
                       {onPromoteRun && isDone ? (

@@ -373,7 +373,10 @@ class ParamSpec(_Model):
     """A declared, tunable value (design section 4.10). Optimization varies only these."""
 
     type: Literal["number", "bool", "string"] = Field(**_text(
-        "Type", "text", "number, bool or string: what kind of value the parameter holds."))
+        "Type", "text", "number, bool or string: what kind of value the parameter holds.",
+        summary="What kind of value the parameter holds.",
+        unit_text="choice",
+        values={"number": {"title": "Number"}, "bool": {"title": "True/false"}, "string": {"title": "Text"}}))
     value: float | bool | str = Field(**_text(
         "Value", "text",
         "The value every rule reads as param.name: a number, true or false, or text, as the type says. It is "
@@ -439,12 +442,15 @@ class Schedule(_Model):
         title="When it trades", description=(
             "When the strategy decides and when its orders work: Trade at the open (before_open) or Trade at "
             "the close (at_close). Each value's own text says what it does."),
-        json_schema_extra={"unit": "text", "values": DECIDE_VALUES})
+        json_schema_extra={"unit": "text", "values": DECIDE_VALUES, "unit_text": "choice",
+                           "summary": "When the strategy decides and when its orders work."})
     minutes: int | None = Field(default=None, ge=1, le=360, **_text(
         "Minutes before the open", "count",
         "Only under Trade at the open, where it is required: how many minutes before the open the strategy "
         "decides. Only 30 is accepted today. It changes no price or fill. Leave it out under Trade at the "
-        "close: a backtest decides on the stored close."))
+        "close: a backtest decides on the stored close.",
+        summary="Only under Trade at the open, where it is required. Only 30 is accepted today. It changes no price or fill.",
+        unit_text="minutes"))
 
     @model_validator(mode="after")
     def _minutes_for_before_open(self) -> "Schedule":
@@ -505,37 +511,55 @@ class Allocation(_Model):
         "Which candidates get the money first when there are more setups than room: expressions, each ascending "
         "or descending, such as rs_rating descending. Holdings keep their weight first; adds to holdings, then "
         "new candidates, are taken in this order while the limits allow. An unknown value sorts last, and ties "
-        "go by ticker, A to Z."))
+        "go by ticker, A to Z.",
+        summary="Who gets the money first when there are more candidates than room, such as RS rating, highest first.",
+        unit_text="choose a value, then ascending or descending"))
     max_positions: Any = Field(**_text(
         "Most positions", "count",
         "The most stocks held at once. A new candidate that would go past it is skipped, and later ones are "
         "still checked; an add to a holding takes no slot. With a fixed risk per trade, max_positions × risk "
-        "per trade is about the most the account loses if every stop is hit at once, before gaps."))
+        "per trade is about the most the account loses if every stop is hit at once, before gaps.",
+        summary="The most stocks held at once. A new one past it is skipped; an add to a holding takes no slot.",
+        unit_text="stocks"))
     max_weight: Any = Field(**_text(
         "Largest position", "fraction",
         "The largest share of equity a new target or an add may take: 0.25 is 25%. A bigger target_weight is "
         "cut to it; a share target isn't resized yet. It limits buying only: a holding that grows past "
-        "it isn't sold down."))
+        "it isn't sold down.",
+        summary="The most equity one new target or add may take; a share-count target isn't cut yet. It limits buying only: a holding that grows past it isn't sold down.",
+        unit_text="share of equity: 0.25 = 25%",
+        display="percent_of_equity"))
     max_exposure: Any = Field(**_text(
         "Most invested", "fraction",
         "The most of equity that entries and adds may bring the invested total to: 1.0 is fully invested. The "
         "room for new buying is the smaller of max_exposure and 1 − cash_buffer. Holdings that grow past it are "
-        "not cut."))
+        "not cut.",
+        summary="The most equity entries and adds may bring the invested total to. Holdings that grow past it aren't cut.",
+        unit_text="share of equity: 1.0 = fully invested",
+        display="percent_of_equity"))
     cash_buffer: Any = Field(**_text(
         "Cash kept back", "fraction",
         "The share of equity that entries and adds leave in cash: with max_exposure 1.0 and cash_buffer 0.02, "
-        "new buys stop at 98% invested. Holdings that grow into it are not sold."))
+        "new buys stop at 98% invested. Holdings that grow into it are not sold.",
+        summary="The share of equity buys leave in cash. With Most invested 1.0 and 0.02 here, new buys stop at 98% invested.",
+        unit_text="share of equity: 0.02 = 2%",
+        display="percent_of_equity"))
     overflow: Literal["skip", "scale"] = Field(**_text(
         "When buys don't fit", "text",
         "What happens when this decision's new buys need more room than is left. skip keeps each position at "
         "its planned size: candidates are bought in order, and the first that doesn't fit is skipped with every "
         "candidate after it. scale buys them all, each shrunk by the same factor, so each risks less than "
         "planned. Holdings are never scaled. With 30% room and new targets of 20%, 15% and 5%, scale buys 15%, "
-        "11.25% and 3.75%; skip buys the 20%, then skips the 15% and the 5%, though the 5% would fit."))
+        "11.25% and 3.75%; skip buys the 20%, then skips the 15% and the 5%, though the 5% would fit.",
+        summary="What happens when this decision's new buys need more room than is left.",
+        unit_text="choice",
+        values={"skip": {"title": "Skip", "meaning": "Buy in order; the first that doesn't fit and every later one are skipped."}, "scale": {"title": "Scale down", "meaning": "Buy them all, each shrunk by the same factor."}}))
     groups: list[GroupLimit] | None = Field(default=None, min_length=1, **_text(
         "Group limits", "text",
         "Optional limits per group of stocks, such as at most 2 positions or 30% of equity in one sector. "
-        "Holdings count toward their group first."))
+        "Holdings count toward their group first.",
+        summary="Limits per group of stocks, such as at most 2 positions in one sector.",
+        unit_text="optional"))
 
     def limits_json(self) -> dict[str, Any]:
         """The allocation as JSON, without ``groups`` when it is absent."""
@@ -543,6 +567,37 @@ class Allocation(_Model):
         if data["groups"] is None:
             del data["groups"]
         return data
+
+
+#: What an empty slot needs, in plain words: an action, then what to do (#863). A slot has no rule
+#: until its author writes one; nothing is filled in.
+EMPTY_SLOT_TEXT = {
+    "universe": "Add a rule: Universe needs at least one rule that says which of the screen's stocks to keep. "
+                "A rule that includes every row keeps all of them.",
+    "alpha": "Add a rule: Alpha needs at least one rule that says when a stock has a setup worth buying.",
+    "portfolio": "Add a rule: Portfolio needs at least one rule that says how much to hold of each candidate.",
+    "execution": "Add a rule: Execution needs at least one rule that says how to place the order: its type, "
+                 "when it works, and any stop.",
+}
+MISSING_QUERY_TEXT = ("Pick a screen: Universe needs a screen that says which stocks to look at. Start from a "
+                      "saved screen, or add conditions.")
+#: The allocation's required limits as one step a person takes (#863): the editor shows their
+#: missing_value problems as one group under this title, in the fields' order.
+ALLOCATION_STEP = {
+    "path": "portfolio.allocation", "code": "missing_value", "title": "Set the five limits (none is filled in for you)",
+    "meaning": "The allocation needs a value for each limit.",
+}
+
+
+def missing_limit_text(name: str) -> str:
+    """A missing allocation limit, named by its title and what it is measured in (#863)."""
+    info = Allocation.model_fields[name]
+    extra = info.json_schema_extra if isinstance(info.json_schema_extra, dict) else {}
+    if extra.get("values"):
+        return f"Set {info.title} ({' or '.join(v['title'] for v in extra['values'].values())})."
+    # The box stores the value itself (0.25, not 25), so the unit is the field's own words (#864 check).
+    # The group heading (ALLOCATION_STEP) says none is filled in, so each line only names its limit.
+    return f"Set {info.title} ({extra.get('unit_text', '')})."
 
 
 class PortfolioSlot(_Model):
@@ -862,8 +917,7 @@ def validate_document(doc: StrategyDocument, *, screener: FieldCatalog | None = 
         out += prefixed(slot, validate_rules(rules, slot, rules_catalog))
     for slot in ("universe", "alpha", "portfolio", "execution"):
         if not slots[slot]:
-            out.append(Diagnostic("empty_slot", f"{slot}.rules",
-                                  "every slot needs at least one rule; defaults exist only when written"))
+            out.append(Diagnostic("empty_slot", f"{slot}.rules", EMPTY_SLOT_TEXT[slot]))
 
     out += setup_diagnostics(slots)
     out += side_diagnostics(slots.get("execution", []))
@@ -1064,7 +1118,7 @@ __all__ = [
     "DOCUMENT_KIND", "DOCUMENT_VERSION", "MARKET_FIELDS", "MARKET_TABLE", "MARKET_TICKER", "REGIME_FIELDS",
     "SETUP_FIELDS", "STATE_FIELDS", "GROUP_FIELD_SUFFIXES", "GROUP_FIELD_TEXT", "IN_UNIVERSE", "Allocation", "DocumentError", "GroupLimit", "NoRisk",
     "ParamSpec", "PortfolioSlot", "RegimeBlock", "RuleSlot", "Schedule", "DECIDE_VALUES", "StrategyDocument", "UniverseSlot",
-    "check_groups", "check_history_params", "check_limit_params", "limit_param", "document_hash", "document_setups", "group_fields", "inline_defs",
+    "EMPTY_SLOT_TEXT", "MISSING_QUERY_TEXT", "ALLOCATION_STEP", "missing_limit_text", "check_groups", "check_history_params", "check_limit_params", "limit_param", "document_hash", "document_setups", "group_fields", "inline_defs",
     "load_document", "param_values", "side_diagnostics",
     "parse_document", "reads_market", "row_catalog", "setup_diagnostics",
     "validate_document",

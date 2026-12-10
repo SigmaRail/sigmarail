@@ -820,3 +820,22 @@ def test_liquidate_submits_orders_without_stopping_or_updating_registry(
     assert run.call_args.args[0][1:3] == ["live", "liquidate"]
     assert run.call_args.args[0][3] == str(isolated_project)
     write.assert_called_once()
+
+
+def test_runtime_status_with_control_off_and_no_workspace_is_off_not_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#869: the backend container has no LEAN workspace; with local control off it answers off."""
+    def missing() -> Path:
+        raise RuntimeError("SigmaRail LEAN workspace template is missing: /deploy/lean/lean.json")
+
+    monkeypatch.delenv("SIGMARAIL_ENABLE_LOCAL_LEAN_CONTROL", raising=False)
+    monkeypatch.setattr(live_runtime, "_read_state", lambda: None)
+    monkeypatch.setattr(live_runtime, "_project", missing)
+    result = live_runtime.runtime_status()
+    assert result["enabled"] is False and result["status"] == "idle"
+    assert result["deployments"] == [] and result["deployment"] is None
+
+    monkeypatch.setenv("SIGMARAIL_ENABLE_LOCAL_LEAN_CONTROL", "1")
+    with pytest.raises(RuntimeError, match="template is missing"):
+        live_runtime.runtime_status()

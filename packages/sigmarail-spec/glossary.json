@@ -549,10 +549,11 @@
     {
       "id": "daily_bar_fill",
       "term": "How a daily bar fills an order",
-      "definition": "A backtest fills orders against each session's open, high, low and close. A market order fills at the open or, under Trade at the close, at the close. A buy limit fills when the low reaches the limit; a buy stop fills when the high reaches the stop, or at the open if the stock gaps past it, which is worse. A sell stop the stock gaps below fills at the open. Slippage then moves each fill against you.",
+      "definition": "A backtest fills orders against each session's open, high, low and close. A market order fills at the open or, under Trade at the close, at the close. A buy limit fills when the low reaches the limit; a buy stop fills when the high reaches the stop, or at the open if the stock gaps past it, which is worse. A sell stop the stock gaps below fills at the open. Slippage then moves each fill against you, but never past a limit order's limit.",
       "records": [
         "0028",
         "0046",
+        "0087",
         "0096"
       ],
       "fields": [

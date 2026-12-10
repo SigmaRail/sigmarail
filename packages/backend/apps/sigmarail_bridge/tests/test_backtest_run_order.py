@@ -40,7 +40,7 @@ def _job(job_id: str, status: str, created: str):
     return SimpleNamespace(
         job_id=job_id, run_id="", ir_id="ir-1", status=status, error_message="",
         configuration={}, progress={}, created_at=datetime.fromisoformat(created),
-        strategy_content_hash="",
+        strategy_content_hash="", strategy_snapshot=None,
     )
 
 
@@ -52,7 +52,7 @@ def test_list_orders_mixed_forms_by_time_before_taking_the_newest():
         _job("job-older", "cancelled", "2026-12-06T23:00:00+00:00"),
         SimpleNamespace(job_id="run-evening", run_id="run-evening", ir_id="ir-1", status="done",
                         error_message="", configuration={}, progress={}, created_at=None,
-                        strategy_content_hash=""),
+                        strategy_content_hash="", strategy_snapshot=None),
     ]
     finished = {
         "runs": [{"run_id": "run-evening", "ir_id": "ir-1", "status": "done",

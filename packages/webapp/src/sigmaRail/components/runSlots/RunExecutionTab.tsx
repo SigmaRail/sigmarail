@@ -1,5 +1,8 @@
 import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import type { BacktestReport } from "../../types";
 
+import { orderSlippageWords, SLIPPAGE_EXPLANATION, SLIPPAGE_NOT_RECORDED } from "../../lib/costWords";
 import { NotRecorded } from "./RunFactsProgress";
 import { cell, RunSlotShell, SessionCell, SessionDetail } from "./RunSlotShell";
 import {
@@ -77,7 +80,12 @@ function ExecutionSession({ row }: { row: SlotRow }) {
                     {o.expired ? <span className="text-ink-muted"> (expired at the close)</span> : null}
                   </td>
                   <td className={cell}>{o.fill_quantity ? `${o.fill_quantity} @ ${price(o.fill_price)}` : "—"}</td>
-                  <td className={cell}>{money(o.fees ?? 0)}</td>
+                  <td className={cell}>
+                    {money(o.fees ?? 0)}
+                    {orderSlippageWords(o) ? (
+                      <span data-testid="order-slippage" className="block text-left text-[10px] text-ink-muted">{orderSlippageWords(o)}</span>
+                    ) : null}
+                  </td>
                   <td className="px-2 py-1">
                     {orderOrigin(o, ruleName) ?? <span className="text-ink-muted">not recorded</span>}
                     {o.setup ? <span className="text-ink-muted"> · entry setup “{o.setup}”</span> : null}
@@ -112,10 +120,18 @@ export function RunExecutionTab({ runId }: { runId: string }) {
   const facts = useRunFactsPages(runId, "execution");
   const { rows } = facts;
   const [picked, setPicked] = useState<string | null>(null);
+  // The run's stated slippage, from its report when the page has read it (#865).
+  const report = useQueryClient().getQueryData<BacktestReport>(["backtest-report", runId]);
+  const statedSlippage = (report?.costs?.slippage_bps ?? 0) > 0;
+  // Most sessions place nothing; the table starts on the ones that did (#871).
+  const [onlyWithOrders, setOnlyWithOrders] = useState(true);
   const summaries = useMemo(() => rows.map(executionSessionSummary), [rows]);
   const totals = useMemo(() => executionTotals(summaries), [summaries]);
   const purposes = useMemo(() => purposeCounts(rows), [rows]);
   const pickedRow = rows.find((r) => r.session === picked) ?? null;
+  const shownSummaries = onlyWithOrders
+    ? summaries.filter((s) => s.orders > 0 || s.notPlaced > 0 || s.skipped != null)
+    : summaries;
   const anyActivity = summaries.some((s) => s.orders > 0 || s.intents > 0 || s.notPlaced > 0);
 
   return (
@@ -131,12 +147,23 @@ export function RunExecutionTab({ runId }: { runId: string }) {
             What they were for: {purposes.open} opened a position, {purposes.add} added to one, {purposes.trim} trimmed one,{" "}
             {purposes.close} took one to zero shares (a share target of zero)
             {purposes.protective_stop ? `, ${purposes.protective_stop} were protective stops` : ""}
-            {purposes.not_recorded ? `; for ${purposes.not_recorded} the target was not recorded` : ""}. An add or trim
+            {purposes.not_recorded
+              ? `; for ${purposes.not_recorded} the run kept no share target, so what they were for can't be told`
+              : ""}. An add or trim
             resizes a position already held to the share target recorded for that session. These count orders by what
             they were placed for; Trades counts a closed trade each time a fill reduces a position, matched to the
             shares bought oldest first, whichever order filled (a trim or a protective stop included), so the two counts
             can differ.
           </p>
+          <label className="flex items-center gap-2 text-[11px] text-ink-muted">
+            <input
+              type="checkbox"
+              data-testid="execution-only-with-orders"
+              checked={onlyWithOrders}
+              onChange={(e) => setOnlyWithOrders(e.target.checked)}
+            />
+            Only sessions with orders ({shownSummaries.length} of {summaries.length})
+          </label>
           <div className="overflow-x-auto">
             <table data-testid="run-execution-sessions" className="w-full min-w-[560px] text-[11px]">
               <caption className="pb-1 text-left text-ink-muted">Orders placed for each session and how they ended. Pick a session for its orders.</caption>
@@ -153,7 +180,7 @@ export function RunExecutionTab({ runId }: { runId: string }) {
                 </tr>
               </thead>
               <tbody>
-                {summaries.map((s) => (
+                {shownSummaries.map((s) => (
                   <tr key={s.session} className={`border-t border-line/60 ${s.session === picked ? "bg-accent-soft" : ""}`}>
                     <SessionCell session={s.session} skipped={s.skipped} onPick={setPicked} />
                     <td className={cell}>{s.orders}</td>
@@ -171,7 +198,11 @@ export function RunExecutionTab({ runId }: { runId: string }) {
         </>
       ) : null}
       {pickedRow ? <ExecutionSession row={pickedRow} /> : null}
-      <NotRecorded>Slippage is not recorded for this run: orders carry their fill price and fees only.</NotRecorded>
+      {rows.some((r) => ((r.orders ?? []) as OrderRecord[]).some((o) => orderSlippageWords(o))) ? (
+        <p className="text-[11px] text-ink-muted">{SLIPPAGE_EXPLANATION}</p>
+      ) : statedSlippage ? (
+        <NotRecorded>{SLIPPAGE_NOT_RECORDED}</NotRecorded>
+      ) : null}
     </RunSlotShell>
   );
 }

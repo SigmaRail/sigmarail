@@ -110,6 +110,26 @@ async function addRule(page: Page, slot: string, rule: Rule): Promise<void> {
   if (rule.once) await saved.getByLabel('Rule once').selectOption(rule.once);
 }
 
+/**
+ * The query filter (#836): an `all` is a list of conditions, each added with + Condition and
+ * filled at `where.items[i]`; an empty filter shows "No conditions yet." and no expression select.
+ * Any other filter is one expression.
+ */
+async function fillQueryFilter(page: Page, where: unknown): Promise<void> {
+  if (!isExpr(where)) return;
+  if (where.type !== 'all') {
+    await fillExpr(page, 'universe.query.where', where);
+    return;
+  }
+  for (const [i, item] of (where.items as Expr[]).entries()) {
+    const path = `universe.query.where.items[${i}]`;
+    if ((await at(page, path).count()) === 0 && (await at(page, `${path}:open`).count()) === 0) {
+      await at(page, 'universe.query.where.items:add').click();
+    }
+    await fillExpr(page, path, item);
+  }
+}
+
 /** Build `doc` in the open editor, starting from Studio's new-strategy draft. */
 export async function buildDocument(page: Page, doc: Json): Promise<void> {
   await openTab(page, 'settings');
@@ -140,7 +160,14 @@ export async function buildDocument(page: Page, doc: Json): Promise<void> {
     await page.locator('[data-testid="add-column"]:visible').click();
     if (expr.type === 'ref' && expr.ns === 'row' && expr.field === name) {
       await page.getByLabel('Find a field').fill(name);
-      await page.getByTestId('add-column-choices').getByText(name, { exact: true }).click();
+      // The picker is a fixed popover, so a choice can sit below the viewport where no scroll
+      // reaches it: focus its button and press Enter, as a keyboard user would.
+      const choice = page
+        .getByTestId('add-column-choices')
+        .getByRole('button')
+        .filter({ has: page.getByText(name, { exact: true }) });
+      await choice.focus();
+      await choice.press('Enter');
     } else {
       await page.getByRole('button', { name: 'Expression…' }).click();
       const panel = page.getByTestId('column-panel');
@@ -149,7 +176,7 @@ export async function buildDocument(page: Page, doc: Json): Promise<void> {
       await panel.getByRole('button', { name: 'Save', exact: true }).click();
     }
   }
-  if (isExpr(universe.query.where)) await fillExpr(page, 'universe.query.where', universe.query.where);
+  await fillQueryFilter(page, universe.query.where);
   await fillOrderKeys(page, 'universe.query.order_by', universe.query.order_by as OrderKey[]);
   if (isExpr(universe.query.limit)) await fillExpr(page, 'universe.query.limit', universe.query.limit);
 

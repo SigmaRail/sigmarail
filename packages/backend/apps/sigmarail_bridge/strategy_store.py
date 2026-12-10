@@ -71,6 +71,21 @@ def content_hash(document: Any) -> str:
     return hashlib.sha256(json.dumps(document, separators=(",", ":"), sort_keys=True).encode("utf-8")).hexdigest()
 
 
+def whole_numbers(value: Any) -> Any:
+    """The document with each whole float written as an int (4.0 becomes 4), keys in their order.
+
+    JSON clients (Studio, SigmaRail MCP) can't tell 4.0 from 4 and send 4, so a save stores that
+    one form whatever the client, and a document hashes the same however it was saved (#828).
+    """
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, dict):
+        return {key: whole_numbers(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [whole_numbers(item) for item in value]
+    return value
+
+
 def is_v3_document(document: Any) -> bool:
     return isinstance(document, dict) and document.get("kind") == V3_KIND and document.get("version") == V3_VERSION
 
@@ -187,6 +202,7 @@ def _write(reference: WorkspaceStrategyReference, *, created: bool, workspace, u
            document: dict[str, Any], source: str, operations: list | None,
            metadata: dict[str, Any]) -> tuple[bool, WorkspaceStrategyReference]:
     """Steps 5–7: write the row and a revision unless nothing changed. Returns (written, reference)."""
+    document = whole_numbers(document)
     new_hash = content_hash(document)
     changed = created or new_hash != current_hash(reference) or title != reference.title
     meta_changed = any(getattr(reference, k) != v for k, v in metadata.items())
