@@ -9,10 +9,11 @@ Version 3 never writes ClickHouse ``live_deployments``.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from typing import Any, Callable
 
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -25,8 +26,18 @@ from .models import (
 )
 from .promotion_gate import check_v3_promotion_gate
 
-#: At most this many deployments are asked to run at once on this host (ADR 0100 rule 2).
+logger = logging.getLogger(__name__)
+
+#: At most this many deployments hold a slot at once on this host (ADR 0100 rule 2).
 MAX_RUNNING = 2
+
+#: Runner statuses that mean the deployment's container is not running and won't be restarted.
+#: The paper runner writes one of these when a deployment stops or it gives up on one.
+RUNNER_ENDED = frozenset({"stopped", "failed"})
+
+#: Every start takes this transaction-scoped advisory lock before it counts slots, so two
+#: starts can't both see a free slot (a row lock doesn't stop a concurrent insert).
+START_LOCK = 8830100
 
 
 def _refused(code: str, message: str, **extra: Any) -> dict[str, Any]:
@@ -58,6 +69,34 @@ def deployment_fields(row: WorkspaceDeploymentReference) -> dict[str, Any]:
     }
 
 
+def holds_slot(row: WorkspaceDeploymentReference) -> bool:
+    """A deployment holds a slot while a start is its request and the runner hasn't ended it.
+
+    A stop request frees the slot at once; so does the runner reporting ``stopped`` or
+    ``failed``. A deployment whose runner died without reporting keeps its slot until someone
+    asks it to stop, which is always allowed.
+    """
+    return row.requested_action == "start" and row.runner_status not in RUNNER_ENDED
+
+
+def _slots_held(exclude_pk=None) -> int:
+    rows = WorkspaceDeploymentReference.objects.filter(requested_action="start").exclude(
+        runner_status__in=RUNNER_ENDED)
+    if exclude_pk is not None:
+        rows = rows.exclude(pk=exclude_pk)
+    return rows.count()
+
+
+def _accessible_strategy(tenant, user, ir_id: str) -> WorkspaceStrategyReference | None:
+    """The workspace's version 3 strategy, if this user may run it (owner, shared or template)."""
+    strategy = WorkspaceStrategyReference.objects.filter(tenant=tenant, ir_id=ir_id).first()
+    if strategy is None or not strategy_store.is_v3_reference(strategy):
+        return None
+    if strategy.owner_user_id != user.id and not strategy.is_shared and not strategy.is_template:
+        return None
+    return strategy
+
+
 def _approval_run(tenant, ir_id: str, run_id: str) -> WorkspaceBacktestReference | None:
     return WorkspaceBacktestReference.objects.filter(tenant=tenant, ir_id=ir_id).filter(
         Q(run_id=run_id) | Q(job_id=run_id)
@@ -65,11 +104,21 @@ def _approval_run(tenant, ir_id: str, run_id: str) -> WorkspaceBacktestReference
 
 
 def _gate(client_factory: Callable[[], Any], strategy, run) -> dict[str, Any]:
-    client = client_factory()
+    """The promotion gate on ``run``; a warehouse that can't be read is a refusal of its own."""
     try:
-        return check_v3_promotion_gate(client, strategy=strategy, run=run)
-    finally:
-        client.close()
+        client = client_factory()
+        try:
+            return check_v3_promotion_gate(client, strategy=strategy, run=run)
+        finally:
+            client.close()
+    except Exception as exc:  # noqa: BLE001 - an unreadable warehouse is not the gate's answer
+        logger.exception("Promotion gate could not be read for a deployment start")
+        return {"ok": False, "code": "gate_unavailable", "error": f"The promotion gate could not be read: {exc}"}
+
+
+def _record(row: WorkspaceDeploymentReference, action: str) -> None:
+    row.requested_action, row.requested_at = action, timezone.now()
+    row.save(update_fields=["requested_action", "requested_at", "updated_at"])
 
 
 def request_deployment_action(
@@ -87,75 +136,84 @@ def request_deployment_action(
 
     A start of a new deployment names the strategy (``ir_id``), the approval run and the paper
     broker account; it registers the deployment with the approval run's stored document. A start
-    of an existing deployment re-checks the gate on that deployment's approval run. Stops need
-    only the deployment. Refusals return ``{"ok": False, "code", "message"}`` and change nothing.
+    of an existing deployment re-checks the gate on that deployment's approval run, every time;
+    ``account_profile_id`` sets its account if it has none yet. The user must be allowed to run
+    the strategy (its owner, or it is shared or a template). Stops need only the deployment and
+    always succeed, which is how a slot is freed. Refusals return ``{"ok": False, "code",
+    "message"}`` and change nothing.
     """
     action = str(action or "").strip().lower()
     if action not in WorkspaceDeploymentReference.ACTIONS:
         return _refused("unknown_action", "action must be start, stop or stop_and_liquidate.")
     deployment_id = str(deployment_id or "").strip()
+    existing = (WorkspaceDeploymentReference.objects.filter(tenant=tenant, deployment_id=deployment_id).first()
+                if deployment_id else None)
+    if deployment_id and existing is None:
+        return _refused("not_found", "Deployment not found in this workspace.")
 
-    with transaction.atomic():
-        row = None
-        if deployment_id:
-            row = WorkspaceDeploymentReference.objects.select_for_update().filter(
-                tenant=tenant, deployment_id=deployment_id).first()
-        if action != "start":
+    if action != "start":
+        with transaction.atomic():
+            row = WorkspaceDeploymentReference.objects.select_for_update().get(pk=existing.pk) if existing else None
             if row is None:
-                return _refused("not_found", "Deployment not found in this workspace.")
-            row.requested_action = action
-            row.requested_at = timezone.now()
-            row.save(update_fields=["requested_action", "requested_at", "updated_at"])
+                return _refused("not_found", "Stopping needs the deploymentId.")
+            _record(row, action)
             return {"ok": True, "deployment": deployment_fields(row)}
 
-        if row is None and deployment_id:
-            return _refused("not_found", "Deployment not found in this workspace.")
-        if row is None:
-            ir_id = str(ir_id or "").strip()
-            approval_run_id = str(approval_run_id or "").strip()
-            account_profile_id = str(account_profile_id or "").strip()
-            if not (ir_id and approval_run_id and account_profile_id):
-                return _refused("missing_fields",
-                                "Starting a new deployment needs irId, approvalRunId and accountProfileId.")
-        else:
-            ir_id, approval_run_id = row.ir_id, row.approval_run_id
-            account_profile_id = str((row.configuration or {}).get("account_profile_id") or "")
+    # Read and check everything first; the gate reads ClickHouse, so no lock is held across it.
+    if existing is None:
+        ir_id = str(ir_id or "").strip()
+        approval_run_id = str(approval_run_id or "").strip()
+        if not (ir_id and approval_run_id and str(account_profile_id or "").strip()):
+            return _refused("missing_fields",
+                            "Starting a new deployment needs irId, approvalRunId and accountProfileId.")
+    else:
+        ir_id, approval_run_id = existing.ir_id, existing.approval_run_id
+    current_account = str(((existing.configuration if existing else None) or {}).get("account_profile_id") or "")
+    account_profile_id = str(account_profile_id or "").strip() or current_account
+    if existing is not None and current_account and account_profile_id != current_account:
+        return _refused("account_mismatch", "This deployment already trades another account; register a new one.")
+    if not account_profile_id:
+        return _refused("account_missing",
+                        "This deployment has no paper broker account yet; pass accountProfileId to start it.")
 
-        strategy = WorkspaceStrategyReference.objects.filter(tenant=tenant, ir_id=ir_id).first()
-        if strategy is None or not strategy_store.is_v3_reference(strategy):
-            return _refused("not_found", "No version 3 strategy with that irId in this workspace.")
-        run = _approval_run(tenant, ir_id, approval_run_id)
-        if run is None:
-            return _refused("not_found", "No backtest run with that approvalRunId for this strategy.")
-        account = WorkspaceBrokerAccountReference.objects.filter(
-            tenant=tenant, profile_id=account_profile_id, active=True).first()
-        if account is None or account.environment != "paper":
-            return _refused("account_not_found", "No active paper broker account with that accountProfileId.")
+    strategy = _accessible_strategy(tenant, user, ir_id)
+    if strategy is None:
+        return _refused("not_found", "No version 3 strategy with that irId that you may run in this workspace.")
+    run = _approval_run(tenant, ir_id, approval_run_id)
+    if run is None:
+        return _refused("not_found", "No backtest run with that approvalRunId for this strategy.")
+    account = WorkspaceBrokerAccountReference.objects.filter(
+        tenant=tenant, profile_id=account_profile_id, active=True).first()
+    if account is None or account.environment != "paper":
+        return _refused("account_not_found", "No active paper broker account with that accountProfileId.")
+    gate = _gate(client_factory, strategy, run)
+    if not gate.get("ok"):
+        return _refused(str(gate.get("code")), str(gate.get("error")), promotion_gate=gate)
 
-        running = WorkspaceDeploymentReference.objects.select_for_update().filter(requested_action="start")
-        if row is not None:
-            if row.requested_action == "start":
-                return {"ok": True, "deployment": deployment_fields(row)}
-            running = running.exclude(pk=row.pk)
-        if running.count() >= MAX_RUNNING:
-            return _refused("deployment_limit", f"At most {MAX_RUNNING} deployments run at once on this host.")
-
-        gate = _gate(client_factory, strategy, run)
-        if not gate.get("ok"):
-            return _refused(str(gate.get("code")), str(gate.get("error")), promotion_gate=gate)
-
-        now = timezone.now()
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(%s)", [START_LOCK])
+        row = None
+        if existing is not None:
+            row = WorkspaceDeploymentReference.objects.select_for_update().filter(pk=existing.pk).first()
+            if row is None:
+                return _refused("not_found", "Deployment not found in this workspace.")
+        if not (row is not None and holds_slot(row)) and _slots_held(row.pk if row else None) >= MAX_RUNNING:
+            return _refused("deployment_limit",
+                            f"At most {MAX_RUNNING} deployments run at once on this host; stop one first.")
         if row is None:
             row = WorkspaceDeploymentReference.objects.create(
                 tenant=tenant, created_by=user, ir_id=ir_id, deployment_id=str(uuid.uuid4()),
                 strategy_content_hash=run.strategy_content_hash, strategy_snapshot=run.strategy_snapshot,
                 approval_run_id=gate["run_id"], configuration={"account_profile_id": account.profile_id},
-                status="registered", requested_action="start", requested_at=now,
+                status="registered", requested_action="start", requested_at=timezone.now(),
             )
         else:
-            row.requested_action, row.requested_at = "start", now
-            row.save(update_fields=["requested_action", "requested_at", "updated_at"])
-        return {"ok": True, "deployment": deployment_fields(row), "promotion_gate": gate}
+            if not current_account:
+                row.configuration = {**(row.configuration or {}), "account_profile_id": account.profile_id}
+                row.save(update_fields=["configuration", "updated_at"])
+            _record(row, "start")
+    return {"ok": True, "deployment": deployment_fields(row), "promotion_gate": gate}
 
 
-__all__ = ["MAX_RUNNING", "deployment_fields", "request_deployment_action"]
+__all__ = ["MAX_RUNNING", "RUNNER_ENDED", "deployment_fields", "holds_slot", "request_deployment_action"]

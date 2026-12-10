@@ -51,9 +51,10 @@ def setup(user, tenant, tenant_membership_factory):
     return SimpleNamespace(user=user, tenant=tenant, api=api, document=document, hash=content_hash, fake=fake)
 
 
-def _ask(setup, **kwargs):
+def _ask(setup, user=None, **kwargs):
     with patch("apps.sigmarail_bridge.promotion_gate._backtest_report", return_value={"metrics": {}}):
-        return request_deployment_action(setup.tenant, setup.user, client_factory=lambda: setup.fake, **kwargs)
+        return request_deployment_action(setup.tenant, user or setup.user, client_factory=lambda: setup.fake,
+                                         **kwargs)
 
 
 def _start_new(setup):
@@ -101,11 +102,61 @@ def test_stop_and_restart_record_the_request_and_restart_rechecks_the_gate(setup
     assert _ask(setup, action="start", deployment_id=deployment_id)["deployment"]["requested_action"] == "start"
 
 
-def test_at_most_two_deployments_are_asked_to_run(setup):
-    for _ in range(MAX_RUNNING):
-        assert _start_new(setup)["ok"]
+def test_at_most_two_deployments_hold_a_slot_and_a_stop_or_an_ended_runner_frees_one(setup):
+    first, second = (_start_new(setup)["deployment"]["deployment_id"] for _ in range(MAX_RUNNING))
     assert _start_new(setup)["code"] == "deployment_limit"
     assert WorkspaceDeploymentReference.objects.count() == MAX_RUNNING
+    # A repeated start of a deployment that holds a slot needs no second slot.
+    assert _ask(setup, action="start", deployment_id=first)["ok"]
+    # A runner that reports the deployment failed frees its slot.
+    WorkspaceDeploymentReference.objects.filter(deployment_id=first).update(runner_status="failed")
+    third = _start_new(setup)["deployment"]["deployment_id"]
+    assert _start_new(setup)["code"] == "deployment_limit"
+    # So does a stop request, which always succeeds.
+    assert _ask(setup, action="stop", deployment_id=second)["deployment"]["requested_action"] == "stop"
+    assert _start_new(setup)["ok"]
+    assert third
+
+
+def test_a_repeated_start_rechecks_the_gate(setup):
+    deployment_id = _start_new(setup)["deployment"]["deployment_id"]
+    setup.fake.runs["approval"] = _run_row("approval", "f" * 64)
+    assert _ask(setup, action="start", deployment_id=deployment_id)["code"] == "run_snapshot_mismatch"
+
+
+def test_a_warehouse_failure_is_its_own_refusal(setup):
+    def outage(*args, **kwargs):
+        raise ConnectionError("synthetic outage")
+
+    setup.fake.query = outage
+    result = _start_new(setup)
+    assert result["code"] == "gate_unavailable" and "could not be read" in result["message"]
+    assert not WorkspaceDeploymentReference.objects.exists()
+
+
+def test_a_member_who_may_not_run_the_strategy_cant_start_it(setup, user_factory, tenant_membership_factory):
+    other = user_factory()
+    tenant_membership_factory(user=other, tenant=setup.tenant)
+    assert _start_new_as(setup, other)["code"] == "not_found"
+    WorkspaceStrategyReference.objects.filter(ir_id="leaders").update(is_shared=True)
+    assert _start_new_as(setup, other)["ok"]
+
+
+def _start_new_as(setup, user):
+    return _ask(setup, user=user, action="start", ir_id="leaders", approval_run_id="approval",
+                account_profile_id="paper-1")
+
+
+def test_a_deployment_registered_without_an_account_takes_one_at_its_first_start(setup):
+    row = WorkspaceDeploymentReference.objects.create(
+        tenant=setup.tenant, created_by=setup.user, deployment_id="registered", ir_id="leaders",
+        approval_run_id="approval", strategy_snapshot=setup.document, strategy_content_hash=setup.hash,
+        status="registered")
+    assert _ask(setup, action="start", deployment_id="registered")["code"] == "account_missing"
+    started = _ask(setup, action="start", deployment_id="registered", account_profile_id="paper-1")
+    assert started["ok"] and started["deployment"]["account_profile_id"] == "paper-1"
+    row.refresh_from_db()
+    assert row.requested_action == "start"
 
 
 def test_unknown_actions_and_other_tenants_deployments_are_refused(setup, tenant_factory, user):
@@ -138,3 +189,21 @@ def test_the_mutation_needs_a_member_and_returns_the_request(setup, user_factory
     stranger.force_authenticate(user=user_factory())
     body = stranger.post("/api/graphql/", {"query": REQUEST, "variables": variables}, format="json").json()
     assert body.get("errors") and not (body.get("data") or {}).get("sigmarailRequestDeployment")
+
+
+@pytest.mark.django_db(transaction=True)
+def test_the_migration_rolls_back_and_forward():
+    from django.core.management import call_command
+    from django.db import connection
+
+    def columns():
+        with connection.cursor() as cursor:
+            return {c.name for c in connection.introspection.get_table_description(
+                cursor, WorkspaceDeploymentReference._meta.db_table)}
+
+    added = {"requested_action", "requested_at", "runner_status", "container_name", "heartbeat_at"}
+    assert added <= columns()
+    call_command("migrate", "sigmarail_bridge", "0013", verbosity=0)
+    assert not added & columns()
+    call_command("migrate", "sigmarail_bridge", verbosity=0)
+    assert added <= columns()

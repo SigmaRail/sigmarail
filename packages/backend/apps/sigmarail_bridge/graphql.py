@@ -1853,8 +1853,11 @@ class Mutation(graphene.ObjectType):
             "new deployment pass irId, approvalRunId (a finished backtest of that strategy) and accountProfileId "
             "(a paper broker account in this workspace); the deployment runs the approval run's stored document. "
             "To start, stop or liquidate an existing one pass deploymentId. A start passes the promotion gate on "
-            "the approval run first, and at most 2 deployments run at once. stop leaves positions and orders at "
-            "the broker as they are; stop_and_liquidate also closes them. Paper accounts only."
+            "the approval run first; you must be allowed to run the strategy. At most 2 deployments hold a slot at once: "
+            "one holds a slot from its start request until a stop request, or until the runner reports it stopped "
+            "or failed; stopping one frees its slot. A deployment registered without an account takes "
+            "accountProfileId on its first start. stop leaves positions and orders at the broker as they are; "
+            "stop_and_liquidate also closes them. Paper accounts only."
         ),
     )
     sigmarail_record_experiment_decision = GenericScalar(
@@ -2088,15 +2091,11 @@ class Mutation(graphene.ObjectType):
         from . import promotion_gate
         from .deployments import request_deployment_action
 
-        try:
-            return request_deployment_action(
-                tenant, info.context.user, action=action, deployment_id=deployment_id, ir_id=ir_id,
-                approval_run_id=approval_run_id, account_profile_id=account_profile_id,
-                client_factory=promotion_gate._clickhouse_client,
-            )
-        except Exception as exc:  # noqa: BLE001 - a warehouse failure is not a refusal
-            logger.exception("Deployment request failed")
-            return {"ok": False, "code": "unavailable", "message": f"The promotion gate could not be read: {exc}"}
+        return request_deployment_action(
+            tenant, info.context.user, action=action, deployment_id=deployment_id, ir_id=ir_id,
+            approval_run_id=approval_run_id, account_profile_id=account_profile_id,
+            client_factory=promotion_gate._clickhouse_client,
+        )
 
     @staticmethod
     def resolve_sigmarail_record_experiment_decision(
