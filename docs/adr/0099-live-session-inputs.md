@@ -1,6 +1,6 @@
 # 0099. A paper deployment reads each session's inputs from a per-session capture file, written after the daily load
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-09), by the Lead (ADR 0065 rule 8)
 - **Date:** 2026-12-09
 - **Context doc:** [contracts.md](../architecture/contracts.md), "Run settings, costs and input capture"; `src/sigmarail/v3_capture.py` (`build_capture`, `market_rows`), `src/sigmarail_lab/v3/runtime.py` (`Capture`), `src/sigmarail_lab/v3/run_package.py` (`parse_run_spec`), `src/sigmarail_lab/v3/lean_algorithm.py` (`_decide_session`, `_check_record_size`, `_write_sessions_artifact`). Refines:
   - [0014](0014-run-input-capture.md): who appends a live session's inputs, when, and how it is hashed;

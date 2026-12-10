@@ -1,6 +1,6 @@
 # 0100. Paper deployments run in their own Compose service, which launches and supervises one LEAN live container per deployment
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-09), by the Lead (ADR 0065 rule 8)
 - **Date:** 2026-12-09
 - **Context doc:** [contracts.md](../architecture/contracts.md), "GraphQL operations and SigmaRail MCP tools"; `deploy/compose.primary.yml`, `packages/backend/apps/sigmarail_bridge/promotion_gate.py` (`register_deployment_response`, which today writes ClickHouse `live_deployments` through `screens.live_promotion`), `models.py` (`WorkspaceDeploymentReference`, `WorkspaceBrokerAccountReference`), `studio/screens/live_runtime.py` (today's launcher, legacy only). The M3 hosting record that [0029](0029-application-boundaries.md) leaves to "its own record". Builds on [0012](0012-strategy-state.md), [0065](0065-two-issue-threads-and-owner-approvals.md) (who promotes), [0085](0085-standing-team-and-live-review.md) (this Mac is staging) and [0099](0099-live-session-inputs.md). Issues #883 and #872.
 - **Need:** #33 M3, paper trading of the all-slots MVP (#267). Today's live launcher runs inside Studio's retiring `studio/` code, starts only the legacy algorithm and reads broker keys from the Mac's keychain, which the Compose stack can't reach (#883).
