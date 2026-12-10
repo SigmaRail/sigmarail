@@ -128,3 +128,44 @@ def test_the_rest_run_and_job_routes_serve_the_runs_schedule(user, tenant, tenan
     with patch.object(backtest_runs, "list_backtest_runs", return_value=finished):
         runs = backtest_runs.list_workspace_backtest_runs(tenant, object())
     assert {run["run_id"]: run["schedule"] for run in runs["runs"]} == {"job-close": close, "run-open": open_}
+
+
+def test_a_run_says_its_phase_and_the_sessions_simulated():
+    """#861: where a run is, in words, from its job status and the stage the worker records."""
+    from apps.sigmarail_bridge.backtest_runs import run_phase, run_sessions
+
+    def code(status, stage=None):
+        return run_phase(status, {"stage": stage} if stage else {})["code"]
+
+    assert code("pending") == "queued"
+    assert [code("running", s) for s in ("waiting", "capture", "backtest", "report")] == [
+        "waiting", "preparing", "simulating", "reporting"]
+    assert code("running") == "simulating"
+    assert [code(s) for s in ("done", "failed", "cancelled")] == ["done", "failed", "cancelled"]
+    assert run_phase("running", {"stage": "capture"}) == {"code": "preparing", "title": "Preparing data"}
+    assert run_phase("later_status", None) is None
+
+    assert run_sessions({"sessions_done": 120, "sessions_total": 470, "current_sim_date": "2025-06-03T00:00:00"}) == {
+        "done": 120, "total": 470, "date": "2025-06-03"}
+    assert run_sessions({"progress_pct": 0.4}) is None and run_sessions(None) is None
+    assert run_sessions({"sessions_done": 1, "sessions_total": 0}) is None
+
+
+def test_the_rest_job_routes_serve_the_phase_and_sessions(user, tenant, tenant_membership_factory):
+    from graphql_relay import to_global_id
+    from rest_framework.test import APIClient
+
+    WorkspaceBacktestReference.objects.create(
+        tenant=tenant, created_by=user, ir_id="spy-v3", job_id="job-sim", run_id="job-sim", status="running",
+        progress={"stage": "backtest", "sessions_done": 12, "sessions_total": 250, "current_sim_date": "2025-01-21"},
+        configuration={},
+    )
+    tenant_membership_factory(user=user, tenant=tenant)
+    client = APIClient()
+    client.force_authenticate(user=user)
+    headers = {"HTTP_X_TENANT_ID": to_global_id("TenantType", tenant.id)}
+    expected = ({"code": "simulating", "title": "Simulating"}, {"done": 12, "total": 250, "date": "2025-01-21"})
+    listed = client.get("/api/backtests/jobs", **headers).json()["jobs"]
+    assert [(job["phase"], job["sessions"]) for job in listed] == [expected]
+    one = client.get("/api/backtests/jobs/job-sim", **headers).json()
+    assert (one["phase"], one["sessions"]) == expected
