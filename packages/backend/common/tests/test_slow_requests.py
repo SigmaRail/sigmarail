@@ -3,10 +3,14 @@
 import json
 import logging
 
+import pytest
 from django.http import HttpResponse
 from django.test import RequestFactory
 
 from common.middleware import SlowRequestLogMiddleware
+
+# The suite's autouse fixtures (free_plan_price) need the database.
+pytestmark = pytest.mark.django_db
 
 
 def test_a_request_over_the_threshold_is_logged_with_its_operation(monkeypatch, caplog):
