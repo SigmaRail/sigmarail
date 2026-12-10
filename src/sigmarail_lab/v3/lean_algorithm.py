@@ -71,6 +71,9 @@ PAPER_SESSIONS_INDEX = "index.json"
 #: The engine's alerts, one JSON line each, in the deployment's monitor folder; the backend
 #: serves them (#883). The paper runner writes its own file there.
 ALERTS_FILE = "alerts.jsonl"
+#: The engine's status for the monitor (#883): its open positions and next session, replaced
+#: whole (temp file, then rename) so the backend never reads half of it.
+ENGINE_STATUS_FILE = "engine-status.json"
 
 
 
@@ -905,6 +908,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             "kind": "decision", "session": record["session"], "file": name, "skipped": not decided,
             **({"reason": record.get("reason")} if not decided else {}),
             "sha256": "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()})
+        self._write_engine_status(force=True)
 
     def _append_paper_index(self, line):
         """Append one line to the sessions index and fsync it (#896), then to the monitor's
@@ -918,9 +922,54 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             path = monitor / PAPER_SESSIONS_DIR / PAPER_SESSIONS_INDEX
             copied = len(_complete_lines(path))
             for missing in self._read_paper_index()[copied:]:
+                # A session's file is copied, the same bytes, before its line: an index line
+                # never names a file the monitor doesn't have.
+                name = missing.get("file")
+                if name and not (path.parent / name).exists():
+                    _write_durable(path.parent / name, (self._paper_sessions_dir() / name).read_bytes())
                 _append_line(path, missing)
         except OSError as error:
             self.Debug(f"SigmaRail v3: the monitor's sessions index couldn't be written ({error})")
+
+    def _write_engine_status(self, *, force=False):
+        """``engine-status.json`` in the monitor folder (#883): after each session and fill
+        (``force``), and at a protection pass when it changed, so a restart writes it within a
+        minute. Never stops the algorithm."""
+        monitor = self._monitor_dir()
+        if monitor is None:
+            return
+        try:
+            fields = {"open_positions": sum(1 for holding in self.Portfolio.Values if int(holding.Quantity) != 0),
+                      "next_session": self._next_session()}
+            if not force and fields == getattr(self, "_engine_status", None):
+                return
+            status = {"at": self._utc_stamp(), **fields}
+            _write_durable(monitor / ENGINE_STATUS_FILE,
+                           json.dumps(status, separators=(",", ":"), sort_keys=True).encode("utf-8"))
+            self._engine_status = fields
+        except Exception as error:  # noqa: BLE001 - a monitor file never stops a deployment
+            self.Debug(f"SigmaRail v3: {ENGINE_STATUS_FILE} couldn't be written ({error})")
+
+    def _next_session(self):
+        """The next session this deployment decides, from the exchange's calendar: the next
+        open whose decision time is still ahead and that isn't decided. None when unknown."""
+        if getattr(self, "_decide_mode", None) != "before_open":
+            return None  # the only schedule a live deployment runs (ADR 0096 rule 7)
+        try:
+            hours = self.Securities[self._anchor].Exchange.Hours
+            opening = _as_datetime(hours.GetNextMarketOpen(self.Time, False))
+            for _ in range(3):
+                decided_at = opening - timedelta(minutes=DECISION_MINUTES_BEFORE_OPEN)
+                if decided_at > self.Time and _as_date(opening) not in self._decided_sessions:
+                    return _as_date(opening).isoformat()
+                opening = _as_datetime(hours.GetNextMarketOpen(opening + timedelta(minutes=1), False))
+        except Exception:  # noqa: BLE001 - unknown, never guessed
+            return None
+        return None
+
+    def _utc_stamp(self):
+        at = getattr(self, "UtcTime", None) or self.Time
+        return at.strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def _monitor_dir(self):
         """The deployment's monitor folder, when the runner mounted one (#883)."""
@@ -933,8 +982,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         monitor = self._monitor_dir()
         if monitor is None:
             return
-        at = getattr(self, "UtcTime", None) or self.Time
-        line = {"at": at.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": "engine", "kind": kind, "message": message,
+        line = {"at": self._utc_stamp(), "source": "engine", "kind": kind, "message": message,
                 **({"ticker": ticker} if ticker else {}), **({"session": session} if session else {})}
         try:
             _append_line(monitor / ALERTS_FILE, line)
@@ -1360,6 +1408,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         """Every minute, live: settle every ticker against the broker's open orders."""
         protection = self._live_protection()
         protection.run(lambda: protection.reconcile_all(minute=True))
+        self._write_engine_status()
 
     def _unguarded_sale(self, intent, protection, record):
         """A live sale of a ticker no stop guards, clamped to the shares held and not already
@@ -1911,6 +1960,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 # ADR 0099 rule 6: the record is written after each fill as well as each decision.
                 self._append_paper_index({"kind": "fill", "session": record["submitted_for"],
                                           "order_id": order_id, **record["events"][-1]})
+                self._write_engine_status(force=True)
         if fill_quantity and message.startswith(ASSUMED_FILL):
             # ADR 0028 rule 4: the bar couldn't say whether this fill happened.
             record["assumed_fill"] = True

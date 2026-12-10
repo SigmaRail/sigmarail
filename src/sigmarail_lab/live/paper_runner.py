@@ -53,6 +53,9 @@ STOP_ACTIONS = ("stop", "stop_and_liquidate")
 #: The runner's alerts, one JSON line each, in the deployment's monitor folder; the backend
 #: serves them with the engine's ``alerts.jsonl`` (#883). One writer per file.
 RUNNER_ALERTS_FILE = "runner-alerts.jsonl"
+#: The runner's status for the monitor (#883): the last clock check's signed skew, host minus
+#: broker, or null when the broker's clock couldn't be read. Replaced whole.
+RUNNER_STATUS_FILE = "runner-status.json"
 
 
 @dataclass
@@ -291,9 +294,12 @@ class PaperRunner:
         try:
             broker = self.broker_for(deployment.account_profile_id).clock()
         except (BrokerKeysError, OSError, ValueError, KeyError) as exc:
+            self._write_status(deployment, None)
             self._alert(deployment, "clock", f"the broker's clock can't be read: {exc}")
             return False
-        skew = abs((self.now() - broker).total_seconds())
+        signed = (self.now() - broker).total_seconds()
+        self._write_status(deployment, round(signed, 3))
+        skew = abs(signed)
         if skew > MAX_CLOCK_SKEW_SECONDS:
             self._alert(deployment, "clock", f"the host clock is {skew:.1f} s from the broker's")
             return False
@@ -339,6 +345,17 @@ class PaperRunner:
 
     # ----- alerts (#883) ------------------------------------------------------------------------
 
+    def _write_status(self, deployment: Deployment, skew: float | None) -> None:
+        """``runner-status.json`` in the deployment's monitor folder, replaced whole (#883)."""
+        monitor = self._monitor(deployment)
+        if monitor is None:
+            return
+        at = self.now().astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        try:
+            _replace_json(monitor / RUNNER_STATUS_FILE, {"at": at, "clock_skew_seconds": skew})
+        except OSError:
+            logger.exception("paper deployment %s: the runner's status can't be written", deployment.deployment_id)
+
     def _alert(self, deployment: Deployment, kind: str, message: str) -> None:
         """An alert: the runner's log and a line of ``runner-alerts.jsonl`` in the deployment's
         monitor folder, appended and fsynced, with the keys and the warehouse password redacted.
@@ -354,6 +371,18 @@ class PaperRunner:
                          {"at": at, "source": "runner", "kind": kind, "message": message})
         except (OSError, project.DeploymentSetupError):
             logger.exception("paper deployment %s: the alert can't be written", deployment.deployment_id)
+
+
+def _replace_json(path: Path, document: Mapping[str, Any]) -> None:
+    """Replace ``path`` whole: a temp file in its folder, synced, then renamed over it, so a
+    reader sees the old document or the new one, never half of one."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(path.name + ".tmp")
+    with partial.open("wb") as handle:
+        handle.write(json.dumps(document, separators=(",", ":"), sort_keys=True).encode("utf-8"))
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(partial, path)
 
 
 def _append_line(path: Path, line: Mapping[str, Any]) -> None:

@@ -662,9 +662,38 @@ def test_no_file_under_the_monitor_tree_holds_a_key(setup):
     runner.tick()
 
     files = [p for p in setup.monitor_root.rglob("*") if p.is_file()]
-    assert files  # alerts were written
+    # The runner writes only its two files there; the engine's are checked in its own tests.
+    assert {p.relative_to(setup.monitor_root / DEPLOYMENT).as_posix() for p in files} == {
+        "runner-alerts.jsonl", "runner-status.json"}
     for path in files:
         raw = path.read_bytes()
         for secret in (SECRET, CH_PASSWORD, "PKID"):
             assert secret.encode() not in raw, f"{path} holds a key"
     assert not any(setup.monitor_root in p.parents for p in setup.tmp_root.rglob("*"))
+
+
+
+# ----- the runner's status (#883) -----------------------------------------------------------------
+
+
+def _runner_status(settings):
+    return json.loads((settings.monitor_root / DEPLOYMENT / "runner-status.json").read_text())
+
+
+@pytest.mark.parametrize("skew", [3.0, -0.4])
+def test_each_clock_check_writes_the_signed_skew(setup, skew):
+    """Host minus broker: a broker clock ahead of the host's is a negative skew."""
+    runner, _, _ = _runner(setup, _deployment(), FakeDocker(), FakeBroker(skew=skew))
+    runner.tick()
+
+    assert _runner_status(setup) == {"at": "2026-12-11T23:00:00Z", "clock_skew_seconds": -skew}
+    assert not list((setup.monitor_root / DEPLOYMENT).glob("*.tmp"))
+
+
+def test_an_unreadable_broker_clock_is_a_null_skew(setup):
+    broker = FakeBroker()
+    broker.clock = lambda: (_ for _ in ()).throw(OSError("connection refused"))
+    runner, _, _ = _runner(setup, _deployment(), FakeDocker(), broker)
+    runner.tick()
+
+    assert _runner_status(setup) == {"at": "2026-12-11T23:00:00Z", "clock_skew_seconds": None}

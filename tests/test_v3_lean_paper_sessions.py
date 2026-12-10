@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -61,8 +61,18 @@ def _paper_algorithm(harness, *, history=None):
     algorithm.History = {harness.TradeBar: lambda symbol, count, resolution: bars_by_symbol.get(symbol, [])}
     algorithm.Portfolio = type("P", (), {"Cash": 500.0, "TotalPortfolioValue": 1000.0,
                                          "__getitem__": lambda self, s: SimpleNamespace(
-                                             Quantity=10 if s == "sym-AAA" else 0, AveragePrice=50.0)})()
+                                             Quantity=10 if s == "sym-AAA" else 0, AveragePrice=50.0),
+                                         "Values": [SimpleNamespace(Quantity=10), SimpleNamespace(Quantity=0)]})()
+    algorithm.Securities["SPY"].Exchange.Hours.GetNextMarketOpen = _next_open
     return algorithm
+
+
+def _next_open(at, extended):
+    """The next weekday's 9:30 strictly after ``at`` (no holidays in these tests)."""
+    day = at.date() if at.time() < datetime(2000, 1, 1, 9, 30).time() else at.date() + timedelta(days=1)
+    while day.weekday() >= 5:
+        day += timedelta(days=1)
+    return datetime(day.year, day.month, day.day, 9, 30)
 
 
 def _index(root):
@@ -272,3 +282,123 @@ def test_without_a_monitor_folder_nothing_is_written_there(paper, trade_bar):
     algorithm._decide_session()
 
     assert not (root / "monitor").exists() and len(_index(root)) == 1
+
+
+
+# ----- the monitor's status and session copies (#883) ---------------------------------------------
+
+MONITOR_FILES = {"alerts.jsonl", "engine-status.json", "sessions/index.json"}
+
+
+def _status(root):
+    return json.loads((root / "monitor" / "engine-status.json").read_text())
+
+
+def test_a_decided_session_is_copied_to_the_monitor_before_its_index_line(paper, trade_bar, monkeypatch):
+    harness, root = paper
+    _write_file(root)
+    algorithm = _paper_algorithm(harness)
+    algorithm.UtcTime = datetime(2025, 6, 4, 13, 0)
+    real = harness._append_line
+    seen = []
+
+    def append(path, line):
+        if path == root / "monitor" / "sessions" / "index.json" and line.get("file"):
+            seen.append((root / "monitor" / "sessions" / line["file"]).exists())
+        real(path, line)
+
+    monkeypatch.setattr(harness, "_append_line", append)
+    algorithm._decide_session()
+
+    copy = root / "monitor" / "sessions" / "2025-06-04.json"
+    assert seen == [True]  # the copy was there before its line
+    assert copy.read_bytes() == (root / "results" / "sessions" / "2025-06-04.json").read_bytes()
+    assert _monitor_index(root) == _index(root)
+
+
+def test_a_session_copy_a_crash_left_out_is_made_with_the_next_line(paper, trade_bar):
+    harness, root = paper
+    algorithm = _paper_algorithm(harness)
+    algorithm.UtcTime = datetime(2025, 6, 4, 13, 0)
+    algorithm._decide_session()  # skipped: its file, copied
+    (root / "monitor" / "sessions" / "2025-06-04.json").unlink()
+    (root / "monitor" / "sessions" / "index.json").write_text("")
+
+    algorithm._append_paper_index({"kind": "fill", "order_id": 7})
+
+    assert (root / "monitor" / "sessions" / "2025-06-04.json").read_bytes() == (
+        root / "results" / "sessions" / "2025-06-04.json").read_bytes()
+    assert _monitor_index(root) == _index(root)
+
+
+def test_the_engine_status_after_a_session(paper, trade_bar):
+    harness, root = paper
+    algorithm = _paper_algorithm(harness)
+    algorithm.UtcTime = datetime(2025, 6, 4, 13, 0)
+
+    algorithm._decide_session()  # 2025-06-04 (a Wednesday), decided before its open
+
+    assert _status(root) == {"at": "2025-06-04T13:00:00Z", "open_positions": 1, "next_session": "2025-06-05"}
+    assert not list((root / "monitor").glob("*.tmp"))
+
+
+def test_the_engine_status_after_a_fill_and_only_on_a_change_at_a_pass(paper, trade_bar):
+    harness, root = paper
+    algorithm = _paper_algorithm(harness)
+    algorithm.Time = datetime(2025, 6, 6, 15, 0)  # a Friday, after the open
+    algorithm.UtcTime = datetime(2025, 6, 6, 19, 0)
+    algorithm._write_engine_status()
+    assert _status(root) == {"at": "2025-06-06T19:00:00Z", "open_positions": 1, "next_session": "2025-06-09"}
+
+    algorithm.UtcTime = datetime(2025, 6, 6, 19, 1)
+    algorithm._write_engine_status()  # nothing changed: not rewritten
+    assert _status(root)["at"] == "2025-06-06T19:00:00Z"
+
+    algorithm.Portfolio.Values = [SimpleNamespace(Quantity=0), SimpleNamespace(Quantity=0)]  # the stop filled
+    algorithm._write_engine_status()
+    assert _status(root) == {"at": "2025-06-06T19:01:00Z", "open_positions": 0, "next_session": "2025-06-09"}
+
+
+def test_a_fill_rewrites_the_engine_status(paper, trade_bar):
+    harness, root = paper
+    algorithm = _paper_algorithm(harness)
+    algorithm.UtcTime = datetime(2025, 6, 4, 14, 0)
+    algorithm._fills_since_decision = []
+    algorithm._count_record_bytes = lambda *items: None
+    algorithm._orders = {7: {"order_id": 7, "symbol": "AAA", "quantity": 10, "order_type": "market",
+                             "status": "submitted", "submitted_for": "2025-06-04", "tag": "p_entry",
+                             "fill_price": None, "fill_quantity": 0, "fees": 0.0, "events": []}}
+    event = SimpleNamespace(OrderId=7, Symbol="sym-AAA", Status=harness.OrderStatus.Filled, FillQuantity=10,
+                            FillPrice=50.5, Message="", OrderFee=SimpleNamespace(Value=SimpleNamespace(Amount=1.0)))
+
+    algorithm.OnOrderEvent(event)
+
+    assert _status(root)["at"] == "2025-06-04T14:00:00Z" and _status(root)["open_positions"] == 1
+
+
+def test_an_unknown_next_session_is_null(paper, trade_bar):
+    harness, root = paper
+    algorithm = _paper_algorithm(harness)
+    algorithm.UtcTime = datetime(2025, 6, 4, 13, 0)
+    del algorithm.Securities["SPY"].Exchange.Hours.GetNextMarketOpen
+
+    algorithm._write_engine_status()
+
+    assert _status(root)["next_session"] is None and _status(root)["open_positions"] == 1
+
+
+def test_the_engine_writes_only_the_monitors_files_and_a_backtest_none(paper, trade_bar):
+    harness, root = paper
+    _write_file(root)
+    algorithm = _paper_algorithm(harness)
+    algorithm.UtcTime = datetime(2025, 6, 4, 13, 0)
+    algorithm._decide_session()
+    algorithm._alert("protection", "AAA: something", ticker="AAA")
+
+    written = {p.relative_to(root / "monitor").as_posix() for p in (root / "monitor").rglob("*") if p.is_file()}
+    assert written == MONITOR_FILES | {"sessions/2025-06-04.json"}
+
+    backtest = _algorithm(harness, {})
+    backtest._write_engine_status()
+    assert written == {p.relative_to(root / "monitor").as_posix() for p in (root / "monitor").rglob("*")
+                       if p.is_file()}
