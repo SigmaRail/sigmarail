@@ -156,6 +156,10 @@ const REFUSALS: Record<string, string> = {
   run_strategy_hash_missing: "This run didn't record which version of the strategy it ran. Run a new backtest and deploy that run.",
   run_snapshot_mismatch: "The strategy this run ran differs from the copy saved with it. Run a new backtest and deploy that run.",
   live_schedule_not_built: "This strategy trades at the close. Paper trading at the close isn't available yet.",
+  not_promoted: "Not approved for paper yet: the owner hasn't promoted this version (it needs Risk and Validator sign-off first).",
+  risk_sign_off_missing: "Not approved for paper yet: Risk hasn't signed off this version's limits.",
+  validator_sign_off_missing: "Not approved for paper yet: the Validator hasn't reproduced this run.",
+  validator_rejected: "Not approved for paper: the Validator rejected this run.",
 };
 
 export function refusalWords(code: string): string {

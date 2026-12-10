@@ -27,4 +27,11 @@ describe("whether a run can be deployed, said first (#869)", () => {
     );
     expect(verdict.text).not.toMatch(/run_snapshot_mismatch|ADR|ir_id/);
   });
+
+  it("says a version that isn't approved for paper in the designer's words, not 'run a new backtest'", () => {
+    expect(v({ gate: { ok: false, code: "not_promoted" } }).text).toBe(
+      "Not approved for paper yet: the owner hasn't promoted this version (it needs Risk and Validator sign-off first).",
+    );
+    expect(v({ gate: { ok: false, code: "risk_sign_off_missing" } }).text).toMatch(/^Not approved for paper yet: Risk/);
+  });
 });

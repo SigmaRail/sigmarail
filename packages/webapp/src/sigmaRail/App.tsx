@@ -30,7 +30,7 @@ import { exampleRunThatLoads } from "./learn/exampleRun";
 import { LearnProvider, useLearn } from "./learn/LearnProvider";
 import { LearnSurface } from "./learn/LearnSurface";
 import { learnContentFromSpec, specTeachingFromAuthoring } from "./learn/specContent";
-import { EXAMPLE_WALK_STRATEGY, exampleWalkTours } from "./learn/tours";
+import { EXAMPLE_WALK_STRATEGY, deployTours, exampleWalkTours } from "./learn/tours";
 import { useCommonQuery } from "@sb/webapp-api-client/providers";
 import { backtestRunPath, chartSearch, stockChartPath, stockFromPath, type ChartOrigin, stockPath, strategyIrIdFromPath, strategyPath, tabForPath, TAB_PATHS } from "./routes";
 import { buildScreenerSearch, readScreenerState } from "./lib/screenerUrl";
@@ -222,16 +222,19 @@ function LearnHost({ children }: { children: ReactNode }) {
     const at = (path: string) => withLocalePath(generateLocalePath, path);
     const strategy = strategyPath(EXAMPLE_WALK_STRATEGY);
     const runId = exampleRunQuery.data;
-    return exampleWalkTours(
-      {
-        home: at(`${strategy}?slot=universe`),
-        strategy: (tab) => at(`${strategy}?slot=${tab}`),
-        results: runId ? at(backtestRunPath(runId, "overview")) : undefined,
-        trades: runId ? at(backtestRunPath(runId, "trades")) : undefined,
-      },
-      content,
-      walkSettled,
-    );
+    return [
+      ...exampleWalkTours(
+        {
+          home: at(`${strategy}?slot=universe`),
+          strategy: (tab) => at(`${strategy}?slot=${tab}`),
+          results: runId ? at(backtestRunPath(runId, "overview")) : undefined,
+          trades: runId ? at(backtestRunPath(runId, "trades")) : undefined,
+        },
+        content,
+        walkSettled,
+      ),
+      ...deployTours(at(TAB_PATHS.deploy), content, walkSettled),
+    ];
   }, [content, exampleRunQuery.data, generateLocalePath, walkSettled]);
   return (
     <LearnProvider content={content} tours={tours} userId={userId} userPending={userPending} route={`${location.pathname}${location.search}`} navigate={navigate}>

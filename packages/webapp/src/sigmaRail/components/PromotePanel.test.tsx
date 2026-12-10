@@ -5,6 +5,9 @@ import * as backtests from "../api/backtests";
 import * as paper from "../api/paperDeployments";
 import type { PaperDeployment } from "../api/paperDeployments";
 import { PromotePanel } from "./PromotePanel";
+import { LearnProvider } from "../learn/LearnProvider";
+import { learnContentFromSpec } from "../learn/specContent";
+import { DEPLOY_TOPICS, DEPLOY_TOUR_ID, deployTours } from "../learn/tours";
 
 jest.mock("../api/live");
 jest.mock("../api/backtests");
@@ -52,15 +55,18 @@ function renderPanel({
   run = { ...RUN, schedule: AT_OPEN } as Record<string, unknown>,
   accounts = [PAPER] as unknown[],
   deployments = [] as PaperDeployment[],
+  learn = null as ReturnType<typeof learnContentFromSpec> | null,
+  gate = { ok: true } as Record<string, unknown>,
 } = {}) {
   jest.mocked(backtests.fetchBacktestRuns).mockResolvedValue([run as never]);
   jest.mocked(live.fetchLiveAccountProfiles).mockResolvedValue(accounts as never);
-  jest.mocked(live.fetchPromotionGate).mockResolvedValue({ ok: true } as never);
+  jest.mocked(live.fetchPromotionGate).mockResolvedValue(gate as never);
   jest.mocked(paper.fetchPaperDeployments).mockResolvedValue(deployments);
   jest.mocked(paper.fetchPaperDeployment).mockImplementation(async (id) => deployments.find((d) => d.deployment_id === id) ?? deployment({ deployment_id: id }));
+  const panel = <PromotePanel />;
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <PromotePanel />
+      {learn ? <LearnProvider content={learn} storage={null}>{panel}</LearnProvider> : panel}
     </QueryClientProvider>,
   );
 }
@@ -90,7 +96,7 @@ describe("Deploy says first whether a run can be deployed (#869)", () => {
     const list = await screen.findByTestId("deploy-runs");
     expect(list.className).not.toMatch(/overflow-x-auto/);
     await waitFor(() => expect(list).toHaveTextContent(/ran 2026-12-(09|10) \d\d:58/));
-    await waitFor(() => expect(screen.getByTestId("deploy-verdict").className).toMatch(/text-warn/));
+    await waitFor(() => expect(screen.getByTestId("deploy-verdict").className).toMatch(/border-warn bg-warn-soft text-ink/));
   });
 });
 
@@ -228,7 +234,8 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     );
     expect(await screen.findByTestId("stop-outcome")).toHaveTextContent("positions and orders stay at the broker");
     fireEvent.click(screen.getByRole("button", { name: "Stop and sell everything" }));
-    expect(screen.getByTestId("stop-confirm")).toHaveTextContent("sell every position it holds at market");
+    expect(screen.getByTestId("stop-confirm")).toHaveTextContent("sell every position in this paper account at market");
+    expect(screen.getByTestId("stop-confirm")).toHaveTextContent("includes any other deployment trading the same account");
     fireEvent.click(screen.getByRole("button", { name: "Yes, stop and sell everything" }));
     await waitFor(() =>
       expect(paper.requestDeployment).toHaveBeenCalledWith({ action: "stop_and_liquidate", deploymentId: running.deployment_id }),
@@ -245,5 +252,50 @@ describe("Monitor and stop a paper deployment (#883)", () => {
   it("with no deployments, says so and points to Deploy", async () => {
     renderPanel();
     expect(await screen.findByTestId("no-deployments")).toHaveTextContent("Choose a finished run above and deploy it to paper.");
+  });
+});
+
+describe("Deploy's notes and Learn topics (#896 review)", () => {
+  it("says an unpromoted run isn't approved, from the gate's refusal, and offers no deploy", async () => {
+    renderPanel({ gate: { ok: false, code: "not_promoted" } });
+    await waitFor(() =>
+      expect(screen.getByTestId("deploy-verdict")).toHaveTextContent(
+        "Not approved for paper yet: the owner hasn't promoted this version (it needs Risk and Validator sign-off first).",
+      ),
+    );
+    expect(screen.queryByTestId("deploy-paper")).toBeNull();
+    expect(document.body.textContent).not.toContain("You can run it on a paper account");
+  });
+
+  it("writes every note in ink on its warning colour, never warning text on it", async () => {
+    renderPanel({ accounts: [] });
+    const note = await screen.findByTestId("no-paper-account");
+    expect(note.className).toMatch(/text-ink\b/);
+    expect(note.className).not.toMatch(/text-warn\b/);
+  });
+
+  it("hides the empty right pane when there is no deployment to select", async () => {
+    renderPanel();
+    await screen.findByTestId("no-deployments");
+    expect(screen.queryByText("Select a deployment.")).toBeNull();
+  });
+
+  it("marks the page's parts as Learn targets once the Spec serves their topics, and offers the Deploy tour", async () => {
+    const learn = learnContentFromSpec({
+      glossary: [
+        { id: "promotion", term: "Promotion", definition: "Only a promoted version can be deployed.", records: [] },
+        { id: "deployment_slots", term: "Two deployments at most", definition: "At most two run at once.", records: [] },
+      ],
+    });
+    renderPanel({ learn });
+    expect(await screen.findByTestId("deploy-verdict")).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId("deploy-verdict").getAttribute("data-learn")).toBe(DEPLOY_TOPICS.promotion));
+    expect(screen.getByTestId("deploy-slots").getAttribute("data-learn")).toBe(DEPLOY_TOPICS.slots);
+    // A topic the Spec doesn't serve makes no target.
+    expect(document.querySelector(`[data-learn="${DEPLOY_TOPICS.paperTrading}"]`)).toBeNull();
+    const [tour] = deployTours("/en/deploy", learn, true);
+    expect(tour.id).toBe(DEPLOY_TOUR_ID);
+    expect(tour.steps.map((step) => step.target)).toEqual(["deploy:verdict", "deploy:slots"]);
+    expect(deployTours("/en/deploy", { topics: {} }, true)).toEqual([]);
   });
 });

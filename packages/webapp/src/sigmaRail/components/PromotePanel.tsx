@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchLiveAccountProfiles, fetchPromotionGate } from "../api/live";
 import {
   MAX_RUNNING,
@@ -25,6 +25,9 @@ import { CopyIdBadge } from "./CopyIdBadge";
 import { deployVerdict } from "../lib/deployVerdict";
 import { runHeadline, runRevision, runStrategyName, runTiming, runTimeLabel } from "../lib/runListWords";
 import { studioAgentBridge } from "../lib/studioAgentBridge";
+import { Learnable, learnAttrs, topicHasText } from "../learn/Learnable";
+import { useLearn } from "../learn/LearnProvider";
+import { DEPLOY_TOPICS } from "../learn/tours";
 import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
@@ -68,7 +71,7 @@ function MetricChip({ label, value }: { label: string; value: string }) {
 const TONE: Record<RunnerState["tone"], string> = {
   ok: "bg-accent-soft text-ink",
   wait: "bg-surface-sunk text-ink-muted",
-  warn: "bg-warn-soft text-warn",
+  warn: "border border-warn bg-warn-soft text-ink",
   off: "bg-surface-sunk text-ink-faint",
 };
 
@@ -78,9 +81,11 @@ const TOUCH = "max-sm:min-h-11";
 function RunnerBadge({ deployment }: { deployment: PaperDeployment }) {
   const state = runnerWords(deployment);
   return (
-    <span data-testid="runner-status" className={`inline-block rounded px-1.5 py-0.5 ${TONE[state.tone]}`}>
-      {state.text}
-    </span>
+    <Learnable topic={DEPLOY_TOPICS.runnerStatus} value={state.text}>
+      <span data-testid="runner-status" className={`inline-block rounded px-1.5 py-0.5 ${TONE[state.tone]}`}>
+        {state.text}
+      </span>
+    </Learnable>
   );
 }
 
@@ -135,7 +140,7 @@ const STOP_CHOICES: Record<"stop" | "stop_and_liquidate", { ask: string; confirm
     confirm: "Yes, stop it",
   },
   stop_and_liquidate: {
-    ask: "Stop this deployment and sell every position it holds at market, cancelling its open orders? This can't be undone.",
+    ask: "Stop this deployment, then cancel every open order and sell every position in this paper account at market? That includes any other deployment trading the same account. This can't be undone.",
     confirm: "Yes, stop and sell everything",
   },
 };
@@ -147,16 +152,18 @@ function AlertList({ alerts }: { alerts: PaperAlert[] }) {
       {alerts.map((alert, index) => {
         const words = alertWords(alert);
         return (
-          <li key={`${alert.at ?? ""}-${index}`} data-testid="deployment-alert" className="rounded border border-line bg-surface-sunk px-2 py-1.5">
+          <Learnable key={`${alert.at ?? ""}-${index}`} topic={alert.kind === "protection" ? DEPLOY_TOPICS.confirmedCancel : DEPLOY_TOPICS.alert}>
+          <li data-testid="deployment-alert" className="rounded border border-line bg-surface-sunk px-2 py-1.5">
             <div className="flex flex-wrap items-baseline justify-between gap-x-2">
               <span className="font-medium text-ink">{words.what}</span>
               <span className="text-[10px] tabular-nums text-ink-faint">{runTimeLabel(alert.at) ?? alert.session ?? ""}</span>
             </div>
             <div className="mt-0.5 text-ink-muted">{words.did}</div>
-            <div className={`mt-0.5 text-[11px] ${words.act ? "font-medium text-warn" : "text-ink-faint"}`}>
+            <div className={`mt-0.5 text-[11px] ${words.act ? "font-semibold text-ink" : "text-ink-muted"}`}>
               {words.act ? "A person should look at this." : "Nothing to do."}
             </div>
           </li>
+          </Learnable>
         );
       })}
     </ul>
@@ -238,29 +245,33 @@ function DeploymentMonitor({
       {canStop(deployment) ? (
         <div className="space-y-2">
           <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className={TOUCH}
-              disabled={stopMutation.isPending}
-              onClick={() => setAsking("stop")}
-            >
-              Stop
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className={`${TOUCH} border-danger/50 text-danger`}
-              disabled={stopMutation.isPending}
-              onClick={() => setAsking("stop_and_liquidate")}
-            >
-              Stop and sell everything
-            </Button>
+            <Learnable topic={DEPLOY_TOPICS.stop} id="deploy:stop">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className={TOUCH}
+                disabled={stopMutation.isPending}
+                onClick={() => setAsking("stop")}
+              >
+                Stop
+              </Button>
+            </Learnable>
+            <Learnable topic={DEPLOY_TOPICS.stopAndSell} id="deploy:stop-and-sell">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className={`${TOUCH} border-danger text-danger`}
+                disabled={stopMutation.isPending}
+                onClick={() => setAsking("stop_and_liquidate")}
+              >
+                Stop and sell everything
+              </Button>
+            </Learnable>
           </div>
           <p className="text-[11px] text-ink-muted">
-            Stop leaves its positions and orders at the broker. Stop and sell everything also sells every position at market.
+            Stop leaves its positions and orders at the broker. Stop and sell everything also sells every position in this paper account at market.
           </p>
           {asking ? (
             <div data-testid="stop-confirm" role="alertdialog" className={`rounded border p-2.5 ${asking === "stop_and_liquidate" ? "border-danger/50 bg-danger/5" : "border-line bg-surface-sunk"}`}>
@@ -285,13 +296,13 @@ function DeploymentMonitor({
         </div>
       ) : null}
       {outcome ? (
-        <p role="status" data-testid="stop-outcome" className={`text-[12px] ${outcome.ok ? "text-accent" : "text-warn"}`}>
+        <p role="status" data-testid="stop-outcome" className={`text-[12px] ${outcome.ok ? "text-accent" : "font-medium text-ink"}`}>
           {outcome.text}
         </p>
       ) : null}
 
       {record === "unavailable" ? (
-        <p data-testid="paper-record-unavailable" className="border-t border-line pt-2 text-warn">
+        <p data-testid="paper-record-unavailable" className="rounded border border-warn bg-warn-soft px-2 py-1.5 text-ink">
           Studio can't read this deployment's record just now, so its alerts and skipped sessions can't be shown.
         </p>
       ) : record === "not_started" ? (
@@ -301,20 +312,26 @@ function DeploymentMonitor({
       ) : record === "available" ? (
         <>
           <section data-testid="deployment-alerts" className="border-t border-line pt-2">
-            <h5 className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">Alerts, newest first</h5>
+            <Learnable topic={DEPLOY_TOPICS.alert} id="deploy:alerts">
+              <h5 className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">Alerts, newest first</h5>
+            </Learnable>
             <AlertList alerts={deployment.alerts ?? []} />
           </section>
           <section data-testid="deployment-skipped" className="border-t border-line pt-2">
-            <h5 className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
-              Skipped sessions ({skipped.length})
-            </h5>
+            <Learnable topic={DEPLOY_TOPICS.skipped} id="deploy:skipped">
+              <h5 className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
+                Skipped sessions ({skipped.length})
+              </h5>
+            </Learnable>
             {skipped.length === 0 ? (
               <p className="mt-1 text-ink-muted">No session was skipped.</p>
             ) : (
               <>
-                <p className="mt-1 text-[11px] text-ink-muted">
-                  A skipped session places no new orders; its resting orders and stops keep working.
-                </p>
+                <Learnable topic={DEPLOY_TOPICS.skippedOrders}>
+                  <p className="mt-1 text-[11px] text-ink-muted">
+                    A skipped session places no new orders; its resting orders and stops keep working.
+                  </p>
+                </Learnable>
                 <ul className="mt-1 space-y-1">
                   {skipped.map((item) => (
                     <li key={item.session} className="rounded bg-surface-sunk px-2 py-1">
@@ -342,6 +359,11 @@ export function PromotePanel({
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
   const [startOutcome, setStartOutcome] = useState<{ ok: boolean; text: string } | null>(null);
   const [reviewing, setReviewing] = useState(false);
+  const selectedRunRef = useRef<HTMLDivElement>(null);
+  const learn = useLearn();
+  // The slots line is two elements (plain or warning), so it takes Learnable's attributes directly.
+  const learnTargetAttrs = (topic: string, id: string) =>
+    !learn || topicHasText(learn.topic(topic)) ? learnAttrs(topic, null, id) : { "data-learn-id": id };
 
   // Only finished runs can approve a deployment.
   const runsQuery = useQuery({
@@ -459,17 +481,20 @@ export function PromotePanel({
     });
   }, [selectedDeploymentId, gateQuery.data]);
 
+  const slotTarget = learnTargetAttrs(DEPLOY_TOPICS.slots, "deploy:slots");
   const selectedDeployment = deployments.find((d) => d.deployment_id === selectedDeploymentId);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      <header className="shrink-0 border-b px-3 py-3 sm:px-4">
-        <PageHeadline
-          header="Deploy"
-          subheader="Choose a finished backtest to run its strategy on a paper account, then watch and stop it here."
-          className="space-y-1"
-        />
-      </header>
+      <Learnable topic={DEPLOY_TOPICS.paperTrading} id="deploy:header">
+        <header className="shrink-0 border-b px-3 py-3 sm:px-4">
+          <PageHeadline
+            header="Deploy"
+            subheader="Choose a finished backtest to run its strategy on a paper account, then watch and stop it here."
+            className="space-y-1"
+          />
+        </header>
+      </Learnable>
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
       {/* On a phone the runs stack in a list about half the screen tall, not one sideways row (#869). */}
       <aside data-testid="deploy-runs" className="flex max-h-[45vh] w-full shrink-0 flex-col border-b bg-background lg:max-h-none lg:w-72 lg:border-b-0 lg:border-r">
@@ -491,6 +516,10 @@ export function PromotePanel({
                   setStartOutcome(null);
                   setReviewing(false);
                   setSelectedRunId(run.run_id);
+                  // Below the large breakpoint the verdict sits under the runs list: bring it into view.
+                  if (typeof window !== "undefined" && window.innerWidth < 1024) {
+                    requestAnimationFrame(() => selectedRunRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" }));
+                  }
                 }}
                 variant={run.run_id === selectedRunId ? "secondary" : "ghost"}
                 className="h-auto w-full min-w-0 justify-start rounded-none border-x-0 border-t-0 border-b px-3 py-2.5 text-left"
@@ -512,7 +541,7 @@ export function PromotePanel({
       <main className="flex min-w-0 flex-1 flex-col overflow-y-auto bg-surface-raised p-4">
         <section className="mb-6 max-w-5xl space-y-3">
           {selectedRun ? (
-            <div data-testid="deploy-selected-run" className="rounded border border-line bg-surface p-3">
+            <div ref={selectedRunRef} data-testid="deploy-selected-run" className="scroll-mt-2 rounded border border-line bg-surface p-3">
               <h2 className="text-base font-semibold text-ink">{runStrategyName(selectedRun)}</h2>
               <p className="mt-0.5 text-[12px] text-ink-muted">
                 {[runTiming(selectedRun.schedule), runHeadline(selectedRun)].filter(Boolean).join(" · ")}
@@ -521,6 +550,7 @@ export function PromotePanel({
                 <CopyIdBadge id={selectedRun.run_id} label="run" head={8} tail={6} />
               </div>
               {verdict ? (
+                <Learnable topic={DEPLOY_TOPICS.promotion} id="deploy:verdict">
                 <p
                   data-testid="deploy-verdict"
                   role="status"
@@ -529,11 +559,12 @@ export function PromotePanel({
                       ? "border-accent/40 bg-accent-soft text-ink"
                       : verdict.kind === "checking"
                         ? "border-line bg-surface-sunk text-ink-muted"
-                        : "border-warn/40 bg-warn-soft text-warn"
+                        : "border-warn bg-warn-soft text-ink"
                   }`}
                 >
                   {verdict.text}
                 </p>
+                </Learnable>
               ) : null}
               {canDeploy ? (
                 <>
@@ -541,7 +572,7 @@ export function PromotePanel({
                   {gateQuery.data?.warnings && gateQuery.data.warnings.length > 0 ? (
                     <ul className="mt-3 space-y-1">
                       {gateQuery.data.warnings.map((w) => (
-                        <li key={w} className="rounded border border-warn/40 bg-warn-soft px-2 py-1 text-[11px] text-warn">
+                        <li key={w} className="rounded border border-warn bg-warn-soft px-2 py-1 text-[11px] text-ink">
                           {w}
                         </li>
                       ))}
@@ -557,13 +588,15 @@ export function PromotePanel({
           {canDeploy ? (
             <Card data-testid="deploy-paper" className="p-3 shadow-none sm:p-4">
               <h3 className="text-sm font-semibold">Deploy to paper</h3>
-              <p className="mt-1 text-xs text-muted-foreground">
-                It trades the strategy exactly as this run saved it, on a paper account: no real money.
-              </p>
+              <Learnable topic={DEPLOY_TOPICS.paperLimits} id="deploy:no-real-money">
+                <p className="mt-1 text-xs text-muted-foreground">
+                  It trades the strategy exactly as this run saved it, on a paper account: no real money.
+                </p>
+              </Learnable>
               {accountQuery.isLoading ? (
                 <p className="mt-3 text-[12px] text-ink-muted">Loading paper accounts…</p>
               ) : paperAccounts.length === 0 ? (
-                <p data-testid="no-paper-account" className="mt-3 rounded bg-warn-soft px-3 py-2 text-[12px] text-warn">
+                <p data-testid="no-paper-account" className="mt-3 rounded border border-warn bg-warn-soft px-3 py-2 text-[12px] text-ink">
                   There is no paper account on this server. A person must add the account's key file; Studio never
                   asks for keys.
                 </p>
@@ -581,7 +614,7 @@ export function PromotePanel({
                 </div>
               )}
               {slotsFull ? (
-                <div data-testid="deploy-slots" className="mt-3 rounded bg-warn-soft px-3 py-2 text-[12px] text-warn">
+                <div data-testid="deploy-slots" {...slotTarget} className="mt-3 rounded border border-warn bg-warn-soft px-3 py-2 text-[12px] text-ink">
                   <p>{slotsHeld} of {MAX_RUNNING} paper deployments are running, the most this server runs at once. Stop one to deploy this:</p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {deployments.filter(holdsSlot).map((d) => (
@@ -599,7 +632,7 @@ export function PromotePanel({
                   </div>
                 </div>
               ) : (
-                <p data-testid="deploy-slots" className="mt-3 text-[12px] text-ink-muted">
+                <p data-testid="deploy-slots" {...slotTarget} className="mt-3 text-[12px] text-ink-muted">
                   {slotsHeld} of {MAX_RUNNING} paper deployments running.
                 </p>
               )}
@@ -653,7 +686,7 @@ export function PromotePanel({
                 </div>
               )}
               {startOutcome ? (
-                <p role="status" data-testid="deploy-outcome" className={`mt-2 text-[12px] ${startOutcome.ok ? "text-accent" : "text-warn"}`}>
+                <p role="status" data-testid="deploy-outcome" className={`mt-2 text-[12px] ${startOutcome.ok ? "text-accent" : "rounded border border-warn bg-warn-soft px-3 py-2 text-ink"}`}>
                   {startOutcome.text}
                 </p>
               ) : null}
@@ -662,7 +695,9 @@ export function PromotePanel({
         </section>
 
         <section className="flex min-h-0 flex-1 flex-col border-t border-line pt-4">
-          <h3 className="text-sm font-semibold text-ink">Paper deployments</h3>
+          <Learnable topic={DEPLOY_TOPICS.runner} id="deploy:monitor">
+            <h3 className="text-sm font-semibold text-ink">Paper deployments</h3>
+          </Learnable>
           <p className="mt-0.5 text-[11px] text-ink-muted">What the paper runner last said about each deployment, refreshed every 10 seconds while one runs.</p>
 
           {/* Side by side from tablet width; on a phone the list sits above the status (#869). */}
@@ -686,6 +721,7 @@ export function PromotePanel({
                 ))
               )}
             </div>
+            {deployments.length > 0 ? (
             <div className="min-w-0 flex-1 overflow-y-auto p-3 sm:p-4">
               {selectedDeploymentId ? (
                 <DeploymentMonitor
@@ -698,6 +734,7 @@ export function PromotePanel({
                 <p className="text-[12px] text-ink-muted">Select a deployment.</p>
               )}
             </div>
+            ) : null}
           </div>
         </section>
       </main>

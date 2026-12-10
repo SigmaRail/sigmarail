@@ -32,6 +32,17 @@ function gateCode(gate: PromotionGateResult | undefined, error: unknown): string
   return error ? "" : null;
 }
 
+/**
+ * Refusals that aren't about the run but about its approval (ADR 0065 rule 8, ADR 0100 rule 6):
+ * said whole, since "Run a new backtest" isn't the way out of them.
+ */
+const NOT_APPROVED: Record<string, string> = {
+  not_promoted: "Not approved for paper yet: the owner hasn't promoted this version (it needs Risk and Validator sign-off first).",
+  risk_sign_off_missing: "Not approved for paper yet: Risk hasn't signed off this version's limits.",
+  validator_sign_off_missing: "Not approved for paper yet: the Validator hasn't reproduced this run.",
+  validator_rejected: "Not approved for paper: the Validator rejected this run.",
+};
+
 export function deployVerdict({
   run,
   gate,
@@ -47,6 +58,7 @@ export function deployVerdict({
   if (gateLoading) return { kind: "checking", text: "Checking whether this run can approve a deployment…" };
   const code = gateCode(gate, gateError);
   if (code === "live_schedule_not_built") return { kind: "at_close", text: AT_CLOSE };
+  if (code !== null && NOT_APPROVED[code]) return { kind: "gate_failed", text: NOT_APPROVED[code] };
   if (code !== null) {
     const reason = GATE_REASONS[code] ?? "it didn't pass the deployment check";
     return {
