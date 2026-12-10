@@ -148,7 +148,8 @@ class PaperRunner:
                 cash, account_type = self.broker_for(deployment.account_profile_id).cash_and_type()
                 package = project.build_package(deployment.document, deployment.params, deployment.approval_spec,
                                                 cash=cash, account_type=account_type, today=self.now().date())
-                project.stage(folder, repo_root=self.settings.repo_root, package=package)
+                project.stage(folder, repo_root=self.settings.repo_root, package=package,
+                              deployment_id=deployment.deployment_id)
         except (BrokerKeysError, project.DeploymentSetupError, KeyError, ValueError) as exc:
             # It can't start as recorded; it ends, and its slot frees (the backend's RUNNER_ENDED).
             logger.error("paper deployment %s can't be set up: %s", deployment.deployment_id, exc)
@@ -160,8 +161,7 @@ class PaperRunner:
         config = lean_live.write_lean_config(self.settings.lean_config, tmp, keys)
         command = lean_live.launch_command(
             python=sys.executable, project=folder.project, output=folder.output, image=self.settings.image,
-            lean_config=config, package_hash=package["hashes"]["package"], package_file=project.RUN_PACKAGE_FILE,
-            deployment_id=deployment.deployment_id)
+            lean_config=config)
         code = self.launch(command, lean_live.launch_env(os.environ, tmp=tmp, deployment_id=deployment.deployment_id))
         if code != 0 or self.docker.state(name) != "running":
             logger.error("paper deployment %s: lean live deploy exited %s", deployment.deployment_id, code)

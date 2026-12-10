@@ -139,11 +139,15 @@ def test_a_start_stages_the_package_and_launches_the_named_container(setup):
         "paper", 25000.0, "SPY", "alpaca", date(2026, 12, 14))  # Friday 11th: Monday's session
     assert package.capture["members"] == {}  # every date comes from a session file
     assert (folder.project / "main.py").read_text() == "# v3 entry\n"
-    assert json.loads((folder.project / "config.json").read_text())["algorithm-type-name"] == "SigmaRailV3Algorithm"
+    config = json.loads((folder.project / "config.json").read_text())
+    assert config["algorithm-type-name"] == "SigmaRailV3Algorithm"
+    # lean live deploy has no --parameter: the run identity is the project's, fixed per deployment.
+    assert config["parameters"] == {"sigmarail-run-package": project.RUN_PACKAGE_FILE,
+                                    "sigmarail-run-package-sha256": folder.package()["hashes"]["package"],
+                                    "deployment-id": DEPLOYMENT}
     assert (folder.project / "capture").is_dir()
     ((command, env),) = launched
-    assert command[command.index("--parameter") + 2] == project.RUN_PACKAGE_FILE
-    assert ["--parameter", "deployment-id", DEPLOYMENT] == command[-3:]
+    assert "--parameter" not in command and command[command.index("--output") + 1] == str(folder.output)
     assert "--detach" in command and "--verbose" not in command
     assert (env[lean_live.NAME_ENV], env["TMPDIR"]) == (NAME, str(setup.tmp_root / DEPLOYMENT))
     assert captured == [["AAA"]]  # the capture job ran for the first decision's session
@@ -173,7 +177,7 @@ def test_a_running_container_is_reported_with_a_heartbeat_and_captured(setup):
     runner, launched, captured = _runner(setup, _deployment(status="running"), docker, broker)
     runner.tick()  # no package yet: nothing to capture
     project.stage(project.deployment_folder(setup.root, DEPLOYMENT), repo_root=setup.repo_root,
-                  package=project.build_package(_deployment().document, {}, APPROVAL, cash=1.0, account_type="cash",
+                  deployment_id=DEPLOYMENT, package=project.build_package(_deployment().document, {}, APPROVAL, cash=1.0, account_type="cash",
                                                 today=NOW.date()))
     runner.tick()
 
@@ -191,7 +195,8 @@ def test_a_restart_reuses_the_package_and_never_reads_the_cash_again(setup):
     runner.tick()
 
     assert ("remove", NAME) in docker.calls and len(launched) == 2 and broker.cash_reads == 1
-    assert launched[1][0][launched[1][0].index("sigmarail-run-package-sha256") + 1] == first
+    config = json.loads((project.deployment_folder(setup.root, DEPLOYMENT).project / "config.json").read_text())
+    assert config["parameters"]["sigmarail-run-package-sha256"] == first
 
 
 def test_a_container_that_keeps_stopping_is_given_up_on(setup):
@@ -288,7 +293,7 @@ def test_a_running_deployment_captures_every_10_minutes_and_checks_corrections_d
     runner, _, captured = _runner(setup, _deployment(status="running"), docker, broker,
                                   corrections=lambda folder: checked.append(folder) or ["2026-12-10: reloaded"])
     project.stage(project.deployment_folder(setup.root, DEPLOYMENT), repo_root=setup.repo_root,
-                  package=project.build_package(_deployment().document, {}, APPROVAL, cash=1.0, account_type="cash",
+                  deployment_id=DEPLOYMENT, package=project.build_package(_deployment().document, {}, APPROVAL, cash=1.0, account_type="cash",
                                                 today=NOW.date()))
     clock = [NOW]
     runner.now = lambda: clock[0]
@@ -309,7 +314,7 @@ def test_the_capture_job_writes_loaded_sessions_in_order_from_the_one_before_the
     package = project.build_package(_deployment().document, {}, APPROVAL, cash=1.0, account_type="cash",
                                     today=date(2026, 12, 9))  # first decision 2026-12-10
     folder = project.deployment_folder(setup.root, DEPLOYMENT)
-    project.stage(folder, repo_root=setup.repo_root, package=package)
+    project.stage(folder, repo_root=setup.repo_root, package=package, deployment_id=DEPLOYMENT)
     (folder.project / "capture" / "index.jsonl").write_text('{"date":"2026-12-09","sha256":"sha256:x"}\n')
     calls = []
 

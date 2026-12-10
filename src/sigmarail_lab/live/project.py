@@ -23,7 +23,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-from sigmarail_lab.v3.run_package import PAPER_MODE, build_run_package
+from sigmarail_lab.v3.run_package import LEAN_PARAMETER_PATH, LEAN_PARAMETER_SHA256, PAPER_MODE, build_run_package
 
 RUN_PACKAGE_FILE = "sigmarail-run-package.json"
 ALGORITHM_TYPE = "SigmaRailV3Algorithm"
@@ -99,7 +99,7 @@ def initial_capture(document: Mapping[str, Any], params: Mapping[str, Any],
     return data_initial_capture(document, params, cost_fields=cost_fields)
 
 
-def stage(folder: DeploymentFolder, *, repo_root: Path, package: Mapping[str, Any]) -> None:
+def stage(folder: DeploymentFolder, *, repo_root: Path, package: Mapping[str, Any], deployment_id: str) -> None:
     """Copy the lab source into the deployment's project and write its package. Only once:
     an existing project is the deployment's, with its capture files."""
     if folder.package_path.exists():
@@ -113,9 +113,13 @@ def stage(folder: DeploymentFolder, *, repo_root: Path, package: Mapping[str, An
     shutil.copyfile(tmp / "sigmarail_lab" / "v3" / "lean_main.py", tmp / "main.py")
     template = tmp / "config.json.template"
     config = json.loads(template.read_text(encoding="utf-8")) if template.is_file() else {}
-    # ADR 0007: LEAN parameters carry only run identity, given on the command line.
+    # ADR 0007: LEAN parameters carry only the run identity. ``lean live deploy`` has no
+    # ``--parameter``; it reads the project's config.json parameters, fixed per deployment.
     config.update({"algorithm-language": "Python", "algorithm-location": "main.py",
-                   "algorithm-type-name": ALGORITHM_TYPE, "parameters": {}})
+                   "algorithm-type-name": ALGORITHM_TYPE,
+                   "parameters": {LEAN_PARAMETER_PATH: RUN_PACKAGE_FILE,
+                                  LEAN_PARAMETER_SHA256: package["hashes"]["package"],
+                                  "deployment-id": deployment_id}})
     (tmp / "config.json").write_text(json.dumps(config, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     (tmp / RUN_PACKAGE_FILE).write_text(json.dumps(dict(package), indent=2, sort_keys=True), encoding="utf-8")
     (tmp / "capture").mkdir(exist_ok=True)

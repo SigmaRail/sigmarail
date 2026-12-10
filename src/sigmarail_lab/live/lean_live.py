@@ -24,7 +24,6 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from sigmarail_lab.v3.run_package import LEAN_PARAMETER_PATH, LEAN_PARAMETER_SHA256
 
 PURPOSE_LABEL = "org.sigmarail.purpose"
 DEPLOYMENT_LABEL = "org.sigmarail.deployment"
@@ -64,18 +63,15 @@ def write_lean_config(base_config: Path, tmp: Path, keys: Any) -> Path:
     return path
 
 
-def launch_command(*, python: str, project: Path, output: Path, image: str, lean_config: Path,
-                   package_hash: str, package_file: str, deployment_id: str) -> list[str]:
-    """argv for this module: paper Alpaca, detached, the run identity as the only parameters."""
+def launch_command(*, python: str, project: Path, output: Path, image: str, lean_config: Path) -> list[str]:
+    """argv for this module: paper Alpaca, detached. ``lean live deploy`` takes no ``--parameter``:
+    the run identity is in the project's ``config.json`` (:func:`sigmarail_lab.live.project.stage`)."""
     return [
         python, "-m", "sigmarail_lab.live.lean_live", str(project),
         "--brokerage", "Alpaca", "--data-provider-live", "Alpaca", "--alpaca-environment", "paper",
         "--image", image, "--no-update", "--detach",
         "--lean-config", str(lean_config),
         "--output", str(output),
-        "--parameter", LEAN_PARAMETER_PATH, package_file,
-        "--parameter", LEAN_PARAMETER_SHA256, package_hash,
-        "--parameter", "deployment-id", deployment_id,
     ]
 
 
