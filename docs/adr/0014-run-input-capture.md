@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-28
+- **Refined by:** [0098](0098-live-decisions-at-the-close.md) (2026-12-09, #819): the appended live session may hold stand-in rows, marked `stand_in` (capture version 3), for live `at_close` only.
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.11
 
 ## Decision
