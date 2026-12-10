@@ -1,6 +1,6 @@
 # 0097. The Universe page previews members after the Universe rules, for the document as edited
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-09), by the Lead (ADR 0065 rule 8)
 - **Date:** 2026-12-09
 - **Context doc:** [contracts.md](../architecture/contracts.md), "The five slots" and "GraphQL operations"; `src/sigmarail_lab/v3/runtime.py` (`decide`, the Universe step), `sigmarail_spec/rules/rule.py` (`RuleSet.evaluate`), `src/sigmarail_lab/v3/regime.py` (`RegimeState`), `src/sigmarail/universe_v3_results.py`. Builds on [0006](0006-slot-no-match.md), [0081](0081-slot-fixed-behaviours.md) rule 2 (a matched exclude wins), [0003](0003-three-valued-logic.md), [0033](0033-market-regime-and-drawdown-pause.md) (regime), [0053](0053-bucket-aggregation.md) (buckets, no sampling) and [0029](0029-application-boundaries.md). Issue #812, part of #810.
 - **Need:** #33 M3, and the owner's teaching priority of 2026-12-08 (#673). The Universe page (#810, re-spec on #750) must show who the strategy as edited would hold as members. Today the live endpoints run only the query, so a person writing a Universe rule sees nothing change until they run a backtest. [0062](0062-stored-condition-results.md) keeps previews "before Universe rules", and [0064](0064-defer-unneeded-scope.md) defers 0062, so no record serves this.
