@@ -1,3 +1,4 @@
+import { tradingCostsLine } from "../lib/costWords";
 import type { BacktestReport } from "../types";
 import { Learnable } from "../learn/Learnable";
 
@@ -136,7 +137,7 @@ export function totalCosts(report: BacktestReport): { value: number; title: stri
   const totals = report.costs?.totals;
   if (totals) {
     const sum = (num(totals.slippage) ?? 0) + (num(totals.commission) ?? 0) + (num(totals.fees) ?? 0);
-    return { value: sum, title: "Costs", label: "The run's total costs: slippage, commission and fees." };
+    return { value: sum, title: "Trading costs", label: "The run's trading costs: fees (commission and fees) and slippage, in dollars." };
   }
   // Without recorded cost totals only the fees are known; slippage and commission are not.
   const fees = num(report.metrics?.total_fees);
@@ -173,6 +174,7 @@ export function RunVerdict({ report, trades }: { report: BacktestReport; trades:
   const bench = benchmarkOf(report);
   const ticker = bench?.ticker ?? null;
   const costs = totalCosts(report);
+  const tradingCosts = tradingCostsLine(report);
 
   let sentence: string;
   if (total == null) sentence = "The run recorded no total return.";
@@ -213,6 +215,14 @@ export function RunVerdict({ report, trades }: { report: BacktestReport; trades:
           definition={costs?.label}
         />
       </div>
+      {tradingCosts ? (
+        <Learnable topic="model:run.costs" value={tradingCosts.line}>
+          <p data-testid="run-trading-costs" className="text-[12px] text-ink">
+            {tradingCosts.line}
+            {tradingCosts.explanation ? <span className="block text-[11px] text-ink-muted">{tradingCosts.explanation}</span> : null}
+          </p>
+        </Learnable>
+      ) : null}
       <p data-testid="run-settings" className="text-[11px] text-ink-muted">
         {settings.map(([topic, text], i) => (
           <span key={topic}>

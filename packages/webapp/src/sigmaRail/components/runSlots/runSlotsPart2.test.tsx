@@ -219,7 +219,8 @@ describe("Execution (#330)", () => {
     const unplaced = screen.getByTestId("execution-not-placed");
     expect(unplaced).toHaveTextContent("CCC: no price for the data date to convert a weight to shares");
     expect(unplaced).toHaveTextContent("DDD: rule e2: a buy decided, but at 80 the target gives 0 shares, so none was placed");
-    expect(screen.getByText(/Slippage is not recorded for this run/)).toBeTruthy();
+    // #865: with no stated slippage in the report, nothing claims it was or wasn't recorded.
+    expect(screen.queryByText(/Slippage is not recorded/)).toBeNull();
   });
 
   it("says what each order was for, from the recorded target and order shares (#566)", () => {

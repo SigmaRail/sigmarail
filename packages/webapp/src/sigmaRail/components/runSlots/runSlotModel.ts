@@ -1,3 +1,4 @@
+import type { OrderEventWithCosts } from "../../lib/costWords";
 /**
  * What a version 3 run's slot tabs show, read from runFacts rows (ADR 0061 rule 4, issue #330).
  *
@@ -370,6 +371,8 @@ export type OrderRecord = {
   attach_stop?: number;
   expired?: boolean;
   entry_order_id?: number | null;
+  /** Each fill, with its costs block when the run recorded one (ADR 0046, #865). */
+  events?: OrderEventWithCosts[] | null;
 };
 
 /** An order Execution decided to place (OrderIntent). */

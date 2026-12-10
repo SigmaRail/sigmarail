@@ -76,8 +76,8 @@ describe("The run report opens with the verdict and the run's settings (#550)", 
   it("totals recorded cost terms, and names expression costs", () => {
     expect(totalCosts({ ...base, costs: { stated: true, totals: { slippage: 3, commission: 2, fees: 0.5 } } })).toEqual({
       value: 5.5,
-      title: "Costs",
-      label: "The run's total costs: slippage, commission and fees.",
+      title: "Trading costs",
+      label: "The run's trading costs: fees (commission and fees) and slippage, in dollars.",
     });
     expect(
       costsPhrase({ ...base, costs: { stated: true, terms: { commission: { describe: "1 per order" }, slippage_bps: { expression: {} } } } }),

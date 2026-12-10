@@ -1,5 +1,8 @@
 import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import type { BacktestReport } from "../../types";
 
+import { orderSlippageWords, SLIPPAGE_EXPLANATION, SLIPPAGE_NOT_RECORDED } from "../../lib/costWords";
 import { NotRecorded } from "./RunFactsProgress";
 import { cell, RunSlotShell, SessionCell, SessionDetail } from "./RunSlotShell";
 import {
@@ -77,7 +80,12 @@ function ExecutionSession({ row }: { row: SlotRow }) {
                     {o.expired ? <span className="text-ink-muted"> (expired at the close)</span> : null}
                   </td>
                   <td className={cell}>{o.fill_quantity ? `${o.fill_quantity} @ ${price(o.fill_price)}` : "—"}</td>
-                  <td className={cell}>{money(o.fees ?? 0)}</td>
+                  <td className={cell}>
+                    {money(o.fees ?? 0)}
+                    {orderSlippageWords(o) ? (
+                      <span data-testid="order-slippage" className="block text-left text-[10px] text-ink-muted">{orderSlippageWords(o)}</span>
+                    ) : null}
+                  </td>
                   <td className="px-2 py-1">
                     {orderOrigin(o, ruleName) ?? <span className="text-ink-muted">not recorded</span>}
                     {o.setup ? <span className="text-ink-muted"> · entry setup “{o.setup}”</span> : null}
@@ -112,6 +120,9 @@ export function RunExecutionTab({ runId }: { runId: string }) {
   const facts = useRunFactsPages(runId, "execution");
   const { rows } = facts;
   const [picked, setPicked] = useState<string | null>(null);
+  // The run's stated slippage, from its report when the page has read it (#865).
+  const report = useQueryClient().getQueryData<BacktestReport>(["backtest-report", runId]);
+  const statedSlippage = (report?.costs?.slippage_bps ?? 0) > 0;
   // Most sessions place nothing; the table starts on the ones that did (#871).
   const [onlyWithOrders, setOnlyWithOrders] = useState(true);
   const summaries = useMemo(() => rows.map(executionSessionSummary), [rows]);
@@ -187,7 +198,11 @@ export function RunExecutionTab({ runId }: { runId: string }) {
         </>
       ) : null}
       {pickedRow ? <ExecutionSession row={pickedRow} /> : null}
-      <NotRecorded>Slippage is not recorded for this run: orders carry their fill price and fees only.</NotRecorded>
+      {rows.some((r) => ((r.orders ?? []) as OrderRecord[]).some((o) => orderSlippageWords(o))) ? (
+        <p className="text-[11px] text-ink-muted">{SLIPPAGE_EXPLANATION}</p>
+      ) : statedSlippage ? (
+        <NotRecorded>{SLIPPAGE_NOT_RECORDED}</NotRecorded>
+      ) : null}
     </RunSlotShell>
   );
 }

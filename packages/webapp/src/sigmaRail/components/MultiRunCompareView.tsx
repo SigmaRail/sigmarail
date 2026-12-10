@@ -1,6 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { fetchMultiRunCompare } from "../api/backtests";
+import { fetchBacktestReport, fetchMultiRunCompare } from "../api/backtests";
 import type { BacktestRunSummary, MultiRunCompareRunItem } from "../types";
 import { comparability, compareDifferences, compareRunLabel, lossPct, plainPct, signedPct } from "../lib/compareWords";
 import { EXPECTANCY_LABEL, expectancyWords } from "../lib/expectancyWords";
@@ -65,9 +65,14 @@ export function MultiRunCompareView({
     () => Object.fromEntries(Object.entries(labels).map(([id, l]) => [id, [l.name, l.timing].filter(Boolean).join(" · ")])),
     [labels],
   );
-  // Runs over different periods or capital aren't ranked: no winner's star (#868).
-  const { comparable, reasons } = useMemo(() => comparability(runs), [runs]);
-  const differences = useMemo(() => compareDifferences(runs, byId), [runs, byId]);
+  // Each run's report says its costs (#865), shared with the run page's cache.
+  const reportQueries = useQueries({
+    queries: runIds.map((id) => ({ queryKey: ["backtest-report", id], queryFn: () => fetchBacktestReport(id), staleTime: 60_000 })),
+  });
+  const reports = Object.fromEntries(runIds.map((id, i) => [id, reportQueries[i]?.data]));
+  // Runs over different periods, capital or costs aren't ranked: no winner's star (#868).
+  const { comparable, reasons } = comparability(runs, reports);
+  const differences = compareDifferences(runs, byId, reports);
 
   // Determine best value in each metric for subtle highlighting
   const bests = useMemo(() => {
@@ -137,7 +142,7 @@ export function MultiRunCompareView({
       <Card className="p-3.5 shadow-none" data-testid="compare-differences">
         <h4 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">What differs</h4>
         {differences.length === 0 ? (
-          <p className="mt-2 text-[12px] text-ink-muted">Same strategy, revision, timing, period and starting capital.</p>
+          <p className="mt-2 text-[12px] text-ink-muted">Same strategy, revision, timing, period, starting capital and costs.</p>
         ) : (
           <dl className="mt-2 space-y-1.5 text-[12px]">
             {differences.map((row) => (
@@ -155,7 +160,6 @@ export function MultiRunCompareView({
             ))}
           </dl>
         )}
-        <p className="mt-2 text-[11px] text-ink-faint">Fees and slippage settings aren't listed here yet.</p>
       </Card>
 
       <MultiEquityCurveChart runs={runs} labels={legend} />
