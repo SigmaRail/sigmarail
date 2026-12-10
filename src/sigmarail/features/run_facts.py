@@ -11,7 +11,8 @@ are paged with ``cursor``; there are no calendar buckets.
 
 Row values from the capture (ADR 0014) are not joined: that join is part of 0061 rule 2,
 which 0064 defers, and a run's capture is kept only in its LEAN project's run package. Each
-rule trace carries the state values the rule read (0061 rule 1).
+rule trace's read map carries the state values the rule read (0061 rule 1) and, since #805,
+the row fields its conditions name, as ``row.<field>``.
 """
 
 from __future__ import annotations
